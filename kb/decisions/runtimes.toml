@@ -822,3 +822,24 @@ rule = "For RUN-485. ferbd's factory gives each worker-mode run ferb_worker::fre
 why = "One function and one window source, so the net never falls under the fresh run; each runtime's own setting is the only net that edits no history."
 evidence = "ferb-runtimes tests/compaction_net.rs (Codex's argv) and tests/claude.rs (env, compact_boundary); ferbd compose::runtimes tests (the net per build); ferb-worker tests/compaction_net.rs. Claude Code's formula read from its bundled 2.1.310 code; not run live."
 paths = ["engine/crates/ferb-runtimes/src/codex/mod.rs", "engine/crates/ferb-runtimes/src/claude/mod.rs", "engine/crates/ferbd/src/compose/runtimes.rs"]
+
+[RUN-488]
+title = "The front door's Codex run resumes its own fixed thread, stable parts in the developer role"
+by = "agent"
+date = 2026-11-29
+status = "active"
+rule = "For RUN-401, RUN-416, ORCH-735. On Codex the front door's plain run (orchestrator, supervisor, no answer form) has cache role \"front\": each message resumes one fixed-id thread (one prompt_cache_key per Mac and model); an owner's chat turn holds its leading cached parts in the developer instructions, the changing tail and pictures in the user turn; any other turn keeps its whole context in the user turn (runtime.cache_skipped, role front). codex_planner_cache = false turns it off with the planner's."
+why = "From 4f95acb3 (2026-11-27) the front door's Codex run had a new thread, so a new cache key, per message and its whole context in one user message: 23 of 76 first requests reused anything, at most 7,296 tokens of 14-24k; the planner's fixed thread reused 15-31k on 32 of 37 (owner's records)."
+evidence = "Codex 0.166.0, fake upstream, two app-servers: requests equal but for item ids; prompt_cache_key is the thread id. Tests: ferb-runtimes codex_cache.rs, ferb-daemon b_runtimes.rs. The provider's reuse rule is inferred from records."
+paths = ["engine/crates/ferb-daemon/src/areas_b/runtimes/mod.rs", "engine/crates/ferb-runtimes/src/codex/stream.rs"]
+
+[RUN-489]
+title = "Every model call is on the provider's cache: a fixed key per role and model, stable parts first"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "yk this fuckign problem ive had so many times with all teh agents discovering this, note this fuckign thign somewhere to make sure this, also look at all the oher calls that shoudlnbe on cache but arent becase you 'missed' it"
+words_source = "Owner 2026-11-29, told the front door's Codex run had a new thread, so a new cache key, per message since 11-27 (RUN-488)."
+rule = "Every model call FERB makes, on every runtime and role, is built for the provider's cache: a key or thread fixed per role, model and Mac (never per run or message), its stable parts first and byte-identical between calls, what changes last. A call left uncached is named with its reason in one list a test reads; a test fails on any role or runtime that gets no cache key and isn't on that list."
+why = "Agents rediscovered missing cache keys again and again (the planner, then the front door since 11-27: 23 of 76 Codex messages reused anything). The rule lives in code and a test, not in an agent's memory."
+paths = ["engine/crates/ferb-daemon/src/areas_b/runtimes/mod.rs", "engine/crates/ferb-runtimes/src/codex/stream.rs", "engine/crates/ferb-runtimes/src/claude/mod.rs", "engine/crates/ferb-runtimes/src/api/mod.rs"]

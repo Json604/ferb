@@ -16288,3 +16288,74 @@ recorded). The checks' extraction (95): evidence 4,870,251 → 3,106,411 o200k t
   max(compact_at, 67k).
 - The Stage 0 tool-core and fresh-run figures approximate the cores' inputs and the holds; Claude sizes are inferred.
 - `kb check` lists the new files as untracked until they are added; TEST-520's tests are in them.
+
+## 2026-11-29 · 298 · The front door's Codex run reuses the provider's cache across messages (RUN-488)
+
+**Why (owner, 2026-11-29: "im feeling the first ack responses are slower. yesterday it was quicker").** His records
+(model.turn spans with front_door, their first model.usage, read-only) showed a front-door turn's first request on
+Codex with 0 or 7,296 cached input tokens, never more, even 25-30 s after the previous turn, while later requests of
+the same turn (same app-server) reused 21-25k.
+
+**Cause (with evidence).**
+- Not a regression between builds: since the front door went in (4f95acb3, 2026-11-27, ORCH-735) its runtime is
+  built by `make_runtime("orchestrator", "supervisor", .., Null)` (ferb-supervisor turn.rs `planner_blocks(.., front)`),
+  and ferb-daemon's `build_runtime` gave a cache role only to the planner (schema == supervisor_schema) and the
+  checker. So the front door's Codex run took the ephemeral path: `thread/start` (a new thread id per app-server) and
+  the whole context, stable and changing, in one user message (`turn_params`, developer false).
+- Codex 0.166.0's request, captured from FERB.app's pinned binary (read only) against a local fake Responses upstream,
+  with FERB's supervisor flags, locked catalog, an MCP server and two app-servers per path: `input` is [additional_tools
+  (developer), developer: the base instructions, (resume path: developer: CONTEXT_FRAMING + the cached parts), user:
+  the turn]. Between the two processes every item's text is byte-identical; only item ids
+  (`at_…`/`msg_…`, time-based) and `internal_chat_message_metadata_passthrough` (turn_id, create_time) differ, as do
+  `prompt_cache_key`, `client_metadata.thread_id`/`session_id`: the thread id. Ephemeral: a new key per message
+  (01a223e3-b9bb-… then 01a223e3-ba02-…); resumed: the fixed `cache_thread_id` both times. MCP tools come sorted by
+  name whatever order the bridge lists them. Supervisor mode sends no environment context (no cwd, no date).
+- His records, 2026-11-27..29: the front door's first requests reused anything on 23 of 76, at most 7,296 tokens (the
+  tools and instructions) of 14-24k; 11-27 15/57, 11-28 7/16, 11-29 1/3 (the "since 00:32" misses are within that
+  rate). The planner's (the architect's) resumed thread, same days, same Codex: 32 of 37, 15-31k, growing turn by turn.
+  His two turns 02:00:01 and 02:00:31 had identical instructions (10,054 chars) and contexts identical for their first
+  42,112 chars (Layer 1, the library, the conversation), the first difference at "Layer 2 — right now": the stable
+  part was stable; Codex placement and the key were not.
+- Inferred, not observed: the provider reuses up to the end of a message an earlier request sent (the front door's
+  stops at the instructions' message, 7,296, whatever followed matched), and routes by prompt_cache_key (a new key
+  hits only by chance).
+
+**What.**
+- ferb-daemon `areas_b/runtimes/mod.rs` `build_runtime`: the front door (orchestrator, supervisor, schema null) gets
+  cache role `FRONT_CACHE_ROLE` ("front") under `codex_planner_cache`; `cache_hooks` gives it the planner's
+  developer-role refusal (`chat_turn_role`), its skipped and fallback lines name role front and the request
+  (`codex_cache_skipped_as`). ferb-runtimes unchanged but its doc: the front door now takes the planner's resume path
+  (stable parts in the developer instructions, the changing tail and pictures in the user turn, RUN-416's rule for
+  other turns). Its own thread id: the concierge's instructions are not the planner's.
+- Claude Code and the API loop checked in his records: the front door's first requests reused 20-90k (Claude Code,
+  11-27, 28 of 34) and 26k (Anthropic API, 6 of 7); the OpenAI API path already sends a fixed `ferb:<role>:<mode>`
+  key and an explicit breakpoint after the cached parts (api/openai.rs). Nothing changed there.
+
+**Checked.**
+- ferb-daemon tests/b_runtimes.rs `codex_cache_roles_and_their_journal_lines`: the front door's build is role front
+  with the refusal; its journal lines; both switches. Shown failing with the build as it was (left `None`).
+- ferb-runtimes tests/codex_cache.rs: `two_front_door_turns_in_two_app_servers_open_with_the_same_bytes` (two
+  runtime instances, two fake app-servers each with its own thread id: the same key, the same instructions, turn 2's
+  developer instructions begin with turn 1's, the changing tail alone in the turn; the same guard run on the old
+  build fails, "a new cache key"); `two_worker_starts_in_two_app_servers_hand_codex_the_same_bytes`.
+- ferb-supervisor tests/front_door.rs `consecutive_front_door_turns_repeat_the_cached_prefix_byte_for_byte` (ORCH-720's
+  guard for the front door: green today, the FERB side was never the cause).
+- `cargo test` ferb-daemon, ferb-runtimes, ferb-supervisor --test front_door, ferbd --lib; `./gate.sh fmt`,
+  `./gate.sh lint`.
+
+**First word.** Not measurably affected by the 7,296 hits: first requests' time to first output in his records,
+front door missed 1.34 s median (35) vs 7,296 hit 2.02 s (18); the planner's deep hits 1.84 s (44) vs misses 1.65 s
+(7); first words of plain replies 5.8 s median before 00:32 vs 7.1 s after (4 turns, two of them with 2-3 model
+calls for lookups). The gain is the cached share (cached input is billed at a tenth, and long prefills shorten);
+how much sooner the first word comes is unmeasured until a live run.
+
+**Unverified / found, not built.**
+- No real model run: the provider's reuse on the new placement is expected from the planner's records, not seen.
+- The developer role now holds the front door's cached parts as it held the planner's; RUN-401's live injection test
+  was run on the planner's prompt, not the concierge's.
+- Workers on Codex keep an ephemeral thread per run (no cross-run key): their first requests reused something on 5 of
+  51 (11-27..28), though instructions and tools are the same bytes across starts. A fixed worker key is a proposal.
+- Codex's own time from turn/start to the request (`runtime_ms`) is 1.9-3.9 s on every front-door turn, unchanged
+  since 11-27; and in hand-off turns 2-5 s pass between Codex's usage report and the tool call reaching FERB's gateway
+  (02:00:38.3 → 02:00:43.4). Against the fake upstream Codex called the MCP tool 7 ms after the response ended, no
+  extra request (its token report came after the call there); where the real 2-5 s go is not traced.

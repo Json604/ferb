@@ -198,8 +198,10 @@ pub struct CodexRuntime {
     pub on_abandoned: Option<TaskNote>,
     /// Codex's own error text passes through this before it is raised or reported.
     pub redact: Redact,
-    /// P20: the role whose turns resume FERB's template thread ("planner", or "checker" for a worker-mode check);
-    /// None for an ephemeral thread. A worker-mode run resumes it with its whole context in the user turn.
+    /// P20: the role whose turns resume FERB's template thread ("planner", "front" for the front door's plain run
+    /// (RUN-488), or "checker" for a worker-mode check); None for an ephemeral thread, whose id (so Codex's
+    /// prompt_cache_key) is new in every app-server. A worker-mode run resumes it with its whole context in the user
+    /// turn.
     pub cache_role: Option<String>,
     pub cache_scope: String,
     #[allow(clippy::type_complexity)]

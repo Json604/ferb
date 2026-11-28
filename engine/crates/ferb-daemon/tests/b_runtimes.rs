@@ -853,6 +853,8 @@ fn cache_roles(config: &str) -> (Runtimes, Setup, Roles) {
     for (role, mode, schema) in [
         ("orchestrator", "supervisor", planner.clone()),
         ("orchestrator", "supervisor", json!({"type": "object"})),
+        // the front door's run (ferb-supervisor turn.rs `planner_blocks(.., front)`): no answer form
+        ("orchestrator", "supervisor", Value::Null),
         ("checker", "worker", json!({"type": "object"})),
         ("checker:codex", "worker", json!({"type": "object"})),
         ("worker:default", "worker", json!({"type": "object"})),
@@ -868,7 +870,7 @@ fn cache_roles(config: &str) -> (Runtimes, Setup, Roles) {
     (rt, st, out)
 }
 
-// decision: RUN-401, RUN-416, RUN-466, RUN-467
+// decision: RUN-401, RUN-416, RUN-466, RUN-467, RUN-488
 #[tokio::test(flavor = "multi_thread")]
 async fn codex_cache_roles_and_their_journal_lines() {
     let (rt, st, roles) = cache_roles("");
@@ -878,6 +880,9 @@ async fn codex_cache_roles_and_their_journal_lines() {
         vec![
             ("orchestrator".into(), r("planner"), true),
             ("orchestrator".into(), None, false), // a one-turn call that isn't the planner's chat turn
+            // RUN-488: the front door resumes its own fixed thread (one prompt_cache_key per Mac and model, not a
+            // new one per message) and asks the planner's developer-role question
+            ("orchestrator".into(), r("front"), true),
             ("checker".into(), r("checker"), false),
             ("checker:codex".into(), r("checker"), false), // the owner's one-tap switch (ORCH-315)
             ("worker:default".into(), None, false),        // workers keep their own thread
@@ -896,6 +901,10 @@ async fn codex_cache_roles_and_their_journal_lines() {
         "the planner template could not be written (OSError)",
     );
     (planner.skipped)("req-1", "a scheduled run's turn");
+    // the front door's lines name its request, as the planner's do
+    let front = rt.cache_hooks("front");
+    (front.fallback)("req-2", "the front template could not be written (OSError)");
+    (front.skipped)("req-2", "a scheduled run's turn");
     assert_eq!(
         st.home.journal_rows(),
         vec![
@@ -905,15 +914,20 @@ async fn codex_cache_roles_and_their_journal_lines() {
                 "why": "the planner template could not be written (OSError)"}, "ferb"]),
             json!(["runtime.cache_skipped", {"runtime": "codex", "role": "planner", "request_id": "req-1",
                 "why": "a scheduled run's turn"}, "ferb"]),
+            json!(["runtime.cache_fallback", {"runtime": "codex", "role": "front", "request_id": "req-2",
+                "why": "the front template could not be written (OSError)"}, "ferb"]),
+            json!(["runtime.cache_skipped", {"runtime": "codex", "role": "front", "request_id": "req-2",
+                "why": "a scheduled run's turn"}, "ferb"]),
         ]
     );
-    // each switch turns off only its own role
+    // each switch turns off only its own roles: the planner's covers the front door, the planner's successor for a
+    // chat turn
     let (_, _, off) = cache_roles("[runtimes]\ncodex_checker_cache = false\n");
-    assert_eq!(off[0].1, r("planner"));
-    assert_eq!(off[2].1, None);
+    assert_eq!((&off[0].1, &off[2].1), (&r("planner"), &r("front")));
+    assert_eq!(off[3].1, None);
     let (_, _, off) = cache_roles("[runtimes]\ncodex_planner_cache = false\n");
-    assert_eq!(off[0].1, None);
-    assert_eq!(off[2].1, r("checker"));
+    assert_eq!((&off[0].1, &off[2].1), (&None, &None));
+    assert_eq!(off[3].1, r("checker"));
 }
 
 /// ORCH-652's, ORCH-679's and ORCH-738's named differences: a report or check recorded against Python's schema,

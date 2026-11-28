@@ -251,6 +251,16 @@ pub const REFUSAL_KINDS: [&str; 3] = [
     "runtime.answered",
 ];
 
+/// RUN-488: the cache role of the front door's Codex run: its own fixed thread (`cache_thread_id`) beside the
+/// planner's, as its system prompt (concierge.md) is not the planner's.
+pub const FRONT_CACHE_ROLE: &str = "front";
+
+/// A cached Codex role whose run is a chat turn (its task id is the chat request's id): the planner's and the front
+/// door's. Only their owner's chat turns may hold the stable context in the developer role (RUN-416).
+fn chat_turn_role(role: &str) -> bool {
+    role == "planner" || role == FRONT_CACHE_ROLE
+}
+
 fn supervisor_schema() -> &'static Value {
     static S: OnceLock<Value> = OnceLock::new();
     S.get_or_init(ferb_context::schemas::supervisor_schema)
@@ -623,8 +633,14 @@ impl Runtimes {
                 let switch = |key: &str| {
                     cfg.0.get("runtimes", key).ok().flatten() != Some(Value::Bool(false))
                 };
+                // decision: RUN-488 — the front door (the planner's plain-mode run of a chat turn, ORCH-735: role
+                // orchestrator, mode supervisor, no answer form) resumes its own fixed thread as the planner does, its
+                // stable parts in the developer role, under the planner's switch
+                let front = role == "orchestrator" && mode == "supervisor" && schema.is_null();
                 if planner && switch("codex_planner_cache") {
                     b.cache_role = Some("planner".into());
+                } else if front && switch("codex_planner_cache") {
+                    b.cache_role = Some(FRONT_CACHE_ROLE.into());
                 } else if mode == "worker"
                     && role.split(':').next() == Some("checker")
                     && switch("codex_checker_cache")
@@ -694,9 +710,19 @@ impl Runtimes {
 
     /// `_codex_cache_skipped`: one journal line when a planner turn kept its context in the user role.
     pub fn codex_cache_skipped(&self, request_id: &str, why: &str) -> Result<(), HandlerError> {
+        self.codex_cache_skipped_as("planner", request_id, why)
+    }
+
+    /// [`Self::codex_cache_skipped`] for a cached chat turn of `role`: the planner's or the front door's (RUN-488).
+    pub fn codex_cache_skipped_as(
+        &self,
+        role: &str,
+        request_id: &str,
+        why: &str,
+    ) -> Result<(), HandlerError> {
         self.journal(
             "runtime.cache_skipped",
-            json!({"runtime": "codex", "role": "planner", "request_id": request_id, "why": why}),
+            json!({"runtime": "codex", "role": role, "request_id": request_id, "why": why}),
         )
     }
 
@@ -708,8 +734,8 @@ impl Runtimes {
         task_id: &str,
         why: &str,
     ) -> Result<(), HandlerError> {
-        let data = if role == "planner" {
-            json!({"runtime": "codex", "role": "planner", "request_id": task_id, "why": why})
+        let data = if chat_turn_role(role) {
+            json!({"runtime": "codex", "role": role, "request_id": task_id, "why": why})
         } else {
             json!({"runtime": "codex", "role": role, "task_id": task_id, "why": why})
         };
@@ -717,15 +743,16 @@ impl Runtimes {
     }
 
     /// The hooks a cached Codex turn of `role` gets (catalog.py `_build_codex`): the planner's developer-role
-    /// refusal, and the journal lines. A journal failure is not the turn's: the turn goes on.
+    /// refusal (the front door's too, RUN-488), and the journal lines. A journal failure is not the turn's: the turn
+    /// goes on.
     pub fn cache_hooks(&self, role: &str) -> CacheHooks {
-        let refusal: Option<CacheRefusal> = (role == "planner").then(|| {
+        let refusal: Option<CacheRefusal> = chat_turn_role(role).then(|| {
             let r = self.clone();
             Arc::new(move |task: &Task| r.codex_cache_refusal(task)) as _
         });
-        let r = self.clone();
+        let (r, skipped_role) = (self.clone(), role.to_string());
         let skipped: ferb_runtimes::codex::TaskNote = Arc::new(move |id: &str, why: &str| {
-            let _ = r.codex_cache_skipped(id, why);
+            let _ = r.codex_cache_skipped_as(&skipped_role, id, why);
         });
         let (r, role) = (self.clone(), role.to_string());
         let fallback: ferb_runtimes::codex::TaskNote = Arc::new(move |id: &str, why: &str| {

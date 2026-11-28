@@ -1466,3 +1466,52 @@ fn the_architects_question_reaches_the_owner() {
     assert!(rows(&w, "SELECT id FROM tasks").is_empty(), "no task");
     assert!(w.sup.planning_ids().is_empty(), "its job ended");
 }
+
+/// ORCH-720's prefix guard for the front door (journal 298): consecutive front-door turns repeat the instructions
+/// and every cached block byte for byte, the next turn's new exchange after them; the guard names the block that
+/// broke it. What each runtime does with that prefix is its adapter's (ferb-runtimes codex_cache.rs, RUN-488).
+// decision: ORCH-720, RUN-488
+#[test]
+fn consecutive_front_door_turns_repeat_the_cached_prefix_byte_for_byte() {
+    use ferb_context::prefix::{block_hashes, block_name, broken_at};
+    let (w, _) = run("clarify_then_answer", true, None);
+    let calls = w.daemon.calls.lock().unwrap();
+    let fronts: Vec<(String, Vec<String>, usize)> = calls
+        .started
+        .iter()
+        .filter(|c| {
+            let made = &calls.made[c["n"].as_u64().unwrap() as usize];
+            made["runtime_role"] == "orchestrator" && made["schema"] == "(unknown schema)"
+        })
+        .map(|c| {
+            let parts = c["parts"].as_array().unwrap();
+            (
+                c["system"].as_str().unwrap_or_default().to_string(),
+                parts
+                    .iter()
+                    .map(|p| p.as_str().unwrap_or_default().to_string())
+                    .collect(),
+                c["cacheable"].as_u64().unwrap() as usize,
+            )
+        })
+        .collect();
+    assert_eq!(fronts.len(), 2, "two front-door turns");
+    let (before, after) = (&fronts[0], &fronts[1]);
+    assert_eq!(before.0, after.0, "the instructions open the cached prefix");
+    assert!(before.2 >= 2, "a cached prefix: {}", before.2);
+    assert!(after.2 > before.2, "the new exchange joins the cached part");
+    if let Some(i) = broken_at(&before.1, before.2, &after.1) {
+        panic!(
+            "cached block {i} \u{201c}{}\u{201d} changed ({} then {})",
+            block_name(&before.1[i]),
+            block_hashes(&before.1)[i],
+            block_hashes(&after.1)
+                .get(i)
+                .map_or("missing", String::as_str)
+        );
+    }
+    // the changing tail comes after every cached block
+    for part in &before.1[..before.2] {
+        assert!(!part.starts_with("Layer 2"), "{part}");
+    }
+}

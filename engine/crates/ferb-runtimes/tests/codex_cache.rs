@@ -342,3 +342,197 @@ async fn checks_at_once_each_write_their_own_template() {
     );
     rb.control.cancel().await;
 }
+
+// ---------- the stable prefix across app-servers (RUN-488, journal 298) ----------
+
+const FRONT_SYSTEM: &str = "FERB front door instructions";
+
+/// What FERB hands one app-server that decides what Codex sends first: the thread id (Codex's `prompt_cache_key`,
+/// measured on Codex 0.166.0's requests), the base instructions, the developer instructions (their own developer
+/// message, after the instructions and the tools) and the turn's text (the user message, last).
+#[derive(Debug, Clone, PartialEq)]
+struct Prefix {
+    key: String,
+    base: String,
+    developer: String,
+    text: String,
+}
+
+fn prefix_of(f: &Fixture) -> Prefix {
+    let thread = sent(f, "thread/resume")
+        .into_iter()
+        .chain(sent(f, "thread/start"))
+        .next()
+        .expect("a thread");
+    let [turn] = sent(f, "turn/start").try_into().expect("one turn");
+    Prefix {
+        key: turn["threadId"].as_str().unwrap_or_default().into(),
+        base: thread["baseInstructions"]
+            .as_str()
+            .unwrap_or_default()
+            .into(),
+        developer: thread["developerInstructions"]
+            .as_str()
+            .unwrap_or_default()
+            .into(),
+        text: turn["input"][0]["text"].as_str().unwrap_or_default().into(),
+    }
+}
+
+/// The guard: the later turn, in its own app-server, opens with the earlier one's bytes: the same cache key and
+/// instructions, and the earlier turn's stable parts as the start of a message of their own (so the provider's cache
+/// of the earlier request reaches past the instructions), never inside the turn's changing text.
+fn assert_stable_prefix(before: &Prefix, after: &Prefix, stable: &str) {
+    assert_eq!(
+        before.key, after.key,
+        "a new cache key (thread id) in each app-server: a request is routed apart from the last one's cache"
+    );
+    assert_eq!(before.base, after.base, "the instructions changed");
+    assert!(
+        before.developer.contains(stable),
+        "the stable parts are not in a message of their own: {before:?}"
+    );
+    assert!(
+        after.developer.starts_with(&before.developer),
+        "the next turn's stable message doesn't repeat this one's bytes"
+    );
+    assert!(
+        !before.text.contains(stable) && !after.text.contains(stable),
+        "the stable parts are in the turn's changing text"
+    );
+}
+
+/// The fake app-server of one message: its own ephemeral thread id (each real one makes a new one), the front door's
+/// cached thread on resume.
+fn front_script(ephemeral: &str) -> Value {
+    let front = codex::cache_thread_id("front", MODEL, SCOPE);
+    json!({"on": {
+        "initialize": [[{"out": {"id": "$ID", "result": {}}}]],
+        "thread/resume": [[{"out": {"id": "$ID", "result": thread_result(&front, false)}}]],
+        "thread/start": [[{"out": {"id": "$ID", "result": thread_result(ephemeral, true)}}]],
+        "turn/start": [[{"err": TRACE}, {"out": {"id": "$ID", "result": {"turn": {"id": "tu", "status": "inProgress"}}}}]],
+    }})
+}
+
+/// One front-door message's runtime as the daemon builds it (ferb-daemon runtimes `build_runtime` for the
+/// orchestrator with no answer form; `cache_role` as it sets it): a supervisor run in plain mode, its own instance,
+/// Host and app-server.
+fn front_fixture(cache_role: Option<&str>, ephemeral: &str) -> Fixture {
+    let mut f = fixture(front_script(ephemeral), cache_role, None);
+    f.rt.mode = Mode::Supervisor;
+    f.rt.output_schema = None;
+    // an owner's chat turn: the daemon's refusal says nothing
+    f.rt.cache_refusal = Some(Arc::new(|_t: &Task| String::new()));
+    f
+}
+
+fn front_task() -> Task {
+    Task {
+        id: "req-1".into(),
+        parent_id: None,
+        goal: "chat turn".into(),
+        device_id: SCOPE.into(),
+        identity: Identity::Owner,
+        scopes: BTreeSet::new(),
+        role: TaskRole::Mixed,
+        request_id: "req-1".into(),
+        success_conditions: vec![],
+        deadline: None,
+    }
+}
+
+const STABLE: [&str; 2] = [
+    "Layer 1 — stable device and capabilities",
+    "Layer 5 — conversation:",
+];
+
+/// Two consecutive front-door turns: the second's conversation adds the first exchange after the first's cached
+/// blocks; each has its own changing tail (ferb-supervisor's planner blocks, as its context guard holds them).
+fn front_requests() -> [ferb_core::types::ModelRequest; 2] {
+    let first = request_of(
+        &json!({"system": FRONT_SYSTEM, "cacheable": 2, "parts": [STABLE[0], STABLE[1],
+        "Layer 2 — right now: 10:00", "Layer 5 — owner's complete new message:\nfind me a table",
+        "Context budget: 1"]}),
+    );
+    let second = request_of(
+        &json!({"system": FRONT_SYSTEM, "cacheable": 4, "parts": [STABLE[0], STABLE[1],
+        "[c1] Owner: find me a table", "[c2] FERB: Which restaurant?", "Layer 2 — right now: 10:01",
+        "Layer 5 — owner's complete new message:\nthe noodle bar", "Context budget: 2"]}),
+    );
+    [first, second]
+}
+
+/// Each turn in its own runtime instance and app-server, as FERB.app runs a message; their prefixes.
+async fn two_front_turns(cache_role: Option<&str>) -> [Prefix; 2] {
+    let [first, second] = front_requests();
+    let mut out = Vec::new();
+    for (n, request) in [first, second].iter().enumerate() {
+        let f = front_fixture(cache_role, &format!("th-{n}"));
+        let started =
+            f.rt.start(&front_task(), request, "private-token")
+                .await
+                .unwrap_or_else(|e| panic!("start: {e}"));
+        let role = if cache_role.is_some() {
+            "developer"
+        } else {
+            "user"
+        };
+        assert_eq!(started.handle.state["context_role"], role);
+        out.push(prefix_of(&f));
+        started.control.cancel().await;
+        assert!(f.notes.lock().unwrap().is_empty(), "no skip, no fallback");
+    }
+    out.try_into().unwrap()
+}
+
+// decision: RUN-416, RUN-488
+#[tokio::test(flavor = "current_thread")]
+async fn two_front_door_turns_in_two_app_servers_open_with_the_same_bytes() {
+    let stable = STABLE.join("\n\n");
+    let [a, b] = two_front_turns(Some("front")).await;
+    assert_stable_prefix(&a, &b, &stable);
+    assert_eq!(a.key, codex::cache_thread_id("front", MODEL, SCOPE));
+    assert_eq!(
+        a.text,
+        "Layer 2 — right now: 10:00\n\nLayer 5 — owner's complete new message:\nfind me a table\n\nContext budget: 1",
+        "the turn's text is its changing tail only"
+    );
+    // the build FERB.app had until RUN-488 (no cache role for the front door): a new key per message and the stable
+    // parts inside the user message, after which the provider never reused more than the instructions and tools
+    // (the owner's records: every first request 0 or 7,296 cached tokens of 14-24k, 2026-11-27..29)
+    let [old_a, old_b] = two_front_turns(None).await;
+    let said = std::panic::catch_unwind(|| assert_stable_prefix(&old_a, &old_b, &stable))
+        .unwrap_err()
+        .downcast_ref::<String>()
+        .cloned()
+        .unwrap_or_default();
+    assert!(said.contains("a new cache key"), "{said}");
+    assert!(old_a.text.starts_with(&stable) && old_a.developer.is_empty());
+}
+
+// decision: RUN-488
+#[tokio::test(flavor = "current_thread")]
+async fn two_worker_starts_in_two_app_servers_hand_codex_the_same_bytes() {
+    // a worker keeps its own ephemeral thread (no cache role): what FERB hands each app-server is the same bytes but
+    // for the run's own folder, which Codex 0.166.0 doesn't send to the model (its worker-mode environment context
+    // holds the date and the time zone only, measured)
+    let mut seen = Vec::new();
+    for n in 0..2 {
+        let f = fixture(front_script(&format!("th-{n}")), None, None);
+        let started = start(&f).await;
+        let strip = |v: Vec<Value>| -> Value {
+            let text = serde_json::to_string(&v).unwrap();
+            let paths = Paths {
+                root: f.tmp.clone(),
+                home: f.tmp.join("unused"),
+                tmp: f.tmp.clone(),
+            };
+            serde_json::from_str(&paths.text(&text)).unwrap()
+        };
+        let mut turn = strip(sent(&f, "turn/start"));
+        turn[0]["threadId"] = json!("(its own)");
+        seen.push((strip(sent(&f, "thread/start")), turn));
+        started.control.cancel().await;
+    }
+    assert_eq!(seen[0], seen[1]);
+}
