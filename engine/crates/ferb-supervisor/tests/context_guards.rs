@@ -235,6 +235,37 @@ fn every_kind_of_call_repeats_its_instructions_and_cached_parts_byte_for_byte() 
         .chain(support_control::chat()["scenarios"].as_array().unwrap())
         .map(|s| s["name"].as_str().unwrap().to_string())
         .collect();
+    // each scenario is its own world: they run on several threads so the whole set stays inside the guard's time
+    let threads = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .clamp(1, 8);
+    let chunks: Vec<Vec<String>> = (0..threads)
+        .map(|t| names.iter().skip(t).step_by(threads).cloned().collect())
+        .collect();
+    let results: Vec<(std::collections::BTreeMap<String, usize>, Vec<String>)> =
+        std::thread::scope(|s| {
+            let handles: Vec<_> = chunks
+                .into_iter()
+                .map(|chunk| s.spawn(move || compare_scenarios(chunk)))
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+    let mut kinds = std::collections::BTreeMap::<String, usize>::new();
+    let mut broken = Vec::new();
+    for (k, b) in results {
+        for (kind, n) in k {
+            *kinds.entry(kind).or_default() += n;
+        }
+        broken.extend(b);
+    }
+    eprintln!("consecutive pairs compared, per kind: {kinds:?}");
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
+}
+
+/// The consecutive calls of each kind in these scenarios, compared: how many pairs per kind, and what broke.
+fn compare_scenarios(
+    names: Vec<String>,
+) -> (std::collections::BTreeMap<String, usize>, Vec<String>) {
     let mut kinds = std::collections::BTreeMap::<String, usize>::new();
     let mut broken = Vec::new();
     for name in names {
@@ -272,6 +303,5 @@ fn every_kind_of_call_repeats_its_instructions_and_cached_parts_byte_for_byte() 
             }
         }
     }
-    eprintln!("consecutive pairs compared, per kind: {kinds:?}");
-    assert!(broken.is_empty(), "{}", broken.join("\n"));
+    (kinds, broken)
 }

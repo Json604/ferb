@@ -968,3 +968,27 @@ words_source = "Owner 2026-11-27, approving the step 7 concierge.md line and too
 rule = "For ORCH-749 and PRM-302. concierge.md's hand-off rule and chat.dispatch_task's description: simple when one worker can do it in one go, with quote, name, done_when and identity (ferb for ordinary web work with no profile named, owner for his accounts or a profile he names), and the profiles, folders, sites, apps, paths, recipients or earlier results his words name; otherwise complex, and FERB plans it."
 paths = ["engine/runtime/orchestrator/prompts/concierge.md", "engine/crates/ferb-gateway/src/catalog_additions.json"]
 untestable = "Prompt text is not tested (TEST-500); the fields' checks are tested under ORCH-749."
+
+[PRM-389]
+title = "The front door: the screen is the present, never the conversation or memory"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "ok add it"
+words_source = "Owner 2026-11-29, shown the exact concierge.md sentence after the front door answered \"our last chat\" from a video on his screen."
+rule = "For ORCH-704. concierge.md: the owner's front window and redacted screenshot are what is on his screen right now, never the conversation or memory; used only for a message about the screen; what was said or done earlier is answered from the conversation and records; when he asks it not to look, it doesn't."
+why = "concierge.md had no screen rule (supervisor.md's didn't carry over): on 11-29 the front door answered \"remember our last chat?\" with a video open on his screen, and \"tell without looking at my screen\" from an X post on it."
+paths = ["engine/runtime/orchestrator/prompts/concierge.md"]
+untestable = "Model-facing wording: whether the model follows it is a live check; tests don't test exact prompt text (AGENTS.md)."
+
+[PRM-390]
+title = "The front door stops a live task the owner's message shows is no longer needed"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "yes add it"
+words_source = "Owner 2026-11-29, after \"ohh found it, it wqas in other\" left a BGMI task running, shown the exact concierge.md sentence."
+rule = "For ORCH-735. concierge.md: a message showing a live task is no longer needed (the owner found the answer or did it himself, or says never mind) is a stop: the front door calls control_task; when several tasks fit, it asks which. The model reads intent; no keyword list."
+why = "On 11-29 04:09 the front door answered \"found it\" in words and never called control_task, so the task kept running; its instructions named only stop, pause, correction and retry."
+paths = ["engine/runtime/orchestrator/prompts/concierge.md"]
+untestable = "Model-facing wording: whether the model follows it is a live check; tests don't test exact prompt text (AGENTS.md)."

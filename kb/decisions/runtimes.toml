@@ -863,3 +863,13 @@ words = "nah thats ok, where its not optima to continue onteh same chat id"
 words_source = "Owner 2026-11-29, relayed by the coordinating agent, asked whether Codex workers should share a fixed thread per worker type for the cache (RUN-489, T-1351)."
 rule = "For RUN-489. A Codex worker run (mode worker, not a check) starts its own ephemeral thread; it is on RUN-489's uncached list with this reason. Codex 0.166.0 sends the thread id as prompt_cache_key and takes no separate key (no thread/start, thread/resume or turn/start field and no config key: checked against the pinned binary), so a worker's first request starts cold; its later requests reuse its own thread's cache."
 paths = ["engine/crates/ferb-daemon/src/areas_b/runtimes/cache.rs"]
+
+[RUN-492]
+title = "Antigravity's agy is added as a model runtime, on the owner's own agy sign-in"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "but ferb is not an agent, its a harness that nayone can use, no profit for me whatsoever, its hte persons choice to do this. so we are adding agy / yes use my agy signin"
+words_source = "Owner 2026-11-29, shown the Antigravity terms' clause 6 (third-party tools with Antigravity OAuth) and its suspension risk; reverses his 11-22 no."
+rule = "agy (Google's Antigravity CLI) becomes a runtime behind FERB's one interface, driven over ACP, on the owner's own agy sign-in, with agy's built-in tools off and FERB's tools only through its gateway; never through a FERB relay of his sign-in. Each user chooses it; FERB doesn't pick it for anyone."
+why = "The owner's choice of runtimes; agy's 6-8 s start makes the spare program matter most there."
