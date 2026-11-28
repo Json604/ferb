@@ -37,7 +37,9 @@ compaction stays only as a safety net. One path for every AI.
    what was done from the ledger; what is left; key facts; references to the latest page, app and file), at most
    1,500 tokens. Never while a question, confirmation or sealed fill is open; it doesn't count as an attempt; at least
    10 tool calls between fresh runs, an alarm past 5 in one attempt. The runtime's own compaction is the safety net
-   at 245k (owner), or 60% of a smaller window. RUN-470's request rewriting is retired (off by default once 2 lands).
+   on every runtime at 245k (owner), or 90% of a smaller window (owner, 2026-11-28, RUN-485; it was 60%, an agent's
+   number, which fell under the 70% fresh run). RUN-470's request rewriting is retired (owner, RUN-486): it goes off
+   in FERB.app in the change that turns the fresh run on.
 5. **Checker: the middle path.** The newest look at each page, app window and file in full, plus everything the
    answer cites; the rest as a searchable index with claim-to-evidence pointers. Tested offline on the recorded checks
    before any replay. (Supersedes the parked slim checker's index-only approach.)
@@ -62,7 +64,7 @@ compaction stays only as a safety net. One path for every AI.
 2. Bugs and free wins: profile due-check, the hard stop on raw chat with the exchange-based fold, checker block order
    for caching, the repeated Claude planner requests, the planner trims (T-1331).
 3. Snapshot record/view split, the store and the whole-page rules, with an offline replay first (T-1332).
-4. RUN-470 off by default; RUN-472 superseded (T-1333).
+4. RUN-470 off by default; RUN-472 superseded (done: RUN-486, journal 296; off with the fresh run's switch).
 5. Fixed tool core with find/use (T-1334).
 6. Fresh run, the code-built note first (T-1335).
 7. Checker middle path, tested on the recorded checks (T-1336).

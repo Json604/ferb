@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use ferb_core::types::{Identity, ModelRequest, Task, TaskRole};
 use ferb_runtimes::claude::{
-    tail_after_marker, ClaudeRuntime, Host, Mode, ToolProxy, MESSAGES_TTL,
+    tail_after_marker, ClaudeRuntime, Host, Mode, ToolProxy, AUTO_COMPACT_WINDOW, MESSAGES_TTL,
 };
 use ferb_runtimes::forms::Refusals;
 use ferb_runtimes::run::Adapter;
@@ -32,6 +32,9 @@ impl ToolProxy for FakeProxy {
     }
     fn forget(&self, run_id: &str) {
         self.notes.lock().unwrap().push(json!(["forget", run_id]));
+    }
+    fn compact(&self, run_id: &str, _policy: ferb_runtimes::compact::Policy) {
+        self.notes.lock().unwrap().push(json!(["compact", run_id]));
     }
 }
 
@@ -124,6 +127,11 @@ async fn play(case: &Value, index: usize, fx: &Value) -> Value {
     rt.effort = spec["effort"].as_str().map(str::to_string);
     rt.limit_s = spec["limit_s"].as_f64();
     rt.cli = (spec["cli"] == true).then(|| PathBuf::from("/opt/ferb/claude"));
+    // RUN-486, RUN-487: what ferbd's factory sets (no recording has either)
+    rt.compact_at = spec["compact_at"].as_i64();
+    if spec["compaction"] == true {
+        rt.compaction = Some(ferb_runtimes::compact::Policy::OWNERS);
+    }
     let request = request_of(&sc["request"]);
     let run_token = sc["run_token"].as_str().unwrap_or_default().to_string();
     let task = task();
@@ -342,4 +350,113 @@ async fn claude_code_starts_with_its_message_breakpoints_at_five_minutes_unless_
     assert_eq!(envs.len(), 1);
     assert!(envs[0].get(MESSAGES_TTL.0).is_none(), "{}", envs[0]);
     assert_eq!(envs[0]["CLAUDE_CODE_PROMPT_CACHE_TTL"], "1h");
+}
+
+fn case_named(fx: &Value, name: &str) -> Value {
+    fx["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["scenario"]["name"] == name)
+        .unwrap_or_else(|| panic!("the case {name}"))
+        .clone()
+}
+
+fn program_envs(got: &Value) -> Vec<Value> {
+    got["spawns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| is_program(s))
+        .map(|s| s["env"].clone())
+        .collect()
+}
+
+const WORKER_CASE: &str = "a worker calls FERB's tool, reports, and answers";
+
+// decision: RUN-487
+#[tokio::test(flavor = "current_thread")]
+async fn a_worker_run_starts_claude_code_with_its_compaction_at_the_net_and_a_supervisor_run_without(
+) {
+    let fx = fixture("claude.json");
+    // 245,000 (a 1M or 400k window): Claude Code compacts at its window less 20,000 reply room less 13,000
+    for (at, window) in [(245_000, "278000"), (115_200, "148200"), (50_000, "100000")] {
+        let mut case = case_named(&fx, WORKER_CASE);
+        case["scenario"]["runtime"]["compact_at"] = json!(at);
+        let got = play(&case, 0, &fx).await;
+        let envs = program_envs(&got);
+        assert_eq!(envs.len(), 1);
+        assert_eq!(envs[0][AUTO_COMPACT_WINDOW], window, "net {at}");
+    }
+    assert_eq!(
+        ferb_runtimes::claude::auto_compact_window(245_000) - 33_000,
+        245_000
+    );
+    let got = play(&case_named(&fx, WORKER_CASE), 0, &fx).await;
+    assert!(
+        program_envs(&got)[0].get(AUTO_COMPACT_WINDOW).is_none(),
+        "none set: Claude Code's own"
+    );
+    let mut planner = case_named(
+        &fx,
+        "a planner turn with lookups, images, an alias and an effort",
+    );
+    planner["scenario"]["runtime"]["compact_at"] = json!(245_000);
+    let got = play(&planner, 0, &fx).await;
+    assert!(
+        program_envs(&got)[0].get(AUTO_COMPACT_WINDOW).is_none(),
+        "a supervisor run is unchanged"
+    );
+}
+
+// decision: RUN-486
+#[tokio::test(flavor = "current_thread")]
+async fn with_the_fresh_run_on_no_claude_request_is_rewritten_in_the_relay() {
+    let fx = fixture("claude.json");
+    let compacts = |got: &Value| -> usize {
+        got["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|n| n[0] == "compact")
+            .count()
+    };
+    // the fresh run off (FERB.app today): the factory gives the run RUN-470's policy and the relay is asked to use it
+    let mut off = case_named(&fx, WORKER_CASE);
+    off["scenario"]["runtime"]["compaction"] = json!(true);
+    assert_eq!(compacts(&play(&off, 0, &fx).await), 1);
+    // the fresh run on: no policy, so the relay passes Claude Code's own requests as they are
+    let on = case_named(&fx, WORKER_CASE);
+    assert_eq!(compacts(&play(&on, 0, &fx).await), 0);
+}
+
+// decision: RUN-487
+#[tokio::test(flavor = "current_thread")]
+async fn claude_codes_own_compaction_is_reported_as_a_compaction() {
+    let fx = fixture("claude.json");
+    let mut case = case_named(&fx, WORKER_CASE);
+    let script = case["scenario"]["fake"]["apps"][0]["on"]["user"][0]
+        .as_array_mut()
+        .unwrap();
+    let at = script.len() - 1;
+    script.insert(
+        at,
+        json!({"out": {"type": "system", "subtype": "compact_boundary", "session_id": "s", "uuid": "uc",
+            "compact_metadata": {"trigger": "auto", "pre_tokens": 245_100}}}),
+    );
+    let got = play(&case, 0, &fx).await;
+    let compacted: Vec<Value> = got["log"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|l| l["event"].as_str())
+        .map(|e| serde_json::from_str::<Value>(e).unwrap())
+        .filter(|e| e["kind"] == "compacted")
+        .collect();
+    assert_eq!(
+        compacted,
+        [
+            json!({"kind": "compacted", "data": {"by": "claude", "trigger": "auto", "context_tokens_before": 245_100}})
+        ]
+    );
 }

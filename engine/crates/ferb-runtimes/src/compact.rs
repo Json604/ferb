@@ -13,8 +13,9 @@
 //!
 //! The rule is shared; each wire shape's reading and rewriting lives in its adapter (AGENTS.md rule 12):
 //! `api::anthropic` (the Anthropic API loop and Claude Code's requests through FERB's relay), `api::openai` and
-//! `api::google`. Codex runs are not compacted for now (RUN-472). Code decides from structural facts
-//! only (the tool's name, the window or tab id its result reports), never from what a result says (rule 4).
+//! `api::google`. Codex's requests are never rewritten, and none is once the fresh run is on (RUN-486: retired
+//! with it; ferbd's factory gives no policy then). Code decides from structural facts only (the tool's name, the
+//! window or tab id its result reports), never from what a result says (rule 4).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;

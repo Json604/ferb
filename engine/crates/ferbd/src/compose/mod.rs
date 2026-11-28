@@ -688,6 +688,8 @@ impl Daemon {
 
         // the supervisor (compose.py:130): built over the gateway; group A and the runtimes join it once registered
         let a_cell: Arc<std::sync::OnceLock<Local<AState>>> = Arc::new(std::sync::OnceLock::new());
+        // ORCH-760's switch as the supervisor reads it, for the runtime factory too (RUN-486)
+        let fresh_run: bool;
         let sup = {
             let host = ferb_daemon::areas_b::core::Host {
                 home: home.clone(),
@@ -729,6 +731,7 @@ impl Daemon {
                 Some(o) => o.supervisor_reads(real),
                 None => real,
             };
+            fresh_run = reads.fresh_run();
             // the inventory walk's protection check (`roots.protection`), the same lists the gateway was given
             let sup_protection = Arc::new(ferb_gateway::gateway::SyncProtection(
                 gateway::protection(&config, &opts.user_home, &home, opts.app_bundle.as_deref())
@@ -890,6 +893,7 @@ impl Daemon {
                 tools: tool_parts.clone(),
                 claude_proxy: claude_proxy.clone(),
                 switch: Arc::new(supervisor::Switch(sup.supervisor.clone())),
+                fresh_run,
             },
             a_cell,
         );

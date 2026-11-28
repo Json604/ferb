@@ -222,12 +222,29 @@ pub struct RealFactory {
     pub refusals: Arc<Refusals>,
     pub claude_cli: Option<PathBuf>,
     pub proxy: Option<Arc<dyn ferb_runtimes::claude::ToolProxy>>,
+    /// ORCH-760's switch as the supervisor reads it (`Reads::fresh_run`): on, no request of any run is rewritten
+    /// (RUN-486).
+    pub fresh_run: bool,
 }
 
-/// RUN-468: how a tool loop's earlier screens and large reads are compacted, by the owner's numbers (RUN-471). Claude
-/// Code and the API loop only: Codex runs are left out for now (RUN-472).
-pub fn compaction() -> Option<ferb_runtimes::compact::Policy> {
-    Some(ferb_runtimes::compact::Policy::OWNERS)
+/// RUN-468: how a tool loop's earlier screens and large reads are compacted, by the owner's numbers (RUN-471), in
+/// Claude Code's relay and the API loop. Codex's requests are never rewritten.
+// decision: RUN-486 — FERB's request rewriting is retired with the fresh run: none once the fresh run is on
+pub fn compaction(fresh_run: bool) -> Option<ferb_runtimes::compact::Policy> {
+    (!fresh_run).then_some(ferb_runtimes::compact::Policy::OWNERS)
+}
+
+/// RUN-485, RUN-487: the size at which a worker-mode run's runtime compacts its own conversation, from the limits the
+/// worker's fresh run reads for the same build (`catalog::limits`, as `RealReads::make_runtime` gives the worker);
+/// None for a supervisor run (unchanged: Codex's out of reach, RUN-402; Claude Code's own default) or unknown
+/// limits (the worker refuses such a run before it starts).
+pub fn compact_at(b: &Build) -> Option<i64> {
+    if b.mode == "supervisor" {
+        return None;
+    }
+    ferb_runtimes::catalog::limits(&b.name, Some(&b.model), &b.home)
+        .ok()
+        .map(|l| ferb_worker::fresh_run::net(&l))
 }
 
 impl Factory for RealFactory {
@@ -272,6 +289,7 @@ impl Factory for RealFactory {
                     rt.on_cache_fallback = Some(h.fallback.clone());
                 }
                 rt.effort = b.effort.clone();
+                rt.compact_at = compact_at(b);
                 Ok(Built {
                     adapter: Arc::new(rt),
                     retried: none(),
@@ -301,7 +319,8 @@ impl Factory for RealFactory {
                 rt.effort = b.effort.clone();
                 rt.limit_s = b.limit_s;
                 rt.cli = self.claude_cli.clone();
-                rt.compaction = compaction();
+                rt.compaction = compaction(self.fresh_run);
+                rt.compact_at = compact_at(b);
                 Ok(Built {
                     adapter: Arc::new(rt),
                     retried: none(),
@@ -338,7 +357,9 @@ impl Factory for RealFactory {
                 rt.planner = b.planner;
                 // journal 24: the daemon runs its redactor on a provider's words too (rule 7)
                 rt.redact = Some(redact);
-                rt.compaction = compaction();
+                // the API loop has no compaction of its own: past the fresh run, a provider's window refusal ends the
+                // attempt as an overflow (RUN-487)
+                rt.compaction = compaction(self.fresh_run);
                 let retried = rt.retried.clone();
                 Ok(Built {
                     adapter: Arc::new(rt),
@@ -354,6 +375,71 @@ impl Factory for RealFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn build(name: &str, model: &str, mode: &str) -> Build {
+        Build {
+            home: PathBuf::from("/tmp/ferb-home-not-read"),
+            name: name.into(),
+            role: "worker".into(),
+            mode: mode.into(),
+            tool_names: vec![],
+            schema: Value::Null,
+            model: model.into(),
+            effort: None,
+            planner: false,
+            limit_s: None,
+            codex_binary: None,
+            cache_role: None,
+            cache_scope: String::new(),
+            cache_hooks: None,
+        }
+    }
+
+    // decision: RUN-485
+    #[test]
+    fn a_worker_runs_net_is_245k_or_90_percent_of_its_models_window_and_a_supervisor_run_has_none()
+    {
+        // 1M windows (Claude Code's and the API loop's Claude models)
+        assert_eq!(
+            compact_at(&build("claude", "opus", "worker")),
+            Some(245_000)
+        );
+        assert_eq!(
+            compact_at(&build("anthropic", "claude-opus-5-5", "worker")),
+            Some(245_000)
+        );
+        // a 200k window: 90%
+        assert_eq!(
+            compact_at(&build("anthropic", "claude-haiku-4-5", "worker")),
+            Some(180_000)
+        );
+        assert_eq!(compact_at(&build("claude", "opus", "supervisor")), None);
+        // Codex: its catalog's window as FERB reads it (272,000 x 95% = 258,400), 90% of it
+        let home = tempfile::tempdir().unwrap();
+        let mut codex = build("codex", "gpt-6-astra", "worker");
+        codex.home = home.path().to_path_buf();
+        // no catalog, so no documented window: nothing set (the worker refuses such a run itself)
+        assert_eq!(compact_at(&codex), None);
+        std::fs::create_dir_all(home.path().join("run")).unwrap();
+        std::fs::write(
+            home.path().join(format!("run/codex-bundled-{CODEX_VERSION}.json")),
+            r#"{"models": [{"slug": "gpt-6-astra", "context_window": 272000, "effective_context_window_percent": 95}]}"#,
+        )
+        .unwrap();
+        assert_eq!(compact_at(&codex), Some(232_560));
+        codex.mode = "supervisor".into();
+        assert_eq!(compact_at(&codex), None);
+    }
+
+    // decision: RUN-486
+    #[test]
+    fn requests_are_rewritten_only_while_the_fresh_run_is_off() {
+        assert_eq!(
+            compaction(false),
+            Some(ferb_runtimes::compact::Policy::OWNERS)
+        );
+        assert_eq!(compaction(true), None);
+    }
 
     #[test]
     fn the_tool_bridge_is_this_program_again() {

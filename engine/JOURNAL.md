@@ -16029,3 +16029,95 @@ refuses it). ferb-context's parity tests pass unchanged with the named differenc
 
 **Unverified.** No model run on any runtime; that Codex sends the schema strict (inferred); a live plan on the
 installed build.
+
+## 2026-11-28 · 296 · Each runtime's own compaction is the net above the fresh run; FERB's request rewriting goes with the fresh run (T-1333)
+
+**Why (owner, 2026-11-28).** ORCH-719 item 4 and the plan's step 4. The owner on the net: "yeah works, but why not make
+codex to same our compaction??? - only if thats better, also 90% is good too": every runtime's own compaction is the
+safety net at 245k tokens, or 90% of a smaller model's window, so it always sits above the fresh run (200k or 70%,
+ORCH-760). The plan's "60% of a smaller window" was an agent's number and fell under the 70% fresh run (journal 291's
+"Found, not built"). On RUN-470: "ok lets retire", on the step "RUN-470 off by default; RUN-472 superseded": it goes
+off in FERB.app in the change that turns the fresh run on.
+
+**What each runtime did before (read, not inferred unless said).**
+- Codex: supervisor runs `-c model_auto_compact_token_limit=1000000000000` (NO_AUTO_COMPACT, RUN-402, codex/mod.rs:72,
+  :376); worker runs nothing, so Codex's own default. The key is a `ConfigToml` field of the pinned Codex 0.166.0 (its
+  binary's strings: `model_context_window`, `model_auto_compact_token_limit`, `model_auto_compact_token_limit_scope`,
+  `model_post_turn_compact_threshold_percent`), and FERB already passes it under `--strict-config`. Its bundled catalog
+  has `"auto_compact_token_limit": null` and `context_window` 272,000 for gpt-6-astra. What Codex does with a null
+  (I recall codex-rs taking 90% of `context_window`, and capping a configured limit there) is not verified in 0.166.0.
+- Claude Code 2.1.310: FERB set nothing. Read from the bundled program's code (`strings` of FERB.app's
+  `claude-code-darwin-arm64/claude`, version 2.1.310): the compaction threshold is `window - min(maxOutputTokens,
+  20000) - 13000`, or with `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=p` the lower of that and `p%` of the window less the reply
+  room; the window is `min(model window, CLAUDE_CODE_AUTO_COMPACT_WINDOW)` when that is set (source "env", 100k..1M,
+  outside taken as the bound), else a setting, server data, an experiment or the model's default. There is no knob in
+  absolute tokens for the threshold itself; the window setting gives one exactly, since its reply room is 20,000 for
+  every model FERB lists (Claude Code's table: 128k or 64k max output). Its own compaction is announced in stream-json
+  as `{"type": "system", "subtype": "compact_boundary", "compact_metadata": {"trigger", "pre_tokens", ...}}`; FERB read
+  only `init` system messages.
+- FERB's API loop: RUN-470's compactor (when ferbd gives a policy) was its only one.
+
+**What (RUN-485 owner, RUN-486 owner, RUN-487 agent).**
+- One number: `ferb_worker::fresh_run::net(limits)` = min(245,000, 90% of `context_window`) (fresh_run.rs:33-42), beside
+  `threshold`, from the same window, so net > fresh run for every window (tested 8k..2M).
+- ferbd's factory (compose/runtimes.rs:241 `compact_at`) gives every worker-mode build the net of
+  `catalog::limits(name, model, home)`, the source `RealReads::make_runtime` gives the worker for its fresh run; a
+  supervisor build gets none; unknown limits none (the worker refuses such a run before it starts).
+- Codex (codex/mod.rs:377): a worker run adds `-c model_auto_compact_token_limit=N`. Supervisor runs keep
+  NO_AUTO_COMPACT (planner runs are never compacted; their context is bounded by ORCH-724). For gpt-6-astra FERB's
+  window is 272,000 x 95% = 258,400, so N = 232,560 (fresh run 180,880).
+- Claude Code (claude/mod.rs:94-107, :399): a worker run gets `CLAUDE_CODE_AUTO_COMPACT_WINDOW = N + 33,000` (278,000
+  for 245k), so it compacts at N; on a model whose own window is under that, at its window less 33,000 (a 200k model:
+  167,000, above the 140k fresh run). Its `compact_boundary` is now a `Compacted` event `{"by": "claude", "trigger",
+  "context_tokens_before"}` (claude/mod.rs:964), as Codex's `contextCompaction` already was, so the worker records a
+  `model.compacted` span and the run's next looks go whole (ORCH-753).
+- The API loop: no compaction of its own once the rewriting is off. Its net is the fresh run past 200k/70% after 10
+  calls; past that (a run held by an open question, or under 10 calls) the provider's window refusal ends the attempt
+  as `Overflowed` (api/mod.rs:1257 for Anthropic and OpenAI; Google's `window_exceeded` is always false, so there it is a
+  plain provider error). Ending a run at the net regardless of the 10-call rule was not built: an attempt whose first
+  context is already past the net would end every new run at its first event, and the 10 calls are the owner's.
+- The retirement (RUN-486): `compaction(fresh_run)` (compose/runtimes.rs:233) is RUN-470's policy only while the switch
+  is off; ferbd reads the switch once from the supervisor's `Reads::fresh_run` (compose/mod.rs:734, carried by
+  `areas::Shared` to `RealFactory`), so the one switch that turns the fresh run on in FERB.app turns the rewriting off in
+  Claude Code's relay and the API loop. FERB.app today (`RealReads`, false): unchanged. Codex was never rewritten.
+- kb: RUN-485, RUN-486 (supersedes RUN-470 and RUN-472), RUN-487; RUN-470's four batching tests now cite RUN-486 (the
+  rewriting kept while the switch is off). T-1333 deleted (no task named it in `after`). kb/plans/context.md item 4:
+  90% (owner), the retirement's words. STATUS row.
+
+**Changes FERB.app's runs today.** Codex and Claude Code worker runs (checker runs too: worker mode) start with the
+net, where they had their programs' own defaults. Nothing else in FERB.app changes until the fresh-run switch flips.
+
+**Model-facing and owner-facing text.** None new. The `Compacted` event's data is a record.
+
+**Checked** (worktree, own target folder, `nice -n 10`, no model, no real home):
+- ferb-worker tests/compaction_net.rs (1): the net per window, always above the fresh run.
+- ferb-runtimes tests/compaction_net.rs (1): Codex's worker argv at 245,000 and 115,200, none without a net, a
+  supervisor's NO_AUTO_COMPACT only. tests/claude.rs (+3): the window env at 278,000, 148,200 and the 100,000 floor,
+  none when not given or for a planner turn; the relay asked to rewrite only with a policy; a `compact_boundary` read
+  as one Compacted event. tests/api.rs (+1, the RUN-468 test now through a shared `worker_loop`): with no policy no
+  Compacted event and every request the start of the next, item for item. `claude_matches_python`,
+  `codex_matches_python`, `api_matches_python` unchanged (no recording sets either field). All of `cargo test -p
+  ferb-runtimes` passes.
+- ferbd lib `compose::runtimes` (+2): the net per build (Claude 245,000; claude-haiku-4-5 180,000; Codex from an invented
+  catalog 232,560, none without one; supervisors none); `compaction(true)` is None. ferbd `seams_wired` (3),
+  `fresh_run` (5), `every_method_answers` (2) pass.
+- `./gate.sh fmt`, `./gate.sh lint` (exit 0), `kb lock`, `kb gen`, `kb check` ok. Not run: `./gate.sh test`,
+  `./gate.sh portable` (ferb-worker gained only std code).
+
+**Unverified.**
+- No live run: that Codex 0.166.0 compacts at the configured limit (and what its null default is), and that Claude Code
+  in FERB's stream-json mode compacts at the window setting, are read from their programs, not seen.
+- Claude Code's reply room is its own `maxOutputTokens` for the model; FERB assumes it is at least 20,000 (true for its
+  table's 5.5 models). `CLAUDE_CODE_MAX_OUTPUT_TOKENS` is not set by FERB.
+- Claude Code's precompute (it may start a summary at 80% of its effective window on windows of 200k and more,
+  flag-controlled) is its own behaviour, unchanged in kind; whether it runs in SDK mode is not checked.
+- The tests weren't shown failing with the change undone.
+
+**Open, waiting on the owner (agent findings).**
+- RUN-468 (owner, active) says an older look is "sent only as a line" once a newer one exists. With the rewriting
+  retired, that holds only through ORCH-753 (a repeated look sends what changed) and the fresh run; older screenshots
+  stay in a run's history until then. RUN-468 is not superseded here: that is his call.
+- PROJ-517 (owner) says "Codex compaction (T-1291; RUN-472 stands)". RUN-472 is now superseded on his word; the clause
+  is stale. Codex's own compaction setting is not T-1291's relay compaction.
+- The API loop has no own compaction. A provider-side one (Anthropic's server-side context editing, OpenAI's Responses
+  compaction) would be a real net there; not researched against the pinned versions, not built.

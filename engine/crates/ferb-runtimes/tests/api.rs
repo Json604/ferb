@@ -373,9 +373,11 @@ async fn api_matches_python() {
     );
 }
 
-// decision: RUN-468
-#[tokio::test]
-async fn a_worker_loops_earlier_looks_at_a_window_are_compacted_in_its_own_requests() {
+/// A worker's loop of four looks at one window and an answer, against a stand-in server; the compacted events and the
+/// five request bodies the server got.
+async fn worker_loop(
+    compaction: Option<ferb_runtimes::compact::Policy>,
+) -> (Vec<String>, Vec<Value>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
     let requests = Arc::new(Mutex::new(Vec::new()));
@@ -414,13 +416,7 @@ async fn a_worker_loops_earlier_looks_at_a_window_are_compacted_in_its_own_reque
     rt.monotonic = Arc::new(|| 0.0);
     rt.origin = Some(origin);
     rt.token_hex = counter();
-    rt.compaction = Some(ferb_runtimes::compact::Policy {
-        start_tokens: 0,
-        gain_tokens: 1,
-        keep_steps: 1,
-        read_chars: 100_000,
-        read_age: 100,
-    });
+    rt.compaction = compaction;
     rt.clock = Arc::new(|| "10:00:00".to_string());
     let request =
         request_of(&json!({"system": "FERB", "parts": ["the owner's words"], "cacheable": 1}));
@@ -442,16 +438,32 @@ async fn a_worker_loops_earlier_looks_at_a_window_are_compacted_in_its_own_reque
         .iter()
         .map(|r| serde_json::from_str(r["body"].as_str().unwrap()).unwrap())
         .collect();
+    srv.abort();
+    (kinds, bodies)
+}
+
+fn outputs(b: &Value) -> Vec<String> {
+    b["input"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["type"] == "function_call_output")
+        .map(|i| i["output"].as_str().unwrap().chars().take(40).collect())
+        .collect()
+}
+
+// decision: RUN-468
+#[tokio::test]
+async fn a_worker_loops_earlier_looks_at_a_window_are_compacted_in_its_own_requests() {
+    let (kinds, bodies) = worker_loop(Some(ferb_runtimes::compact::Policy {
+        start_tokens: 0,
+        gain_tokens: 1,
+        keep_steps: 1,
+        read_chars: 100_000,
+        read_age: 100,
+    }))
+    .await;
     assert_eq!(bodies.len(), 5);
-    let outputs = |b: &Value| -> Vec<String> {
-        b["input"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|i| i["type"] == "function_call_output")
-            .map(|i| i["output"].as_str().unwrap().chars().take(40).collect())
-            .collect()
-    };
     let line = "FERB: an earlier snapshot of X (window 7";
     // request 3 is the first with a superseded look a call old; each later one adds the look before the newest
     assert_eq!(kinds, ["compacted 1", "compacted 1", "compacted 1"]);
@@ -466,7 +478,30 @@ async fn a_worker_loops_earlier_looks_at_a_window_are_compacted_in_its_own_reque
         bodies[4]["input"][0], bodies[0]["input"][0],
         "the owner's words are as sent"
     );
-    srv.abort();
+}
+
+// decision: RUN-486
+#[tokio::test]
+async fn with_the_fresh_run_on_the_api_loop_never_rewrites_its_own_requests() {
+    // ferbd's factory gives no policy once the fresh run is on: every look goes again as it was
+    let (kinds, bodies) = worker_loop(None).await;
+    assert!(kinds.is_empty(), "{kinds:?}");
+    assert_eq!(bodies.len(), 5);
+    let last = outputs(&bodies[4]);
+    assert_eq!(last.len(), 4);
+    assert!(
+        last.iter().all(|o| o.starts_with("{\"app\": \"X\"")),
+        "every look whole: {last:?}"
+    );
+    let last_input = bodies[4]["input"].as_array().unwrap();
+    for (i, b) in bodies.iter().enumerate() {
+        let input = b["input"].as_array().unwrap();
+        assert_eq!(
+            input[..],
+            last_input[..input.len()],
+            "request {i} is the start of the last one, item for item"
+        );
+    }
 }
 
 // ---- RUN-480 (kb/plans/front-door.md, step 4): a plain-mode run (a supervisor run with no answer form) streams its

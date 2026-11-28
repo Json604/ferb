@@ -86,6 +86,26 @@ pub fn limits_for(model: Option<&str>) -> Result<ModelLimits, FerbError> {
     })
 }
 
+/// RUN-487: the pinned Claude Code's setting for the window its own compaction works within (100k to 1M tokens,
+/// capped at the model's own window). Read from Claude Code 2.1.310's bundled code: it compacts a conversation once
+/// it reaches that window less its reply room (the model's max output, at most [`REPLY_ROOM`]) less
+/// [`COMPACT_BUFFER`]. This setting comes before Claude Code's own default and any window its server or settings
+/// name.
+pub const AUTO_COMPACT_WINDOW: &str = "CLAUDE_CODE_AUTO_COMPACT_WINDOW";
+/// Claude Code 2.1.310: the reply room its compaction keeps, at most (every model FERB lists has 64k or more).
+pub const REPLY_ROOM: i64 = 20_000;
+/// Claude Code 2.1.310: what its compaction keeps free below the window less the reply room.
+pub const COMPACT_BUFFER: i64 = 13_000;
+/// Claude Code 2.1.310: the window setting's bounds (a value outside is taken as the bound).
+pub const WINDOW_BOUNDS: (i64, i64) = (100_000, 1_000_000);
+
+/// RUN-487: the window to give Claude Code so that it compacts at `at` tokens. Claude Code takes the lower of it and
+/// the model's own window, so on a model whose window is smaller than `at` plus the room it keeps, it compacts at its
+/// own window less that room (a 200k model: 167,000).
+pub fn auto_compact_window(at: i64) -> i64 {
+    (at + REPLY_ROOM + COMPACT_BUFFER).clamp(WINDOW_BOUNDS.0, WINDOW_BOUNDS.1)
+}
+
 /// RUN-476: the pinned Claude Code's switch for its own message breakpoints (the end of each request it sends).
 /// "5m" is the only value it takes; its system and FERB's own marker keep CLAUDE_CODE_PROMPT_CACHE_TTL's hour.
 pub const MESSAGES_TTL: (&str, &str) = ("CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL", "5m");
@@ -236,8 +256,12 @@ pub struct ClaudeRuntime {
     pub format_key: String,
     pub allowed: BTreeSet<String>,
     pub host: Host,
-    /// RUN-470: a worker's requests compacted through the relay; None sends every result again on every call.
+    /// RUN-470: a worker's requests compacted through the relay; None sends every result again on every call (and
+    /// always once the fresh run is on, RUN-486).
     pub compaction: Option<crate::compact::Policy>,
+    /// RUN-485, RUN-487: a worker run's own compaction at this many tokens (`ferb_worker::fresh_run::net`), through
+    /// [`auto_compact_window`]; None leaves Claude Code's own default. Supervisor runs are unchanged.
+    pub compact_at: Option<i64>,
     /// FERB's capability names the run was given (a plain-mode tool event names its call's, RUN-480).
     pub tool_names: Vec<String>,
 }
@@ -303,6 +327,7 @@ impl ClaudeRuntime {
             allowed,
             host,
             compaction: None,
+            compact_at: None,
             tool_names: tool_names.to_vec(),
         }
     }
@@ -370,6 +395,13 @@ impl ClaudeRuntime {
         // later calls, seconds apart, still read it within five minutes
         if tail {
             env.insert(MESSAGES_TTL.0.to_string(), MESSAGES_TTL.1.to_string());
+        }
+        // decision: RUN-487 — a worker run's own compaction is the safety net above FERB's fresh run (RUN-485)
+        if let (Mode::Worker, Some(at)) = (self.mode, self.compact_at) {
+            env.insert(
+                AUTO_COMPACT_WINDOW.to_string(),
+                auto_compact_window(at).to_string(),
+            );
         }
         let mut mcp = None;
         if self.mode == Mode::Worker || token_file.is_some() {
@@ -928,6 +960,17 @@ async fn inner_events(run: &Arc<ClaudeRun>, client: &Client, y: &mut Yielder) ->
                         return Ok(());
                     }
                     run.lock().checked_auth = true;
+                }
+                // decision: RUN-487 — Claude Code compacted the conversation itself (its compact_boundary): reported
+                // as Codex's own compaction is, so the run's next looks go whole (ORCH-753)
+                if subtype.as_str() == Some("compact_boundary") {
+                    let meta = data.get("compact_metadata").cloned().unwrap_or(Value::Null);
+                    y.emit(event(
+                        K::Compacted,
+                        json!({"by": "claude", "trigger": meta.get("trigger").cloned().unwrap_or(Value::Null),
+                               "context_tokens_before": meta.get("pre_tokens").cloned().unwrap_or(Value::Null)}),
+                    ))
+                    .await?;
                 }
             }
             Message::Stream {

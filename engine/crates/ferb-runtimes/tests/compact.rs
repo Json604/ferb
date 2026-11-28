@@ -1,6 +1,7 @@
 //! RUN-468..RUN-470: a tool loop's earlier screens and large reads, compacted in batches. Stand-ins only: invented
 //! results, the wire shapes as Claude Code and FERB's API loop write them (and the Responses shape as Codex 0.166.0 sent
-//! it to a stand-in server, for when Codex joins: RUN-472), and the relay against a stand-in upstream on 127.0.0.1.
+//! it to a stand-in server; Codex's requests are never rewritten, RUN-486), and the relay against a stand-in upstream
+//! on 127.0.0.1. The rewriting runs only while the fresh run is off (RUN-486).
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -328,7 +329,7 @@ fn a_closed_tabs_last_look_becomes_an_old_read() {
         .starts_with("FERB: this browser_snapshot result from 10:00:01 ("));
 }
 
-// decision: RUN-470
+// decision: RUN-486 — the batched rewriting, kept while the fresh run is off
 #[test]
 fn compaction_waits_for_its_size_and_gain_and_the_plan_stays_the_same_between() {
     let policy = Policy {
@@ -404,7 +405,7 @@ fn anthropic_body(results: &[(&str, &str, String, bool)]) -> Value {
     json!({"model": "m", "system": [{"type": "text", "text": "FERB"}], "messages": messages})
 }
 
-// decision: RUN-470
+// decision: RUN-486 — the batched rewriting, kept while the fresh run is off
 #[test]
 fn the_anthropic_shape_reads_and_rewrites_tool_results_only() {
     let body = anthropic_body(&[
@@ -557,7 +558,7 @@ async fn post(url: &str, body: Vec<u8>, encoding: Option<&str>) {
     let _ = resp.bytes().await;
 }
 
-// decision: RUN-470
+// decision: RUN-486 — the batched rewriting, kept while the fresh run is off
 #[tokio::test]
 async fn the_relay_compacts_only_a_registered_runs_history_and_keeps_its_bytes_between_compactions()
 {
@@ -665,7 +666,7 @@ async fn the_relay_compacts_only_a_registered_runs_history_and_keeps_its_bytes_b
     server.abort();
 }
 
-// decision: RUN-470
+// decision: RUN-486 — the batched rewriting, kept while the fresh run is off
 #[tokio::test]
 async fn claude_codes_relay_still_records_tool_names_and_compacts_messages() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

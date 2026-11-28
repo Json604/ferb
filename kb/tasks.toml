@@ -799,14 +799,6 @@ status = "open"
 why = "Owner asked 2026-11-24. PHN-421/614: a small sender he runs; the Mac calls it when the phone's app is closed; no words, only the question encrypted for that phone. Needs: where it runs, FCM and APNs keys, each phone's push token at pairing, the Mac's authenticated call. T-1247 is the iPhone half."
 decisions = ["PHN-421", "PHN-614", "PHN-566"]
 
-[T-1333]
-title = "Context step 4: RUN-470 request rewriting off by default; RUN-472 superseded"
-area = "runtimes"
-kind = "build"
-status = "open"
-why = "ORCH-719 (owner 2026-11-25); the design and its numbers are in kb/plans/context.md, step order there."
-decisions = ["ORCH-719"]
-
 [T-1339]
 title = "Front door step 2: use the answer on arrival, close after; fix Claude's doubled answer"
 area = "runtimes"

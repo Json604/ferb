@@ -334,6 +334,9 @@ pub struct Shared {
     pub claude_proxy: Option<Arc<dyn ferb_runtimes::claude::ToolProxy>>,
     /// The supervisor's runtime offer and switch (`runtime_offer`, `answer_runtime_switch`).
     pub switch: Arc<dyn runtimes::Supervisor>,
+    /// ORCH-760's switch as the supervisor's reads say (`Reads::fresh_run`); the runtime factory leaves every request
+    /// unrewritten when it is on (RUN-486).
+    pub fresh_run: bool,
 }
 
 /// Group B as built: its areas' deps and the parts the daemon's start and shutdown use.
@@ -990,6 +993,7 @@ pub fn group_b(
         }))),
         claude_cli: ferb_daemon::areas_b::runtimes::Programs::claude_cli(programs.as_ref()).ok(),
         proxy: s.claude_proxy.clone(),
+        fresh_run: s.fresh_run,
     });
     let rt_deps = rt_deps_partial(factory);
     let rt = runtimes::Runtimes::new(host.clone(), rt_deps.clone());

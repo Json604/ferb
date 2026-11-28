@@ -70,6 +70,9 @@ pub const SKILLS_OFF: [&str; 4] = [
 ];
 /// RUN-402: a supervisor run's automatic compaction out of reach.
 pub const NO_AUTO_COMPACT: [&str; 2] = ["-c", "model_auto_compact_token_limit=1000000000000"];
+/// RUN-487: the pinned Codex's setting for the size at which it compacts a thread itself (a `ConfigToml` key of Codex
+/// 0.166.0, the one NO_AUTO_COMPACT sets; accepted under `--strict-config`).
+pub const AUTO_COMPACT_KEY: &str = "model_auto_compact_token_limit";
 /// RUN-407.
 pub const MCP_STARTUP_TIMEOUT_S: u64 = 120;
 pub const MCP_TOOL_TIMEOUT_S: u64 = 7 * 24 * 3600;
@@ -205,6 +208,9 @@ pub struct CodexRuntime {
     pub on_cache_fallback: Option<TaskNote>,
     /// catalog.run_effort; None keeps the model's default (a supervisor run then sends low).
     pub effort: Option<String>,
+    /// RUN-485, RUN-487: a worker run's own compaction at this many tokens (`ferb_worker::fresh_run::net`), as
+    /// Codex's `model_auto_compact_token_limit`; None leaves Codex's default. A supervisor run keeps NO_AUTO_COMPACT.
+    pub compact_at: Option<i64>,
     /// The clock the run's timing reads (RUN-419, RUN-420).
     pub monotonic: Clock,
     pub allowed: BTreeSet<String>,
@@ -246,6 +252,7 @@ impl CodexRuntime {
             on_cache_skipped: None,
             on_cache_fallback: None,
             effort: None,
+            compact_at: None,
             monotonic: Arc::new(monotonic_now),
             allowed,
             host,
@@ -367,6 +374,10 @@ pub fn command(
     if rt.mode == Mode::Supervisor {
         cmd.extend(rt.supervisor_settings());
         cmd.extend(NO_AUTO_COMPACT.iter().map(|s| s.to_string()));
+    } else if let Some(at) = rt.compact_at {
+        // decision: RUN-487 — a worker run's own compaction is the safety net above FERB's fresh run (RUN-485)
+        cmd.push("-c".into());
+        cmd.push(format!("{AUTO_COMPACT_KEY}={at}"));
     }
     if rt.mode == Mode::Worker || token_file.is_some() {
         cmd.extend(rt.mcp_settings(token_file)?);

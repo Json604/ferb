@@ -6,7 +6,8 @@
 //! (`RunControl::context_tokens`, the same shape for Codex, Claude Code and FERB's API loop); the decision is the
 //! worker's, the same for every runtime. Never while a question, confirmation or sealed fill is open
 //! (`WorkerHost::fresh_run_held`); a run ends this way only after [`MIN_CALLS`] tool calls of its own; it is not one
-//! of the step's attempts; past [`ALARM_PAST`] in one attempt FERB journals an alarm and goes on.
+//! of the step's attempts; past [`ALARM_PAST`] in one attempt FERB journals an alarm and goes on. Above it, each
+//! runtime's own compaction is the safety net at [`net`] (owner, RUN-485).
 
 use ferb_core::types::ModelLimits;
 use serde_json::{json, Value};
@@ -26,6 +27,18 @@ pub const NOTE_TOKENS: usize = 1_500;
 /// window too small for 200k to be 70% of it.
 pub fn threshold(limits: &ModelLimits) -> i64 {
     AT_MOST.min(limits.context_window.saturating_mul(WINDOW_PERCENT) / 100)
+}
+
+/// The runtime's own compaction, the safety net above the fresh run, on every runtime (owner, RUN-485).
+pub const NET_AT_MOST: i64 = 245_000;
+/// ... or this share of a smaller model's window (owner, RUN-485).
+pub const NET_WINDOW_PERCENT: i64 = 90;
+
+/// The size, in tokens, at which a worker run's runtime compacts its own conversation: 245k, or 90% of a smaller
+/// window; always above [`threshold`] for the same limits. The window is the one the fresh run reads
+/// (`context_window`), so the two never cross. Each runtime is given it at start (RUN-487).
+pub fn net(limits: &ModelLimits) -> i64 {
+    NET_AT_MOST.min(limits.context_window.saturating_mul(NET_WINDOW_PERCENT) / 100)
 }
 
 /// What a run ended for a fresh one had reached.

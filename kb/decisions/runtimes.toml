@@ -639,7 +639,8 @@ paths = ["engine/crates/ferb-runtimes/src/compact.rs"]
 title = "Compaction keeps the cache: the plan grows only in batches, the same bytes after"
 by = "agent"
 date = 2026-11-22
-status = "active"
+status = "superseded"
+superseded_by = "RUN-486"
 rule = "For RUN-468. A run's plan grows only when the request is past start_tokens and the new lines remove at least gain_tokens; a line once made is sent with the same bytes on every later request, so each compaction breaks the provider's cache once. The API loop edits its own request; Claude Code's requests are edited in FERB's relay they already pass through. Each compaction is a model.compacted span with by \"ferb\". Planner runs are never compacted."
 why = "Providers cache the unchanged start of a request: replacing early results on every step would make every step a cache miss."
 live = ["LIVE-1177"]
@@ -660,7 +661,8 @@ paths = ["engine/crates/ferb-runtimes/src/compact.rs", "engine/crates/ferbd/src/
 title = "Codex runs are left out of compaction for now"
 by = "owner"
 date = 2026-11-22
-status = "active"
+status = "superseded"
+superseded_by = "RUN-486"
 words = "numbers ok, leave codex out for now"
 words_source = "Owner 2026-11-22, shown that compacting Codex runs needs their requests to the ChatGPT backend routed through a FERB relay"
 rule = "For RUN-468. Only Claude Code runs and FERB's API loop are compacted; a Codex run is started, and talks to its backend, exactly as before. Codex compaction comes later, checked live with the owner (T-1291)."
@@ -788,3 +790,35 @@ status = "active"
 rule = "For ORCH-735, refining RUN-446 for plain mode only. In a run with no answer form, after one or more tool calls the gateway accepted, an end with no final text is a normal end (the worker returns the streamed text, maybe empty); Claude Code and the API loop send no follow-up after a plain-mode tool call. With no accepted call, RUN-446 and the empty-answer failure stand. Answer-form runs are unchanged."
 why = "Live 2026-11-27 on Codex: \"stop all tasks\" made its stops and ended with no text; the run was recorded as a missing answer, and on Claude and the API loop the follow-up would cost a request."
 paths = ["engine/crates/ferb-worker/src/worker.rs", "engine/crates/ferb-runtimes/src/claude/mod.rs", "engine/crates/ferb-runtimes/src/api/mod.rs"]
+
+[RUN-485]
+title = "Each runtime's own compaction is the net above the fresh run: 245k, or 90% of a smaller window"
+by = "owner"
+date = 2026-11-28
+status = "active"
+words = "yeah works, but why not make codex to same our compaction??? - only if thats better, also 90% is good too"
+words_source = "Owner 2026-11-28, on each runtime's own compaction as the net above the fresh run on every runtime (the plan said 245k, or 60% of a smaller window)"
+rule = "For ORCH-719 item 4. A worker run's runtime compacts its own conversation as a safety net at 245,000 tokens, or 90% of a smaller model's context window, so it always sits above FERB's fresh run (200k or 70%, ORCH-760). It replaces the plan's 60% of a smaller window (an agent's number). How each runtime is given it: RUN-487."
+paths = ["engine/crates/ferb-worker/src/fresh_run.rs", "engine/crates/ferbd/src/compose/runtimes.rs"]
+
+[RUN-486]
+title = "FERB's rewriting of a run's request history is retired with the fresh run; Codex is never rewritten"
+by = "owner"
+date = 2026-11-28
+status = "active"
+words = "ok lets retire"
+words_source = "Owner 2026-11-28 on kb/plans/context.md step 4, \"RUN-470 off by default; RUN-472 superseded\": it goes off in FERB.app in the change that turns the fresh run on"
+supersedes = ["RUN-470", "RUN-472"]
+rule = "For ORCH-719. RUN-470's batched rewriting of a worker run's earlier results (Claude Code's requests in FERB's relay, the API loop's own; RUN-471's numbers) runs only while the fresh run (ORCH-760) is off, as FERB.app has it today; once the fresh-run switch is on, no runtime's requests are rewritten. Codex's requests are never rewritten: it gets FERB's fresh run like every runtime, and its own compaction as the net (RUN-485)."
+why = "One path for every AI: the fresh run's code-built note works the same on each runtime, and Anthropic refuses edited histories on its newest models (RUN-478)."
+paths = ["engine/crates/ferbd/src/compose/runtimes.rs", "engine/crates/ferbd/src/compose/mod.rs", "engine/crates/ferb-runtimes/src/compact.rs"]
+
+[RUN-487]
+title = "How each runtime gets the net: Codex's limit, Claude Code's window, the API loop's overflow"
+by = "agent"
+date = 2026-11-28
+status = "active"
+rule = "For RUN-485. ferbd's factory gives each worker-mode run ferb_worker::fresh_run::net of catalog::limits for its build (the worker's own source). Codex: -c model_auto_compact_token_limit=N. Claude Code 2.1.310: CLAUDE_CODE_AUTO_COMPACT_WINDOW=N+33,000 (it compacts at that window, capped at the model's, less 20,000 reply room and 13,000), and its compact_boundary is a Compacted event (by claude) as Codex's is. The API loop has none: a provider's window refusal ends the attempt as an overflow. Supervisor runs are unchanged."
+why = "One function and one window source, so the net never falls under the fresh run; each runtime's own setting is the only net that edits no history."
+evidence = "ferb-runtimes tests/compaction_net.rs (Codex's argv) and tests/claude.rs (env, compact_boundary); ferbd compose::runtimes tests (the net per build); ferb-worker tests/compaction_net.rs. Claude Code's formula read from its bundled 2.1.310 code; not run live."
+paths = ["engine/crates/ferb-runtimes/src/codex/mod.rs", "engine/crates/ferb-runtimes/src/claude/mod.rs", "engine/crates/ferbd/src/compose/runtimes.rs"]
