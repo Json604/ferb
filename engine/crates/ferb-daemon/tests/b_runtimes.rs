@@ -1018,7 +1018,12 @@ async fn codex_cache_roles_and_their_journal_lines() {
 
 /// A home signed in to Codex and Claude, so every runtime of the catalog builds.
 fn signed_in_everywhere() -> Setup {
-    let st = setup("", None, false);
+    signed_in_with("")
+}
+
+/// [`signed_in_everywhere`] with this config.toml.
+fn signed_in_with(config: &str) -> Setup {
+    let st = setup(config, None, false);
     let auth = st.home.path().join("codex-home/auth.json");
     std::fs::create_dir_all(auth.parent().unwrap()).unwrap();
     std::fs::write(&auth, "{\"tokens\":{}}").unwrap();
@@ -1055,6 +1060,45 @@ fn files_that_build_runtimes() -> BTreeSet<String> {
                             .to_string(),
                     );
                 }
+            }
+        }
+    }
+    out
+}
+
+/// The files under engine/crates (tests and test modules left out) that start a runtime's run: `.start(task,
+/// request ...)` in any spacing.
+fn files_that_start_runs(crates: &Path) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut stack = vec![crates.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for e in std::fs::read_dir(&dir).unwrap() {
+            let p = e.unwrap().path();
+            let name = p.file_name().unwrap().to_string_lossy().to_string();
+            if p.is_dir() {
+                if !["tests", "target", "benches", "examples"].contains(&name.as_str()) {
+                    stack.push(p);
+                }
+                continue;
+            }
+            if !name.ends_with(".rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&p).unwrap();
+            let code = text.split("#[cfg(test)]").next().unwrap_or_default();
+            let flat: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+            let starts = flat.match_indices(".start(").any(|(at, _)| {
+                let rest = flat[at + ".start(".len()..].trim_start_matches('&');
+                rest.strip_prefix("task,")
+                    .is_some_and(|r| r.trim_start_matches('&').starts_with("request"))
+            });
+            if starts {
+                out.insert(
+                    p.strip_prefix(crates)
+                        .unwrap()
+                        .to_string_lossy()
+                        .to_string(),
+                );
             }
         }
     }
@@ -1153,6 +1197,116 @@ fn every_model_call_on_every_runtime_has_a_fixed_cache_key_or_a_named_reason() {
             u.runtime
         );
     }
+}
+
+/// RUN-490's guard for the settings a call's kind shares (the parity audit, journal 300): every call of
+/// [`cache::MODEL_CALLS`], built on every runtime of the catalog with and without the owner's per-role efforts, sends
+/// its job's effort (the owner's planner effort for every chat-turn run: the planner's, the front door's, the task
+/// architect's; low for any other one-turn call; the owner's worker or checker effort, else the caller's) and gets its
+/// job's overall limit (none for a chat turn or a worker-mode run, 900 s for another one-turn call); the job the
+/// table states by hand is the one the build decides; and the call's site runs it through the shared path the table
+/// names. It failed before the fix on the front door (effort "low" and the 900 s limit with the owner's planner effort
+/// set), and would have on the task architect before RUN-490.
+// decision: RUN-460, RUN-462, ORCH-528, RUN-490, RUN-493
+#[test]
+fn every_model_call_gets_its_kinds_effort_and_limit_and_runs_through_a_shared_path() {
+    use runtimes::cache::{self, Job, Path as Via};
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    for call in cache::MODEL_CALLS.iter() {
+        let text = std::fs::read_to_string(crates.join(call.site)).unwrap();
+        // a learner's site is its factory: what it makes only ferb-learning's learning_call can run (below)
+        let through: &[&str] = match call.path {
+            Via::Run => &["run_call(", "run_worker("],
+            Via::Learning => &["learning_call(", "make_runtime"],
+            Via::Check => &["fn check_runtime(", "fn check_call("],
+        };
+        assert!(
+            through.iter().any(|n| text.contains(n)),
+            "{} ({}): its site doesn't run it through {:?}",
+            call.name,
+            call.site,
+            call.path
+        );
+    }
+    // a model run is started only by the shared paths (and the glue between the runtime traits): a new call that
+    // starts its runtime itself would skip the watchdog, the usage records, the clean-up and the answer check
+    let starters = files_that_start_runs(crates);
+    let shared: BTreeSet<String> = [
+        "ferb-worker/src/worker.rs",
+        "ferb-learning/src/calls.rs",
+        "ferb-daemon/src/areas_b/runtimes/mod.rs",
+        "ferb-runtimes/src/run.rs",
+        "ferb-runtimes/src/worker.rs",
+        "ferbd/src/compose/memory_loops.rs",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
+    let elsewhere: Vec<&String> = starters.difference(&shared).collect();
+    assert!(
+        elsewhere.is_empty(),
+        "files that start a model run outside the shared paths: {elsewhere:?}"
+    );
+    let mut misses = Vec::new();
+    for rt in ferb_runtimes::catalog::CATALOG.iter() {
+        let set = format!(
+            "[role_models]\norchestrator = {{runtime = \"{n}\", effort = \"planner-e\"}}\n\
+             worker = {{runtime = \"{n}\", effort = \"worker-e\"}}\n\
+             checker = {{runtime = \"{n}\", effort = \"checker-e\"}}\n",
+            n = rt.name
+        );
+        for (config, owners) in [(set.as_str(), true), ("", false)] {
+            let st = signed_in_with(config);
+            let area = Runtimes::new(st.home.host.clone(), st.deps.clone());
+            for call in cache::MODEL_CALLS.iter() {
+                let what = format!(
+                    "{} on {} ({})",
+                    call.name,
+                    rt.name,
+                    if owners {
+                        "the owner's efforts set"
+                    } else {
+                        "none set"
+                    }
+                );
+                let schema = call.form.schema();
+                let decided = cache::job(call.role, call.mode, &schema);
+                if decided != call.job {
+                    misses.push(format!("{what}: built as {decided:?}, is {:?}", call.job));
+                }
+                let (b, _) = area
+                    .build_runtime(
+                        rt.name,
+                        call.role,
+                        call.mode,
+                        &[],
+                        &schema,
+                        Some("asked-e"),
+                        rt.default_model,
+                        "",
+                    )
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                let (effort, limit) = match (call.job, owners) {
+                    (Job::ChatTurn, true) => ("planner-e", None),
+                    (Job::ChatTurn, false) => ("low", None),
+                    (Job::OneTurn, _) => ("low", Some(900.0)),
+                    (Job::Worker, true) => ("worker-e", None),
+                    (Job::Check, true) => ("checker-e", None),
+                    (Job::Worker | Job::Check, false) => ("asked-e", None),
+                };
+                if b.effort.as_deref() != Some(effort) || b.limit_s != limit {
+                    misses.push(format!(
+                        "{what}: effort {:?} and limit {:?}, its job's are {effort:?} and {limit:?}",
+                        b.effort, b.limit_s
+                    ));
+                }
+                if b.planner != (call.job == Job::ChatTurn) {
+                    misses.push(format!("{what}: planner {}", b.planner));
+                }
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
 /// ORCH-652's, ORCH-679's and ORCH-738's named differences: a report or check recorded against Python's schema,

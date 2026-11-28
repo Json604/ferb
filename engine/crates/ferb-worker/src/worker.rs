@@ -362,6 +362,8 @@ struct Cleanup<'a> {
     watch: Option<String>,
     /// An attempt (`_run_worker_once`): its token is revoked and its gateway counts forgotten.
     attempt: bool,
+    /// The started run's records: its task, the call's parent span and the runtime (RUN-477's usage at its end).
+    records: Option<(Option<String>, String, String)>,
 }
 
 impl<'a> Cleanup<'a> {
@@ -373,6 +375,7 @@ impl<'a> Cleanup<'a> {
             worker_id: worker_id.to_string(),
             watch: None,
             attempt: false,
+            records: None,
         }
     }
 }
@@ -402,7 +405,30 @@ impl Drop for Cleanup<'_> {
             runs.remove_worker_run(&self.worker_id);
             runs.remove_connection(&self.worker_id);
             if let Ok(handle) = tokio::runtime::Handle::try_current() {
-                handle.spawn(async move { control.cancel().await });
+                // decision: RUN-477, ORCH-731, RUN-493 — a call its caller dropped mid-run (a newer message, a stop of the task
+                // architect, a shutdown) closes its program, then records the usage no event carried, as every other
+                // end does; the shutdown's join (`closes_done`) waits for it
+                let host = self.worker.host.clone();
+                let records = self.records.take();
+                let job = handle.spawn(async move {
+                    control.cancel().await;
+                    if let Some((task, parent, runtime)) = records {
+                        record_unreported(
+                            host.as_ref(),
+                            control.as_ref(),
+                            task.as_deref(),
+                            &parent,
+                            &runtime,
+                        );
+                    }
+                });
+                let mut closing = self
+                    .worker
+                    .closing
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                closing.retain(|j| !j.is_finished());
+                closing.push(job);
             }
         }
         if let Some(watch) = self.watch.take() {
@@ -1314,6 +1340,7 @@ impl Worker {
             runtime: name.clone(),
             handle: handle.clone(),
             control: control.clone(),
+            parent_task_id: task.parent_id.clone(),
         };
         // registered and given its revision under the steering lock, as Python does it in one step
         let mut steering = match tree {
@@ -1322,6 +1349,11 @@ impl Worker {
         };
         self.runs.add_active(active.clone());
         cleanup.run = Some((handle.id.clone(), control.clone()));
+        cleanup.records = Some((
+            span_task(task).map(str::to_string),
+            call.parent_span.to_string(),
+            name.clone(),
+        ));
         let tell: Option<Tell> = match (&hooks.notify, tree) {
             (Some(n), _) => Some(n.clone()),
             (None, Some(t)) => {

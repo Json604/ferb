@@ -65,8 +65,8 @@ pub struct Build {
     pub model: String,
     /// The effort this call sends (catalog.run_effort); None: the runtime's default.
     pub effort: Option<String>,
-    /// The planner's job: its chat turn or the task architect's (no overall limit, the planner's effort, the API
-    /// loop's answer tool).
+    /// The planner's job ([`cache::Job::ChatTurn`]): the owner's chat turn, the planner's, the task architect's or the
+    /// front door's (no overall limit, the planner's effort; with an answer form, the API loop's answer tool).
     pub planner: bool,
     /// The call's one overall limit (catalog.call_limit).
     pub limit_s: Option<f64>,
@@ -586,12 +586,10 @@ impl Runtimes {
             return Err(RuntimeError::Ferb(FerbError::Ferb(words)));
         };
         let cfg = self.cfg();
-        // the planner's job: its chat turn's form, or the task architect's (ORCH-762), which writes the hand-off's task
-        // the planner wrote before it (the owner's planner effort, no overall limit, the API loop's answer tool)
-        let planner = role == "orchestrator"
-            && mode == "supervisor"
-            && (schema == supervisor_schema()
-                || *schema == ferb_context::schemas::architect_schema());
+        // the planner's job, decided once for every call (cache::job): the owner's chat turn, whichever form its run
+        // has (the planner's, the task architect's, ORCH-762, or the front door's plain run, ORCH-735): the owner's
+        // planner effort and no overall limit; the API loop's answer tool only with a form (the factory)
+        let planner = cache::job(role, mode, schema) == cache::Job::ChatTurn;
         let sent = if fixed_effort.is_empty() {
             catalog::run_effort(&cfg, name, role, mode, planner, effort)
         } else {

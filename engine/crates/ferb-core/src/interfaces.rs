@@ -53,6 +53,11 @@ pub trait AgentRuntime: Send + Sync {
         message: &'a str,
     ) -> BoxFuture<'a, Result<(), FerbError>>;
     fn cancel<'a>(&'a self, run: &'a RunHandle) -> BoxFuture<'a, ()>;
+    /// RUN-477: after `cancel`, the usage the provider counted for this run that no `usage` event carried (each record
+    /// marked `recorded_at_end`), taken once. None by default.
+    fn unreported_usage(&self, _run: &RunHandle) -> Vec<serde_json::Map<String, Value>> {
+        Vec::new()
+    }
 }
 
 /// interfaces.py:36.

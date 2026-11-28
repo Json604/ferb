@@ -16453,3 +16453,114 @@ a fresh thread. T-1351 deleted.
 - Found, not changed: the Claude profile pass's hourly cadence sits 15 s past the 1-hour cache (a cadence is the
   owner's); a steer rewrites the whole cached context (a context-design proposal); the OpenAI API key is per role
   base and mode (`ferb:orchestrator:supervisor` for every orchestrator call), fixed but coarser than Codex's.
+
+## 2026-11-29 · 300 · The parity audit of every kind of model call: what each kind gets, the gaps, one guard over the table (RUN-493)
+
+**Why (owner, 2026-11-29).** "since we have broken this planner-worker-checker into so maby parts, do thye carry over
+the thign necessary like cache, cleanup etcetc all teh things???", after ORCH-762's task architect silently lost the
+planner's effort, time limit, API answer tool and cache (RUN-490, journal 299). No real model call in this entry.
+
+**How each kind runs (read in the code).** Three shared paths carry the cross-cutting work, and every kind of call
+goes through one of them; the guard below now fails on a file that starts a model run anywhere else.
+1. Build: ferb-daemon runtimes `build_runtime` (mod.rs:560) for every kind: model (`catalog::role_model`), effort
+   (`catalog::run_effort`), overall limit (`catalog::call_limit`), cache (`cache::codex_role`, RUN-490); then the
+   factory (ferbd compose/runtimes.rs) gives every runtime the same safety wiring whatever the kind: Codex's 21
+   `--disable` features and the MCP shim, Claude Code's `--tools ""` with allowed tools through FERB's relay, the API
+   loop's gateway bridge, the redactor on the provider's words, the compaction net for worker mode only (RUN-485).
+2. Run: ferb-worker `run_call`/`run_worker` (worker.rs:1033, :1093): context assembly within the model's limits
+   (refused by name when too large), `context_exposure`, the silence watchdog (one retry for one-turn calls, none for
+   a chat turn, ORCH-528), a `model.usage` span per report and RUN-477's usage at the end, timing, `model.retry`,
+   `model.compacted` and RUN-478's `runtime.history_refused`, violations, account refusals (RUN-424), the wrong-call
+   cap (RUN-445), the stuck guard (workers), the fresh run (worker runs, ORCH-760), `check_final`, the early close
+   (ORCH-731) and the clean-up guard (`Cleanup`).
+3. Learning: ferb-learning `learning_call` (calls.rs:246): one protected block within the limits, a `model.learning`
+   span, the usage callback (`model.usage` with the learner's role), `model.retry`, `check_final`, cancel at the end.
+   The connection checks (runtimes mod.rs:1034, :1514) keep their own small loop (diagnostics the owner starts).
+
+**The matrix** (kind: path; job; cache; stop and clean-up; records; context and safety). Every row is the same on
+Codex, Claude Code and the three APIs but for the cache column (journal 299; Gemini takes no key).
+- Front door (concierge.md): Run; chat turn (was one-turn: fixed here); thread "front" / marks; a newer message drops
+  the call (Cleanup), the chat stop and global stop through the turn; `model.turn` with front_door, first_text_ms,
+  usage, timing; interaction.md + concierge.md, planner_blocks (bounded chat ORCH-724, Tier 1, Layers 1-2, open
+  items, the screenshot, SENSE-433's phone rule by code), quotes and dates by code (the front tools), a grant with the
+  lookups and FRONT_TOOLS.
+- Planner (supervisor.md; the fallback ORCH-740 and scheduled runs): Run; chat turn; thread "planner"; as above;
+  interaction.md + supervisor.md, the same blocks, the answer form and its repair (repair.md).
+- Task architect (architect.md, off the line): Run, through the planner's `supervise` (turn.rs:1571) with its own
+  prompt; chat turn (RUN-490); thread "architect"; the owner's stop and the global stop end its job (control.rs:399,
+  :478), its dropped call is cleaned up; `model.turn` with architect; the planner's blocks and images.
+- Attention (attention.md): Run; one-turn; its own thread; `attention.consider`; wrapped observations.
+- Worker's question (question.md): Run with the tree; one-turn; its own thread; a stop ends it (its task id is put
+  in tree_of, answer.rs:450); `model.question`; the question and options wrapped.
+- Conversation fold (summary.md alone, no interaction.md, as Python's supervisor.py:4232): Run; one-turn; its own
+  thread; the entries wrapped.
+- Not-done router (not_done.md): Run, no tree; one-turn; its own thread; a stop did not end it (fixed here);
+  `verify.routed`; the report redacted and wrapped.
+- Worker runs (worker.md, each worker type): Run; worker; a fresh Codex thread (RUN-491); stop and pause through
+  `active_of`, the token revoked; the fresh run and the net; the whole gateway (confirmations, sealed fills, scopes).
+- Checker (verifier.md), recheck (recheck.md), the fix turn: run_worker; check / worker; thread "checker"; the
+  CHECK_CALLS cap (ORCH-696), an observe-only token; `.verify`, `.fix`, `.recheck` are the tree's (set_tree).
+- Profile pass, Mac profile, memory import, librarian (the smallest model of the owner's provider), playbooks, first
+  tasks: Learning; one-turn; one thread per role and form; no tools; `model.learning` and `model.usage` by role.
+- Connection and runtime checks: Check; their own loop; usage on the check's line.
+
+**Gaps found.**
+- Regression (ORCH-735): the build keyed `planner` on the planner's form, so the front door, the run that replaced
+  the planner on every chat turn, sent effort "low" even with the owner's planner effort set (RUN-460: "The owner's
+  setting, when made, always wins") and had the 900 s overall limit (ORCH-528: a planner turn has no time limit).
+  The owner's config sets no effort today, so no live effort differed; the limit did apply.
+- Omission (RUN-477, every tree-less call): a call its caller dropped mid-run (a newer message restarting the turn,
+  the stop of the task architect, a shutdown) spawned its program's cancel untracked and never recorded the usage no
+  event carried; the shutdown's `closes_done` did not wait for that close.
+- Drift from Python (calls.py): a learning call dropped part way (memory.import.cancel aborts it; the Mac profile's
+  close at shutdown) neither cancelled its run (calls.py: `finally: await rt.cancel(run)`; the program went only at
+  its next event) nor finished its `model.learning` span (calls.py: outcome "cancelled"); and no learning call
+  recorded RUN-477's usage at the end when it failed.
+- Omission (ORCH-697): the owner's stop or pause did not end the not-done router's call (its `.route` task has no
+  tree): `interrupt` cancelled the runs of the tree's own task ids only.
+- Omission (ORCH-720 after ORCH-735 and ORCH-762): `ferb stats` counted the front door's and the architect's usage as
+  "planner" (it keyed on the parent span's kind only); its own test pinned three front-door turns as the planner's.
+
+**What (each in a shared path).**
+- `cache::Job` and `cache::job` (cache.rs:87, :102): the one decision of a call's job, which `build_runtime` uses
+  (mod.rs:592): a chat turn whatever its form, the front door's none included. The API loop's answer tool only with
+  a form (ferbd runtimes.rs `answer_tool`). Each MODEL_CALLS entry states its `job` and `path` by hand.
+- `Cleanup::drop` (worker.rs:396): a dropped run's close is a tracked job (`closing`) that cancels it, then records
+  RUN-477's usage under the call's parent.
+- `AgentRuntime::unreported_usage` (ferb-core, none by default); ferb-runtimes `CoreRuntime` (the learners' runtime)
+  and ferb-learning `ModelAsAgent` keep a cancelled run's unreported usage until taken and cancel a run left open
+  when they are dropped; `learning_call` records it after its cancel and finishes a dropped call's span "cancelled".
+- `ActiveRun::parent_task_id` and `Runs::active_of` (runs.rs:130): a call whose task was made for one of the tree's
+  tasks is the tree's, so `interrupt` (stop and pause) ends it. The attempt loop reads the stop after the router
+  returns (attempt.rs:709), so the cut call ends the step as stopped.
+- `ferb stats`: "front door" and "task architect" rows, from the model.turn span's flags.
+
+**The guard.** ferb-daemon tests/b_runtimes.rs
+`every_model_call_gets_its_kinds_effort_and_limit_and_runs_through_a_shared_path`: each MODEL_CALLS site runs through
+the path it names; no file outside the shared paths starts a run (`.start(task, request` in any spacing, test modules
+left out); every kind built on every CATALOG runtime, with the owner's per-role efforts set and with none: its stated
+job is the one the build decides, and its effort, limit and planner flag are its job's. Before the fix it failed on
+the front door on all five runtimes (`effort Some("low") and limit Some(900.0), its job's are "planner-e" and None`);
+with the build as it was before RUN-490 it failed on the task architect too. The other tests, each shown failing
+with its fix taken out: ferb-worker close_after.rs `a_call_dropped_mid_run_still_closes_and_records_its_unreported_usage`
+(before: the shutdown's join saw no cancel at all) and `a_call_made_for_a_task_is_among_that_tasks_running_calls`
+(before: 0 of 1); ferb-learning calls.rs `a_failed_learning_call_records_the_usage_no_event_carried` and
+`a_dropped_learning_call_ends_its_run_and_its_span_says_cancelled`; ferb-runtimes run.rs (two, CoreRuntime); ferbd
+runtimes.rs `only_a_chat_turn_with_an_answer_form_gets_the_api_loops_answer_tool`; ferbd usage_stats.rs
+`the_front_door_the_task_architect_and_the_planner_are_counted_apart`, and a named change in
+`stats_show_call_times_and_the_relay_requests_per_role_and_runtime` (its front-door turns are the front door's).
+
+**Model-facing text, not landed (for the owner).** concierge.md (changed separately for the screen rule) lacks, of
+what supervisor.md has: `{capabilities}` (the installed worker capabilities: paired browser profiles, hearing, the
+Mac apps, the shell), the no-secret question rule, "never paste an earlier result into the goal" and "never give
+something nearby as the answer". The proposed lines are in the agent's report.
+
+**By design, not changed.** The fold's instructions are summary.md alone, as Python's; the fresh run and the net are
+worker-mode only (ORCH-760, RUN-485); one-turn calls get no timing hook (each usage record carries its timing); the
+learners, the librarian included, are one "memory/learning" row in stats, and attention, the question, the fold and
+the router are "other"; learning calls have no silence watchdog, only the 900 s limit every adapter applies, as
+Python's; the connection checks keep their own loop.
+
+**Unverified / open.** No real model call, no live run. Not re-checked kind by kind: the gateway's redaction at
+capture (one path for every tool result) and the planner blocks' (shared by the three chat-turn kinds). A dropped
+learning call's usage at the end is still lost (its callback goes with the call); its run is ended.

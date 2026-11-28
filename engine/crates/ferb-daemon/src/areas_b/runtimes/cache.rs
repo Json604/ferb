@@ -78,6 +78,58 @@ impl Form {
     }
 }
 
+/// What a call is for, as far as the settings every call of its kind shares are concerned: the effort it sends
+/// (`catalog::run_effort`) and its overall limit (`catalog::call_limit`). [`job`] decides it for a build; each entry
+/// of [`MODEL_CALLS`] states it by hand, so a call whose form or role changes and stops being what it was fails the
+/// guard (ferb-daemon tests/b_runtimes.rs) instead of silently losing the owner's settings (as the task architect did
+/// with ORCH-762, and the front door with ORCH-735).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Job {
+    /// The owner's chat turn: the planner's, the front door's plain run that takes its place (ORCH-735) and the task
+    /// architect's (ORCH-762). The owner's planner effort, else low (RUN-460); no overall limit, only the silence
+    /// guard (ORCH-528).
+    ChatTurn,
+    /// Any other one-turn call (supervisor mode): low effort and the 900 s limit (RUN-462, ORCH-528).
+    OneTurn,
+    /// A worker run: the owner's worker effort, else what the caller asked; no limit.
+    Worker,
+    /// A check (worker mode, the checker's role): the owner's checker effort, else the caller's; no limit.
+    Check,
+}
+
+/// The one decision of a call's [`Job`] (RUN-490's guard reads it for every call kind).
+// decision: RUN-460, ORCH-528, RUN-493 — the owner's chat turn is the planner's job, whichever form its run has
+pub fn job(role: &str, mode: &str, schema: &Value) -> Job {
+    let base = role.split(':').next().unwrap_or_default();
+    if mode == "worker" {
+        return if base == "checker" {
+            Job::Check
+        } else {
+            Job::Worker
+        };
+    }
+    let chat_turn = base == "orchestrator"
+        && (schema.is_null()
+            || *schema == ferb_context::schemas::supervisor_schema()
+            || *schema == ferb_context::schemas::architect_schema());
+    if chat_turn {
+        Job::ChatTurn
+    } else {
+        Job::OneTurn
+    }
+}
+
+/// Which shared path runs a call (where its watchdog, usage, timing, clean-up and answer check live).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Path {
+    /// ferb-worker `Worker::run_call` / `run_worker`.
+    Run,
+    /// ferb-learning `calls::learning_call`.
+    Learning,
+    /// The runtimes area's own connection checks (`check_runtime`, `check_call`): diagnostics the owner starts.
+    Check,
+}
+
 /// One kind of model call and where it is made.
 #[derive(Debug, Clone, Copy)]
 pub struct ModelCall {
@@ -87,6 +139,10 @@ pub struct ModelCall {
     pub role: &'static str,
     pub mode: &'static str,
     pub form: Form,
+    /// What it is for (stated by hand: the guard compares it with [`job`]).
+    pub job: Job,
+    /// The shared path it runs through (the guard reads the site's source for it).
+    pub path: Path,
 }
 
 const fn call(
@@ -95,6 +151,8 @@ const fn call(
     role: &'static str,
     mode: &'static str,
     form: Form,
+    job: Job,
+    path: Path,
 ) -> ModelCall {
     ModelCall {
         name,
@@ -102,6 +160,8 @@ const fn call(
         role,
         mode,
         form,
+        job,
+        path,
     }
 }
 
@@ -114,6 +174,8 @@ pub const MODEL_CALLS: [ModelCall; 22] = [
         "orchestrator",
         "supervisor",
         Form::Plain,
+        Job::ChatTurn,
+        Path::Run,
     ),
     call(
         "planner",
@@ -121,6 +183,8 @@ pub const MODEL_CALLS: [ModelCall; 22] = [
         "orchestrator",
         "supervisor",
         Form::Planner,
+        Job::ChatTurn,
+        Path::Run,
     ),
     call(
         "task architect",
@@ -128,6 +192,8 @@ pub const MODEL_CALLS: [ModelCall; 22] = [
         "orchestrator",
         "supervisor",
         Form::Architect,
+        Job::ChatTurn,
+        Path::Run,
     ),
     call(
         "attention",
@@ -135,6 +201,8 @@ pub const MODEL_CALLS: [ModelCall; 22] = [
         "orchestrator",
         "supervisor",
         Form::Answer,
+        Job::OneTurn,
+        Path::Run,
     ),
     call(
         "worker's question",
@@ -142,6 +210,8 @@ pub const MODEL_CALLS: [ModelCall; 22] = [
         "orchestrator",
         "supervisor",
         Form::Answer,
+        Job::OneTurn,
+        Path::Run,
     ),
     call(
         "conversation fold",
@@ -149,6 +219,8 @@ pub const MODEL_CALLS: [ModelCall; 22] = [
         "orchestrator",
         "supervisor",
         Form::Answer,
+        Job::OneTurn,
+        Path::Run,
     ),
     call(
         "not-done router",
@@ -156,6 +228,8 @@ pub const MODEL_CALLS: [ModelCall; 22] = [
         "checker",
         "supervisor",
         Form::Answer,
+        Job::OneTurn,
+        Path::Run,
     ),
     call(
         "not-done router (switched)",
@@ -163,6 +237,8 @@ pub const MODEL_CALLS: [ModelCall; 22] = [
         "checker:codex",
         "supervisor",
         Form::Answer,
+        Job::OneTurn,
+        Path::Run,
     ),
     call(
         "worker run",
@@ -170,6 +246,8 @@ pub const MODEL_CALLS: [ModelCall; 22] = [
         "worker:default",
         "worker",
         Form::Answer,
+        Job::Worker,
+        Path::Run,
     ),
     call(
         "worker run (switched)",
@@ -177,6 +255,8 @@ pub const MODEL_CALLS: [ModelCall; 22] = [
         "worker:codex",
         "worker",
         Form::Answer,
+        Job::Worker,
+        Path::Run,
     ),
     call(
         "check",
@@ -184,6 +264,8 @@ pub const MODEL_CALLS: [ModelCall; 22] = [
         "checker",
         "worker",
         Form::Answer,
+        Job::Check,
+        Path::Run,
     ),
     call(
         "check (switched)",
@@ -191,6 +273,8 @@ pub const MODEL_CALLS: [ModelCall; 22] = [
         "checker:codex",
         "worker",
         Form::Answer,
+        Job::Check,
+        Path::Run,
     ),
     call(
         "profile pass",
@@ -198,6 +282,8 @@ pub const MODEL_CALLS: [ModelCall; 22] = [
         "worker",
         "supervisor",
         Form::Answer,
+        Job::OneTurn,
+        Path::Learning,
     ),
     call(
         "Mac profile",
@@ -205,6 +291,8 @@ pub const MODEL_CALLS: [ModelCall; 22] = [
         "worker",
         "supervisor",
         Form::Answer,
+        Job::OneTurn,
+        Path::Learning,
     ),
     call(
         "memory import",
@@ -212,6 +300,8 @@ pub const MODEL_CALLS: [ModelCall; 22] = [
         "worker",
         "supervisor",
         Form::Answer,
+        Job::OneTurn,
+        Path::Learning,
     ),
     call(
         "librarian",
@@ -219,6 +309,8 @@ pub const MODEL_CALLS: [ModelCall; 22] = [
         "librarian",
         "supervisor",
         Form::Answer,
+        Job::OneTurn,
+        Path::Learning,
     ),
     call(
         "playbooks",
@@ -226,6 +318,8 @@ pub const MODEL_CALLS: [ModelCall; 22] = [
         "worker",
         "supervisor",
         Form::Answer,
+        Job::OneTurn,
+        Path::Learning,
     ),
     call(
         "first tasks to show",
@@ -233,6 +327,8 @@ pub const MODEL_CALLS: [ModelCall; 22] = [
         "orchestrator",
         "supervisor",
         Form::Answer,
+        Job::OneTurn,
+        Path::Learning,
     ),
     call(
         "runtime check",
@@ -240,6 +336,8 @@ pub const MODEL_CALLS: [ModelCall; 22] = [
         "orchestrator",
         "supervisor",
         Form::Answer,
+        Job::OneTurn,
+        Path::Check,
     ),
     call(
         "connection check (planner)",
@@ -247,6 +345,8 @@ pub const MODEL_CALLS: [ModelCall; 22] = [
         "orchestrator",
         "supervisor",
         Form::Planner,
+        Job::ChatTurn,
+        Path::Check,
     ),
     call(
         "connection check (worker)",
@@ -254,6 +354,8 @@ pub const MODEL_CALLS: [ModelCall; 22] = [
         "worker",
         "worker",
         Form::Answer,
+        Job::Worker,
+        Path::Check,
     ),
     call(
         "connection check (checker)",
@@ -261,6 +363,8 @@ pub const MODEL_CALLS: [ModelCall; 22] = [
         "checker",
         "worker",
         Form::Answer,
+        Job::Check,
+        Path::Check,
     ),
 ];
 

@@ -63,6 +63,8 @@ pub struct ModelAsAgent {
     rt: Arc<dyn ModelRuntime>,
     name: String,
     runs: Mutex<HashMap<String, Live>>,
+    /// RUN-477: each cancelled run's usage no event carried, until `unreported_usage` takes it.
+    left: Mutex<HashMap<String, Vec<Map<String, Value>>>>,
 }
 
 impl ModelAsAgent {
@@ -71,6 +73,7 @@ impl ModelAsAgent {
             name: rt.name(),
             rt,
             runs: Mutex::new(HashMap::new()),
+            left: Mutex::new(HashMap::new()),
         }
     }
 
@@ -173,8 +176,40 @@ impl AgentRuntime for ModelAsAgent {
                 .and_then(|mut r| r.remove(&run.id).map(|(_, c)| c));
             if let Some(c) = control {
                 c.cancel().await;
+                let usage = c.unreported_usage();
+                if !usage.is_empty() {
+                    if let Ok(mut left) = self.left.lock() {
+                        left.insert(run.id.clone(), usage);
+                    }
+                }
             }
         })
+    }
+
+    fn unreported_usage(&self, run: &RunHandle) -> Vec<Map<String, Value>> {
+        self.left
+            .lock()
+            .ok()
+            .and_then(|mut l| l.remove(&run.id))
+            .unwrap_or_default()
+    }
+}
+
+/// A run never cancelled (its learning call was dropped part way) is ended here, as ferb-runtimes' `CoreRuntime` does.
+impl Drop for ModelAsAgent {
+    fn drop(&mut self) {
+        let left: Vec<Arc<dyn RunControl>> = match self.runs.get_mut() {
+            Ok(runs) => runs.drain().map(|(_, (_, c))| c).collect(),
+            Err(_) => Vec::new(),
+        };
+        if left.is_empty() {
+            return;
+        }
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            for control in left {
+                handle.spawn(async move { control.cancel().await });
+            }
+        }
     }
 }
 
@@ -228,7 +263,11 @@ pub async fn learning_call(
             None,
         )
     });
-    let mut facts = Map::new();
+    let mut open = Open {
+        spans,
+        span,
+        facts: Map::new(),
+    };
     let out = run(
         made,
         task,
@@ -237,23 +276,40 @@ pub async fn learning_call(
         reference,
         schema,
         spans,
-        span.as_deref(),
+        open.span.as_deref(),
         usage,
-        &mut facts,
+        &mut open.facts,
     )
     .await;
-    if let (Some(s), Some(id)) = (spans, span.as_deref()) {
-        let outcome = if out.is_ok() { "answered" } else { "failed" };
+    let outcome = if out.is_ok() { "answered" } else { "failed" };
+    open.finish(outcome, out.as_ref().err().map(Error::described));
+    out
+}
+
+/// The call's `model.learning` span until it is finished. A call dropped part way (FERB stopping, the owner's cancel
+/// of an import) finishes it with the outcome "cancelled" and no error, as calls.py's `except CancelledError` did.
+struct Open<'a> {
+    spans: Option<&'a dyn Spans>,
+    span: Option<String>,
+    facts: Map<String, Value>,
+}
+
+impl Open<'_> {
+    fn finish(&mut self, outcome: &str, error: Option<String>) {
+        let (Some(s), Some(id)) = (self.spans, self.span.take()) else {
+            return;
+        };
         let mut output = Map::new();
         output.insert("outcome".into(), json!(outcome));
-        output.extend(facts);
-        s.finish(
-            id,
-            Some(Value::Object(output)),
-            out.as_ref().err().map(Error::described),
-        );
+        output.extend(std::mem::take(&mut self.facts));
+        s.finish(&id, Some(Value::Object(output)), error);
     }
-    out
+}
+
+impl Drop for Open<'_> {
+    fn drop(&mut self) {
+        self.finish("cancelled", None);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -358,6 +414,11 @@ async fn run(
         }
     }
     rt.cancel(&handle).await;
+    // decision: RUN-477, RUN-493 — the usage the provider counted that no event carried (a call that failed or was cut), as
+    // the worker records it
+    for left in rt.unreported_usage(&handle) {
+        usage(rt.name(), &Value::Object(left));
+    }
     if let Some(e) = failed {
         return Err(e);
     }
@@ -487,5 +548,208 @@ mod model_runtime {
             Err(FerbError::Unsupported(_))
         ));
         made.rt.cancel(&run).await;
+    }
+}
+
+/// A learning call cut part way: by its runtime's error, or by its caller dropping it (an import the owner cancelled,
+/// FERB stopping).
+#[cfg(test)]
+mod cut_calls {
+    use super::*;
+    use ferb_worker::ports::StartedRun;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// Its events, then nothing more (a model still thinking) when `hang`, else the end.
+    struct Events(Vec<RuntimeEvent>, bool);
+    impl EventSource for Events {
+        fn next(
+            &mut self,
+        ) -> ferb_worker::ports::BoxFuture<
+            '_,
+            Option<std::result::Result<RuntimeEvent, ferb_worker::Error>>,
+        > {
+            if self.0.is_empty() && self.1 {
+                return Box::pin(std::future::pending());
+            }
+            let next = (!self.0.is_empty()).then(|| Ok(self.0.remove(0)));
+            Box::pin(async move { next })
+        }
+    }
+
+    struct Control(Arc<AtomicUsize>, Mutex<Vec<Map<String, Value>>>);
+    impl RunControl for Control {
+        fn steer<'a>(
+            &'a self,
+            _m: &'a str,
+        ) -> ferb_worker::ports::BoxFuture<'a, std::result::Result<(), ContinueError>> {
+            Box::pin(async { Err(ContinueError::Unsupported) })
+        }
+        fn cancel(&self) -> ferb_worker::ports::BoxFuture<'_, ()> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async {})
+        }
+        fn unreported_usage(&self) -> Vec<Map<String, Value>> {
+            std::mem::take(&mut *self.1.lock().unwrap())
+        }
+    }
+
+    struct Rt {
+        events: Vec<RuntimeEvent>,
+        hang: bool,
+        cancels: Arc<AtomicUsize>,
+    }
+    impl ModelRuntime for Rt {
+        fn name(&self) -> String {
+            "claude".into()
+        }
+        fn limits(&self) -> std::result::Result<ModelLimits, FerbError> {
+            Ok(ModelLimits {
+                model: "invented-model".into(),
+                context_window: 100_000,
+                max_output: 100,
+                source: "test".into(),
+                window_includes_output: true,
+                max_input_chars: None,
+            })
+        }
+        fn output_schema(&self) -> Option<Value> {
+            None
+        }
+        fn start<'a>(
+            &'a self,
+            task: &'a Task,
+            _r: &'a ModelRequest,
+            _t: &'a str,
+        ) -> ferb_worker::ports::BoxFuture<'a, std::result::Result<StartedRun, ferb_worker::Error>>
+        {
+            Box::pin(async move {
+                let at_end =
+                    json!({"input_tokens": 1234, "output_tokens": 5, "recorded_at_end": true});
+                Ok(StartedRun {
+                    handle: RunHandle {
+                        id: "run-1".into(),
+                        runtime: "claude".into(),
+                        task_id: task.id.clone(),
+                        state: Default::default(),
+                    },
+                    events: Box::new(Events(self.events.clone(), self.hang)),
+                    control: Arc::new(Control(
+                        self.cancels.clone(),
+                        Mutex::new(vec![at_end.as_object().cloned().unwrap()]),
+                    )),
+                })
+            })
+        }
+    }
+
+    #[derive(Default)]
+    struct Recorded(Mutex<Vec<Value>>);
+    impl Spans for Recorded {
+        fn start(&self, kind: &str, _t: Option<&str>, _input: Value, _p: Option<&str>) -> String {
+            self.0.lock().unwrap().push(json!(["start", kind]));
+            format!("span-{kind}")
+        }
+        fn finish(&self, id: &str, output: Option<Value>, error: Option<String>) {
+            self.0
+                .lock()
+                .unwrap()
+                .push(json!(["finish", id, output, error]));
+        }
+    }
+
+    fn event(kind: RuntimeEventKind, data: Value) -> RuntimeEvent {
+        RuntimeEvent {
+            kind,
+            data: data.as_object().cloned().unwrap(),
+        }
+    }
+
+    // decision: RUN-477, RUN-493
+    #[tokio::test]
+    async fn a_failed_learning_call_records_the_usage_no_event_carried() {
+        let cancels = Arc::new(AtomicUsize::new(0));
+        let made = Made::from_model(Arc::new(Rt {
+            events: vec![
+                event(RuntimeEventKind::Usage, json!({"input_tokens": 10})),
+                event(
+                    RuntimeEventKind::Error,
+                    json!({"message": "the service went away"}),
+                ),
+            ],
+            hang: false,
+            cancels: cancels.clone(),
+        }));
+        let task = learning_task("call-1", "goal", "dev", "req");
+        let seen: Mutex<Vec<Value>> = Mutex::default();
+        let out = learning_call(
+            &made,
+            &task,
+            "system",
+            "context",
+            "ref",
+            &json!({"type": "object"}),
+            "profile",
+            None,
+            &|_rt: &str, u: &Value| seen.lock().unwrap().push(u.clone()),
+        )
+        .await;
+        assert!(out.is_err());
+        assert_eq!(cancels.load(Ordering::SeqCst), 1);
+        let seen = seen.into_inner().unwrap();
+        assert_eq!(
+            seen.len(),
+            2,
+            "the stream's report and the one at the end: {seen:?}"
+        );
+        assert_eq!(seen[1]["input_tokens"], 1234);
+        assert_eq!(seen[1]["recorded_at_end"], true);
+    }
+
+    // decision: RUN-477, RUN-493 — and calls.py's `finally: await rt.cancel(run)` and its "cancelled" outcome
+    #[tokio::test]
+    async fn a_dropped_learning_call_ends_its_run_and_its_span_says_cancelled() {
+        let cancels = Arc::new(AtomicUsize::new(0));
+        let made = Made::from_model(Arc::new(Rt {
+            events: Vec::new(),
+            hang: true,
+            cancels: cancels.clone(),
+        }));
+        let task = learning_task("call-1", "goal", "dev", "req");
+        let spans = Recorded::default();
+        let schema = json!({"type": "object"});
+        {
+            let call = learning_call(
+                &made,
+                &task,
+                "system",
+                "context",
+                "ref",
+                &schema,
+                "profile",
+                Some(&spans),
+                &|_: &str, _: &Value| {},
+            );
+            // the call is polled first: it starts its run and waits on its events; then it is dropped
+            tokio::select! {
+                biased;
+                _ = call => panic!("the run never ends by itself"),
+                _ = tokio::task::yield_now() => {}
+            }
+        }
+        drop(made);
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(
+            cancels.load(Ordering::SeqCst),
+            1,
+            "the dropped call's run is ended"
+        );
+        let log = spans.0.into_inner().unwrap();
+        let last = log.last().unwrap();
+        assert_eq!(last[0], "finish", "{log:?}");
+        assert_eq!(last[1], "span-model.learning");
+        assert_eq!(last[2]["outcome"], "cancelled");
+        assert_eq!(last[3], Value::Null);
     }
 }

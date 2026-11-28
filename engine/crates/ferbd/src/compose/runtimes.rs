@@ -281,6 +281,13 @@ pub fn compact_at(b: &Build) -> Option<i64> {
         .map(|l| ferb_worker::fresh_run::net(&l))
 }
 
+/// The API loop's planner answer tool (api.py `_state_format`): a chat turn's call with an answer form, the planner's
+/// or the task architect's. The front door's chat turn has no form, so no tool to hold one (its job is still the
+/// planner's for its effort and limit, ferb-daemon runtimes::cache::job).
+pub fn answer_tool(b: &Build) -> bool {
+    b.planner && !b.schema.is_null()
+}
+
 impl Factory for RealFactory {
     fn build(&self, b: &Build) -> Result<Built, RuntimeError> {
         let r = self.redactor.clone();
@@ -390,7 +397,7 @@ impl Factory for RealFactory {
                 .map_err(|e| RuntimeError::unsupported(e.0))?;
                 rt.effort = b.effort.clone();
                 rt.limit_s = b.limit_s;
-                rt.planner = b.planner;
+                rt.planner = answer_tool(b);
                 // journal 24: the daemon runs its redactor on a provider's words too (rule 7)
                 rt.redact = Some(redact);
                 // the API loop has no compaction of its own: past the fresh run, a provider's window refusal ends the
@@ -500,6 +507,21 @@ mod tests {
         );
         assert_eq!(rewriting_with(false, &trial), None);
         assert_eq!(rewriting_with(true, &none), None);
+    }
+
+    // decision: RUN-490, RUN-492 — the front door's run is the planner's job, with no answer form to put in a tool
+    #[test]
+    fn only_a_chat_turn_with_an_answer_form_gets_the_api_loops_answer_tool() {
+        let mut b = build("anthropic", "claude-opus-5-5", "supervisor");
+        b.role = "orchestrator".into();
+        b.planner = true;
+        assert!(!answer_tool(&b), "the front door's plain run");
+        b.schema = ferb_context::schemas::supervisor_schema();
+        assert!(answer_tool(&b), "the planner's");
+        b.schema = ferb_context::schemas::architect_schema();
+        assert!(answer_tool(&b), "the task architect's");
+        b.planner = false;
+        assert!(!answer_tool(&b), "a one-turn call");
     }
 
     #[test]

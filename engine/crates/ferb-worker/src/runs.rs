@@ -24,6 +24,9 @@ pub struct ActiveRun {
     pub runtime: String,
     pub handle: RunHandle,
     pub control: Arc<dyn RunControl>,
+    /// The task the call's task was made for (`Task::parent_id`): a call a task's step makes without a run of its
+    /// own (the not-done router's) is that task's too.
+    pub parent_task_id: Option<String>,
 }
 
 /// Where a run's connection lines go: a tree's live line, or a chat turn's stream.
@@ -122,12 +125,18 @@ impl Runs {
         self.lock().active.values().cloned().collect()
     }
 
-    /// The started calls of these tasks (`_interrupt`: each is cancelled).
+    /// The started calls of these tasks (`_interrupt`: each is cancelled), and the calls made for them (their task's
+    /// parent is one of them: a stop or pause ends the not-done router's call with the step it decides).
     pub fn active_of(&self, task_ids: &BTreeSet<String>) -> Vec<ActiveRun> {
         self.lock()
             .active
             .values()
-            .filter(|r| task_ids.contains(&r.handle.task_id))
+            .filter(|r| {
+                task_ids.contains(&r.handle.task_id)
+                    || r.parent_task_id
+                        .as_ref()
+                        .is_some_and(|p| task_ids.contains(p))
+            })
             .cloned()
             .collect()
     }

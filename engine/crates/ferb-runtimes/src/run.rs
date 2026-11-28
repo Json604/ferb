@@ -109,6 +109,8 @@ type Live = (Option<EventStream>, Arc<dyn RunControl>);
 pub struct CoreRuntime<A: Adapter> {
     adapter: A,
     runs: Mutex<HashMap<String, Live>>,
+    /// RUN-477: each cancelled run's usage no event carried, until `unreported_usage` takes it.
+    left: Mutex<HashMap<String, Vec<Map<String, Value>>>>,
 }
 
 impl<A: Adapter> CoreRuntime<A> {
@@ -116,6 +118,7 @@ impl<A: Adapter> CoreRuntime<A> {
         CoreRuntime {
             adapter,
             runs: Mutex::new(HashMap::new()),
+            left: Mutex::new(HashMap::new()),
         }
     }
 
@@ -203,7 +206,150 @@ impl<A: Adapter> AgentRuntime for CoreRuntime<A> {
                 .and_then(|mut r| r.remove(&run.id).map(|(_, c)| c));
             if let Some(c) = control {
                 c.cancel().await;
+                let usage = c.unreported_usage();
+                if !usage.is_empty() {
+                    if let Ok(mut left) = self.left.lock() {
+                        left.insert(run.id.clone(), usage);
+                    }
+                }
             }
         })
+    }
+
+    fn unreported_usage(&self, run: &RunHandle) -> Vec<Map<String, Value>> {
+        self.left
+            .lock()
+            .ok()
+            .and_then(|mut l| l.remove(&run.id))
+            .unwrap_or_default()
+    }
+}
+
+/// A run its caller never cancelled (the call was dropped part way: an import the owner cancelled, a shutdown) is
+/// ended here, as Python's `finally: await rt.cancel(run)` ended it; its program then goes at once, not at its next
+/// event.
+impl<A: Adapter> Drop for CoreRuntime<A> {
+    fn drop(&mut self) {
+        let left: Vec<Arc<dyn RunControl>> = match self.runs.get_mut() {
+            Ok(runs) => runs.drain().map(|(_, (_, c))| c).collect(),
+            Err(_) => Vec::new(),
+        };
+        if left.is_empty() {
+            return;
+        }
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            for control in left {
+                handle.spawn(async move { control.cancel().await });
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Control(Arc<AtomicUsize>, Mutex<Vec<Map<String, Value>>>);
+    impl RunControl for Control {
+        fn steer<'a>(&'a self, _m: &'a str) -> BoxFuture<'a, Result<(), RuntimeError>> {
+            Box::pin(async { Err(RuntimeError::unsupported("no")) })
+        }
+        fn cancel(&self) -> BoxFuture<'_, ()> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async {})
+        }
+        fn unreported_usage(&self) -> Vec<Map<String, Value>> {
+            std::mem::take(&mut *self.1.lock().unwrap())
+        }
+    }
+
+    struct Fake(Arc<AtomicUsize>);
+    impl Adapter for Fake {
+        fn name(&self) -> &str {
+            "fake"
+        }
+        fn start<'a>(
+            &'a self,
+            task: &'a Task,
+            _request: &'a ModelRequest,
+            _run_token: &'a str,
+        ) -> BoxFuture<'a, Result<Started, RuntimeError>> {
+            Box::pin(async move {
+                let at_end = serde_json::json!({"input_tokens": 1234, "recorded_at_end": true});
+                Ok(Started {
+                    handle: RunHandle {
+                        id: format!("run-{}", task.id),
+                        runtime: "fake".into(),
+                        task_id: task.id.clone(),
+                        state: Map::new(),
+                    },
+                    events: EventStream::empty(),
+                    control: Arc::new(Control(
+                        self.0.clone(),
+                        Mutex::new(vec![at_end.as_object().cloned().unwrap()]),
+                    )),
+                })
+            })
+        }
+    }
+
+    fn task(id: &str) -> Task {
+        Task {
+            id: id.into(),
+            parent_id: None,
+            goal: "learn".into(),
+            device_id: "dev".into(),
+            identity: ferb_core::types::Identity::Owner,
+            scopes: Default::default(),
+            role: ferb_core::types::TaskRole::Verifier,
+            request_id: id.into(),
+            success_conditions: Vec::new(),
+            deadline: None,
+        }
+    }
+
+    fn request() -> ModelRequest {
+        ModelRequest {
+            system: "s".into(),
+            parts: vec!["p".into()],
+            cacheable: 0,
+            images: Vec::new(),
+        }
+    }
+
+    // decision: RUN-477, RUN-493 — a learning call's run (this is the runtime the daemon's learners get) hands over the usage
+    // no event carried once it is cancelled, once
+    #[tokio::test]
+    async fn a_cancelled_run_hands_over_its_unreported_usage_once() {
+        let cancels = Arc::new(AtomicUsize::new(0));
+        let rt = CoreRuntime::new(Fake(cancels.clone()));
+        let run = rt.start(&task("a"), &request(), "").await.unwrap();
+        assert!(
+            rt.unreported_usage(&run).is_empty(),
+            "nothing before the cancel"
+        );
+        rt.cancel(&run).await;
+        let left = rt.unreported_usage(&run);
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0]["input_tokens"], 1234);
+        assert!(rt.unreported_usage(&run).is_empty(), "taken once");
+        assert_eq!(cancels.load(Ordering::SeqCst), 1);
+    }
+
+    // a run its caller never cancelled (the call was dropped) is ended when the runtime goes, as Python's `finally`
+    // ended it; one already cancelled is not cancelled again
+    #[tokio::test]
+    async fn a_run_left_open_is_cancelled_when_its_runtime_is_dropped() {
+        let cancels = Arc::new(AtomicUsize::new(0));
+        let rt = CoreRuntime::new(Fake(cancels.clone()));
+        let done = rt.start(&task("a"), &request(), "").await.unwrap();
+        rt.cancel(&done).await;
+        let _open = rt.start(&task("b"), &request(), "").await.unwrap();
+        drop(rt);
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(cancels.load(Ordering::SeqCst), 2);
     }
 }

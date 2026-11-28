@@ -424,7 +424,7 @@ Time to the first word in the last 7 day(s) (chat turns, from FERB's intake of t
     );
 }
 
-// decision: ORCH-755
+// decision: ORCH-755, ORCH-720 (the three front-door turns are the front door's, not the planner's: journal 300)
 #[test]
 fn stats_show_call_times_and_the_relay_requests_per_role_and_runtime() {
     let dir = timed_home();
@@ -437,10 +437,10 @@ fn stats_show_call_times_and_the_relay_requests_per_role_and_runtime() {
         got,
         "\
 Model call time by role and runtime (each record's own clock; a record whose clock stood still is left out):
-  planner, claude: 3 records, to the first output median 1.00 s, whole call median 3.00 s
+  front door, claude: 3 records, to the first output median 1.00 s, whole call median 3.00 s
   planner, codex: 2 records, to the first output median 1.00 s, whole call median 3.00 s
 Claude relay requests by role and runtime (RUN-479: per request the tools called and each result's error flag):
-  planner, claude: 3 records, 6 requests; tools called 6, results 3 (1 errors); called again in one run: StructuredOutput 3 (1 after an error); first byte median 1.40 s
+  front door, claude: 3 records, 6 requests; tools called 6, results 3 (1 errors); called again in one run: StructuredOutput 3 (1 after an error); first byte median 1.40 s
 ",
         "\n{text}"
     );
@@ -460,4 +460,73 @@ fn a_store_without_them_prints_none_of_the_new_sections() {
     ] {
         assert!(!text.contains(header), "{header}: {text}");
     }
+}
+
+/// A chat turn's three kinds of run are counted apart: the front door's (ORCH-735), the task architect's (ORCH-762)
+/// and the planner's, as their model.turn spans mark them; before, all three were "planner".
+// decision: ORCH-720, RUN-493
+#[test]
+fn the_front_door_the_task_architect_and_the_planner_are_counted_apart() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = ferb_store::Db::open(dir.path().join("ferb.db")).unwrap();
+    db.migrate().unwrap();
+    let c = db.conn();
+    c.execute_batch("PRAGMA foreign_keys=OFF").unwrap();
+    let day = "2026-11-25T10:00:00+05:30";
+    for (id, input, tokens) in [
+        (
+            "front",
+            json!({"role": "supervisor", "request_id": "r1", "front_door": true}),
+            1_000,
+        ),
+        (
+            "architect",
+            json!({"role": "supervisor", "request_id": "r1", "architect": true}),
+            2_000,
+        ),
+        (
+            "planner",
+            json!({"role": "supervisor", "request_id": "r2"}),
+            3_000,
+        ),
+    ] {
+        span(c, id, None, None, "model.turn", day, input, json!({}));
+        span(
+            c,
+            &format!("u-{id}"),
+            Some(id),
+            None,
+            "model.usage",
+            day,
+            json!({"runtime": "codex"}),
+            usage(tokens, 0, 0, 0, 1),
+        );
+    }
+    db.close().unwrap();
+    let mut out = Vec::new();
+    assert_eq!(stats_in(dir.path(), &mut out, 7, None, now()), 0);
+    let got = section(&String::from_utf8(out).unwrap());
+    let roles: Vec<&str> = got
+        .lines()
+        .skip(1)
+        .take_while(|l| !l.starts_with("  all:"))
+        .map(|l| l.split(':').next().unwrap().trim())
+        .collect();
+    assert_eq!(
+        roles,
+        [
+            "front door, codex",
+            "planner, codex",
+            "task architect, codex"
+        ],
+        "\n{got}"
+    );
+    assert!(
+        got.contains("  front door, codex: 1 runs, 1 calls, 0 steps; input 1,000"),
+        "\n{got}"
+    );
+    assert!(
+        got.contains("  task architect, codex: 1 runs, 1 calls, 0 steps; input 2,000"),
+        "\n{got}"
+    );
 }

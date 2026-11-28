@@ -58,6 +58,8 @@ struct Gated {
     gate: tokio::sync::watch::Receiver<bool>,
     unreported: Vec<Map<String, Value>>,
     reads: Arc<AtomicUsize>,
+    /// After its events the run says nothing more (a model still thinking) instead of ending.
+    hang: bool,
 }
 
 struct GatedControl {
@@ -91,6 +93,7 @@ struct Events {
     host: Arc<TestHost>,
     events: std::vec::IntoIter<RuntimeEvent>,
     read_s: f64,
+    hang: bool,
 }
 
 impl EventSource for Events {
@@ -99,6 +102,8 @@ impl EventSource for Events {
         if next.is_some() {
             self.host.clock.advance(self.read_s);
             self.host.rec("rt.read", Value::Null);
+        } else if self.hang {
+            return Box::pin(std::future::pending());
         }
         Box::pin(async move { next.map(Ok) })
     }
@@ -139,6 +144,7 @@ impl ModelRuntime for Gated {
                     host: self.host.clone(),
                     events: self.events.clone().into_iter(),
                     read_s: self.read_s,
+                    hang: self.hang,
                 }),
                 control: Arc::new(GatedControl {
                     host: self.host.clone(),
@@ -303,6 +309,7 @@ async fn run_with(setup: Setup) -> Run {
         gate,
         unreported: vec![at_end()],
         reads: reads.clone(),
+        hang: false,
     });
     let tree: Option<Arc<dyn WorkerTree>> =
         with_tree.then(|| Arc::new(TestTree::from_spec(&json!({}))) as Arc<dyn WorkerTree>);
@@ -458,6 +465,148 @@ async fn switched_off_the_answer_waits_for_the_close() {
     assert!(r.at("rt.cancel.end") < r.at("returned"), "{:#?}", r.log);
     assert!(r.started("model.close").is_empty());
     assert_eq!(r.timing[0]["steps_ms"]["close"], 2100);
+}
+
+/// RUN-477 for a call its caller let go of mid-run (a newer message restarting the chat turn, the owner's stop of the
+/// task architect, a shutdown: each drops the call): its program is still closed, the usage the provider counted that
+/// no event carried is still recorded once under the call's parent, and the shutdown's join waits for that close.
+// decision: RUN-477, RUN-493
+// decision: ORCH-731
+#[tokio::test(start_paused = true)]
+async fn a_call_dropped_mid_run_still_closes_and_records_its_unreported_usage() {
+    let host = TestHost::new(&json!({}), &json!({}));
+    let worker = Arc::new(Worker::new(
+        host.clone() as Arc<dyn WorkerHost>,
+        Arc::new(Runs::new()),
+        config(true),
+    ));
+    let _ = host.worker.set(Arc::downgrade(&worker));
+    let (open, gate) = tokio::sync::watch::channel(false);
+    let reads = Arc::new(AtomicUsize::new(0));
+    let rt: Arc<dyn ModelRuntime> = Arc::new(Gated {
+        host: host.clone(),
+        events: unanswered(),
+        schema: None,
+        read_s: 0.0,
+        gate,
+        unreported: vec![at_end()],
+        reads: reads.clone(),
+        hang: true,
+    });
+    let task = task();
+    let call = Call {
+        task: &task,
+        system: "instructions".into(),
+        context: vec![ContextBlock::new("the message", "message")],
+        token: "",
+        parent_span: "span-turn",
+        tree: None,
+        worker_id: "",
+        images: Vec::new(),
+        hooks: CallHooks::default(),
+        retry_silent: false,
+        ends_on: Vec::new(),
+    };
+    // the caller's cancel wins after a second: the call is dropped where it is
+    tokio::select! {
+        _ = worker.run_call(&rt, call) => panic!("the run never ends by itself"),
+        _ = tokio::time::sleep(Duration::from_secs(1)) => host.rec("dropped", Value::Null),
+    }
+    assert!(
+        worker.runs().active().is_empty(),
+        "a dropped call's run is no longer running"
+    );
+    open.send_replace(true);
+    worker.closes_done().await;
+    host.rec("closes_done", Value::Null);
+    let r = Run {
+        log: host.take_log(),
+        out: Ok(String::new()),
+        timing: Vec::new(),
+        reads: reads.load(Ordering::SeqCst),
+        tool_events: Vec::new(),
+        looks_reset: Vec::new(),
+    };
+    assert!(r.at("dropped") < r.at("rt.cancel.begin"), "{:#?}", r.log);
+    assert!(
+        r.at("rt.cancel.end") < r.at("closes_done"),
+        "the shutdown's join waits for the close"
+    );
+    assert_eq!(r.reads, 1);
+    let usage = r.finished_with("recorded_at_end");
+    assert_eq!(usage.len(), 1, "{:#?}", r.log);
+    assert_eq!(usage[0].1["output"]["input_tokens"], 1234);
+    assert!(r.at("rt.cancel.end") < usage[0].0);
+    let started = r.started("model.usage");
+    assert_eq!(
+        started.len(),
+        2,
+        "the stream's report and the one at the end"
+    );
+    assert_eq!(r.log[started[1]][1]["parent_id"], "span-turn");
+}
+
+/// A call a task's step makes without a run of its own (the not-done router's: its task's parent is the step's
+/// worker task) is one of that task's running calls, so the owner's stop or pause of the task (the supervisor's
+/// `interrupt`, which cancels `Runs::active_of` its tasks) ends it too; an unrelated task's stop doesn't.
+// decision: ORCH-697, RUN-493
+#[tokio::test(start_paused = true)]
+async fn a_call_made_for_a_task_is_among_that_tasks_running_calls() {
+    let host = TestHost::new(&json!({}), &json!({}));
+    let worker = Arc::new(Worker::new(
+        host.clone() as Arc<dyn WorkerHost>,
+        Arc::new(Runs::new()),
+        config(true),
+    ));
+    let _ = host.worker.set(Arc::downgrade(&worker));
+    let (_open, gate) = tokio::sync::watch::channel(false);
+    let rt: Arc<dyn ModelRuntime> = Arc::new(Gated {
+        host: host.clone(),
+        events: Vec::new(),
+        schema: None,
+        read_s: 0.0,
+        gate,
+        unreported: Vec::new(),
+        reads: Arc::new(AtomicUsize::new(0)),
+        hang: true,
+    });
+    let task = Task {
+        id: "tree-1.worker.route".into(),
+        parent_id: Some("tree-1.worker".into()),
+        ..task()
+    };
+    let call = Call {
+        task: &task,
+        system: "instructions".into(),
+        context: vec![ContextBlock::new("the report", "not-done report")],
+        token: "",
+        parent_span: "span-routed",
+        tree: None,
+        worker_id: "",
+        images: Vec::new(),
+        hooks: CallHooks::default(),
+        retry_silent: true,
+        ends_on: Vec::new(),
+    };
+    let ids = |v: &[&str]| -> std::collections::BTreeSet<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    };
+    // looked at while the call runs (select! drops the other branch before its handler runs)
+    let look = async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let step = ids(&["tree-1", "tree-1.worker", "tree-1.worker.verify"]);
+        let of_step = worker.runs().active_of(&step);
+        assert_eq!(of_step.len(), 1);
+        assert_eq!(of_step[0].handle.task_id, "tree-1.worker.route");
+        assert!(worker
+            .runs()
+            .active_of(&ids(&["tree-2", "tree-2.worker"]))
+            .is_empty());
+    };
+    tokio::select! {
+        _ = worker.run_call(&rt, call) => panic!("the run never ends by itself"),
+        () = look => {}
+    }
 }
 
 fn text(t: &str) -> RuntimeEvent {

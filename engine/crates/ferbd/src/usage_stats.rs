@@ -169,7 +169,8 @@ pub fn report(c: &Connection, range: &Range, out: &mut dyn Write) -> Res<()> {
             "SELECT u.id, u.parent_id, substr(u.started_at, 1, 10), json_extract(u.input_json, '$.runtime'), \
              json_extract(u.input_json, '$.role'), u.output_json, p.kind, json_extract(p.input_json, '$.role'), \
              json_extract(p.input_json, '$.request_id'), p.task_id, \
-             length(json_extract(p.input_json, '$.system_prompt')) \
+             length(json_extract(p.input_json, '$.system_prompt')), \
+             json_extract(p.input_json, '$.front_door'), json_extract(p.input_json, '$.architect') \
              FROM spans u LEFT JOIN spans p ON p.id = u.parent_id \
              WHERE u.kind = 'model.usage' AND {clause} ORDER BY u.started_at, u.rowid"
         ),
@@ -246,6 +247,10 @@ pub fn report(c: &Connection, range: &Range, out: &mut dyn Write) -> Res<()> {
             "scheduled"
         } else {
             match (kind.as_str(), text(&r[7]).as_str()) {
+                // decision: ORCH-720, RUN-493 — a chat turn's three kinds of run apart (ORCH-735's front door, ORCH-762's task
+                // architect, the planner), as their model.turn spans mark them
+                ("model.turn", _) if r[11] == Sql::Integer(1) => "front door",
+                ("model.turn", _) if r[12] == Sql::Integer(1) => "task architect",
                 ("model.turn", _) => "planner",
                 ("worker", "verifier") => "checker",
                 ("worker", _) => "worker",
@@ -299,7 +304,9 @@ pub fn report(c: &Connection, range: &Range, out: &mut dyn Write) -> Res<()> {
         }
     };
     let roles = [
+        "front door",
         "planner",
+        "task architect",
         "worker",
         "checker",
         "scheduled",
