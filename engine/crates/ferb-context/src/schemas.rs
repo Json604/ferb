@@ -218,6 +218,42 @@ pub fn conversation_schema() -> Value {
     ])
 }
 
+/// One event a plan's wait step (or a loop's repeat) can wait for (ORCH-642).
+pub struct WaitEvent {
+    /// The bus topic.
+    pub topic: &'static str,
+    /// The payload's top-level fields an `event_match` can name.
+    pub fields: &'static [&'static str],
+    /// What it means, in the planner's words.
+    pub means: &'static str,
+}
+
+/// The event a task tree's end publishes (`task.finished`, once per tree, ORCH-323).
+pub const TASK_FINISHED: &str = "task.finished";
+
+/// The events a plan can wait for: the one list the plan form's `event` enum ([`wait_event_schema`], ORCH-761) and
+/// the admission check (`ferb_orchestrator::waits::problems`, ORCH-642) both read, so they never drift.
+pub const WAIT_EVENTS: &[WaitEvent] = &[
+    WaitEvent {
+        topic: TASK_FINISHED,
+        fields: &["task_id", "status"],
+        means:
+            "a task ended (status done, done_unverified, failed, cancelled, blocked or needs_user)",
+    },
+    WaitEvent {
+        topic: "timer.fired",
+        fields: &["timer_id", "kind", "name"],
+        means: "one of the owner's reminders or timers went off",
+    },
+];
+
+/// ORCH-761 (not Python's): a step's (and a repeat's) `event`: null, or one of [`WAIT_EVENTS`] by name. Python's
+/// schema took any string (`_nullable("string")`, [`before_wait_events`]).
+pub fn wait_event_schema() -> Value {
+    let topics: Vec<&str> = WAIT_EVENTS.iter().map(|e| e.topic).collect();
+    or_null(s_enum(&topics))
+}
+
 /// schemas.py:63 `EVENT_MATCH_SCHEMA`.
 pub fn event_match_schema() -> Value {
     array_of(obj(vec![("field", string()), ("value", string())]))
@@ -235,7 +271,7 @@ pub fn step_schema() -> Value {
         ("worker_type", string()),
         ("conditions", strings(None)),
         ("until", nullable("string")),
-        ("event", nullable("string")),
+        ("event", wait_event_schema()),
         ("event_match", event_match_schema()),
         ("question", string()),
         ("options", strings(None)),
@@ -244,7 +280,7 @@ pub fn step_schema() -> Value {
             "repeat",
             or_null(obj(vec![
                 ("end_when", string()),
-                ("event", nullable("string")),
+                ("event", wait_event_schema()),
                 ("event_match", event_match_schema()),
             ])),
         ),
@@ -1323,12 +1359,33 @@ pub fn new_task(answer: &Value) -> Option<&Value> {
 
 /// The answer schemas as Python recorded them (engine/fixtures/catalog/answer_schemas.json): FERB's schema with its
 /// named changes taken out, ORCH-679's `left` and `progress` ([`before_left`]), ORCH-652's `gaps` ([`before_gaps`]),
-/// HAND-580's task `profiles` ([`before_profiles`]) and MEM-454's verify `reading` ([`before_reading`]). For the tests
-/// that compare FERB's schemas with the recorded ones.
+/// HAND-580's task `profiles` ([`before_profiles`]), MEM-454's verify `reading` ([`before_reading`]) and ORCH-761's
+/// wait `event` enum ([`before_wait_events`]). For the tests that compare FERB's schemas with the recorded ones.
 pub fn as_recorded(schema: &Value) -> Value {
-    before_reading(&before_uploaded(&before_profiles(&before_gaps(
-        &before_left(&before_unconfirmed_short(schema)),
+    before_wait_events(&before_reading(&before_uploaded(&before_profiles(
+        &before_gaps(&before_left(&before_unconfirmed_short(schema))),
     ))))
+}
+
+/// ORCH-761's deliberate change: every `event` that is [`wait_event_schema`] (a step's and a repeat's, beside their
+/// `event_match`) back to Python's any string, `{"type": ["string", "null"]}`; the rest unchanged.
+pub fn before_wait_events(schema: &Value) -> Value {
+    match schema {
+        Value::Object(o) => {
+            let mut out = Map::new();
+            for (k, v) in o {
+                out.insert(k.clone(), before_wait_events(v));
+            }
+            if let Some(Value::Object(p)) = out.get_mut("properties") {
+                if p.contains_key("event_match") && p.get("event") == Some(&wait_event_schema()) {
+                    p.insert("event".into(), nullable("string"));
+                }
+            }
+            Value::Object(out)
+        }
+        Value::Array(a) => Value::Array(a.iter().map(before_wait_events).collect()),
+        other => other.clone(),
+    }
 }
 
 /// ORCH-738's deliberate change (ENG-6): a check's `unconfirmed_short` taken out, as Python built the checker's

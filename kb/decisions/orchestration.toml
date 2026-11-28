@@ -2953,3 +2953,14 @@ rule = "Off in FERB.app until a real replay. For ORCH-719 item 4. Each runtime r
 why = "The owner's numbers and the plan's step 6. The decision lives in the worker so every runtime ends and restarts the same way; only the size comes from each runtime, which already reported it."
 evidence = "ferbd tests/fresh_run.rs (composed daemon, stand-ins: the note, 9 calls not enough, held while a question is open, the alarm with ferb stats, the switch off); ferb-orchestrator tests/hand_off.rs (the budget on 400 calls, latest places)."
 paths = ["engine/crates/ferb-worker/src/fresh_run.rs", "engine/crates/ferb-worker/src/worker.rs", "engine/crates/ferb-orchestrator/src/hand_off.rs", "engine/crates/ferb-supervisor/src/flow/host.rs", "engine/crates/ferb-gateway/src/gateway.rs", "engine/crates/ferb-runtimes/src/run.rs", "engine/crates/ferbd/src/compose/supervisor.rs", "engine/crates/ferbd/src/usage_stats.rs"]
+
+[ORCH-761]
+title = "The plan form's wait event lists only the events FERB sends"
+by = "owner"
+date = 2026-11-28
+status = "active"
+words = "yes"
+words_source = "Owner 2026-11-28, shown that the plan form's event field would list only the events FERB sends (owner_message plan failure)"
+rule = "Refines ORCH-642. A plan step's event and its repeat's event in the planner's answer form are null or one of WAIT_EVENTS by name (task.finished, timer.fired), built from the list the admission check reads. Code's check stays the floor. Python's schema took any string (as_recorded keeps it for the fixtures)."
+why = "A planner on Codex waited for the owner's go on owner_message, an event FERB never sends; the repair repeated it and the plan failed. A strict form can't produce a name FERB doesn't send."
+paths = ["engine/crates/ferb-context/src/schemas.rs", "engine/crates/ferb-orchestrator/src/waits.rs"]

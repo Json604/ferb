@@ -15972,3 +15972,60 @@ tests each failed once in a push gate today and passed every run alone: chat_rep
 `task.result` against a reply frame, the load-dependent order journal 233 saw) and front_door_replay (detail cut by the
 gate's 30-line tail; it passed alone 10 of 10, 156 s, and in the full run above). A third chat_replay failure
 (correct_pending_check's checker input) ran while journal 291's agent was editing the tree and is not counted.
+
+## 2026-11-28 · 294 · The plan form's wait event lists only the events FERB sends (ORCH-761)
+
+**Why.** Live 2026-11-28: the planner (gpt-5.6-luna on Codex) waited for the owner's go on `owner_message`, an event
+FERB never sends; ORCH-642's admission check sent the plan back, the repair repeated it, and the plan failed (ORCH-751
+added the ask-step sentence to that refusal). The owner approved ("yes") making the form's field list only the events
+FERB sends.
+
+**What.** `WaitEvent`, `TASK_FINISHED` and `WAIT_EVENTS` moved from ferb-orchestrator `waits.rs` to ferb-context
+`schemas.rs` (ferb-orchestrator depends on ferb-context, not the reverse); `waits.rs` re-exports them, so its callers,
+`problems` and the stored-plan guard in ferb-supervisor `tree.rs` read the same list. The list is the one the code
+really wakes on: `notify_plan_event` (ferb-supervisor `tree.rs`) is handed every published topic and stores it only for
+a running plan whose step `wakes_on` it, and `problems` admits only `WAIT_EVENTS`. `wait_event_schema()` builds a
+step's `event` and its repeat's `event` from that list. Model-facing bytes, in `step_schema` (both fields), before:
+
+    "event": {"type": ["string", "null"]}
+
+after:
+
+    "event": {"anyOf": [{"type": "null"}, {"type": "string", "enum": ["task.finished", "timer.fired"]}]}
+
+The `anyOf` form (`or_null`, as the step's `conversation` and `repeat`) over a type list with null in the enum:
+Anthropic's reshaping takes its one non-null branch (`{"type": "string", "enum": [...]}`, optional while the budget
+lasts) and Gemini's passes it as it is; the union and optional counts are unchanged (the field was a union already, so
+ORCH-330 holds). The `stated` form and Anthropic's wire change with it.
+
+**Named difference (ENG-17).** `schemas::before_wait_events` puts Python's `{"type": ["string", "null"]}` back for
+every `event` that sits beside an `event_match`, and `as_recorded` applies it, so answer_schemas.json and
+structured.json compare byte for byte as before; every replay that compares the planner's form already goes through
+`as_recorded`.
+
+**How each runtime gets it** (read in the code; no model run). Codex: the core schema is the turn's `outputSchema`
+(ferb-runtimes `codex/stream.rs:959`); that Codex sends it strict is inferred, not read (the bundled codex binary names
+`codex_output_schema`). OpenAI API: `text.format` json_schema with `"strict": true` (`api/openai.rs:142`). Anthropic
+API: `output_config.format` with `for_anthropic`'s wire (`api/anthropic.rs:82,139`). Claude Code: `--json-schema` with
+the same wire (`claude/mod.rs:409`, `transport.rs:80`). In the bundled Claude Code 2.1.310 (read from its program's
+text): Ajv validates every StructuredOutput call and tells the model "Output does not match required schema" with the
+enum's allowed values; a strict tool schema is derived only when every keyword is in its list (`type`, `enum`,
+`anyOf`, `properties`, ... with no `minItems`), and the task schema's `success_conditions` carries `minItems: 1`, so
+the planner's form goes non-strict there: on Claude the enum is enforced by that validation and a retry, not by
+constrained decoding. Every runtime's answer is then checked against the core schema (ferb-worker `worker.rs:1767`,
+`check_final`), which now refuses an unknown name: "the answer doesn't match the schema at event: 'owner_message' is
+not one of ['task.finished', 'timer.fired']".
+
+**A consequence.** On a path that writes the answer freely (the stated fallback), an unknown name is now refused by the
+schema check before ORCH-642's check, so ORCH-751's sentence (use an ask step) is not what the planner reads there; the
+schema's refusal names the two events. ORCH-642's check stays the floor for any plan that reaches admission by another
+path (a stored plan, a test).
+
+**Evidence.** ferb-orchestrator tests/waits.rs (new, 2): `the_plan_form_lists_exactly_the_events_a_wait_can_name` (both
+fields of `supervisor_schema()` enumerate exactly `WAIT_EVENTS`, derived; Anthropic's and Gemini's wire keep the list;
+`as_recorded` gives Python's form), `a_wait_on_owner_message_is_refused_by_the_form_and_by_code` (check_final on the
+step form accepts both names and null and refuses `owner_message` in a step and a repeat; `waits::problems` still
+refuses it). ferb-context's parity tests pass unchanged with the named difference.
+
+**Unverified.** No model run on any runtime; that Codex sends the schema strict (inferred); a live plan on the
+installed build.

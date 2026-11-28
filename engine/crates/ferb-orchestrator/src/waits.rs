@@ -1,38 +1,15 @@
 //! What a plan's wait step (or a loop's repeat) can wait for (ORCH-642): the events FERB publishes that a plan can
 //! use, each with the top-level fields its `event_match` can name. A wait on any other name would never end (FERB
 //! stores an event for a plan only when a running plan waits on its topic, and nothing publishes an unknown one), so
-//! code refuses it at admission and tells the planner the names (rule 3: argument validity). Every topic on FERB's bus
+//! code refuses it at admission and tells the planner the names (rule 3: argument validity); the plan form lists the
+//! same names as its `event` enum (ORCH-761), and this check stays the floor for every path. Every topic on FERB's bus
 //! (`ferb_core::bus`) is either here or in [`NOT_WAITED`]; a guard test fails when one is added to neither.
 
 use crate::models::{Plan, Step};
 
-/// One event a plan can wait for.
-pub struct WaitEvent {
-    /// The bus topic.
-    pub topic: &'static str,
-    /// The payload's top-level fields an `event_match` can name.
-    pub fields: &'static [&'static str],
-    /// What it means, in the planner's words.
-    pub means: &'static str,
-}
-
-/// The event a task tree's end publishes (`task.finished`, once per tree, ORCH-323).
-pub const TASK_FINISHED: &str = "task.finished";
-
-/// The events a plan can wait for.
-pub const WAIT_EVENTS: &[WaitEvent] = &[
-    WaitEvent {
-        topic: TASK_FINISHED,
-        fields: &["task_id", "status"],
-        means:
-            "a task ended (status done, done_unverified, failed, cancelled, blocked or needs_user)",
-    },
-    WaitEvent {
-        topic: "timer.fired",
-        fields: &["timer_id", "kind", "name"],
-        means: "one of the owner's reminders or timers went off",
-    },
-];
+/// The events a plan can wait for, each with its fields and meaning, and the `task.finished` name: ferb-context's,
+/// the one list the plan form's `event` enum is built from too (ORCH-761), so the form and this check never drift.
+pub use ferb_context::schemas::{WaitEvent, TASK_FINISHED, WAIT_EVENTS};
 
 /// The bus topics a plan never waits for: FERB's own telemetry, its questions and records, a client's state. Each is
 /// named here on purpose, so a topic added to the bus is a decision about whether a plan can wait on it.

@@ -855,5 +855,13 @@ title = "With FERB's own profile, FERB signs in or creates an account there afte
 area = "orchestration"
 kind = "build"
 status = "open"
-why = "Owner 2026-11-27: \"when ferb has its own profile then things htat need a signin or account creation then ferb can do it in that after asking\". To discuss with him first: what code enforces vs the worker's instructions. After the front door. Today: APP-1."
+why = "Owner 2026-11-27: \"when ferb has its own profile then things htat need a signin or account creation then ferb can do it in that after asking\". Split agreed 11-28 (\"yeah it works\"): code asks before a sign-in/sign-up form is submitted in FERB's profile; the worker decides when to suggest it."
 decisions = ["APP-1"]
+
+[T-1350]
+title = "Later, to discuss: a hint of which browser profile a site worked in before"
+area = "orchestration"
+kind = "question"
+status = "open"
+why = "Route-reuse dry run 2026-11-28: app vs website mattered in 2 of 268 tasks, so that line was dropped; the profile varied more (Coursera 7/7 in one profile, 0/4 in others; Gmail under 13 profile names), unchecked as a cause. Owner: \"lets not do this currenlty, lets put it to discuss later\"."
+ask = "Should FERB show a task which browser profile a site worked in before, and how (when, what it says, how stale)?"
