@@ -886,6 +886,9 @@ pub struct Turn {
     pub front: Option<turn::front_door::FrontRun>,
     /// ORCH-743: the front door's hand-off goal while the planner writes its task (its tail says so); None otherwise.
     pub handoff: Option<String>,
+    /// Front door step 7: the id the task architect's task has while it is written, which its tree keeps (run_tree);
+    /// None otherwise.
+    pub planned_task: Option<String>,
     /// Front door step 8: what each conversation tag the planner was shown names.
     pub tags: std::collections::BTreeMap<String, crate::history::Tagged>,
 }
@@ -1176,6 +1179,9 @@ pub struct Live {
     /// called it off, whether that stop's own reply told it), from the retry's stop until the new run is registered:
     /// one resume per tree.
     pub restarts: HashMap<String, (String, Option<bool>)>,
+    /// Front door step 7: task id -> the task architect writing that complex hand-off's task, after the turn answered,
+    /// until its tree is registered (or the architect ended without one).
+    pub planning: HashMap<String, Arc<turn::architect::Planning>>,
 }
 
 /// The supervisor. Cheap to clone; every flow runs on a shared [`Inner`].

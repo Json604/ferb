@@ -38,6 +38,8 @@ const QUOTE_ADVICE: &str =
 
 // the front door (kb/plans/front-door.md, step 5): a child of this module, so it uses the planner's own steps
 pub mod front_door;
+// the task architect (front door step 7): a complex hand-off's task, written off the owner's line
+pub mod architect;
 
 /// A turn's cancellation (Python's `run.think.cancel()`): set once, seen by every await that checks it.
 #[derive(Default)]
@@ -431,6 +433,8 @@ impl Inner {
         };
         // a correction's woken loops, if no exit woke them (a route that ended in a fault)
         self.wake_deferred(&turn);
+        // front door step 7: a task the architect wrote that never started lets its id go
+        self.planning_left(&turn);
         self.live().turns.remove(lead);
         result
     }
@@ -448,7 +452,8 @@ impl Inner {
         cancel: &Cancel,
     ) -> Flow<Decided> {
         let turn = self.intake(session_id, lead, cancel).await?;
-        let out = self.decide(&turn, emit, cancel).await?;
+        // front door step 7: a complex hand-off's task is written once this turn has answered (`route`)
+        let out = self.choose(&turn, emit, cancel).await?;
         self.kept_question(session_id, &turn);
         turn.lock().unwrap_or_else(|e| e.into_inner()).decided = Some(self.monotonic());
         Ok(Decided { out })
@@ -1018,8 +1023,25 @@ impl Inner {
         );
     }
 
-    /// supervisor.py:1507 `_decide`: the planner's choice, repaired once.
+    /// supervisor.py:1507 `_decide`: the planner's choice, repaired once; a complex hand-off's task written by the task
+    /// architect in place (a scheduled run's turn, which has no owner waiting on its line). A chat turn's choice is
+    /// [`Self::choose`]: its architect runs after the turn answered (`route`, architect.rs).
     pub(crate) async fn decide(
+        &self,
+        turn: &Arc<Mutex<Turn>>,
+        emit: &Emit,
+        cancel: &Cancel,
+    ) -> Flow<SupervisorOutcome> {
+        let out = self.choose(turn, emit, cancel).await?;
+        if self.hands_off(turn, &out) {
+            return self.architect_writes(turn, out, emit, cancel).await;
+        }
+        Ok(out)
+    }
+
+    /// The turn's choice: the front door's (a complex hand-off still without its task, [`Self::hands_off`]), else the
+    /// planner's.
+    pub(crate) async fn choose(
         &self,
         turn: &Arc<Mutex<Turn>>,
         emit: &Emit,
@@ -1030,35 +1052,6 @@ impl Inner {
         let rid = turn.lock().unwrap().request_id.clone();
         if self.deps.daemon.front_door() {
             match self.front_decide(turn, emit, cancel).await {
-                // decision: ORCH-743 — a complex hand-off carries only its ack and goal; the planner writes its task,
-                // with its answer form and rules, while the owner already reads the ack. A simple one (ORCH-749)
-                // carries the task code wrote from its fields: it isn't taken here, and `route` starts it at once
-                Ok(out) if out.kind == "task" && out.task.is_none() => {
-                    // decision: ORCH-747 — while the planner writes the task the owner sees a live line under the ack,
-                    // its words changing every few seconds (one start time, so the app's timer runs on)
-                    let ticker = {
-                        let emit = emit.clone();
-                        let started_at = self.now_iso();
-                        async move {
-                            for line in crate::words::PLANNING_LINES.iter().cycle() {
-                                let _ = emit.send(json!({"type": "progress", "text": line,
-                                    "planning": true, "started_at": started_at}));
-                                tokio::time::sleep(std::time::Duration::from_secs_f64(
-                                    crate::words::PLANNING_LINE_S,
-                                ))
-                                .await;
-                            }
-                        }
-                    };
-                    // biased: the ticker is polled first, so its first line always goes out before the planner runs
-                    let planned = tokio::select! {
-                        biased;
-                        _ = ticker => unreachable!("the planning line runs until the plan is written"),
-                        r = self.planner_decide(turn, None, cancel) => r,
-                    };
-                    turn.lock().unwrap().handoff = None;
-                    return Ok(super::turn::front_door::with_task(out, planned?));
-                }
                 // decision: ORCH-740 — a front-door run that failed in its runtime with nothing accepted (a runtime
                 // that refuses the front tools, a provider error) falls back to the planner for this turn, journaled
                 Err(Failure::Worker(e)) => {
@@ -1539,6 +1532,11 @@ impl Inner {
         {
             return Some(session_id.to_string());
         }
+        // ORCH-762: a task the architect is still writing is its chat's
+        let planning = self.live().planning.get(task_id).cloned();
+        if let Some(job) = planning {
+            return Some(job.session.clone());
+        }
         let tree = self.live().tree_of.get(task_id).cloned();
         if tree.is_some_and(|t| t.id == task_id) {
             let other = self
@@ -1590,10 +1588,16 @@ impl Inner {
             }
         };
         prep.finish(self, None);
+        // decision: ORCH-762 — a complex hand-off's task is written by the task architect: its own instructions and
+        // its part of the answer form (planner_blocks)
+        let architect = turn.lock().unwrap().handoff.is_some();
         let mut input =
             obj(json!({"role": "supervisor", "request_id": rid, "repair": repair.is_some()}));
         if !last_call.is_empty() {
             input.insert("last_call".into(), json!(last_call));
+        }
+        if architect {
+            input.insert("architect".into(), json!(true));
         }
         let span = self.span_start("model.turn", None, None, None, Value::Object(input));
         // decision: ORCH-732 — the time to the owner's first word: when this call sent the turn's first reply or plan
@@ -1628,7 +1632,12 @@ impl Inner {
             ferb_core::timing::Steps::new(Box::new(move || clock.monotonic()))
         };
         let (token, looker) = self.lookup_grant(turn, &span, &lookups, false);
-        let system = self.system_for_request("supervisor.md", false, &[], &rid);
+        let prompt = if architect {
+            architect::PROMPT
+        } else {
+            "supervisor.md"
+        };
+        let system = self.system_for_request(prompt, false, &[], &rid);
         clocked.mark("ferb_before");
         let task = Task {
             id: rid.clone(),
@@ -1725,6 +1734,11 @@ impl Inner {
             Some(Err(e)) => Err(failed(&Failure::Worker(e))),
             Some(Ok(final_)) => match supervisor_outcome_validate_json(&final_) {
                 Ok(out) => {
+                    let out = if architect {
+                        architect::form_only(out)
+                    } else {
+                        out
+                    };
                     if let Some(d) = &draft {
                         d.lock().unwrap().finish(&final_);
                     }
@@ -2009,13 +2023,15 @@ impl Inner {
                 None,
             )
         } else {
-            self.deps.daemon.make_runtime(
-                "orchestrator",
-                "supervisor",
-                &lookups,
-                &ferb_context::schemas::supervisor_schema(),
-                None,
-            )
+            // decision: ORCH-762 — the task architect's form: kind task or clarify, the task and the text
+            let schema = if turn.lock().unwrap().handoff.is_some() {
+                ferb_context::schemas::architect_schema()
+            } else {
+                ferb_context::schemas::supervisor_schema()
+            };
+            self.deps
+                .daemon
+                .make_runtime("orchestrator", "supervisor", &lookups, &schema, None)
         };
         let rt = made.map_err(Failure::Worker)?;
         prep.mark(self, "runtime");
@@ -2055,7 +2071,7 @@ impl Inner {
         let tasks = if preview {
             None
         } else {
-            self.task_state(&session)
+            self.task_state(&session, &current)
         };
         prep.mark(self, "tasks");
         let (owner_active, last_event) = self.deps.daemon.signals();
@@ -2362,8 +2378,9 @@ impl Inner {
         }
     }
 
-    /// supervisor.py:2099 `_task_state` (the running trees as `TreeView`s; this chat's tasks waiting on the owner).
-    fn task_state(&self, session: &str) -> Option<Sourced> {
+    /// supervisor.py:2099 `_task_state` (the running trees as `TreeView`s; this chat's tasks waiting on the owner), and
+    /// after them the tasks the task architect is still writing, but for this turn's own (`current`: its requests).
+    fn task_state(&self, session: &str, current: &BTreeSet<String>) -> Option<Sourced> {
         let mine = self.continuity(|c| c.task_ids(session)).unwrap_or_default();
         let trees: Vec<Arc<super::Tree>> = {
             let live = self.live();
@@ -2517,8 +2534,11 @@ impl Inner {
                     o.insert(origin::INFERRED.into());
                     o
                 },
+                planning: false,
             });
         }
+        // decision: ORCH-762 — a task being planned is a running task the owner can stop or change
+        views.extend(self.planning_views(session, current));
         let running: BTreeSet<String> = self.live().tree_of.keys().cloned().collect();
         let waiting: Vec<crate::planner::WaitingTask> = if session.starts_with("schedule:") {
             Vec::new()
@@ -2703,6 +2723,14 @@ impl Inner {
         mut out: SupervisorOutcome,
         emit: &Emit,
     ) -> Flow<()> {
+        if self.hands_off(turn, &out) {
+            // decision: ORCH-762 — the owner read the ack: the chat goes on while the task architect writes the task,
+            // as that task's own job (architect.rs); the rest of the message is routed with its task, as before
+            match self.architect_off_the_line(turn, out, emit).await? {
+                Some(planned) => out = planned,
+                None => return Ok(()),
+            }
+        }
         if let Some(routed) = out.answer_question.take() {
             // the answer is recorded first; the rest of the turn then runs as in any turn. When FERB has to ask which
             // question the answer is for, nothing else in the message runs now

@@ -932,7 +932,7 @@ fn simple_scripts(name: &str) -> Vec<Value> {
         .collect()
 }
 
-/// The planner's own calls made (its answer form; the front door's run has none).
+/// The planner's own calls made (its answer form, or the task architect's part of it; the front door's run has none).
 fn planner_calls(w: &World) -> usize {
     w.daemon
         .calls
@@ -940,7 +940,19 @@ fn planner_calls(w: &World) -> usize {
         .unwrap()
         .made
         .iter()
-        .filter(|m| m["schema"] == "SUPERVISOR_SCHEMA")
+        .filter(|m| m["schema"] == "SUPERVISOR_SCHEMA" || m["schema"] == "ARCHITECT_SCHEMA")
+        .count()
+}
+
+/// The task architect's calls made (its part of the answer form, ORCH-762).
+fn architect_calls(w: &World) -> usize {
+    w.daemon
+        .calls
+        .lock()
+        .unwrap()
+        .made
+        .iter()
+        .filter(|m| m["schema"] == "ARCHITECT_SCHEMA")
         .count()
 }
 
@@ -1215,4 +1227,242 @@ fn a_front_door_run_that_ends_silently_after_an_accepted_call_ends_normally() {
         stopped.iter().any(|r| r[0] == json!("cancelled")),
         "the stop took effect: {stopped:?}"
     );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// front door step 7: the task architect off the owner's line (ORCH-762)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The one_step_task scenario with its hand-off complex and the task architect's call (the recorded planner call)
+/// held until `release_model`: a peek at the first message's stream while it is held; with `second`, a second message
+/// sent then (its front door run's events), its stream ended, and a second peek; `architect` in place of the recorded
+/// answer.
+fn while_planning(second: Option<Value>, architect: Option<Value>) -> (World, Report) {
+    let sends_second = second.is_some();
+    let mut w = world_with("one_step_task", move |calls| {
+        let at = calls.iter().position(|c| c["key"] == "supervisor").unwrap();
+        let recorded = calls[at].clone();
+        let (conv, text) = convert(&recorded_answer(&recorded));
+        let mut front = recorded.clone();
+        front["events"] = script(&conv, &text);
+        let mut planner = recorded.clone();
+        if let Some(a) = architect {
+            planner["events"] = a;
+        }
+        calls[at] = front;
+        calls.insert(at + 1, planner);
+        if let Some(events) = second {
+            let mut c = recorded.clone();
+            c["events"] = events;
+            calls.insert(at + 2, c);
+        }
+    });
+    w.daemon.bounded.store(true, Ordering::SeqCst);
+    w.daemon.front.store(true, Ordering::SeqCst);
+    {
+        // each planner-side call reads the turn's recorded live facts: the architect's, and the second message's
+        let mut q = w.daemon.supervise.lock().unwrap();
+        let rec = q[0].clone();
+        q.insert(1, rec.clone());
+        if sends_second {
+            q.insert(2, rec);
+        }
+    }
+    // the calls in order: the front door's (0), the architect's (1, held), the second message's front door (2)
+    w.daemon.hold(1);
+    let report = run_with(&mut w, "one_step_task", |steps| {
+        let at = steps.iter().position(|s| s["do"] == "stream").unwrap();
+        let mut extra = vec![
+            json!({"do": "sleep", "s": 1.0}),
+            json!({"do": "stream_peek", "conn": "app"}),
+        ];
+        if sends_second {
+            let send = json!({"jsonrpc": "2.0", "id": 50, "method": "chat.send",
+                              "params": {"session_id": "s1", "text": "INVENTED second message"}});
+            extra.push(
+                json!({"do": "stream", "conn": "app2", "lines": [{"send": send.to_string()}]}),
+            );
+            extra.push(json!({"do": "stream_end", "conn": "app2", "lines": []}));
+            extra.push(json!({"do": "stream_peek", "conn": "app"}));
+        }
+        extra.push(json!({"do": "release_model"}));
+        steps.splice(at + 1..at + 1, extra);
+    });
+    (w, report)
+}
+
+/// The frames one connection's stream carried, as the client reads them.
+fn stream_frames(report: &Report, conn: &str) -> Vec<Value> {
+    report
+        .streams
+        .iter()
+        .filter(|(c, _)| c == conn)
+        .flat_map(|(_, lines)| lines.iter())
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .map(|v| v["params"].clone())
+        .collect()
+}
+
+fn has_type(frames: &[Value], kind: &str) -> bool {
+    frames.iter().any(|f| f["type"] == kind)
+}
+
+/// The second message's front door: a plain reply.
+fn noted() -> Value {
+    script(&[], "INVENTED noted.")
+}
+
+// decision: ORCH-762 (the owner reads the ack and the chat goes on while the task architect writes the task)
+#[test]
+fn a_complex_hand_offs_ack_reaches_the_owner_and_the_chat_goes_on_before_the_architect_answers() {
+    let (w, report) = while_planning(Some(noted()), None);
+    let made = w.daemon.calls.lock().unwrap().made.clone();
+    assert_eq!(
+        made[1]["schema"], "ARCHITECT_SCHEMA",
+        "the second call is the architect's, with its form: {made:?}"
+    );
+    // held: the ack is out, its planning line runs, no plan yet
+    let (conn, held) = &report.peeks[0];
+    assert_eq!(conn, "app");
+    let ack = held
+        .iter()
+        .find(|f| f["type"] == "plan_end")
+        .expect("the ack, while the architect's call is held");
+    assert_eq!(ack["accepted"], json!(true));
+    assert_eq!(ack["text"], json!("On it."));
+    assert!(
+        held.iter()
+            .any(|f| f["type"] == "progress" && f["planning"] == json!(true)),
+        "{held:#?}"
+    );
+    assert!(!has_type(held, "plan"), "{held:#?}");
+    // the second message was a turn of its own, answered while the architect was still held
+    let second = stream_frames(&report, "app2");
+    assert!(
+        second
+            .iter()
+            .any(|f| f["type"] == "reply" && f["text"] == json!("INVENTED noted.")),
+        "{second:#?}"
+    );
+    assert!(!has_type(&second, "merged"), "{second:#?}");
+    assert!(!has_type(&report.peeks[1].1, "plan"), "still planning");
+    // once released, the task's plan follows the ack on the first stream
+    assert!(has_type(&stream_frames(&report, "app"), "plan"));
+}
+
+// decision: ORCH-762 (a message sent while the architect works never restarts it)
+#[test]
+fn a_message_sent_while_the_architect_works_doesnt_restart_it() {
+    let (planned, _) = run("one_step_task", true, None);
+    let (w, _) = while_planning(Some(noted()), None);
+    assert!(journal(&w, "chat.restarted").is_empty(), "no restart");
+    assert_eq!(architect_calls(&w), 1, "one architect call");
+    let fronts = w
+        .daemon
+        .calls
+        .lock()
+        .unwrap()
+        .made
+        .iter()
+        .filter(|m| m["schema"] == "(unknown schema)" && m["runtime_role"] == "orchestrator")
+        .count();
+    assert_eq!(fronts, 2, "one front door run per message");
+    assert_eq!(
+        effects(&w)["tasks"],
+        effects(&planned)["tasks"],
+        "the architect's task started as without the second message"
+    );
+    assert_eq!(specs(&w), specs(&planned));
+    let replies: Vec<Value> = journal(&w, "chat.reply")
+        .iter()
+        .map(|d| d["text"].clone())
+        .collect();
+    assert!(replies.contains(&json!("INVENTED noted.")), "{replies:?}");
+}
+
+// decision: ORCH-762 (a stop while the architect works ends it: the stop's reply tells it, the task never starts)
+#[test]
+fn a_stop_while_the_architect_works_ends_it_and_the_task_never_starts() {
+    let recorded = support_control::scenario("stop_by_chat").1["model_calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["key"] == "supervisor")
+        .find(|c| recorded_answer(c)["control"].is_object())
+        .cloned()
+        .unwrap();
+    let (conv, _) = convert(&recorded_answer(&recorded));
+    let mut stop = conv
+        .iter()
+        .find(|(n, _)| n == "chat.control_task")
+        .unwrap()
+        .1
+        .clone();
+    stop["control"]["task_id"] = json!("@PLANNING@");
+    let (w, report) = while_planning(
+        Some(script(&[("chat.control_task".into(), stop)], "")),
+        None,
+    );
+    let got: Vec<_> = results(&w)
+        .into_iter()
+        .filter(|(n, _)| n == "chat.control_task")
+        .collect();
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(
+        got[0].1.is_ok(),
+        "the task being written is a known task: {got:?}"
+    );
+    assert_eq!(journal(&w, "task.planning_stopped").len(), 1);
+    assert!(
+        rows(&w, "SELECT id FROM tasks").is_empty(),
+        "no task started"
+    );
+    let made = w.daemon.calls.lock().unwrap().made.clone();
+    assert!(
+        made.iter().all(|m| m["runtime_role"] == "orchestrator"),
+        "no worker ran: {made:?}"
+    );
+    // the stop's reply tells it, once; the first message's turn reads cancelled, with no words of its own
+    let stop_said: Vec<Value> = journal(&w, "chat.reply")
+        .iter()
+        .map(|d| d["text"].clone())
+        .collect();
+    assert_eq!(
+        stop_said,
+        vec![json!(ferb_orchestrator::answer_marks::STOPPED)]
+    );
+    let first = stream_frames(&report, "app");
+    let end = first.iter().rev().find(|f| f["type"] == "reply").unwrap();
+    assert_eq!(end["status"], json!("cancelled"));
+    assert_eq!(end["text"], json!(""));
+    assert!(!has_type(&first, "plan"));
+    assert!(w.sup.planning_ids().is_empty());
+}
+
+// decision: ORCH-762 (the architect's question reaches the owner as the turn's question)
+#[test]
+fn the_architects_question_reaches_the_owner() {
+    let question = "INVENTED which notes, the work ones or the personal ones?";
+    let answer = json!({"kind": "clarify", "task": null, "text": question});
+    let events = json!([
+        {"kind": "text_delta", "data": {"text": answer.to_string()}},
+        {"kind": "usage", "data": {"input_tokens": 10, "output_tokens": 5}},
+        {"kind": "final", "data": {"text": answer.to_string()}}
+    ]);
+    let (w, report) = while_planning(None, Some(events));
+    assert_eq!(architect_calls(&w), 1);
+    let first = stream_frames(&report, "app");
+    assert!(
+        first
+            .iter()
+            .any(|f| f["type"] == "clarify" && f["text"] == json!(question)),
+        "{first:#?}"
+    );
+    let asked: Vec<Value> = journal(&w, "chat.clarify")
+        .iter()
+        .map(|d| d["text"].clone())
+        .collect();
+    assert_eq!(asked, vec![json!(question)]);
+    assert!(rows(&w, "SELECT id FROM tasks").is_empty(), "no task");
+    assert!(w.sup.planning_ids().is_empty(), "its job ended");
 }

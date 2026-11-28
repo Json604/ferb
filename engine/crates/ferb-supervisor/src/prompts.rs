@@ -12,12 +12,14 @@ use serde_json::Value;
 /// supervisor.py:165 `TOOLLESS_ROLES`: roles that run without tools; their instructions name no catalog.
 pub const TOOLLESS_ROLES: [&str; 2] = ["question.md", "attention.md"];
 /// supervisor.py:166 `NO_CATALOG_ROLES`: those and the planner (ORCH-515: its lookups describe themselves), and the
-/// front door that takes the planner's place (ORCH-735: the same assembly with `concierge.md` for `supervisor.md`).
-pub const NO_CATALOG_ROLES: [&str; 4] = [
+/// front door that takes the planner's place (ORCH-735: the same assembly with `concierge.md` for `supervisor.md`), and
+/// the task architect that writes a complex hand-off's task (front door step 7: `architect.md`, the planner's lookups).
+pub const NO_CATALOG_ROLES: [&str; 5] = [
     "question.md",
     "attention.md",
     "supervisor.md",
     "concierge.md",
+    "architect.md",
 ];
 
 /// gateway.py:2846 `EFFECT_HELP`: the effect contract, once in the instructions (`{effects}`).

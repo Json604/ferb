@@ -19,9 +19,17 @@ use support::*;
 /// Measured 2026-11-25: planner 35,620 + 6 tools 10,096 = 45,716; worker 14,773 + 81 tools 115,979 = 130,752; checker
 /// 17,436 + 39 tools 41,151 = 58,587. Measured 2026-11-28 with ORCH-756's core: worker 14,773 + 82 tools 59,741 =
 /// 74,514 (o200k tokens of the tools: 14,955, every tool in full 29,758); checker 17,436 + 40 tools 19,622 = 37,058
-/// (4,874, in full 10,866); the planner's lookups name their tools and stay whole.
-const ROLES: [(&str, &str, bool, &str, usize); 3] = [
+/// (4,874, in full 10,866); the planner's lookups name their tools and stay whole. Measured 2026-11-28 (ORCH-762): the
+/// task architect, the planner's lookups with architect.md, 19,874 + 6 tools 10,096 = 29,970.
+const ROLES: [(&str, &str, bool, &str, usize); 4] = [
     ("planner", "supervisor.md", false, "planner_lookups", 48_000),
+    (
+        "architect",
+        "architect.md",
+        false,
+        "planner_lookups",
+        31_500,
+    ),
     (
         "worker",
         "worker.md",
@@ -46,6 +54,7 @@ const FRONT_DOOR_CEILING: usize = 41_500;
 // decision: ORCH-721
 // decision: ORCH-754
 // decision: ORCH-756
+// decision: ORCH-762
 #[test]
 fn each_roles_fixed_part_stays_under_its_ceiling() {
     let catalog = fixture("catalog/tools.json");

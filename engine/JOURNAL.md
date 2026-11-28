@@ -16121,3 +16121,76 @@ net, where they had their programs' own defaults. Nothing else in FERB.app chang
   is stale. Codex's own compaction setting is not T-1291's relay compaction.
 - The API loop has no own compaction. A provider-side one (Anthropic's server-side context editing, OpenAI's Responses
   compaction) would be a real net there; not researched against the pinned versions, not built.
+
+## 2026-11-28 · 295 · The task architect: its own instructions, and it runs after the turn has answered (T-1344)
+
+**Why (T-1344, ORCH-726 step 7; owner 2026-11-28 "ok" to journal 289's draft and to moving the architect off the
+turn, ORCH-762).** A complex hand-off's task was written by the planner with supervisor.md inside the chat turn, under
+the turn's cancel: read in the code before the change, turn.rs `think` → `decide` → `planner_decide(turn, None,
+cancel)`, and `send` → `ChatLine::arrive`, which cancels the turn's think while it is still thinking (chat_line.rs
+`arrive`: `thinking` stays true until `replied()`, after `decide`). So a message sent while it planned cancelled and
+restarted the whole turn, the front door's run included (shown by the tests below with the change off:
+`chat.restarted`, the second message merged).
+
+**What.**
+- `engine/runtime/orchestrator/prompts/architect.md` (new): journal 289's opening word for word, then supervisor.md's
+  lines 34-52 (`{capabilities}` and the context paragraph; its lines 53-58, "Layer 5" and side_entries, left out), a
+  blank line, lines 84-191 ("A task (kind "task")" and "Plans"), a blank line, lines 284-290 ("Times"). No wording
+  beyond the draft: the joins are blank lines only. supervisor.md unchanged (ORCH-740's fallback, the replays).
+- ferb-context `architect_schema()` (schemas.rs, after `supervisor_schema`): `obj` of kind (enum task, clarify), task
+  (`task_schema()` or null) and text, so the step fields (ORCH-761's wait `event`) come from `task_schema` as they are.
+  ferb-supervisor: `NO_CATALOG_ROLES` gains architect.md (prompts.rs). When the turn carries a hand-off, `supervise`
+  uses architect.md, writes `"architect": true` in its `model.turn` span input and keeps only kind, task and text of
+  the answer (`form_only`, architect.rs:51: the front door's side entries, control and card answers stay the front
+  door's); `planner_blocks` gives the architect's form (turn.rs:2026).
+- Off the owner's line (ORCH-762). `think` calls `choose` (turn.rs:456: the front door, else the planner), which no
+  longer writes a complex hand-off's task; `decide` (turn.rs:1029, used by a scheduled run's turn) is `choose` then
+  `architect_writes` in place. `route` (turn.rs:2726), for a chat turn's hand-off, calls `architect_off_the_line`
+  (architect.rs:115): the task's id is made now, a `Planning` job (request, chat, the front door's goal, origins, its
+  own `Cancel`) goes in `Live::planning` under it and on `Turn::planned_task`, the chat's line is let go
+  (architect.rs:144; `turn` already marked it replied), then `architect_writes` (architect.rs:78: today's planning-line
+  ticker and `planner_decide` with its checks and one repair) runs under the job's cancel. RUN-474's one retry on
+  another service is kept there. A task goes on through `route` as before (answer, control, side entries, `start`);
+  `run_tree` (tree.rs:237) takes the turn's `planned_task` as the tree id and removes the job when it registers the tree
+  in `tree_of` (tree.rs:481): a stop that came in between is applied to the tree (its own end). A clarify or reply is
+  exited as before; a failure is `failed()`'s reply, as before; a stop: journal `task.planning_stopped`, and the turn's
+  stream ends with `{"type": "reply", "text": "", "status": "cancelled"}` (FERB.app takes a reply's status for the
+  turn, DaemonConnection.swift:528), the stop's own reply saying it once (ORCH-688). `turn` lets a job whose task never
+  started go (`planning_left`, turn.rs:437).
+- Seen and controlled as a task. `task_state` lists each job but this turn's own after the running trees, as a row with
+  state `"planning"` (planner.rs:942, `TreeView::planning`; architect.rs:217); `control_conversation` knows its id
+  (turn.rs:1535), so the front door's `chat.control_task` on it is accepted. `control` (control.rs:804): a stop ends the
+  architect (`stop_tree`, control.rs:398, which also serves ORCH-742's further stops) and, once the job is gone, replies
+  "Stopped, as you asked." (or `then_start`); a continue, pause or retry lets the chat go and waits until the task has
+  started, then goes the usual way (UNKNOWN_TASK if it never did). The global stop ends every job (`cancel_all`,
+  control.rs:477; not a shutdown, which drops the turn where it is). `Supervisor::planning_ids` for tests.
+- A daemon restart while it plans: the turn is cut with its stream as any turn still thinking was (chat.rs's drain, the
+  start-up pass's interrupted turn); the task isn't resumed, since nothing of it was stored. Unchanged from before.
+
+**Model-facing text beyond the draft (for the owner).** The status facts' `state` value `"planning"` for a task being
+written (new). The HANDOFF block (words.rs) is unchanged and still says `Answer with kind "task"`, beside architect.md's
+"Return "clarify" ... only when ...".
+
+**Evidence.** ferb-supervisor tests/front_door.rs, 4 new on one_step_task with the architect's call held by a gate
+(harness: `TestDaemon::hold`, a `stream_peek` step, `@PLANNING@` in a scripted call, the architect's form named
+ARCHITECT_SCHEMA): `a_complex_hand_offs_ack_reaches_the_owner_and_the_chat_goes_on_before_the_architect_answers` (the
+second call is the architect's with its form; while it is held the accepted ack and a planning line are out, no plan;
+a second message gets its own reply, not merged), `a_message_sent_while_the_architect_works_doesnt_restart_it` (no
+`chat.restarted`, one architect call, two front door runs, the same task rows and spec as without the message),
+`a_stop_while_the_architect_works_ends_it_and_the_task_never_starts` (the stop accepted, `task.planning_stopped`, no
+task row, no worker, one reply "Stopped, as you asked.", the first turn ends cancelled with no words),
+`the_architects_question_reaches_the_owner` (a clarify frame and `chat.clarify` with its text, no task). With `think`
+calling `decide` (the architect inside the turn) the first three fail (the second message merged; `chat.restarted`;
+"Unknown task_id"); the fourth passes either way. The other 21 front_door tests pass unchanged (`planner_calls` now
+counts the architect's form too). ferbd tests/fixed_part.rs: the architect's fixed part 19,874 + 6 tools 10,096 =
+29,970 characters, ceiling 31,500. Through ferb-test-guard, CARGO_TARGET_DIR=engine/target/agents/architect, nice -n
+10: `cargo test -p ferb-supervisor -p ferb-context` 53 binaries, 321 passed, 0 failed; ferbd fixed_part 1,
+seams_wired 3, every_tool_through_the_program 2, front_door_replay 10 (its complex hand-offs now through the architect
+off the line; no new difference, EXPECTED unchanged): all pass. `./gate.sh fmt` and `./gate.sh lint` clean; kb lock,
+gen, check ok.
+
+**Unverified.** No model has read architect.md or answered its form; no live run; the full gate was not run
+(chat_replay, tests/life and follow_up_grid run the planner path, the front door off). A turn that ends with an empty
+cancelled reply was read in DaemonConnection.swift, not seen in the app. A repair call of the architect reads the
+conversation as stored then, so a message he sent after the hand-off can be in it (before, it was merged into the
+turn instead).

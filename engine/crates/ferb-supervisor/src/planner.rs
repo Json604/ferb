@@ -871,6 +871,8 @@ pub struct TreeView {
     pub folders: Vec<String>,
     /// `_task_line_origins(key)`.
     pub origins: BTreeSet<String>,
+    /// Front door step 7: a complex hand-off's task that the task architect is still writing (no worker yet).
+    pub planning: bool,
 }
 
 /// A task of this chat that ended waiting on the owner (`continuity.candidates`, status needs_user).
@@ -936,7 +938,9 @@ pub fn task_state(
             .as_ref()
             .and_then(|l| l.get("status"))
             .map(py_str);
-        let state = if t.stopping {
+        let state = if t.planning {
+            "planning"
+        } else if t.stopping {
             "stopping"
         } else if t.paused
             || t.loops

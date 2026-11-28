@@ -234,7 +234,16 @@ impl Inner {
     ) -> Flow<()> {
         // L34 Phase G: an update's hold (the shutdown ends the wait)
         self.work_opened().await;
-        let tree_id = opts.resume_id.clone().unwrap_or_else(|| self.new_id());
+        // ORCH-762: a task the architect wrote keeps the id it had while it was being written
+        let planned = self
+            .turn_of(request_id)
+            .and_then(|t| t.lock().unwrap().planned_task.clone())
+            .filter(|_| opts.resume_id.is_none());
+        let tree_id = opts
+            .resume_id
+            .clone()
+            .or(planned)
+            .unwrap_or_else(|| self.new_id());
         // ORCH-685: a scheduled run carried on in place by the owner's follow-up (a restored one tells its end itself)
         let carried_schedule = opts
             .schedule
@@ -463,12 +472,22 @@ impl Inner {
                 None,
             );
         }
-        {
+        let planning = {
             let mut live = self.live();
             live.tree_of.insert(tree_id.clone(), tree.clone());
             live.tree_of.insert(worker.id.clone(), tree.clone());
             // ORCH-684: a restart of this tree is over once its new run is here
             live.restarts.remove(&tree_id);
+            // ORCH-762: so is the architect's job for it; a stop or change now reaches this tree
+            live.planning.remove(&tree_id)
+        };
+        if let Some(t) = &turn {
+            t.lock().unwrap().planned_task = None;
+        }
+        if planning.is_some_and(|job| job.stopped()) {
+            // stopped as its task was handed to it: it ends as the owner's stop, through the tree's own end
+            tree.lock().stop = STOPPED_BY_YOU.into();
+            self.cancel_tree(&tree);
         }
         self.runs.set_tree(&tree_id, tree.clone());
         self.runs.set_tree(&worker.id, tree.clone());

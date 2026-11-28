@@ -578,6 +578,16 @@ pub fn supervisor_schema() -> Value {
     ])
 }
 
+/// The task architect's answer (front door step 7, architect.md): the planner's form with only the kind ("task" or
+/// "clarify"), the task and the text. The side entries, a control and the card answers are the front door's.
+pub fn architect_schema() -> Value {
+    obj(vec![
+        ("kind", s_enum(&["task", "clarify"])),
+        ("task", or_null(task_schema())),
+        ("text", string()),
+    ])
+}
+
 /// The flags of schemas.py:281 `worker_schema`, each adding its role's fields in this order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WorkerFlags {

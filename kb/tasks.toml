@@ -821,16 +821,7 @@ title = "Front door step 5: concierge.md and the typed tools, replayed, then the
 area = "orchestration"
 kind = "build"
 status = "open"
-why = "ORCH-726, plan step 5. The front door decides every turn (262-270). Left: removing the old planner path, which stays while it writes complex hand-offs (ORCH-743, until T-1344) with ORCH-740's fallback; then the switch serves only the Python replays (journal 289)."
-decisions = ["ORCH-726"]
-after = ["T-1341", "T-1344"]
-
-[T-1344]
-title = "Front door step 7: complex work to the task architect; simple work starts its worker at once"
-area = "orchestration"
-kind = "build"
-status = "open"
-why = "ORCH-726, plan step 7. Done: simple hand-offs start at once (ORCH-749). Left: the architect's own instructions (plan half of supervisor.md and the form; drafted in journal 289, owner's OK first) and running it off the owner's path (now 6-89 s inside the turn)."
+why = "ORCH-726, plan step 5. The front door decides every turn (262-270). Left: removing the old planner path (supervisor.md), kept for ORCH-740's fallback; the task architect (ORCH-762) uses its checks and repair; then the switch serves only the Python replays (journals 289, 295)."
 decisions = ["ORCH-726"]
 after = ["T-1341"]
 

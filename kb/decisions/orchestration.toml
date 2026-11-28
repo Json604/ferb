@@ -2964,3 +2964,15 @@ words_source = "Owner 2026-11-28, shown that the plan form's event field would l
 rule = "Refines ORCH-642. A plan step's event and its repeat's event in the planner's answer form are null or one of WAIT_EVENTS by name (task.finished, timer.fired), built from the list the admission check reads. Code's check stays the floor. Python's schema took any string (as_recorded keeps it for the fixtures)."
 why = "A planner on Codex waited for the owner's go on owner_message, an event FERB never sends; the repair repeated it and the plan failed. A strict form can't produce a name FERB doesn't send."
 paths = ["engine/crates/ferb-context/src/schemas.rs", "engine/crates/ferb-orchestrator/src/waits.rs"]
+
+[ORCH-762]
+title = "The task architect: its own instructions, run after the turn has answered as its task's job"
+by = "owner"
+date = 2026-11-28
+status = "active"
+words = "ok"
+words_source = "Owner 2026-11-28, shown journal 289's architect.md draft and moving the architect off the turn"
+rule = "For ORCH-726 step 7, ORCH-743. A complex hand-off's task is written with architect.md (journal 289's draft, the kept parts of supervisor.md) and an answer form of kind (task or clarify), task and text. In a chat turn it runs after the ack, the chat's line let go, as the job of the task it writes: shown as planning in the status facts, stopped or changed through the control path, never restarted by his next message."
+why = "The planner wrote a complex task inside the turn (6.5-89 s) and a message sent meanwhile restarted the turn; the plan half is all the architect needs."
+evidence = "ferb-supervisor tests/front_door.rs (the ack and a second turn while the architect's call is held, no restart, a stop while it plans, its question; three fail with it inside the turn); ferbd tests/fixed_part.rs."
+paths = ["engine/runtime/orchestrator/prompts/architect.md", "engine/crates/ferb-supervisor/src/flow/turn/architect.rs", "engine/crates/ferb-supervisor/src/flow/turn.rs", "engine/crates/ferb-supervisor/src/flow/control.rs", "engine/crates/ferb-supervisor/src/flow/tree.rs", "engine/crates/ferb-context/src/schemas.rs"]

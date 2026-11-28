@@ -395,6 +395,12 @@ impl Inner {
     /// supervisor.py:1760 `stop_tree`: the owner's stop of this task, recorded as stopped by the owner. A task whose
     /// work has already finished isn't stopped: its finished work is never recorded as cancelled.
     pub fn stop_tree(&self, tree_id: &str) -> bool {
+        // ORCH-762: a task still being written: its architect ends (or the tree it is handed to, once registered)
+        let planning = self.live().planning.get(tree_id).cloned();
+        if let Some(job) = planning {
+            job.stop();
+            return true;
+        }
         let Some(tree) = self.live().tree_of.get(tree_id).cloned() else {
             return false;
         };
@@ -467,6 +473,13 @@ impl Inner {
             tokio::spawn(async move { run.control.cancel().await });
         }
         let suspending = self.live().suspending;
+        if !suspending {
+            // ORCH-762: the global stop ends every task still being written (a shutdown ends its turn where it is)
+            let planning: Vec<_> = self.live().planning.values().cloned().collect();
+            for job in planning {
+                job.stop();
+            }
+        }
         let trees: Vec<Arc<Tree>> = self.live().tree_of.values().cloned().collect();
         let mut seen: Vec<*const Tree> = Vec::new();
         for tree in trees {
@@ -787,6 +800,30 @@ impl Inner {
         let out = self.restart_for_new_steps(out, &session);
         let control = out.control.clone().expect("a control");
         let then = out.new_task().cloned();
+        if self.planning_now(&control.task_id) {
+            // decision: ORCH-762 — a task the architect is still writing: a stop ends the architect, and the stop's
+            // reply tells it; a correction, pause or retry applies once its task has started (the chat goes on)
+            let rid = turn.lock().unwrap().request_id.clone();
+            if control.action == "stop" {
+                self.stop_tree(&control.task_id);
+            } else {
+                let session = turn.lock().unwrap().session.clone();
+                self.release(&session, &rid);
+            }
+            self.planning_settled(&control.task_id).await;
+            if control.action == "stop" && !self.live().tree_of.contains_key(&control.task_id) {
+                let stopped = ferb_orchestrator::answer_marks::STOPPED;
+                let ferb = origin_set(&[origin::FERB]);
+                if let Some(spec) = then {
+                    return self
+                        .then_start(turn, &out, spec, stopped, &ferb, Vec::new(), None, emit)
+                        .await;
+                }
+                return self
+                    .exit_as(turn, &out, "reply", stopped, ExitAs::by(origin::FERB), emit)
+                    .await;
+            }
+        }
         if self.restart_pending(&control.task_id) {
             // ORCH-684: one resume per tree: a stop calls the restart off; anything else waits for the new run
             if control.action == "stop" {

@@ -527,6 +527,17 @@ fn pop(q: &Mutex<Vec<Value>>, _what: &str) -> Value {
 }
 
 impl TestDaemon {
+    /// A test's own hold: the model call made `n`-th (from 0) waits until a `release_model` step.
+    pub fn hold(&self, n: usize) {
+        self.gates.lock().unwrap().insert(
+            n,
+            Arc::new(Gate {
+                open: AtomicBool::new(false),
+                notify: Notify::new(),
+            }),
+        );
+    }
+
     fn note(&self, what: &str) {
         self.unsupported.lock().unwrap().push(what.to_string());
     }
@@ -1223,7 +1234,14 @@ impl Daemon for TestDaemon {
             .iter()
             .find(|(_, v)| **v == python)
             .map(|(k, _)| k.clone())
-            .unwrap_or_else(|| "(unknown schema)".into());
+            .unwrap_or_else(|| {
+                // front door step 7's form (no Python recording has it)
+                if *schema == ferb_context::schemas::architect_schema() {
+                    "ARCHITECT_SCHEMA".into()
+                } else {
+                    "(unknown schema)".into()
+                }
+            });
         if role.starts_with("checker") {
             let look = self.look.lock().unwrap().clone();
             if let Some(look) = look {
@@ -1243,6 +1261,16 @@ impl Daemon for TestDaemon {
             _ => self.recorded.get(n).map(|m| m["events"].clone()),
         }
         .unwrap_or_else(|| json!([{"kind": "(a call the recording didn't make)"}]));
+        // a test's call naming the task the architect is writing now (front door step 7)
+        let events = if events.to_string().contains("@PLANNING@") {
+            let sup = self.sup.lock().unwrap().clone();
+            let id = sup
+                .and_then(|s| s.planning_ids().into_iter().next())
+                .unwrap_or_default();
+            serde_json::from_str(&events.to_string().replace("@PLANNING@", &id)).unwrap()
+        } else {
+            events
+        };
         let gate = self.gates.lock().unwrap().get(&n).cloned();
         Ok(Arc::new(ScriptRuntime {
             daemon: self.me.upgrade().expect("the scenario's daemon"),
@@ -1746,6 +1774,8 @@ pub struct Report {
     pub step_answers: Vec<String>,
     /// Each stream's lines as FERB sent them (its connection, its lines), in the order the streams ended.
     pub streams: Vec<(String, Vec<String>)>,
+    /// A test's `stream_peek` steps: the connection and the frames its stream had sent by then (they stay in it).
+    pub peeks: Vec<(String, Vec<Value>)>,
 }
 
 impl Report {
@@ -2350,6 +2380,7 @@ pub fn run_with(w: &mut World, name: &str, edit: impl FnOnce(&mut Vec<Value>)) -
     edit(&mut steps);
     rt.block_on(async {
         let mut streams: Streams = HashMap::new();
+        let mut peeked: HashMap<String, Vec<Value>> = HashMap::new();
         for st in &steps {
             let conn = s(&st["conn"]);
             match st["do"].as_str().unwrap() {
@@ -2421,9 +2452,34 @@ pub fn run_with(w: &mut World, name: &str, edit: impl FnOnce(&mut Vec<Value>)) -
                     let Some((id, got)) = streams.remove(&conn) else {
                         continue;
                     };
-                    let lines = collect(w, id, got, &conn, &mut report).await;
+                    let mut lines: Vec<String> = peeked
+                        .remove(&conn)
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|ev| {
+                            let ev: Value =
+                                serde_json::from_str(&line(ev).replace(&w.root, "/FX")).unwrap();
+                            line(&json!({"jsonrpc": "2.0", "method": "chat.send.event", "params": ev}))
+                        })
+                        .collect();
+                    lines.extend(collect(w, id, got, &conn, &mut report).await);
                     compare_lines(w, st, &lines, &conn, &mut report);
                     report.streams.push((conn.clone(), lines));
+                }
+                // a test's own step: the frames the connection's stream has sent so far, kept for its end too
+                "stream_peek" => {
+                    for _ in 0..200 {
+                        tokio::task::yield_now().await;
+                    }
+                    let mut now = Vec::new();
+                    if let Some((_, Ok(rx))) = streams.get_mut(&conn) {
+                        while let Ok(ev) = rx.try_recv() {
+                            now.push(ev);
+                        }
+                    }
+                    let held = peeked.entry(conn.clone()).or_default();
+                    held.extend(now);
+                    report.peeks.push((conn.clone(), held.clone()));
                 }
                 "stream_cut" => report
                     .skipped

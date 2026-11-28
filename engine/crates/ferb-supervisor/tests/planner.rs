@@ -97,6 +97,7 @@ fn tree_view(t: &Value) -> TreeView {
         folders: strs(&t["folders"]),
         origins: set(&t["origins"]),
         waits: Vec::new(),
+        planning: false,
     }
 }
 
