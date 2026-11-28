@@ -64,7 +64,7 @@ final class FoldClipTests: XCTestCase {
         next.status = "done"
         next.answer = "The fee is 60 euros."
         let host = NSHostingView(rootView: ConversationTranscript(
-            entries: [.turn(long, answeredBelow: false), .turn(next, answeredBelow: false)], model: model))
+            entries: [.turn(long, answeredBelow: false), .turn(next, answeredBelow: false)], model: model, foot: TranscriptFoot()))
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 440, height: 500),
                               styleMask: .borderless, backing: .buffered, defer: true)
         window.contentView = host                                   // never ordered front or captured
@@ -124,7 +124,7 @@ final class FoldClipTests: XCTestCase {
         let long = planned("five things at once", steps: 24, at: 0)
         let short = planned("one thing", steps: 2, at: 5)
         let host = NSHostingView(rootView: ConversationTranscript(
-            entries: [.turn(long, answeredBelow: false), .turn(short, answeredBelow: false)], model: model))
+            entries: [.turn(long, answeredBelow: false), .turn(short, answeredBelow: false)], model: model, foot: TranscriptFoot()))
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 440, height: 300),
                               styleMask: .borderless, backing: .buffered, defer: true)
         window.contentView = host                                   // never ordered front or captured

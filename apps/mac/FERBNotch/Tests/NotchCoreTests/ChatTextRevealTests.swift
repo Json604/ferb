@@ -90,7 +90,7 @@ final class ChatTextRevealTests: XCTestCase {
         let model = NotchModel(rpc: ScriptedRPC(), preferences: scratchDefaults("ChatTextSelection"))
         let host = NSHostingView(rootView: ConversationTranscript(
             entries: [.turn(cardTurn, answeredBelow: false), .turn(answered, answeredBelow: false)],
-            questions: [question], model: model))
+            questions: [question], model: model, foot: TranscriptFoot()))
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 440, height: 2400),
                               styleMask: .borderless, backing: .buffered, defer: true)
         window.contentView = host                                   // never ordered front or captured
@@ -173,8 +173,9 @@ final class ChatTextRevealTests: XCTestCase {
 /// The transcript as the notch shows it: today's entries, the reveal's generation in the environment (NotchView).
 private struct TranscriptHost: View {
     @ObservedObject var model: NotchModel
+    @StateObject private var foot = TranscriptFoot()
     var body: some View {
-        ConversationTranscript(entries: model.visibleEntries, questions: model.inlineQuestions, model: model)
+        ConversationTranscript(entries: model.visibleEntries, questions: model.inlineQuestions, model: model, foot: foot)
             .environment(\.selectableTextGeneration, model.textRenderGeneration)
     }
 }

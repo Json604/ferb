@@ -4926,3 +4926,15 @@ words = "when i press on show more, it opens the end of the chat - i dont want t
 words_source = "Owner 2026-11-27, on Show more in the notch chat."
 rule = "Refines APP-815 and APP-722 for a text the owner opens: Show more (and Show all) keeps that text's top where it was on screen and the transcript stops following the end while it grows; Show less still keeps the item's top in view."
 paths = ["apps/mac/FERBNotch/Sources/FERBNotch/NotchModel.swift", "apps/mac/FERBNotch/Sources/NotchCore/TranscriptFollow.swift"]
+
+[APP-1148]
+title = "The chat shows a way back to the latest message whenever the owner is scrolled up, as on the phones"
+by = "owner"
+date = 2026-11-28
+status = "active"
+words = "i just noticed hte mac app doesnot have the scroll to bottom icon when ive sarted scrolling up. i thougt it had it, well phone has, also add that here"
+words_source = "Owner 2026-11-28, on the Mac chat: the phones have a way back to the latest messages, the Mac app didn't"
+rule = "As PHN-662 on the phones: whenever the owner is not at the end of the chat (notch and window; any day; the temporary chat), a pill centred just above the composer takes him to the latest message in one click: the phones' JumpPill on the dark fill, the down arrow alone, or with \"New message\" when something arrived below while he was up; APP-720's pills show in its place. While an alert toast shows (APP-1109) it sits above it. Nothing at the end. A click moves animated within two screens (APP-815), else at once, and the pill goes. One day shows at a time, so no day label."
+why = "The Mac showed only \"New message\" (since 758ce419) and APP-720's pills, after something arrived. First drawn lower right; shown the pictures, the owner chose centred above the composer like the phones' pill (2026-11-28, as relayed). Above the toast, not hidden: an alert with a button stays."
+paths = ["apps/mac/FERBNotch/Sources/NotchCore/TranscriptFollow.swift::TranscriptEnd", "apps/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift::TranscriptFoot", "apps/mac/FERBNotch/Sources/FERBNotch/TranscriptList.swift::TranscriptJumpButton", "apps/mac/FERBNotch/Sources/FERBNotch/ChatBody.swift"]
+live = ["LIVE-1225"]

@@ -57,6 +57,57 @@ private final class TranscriptPlace {
     lazy var list = TranscriptList(marks: marks)
 }
 
+/// What the control at the transcript's foot shows (APP-1148): whether the view is at the end, something new below,
+/// a pill (APP-720), and what a click does. The transcript writes it; the chat body draws the control from it, centred
+/// above the composer and stacked over the alert toast (APP-1109). Observed by the control alone: reaching or leaving
+/// the end redraws that control, never the transcript (APP-800).
+@MainActor
+final class TranscriptFoot: ObservableObject {
+    @Published private(set) var end = TranscriptEnd()
+    /// Something arrived below while the owner was scrolled up (set only on a change: a write redraws the control).
+    @Published private(set) var unseen = false
+    /// An item that arrived out of view, named (APP-720).
+    @Published private(set) var pill: TranscriptPill?
+
+    func setUnseen(_ value: Bool) { if unseen != value { unseen = value } }
+    func setPill(_ value: TranscriptPill?) { if pill != value { pill = value } }
+    /// The transcript's answer to a click.
+    var go: (TranscriptJump) -> Void = { _ in }
+
+    func observe(offset: CGFloat, contentHeight: CGFloat, viewport: CGFloat) {
+        var next = end
+        if next.observe(offset: offset, contentHeight: contentHeight, viewport: viewport, at: Date()) { end = next }
+    }
+
+    func goingDown() { end.goingDown(at: Date()) }
+
+    /// A transcript shown afresh (another day, the other host): nothing carried over from the last one.
+    func reset() {
+        if end != TranscriptEnd() { end = TranscriptEnd() }
+        setUnseen(false)
+        setPill(nil)
+    }
+}
+
+/// The control over the chat's foot (APP-1148): a pill (APP-720), "New message", the arrow alone, or nothing at the end.
+struct TranscriptFootControl: View {
+    @ObservedObject var foot: TranscriptFoot
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let jump = foot.end.jump(unseen: foot.unseen, pill: foot.pill, at: Date())
+        ZStack {
+            if jump != .none {
+                TranscriptJumpButton(title: jump.text, systemImage: jump.up ? "arrow.up" : "arrow.down",
+                                     does: jump.toLatest ? TranscriptJumpButton.toLatest : nil) {
+                    foot.go(jump)
+                }
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: jump)
+    }
+}
+
 /// Whether the shown day has entries before the first one shown, and whether they are on their way (APP-806).
 struct EarlierEntries: Equatable {
     var more = false
@@ -87,9 +138,9 @@ struct ConversationTranscript: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Shown by the sticky window rather than the notch (ChatWindowView sets it).
     @Environment(\.chatInWindowHost) private var inWindow
+    /// The control at the chat's foot (APP-1148), drawn by the chat body.
+    let foot: TranscriptFoot
     @State private var place = TranscriptPlace()
-    @State private var hasUnreadBelow = false
-    @State private var pill: TranscriptPill?
 
     /// The list's rows: the space under the fade, the loader while an earlier page comes, the entries, the questions.
     private var rows: [TranscriptRow] {
@@ -125,20 +176,6 @@ struct ConversationTranscript: View {
                     Rectangle().fill(.black)
                 }
             }
-            .overlay(alignment: .bottomTrailing) {
-                if let pill {
-                    jump(pill.text, systemImage: pill.up ? "arrow.up" : "arrow.down") {
-                        self.pill = nil
-                        bring(pill.target, animated: !reduceMotion)
-                    }
-                } else if hasUnreadBelow {
-                    jump("New message", systemImage: "arrow.down") {
-                        hasUnreadBelow = false
-                        place.follow.follow()
-                        toBottom(animated: !reduceMotion)
-                    }
-                }
-            }
             // A question the owner chose to answer is brought into view with its field.
             .onChange(of: model.questionFocus) { _, request in
                 guard let request else { return }
@@ -155,6 +192,9 @@ struct ConversationTranscript: View {
             .onChange(of: questions) { _, _ in followNewest() }
             .onChange(of: memoryImport == nil) { _, gone in if !gone { followNewest() } }
             .onAppear {
+                // The control at the chat's foot answers for this transcript (APP-1148)
+                foot.reset()
+                foot.go = { jump in go(jump) }
                 // Show more: the text opens downwards from where it is, never followed to the end
                 model.textOpening = NotchModel.TextOpening(owner: ObjectIdentifier(place)) { [place] target in
                     place.follow.hold()
@@ -196,9 +236,12 @@ struct ConversationTranscript: View {
            (place.follow.ownerScrolledAt ?? .distantPast) > place.ferbScrolledAt || height < 2 * viewport {
             model.loadEarlier()
         }
-        if offset + viewport >= height - TranscriptFollow.bottomSlack, hasUnreadBelow { hasUnreadBelow = false }
+        if offset + viewport >= height - TranscriptFollow.bottomSlack { foot.setUnseen(false) }
+        foot.observe(offset: offset, contentHeight: height, viewport: viewport)
         // A pill goes once its item is in view.
-        if let shown = pill, let frame = frame(of: shown.target), frame.minY >= -1, frame.minY < viewport - 8 { pill = nil }
+        if let shown = foot.pill, let frame = frame(of: shown.target), frame.minY >= -1, frame.minY < viewport - 8 {
+            foot.setPill(nil)
+        }
     }
 
     private func frame(of target: String) -> CGRect? {
@@ -237,17 +280,30 @@ struct ConversationTranscript: View {
         }
     }
 
-    private func jump(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
-        TranscriptJumpButton(title: title, systemImage: systemImage, action: action)
+    /// The foot's control clicked (APP-1148): a pill brings its item; the arrow and "New message" go to the latest
+    /// message (animated within two screens, else at once: TranscriptList.move) and follow it again.
+    private func go(_ jump: TranscriptJump) {
+        switch jump {
+        case .none:
+            break
+        case let .pill(shown):
+            foot.setPill(nil)
+            bring(shown.target, animated: !reduceMotion)
+        case .latest, .newMessage:
+            foot.setUnseen(false)
+            place.follow.follow()
+            foot.goingDown()
+            toBottom(animated: !reduceMotion)
+        }
     }
 
     /// New entries: pinned to the bottom while following, else the "New message" control.
     private func followNewest() {
         if place.follow.following {
             toBottom(animated: false)
-            hasUnreadBelow = false
-        } else if pill == nil {
-            hasUnreadBelow = true
+            foot.setUnseen(false)
+        } else if foot.pill == nil {
+            foot.setUnseen(true)
         }
     }
 
@@ -270,12 +326,12 @@ struct ConversationTranscript: View {
                 case let .scroll(target, animated):
                     if scroll.map({ request.reason >= $0.0 }) ?? true { scroll = (request.reason, target, animated) }
                 case let .pill(shown):
-                    pill = TranscriptPill.merged(pill, shown)
-                    hasUnreadBelow = false
+                    foot.setPill(TranscriptPill.merged(foot.pill, shown))
+                    foot.setUnseen(false)
                 }
             }
             if let (_, target, animated) = scroll {
-                if pill?.target == target { pill = nil }
+                if foot.pill?.target == target { foot.setPill(nil) }
                 bring(target, animated: animated)
             }
         }

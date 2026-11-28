@@ -883,22 +883,58 @@ struct TranscriptListView: NSViewRepresentable {
     }
 }
 
-/// The control at the list's bottom right that brings the view down to what arrived (or up to an item above): the
-/// chat's "New message" and its pills (APP-720).
+/// The pill centred over the chat's foot, just above the composer, that brings the view down to the latest message
+/// (APP-1148: the arrow alone whenever the owner is not at the end), to what arrived ("New message"), or to an item a
+/// pill names (APP-720). The phones' JumpPill at their sizes (PHN-662): white on the dark fill, a 15 pt arrow alone,
+/// 13 pt beside 14 pt words.
 struct TranscriptJumpButton: View {
-    let title: String
+    /// Nil: the arrow alone.
+    let title: String?
     let systemImage: String
+    /// What a click does, for VoiceOver (after the words) and the arrow's hover tip; nil for a pill, whose words say it.
+    var does: String? = Self.toLatest
     let action: () -> Void
+    /// The phones' words for what a click on the way down does (PHN-662).
+    static let toLatest = "Go to the latest messages"
 
     var body: some View {
         Button(action: action) {
-            Label(title, systemImage: systemImage)
-                .font(.system(size: 10, weight: .medium))
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .ferbGlass(in: Capsule())                                  // APP-785
+            HStack(spacing: 6) {
+                Image(systemName: systemImage).font(.system(size: title == nil ? 15 : 13, weight: .semibold))
+                if let title { Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1) }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, title == nil ? 11 : 16).padding(.vertical, 9)
+            .background(Palette.darkFill, in: Capsule())
+            .shadow(color: .black.opacity(0.35), radius: 10, y: 4)       // as the alert toast lifts off the chat
+            .contentShape(Capsule())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel([title, does].compactMap { $0 }.joined(separator: ", "))
         }
         .buttonStyle(.plain)
-        .padding(.trailing, 9).padding(.bottom, 7)
+        .background(Mark.Representable(title: title, press: action))
+        .help(title == nil ? does ?? "" : "")
+        .padding(.bottom, 8)
         .transition(.opacity.combined(with: .move(edge: .bottom)))
+    }
+
+    /// A view as large as the control, saying what it shows and doing what a click does: the probes find and press the
+    /// control by it (an offscreen window builds no accessibility tree and takes no synthetic clicks). It takes no
+    /// clicks itself.
+    final class Mark: NSView {
+        var title: String?
+        var press: () -> Void = {}
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func isAccessibilityElement() -> Bool { false }
+
+        struct Representable: NSViewRepresentable {
+            let title: String?
+            let press: () -> Void
+            func makeNSView(context: Context) -> Mark { Mark() }
+            func updateNSView(_ view: Mark, context: Context) {
+                view.title = title
+                view.press = press
+            }
+        }
     }
 }

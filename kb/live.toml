@@ -5307,3 +5307,12 @@ request = "Add a fingerprint on the phone (or remove one), open FERB on it, read
 pass = "The card shows at once and chat still works. After the No the phone stays connected and fingerprint checks stay off. After the Yes the phone says it is done, the Mac says the phone can use the fingerprint again, the phone keeps its name and chat, and the fingerprint answer goes through."
 decisions = ["PHN-849", "PHN-850"]
 sitting = "about 5 minutes"
+
+[LIVE-1225]
+title = "Scrolled up in the chat, a down arrow above the message box takes you back to the latest message"
+area = "app"
+surface = "FERB.app with this build, today's chat long enough to scroll, in the notch and in the chat window (once wide)"
+request = "Open the chat at its end, scroll up a little, then far up. Click the arrow. Scroll up again and send a task from the phone (or wait for a reply) while you stay up there; click the control. Scroll to the end yourself. Scroll up while an alert shows at the chat's foot (an update notice, or Insomnia's). Then open an earlier day from History, scroll up, click the arrow. Repeat in the chat window, once widened."
+pass = "At the end nothing shows; scrolled up a dark round pill with a white down arrow shows centred just above the message box, like the phone's; something arriving while you are up adds \"New message\"; a click brings you to the latest message (smoothly when near, at once from far) and the pill goes; scrolling to the end yourself hides it; with an alert showing the pill sits above it; in an earlier day it goes to that day's last message; a question or task-done pill shows in its place."
+decisions = ["APP-1148"]
+sitting = "after this change is installed, about 3 minutes"

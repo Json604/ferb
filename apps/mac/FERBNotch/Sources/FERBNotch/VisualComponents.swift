@@ -11,6 +11,9 @@ enum Palette {
     /// Answers in steps (APP-300, the approved mock's colours): a failed row's words, a paused row, an updated row.
     static let redSoft = Color(.sRGB, red: 1, green: 0.48, blue: 0.5, opacity: 1)
     static let chatBlue = Color.accentColor
+    /// The dark fill a control floating over the chat sits on: the alert toast's (APP-1109), the nearest to the phones'
+    /// Ink.darkFill (#2C2C2E); the jump pill (APP-1148).
+    static let darkFill = Color(white: 0.16)
     /// The same colours for chat text drawn by FERB's own text view (NativeMessageText, APP-788).
     static let redSoftText = NSColor(redSoft)
     static let amberText = NSColor(amber)

@@ -173,7 +173,7 @@ final class ReplyQuoteTests: XCTestCase {
         long.status = "done"
         long.answer = (1...80).map { "- 7.\($0) a long bullet about the visa rules and what to bring" }.joined(separator: "\n")
         let host = NSHostingView(rootView: ConversationTranscript(
-            entries: [.turn(short, answeredBelow: false), .turn(long, answeredBelow: false)], model: model))
+            entries: [.turn(short, answeredBelow: false), .turn(long, answeredBelow: false)], model: model, foot: TranscriptFoot()))
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 440, height: 400),
                               styleMask: .borderless, backing: .buffered, defer: true)
         window.contentView = host                                   // never ordered front or captured

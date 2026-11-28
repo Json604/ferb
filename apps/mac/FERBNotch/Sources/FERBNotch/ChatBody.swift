@@ -13,6 +13,8 @@ struct ChatBodyView: View {
     var animates = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var composerFocused: Bool
+    /// The way back to the latest message (APP-1148): the transcript writes it, the chat's foot draws it.
+    @StateObject private var foot = TranscriptFoot()
 
     var body: some View {
         content
@@ -106,7 +108,7 @@ struct ChatBodyView: View {
                 if model.showsTranscript {
                     ConversationTranscript(entries: model.visibleEntries, earlier: model.earlierEntries,
                                            questions: model.inlineQuestions, memoryImport: model.inlineMemoryImport,
-                                           model: model)
+                                           model: model, foot: foot)
                 } else if model.shownDayLoading {
                     // its first page on its way: the loader, in the chat's own height (APP-806)
                     ProgressView().controlSize(.small).accessibilityLabel("Loading messages")
@@ -116,8 +118,19 @@ struct ChatBodyView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            // FERB's alerts float over the chat's foot as a toast (APP-1109): no room of their own
-            .overlay(alignment: .bottom) { AlertToastView(model: model) }
+            // FERB's alerts float over the chat's foot as a toast (APP-1109): no room of their own. The way back to the
+            // latest message (APP-1148) is centred just above the composer, and rises above the toast while one shows.
+            .overlay(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    if model.showsTranscript { TranscriptFootControl(foot: foot) }
+                    // the toast keeps its place laid out while hidden (it fades and slides); only a shown one lifts
+                    // the control
+                    AlertToastView(model: model)
+                        .frame(height: model.alerts.isEmpty ? 0 : nil, alignment: .bottom)
+                }
+                .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.4, bounce: 0.15),
+                           value: model.alerts.isEmpty)
+            }
             if let error = model.promptError {
                 NativeMessageText(error, size: 11, color: Palette.amberText)
             }

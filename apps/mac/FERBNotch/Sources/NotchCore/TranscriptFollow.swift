@@ -133,6 +133,72 @@ public struct TranscriptPill: Equatable {
     }
 }
 
+/// The control at the foot of the chat's transcript (APP-1148, as PHN-662 on the phones): whenever the owner is not at
+/// the end, a way back to the latest message in one click. A pill naming an item (APP-720) stands in for it; else "New
+/// message" when something arrived below while he was up; else the down arrow alone; nothing at the end. FERB.app shows
+/// one day at a time, so the phones' day label never applies here (another day's own "Continue in Today" goes to today).
+public enum TranscriptJump: Equatable {
+    case none
+    /// Scrolled up with nothing new below: the down arrow alone.
+    case latest
+    /// Something arrived below while he was scrolled up.
+    case newMessage
+    /// An item that arrived out of view, named (APP-720).
+    case pill(TranscriptPill)
+
+    /// The words beside the arrow: nil for the arrow alone (and for nothing).
+    public var text: String? {
+        switch self {
+        case .none, .latest: return nil
+        case .newMessage: return "New message"
+        case let .pill(pill): return pill.text
+        }
+    }
+
+    /// A click goes to the latest message (the arrow, "New message"), not to an item a pill names.
+    public var toLatest: Bool { self == .latest || self == .newMessage }
+
+    /// Up for a pill whose item is above the view; every other jump goes down.
+    public var up: Bool {
+        if case let .pill(pill) = self { return pill.up }
+        return false
+    }
+}
+
+/// Whether the transcript is at its end, and what its foot shows (APP-1148). Pure state: the transcript reports each
+/// place it is at and asks what to show.
+public struct TranscriptEnd: Equatable {
+    /// How long a click on the control hides it while FERB brings the view down (it goes at the end, or after this).
+    public static let goingFor: TimeInterval = 1
+
+    public private(set) var atEnd = true
+    private var goingUntil: Date?
+
+    public init() {}
+
+    /// The view's place (as TranscriptFollow.observe takes it). Returns true when what the foot shows may have changed.
+    @discardableResult
+    public mutating func observe(offset: CGFloat, contentHeight: CGFloat, viewport: CGFloat, at now: Date) -> Bool {
+        let before = self
+        // the follow rules' slack for the end; content no taller than the view is always at its end
+        atEnd = contentHeight <= viewport || offset + viewport >= contentHeight - TranscriptFollow.bottomSlack
+        if atEnd || (goingUntil.map { now >= $0 } ?? false) { goingUntil = nil }
+        return self != before
+    }
+
+    /// The owner clicked the control: it hides while the view goes down, so its words never change on the way.
+    public mutating func goingDown(at now: Date) { goingUntil = now.addingTimeInterval(Self.goingFor) }
+
+    /// What the foot shows. `unseen`: something arrived below since he scrolled up; `pill`: an item named (APP-720),
+    /// shown wherever he is.
+    public func jump(unseen: Bool, pill: TranscriptPill?, at now: Date) -> TranscriptJump {
+        if let pill { return .pill(pill) }
+        if atEnd { return .none }
+        if let goingUntil, now < goingUntil { return .none }
+        return unseen ? .newMessage : .latest
+    }
+}
+
 public enum TranscriptDecision: Equatable {
     case none
     case scroll(target: String, animated: Bool)
