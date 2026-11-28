@@ -35,6 +35,8 @@ pub mod standins;
 pub mod standins_c;
 #[cfg(feature = "stand-ins")]
 pub mod standins_chat;
+#[cfg(feature = "stand-ins")]
+pub mod standins_trial;
 pub mod stats;
 pub mod tool_guard;
 pub mod usage_stats;

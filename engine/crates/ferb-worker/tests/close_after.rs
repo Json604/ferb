@@ -39,6 +39,7 @@ fn config(answer_before_close: bool) -> WorkerConfig {
         approach: "orchestrator/prompts".into(),
         answer_before_close,
         fresh_run: false,
+        fresh_at: None,
     }
 }
 

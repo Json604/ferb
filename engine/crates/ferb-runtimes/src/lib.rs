@@ -29,6 +29,7 @@ pub mod process;
 pub mod pyjson;
 pub mod run;
 pub mod tooltrace;
+pub mod trial;
 pub mod usage;
 pub mod worker;
 

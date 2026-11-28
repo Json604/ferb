@@ -172,3 +172,45 @@ rule = "For TEST-515. ferbd tests/follow_up_grid.rs holds each pair of state (pl
 why = "T-1277: the audit asked for a follow-up × state matrix through the real program; encoding today's behaviour where no decision says what should happen would freeze it unasked."
 evidence = "19 cells run, 6 the same as a run cell, 10 undecided: a question when its task is paused; a paused task's stop, re-plan and pause; a stop or pause of a done, failed or stopped task. Journal 233."
 paths = ["engine/crates/ferbd/tests/follow_up_grid.rs"]
+
+[TEST-517]
+title = "The real-model trials have no call ceiling from the owner; agents state the calls and cap them"
+by = "owner"
+date = 2026-11-28
+status = "active"
+words = "i dont have any cielling … i just want better tests adn tests that can help you"
+words_source = "Owner 2026-11-28/29, relayed by the coordinator, on the call budget of the real-model A/B tests of the tool core, the middle path and the fresh run"
+rule = "For ORCH-756, ORCH-757, ORCH-760. The owner sets no ceiling on the trials' model calls. Each stage's call count is stated before it runs and the trials' counting relay enforces the agents' own global, stage and run ceilings (TEST-520); tests are chosen for what they can show, not to fit a budget."
+untestable = "A budget choice; the relay's ceilings themselves are TEST-520's."
+
+[TEST-518]
+title = "The trials use the owner's Claude sign-in read-only and the real Chrome in a temporary profile"
+by = "owner"
+date = 2026-11-28
+status = "active"
+words = "use my claude signin and you can use real browsers"
+words_source = "Owner 2026-11-28/29, on how the real-model A/B trials reach Claude and run browser cases, relayed by the coordinator"
+rule = "For TEST-517. Claude runs in the trials use the owner's own Claude sign-in: only the access token of FERB's Claude home's Keychain item (never its refresh token), read at run time into the trial daemon's environment, given only to Claude Code, never printed, logged or written; nothing refreshes it (the relay refuses any refresh). Browser cases use the real Google Chrome app with FERB's real unpacked extension as a separate headless instance on a fresh temporary profile, never the owner's profiles, browser folders or his running Chrome."
+paths = ["engine/trials/signin.py", "engine/trials/browser.py", "engine/crates/ferbd/src/standins_trial.rs", "engine/crates/ferb-runtimes/src/trial.rs"]
+untestable = "Who may be used; how it is used is TEST-520's and is checked by engine/trials/tests and ferbd tests/trial_keys.rs."
+
+[TEST-519]
+title = "The fresh-run trial has three arms: own compaction only, a 1,500-token note, a 6,000-token note"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "yeah sounds good, do the test"
+words_source = "Owner 2026-11-29, asked whether the fresh-run trial should compare the AI's own compaction only (the switch off), the 1,500-token note and a 6,000-token note"
+rule = "For ORCH-760, TEST-517. The fresh-run stage of the real-model trials runs each case in three arms: the fresh run off with only the runtime's own compaction (RUN-485's net; RUN-470's request rewriting kept off too), the fresh run with ORCH-719's 1,500-token note, and the fresh run with a 6,000-token note. The note's size is a per-daemon setting whose default stays 1,500 (FERB.app)."
+paths = ["engine/crates/ferb-supervisor/src/flow/host.rs", "engine/crates/ferbd/src/standins_trial.rs"]
+untestable = "A test's design; the settings that make each arm are tested in ferbd tests/trial_keys.rs and compose::runtimes."
+
+[TEST-520]
+title = "The real-model trials' harness: local upstreams only, one counting relay, a gate on FERB.app"
+by = "agent"
+date = 2026-11-29
+status = "active"
+rule = "For TEST-517, TEST-518. engine/trials/ (never shipped or gated; python3 -I, stdlib) runs each case in a fresh home on ferbd's stand-ins build: trial switches, FERB.app's version-checked programs, upstreams on 127.0.0.1 only (else no start), one scripted front-door hand-off for every arm, worker and checker real. One counting relay (HTTP Claude, HTTPS Codex with a throwaway CA): one request at a time, global, stage and run ceilings, refresh refused with STOP, Codex at 60% stops; all else to a refuse-all proxy. No run while FERB.app has a root task not ended."
+why = "The owner's rule for the three switches is a real-model comparison; the earlier replays' methods (counting relay, read-only sign-ins, refuse-all proxy) made reusable, with nothing in a release build able to read them."
+evidence = "engine/trials/tests; ferbd tests/trial_keys.rs; engine/trials/selftest.py with zero model calls: stand-in models, FERB.app's Claude Code through both relays to a fake upstream, a headless Chrome with FERB's extension on the trial daemon. Journal 297."
+paths = ["engine/trials/runner.py", "engine/trials/relay.py", "engine/crates/ferbd/src/standins_trial.rs", "engine/crates/ferb-runtimes/src/trial.rs", "engine/crates/ferbd/tests/trial_keys.rs"]

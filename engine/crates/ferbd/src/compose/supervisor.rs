@@ -471,6 +471,8 @@ pub struct SupDaemon {
     pub sup: OnceLock<Supervisor>,
     /// A loop notice's id (`uuid4().hex[:12]`; a test build: the recorder's counter).
     pub notice_hex: OnceLock<Arc<dyn Fn() -> String + Send + Sync>>,
+    /// A test daemon's switches (the stand-ins' `switches`): FERB.app's are all None.
+    pub switches: super::Switches,
     requests: Mutex<HashMap<String, Request>>,
     /// The planner's lookups: worker id -> the only tools its token offers (ORCH-516).
     only: Mutex<HashMap<String, Vec<String>>>,
@@ -505,6 +507,7 @@ pub struct SupParts {
     pub zone: ferb_clock::zone::Zone,
     pub a: Arc<OnceLock<ferb_daemon::shared::Local<ferb_daemon::areas_a::State>>>,
     pub runtimes: Arc<OnceLock<ferb_daemon::areas_b::runtimes::Runtimes>>,
+    pub switches: super::Switches,
 }
 
 impl SupDaemon {
@@ -534,6 +537,7 @@ impl SupDaemon {
             runtimes: p.runtimes,
             sup: OnceLock::new(),
             notice_hex: OnceLock::new(),
+            switches: p.switches,
             requests: Mutex::default(),
             only: Mutex::default(),
             unattended: Mutex::default(),
@@ -761,13 +765,24 @@ impl Daemon for SupDaemon {
     }
     // decision: ORCH-757 — off in FERB.app until a replay on a real model shows the checker still catches what it
     // caught with every call in full (owner 2026-11-28: faster only if the work doesn't get worse)
+    // (a test daemon's `switches` may turn it on: the real-model trials, engine/trials/)
     fn check_middle_path(&self) -> bool {
-        false
+        self.switches.check_middle_path.unwrap_or(false)
     }
     // decision: ORCH-760 — off in FERB.app until a replay on a real model shows the work holds across a fresh run
     // (owner 2026-11-28: faster only if the work doesn't get worse); the stand-ins' daemon (the tests) has it on
     fn fresh_run(&self) -> bool {
-        self.reads.fresh_run()
+        self.switches
+            .fresh_run
+            .unwrap_or_else(|| self.reads.fresh_run())
+    }
+    fn fresh_at(&self) -> Option<i64> {
+        self.switches.fresh_at
+    }
+    fn note_tokens(&self) -> usize {
+        self.switches
+            .note_tokens
+            .unwrap_or(ferb_worker::fresh_run::NOTE_TOKENS)
     }
     fn reads_card_replies(&self) -> bool {
         self.reads.reads_card_replies()

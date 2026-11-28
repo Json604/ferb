@@ -211,6 +211,9 @@ pub struct CodexRuntime {
     /// RUN-485, RUN-487: a worker run's own compaction at this many tokens (`ferb_worker::fresh_run::net`), as
     /// Codex's `model_auto_compact_token_limit`; None leaves Codex's default. A supervisor run keeps NO_AUTO_COMPACT.
     pub compact_at: Option<i64>,
+    /// A trial daemon's endpoints (crate::trial; only ferbd's test-only stand-ins build sets it): None is FERB.app's
+    /// ChatGPT backend and the daemon's own environment.
+    pub trial: Option<Arc<crate::trial::Trial>>,
     /// The clock the run's timing reads (RUN-419, RUN-420).
     pub monotonic: Clock,
     pub allowed: BTreeSet<String>,
@@ -253,6 +256,7 @@ impl CodexRuntime {
             on_cache_fallback: None,
             effort: None,
             compact_at: None,
+            trial: None,
             monotonic: Arc::new(monotonic_now),
             allowed,
             host,
@@ -382,8 +386,16 @@ pub fn command(
     if rt.mode == Mode::Worker || token_file.is_some() {
         cmd.extend(rt.mcp_settings(token_file)?);
     }
+    let mut provider = provider_entry();
+    if let Some(base) = rt.trial.as_ref().and_then(|t| t.codex_base_url.as_ref()) {
+        provider["base_url"] = json!(base);
+    }
+    if let Some(base) = rt.trial.as_ref().and_then(|t| t.chatgpt_base_url.as_ref()) {
+        cmd.push("-c".into());
+        cmd.push(format!("chatgpt_base_url={}", toml(&json!(base))));
+    }
     let settings: [(&str, Value); 7] = [
-        ("model_providers.ferb_chatgpt", provider_entry()),
+        ("model_providers.ferb_chatgpt", provider),
         ("model_provider", json!(PROVIDER_ID)),
         ("approval_policy", json!("never")),
         ("sandbox_mode", json!("read-only")),

@@ -66,6 +66,9 @@ pub struct WorkerConfig {
     /// attempt goes on in a fresh run with a hand-off note code builds ([`Worker::run_worker`]). False: every run
     /// goes on until it answers, as before (FERB.app until a replay on a real model shows the work holds).
     pub fresh_run: bool,
+    /// The size at which a run is ended for a fresh one in place of [`fresh_run::threshold`] (the real-model trials
+    /// lower it to reach the hand-off on short cases, engine/trials/); None: the owner's threshold, as FERB.app.
+    pub fresh_at: Option<i64>,
 }
 
 /// What one attempt handed back (worker.py `run_worker`'s first value).
@@ -1130,7 +1133,10 @@ impl Worker {
         })?;
         let budget = limits.context_budget();
         // ORCH-760: the size at which this run is ended for a fresh one (when its hooks allow it)
-        let fresh_at = fresh_run::threshold(&limits);
+        let fresh_at = self
+            .config
+            .fresh_at
+            .unwrap_or_else(|| fresh_run::threshold(&limits));
         let reserved = reserve_tokens(
             self.config.tokenizer,
             &call.system,

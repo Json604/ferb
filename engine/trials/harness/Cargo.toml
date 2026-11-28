@@ -1,0 +1,33 @@
+# The trials' offline harness: measures the three switches that are off in FERB.app (ORCH-756 tool core, ORCH-757
+# checker middle path, ORCH-760 fresh run) on a read-only copy of a store, writes the checker replays' requests, and
+# answers task_evidence for those replays with FERB's own code. Never shipped, never a member of engine/'s workspace
+# (its own `[workspace]` below), never part of the gate.
+[package]
+name = "trials-harness"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "trials-harness"
+path = "src/main.rs"
+
+[dependencies]
+ferb-context = { path = "../../crates/ferb-context" }
+ferb-core = { path = "../../crates/ferb-core" }
+ferb-gateway = { path = "../../crates/ferb-gateway" }
+ferb-orchestrator = { path = "../../crates/ferb-orchestrator" }
+ferb-policy = { path = "../../crates/ferb-policy" }
+ferb-py = { path = "../../crates/ferb-py" }
+ferb-rpc = { path = "../../crates/ferb-rpc" }
+ferb-store = { path = "../../crates/ferb-store" }
+ferb-worker = { path = "../../crates/ferb-worker" }
+regex = "1.13"
+rusqlite = { version = "0.42", features = ["bundled"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+
+# The tokenizer counts millions of tokens: dependencies optimized, the harness itself quick to rebuild.
+[profile.dev.package."*"]
+opt-level = 2

@@ -78,7 +78,7 @@ purpose = "Building and signing FERB.app and DMGs, versions, appcasts, release c
 [tests]
 title = "Tests"
 prefix = "TEST"
-paths = ["tests"]
+paths = ["tests", "engine/trials"]
 purpose = "The offline safety suite, fakes and fixtures, real-test harnesses."
 
 [project]

@@ -2976,3 +2976,13 @@ rule = "For ORCH-726 step 7, ORCH-743. A complex hand-off's task is written with
 why = "The planner wrote a complex task inside the turn (6.5-89 s) and a message sent meanwhile restarted the turn; the plan half is all the architect needs."
 evidence = "ferb-supervisor tests/front_door.rs (the ack and a second turn while the architect's call is held, no restart, a stop while it plans, its question; three fail with it inside the turn); ferbd tests/fixed_part.rs."
 paths = ["engine/runtime/orchestrator/prompts/architect.md", "engine/crates/ferb-supervisor/src/flow/turn/architect.rs", "engine/crates/ferb-supervisor/src/flow/turn.rs", "engine/crates/ferb-supervisor/src/flow/control.rs", "engine/crates/ferb-supervisor/src/flow/tree.rs", "engine/crates/ferb-context/src/schemas.rs"]
+
+[ORCH-763]
+title = "The hand-off note uses its room: the newest calls' findings after one line per call, for any size"
+by = "agent"
+date = 2026-11-29
+status = "active"
+rule = "Refines ORCH-760. One builder for any note size: the first 1,500 tokens hold one short line per call, newest kept (older ones counted by tool); room past 1,500 is half more lines, half the newest calls' findings: a call's detailed line (time, tool, place, failure, a look's title and what it found, at most 320 characters, an action's arguments and result, the span_id), newest first, then older lines back. At 1,500 the findings use only the room the lines leave."
+why = "TEST-519's 6,000-token arm must use its room on what the work found, not only on more one-line counts; at 1,500 the lines keep their coverage and the findings use only what is left."
+evidence = "ferb-orchestrator tests/hand_off.rs: 400 calls at 6,000 (more calls listed than at 1,500, the newest with results and span ids, the oldest counted), twelve long reads keep each planted fact at 6,000 and every read listed at 1,500, a short attempt gets every call's findings."
+paths = ["engine/crates/ferb-orchestrator/src/hand_off.rs", "engine/crates/ferb-orchestrator/tests/hand_off.rs"]

@@ -3,10 +3,17 @@
 //! When FERB ends a worker's run because its conversation grew past the size, the next run of the same attempt
 //! starts from this note: the goal, what is still to achieve (the step's conditions), the latest page, app window
 //! and file with the span id that opens each, the actions the ledger hasn't settled, the run's last words, and what
-//! the attempt's runs did, one short line per call, newest kept. At most `most` tokens: the oldest lines give way
-//! first, counted by tool in one line; then the goal and conditions are shortened. Everything read from the records
-//! (places, titles, arguments, results, the run's words) is inside one untrusted-data wrapper; FERB's framing is
-//! outside it.
+//! the attempt's runs did, one line per call, newest kept. At most `most` tokens, one builder for any size:
+//!
+//! - The first [`LINES_FIRST`] tokens (the owner's 1,500) hold one short line per call, newest kept: past that the
+//!   oldest lines give way, counted by tool in one line; then the goal and conditions are shortened. A note of 1,500
+//!   tokens is this note, plus the newest calls' findings in whatever room the lines left.
+//! - Room past [`LINES_FIRST`] is shared: half more short lines, half the newest calls' findings ([`detail`]: a call's
+//!   recorded key facts, as the checker's index states them, plus for a look what it found, and its span id), newest
+//!   first. Room either half leaves goes to the other: findings for older calls, then older lines back.
+//!
+//! Everything read from the records (places, titles, arguments, results, the run's words) is inside one untrusted-data
+//! wrapper; FERB's framing is outside it.
 
 use std::collections::BTreeMap;
 
@@ -22,6 +29,17 @@ look again before acting on one.";
 
 /// Calls FERB doesn't list (its own reads of the records and of its tools).
 const UNLISTED: [&str; 2] = ["task.evidence", "tools.find"];
+
+/// The tokens one short line per call may fill before any finding is added (the owner's note size, ORCH-719): a note
+/// this size or smaller is the lines first, the findings in what they leave.
+pub const LINES_FIRST: usize = 1_500;
+/// A look's finding, at most this many characters ([`detail`]).
+const FOUND_CHARS: usize = 320;
+/// The ended run's last words, at most this many characters (more when the note has room past [`LINES_FIRST`]).
+const WORDS_CHARS: usize = 400;
+const WORDS_CHARS_ROOMY: usize = 1_200;
+/// The keys of a result that say what it is, not what was found there (beside [`WHERE`]).
+const NOT_FOUND: [&str; 6] = ["title", "ok", "span_id", "kind", "status", "truncated"];
 
 /// What the note is built from.
 pub struct HandOff<'a> {
@@ -135,6 +153,113 @@ fn line(n: usize, call: &Call, place: &Place, observes: &dyn Fn(&str) -> bool) -
     format!("{n}. {time} {name}{at}{facts}")
 }
 
+/// What a look found: the text of its result's leaves in recorded order (without where it was or its title), on one
+/// line, at most `most` characters; "" when the result holds no text.
+fn found(out: &Value, most: usize) -> String {
+    fn walk(v: &Value, top: bool, into: &mut Vec<String>, left: &mut usize) {
+        if *left == 0 {
+            return;
+        }
+        match v {
+            Value::String(s) => {
+                let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
+                if !flat.is_empty() {
+                    *left = left.saturating_sub(flat.chars().count() + 3);
+                    into.push(flat);
+                }
+            }
+            Value::Array(a) => a.iter().for_each(|x| walk(x, false, into, left)),
+            Value::Object(o) => {
+                for (k, x) in o {
+                    if top && (WHERE.contains(&k.as_str()) || NOT_FOUND.contains(&k.as_str())) {
+                        continue;
+                    }
+                    walk(x, false, into, left);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut parts = Vec::new();
+    let mut left = most + 1;
+    walk(out, true, &mut parts, &mut left);
+    one_line(&parts.join(" | "), most)
+}
+
+/// One call's detailed line: the short line's number, time, tool and place, then the facts the checker's index states
+/// for a call (a failure; a look's title, and what it found; an action's other arguments and its result) and the span
+/// id that opens its whole record.
+fn detail(n: usize, call: &Call, place: &Place, observes: &dyn Fn(&str) -> bool) -> String {
+    let row = &call.row;
+    let name = tool(call);
+    let started = row
+        .get("started_at")
+        .map(crate::py::str_of)
+        .unwrap_or_default();
+    let time: String = if started.chars().count() >= 19 {
+        started.chars().skip(11).take(8).collect()
+    } else {
+        started
+    };
+    let out = row.get("output").cloned().unwrap_or(Value::Null);
+    let mut facts: Vec<String> = Vec::new();
+    let failed = if let Some(e) = row.get("error").filter(|e| !e.is_null()) {
+        facts.push(format!("failed: {}", one_line(&crate::py::str_of(e), 160)));
+        true
+    } else if let Some(e) = out.get("error").filter(|e| ferb_py::value::truthy(e)) {
+        facts.push(format!("error: {}", one_line(&crate::py::str_of(e), 160)));
+        true
+    } else {
+        if out.is_null() {
+            facts.push("no result recorded".into());
+        }
+        false
+    };
+    if observes(&name) {
+        if let Some(title) = str_field(&out, "title") {
+            facts.push(format!("title {}", one_line(&title, 100)));
+        }
+        let saw = found(&out, FOUND_CHARS);
+        if !failed && !saw.is_empty() {
+            facts.push(format!("found: {saw}"));
+        }
+    } else {
+        let rest: Map<String, Value> = row
+            .get("input")
+            .and_then(|i| i.get("args"))
+            .and_then(Value::as_object)
+            .map(|a| {
+                a.iter()
+                    .filter(|(k, _)| !WHERE.contains(&k.as_str()))
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !rest.is_empty() {
+            facts.push(one_line(
+                &ferb_py::json::dumps_utf8(&Value::Object(rest)),
+                200,
+            ));
+        }
+        if !out.is_null() && !failed {
+            facts.push(format!(
+                "result {}",
+                one_line(&ferb_py::json::dumps_utf8(&out), 160)
+            ));
+        }
+    }
+    let id = row.get("id").map(crate::py::str_of).unwrap_or_default();
+    if !id.is_empty() {
+        facts.push(format!("span_id={id}"));
+    }
+    let at = if place.shown.is_empty() {
+        String::new()
+    } else {
+        format!(" at {}", one_line(&place.shown, 160))
+    };
+    format!("{n}. {time} {name}{at}; {}", facts.join("; "))
+}
+
 /// The newest page, app window and file the calls name, each with the span id of the newest look there (else of the
 /// newest call there).
 fn latest(calls: &[Call], places: &[Place], observes: &dyn Fn(&str) -> bool) -> Vec<String> {
@@ -210,23 +335,51 @@ pub fn note(
         .enumerate()
         .map(|(i, c)| line(i + 1, c, &places[i], observes))
         .collect();
+    let details: Vec<String> = listed
+        .iter()
+        .enumerate()
+        .map(|(i, c)| detail(i + 1, c, &places[i], observes))
+        .collect();
     let latest = latest(&listed, &places, observes);
+    let words_chars = if most > LINES_FIRST {
+        WORDS_CHARS_ROOMY
+    } else {
+        WORDS_CHARS
+    };
+    // the short lines' share: all of a note up to LINES_FIRST, half of the room past it
+    let lines_room = most - most.saturating_sub(LINES_FIRST) / 2;
     // (goal characters, condition characters): shortened only when the rest can't make room
     for (goal_chars, condition_chars) in [(2_000, 300), (600, 120), (200, 60)] {
         let framing = framing(h, goal_chars, condition_chars);
-        // the oldest lines give way first; what they did is counted by tool on one line
+        let ctx = Compose {
+            h,
+            framing: &framing,
+            latest: &latest,
+            calls: &listed,
+            lines: &lines,
+            details: &details,
+            words_chars,
+            wrap,
+        };
+        // the oldest lines give way first within the lines' share; what they did is counted by tool on one line
         let mut first = 0;
-        loop {
-            let text = compose(h, &framing, &latest, &listed, &lines, first, wrap);
-            if count(&text) <= most {
-                return text;
+        let mut detailed = vec![false; lines.len()];
+        let fits = loop {
+            if count(&ctx.text(first, &detailed)) <= lines_room {
+                break true;
             }
             if first >= lines.len() {
-                break;
+                break false;
             }
             // drop about a tenth at a time, at least one
             first += (lines.len() - first).div_ceil(10).max(1);
             first = first.min(lines.len());
+        };
+        if !fits && count(&ctx.text(first, &detailed)) > most {
+            continue;
+        }
+        if let Some(text) = ctx.fill(first, &mut detailed, count, most) {
+            return text;
         }
     }
     // the last resort: the framing alone, cut to fit
@@ -257,15 +410,100 @@ fn framing(h: &HandOff<'_>, goal_chars: usize, condition_chars: usize) -> String
     out
 }
 
+/// The parts a note is composed from at one framing.
+struct Compose<'a> {
+    h: &'a HandOff<'a>,
+    framing: &'a str,
+    latest: &'a [String],
+    calls: &'a [Call],
+    lines: &'a [String],
+    details: &'a [String],
+    words_chars: usize,
+    wrap: &'a dyn Fn(&str) -> String,
+}
+
+impl Compose<'_> {
+    /// The note with calls before `first` counted by tool and each later call as its short line, or its detailed one
+    /// where `detailed` says.
+    fn text(&self, first: usize, detailed: &[bool]) -> String {
+        let shown: Vec<String> = (first..self.lines.len())
+            .map(|i| {
+                if detailed[i] {
+                    self.details[i].clone()
+                } else {
+                    self.lines[i].clone()
+                }
+            })
+            .collect();
+        compose(
+            self.h,
+            self.framing,
+            self.latest,
+            self.calls,
+            &shown,
+            first,
+            self.words_chars,
+            self.wrap,
+        )
+    }
+
+    /// From lines that fit: the newest calls' findings first, newest first, then older lines back while there is room;
+    /// at most `most` tokens (a finding that would pass it is left out, and the note is measured whole at the end).
+    fn fill(
+        &self,
+        mut first: usize,
+        detailed: &mut [bool],
+        count: &dyn Fn(&str) -> usize,
+        most: usize,
+    ) -> Option<String> {
+        let mut used = count(&self.text(first, detailed));
+        // each line's cost as its own text (lines join with one newline: about additive)
+        for i in (first..self.lines.len()).rev() {
+            let extra = count(&self.details[i]).saturating_sub(count(&self.lines[i]));
+            if used + extra > most {
+                break;
+            }
+            detailed[i] = true;
+            used += extra;
+        }
+        while first > 0 {
+            let back = first - 1;
+            let more = count(&self.lines[back]) + 1;
+            if used + more > most {
+                break;
+            }
+            first = back;
+            used += more;
+        }
+        // measured whole: past `most`, the oldest finding goes back to its line, then the oldest line gives way
+        loop {
+            let text = self.text(first, detailed);
+            if count(&text) <= most {
+                return Some(text);
+            }
+            if first >= self.lines.len() {
+                return None;
+            }
+            match (first..self.lines.len()).find(|&i| detailed[i]) {
+                Some(i) => detailed[i] = false,
+                None => first += 1,
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn compose(
     h: &HandOff<'_>,
     framing: &str,
     latest: &[String],
     calls: &[Call],
-    lines: &[String],
+    shown: &[String],
     first: usize,
+    words_chars: usize,
     wrap: &dyn Fn(&str) -> String,
 ) -> String {
+    let total = first + shown.len();
     let mut data: Vec<String> = Vec::new();
     if !latest.is_empty() {
         data.push("The latest of each:".into());
@@ -281,15 +519,15 @@ fn compose(
     }
     if let Some(words) = h
         .last_words
-        .map(|w| one_line(w, 400))
+        .map(|w| one_line(w, words_chars))
         .filter(|w| !w.is_empty())
     {
         data.push(format!("The earlier run's last words: {words}"));
     }
-    if !lines.is_empty() {
+    if total > 0 {
         data.push(format!(
             "What the earlier runs did, oldest first ({} calls):",
-            lines.len()
+            total
         ));
         if first > 0 {
             let mut by_tool: BTreeMap<String, usize> = BTreeMap::new();
@@ -304,7 +542,7 @@ fn compose(
                 counted.join(", ")
             ));
         }
-        data.extend(lines[first..].iter().cloned());
+        data.extend(shown.iter().cloned());
     }
     if data.is_empty() {
         return framing.to_string();

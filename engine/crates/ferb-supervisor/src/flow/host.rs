@@ -151,7 +151,7 @@ impl WorkerHost for Host {
             &|tool: &str| daemon.observes(tool),
             &|text: &str| sup.wrap(text),
             &|text: &str| tokenizer.count(text),
-            ferb_worker::fresh_run::NOTE_TOKENS,
+            sup.deps.daemon.note_tokens(),
         )
     }
     fn issue_token(

@@ -122,6 +122,7 @@ async fn worker_and_checker_prompts_match_the_recorded_daemon() {
                     approach: "orchestrator/prompts".into(),
                     answer_before_close: false,
                     fresh_run: false,
+                    fresh_at: None,
                 },
             ));
             let _ = host.worker.set(Arc::downgrade(&worker));

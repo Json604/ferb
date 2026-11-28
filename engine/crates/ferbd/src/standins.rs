@@ -23,6 +23,9 @@
 //! - `chat_trace`: a file the chat entries' log appends its trace to (ferb-supervisor `ChatLog::set_trace`: each input
 //!   the projectors are fed, in order, with the changes it made; the order check of `tests/chat_replay.rs`).
 //!
+//! - `switches`, `programs` (an object), `upstreams`, `front`: the real-model trials' daemon (src/standins_trial.rs:
+//!   FERB.app's switches set, its pinned programs, local-only upstreams, a scripted front-door hand-off).
+//!
 //! The Keychain is always off (every helper call refused, `security` finds nothing), retention and the secrets'
 //! preload don't run, and no browser is started. A failed background loop's pause before it starts again is recorded,
 //! never waited (control `loop_pauses`).
@@ -303,6 +306,8 @@ struct Seams {
     stand: Stand,
     group_a: bool,
     script: Option<Arc<crate::standins_chat::Script>>,
+    /// The real-model trials' keys (src/standins_trial.rs).
+    trial: crate::standins_trial::Trial,
 }
 
 impl Overrides for Seams {
@@ -310,10 +315,36 @@ impl Overrides for Seams {
         &self,
         real: Arc<dyn crate::compose::supervisor::Reads>,
     ) -> Arc<dyn crate::compose::supervisor::Reads> {
-        match &self.script {
-            Some(s) => Arc::new(crate::standins_chat::ScriptReads(s.clone())),
-            None => real,
+        match (&self.script, &self.trial.front) {
+            (Some(s), _) => Arc::new(crate::standins_chat::ScriptReads(s.clone())),
+            (None, Some(front)) => Arc::new(crate::standins_trial::FrontReads {
+                real,
+                front: front.clone(),
+            }),
+            (None, None) => real,
         }
+    }
+
+    fn switches(&self) -> crate::compose::Switches {
+        self.trial.switches.clone()
+    }
+
+    fn programs(&self, home: &std::path::Path) -> Option<Arc<dyn areas_b::runtimes::Programs>> {
+        self.trial.programs.as_ref().map(|(codex, claude)| {
+            Arc::new(crate::standins_trial::TrialPrograms {
+                home: home.to_path_buf(),
+                codex: codex.clone(),
+                claude: claude.clone(),
+            }) as Arc<dyn areas_b::runtimes::Programs>
+        })
+    }
+
+    fn claude_upstream(&self) -> Option<String> {
+        self.trial.claude_upstream.clone()
+    }
+
+    fn trial(&self) -> Option<Arc<ferb_runtimes::trial::Trial>> {
+        self.trial.endpoints.clone()
     }
 
     fn supervisor_build(&self, p: &mut crate::compose::supervisor::BuildParts) {
@@ -331,6 +362,12 @@ impl Overrides for Seams {
     }
 
     fn started(&self, d: &Arc<Daemon>) {
+        // the trials' scripted front door makes its hand-off through this daemon's socket
+        if let Some(f) = &self.trial.front {
+            let _ = f.db.set(d.db.clone());
+            let _ = f.ids.set(d.opts.ids.clone());
+            let _ = f.socket.set(ferb_core::paths::socket_path(&d.opts.home));
+        }
         let Some(s) = &self.script else { return };
         let _ = s.db.set(d.db.clone());
         let _ = s.ids.set(d.opts.ids.clone());
@@ -586,14 +623,30 @@ pub fn from_env(opts: &mut Options) -> Option<StandIns> {
     if let Some(s) = &script {
         opts.question_ids = crate::standins_chat::question_counter(s.asked.clone());
     }
+    // the real-model trials' keys (src/standins_trial.rs); the Claude token leaves this process's environment first,
+    // so no program FERB starts inherits it
+    let token = std::env::var(crate::standins_trial::TOKEN_VAR)
+        .ok()
+        .map(ferb_identity::Secret::new);
+    std::env::remove_var(crate::standins_trial::TOKEN_VAR);
+    let trial = match crate::standins_trial::parse(&config, token) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("FERB (stand-ins): refused the trial's keys: {e}");
+            std::process::exit(78);
+        }
+    };
+    // the control socket's `script` reads a trial's front door script when there is no recorded one
+    let control_script = script.clone().or_else(|| trial.front.clone());
     opts.overrides = Some(Arc::new(Seams {
         config: config.clone(),
         stand: stand.clone(),
         group_a: flag("group_a", true),
         script: script.clone(),
+        trial,
     }));
     Some(StandIns {
-        script,
+        script: control_script,
         config,
         clock,
         ids,
@@ -741,6 +794,10 @@ async fn control(d: &Arc<Daemon>, s: &StandIns, req: &Value) -> Result<Value, St
         // the consumers wired to it; their work is spawned, so the caller looks for its effects after
         // T-1123: the pauses failed loops asked for, in order
         "loop_pauses" => Ok(json!(*s.pauses.lock().unwrap_or_else(|e| e.into_inner()))),
+        // whether a variable is in this program's live environment (the trials' Claude token is taken out at start)
+        "env_has" => Ok(json!(
+            std::env::var_os(req["name"].as_str().unwrap_or("")).is_some()
+        )),
         // T-1123: the trail's thread (a supervised loop) panics in its work
         "panic_trail" => {
             let p = d.tools.perception().ok_or("no perception")?;

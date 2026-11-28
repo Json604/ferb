@@ -614,6 +614,13 @@ impl Script {
         self.file["by_role"].is_object()
     }
 
+    /// `by_role` still holds a call for this role (the trials' scripted front door: only its own calls are scripted).
+    pub fn has_call(&self, role: &str) -> bool {
+        lock(&self.by_role)
+            .get(role)
+            .is_some_and(|calls| !calls.is_empty())
+    }
+
     /// The newest task tree's id (`@TREE@`).
     fn newest_tree(&self) -> String {
         let Some(db) = self.db.get() else {
@@ -785,7 +792,8 @@ impl Reads for ScriptReads {
     }
     // decision: ORCH-694 (the Python recordings' checker was rerun and checked every report)
     fn lean_check(&self) -> bool {
-        false
+        // a test's hand-written script may check as FERB.app does (`"lean_check": true`: the trial switches' test)
+        self.0.file["lean_check"].as_bool().unwrap_or(false)
     }
     // decision: GATE-609 (the Python recordings' card replies reached the task with no planner call)
     fn reads_card_replies(&self) -> bool {

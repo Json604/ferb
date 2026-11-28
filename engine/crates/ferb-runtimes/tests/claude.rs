@@ -129,6 +129,23 @@ async fn play(case: &Value, index: usize, fx: &Value) -> Value {
     rt.cli = (spec["cli"] == true).then(|| PathBuf::from("/opt/ferb/claude"));
     // RUN-486, RUN-487: what ferbd's factory sets (no recording has either)
     rt.compact_at = spec["compact_at"].as_i64();
+    // a trial daemon's endpoints (only ferbd's stand-ins build sets them; no recording has one)
+    if let Some(t) = spec.get("trial").filter(|t| t.is_object()) {
+        rt.trial = Some(std::sync::Arc::new(ferb_runtimes::trial::Trial {
+            env: t["env"]
+                .as_object()
+                .map(|m| {
+                    m.iter()
+                        .map(|(k, v)| (k.clone(), v.as_str().unwrap_or_default().to_string()))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            claude_token: t["token"]
+                .as_str()
+                .map(|s| std::sync::Arc::new(ferb_identity::Secret::new(s.to_string()))),
+            ..Default::default()
+        }));
+    }
     if spec["compaction"] == true {
         rt.compaction = Some(ferb_runtimes::compact::Policy::OWNERS);
     }
@@ -373,6 +390,27 @@ fn program_envs(got: &Value) -> Vec<Value> {
 }
 
 const WORKER_CASE: &str = "a worker calls FERB's tool, reports, and answers";
+
+// A trial daemon's runs (engine/trials/): its refuse-all proxy and the owner's access token reach Claude Code; a run
+// with none keeps FERB's blank token, as every recorded run.
+#[tokio::test(flavor = "current_thread")]
+async fn a_trial_run_gives_claude_code_its_proxy_and_token_and_a_plain_run_none() {
+    let fx = fixture("claude.json");
+    let mut case = case_named(&fx, WORKER_CASE);
+    case["scenario"]["runtime"]["trial"] = json!({
+        "env": {"HTTPS_PROXY": "http://127.0.0.1:7003", "NO_PROXY": "127.0.0.1,localhost"},
+        "token": "invented-access-token"});
+    let got = play(&case, 0, &fx).await;
+    let envs = program_envs(&got);
+    assert_eq!(envs.len(), 1);
+    assert_eq!(envs[0]["CLAUDE_CODE_OAUTH_TOKEN"], "invented-access-token");
+    assert_eq!(envs[0]["HTTPS_PROXY"], "http://127.0.0.1:7003");
+    assert_eq!(envs[0]["NO_PROXY"], "127.0.0.1,localhost");
+    let got = play(&case_named(&fx, WORKER_CASE), 0, &fx).await;
+    let envs = program_envs(&got);
+    assert_eq!(envs[0]["CLAUDE_CODE_OAUTH_TOKEN"], "");
+    assert!(envs[0].get("HTTPS_PROXY").is_none());
+}
 
 // decision: RUN-487
 #[tokio::test(flavor = "current_thread")]

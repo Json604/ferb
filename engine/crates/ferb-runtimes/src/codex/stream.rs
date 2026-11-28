@@ -716,6 +716,10 @@ async fn start_stream(
             env.insert("HOME".into(), path_str(&user_home));
             env.insert("CODEX_HOME".into(), path_str(&isolated));
             env.insert("RUST_LOG".into(), "trace".into());
+            // a trial daemon's relay, CA, refresh address and refuse-all proxy (crate::trial; never in FERB.app)
+            if let Some(t) = &rt.trial {
+                env.extend(t.env.iter().map(|(k, v)| (k.clone(), v.clone())));
+            }
             let catalog = locked_catalog(&rt.ferb_home, &rt.host.caches);
             let argv = command(rt, catalog.as_deref(), token_file.as_deref())?;
             let mut spec = Spawn::new(argv, env);

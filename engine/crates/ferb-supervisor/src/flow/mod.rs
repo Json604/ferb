@@ -166,6 +166,16 @@ pub trait Daemon: Send + Sync {
     fn fresh_run(&self) -> bool {
         true
     }
+    /// ORCH-760: the size at which a worker run is ended for a fresh one, in place of the owner's threshold (ferb-worker
+    /// `WorkerConfig::fresh_at`); None here and in FERB.app. Only the real-model trials lower it (engine/trials/).
+    fn fresh_at(&self) -> Option<i64> {
+        None
+    }
+    /// ORCH-760: the hand-off note's size in o200k tokens: the owner's 1,500 here and in FERB.app
+    /// (`ferb_worker::fresh_run::NOTE_TOKENS`); the real-model trials compare other sizes (engine/trials/).
+    fn note_tokens(&self) -> usize {
+        ferb_worker::fresh_run::NOTE_TOKENS
+    }
     /// GATE-609: whether the words typed in a safety check's box are read by the planner for the sites they name
     /// (true). A replay of a Python recording, whose card replies reached the task with no planner call, says false
     /// (the named difference).
@@ -1249,6 +1259,7 @@ impl Supervisor {
             approach: crate::prompts::APPROACH.to_string(),
             answer_before_close: inner.deps.daemon.answer_before_close(),
             fresh_run: inner.deps.daemon.fresh_run(),
+            fresh_at: inner.deps.daemon.fresh_at(),
         };
         let worker = Arc::new(Worker::new(host, inner.runs.clone(), config));
         let _ = inner.worker.set(worker);

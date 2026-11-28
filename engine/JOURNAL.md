@@ -16194,3 +16194,97 @@ gen, check ok.
 cancelled reply was read in DaemonConnection.swift, not seen in the app. A repair call of the architect reads the
 conversation as stored then, so a message he sent after the hand-off can be in it (before, it was merged into the
 turn instead).
+
+## 2026-11-29 · 297 · The real-model A/B trials' harness: built and checked with stand-ins and fake upstreams, no model call
+
+**Why (owner, 2026-11-28/29; TEST-517..519).** Three switches are off in FERB.app until a real-model test shows the
+work holds (ORCH-756 tool core, ORCH-757 the checker's middle path, ORCH-760 the fresh run; "faster only if the work
+doesn't get worse"). His budget: "i dont have any cielling … i just want better tests adn tests that can help you";
+"use my claude signin and you can use real browsers"; the fresh run's note in three arms (own compaction only, 1,500,
+6,000): "yeah sounds good, do the test". This phase builds the harness and proves it end to end with zero model calls;
+the coordinator starts the real stages after review.
+
+**What (TEST-520, ORCH-763 agent; nothing in a release build reads any of it).**
+- ferbd test-only trial keys (`src/standins_trial.rs`, feature `stand-ins`): `switches` {tool_core, check_middle_path,
+  fresh_run, fresh_at, note_tokens, compact_at, rewriting} as `compose::Switches` (Overrides::switches; SupDaemon reads
+  them: check_middle_path no longer hard-coded false, fresh_at and note_tokens new `Daemon` trait methods with
+  FERB.app's defaults; the factory's net and RUN-470 policy through `net_with`/`rewriting_with`); `programs` {codex,
+  claude} (FERB.app's pinned ones, version-checked as MacPrograms checks them; `Overrides::programs`); `upstreams`
+  {claude, codex {base_url, chatgpt_base_url, ca_file, refresh_url}, proxy}, each refused at start unless 127.0.0.1 or
+  localhost (exit 78); `front`: a by_role script whose orchestrator calls answer the front door's first calls
+  (`FrontReads`: every other read and call is the real daemon's). `FERB_TRIAL_CLAUDE_TOKEN` is taken out of the
+  process environment at start (before any thread) and given only to Claude Code as CLAUDE_CODE_OAUTH_TOKEN.
+  A hand-written script may say `"lean_check": true`; control `env_has`.
+- ferb-runtimes `trial.rs`: `Trial {codex_base_url, chatgpt_base_url, env, claude_token}` (Debug hides the token and env
+  values); `CodexRuntime::trial` (provider base_url, `-c chatgpt_base_url=`, env added), `ClaudeRuntime::trial` (env
+  added, the token). ferbd's RealFactory sets it only from Overrides.
+- ferb-worker `WorkerConfig::fresh_at` (None: the owner's threshold); the supervisor's `Daemon::fresh_at`/`note_tokens`
+  (default None / `NOTE_TOKENS` 1,500) feed it and hand_off's size.
+- ORCH-763, hand_off.rs: one builder for any size. Up to 1,500 tokens (the owner's) one short line per call as before,
+  then findings in what the lines leave; past 1,500, half more lines and half the newest calls' detailed lines, newest
+  first, then older lines back; the last words 1,200 characters past 1,500.
+- engine/trials/ (Python stdlib, `python3 -I`, never shipped or gated): `relay.py` (one counting relay: HTTP Claude,
+  HTTPS Codex, refuse-all proxy), `ca.py`, `signin.py`, `browser.py` (separate headless Chrome, temp profile, FERB's
+  extension by CDP Extensions.loadUnpacked, native-host manifest in the user-data-dir, a pairing seed), `pages.py`,
+  `cases/` (14 cards with oracles), `runner.py` (a stage: gate, homes, daemon, hand-off, questions, collection,
+  oracle, trace, relay cross-check, table), `fakes.py` + `fake_upstream.py` + `selftest.py` (the end-to-end checks),
+  `harness/` (own-workspace Rust crate: Stage 0 and the checker extraction) and `checker/` (MCP stand-in serving
+  task_evidence with FERB's own TaskEvidence, the one-check replay driver).
+
+**Model-facing text (new; to be shown to the owner).** Only the hand-off note, used by FERB.app once ORCH-760's switch
+is on: a call's detailed line `N. HH:MM:SS tool at <place>; [failed: …|error: …]; [title …]; [found: <result text, ≤320
+chars>]` (a look) or `; <other arguments ≤200>; result <≤160>` (an action) `; span_id=<id>`; the last words up to
+1,200 characters in a note past 1,500. No prompt file changed; no owner-facing text.
+
+**Stage 0 (offline, 0 calls; by the harness agent, numbers spot-checked against its output files).** Read-only copy
+of the owner's store, 11-18..11-28. (a) 133 worker runs: 50 called at least one tool the default core lists by its
+line; 200 of 2,836 calls were by-line (103 a run's first call of that tool); top: shell.read 22, browser.close 21,
+browser.keep_open 15, mac.menu 13, browser.point 12, wait.for 11; tools.find never (it didn't exist). Checker runs 95:
+7 called a by-line tool. (b) The largest size before the answer: Codex (84 runs, measured per request) median 64k,
+p90 137k, max 245k; Claude Code (39 runs, sizes inferred: one total per turn) median 69k, p90 124k, max 184k. At the
+owner's size 7 runs would have had a fresh run (all Codex); at 40k 75, 60k 62, 80k 44, 120k 21. Notes for those 75: at
+1,500 tokens 1,213-1,498 tokens, 7-33 calls one by one, 0-11 with findings, 0-66 collapsed; at 6,000 1,213-5,984
+tokens, 7-91 listed, 7-39 with findings, none collapsed; latest page in 68, app 13, file 13; last words never (not
+recorded). The checks' extraction (95): evidence 4,870,251 → 3,106,411 o200k tokens, system+context 5,931,680 →
+4,170,314 (-29.7%), per check -70.7% to +1.7%; consecutive checks' shared prefix 9.6% → 49.1%.
+
+**Checked, no model call** (worktree, own target folder, `nice -n 10`):
+- `engine/trials/selftest.py` against the composed daemon (stand-ins build): the gate refused with a stand-in FERB.app
+  store holding a running task; scripted models on tc_write_new: the good arm passes the oracle, the bad fails it
+  ("exact lines"), `tool_core: false` lists 82 of 82 in full, true 25 in full and 57 by line, `ferb trace --json`
+  207 kB; FERB.app's pinned Claude Code 2.1.310 as worker and checker through FERB's relay and the trials' relay to
+  fake_upstream.py: the worker's fs.write ran through the gateway, the oracle passed, 3 requests counted = 3 seen
+  upstream = FERB's model.usage `requests` (2 + 1), every one with the trial token as bearer, nothing at the
+  refuse-all proxy, no token in the relay log; a real headless Chrome 158 with FERB's extension, paired by the seed
+  as FERB's own profile: the extension connected to the trial daemon, ferb_browser.open and .snapshot of a local page
+  returned the page's title and elements, no Chrome left after.
+- FERB.app's pinned Codex 0.166.0 through the relay: HTTPS with the throwaway CA accepted, the provider and account
+  addresses the relay's, no refresh attempted, nothing at the proxy; the turn then failed at Codex's "workspace
+  routing discovery" (the fake can't answer wham/accounts/check). Not closed.
+- ferbd tests/trial_keys.rs (7): fresh_at and note_tokens used, fresh_run false keeps a run going, the middle path
+  and the tool core by their switches, an off-loopback upstream refused at start, the token gone from the live
+  environment, the scripted hand-off with the worker on the real factory. `seams_wired`, `fresh_run`, `tool_core`
+  pass; lib `standins_trial`, `compose::runtimes` (+1). ferb-orchestrator tests/hand_off.rs (6, +3); ferb-runtimes all
+  (claude.rs +1, compaction_net.rs +1). engine/trials Python tests: 86, OK (4 skipped: real Chrome, slow, harness
+  binary). `./gate.sh fmt`; workspace clippy -D warnings (without the three phone crates, untouched).
+- Not run: `./gate.sh test`, `./gate.sh portable`, the phone crates' clippy.
+
+**Proposed stages (calls are model requests at the relay; ceilings global 5,000; the agents' own, TEST-517).**
+1. Tool core (ORCH-756), Codex (FERB.app's default): 8 tool-core + 2 browser cases × 2 arms × 2 = 40 runs, expected
+   ~350 requests; stage 500, run 30. 1b, Claude Code: × 1 = 20 runs, ~200; stage 300, run 30.
+2. Checker replay (ORCH-757), Codex: 40 recorded checks (journal 288's 19 plus 21 more, every non-accept verdict) ×
+   off/on × 2 = 160 checks, ~480; stage 700, run 7 (FERB's cap 6 + 1).
+3. Middle path in live runs: 6 cases × off/on × 2 = 24 runs, ~240; stage 350, run 30.
+4. Fresh run (ORCH-760, TEST-519), three arms (fresh_run off with compact_at 75k and rewriting off; on, note 1,500;
+   on, note 6,000), fresh_at 60k: 4 cases × 3 × 2 = 24 runs, ~60 requests each, ~1,450; stage 2,000, run 120.
+5. The owner's own size (no lowered threshold) on fr_pages_many and fr_tickets_csv: 2 × (off, the stage-4 winner)
+   = 4 runs, ~480; stage 700, run 150.
+
+**Unverified.**
+- No real model has run any of it. The Codex loop through the relay isn't closed (routing discovery needs the real
+  answer; the earlier replays' Codex runs went through such a relay).
+- Codex's rate-limit header names are inferred from its binary's strings.
+- Claude Code below a 100k window can't compact lower than ~67k (its floor), so stage 4's off arm on Claude compacts at
+  max(compact_at, 67k).
+- The Stage 0 tool-core and fresh-run figures approximate the cores' inputs and the holds; Claude sizes are inferred.
+- `kb check` lists the new files as untracked until they are added; TEST-520's tests are in them.

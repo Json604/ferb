@@ -26,6 +26,34 @@ fn settings(cmd: &[String], key: &str) -> Vec<String> {
         .collect()
 }
 
+// A trial daemon's Codex runs (engine/trials/) go to the relay: its base URL and account address; a plain run keeps
+// the ChatGPT backend and sets no account address.
+#[test]
+fn a_trial_codex_run_names_the_relay_and_a_plain_run_the_chatgpt_backend() {
+    let token = Path::new("/tmp/token-not-read");
+    let mut rt = runtime(Mode::Worker, None);
+    rt.trial = Some(std::sync::Arc::new(ferb_runtimes::trial::Trial {
+        codex_base_url: Some("https://127.0.0.1:7002/backend-api/codex".into()),
+        chatgpt_base_url: Some("https://127.0.0.1:7002/backend-api/".into()),
+        ..Default::default()
+    }));
+    let cmd = command(&rt, None, Some(token)).unwrap();
+    let provider = settings(&cmd, "model_providers.ferb_chatgpt");
+    assert_eq!(provider.len(), 1);
+    assert!(
+        provider[0].contains("\"base_url\" = \"https://127.0.0.1:7002/backend-api/codex\""),
+        "{provider:?}"
+    );
+    assert_eq!(
+        settings(&cmd, "chatgpt_base_url"),
+        ["chatgpt_base_url=\"https://127.0.0.1:7002/backend-api/\""]
+    );
+    let plain = command(&runtime(Mode::Worker, None), None, Some(token)).unwrap();
+    assert!(settings(&plain, "model_providers.ferb_chatgpt")[0]
+        .contains("\"base_url\" = \"https://chatgpt.com/backend-api/codex\""));
+    assert!(settings(&plain, "chatgpt_base_url").is_empty());
+}
+
 // decision: RUN-487
 #[test]
 fn a_codex_worker_run_compacts_itself_at_the_net_and_a_supervisor_run_never_does() {

@@ -50,7 +50,7 @@ pub fn claude_version_ok(printed: &str) -> bool {
 
 /// The start-time check of the bundled Claude Code, once per process: `binary --version` in an empty environment
 /// (it prints and writes nothing) must be the pinned version. The answer is kept for the daemon's life.
-fn checked_claude(binary: &Path) -> Result<PathBuf, String> {
+pub(crate) fn checked_claude(binary: &Path) -> Result<PathBuf, String> {
     static CHECKED: std::sync::OnceLock<Result<PathBuf, String>> = std::sync::OnceLock::new();
     CHECKED
         .get_or_init(|| {
@@ -72,6 +72,25 @@ fn checked_claude(binary: &Path) -> Result<PathBuf, String> {
             Ok(binary.to_path_buf())
         })
         .clone()
+}
+
+/// `binary --version` names the pinned Codex.
+pub async fn check_codex(binary: &Path) -> Result<(), FerbError> {
+    let out = tokio::process::Command::new(binary)
+        .arg("--version")
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .await
+        .map_err(|e| FerbError::Unsupported(format!("Codex didn't run: {e}")))?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    if text.split_whitespace().last() != Some(CODEX_VERSION) {
+        return Err(FerbError::Unsupported(format!(
+            "Codex {} is not the pinned {CODEX_VERSION}; rerun spike 1's tests before changing the pin",
+            text.trim()
+        )));
+    }
+    Ok(())
 }
 
 /// The Mac's programs for the runtimes (the pinned Codex, the pinned Claude Code).
@@ -136,23 +155,7 @@ impl Programs for MacPrograms {
     }
 
     fn check_codex_version<'a>(&'a self, binary: &'a Path) -> BoxFuture<'a, Result<(), FerbError>> {
-        Box::pin(async move {
-            let out = tokio::process::Command::new(binary)
-                .arg("--version")
-                .stdin(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .output()
-                .await
-                .map_err(|e| FerbError::Unsupported(format!("Codex didn't run: {e}")))?;
-            let text = String::from_utf8_lossy(&out.stdout).into_owned();
-            if text.split_whitespace().last() != Some(CODEX_VERSION) {
-                return Err(FerbError::Unsupported(format!(
-                    "Codex {} is not the pinned {CODEX_VERSION}; rerun spike 1's tests before changing the pin",
-                    text.trim()
-                )));
-            }
-            Ok(())
-        })
+        Box::pin(check_codex(binary))
     }
 
     fn claude_pin_status(&self) -> String {
@@ -225,6 +228,37 @@ pub struct RealFactory {
     /// ORCH-760's switch as the supervisor reads it (`Reads::fresh_run`): on, no request of any run is rewritten
     /// (RUN-486).
     pub fresh_run: bool,
+    /// A trial daemon's endpoints and sign-in for every Codex and Claude run (ferb_runtimes::trial; only the
+    /// stand-ins build gives one): None in FERB.app.
+    pub trial: Option<Arc<ferb_runtimes::trial::Trial>>,
+    /// A test daemon's switches (the net's size, RUN-470's rewriting kept off); FERB.app's are all None.
+    pub switches: super::Switches,
+}
+
+impl RealFactory {
+    fn net(&self, b: &Build) -> Option<i64> {
+        net_with(b, &self.switches)
+    }
+
+    fn rewriting(&self) -> Option<ferb_runtimes::compact::Policy> {
+        rewriting_with(self.fresh_run, &self.switches)
+    }
+}
+
+/// The worker-mode net (RUN-485), or a test daemon's own size for it; a supervisor run none.
+pub fn net_with(b: &Build, switches: &super::Switches) -> Option<i64> {
+    compact_at(b).map(|n| switches.compact_at.unwrap_or(n))
+}
+
+/// RUN-470's policy (RUN-486: none once the fresh run is on), or none when a test daemon keeps it off.
+pub fn rewriting_with(
+    fresh_run: bool,
+    switches: &super::Switches,
+) -> Option<ferb_runtimes::compact::Policy> {
+    match switches.rewriting {
+        Some(false) => None,
+        _ => compaction(fresh_run),
+    }
 }
 
 /// RUN-468: how a tool loop's earlier screens and large reads are compacted, by the owner's numbers (RUN-471), in
@@ -289,7 +323,8 @@ impl Factory for RealFactory {
                     rt.on_cache_fallback = Some(h.fallback.clone());
                 }
                 rt.effort = b.effort.clone();
-                rt.compact_at = compact_at(b);
+                rt.compact_at = self.net(b);
+                rt.trial = self.trial.clone();
                 Ok(Built {
                     adapter: Arc::new(rt),
                     retried: none(),
@@ -319,8 +354,9 @@ impl Factory for RealFactory {
                 rt.effort = b.effort.clone();
                 rt.limit_s = b.limit_s;
                 rt.cli = self.claude_cli.clone();
-                rt.compaction = compaction(self.fresh_run);
-                rt.compact_at = compact_at(b);
+                rt.compaction = self.rewriting();
+                rt.compact_at = self.net(b);
+                rt.trial = self.trial.clone();
                 Ok(Built {
                     adapter: Arc::new(rt),
                     retried: none(),
@@ -359,7 +395,7 @@ impl Factory for RealFactory {
                 rt.redact = Some(redact);
                 // the API loop has no compaction of its own: past the fresh run, a provider's window refusal ends the
                 // attempt as an overflow (RUN-487)
-                rt.compaction = compaction(self.fresh_run);
+                rt.compaction = self.rewriting();
                 let retried = rt.retried.clone();
                 Ok(Built {
                     adapter: Arc::new(rt),
@@ -439,6 +475,31 @@ mod tests {
             Some(ferb_runtimes::compact::Policy::OWNERS)
         );
         assert_eq!(compaction(true), None);
+    }
+
+    // A test daemon's switches (the real-model trials): the net at its own size for a worker run only, RUN-470 kept
+    // off; FERB.app's (none) leave both as above.
+    #[test]
+    fn a_trials_switches_set_the_net_and_keep_the_rewriting_off() {
+        let none = crate::compose::Switches::default();
+        let trial = crate::compose::Switches {
+            compact_at: Some(75_000),
+            rewriting: Some(false),
+            ..Default::default()
+        };
+        let worker = build("claude", "opus", "worker");
+        assert_eq!(net_with(&worker, &none), Some(245_000));
+        assert_eq!(net_with(&worker, &trial), Some(75_000));
+        assert_eq!(
+            net_with(&build("claude", "opus", "supervisor"), &trial),
+            None
+        );
+        assert_eq!(
+            rewriting_with(false, &none),
+            Some(ferb_runtimes::compact::Policy::OWNERS)
+        );
+        assert_eq!(rewriting_with(false, &trial), None);
+        assert_eq!(rewriting_with(true, &none), None);
     }
 
     #[test]

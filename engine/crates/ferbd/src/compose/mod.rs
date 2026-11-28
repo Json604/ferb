@@ -153,6 +153,43 @@ pub trait Overrides: Send + Sync {
     }
     /// Called once the daemon is built (a test build's hold on the parts it drives).
     fn started(&self, _daemon: &Arc<Daemon>) {}
+    /// A test daemon's switches in place of FERB.app's (the real-model trials, engine/trials/).
+    fn switches(&self) -> Switches {
+        Switches::default()
+    }
+    /// The programs the runtimes run (a trial's FERB.app's pinned Codex and Claude Code, version-checked); None: the
+    /// daemon's own.
+    fn programs(
+        &self,
+        _home: &std::path::Path,
+    ) -> Option<Arc<dyn ferb_daemon::areas_b::runtimes::Programs>> {
+        None
+    }
+    /// Where FERB's Claude relay forwards (a trial's counting relay); None: `ferb_runtimes::claude::proxy::UPSTREAM`.
+    fn claude_upstream(&self) -> Option<String> {
+        None
+    }
+    /// A trial's endpoints and sign-in for every model run (ferb_runtimes::trial); None: FERB.app's.
+    fn trial(&self) -> Option<Arc<ferb_runtimes::trial::Trial>> {
+        None
+    }
+}
+
+/// FERB.app's switches as a test daemon may set them (the stand-ins' `switches`); None keeps FERB.app's own answer:
+/// the tool core on only in a test daemon (ORCH-756), the checker's middle path off (ORCH-757), the fresh run as the
+/// supervisor's reads say (ORCH-760), its threshold the owner's and its note the owner's 1,500 tokens.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Switches {
+    pub tool_core: Option<bool>,
+    pub check_middle_path: Option<bool>,
+    pub fresh_run: Option<bool>,
+    pub fresh_at: Option<i64>,
+    pub note_tokens: Option<usize>,
+    /// A worker run's own compaction (the runtime's, RUN-485) at this size in place of the net.
+    pub compact_at: Option<i64>,
+    /// RUN-470's request rewriting in Claude Code's relay and the API loop: `false` keeps it off whatever the fresh
+    /// run's switch (RUN-486 turns it off with the fresh run).
+    pub rewriting: Option<bool>,
 }
 
 impl Options {
@@ -719,7 +756,12 @@ impl Daemon {
             });
             // decision: ORCH-756 — the tool core is off in FERB.app (every tool in full) until a real-model replay
             // shows workers still find and call what they need; the stand-ins' daemon (tests) has it on
-            gw.set_tool_core(opts.overrides.is_some());
+            let switches = opts
+                .overrides
+                .as_ref()
+                .map(|o| o.switches())
+                .unwrap_or_default();
+            gw.set_tool_core(switches.tool_core.unwrap_or(opts.overrides.is_some()));
             let real: Arc<dyn supervisor::Reads> = Arc::new(supervisor::RealReads {
                 host,
                 seams: seams.clone(),
@@ -731,7 +773,7 @@ impl Daemon {
                 Some(o) => o.supervisor_reads(real),
                 None => real,
             };
-            fresh_run = reads.fresh_run();
+            fresh_run = switches.fresh_run.unwrap_or_else(|| reads.fresh_run());
             // the inventory walk's protection check (`roots.protection`), the same lists the gateway was given
             let sup_protection = Arc::new(ferb_gateway::gateway::SyncProtection(
                 gateway::protection(&config, &opts.user_home, &home, opts.app_bundle.as_deref())
@@ -757,6 +799,7 @@ impl Daemon {
                 zone: opts.clock.zone(),
                 a: a_cell.clone(),
                 runtimes: learning_area.clone(),
+                switches,
             });
             let prompts = ferb_context::prompts::PromptRoot::new(&opts.package).map_err(|e| {
                 StartError::Failed(format!("FERB's prompts ({}): {e}", opts.package.display()))
@@ -862,7 +905,11 @@ impl Daemon {
         // starts it at a Claude run's first need; here at start, where it can bind (it refuses everything else)
         let claude_proxy: Option<Arc<dyn ferb_runtimes::claude::ToolProxy>> =
             match ferb_runtimes::claude::proxy::ToolListProxy::start(
-                ferb_runtimes::claude::proxy::UPSTREAM,
+                &opts
+                    .overrides
+                    .as_ref()
+                    .and_then(|o| o.claude_upstream())
+                    .unwrap_or_else(|| ferb_runtimes::claude::proxy::UPSTREAM.to_string()),
                 Arc::new(ferb_runtimes::claude::proxy::token_urlsafe),
             )
             .await

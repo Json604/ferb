@@ -262,6 +262,9 @@ pub struct ClaudeRuntime {
     /// RUN-485, RUN-487: a worker run's own compaction at this many tokens (`ferb_worker::fresh_run::net`), through
     /// [`auto_compact_window`]; None leaves Claude Code's own default. Supervisor runs are unchanged.
     pub compact_at: Option<i64>,
+    /// A trial daemon's environment and sign-in (crate::trial; only ferbd's test-only stand-ins build sets it): None
+    /// is FERB.app's own sign-in in its Claude home, with no token from the environment.
+    pub trial: Option<Arc<crate::trial::Trial>>,
     /// FERB's capability names the run was given (a plain-mode tool event names its call's, RUN-480).
     pub tool_names: Vec<String>,
 }
@@ -328,6 +331,7 @@ impl ClaudeRuntime {
             host,
             compaction: None,
             compact_at: None,
+            trial: None,
             tool_names: tool_names.to_vec(),
         }
     }
@@ -390,6 +394,17 @@ impl ClaudeRuntime {
             ("ENABLE_TOOL_SEARCH", "false".into()),
         ] {
             env.insert(k.to_string(), v);
+        }
+        // a trial daemon's refuse-all proxy and the owner's access token (crate::trial; never in FERB.app, whose
+        // CLAUDE_CODE_OAUTH_TOKEN stays blank above)
+        if let Some(t) = &self.trial {
+            env.extend(t.env.iter().map(|(k, v)| (k.clone(), v.clone())));
+            if let Some(token) = &t.claude_token {
+                env.insert(
+                    crate::trial::CLAUDE_TOKEN_VAR.to_string(),
+                    token.expose().to_string(),
+                );
+            }
         }
         // RUN-476: Claude Code's end breakpoint covers the changing tail, which the next turn never reads; a run's
         // later calls, seconds apart, still read it within five minutes

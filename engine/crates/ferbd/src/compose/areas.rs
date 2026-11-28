@@ -940,10 +940,17 @@ pub fn group_b(
         Keychain::Real => Arc::new(runtimes::keys::SystemSecurity),
         Keychain::Refused => crate::off::off("keychain.refused_security", Arc::new(NoSecurity)),
     };
-    let programs = Arc::new(super::runtimes::MacPrograms {
-        home: s.home.clone(),
-        app_bundle: opts.app_bundle.clone(),
-    });
+    // a trial daemon's programs (FERB.app's pinned ones, the stand-ins' `programs`); else this daemon's own
+    let programs: Arc<dyn ferb_daemon::areas_b::runtimes::Programs> = opts
+        .overrides
+        .as_ref()
+        .and_then(|o| o.programs(&s.home))
+        .unwrap_or_else(|| {
+            Arc::new(super::runtimes::MacPrograms {
+                home: s.home.clone(),
+                app_bundle: opts.app_bundle.clone(),
+            })
+        });
     let rt_state = Arc::new(runtimes::State::default());
     let bridge = Arc::new(super::runtimes::GatewayBridge {
         gateway: s.gateway.clone(),
@@ -994,6 +1001,12 @@ pub fn group_b(
         claude_cli: ferb_daemon::areas_b::runtimes::Programs::claude_cli(programs.as_ref()).ok(),
         proxy: s.claude_proxy.clone(),
         fresh_run: s.fresh_run,
+        trial: opts.overrides.as_ref().and_then(|o| o.trial()),
+        switches: opts
+            .overrides
+            .as_ref()
+            .map(|o| o.switches())
+            .unwrap_or_default(),
     });
     let rt_deps = rt_deps_partial(factory);
     let rt = runtimes::Runtimes::new(host.clone(), rt_deps.clone());
