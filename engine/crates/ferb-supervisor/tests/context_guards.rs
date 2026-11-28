@@ -181,3 +181,97 @@ fn a_long_chat_without_a_summary_gives_the_planner_a_bounded_raw_history() {
     // the newest exchanges are the ones kept
     assert!(context.contains(&format!("INVENTED-OWNER-MESSAGE-{:03}", SEEDED - 1)));
 }
+
+/// One call's instructions, parts and cacheable count.
+type Request = (String, Vec<String>, usize);
+
+/// Every call of a world, by its kind (role, mode, answer form; a worker-mode run's also by its task, as another
+/// task's context is another's), in order: (instructions, parts, cacheable).
+fn calls_by_kind(w: &World) -> Vec<(String, Vec<Request>)> {
+    let calls = w.daemon.calls.lock().unwrap();
+    let mut out: Vec<(String, Vec<Request>)> = Vec::new();
+    for c in &calls.started {
+        let made = &calls.made[c["n"].as_u64().unwrap() as usize];
+        let mode = made["mode"].as_str().unwrap_or_default();
+        let task = if mode == "worker" {
+            c["task_id"].as_str().unwrap_or_default()
+        } else {
+            ""
+        };
+        let kind = format!(
+            "{} {mode} {} {task}",
+            made["runtime_role"].as_str().unwrap_or_default(),
+            made["schema"].as_str().unwrap_or_default()
+        );
+        let parts = c["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p.as_str().map(str::to_string))
+            .collect();
+        let call = (
+            c["system"].as_str().unwrap_or_default().to_string(),
+            parts,
+            c["cacheable"].as_u64().unwrap() as usize,
+        );
+        match out.iter_mut().find(|(k, _)| *k == kind) {
+            Some((_, v)) => v.push(call),
+            None => out.push((kind, vec![call])),
+        }
+    }
+    out
+}
+
+/// RUN-489's prefix guard for every kind of call (the planner's is above): in every recorded scenario, each call of
+/// a kind repeats the previous call of that kind's instructions byte for byte, and its cached parts while they are
+/// the same task's (a check, a router, a question of one task; the next turn of one conversation).
+// decision: RUN-489
+#[test]
+fn every_kind_of_call_repeats_its_instructions_and_cached_parts_byte_for_byte() {
+    let names: Vec<String> = support_control::control()["scenarios"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(support_control::chat()["scenarios"].as_array().unwrap())
+        .map(|s| s["name"].as_str().unwrap().to_string())
+        .collect();
+    let mut kinds = std::collections::BTreeMap::<String, usize>::new();
+    let mut broken = Vec::new();
+    for name in names {
+        let mut w = world_with(&name, |_| {});
+        let _ = run_with(&mut w, &name, |_| {});
+        w.sup.chat_flush();
+        for (kind, calls) in calls_by_kind(&w) {
+            for pair in calls.windows(2) {
+                *kinds.entry(kind.clone()).or_default() += 1;
+                let (a, b) = (&pair[0], &pair[1]);
+                if block_hashes(std::slice::from_ref(&a.0))
+                    != block_hashes(std::slice::from_ref(&b.0))
+                {
+                    broken.push(format!("{name}: {kind}: the instructions changed"));
+                } else if let Some(i) = broken_at(&a.1, a.2, &b.1) {
+                    // an owner's correction joins his request (a steer): the task itself changed, so its cached
+                    // context is written again once (steer_while_checking, steer_during_check_in, pause_steer_resume)
+                    let steered = block_name(&a.1[i])
+                        .starts_with("Owner's complete original request")
+                        && b.1.get(i).is_some_and(|x| x.starts_with(a.1[i].as_str()));
+                    if steered {
+                        continue;
+                    }
+                    let first = a.1[i]
+                        .lines()
+                        .zip(b.1.get(i).map_or("", String::as_str).lines())
+                        .find(|(x, y)| x != y)
+                        .map(|(x, y)| format!("{x:.120} | {y:.120}"))
+                        .unwrap_or_else(|| "(one is longer)".into());
+                    broken.push(format!(
+                        "{name}: {kind}: cached part {i} \u{201c}{}\u{201d} changed at: {first}",
+                        block_name(&a.1[i])
+                    ));
+                }
+            }
+        }
+    }
+    eprintln!("consecutive pairs compared, per kind: {kinds:?}");
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
+}

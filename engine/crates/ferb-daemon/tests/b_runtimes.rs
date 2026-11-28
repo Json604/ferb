@@ -557,6 +557,35 @@ fn checker_cache_added(log: &mut Value) -> usize {
     n
 }
 
+/// Named difference from Python (RUN-489, owner 2026-11-29): a one-turn Codex call (supervisor mode, not the planner's
+/// or the front door's) resumes its own fixed thread for its cache key, one per role and answer form
+/// (`cache::codex_role`), where Python's ran an ephemeral thread (`cache_role` null). Returns how many recorded builds
+/// it named.
+fn one_turn_cache_added(log: &mut Value) -> usize {
+    let mut n = 0;
+    for e in log.as_array_mut().unwrap() {
+        let is_build = e[0] == "build";
+        let Some(b) = e.get_mut(1) else { continue };
+        if is_build
+            && b["name"] == "codex"
+            && b["mode"] == "supervisor"
+            && b["cache_role"].is_null()
+        {
+            let digest = b["schema_sha256"].as_str().unwrap()[..8].to_string();
+            let base = b["role"]
+                .as_str()
+                .unwrap()
+                .split(':')
+                .next()
+                .unwrap()
+                .to_string();
+            b["cache_role"] = json!(format!("{base}.{digest}"));
+            n += 1;
+        }
+    }
+    n
+}
+
 fn renumber(log: &[Value]) -> Value {
     let text = serde_json::to_string(log).unwrap();
     let re = regex::Regex::new(r"check-#\d+").unwrap();
@@ -705,6 +734,13 @@ async fn play(name: &str) -> (usize, usize, usize) {
         checker_cache,
         usize::from(name == "checks"),
         "{name}: the Codex checker builds named (the runtime check's one checker call)"
+    );
+    // decision: RUN-489
+    let one_turn = one_turn_cache_added(&mut python_log);
+    assert_eq!(
+        one_turn,
+        if name == "checks" { 3 } else { 0 },
+        "{name}: the Codex one-turn builds named (the runtime checks' and the connection check's one-turn calls)"
     );
     diff(
         &format!("{name} log"),
@@ -859,6 +895,13 @@ fn cache_roles(config: &str) -> (Runtimes, Setup, Roles) {
         ("checker:codex", "worker", json!({"type": "object"})),
         ("worker:default", "worker", json!({"type": "object"})),
         ("worker:codex", "worker", json!({"type": "object"})),
+        // the task architect's form (ORCH-762), a not-done router (a supervisor-mode checker call)
+        (
+            "orchestrator",
+            "supervisor",
+            ferb_context::schemas::architect_schema(),
+        ),
+        ("checker:codex", "supervisor", json!({"type": "object"})),
     ] {
         let (b, _) = rt
             .build_runtime("codex", role, mode, &[], &schema, None, "", "")
@@ -870,24 +913,64 @@ fn cache_roles(config: &str) -> (Runtimes, Setup, Roles) {
     (rt, st, out)
 }
 
-// decision: RUN-401, RUN-416, RUN-466, RUN-467, RUN-488
+// decision: RUN-401, RUN-416, RUN-466, RUN-467, RUN-488, RUN-489, RUN-490, RUN-491
 #[tokio::test(flavor = "multi_thread")]
 async fn codex_cache_roles_and_their_journal_lines() {
     let (rt, st, roles) = cache_roles("");
     let r = |s: &str| Some(s.to_string());
+    let one_turn =
+        runtimes::cache::codex_role("orchestrator", "supervisor", &json!({"type": "object"}))
+            .unwrap();
+    let router =
+        runtimes::cache::codex_role("checker:codex", "supervisor", &json!({"type": "object"}))
+            .unwrap();
+    assert!(
+        one_turn.starts_with("orchestrator.") && router.starts_with("checker."),
+        "{one_turn} {router}"
+    );
     assert_eq!(
         roles,
         vec![
             ("orchestrator".into(), r("planner"), true),
-            ("orchestrator".into(), None, false), // a one-turn call that isn't the planner's chat turn
+            // RUN-489: a one-turn call that isn't the planner's chat turn resumes the thread of its role and answer
+            // form, its whole context in the user turn (a standing refusal)
+            ("orchestrator".into(), r(&one_turn), true),
             // RUN-488: the front door resumes its own fixed thread (one prompt_cache_key per Mac and model, not a
             // new one per message) and asks the planner's developer-role question
             ("orchestrator".into(), r("front"), true),
             ("checker".into(), r("checker"), false),
             ("checker:codex".into(), r("checker"), false), // the owner's one-tap switch (ORCH-315)
-            ("worker:default".into(), None, false),        // workers keep their own thread
+            // workers keep their own thread (the owner, 2026-11-29; cache::UNCACHED)
+            ("worker:default".into(), None, false),
             ("worker:codex".into(), None, false),
+            // the architect has its own thread and the planner's question (RUN-489)
+            ("orchestrator".into(), r("architect"), true),
+            ("checker:codex".into(), r(&router), true),
         ]
+    );
+    // a one-turn call's hooks: the standing refusal, no journal line for its user-turn context, a fallback by task
+    let call = rt.cache_hooks(&one_turn);
+    let task = Task {
+        id: "q-1".into(),
+        parent_id: None,
+        goal: "a one-turn call".into(),
+        device_id: "d".into(),
+        identity: Identity::Owner,
+        scopes: BTreeSet::new(),
+        role: ferb_core::types::TaskRole::Mixed,
+        request_id: "req-q".into(),
+        success_conditions: vec![],
+        deadline: None,
+    };
+    assert_eq!(
+        (call.refusal.as_ref().unwrap())(&task),
+        runtimes::cache::ONE_TURN
+    );
+    (call.skipped)("q-1", runtimes::cache::ONE_TURN);
+    assert!(
+        st.home.journal_rows().is_empty(),
+        "{:?}",
+        st.home.journal_rows()
     );
     // the hooks the factory hands Codex: a fallback journaled by role, a skipped planner turn as before
     let checker = rt.cache_hooks("checker");
@@ -925,9 +1008,151 @@ async fn codex_cache_roles_and_their_journal_lines() {
     let (_, _, off) = cache_roles("[runtimes]\ncodex_checker_cache = false\n");
     assert_eq!((&off[0].1, &off[2].1), (&r("planner"), &r("front")));
     assert_eq!(off[3].1, None);
+    assert_eq!((&off[1].1, &off[7].1), (&r(&one_turn), &r("architect")));
     let (_, _, off) = cache_roles("[runtimes]\ncodex_planner_cache = false\n");
     assert_eq!((&off[0].1, &off[2].1), (&None, &None));
+    // the supervisor-mode calls are all under the planner's switch
+    assert_eq!((&off[1].1, &off[7].1, &off[8].1), (&None, &None, &None));
     assert_eq!(off[3].1, r("checker"));
+}
+
+/// A home signed in to Codex and Claude, so every runtime of the catalog builds.
+fn signed_in_everywhere() -> Setup {
+    let st = setup("", None, false);
+    let auth = st.home.path().join("codex-home/auth.json");
+    std::fs::create_dir_all(auth.parent().unwrap()).unwrap();
+    std::fs::write(&auth, "{\"tokens\":{}}").unwrap();
+    let claude = runtimes::sign_in::home_dir(st.home.path());
+    std::fs::create_dir_all(&claude).unwrap();
+    std::fs::write(claude.join(runtimes::sign_in::SIGNED_IN), "").unwrap();
+    st
+}
+
+/// The files under engine/crates whose code builds a model runtime (`make_runtime`, `build_runtime(`, a learning
+/// call), tests left out.
+fn files_that_build_runtimes() -> BTreeSet<String> {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut out = BTreeSet::new();
+    let mut stack = vec![crates.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for e in std::fs::read_dir(&dir).unwrap() {
+            let p = e.unwrap().path();
+            let name = p.file_name().unwrap().to_string_lossy().to_string();
+            if p.is_dir() {
+                if !["tests", "target", "benches", "examples"].contains(&name.as_str()) {
+                    stack.push(p);
+                }
+            } else if name.ends_with(".rs") {
+                let text = std::fs::read_to_string(&p).unwrap();
+                if text.contains("make_runtime")
+                    || text.contains("build_runtime(")
+                    || text.contains("learning_call(")
+                {
+                    out.insert(
+                        p.strip_prefix(crates)
+                            .unwrap()
+                            .to_string_lossy()
+                            .to_string(),
+                    );
+                }
+            }
+        }
+    }
+    out
+}
+
+/// RUN-489's guard: every model call FERB makes ([`cache::MODEL_CALLS`], checked against the source), built on every
+/// runtime of the catalog (CATALOG), gets a cache key fixed per role, model and Mac (the same from two separate
+/// builds, another for another model, never the run's) or is on [`cache::UNCACHED`] with its reason.
+// decision: RUN-489, RUN-490, RUN-491
+#[test]
+fn every_model_call_on_every_runtime_has_a_fixed_cache_key_or_a_named_reason() {
+    use runtimes::cache::{self, Cache, Miss};
+    // the table names every site that builds a runtime, and only those
+    let named: BTreeSet<String> = cache::MODEL_CALLS
+        .iter()
+        .map(|c| c.site.to_string())
+        .chain(cache::NOT_CALLS.iter().map(|(f, _)| f.to_string()))
+        .chain(cache::STAND_INS.iter().map(|f| f.to_string()))
+        .collect();
+    let found = files_that_build_runtimes();
+    let unnamed: Vec<&String> = found.difference(&named).collect();
+    assert!(
+        unnamed.is_empty(),
+        "files that build a model runtime but aren't in cache::MODEL_CALLS: {unnamed:?}"
+    );
+    let gone: Vec<&String> = named.difference(&found).collect();
+    assert!(
+        gone.is_empty(),
+        "cache::MODEL_CALLS names files that build no runtime: {gone:?}"
+    );
+    // two separate builds of the daemon's runtimes area on one Mac
+    let st = signed_in_everywhere();
+    let first = Runtimes::new(st.home.host.clone(), st.deps.clone());
+    let second = Runtimes::new(st.home.host.clone(), st.deps.clone());
+    let mut misses = Vec::new();
+    let mut listed = BTreeSet::new();
+    let mut keys: HashMap<String, String> = HashMap::new();
+    for rt in ferb_runtimes::catalog::CATALOG.iter() {
+        for call in cache::MODEL_CALLS.iter() {
+            let schema = call.form.schema();
+            let built = |r: &Runtimes, model: &str| {
+                let (b, _) = r
+                    .build_runtime(rt.name, call.role, call.mode, &[], &schema, None, model, "")
+                    .unwrap_or_else(|e| panic!("{} on {}: {e}", call.name, rt.name));
+                cache::cache_of(&b)
+            };
+            let what = format!("{} on {}", call.name, rt.name);
+            match built(&first, rt.default_model) {
+                Ok(c) => {
+                    assert_eq!(
+                        built(&second, rt.default_model),
+                        Ok(c.clone()),
+                        "{what}: another build, another key"
+                    );
+                    if let Cache::Thread { id, role } = &c {
+                        let other = built(&first, "another-model");
+                        assert!(
+                            matches!(&other, Ok(Cache::Thread { id: o, .. }) if o != id),
+                            "{what}: the {role} thread is the same for another model: {other:?}"
+                        );
+                        // one thread per kind of call: two calls share one only when they are the same kind
+                        if let Some(was) =
+                            keys.insert(format!("{}:{id}", rt.name), call.name.to_string())
+                        {
+                            let same_kind = cache::MODEL_CALLS.iter().any(|c| {
+                                c.name == was
+                                    && c.form == call.form
+                                    && c.mode == call.mode
+                                    && c.role.split(':').next() == call.role.split(':').next()
+                            });
+                            assert!(same_kind, "{what} shares the {role} thread with {was}");
+                        }
+                    }
+                }
+                Err(Miss::Listed(u)) => {
+                    assert_eq!(u.runtime, rt.name, "{what}: listed under another runtime");
+                    assert!(!u.why.is_empty(), "{what}: no reason");
+                    listed.insert(u.calls);
+                }
+                Err(Miss::Unkeyed(why)) => misses.push(format!("{what}: {why}")),
+            }
+        }
+    }
+    assert!(
+        misses.is_empty(),
+        "calls with no fixed cache key and not on cache::UNCACHED:\n{}",
+        misses.join("\n")
+    );
+    // every entry of the list is one some call needs
+    for u in cache::UNCACHED.iter() {
+        assert!(
+            listed.contains(u.calls),
+            "cache::UNCACHED names {} on {}, which no call needs",
+            u.calls,
+            u.runtime
+        );
+    }
 }
 
 /// ORCH-652's, ORCH-679's and ORCH-738's named differences: a report or check recorded against Python's schema,

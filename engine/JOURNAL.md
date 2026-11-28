@@ -16359,3 +16359,97 @@ how much sooner the first word comes is unmeasured until a live run.
   since 11-27; and in hand-off turns 2-5 s pass between Codex's usage report and the tool call reaching FERB's gateway
   (02:00:38.3 → 02:00:43.4). Against the fake upstream Codex called the MCP tool 7 ms after the response ended, no
   extra request (its token report came after the call there); where the real 2-5 s go is not traced.
+
+## 2026-11-29 · 299 · Every model call on the provider's cache: one place decides each call's key, a guard reads every call (RUN-489, T-1351)
+
+**Why (owner, 2026-11-29, RUN-489: "also look at all the oher calls that shoudlnbe on cache but arent becase you
+'missed' it").** After RUN-488 (journal 298) an audit of every call FERB makes, on every runtime.
+
+**What "the universal cache" is (read in the code).** One request shape every runtime takes: `ModelRequest`
+(ferb-core types.rs:430) holds the instructions, then the parts stable-first, `cacheable` saying where the stable ones
+end (ferb-context assemble.rs computes it from each block's `repeats`). Each adapter turns that into its provider's
+mechanism: Claude Code's relay puts FERB's 1-hour mark after the last stable part (claude/mod.rs `content`), the
+Anthropic API marks the instructions and that part an hour plus the request's own automatic mark (api/anthropic.rs
+`begin`), OpenAI gets `prompt_cache_key` and an explicit breakpoint on the instructions and after the stable parts
+(api/openai.rs `begin`), Gemini takes nothing (it reuses a repeated prefix by itself). The one part that was not
+universal is the key: Claude and Anthropic need none, the API loop's was fixed per role and mode, but Codex's is the
+thread id, and only three calls had a fixed one (the planner, the front door since RUN-488, the checker); the choice
+was a whitelist in ferb-daemon `build_runtime`.
+
+**Found (code and the owner's records).**
+- Codex calls with a new prompt_cache_key per call: the task architect (since ORCH-762, 2026-11-29 00:27: its form
+  `architect_schema` is not `supervisor_schema`, so `planner` was false: no cache role, effort "low" instead of the
+  owner's planner effort, the 900 s overall limit, no API answer tool; ORCH-762's journal names none of it, an unlisted
+  difference), a worker's question, attention, the conversation fold, the not-done router, the profile pass, the Mac
+  profile, the memory import, the librarian, the playbooks, the first tasks, the runtime check.
+- Records (read-only, 2026-11-18..29, the first request of each call; back-to-back = the previous call of the same
+  role and runtime started under 5 minutes before; share with cached > 0, median cached/input):
+  planner codex 81 calls, 39 b2b 100% 83%, 42 cold 69% 73%; front door codex 76, b2b 35% 0%, cold 11% 0% (RUN-488,
+  not yet installed); checker codex 62, b2b 93% 13%, cold 53% 4%; worker codex 83, b2b 10% 0%, cold 8% 0%, its 1,789
+  later requests 99% 98%; not-done router codex 6, 0%; question codex 4, 0%; playbook codex 10, 0% (three within 7 s,
+  1.2k tokens each); profile codex 13, 1 hit; librarian codex 3, 1 hit (6,144 by chance). Claude Code (per-run totals,
+  its first request not separable): planner b2b 100% 84%, front door b2b 96% 84%, worker 80-94% 89-94%, checker b2b
+  89% 58%; the Claude profile pass 39 calls 0%: it runs every 60 min 15 s, just past the 1-hour mark (writes 1,233 at
+  1 h and 9,289 at 5 min each hour, never read). Anthropic API front door b2b 100% 86%.
+- Codex 0.166.0 (FERB.app's pinned binary, read only; a fake Responses upstream on 127.0.0.1, every other connection
+  to a dead proxy, an API-key provider entry, no sign-in): `prompt_cache_key` is the thread id on every variant; no
+  thread/start, thread/resume or turn/start field sets it (the generated app-server schema: `responsesapiClientMetadata`
+  only fills `x-codex-turn-metadata` and its reserved keys are protected), `-c prompt_cache_key=` is "unknown
+  configuration field" under --strict-config, a provider's `query_params` leave the body's key as the thread id,
+  `projectId` needs a known project. With FERB's flags (the 21 features off, skills off, supervisor settings) an
+  ephemeral thread and a resumed FERB template with empty developer instructions send the same body but for item ids,
+  metadata and the key (probe scripts in the agent's scratch folder, not kept).
+
+**What.**
+- ferb-daemon `areas_b/runtimes/cache.rs` (new): `codex_role(role, mode, schema)`, the one decision: planner, front,
+  architect (own threads; their owner's chat turns may use the developer role, `chat_turn_role`), checker (RUN-466),
+  every other supervisor-mode call `<role>.<8 hex of the form's bytes>` (one thread per role, answer form, model and
+  Mac via `cache_thread_id`), a worker run none (`UNCACHED[0]`, RUN-491). `UNCACHED` (Codex workers; Gemini every
+  call), `MODEL_CALLS` (22 calls with their sites), `NOT_CALLS` (13 files that name the builder without a call),
+  `cache_of(&Build)` (what the factory gets: a thread, a key, marks, or a named miss).
+- `build_runtime` (runtimes/mod.rs): `cache::codex_role` for every Codex build, the supervisor-mode ones under
+  `codex_planner_cache`, the checker under `codex_checker_cache`; `planner` covers the architect's form.
+  `cache_hooks`: a one-turn role gets a standing refusal (`cache::ONE_TURN`), so its whole context stays in the user
+  turn (RUN-416's rule for any turn not an owner's chat turn) and no runtime.cache_skipped line per call; its fallback
+  line names its task.
+- ferb-runtimes `api::cache_key(role, supervisor)`: the API loop's key, read by the guard (bytes unchanged).
+
+**The guard (RUN-489's test).** ferb-daemon tests/b_runtimes.rs
+`every_model_call_on_every_runtime_has_a_fixed_cache_key_or_a_named_reason`: walks engine/crates' sources (tests
+left out) for every file that builds a runtime (`make_runtime`, `build_runtime(`, `learning_call(`) and fails on one
+not named in MODEL_CALLS/NOT_CALLS (and on a named file that builds none); then builds every MODEL_CALLS entry on
+every CATALOG runtime through the real `build_runtime` in two separate `Runtimes`: the key must be the same, a Codex
+thread another for another model, shared only by calls of one kind; else it must be on UNCACHED under that runtime;
+every UNCACHED entry must be needed. Run before the fix: failed on 13 calls ("task architect on codex: orchestrator
+(supervisor) would resume the architect thread but was built without one", attention, worker's question, fold, both
+routers, profile, Mac profile, memory import, librarian, playbooks, first tasks, runtime check); after: passes.
+Byte stability: ferb-runtimes tests/codex_cache.rs
+`two_one_turn_calls_in_two_app_servers_share_one_key_and_keep_their_context_in_the_user_turn` (two runtime instances,
+two fake app-servers: one key, the same instructions, empty developer instructions, the context in the turn; the old
+build gives two keys and the same model-facing bytes); ferb-supervisor tests/context_guards.rs
+`every_kind_of_call_repeats_its_instructions_and_cached_parts_byte_for_byte` (every recorded chat and control
+scenario: each call of a kind repeats the last one's instructions and, for one task, its cached parts; 16 planner, 26
+worker, 25 checker pairs, no instruction change anywhere). Its first run named one real effect, kept as a named
+exception: an owner's correction is appended to the first cached block (his request), so a steered task's cached
+context is written again once. Named differences from Python's recordings: `checks` (b_runtimes.rs
+`one_turn_cache_added`: the runtime checks' three one-turn Codex builds carry their form's thread).
+
+**Expected after (not measured: no real model call).** Codex one-turn calls back to back reuse their instructions and
+tools when those pass the provider's 1,024-token minimum (a worker's question, the router, the fold, the profile pass;
+the 1.2k-token playbook calls only barely); the architect gets the planner's cache placement again on its own thread.
+Codex workers' first requests stay cold by the owner's choice (RUN-491); the checker keeps its 13% median (its
+context differs from the first block on, as consecutive checks are of different steps).
+
+**kb.** RUN-490 (agent): the one place and the guard; RUN-491 (owner, relayed by the coordinator): Codex workers keep
+a fresh thread. T-1351 deleted.
+
+**Unverified / open.**
+- No real model call: the provider's reuse on the new one-turn threads is inferred from the planner's and checker's
+  records.
+- The guard's one-turn calls use one stand-in answer form, so it can't tell two real forms apart (the real code keys
+  by the form's bytes); a new call site in a file already listed is not caught by the source walk.
+- The supervisor guard covers only kinds that occur twice in one recorded scenario (planner, worker, checker); the
+  one-turn calls' instructions come from the same `system_for_request` path, not checked pair by pair.
+- Found, not changed: the Claude profile pass's hourly cadence sits 15 s past the 1-hour cache (a cadence is the
+  owner's); a steer rewrites the whole cached context (a context-design proposal); the OpenAI API key is per role
+  base and mode (`ferb:orchestrator:supervisor` for every orchestrator call), fixed but coarser than Codex's.

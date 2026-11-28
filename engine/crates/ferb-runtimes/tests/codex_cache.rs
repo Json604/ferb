@@ -536,3 +536,71 @@ async fn two_worker_starts_in_two_app_servers_hand_codex_the_same_bytes() {
     }
     assert_eq!(seen[0], seen[1]);
 }
+
+// ---------- a one-turn call's fixed thread (RUN-489) ----------
+
+/// The daemon's thread name for a one-turn call (ferb-daemon `cache::codex_role`: role and answer form).
+const ONE_TURN_ROLE: &str = "orchestrator.0a1b2c3d";
+const ONE_TURN_SYSTEM: &str = "FERB worker-question instructions";
+const ONE_TURN_WHY: &str = "a one-turn call keeps its context in the user turn";
+
+fn one_turn_script(ephemeral: &str) -> Value {
+    let id = codex::cache_thread_id(ONE_TURN_ROLE, MODEL, SCOPE);
+    json!({"on": {
+        "initialize": [[{"out": {"id": "$ID", "result": {}}}]],
+        "thread/resume": [[{"out": {"id": "$ID", "result": thread_result(&id, false)}}]],
+        "thread/start": [[{"out": {"id": "$ID", "result": thread_result(ephemeral, true)}}]],
+        "turn/start": [[{"err": TRACE}, {"out": {"id": "$ID", "result": {"turn": {"id": "tu", "status": "inProgress"}}}}]],
+    }})
+}
+
+/// Two one-turn calls (a worker's question each), each in its own runtime instance and app-server as the daemon
+/// builds them: supervisor mode, an answer form, the daemon's standing refusal (ferb-daemon `cache_hooks`).
+async fn two_one_turn_calls(cache_role: Option<&str>) -> [Prefix; 2] {
+    let mut out = Vec::new();
+    for (n, question) in ["which file?", "which folder?"].iter().enumerate() {
+        let mut f = fixture(one_turn_script(&format!("th-{n}")), cache_role, None);
+        f.rt.mode = Mode::Supervisor;
+        f.rt.cache_refusal = Some(Arc::new(|_t: &Task| ONE_TURN_WHY.to_string()));
+        let request = request_of(&json!({"system": ONE_TURN_SYSTEM, "cacheable": 1,
+            "parts": ["Layer 1 — stable device and capabilities", format!("Worker question (data): {question}")]}));
+        let started =
+            f.rt.start(&front_task(), &request, "")
+                .await
+                .unwrap_or_else(|e| panic!("start: {e}"));
+        assert_eq!(started.handle.state["context_role"], "user");
+        out.push(prefix_of(&f));
+        started.control.cancel().await;
+        let notes = f.notes.lock().unwrap().clone();
+        if cache_role.is_some() {
+            assert_eq!(notes, vec![json!(["skipped", "req-1", ONE_TURN_WHY])]);
+        }
+    }
+    out.try_into().unwrap()
+}
+
+// decision: RUN-489, RUN-490
+#[tokio::test(flavor = "current_thread")]
+async fn two_one_turn_calls_in_two_app_servers_share_one_key_and_keep_their_context_in_the_user_turn(
+) {
+    let [a, b] = two_one_turn_calls(Some(ONE_TURN_ROLE)).await;
+    // one key for both, the instructions the same, nothing in the developer role (only the key changed)
+    assert_eq!(a.key, codex::cache_thread_id(ONE_TURN_ROLE, MODEL, SCOPE));
+    assert_eq!((&a.key, &a.base), (&b.key, &b.base));
+    assert_eq!(a.base, ONE_TURN_SYSTEM);
+    assert!(a.developer.is_empty() && b.developer.is_empty(), "{a:?}");
+    assert!(
+        a.text.starts_with("Layer 1") && a.text.ends_with("which file?"),
+        "{a:?}"
+    );
+    // the build before RUN-489 (no cache role): a new key per call, so the provider's cache of the instructions and
+    // tools was reached only by chance (the owner's records 2026-11-18..29: a worker's question, the not-done router,
+    // the playbooks and the profile pass reused nothing on Codex)
+    let [old_a, old_b] = two_one_turn_calls(None).await;
+    assert_ne!(old_a.key, old_b.key);
+    // what the model reads is the same either way
+    assert_eq!(
+        (&old_a.base, &old_a.developer, &old_a.text),
+        (&a.base, &a.developer, &a.text)
+    );
+}

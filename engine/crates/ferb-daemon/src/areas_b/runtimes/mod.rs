@@ -11,6 +11,7 @@
 //! the worker and the daemon's start call (`make_runtime`, `runtime_available`, `runtime_account`, `worker_types`,
 //! `api_key`, `prepare_codex`, `runtime_limits`, `runtime_status`, the Codex cache hooks).
 
+pub mod cache;
 pub mod check;
 pub mod cli;
 pub mod keys;
@@ -64,14 +65,16 @@ pub struct Build {
     pub model: String,
     /// The effort this call sends (catalog.run_effort); None: the runtime's default.
     pub effort: Option<String>,
-    /// The planner's chat turn (P20 cache, no overall limit, the API loop's answer tool).
+    /// The planner's job: its chat turn or the task architect's (no overall limit, the planner's effort, the API
+    /// loop's answer tool).
     pub planner: bool,
     /// The call's one overall limit (catalog.call_limit).
     pub limit_s: Option<f64>,
     /// Codex: the pinned binary `_build_codex` resolved.
     pub codex_binary: Option<PathBuf>,
-    /// Codex: "planner" when this turn resumes the cached planner thread (P20, RUN-401), "checker" when a check
-    /// resumes the checker's (`[runtimes] codex_checker_cache`), else None.
+    /// Codex: the fixed thread this call resumes for its cache key ([`cache::codex_role`], RUN-489): "planner",
+    /// "front", "architect", "checker", or one per role and answer form for a one-turn call; None for a worker run
+    /// (cache::UNCACHED) or when the owner's switch is off.
     pub cache_role: Option<String>,
     /// Codex: the cache's scope (the device id).
     pub cache_scope: String,
@@ -251,15 +254,8 @@ pub const REFUSAL_KINDS: [&str; 3] = [
     "runtime.answered",
 ];
 
-/// RUN-488: the cache role of the front door's Codex run: its own fixed thread (`cache_thread_id`) beside the
-/// planner's, as its system prompt (concierge.md) is not the planner's.
-pub const FRONT_CACHE_ROLE: &str = "front";
-
-/// A cached Codex role whose run is a chat turn (its task id is the chat request's id): the planner's and the front
-/// door's. Only their owner's chat turns may hold the stable context in the developer role (RUN-416).
-fn chat_turn_role(role: &str) -> bool {
-    role == "planner" || role == FRONT_CACHE_ROLE
-}
+pub use self::cache::FRONT_CACHE_ROLE;
+use self::cache::{chat_turn_role, one_turn_role};
 
 fn supervisor_schema() -> &'static Value {
     static S: OnceLock<Value> = OnceLock::new();
@@ -590,8 +586,12 @@ impl Runtimes {
             return Err(RuntimeError::Ferb(FerbError::Ferb(words)));
         };
         let cfg = self.cfg();
-        let planner =
-            role == "orchestrator" && mode == "supervisor" && schema == supervisor_schema();
+        // the planner's job: its chat turn's form, or the task architect's (ORCH-762), which writes the hand-off's task
+        // the planner wrote before it (the owner's planner effort, no overall limit, the API loop's answer tool)
+        let planner = role == "orchestrator"
+            && mode == "supervisor"
+            && (schema == supervisor_schema()
+                || *schema == ferb_context::schemas::architect_schema());
         let sent = if fixed_effort.is_empty() {
             catalog::run_effort(&cfg, name, role, mode, planner, effort)
         } else {
@@ -633,21 +633,21 @@ impl Runtimes {
                 let switch = |key: &str| {
                     cfg.0.get("runtimes", key).ok().flatten() != Some(Value::Bool(false))
                 };
-                // decision: RUN-488 — the front door (the planner's plain-mode run of a chat turn, ORCH-735: role
-                // orchestrator, mode supervisor, no answer form) resumes its own fixed thread as the planner does, its
-                // stable parts in the developer role, under the planner's switch
-                let front = role == "orchestrator" && mode == "supervisor" && schema.is_null();
-                if planner && switch("codex_planner_cache") {
-                    b.cache_role = Some("planner".into());
-                } else if front && switch("codex_planner_cache") {
-                    b.cache_role = Some(FRONT_CACHE_ROLE.into());
-                } else if mode == "worker"
-                    && role.split(':').next() == Some("checker")
-                    && switch("codex_checker_cache")
-                {
-                    // RUN-466: a check resumes the checker's fixed thread for its cache key, its whole context
-                    // in the user turn; `[runtimes] codex_checker_cache = false` turns it off
-                    b.cache_role = Some("checker".into());
+                // decision: RUN-489 — every call's fixed thread (so its prompt_cache_key) comes from one place,
+                // cache::codex_role: the planner's, the front door's (RUN-488: the planner's plain-mode run of a chat
+                // turn, its stable parts in the developer role), the architect's, the checker's (RUN-466, its whole
+                // context in the user turn, `codex_checker_cache`), one per role and answer form for every other
+                // one-turn call; a worker run keeps its own thread (cache::UNCACHED). The supervisor-mode ones are
+                // under `codex_planner_cache`.
+                if let Ok(cached) = cache::codex_role(role, mode, schema) {
+                    let key = if cached == "checker" {
+                        "codex_checker_cache"
+                    } else {
+                        "codex_planner_cache"
+                    };
+                    if switch(key) {
+                        b.cache_role = Some(cached);
+                    }
                 }
                 if let Some(role) = b.cache_role.clone() {
                     b.cache_hooks = Some(self.cache_hooks(&role));
@@ -743,16 +743,26 @@ impl Runtimes {
     }
 
     /// The hooks a cached Codex turn of `role` gets (catalog.py `_build_codex`): the planner's developer-role
-    /// refusal (the front door's too, RUN-488), and the journal lines. A journal failure is not the turn's: the turn
-    /// goes on.
+    /// refusal (the front door's and the architect's too, RUN-488), a one-turn call's standing refusal (RUN-489), and
+    /// the journal lines. A journal failure is not the turn's: the turn goes on.
     pub fn cache_hooks(&self, role: &str) -> CacheHooks {
-        let refusal: Option<CacheRefusal> = chat_turn_role(role).then(|| {
+        let refusal: Option<CacheRefusal> = if chat_turn_role(role) {
             let r = self.clone();
-            Arc::new(move |task: &Task| r.codex_cache_refusal(task)) as _
-        });
+            Some(Arc::new(move |task: &Task| r.codex_cache_refusal(task)))
+        } else if one_turn_role(role) {
+            // RUN-489: a one-turn call's thread is for its key only: its whole context stays in the user turn, so its
+            // request is the ephemeral one's but for the key and ids (RUN-416's rule for a turn not an owner's chat)
+            Some(Arc::new(|_: &Task| cache::ONE_TURN.to_string()))
+        } else {
+            None
+        };
         let (r, skipped_role) = (self.clone(), role.to_string());
+        let one_turn = one_turn_role(role);
         let skipped: ferb_runtimes::codex::TaskNote = Arc::new(move |id: &str, why: &str| {
-            let _ = r.codex_cache_skipped_as(&skipped_role, id, why);
+            // a one-turn call's user-turn context is how it is built, not a skipped cache: no journal line per call
+            if !one_turn {
+                let _ = r.codex_cache_skipped_as(&skipped_role, id, why);
+            }
         });
         let (r, role) = (self.clone(), role.to_string());
         let fallback: ferb_runtimes::codex::TaskNote = Arc::new(move |id: &str, why: &str| {

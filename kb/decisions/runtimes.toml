@@ -843,3 +843,23 @@ words_source = "Owner 2026-11-29, told the front door's Codex run had a new thre
 rule = "Every model call FERB makes, on every runtime and role, is built for the provider's cache: a key or thread fixed per role, model and Mac (never per run or message), its stable parts first and byte-identical between calls, what changes last. A call left uncached is named with its reason in one list a test reads; a test fails on any role or runtime that gets no cache key and isn't on that list."
 why = "Agents rediscovered missing cache keys again and again (the planner, then the front door since 11-27: 23 of 76 Codex messages reused anything). The rule lives in code and a test, not in an agent's memory."
 paths = ["engine/crates/ferb-daemon/src/areas_b/runtimes/mod.rs", "engine/crates/ferb-runtimes/src/codex/stream.rs", "engine/crates/ferb-runtimes/src/claude/mod.rs", "engine/crates/ferb-runtimes/src/api/mod.rs"]
+
+[RUN-490]
+title = "One place gives every model call its cache key: a fixed Codex thread per role and answer form"
+by = "agent"
+date = 2026-11-29
+status = "active"
+rule = "For RUN-489. ferb-daemon runtimes/cache.rs `codex_role` names every Codex call's fixed thread: planner, front, architect, checker, else one per role and answer form; a one-turn call keeps its whole context in the user turn (a standing refusal, no cache_skipped line), under codex_planner_cache. MODEL_CALLS lists every call site, UNCACHED every call without a key; the guard reads both and the source. The architect's form is the planner's job (effort, no overall limit, answer tool), as before ORCH-762."
+why = "Only the planner, front door and checker had a fixed Codex thread; every other call had a new prompt_cache_key per call. Owner's records 11-18..29: 0 of 6 router, 0 of 4 question, 0 of 10 playbook first requests reused anything."
+evidence = "Codex 0.166.0, fake upstream, FERB's flags: an ephemeral thread and a resumed template with empty developer instructions send the same body but for ids and the key. Guard shown failing on 13 calls before the fix."
+paths = ["engine/crates/ferb-daemon/src/areas_b/runtimes/cache.rs", "engine/crates/ferb-daemon/src/areas_b/runtimes/mod.rs", "engine/crates/ferb-runtimes/src/api/mod.rs"]
+
+[RUN-491]
+title = "A Codex worker run keeps a fresh thread of its own"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "nah thats ok, where its not optima to continue onteh same chat id"
+words_source = "Owner 2026-11-29, relayed by the coordinating agent, asked whether Codex workers should share a fixed thread per worker type for the cache (RUN-489, T-1351)."
+rule = "For RUN-489. A Codex worker run (mode worker, not a check) starts its own ephemeral thread; it is on RUN-489's uncached list with this reason. Codex 0.166.0 sends the thread id as prompt_cache_key and takes no separate key (no thread/start, thread/resume or turn/start field and no config key: checked against the pinned binary), so a worker's first request starts cold; its later requests reuse its own thread's cache."
+paths = ["engine/crates/ferb-daemon/src/areas_b/runtimes/cache.rs"]

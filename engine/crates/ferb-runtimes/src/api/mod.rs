@@ -67,6 +67,13 @@ pub fn documented_limits(
 
 pub const RETRY_STATUS: [u16; 8] = [408, 409, 429, 500, 502, 503, 504, 529];
 
+/// The cache key the API loop hands its provider (OpenAI's `prompt_cache_key`; Anthropic and Gemini take none): one
+/// per role and mode, never per run or message (RUN-489). The daemon's cache guard reads this same function.
+pub fn cache_key(role: &str, supervisor: bool) -> String {
+    let mode = if supervisor { "supervisor" } else { "worker" };
+    format!("ferb:{}:{mode}", role.split(':').next().unwrap_or_default())
+}
+
 /// api.py ACCOUNT_STATUS: statuses that are account facts no model can change.
 pub fn account_status(status: u16) -> &'static str {
     match status {
@@ -545,20 +552,12 @@ pub async fn start(
         .effort
         .clone()
         .or_else(|| rt.supervisor.then(|| "low".to_string()));
-    let mode = if rt.supervisor {
-        "supervisor"
-    } else {
-        "worker"
-    };
     let mut state = rt.provider.begin(
         request,
         &tools,
         rt.shape.as_ref().map(|s| &s.wire),
         effort.as_deref(),
-        &format!(
-            "ferb:{}:{mode}",
-            rt.role.split(':').next().unwrap_or_default()
-        ),
+        &cache_key(&rt.role, rt.supervisor),
     );
     let (mut typed, mut answer_tool) = (String::new(), false);
     if rt.shape.is_some() {

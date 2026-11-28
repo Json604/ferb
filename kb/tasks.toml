@@ -848,11 +848,3 @@ kind = "question"
 status = "open"
 why = "Route-reuse dry run 2026-11-28: app vs website mattered in 2 of 268 tasks, so that line was dropped; the profile varied more (Coursera 7/7 in one profile, 0/4 in others; Gmail under 13 profile names), unchecked as a cause. Owner: \"lets not do this currenlty, lets put it to discuss later\"."
 ask = "Should FERB show a task which browser profile a site worked in before, and how (when, what it says, how stale)?"
-
-[T-1351]
-title = "Every model call on every runtime on the cache: audit, fix the missed ones, the RUN-489 test"
-area = "runtimes"
-kind = "build"
-status = "open"
-why = "Owner 2026-11-29 (RUN-489): every role (front door, planner, architect, workers, checker, routers, background passes) on every runtime (Codex, Claude Code, Anthropic, OpenAI, Gemini APIs) gets a fixed cache key and stable-first parts, checked on his records and by one test."
-decisions = ["RUN-489"]
