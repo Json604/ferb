@@ -290,7 +290,10 @@ class Signing(TempCase):
         for rel, ident in RELEASE_PIECES:
             piece = app / rel if rel else app
             call = next(c for c in sign_calls if c.endswith(f"|{piece}"))
-            self.assertIn(f'|--requirements|=designated => identifier "{ident}" and certificate leaf = H"{SHA}"|',
+            # GATE-630: the secrets helper's requirement also names its caller-checking build, so items it re-saves
+            # trust no older helper
+            extra = ' and info[FERBCallerChecked] = "1"' if ident == "com.ferb.secrets" else ""
+            self.assertIn(f'|--requirements|=designated => identifier "{ident}" and certificate leaf = H"{SHA}"{extra}|',
                           call)
             self.assertIn(f'codesign|--verify|--strict|-R=identifier "{ident}" and certificate leaf = H"{SHA}"|{piece}',
                           calls)
@@ -332,7 +335,11 @@ class Signing(TempCase):
         sign_calls = [c for c in calls if "|--sign|" in c and "--verify" not in c]
         self.assertTrue(sign_calls and all(f"|--sign|{DEVID_SHA}|" in c and "|--timestamp|" in c
                                            for c in sign_calls))
-        self.assertFalse(any("--requirements" in c for c in sign_calls))     # codesign's default DR names the team
+        # codesign's default DR names the team; only the secrets helper's adds its caller-checking build (GATE-630)
+        self.assertFalse(any("--requirements" in c for c in sign_calls
+                             if not c.endswith("/Contents/Helpers/ferb-secrets")))
+        helper = next(c for c in sign_calls if c.endswith("/Contents/Helpers/ferb-secrets"))
+        self.assertIn('info[FERBCallerChecked] = "1"', helper)
         self.assertFalse(any(c.endswith("/bin/codex") for c in sign_calls))   # another team's Developer ID is kept
         for rel, ident in RELEASE_PIECES:
             piece = app / rel if rel else app
