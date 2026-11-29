@@ -25,6 +25,7 @@ src/compose/desktop_seams.rs | rt.spawn(async move { | per task.paused / task.re
 src/compose/supervisor.rs | thread "ferb-browsing-question" | FERB's browsing question, asked once per call
 src/compose/supervisor.rs | let _ = a.spawn(|st| async move { | the persona's preparation, per chat
 src/compose/supervisor.rs | thread "ferb-input-monitoring" | the Input Monitoring request, once
+src/compose/supervisor.rs | handle.spawn(async move { | the owner's own login save (GATE-629): one hidden question per accepted chat.save_login, ended by his answer
 src/compose/rpc.rs | rt.spawn(async move { h.shutdown().await }); | the global stop: hearing ends (Python's `_spawn("stop: hearing")`)
 src/compose/rpc.rs | rt.spawn(async move { r.shutdown().await }); | the global stop: recordings end
 src/compose/rpc.rs | rt.spawn(async move { d.shutdown().await }); | the global stop: a browser driver lets its tabs go
