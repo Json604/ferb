@@ -3014,8 +3014,22 @@ impl Inner {
                 }
             }
         }
-        // code's lines: what was saved, what changed, the reminders set, then each refusal (the reminders' not set
-        // and already set, the memory not saved, the quote check's)
+        // decision: GATE-629 — a login the front door accepted to save: FERB's hidden input opens now (once per turn)
+        // and code says so; the line the owner reads once it is saved comes when he has typed it
+        let logins = std::mem::take(&mut turn.lock().unwrap().save_logins);
+        let login_lines: Vec<String> = logins
+            .iter()
+            .map(|ask| {
+                let place =
+                    ferb_gateway::hidden_words::secret_place(&ask.place, ask.shown.as_deref());
+                match self.deps.daemon.save_login(ask) {
+                    Ok(()) => crate::lines::login_box(&place),
+                    Err(why) => crate::lines::login_box_failed(&place, &why),
+                }
+            })
+            .collect();
+        // code's lines: what was saved, what changed, the reminders set, the login's box, then each refusal (the
+        // reminders' not set and already set, the memory not saved, the quote check's)
         let mut refused: Vec<(String, String)> = timers.not_set;
         let not_saved = crate::lines::not_saved(&memory.unsaved);
         if !not_saved.is_empty() {
@@ -3027,6 +3041,7 @@ impl Inner {
         let mut lines = memory.saved;
         lines.extend(changed);
         lines.extend(timers.set_lines);
+        lines.extend(login_lines);
         lines.extend(refused.iter().map(|(_, l)| l.clone()));
         Ok(Side {
             events,

@@ -48,13 +48,16 @@ const ROLES: [(&str, &str, bool, &str, usize); 4] = [
 
 /// The front door's ceiling (ORCH-754): its size measured on 2026-11-28 plus about 5%, a guard like the others.
 /// Measured: concierge.md with the shared rules 8,376 + 15 tools (the nine lookups and the six front tools) 31,090 =
-/// 39,466.
-const FRONT_DOOR_CEILING: usize = 41_500;
+/// 39,466. Measured 2026-11-29 (PRM-391, GATE-629): concierge.md 3,710 -> 4,628 chars, its instructions 8,933 -> 9,851,
+/// and chat.save_login 1,014 more of tools (16, 32,104) = 41,955; the capabilities list stays out (it is read with
+/// about.read section=capabilities).
+const FRONT_DOOR_CEILING: usize = 44_000;
 
 // decision: ORCH-721
 // decision: ORCH-754
 // decision: ORCH-756
 // decision: ORCH-762
+// decision: GATE-629
 #[test]
 fn each_roles_fixed_part_stays_under_its_ceiling() {
     let catalog = fixture("catalog/tools.json");
@@ -95,7 +98,7 @@ fn each_roles_fixed_part_stays_under_its_ceiling() {
         }
     }
     // ORCH-754: the front door's fixed part (front door step 1): the shared rules with concierge.md, and the lookups
-    // with the six front tools on its own grant (scopes add chat:act; it may do more than observe), as front_decide
+    // with the front tools on its own grant (scopes add chat:act; it may do more than observe), as front_decide
     // and lookup_grant build them; not in the frozen catalog, so the grant is built from code's constants (the
     // planner's call limit from the catalog)
     {

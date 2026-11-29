@@ -490,6 +490,18 @@ pub trait Daemon: Send + Sync {
     fn seal_identifier(&self, _kind: &str, _value: &str) -> Option<String> {
         None
     }
+    /// GATE-629: the login place the owner's words for a site or an app name, worked out by code (ferb-identity
+    /// `owner_secrets::named_place` over this Mac's installed apps), never a model's guess: Ok((the place, the app's
+    /// name for an app)), Err: why not, for the front door to fix its call or ask the owner. Refused by default.
+    fn login_place(&self, _words: &str) -> Result<(String, Option<String>), String> {
+        Err(crate::lines::SAVE_LOGIN_UNAVAILABLE.into())
+    }
+    /// GATE-629: FERB's hidden input for the owner to type the login `ask` names, opened now and waited on in the
+    /// background (the chat goes on); the value goes only to the Keychain (the gateway's `save_secret`) and the
+    /// daemon posts the owner's line when it ends. Err: why it couldn't be opened. Refused by default.
+    fn save_login(&self, _ask: &SaveLogin) -> Result<(), String> {
+        Err(crate::lines::SAVE_LOGIN_UNAVAILABLE.into())
+    }
 
     // --- the paths make_more.py records (fold.rs, card.rs, memory side entries, ...) ---
     /// memory's `settle_identity(why)` (MEM-429): the owner's core profile settles what moved into its block.
@@ -896,6 +908,8 @@ pub struct Turn {
     pub front: Option<turn::front_door::FrontRun>,
     /// ORCH-743: the front door's hand-off goal while the planner writes its task (its tail says so); None otherwise.
     pub handoff: Option<String>,
+    /// GATE-629: the logins the front door's run accepted to save, opened as the turn's side entries are applied.
+    pub save_logins: Vec<SaveLogin>,
     /// Front door step 7: the id the task architect's task has while it is written, which its tree keeps (run_tree);
     /// None otherwise.
     pub planned_task: Option<String>,
@@ -925,6 +939,19 @@ pub struct Start {
     pub paths: Vec<String>,
     /// `_answer_focus.pop(session)`: what FERB itself asked this chat about an answer (answer.rs).
     pub focus: Option<answer::Focus>,
+}
+
+/// GATE-629: a login the owner asked the front door to save ([`Daemon::save_login`]): where, under which name, for
+/// which message. Never a value.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SaveLogin {
+    /// The login place code worked out ([`Daemon::login_place`]): an HTTPS origin or `app:<bundle id>`.
+    pub place: String,
+    /// The app's name for an app place.
+    pub shown: Option<String>,
+    /// The entry's name: the owner's words, else "password".
+    pub name: String,
+    pub request_id: String,
 }
 
 /// One task tree or plan step as its attempt loop runs it (supervisor.py:892 `_Tree`): the fields the forward path

@@ -206,3 +206,83 @@ fn a_saved_card_detail_fills_only_its_own_kind_of_field() {
         json!({"my card": "card_number", "my cvv": "card_csc"})
     );
 }
+
+/// A browser by its bundle id; a place's host is its address's.
+struct WithBrowser;
+
+impl Places for WithBrowser {
+    fn is_browser(&self, bundle_id: &str) -> bool {
+        bundle_id == "com.example.Browser"
+    }
+    fn url_host(&self, url: &str) -> Option<String> {
+        Web.url_host(url)
+    }
+}
+
+/// GATE-629 (owner 2026-11-29: "yes build it"): the place a login is saved for comes from the owner's own words for a
+/// site or an app, worked out by code: an installed app's name, else one web address; anything else is refused with
+/// what to ask, never guessed.
+// decision: GATE-629
+#[test]
+fn a_login_place_is_the_site_or_app_the_owner_named_never_a_guess() {
+    use ferb_identity::owner_secrets::named_place;
+    let apps = vec![
+        ("com.example.Notes".to_string(), "Example Notes".to_string()),
+        (
+            "com.example.Browser".to_string(),
+            "Example Browser".to_string(),
+        ),
+        ("com.example.Twin".to_string(), "Twin".to_string()),
+        ("com.example.Twin2".to_string(), "Twin".to_string()),
+    ];
+    let place = |w: &str| named_place(w, &apps, &WithBrowser);
+    // a site, however he wrote its address: its HTTPS origin
+    for words in [
+        "github.example",
+        "https://github.example/login",
+        " GitHub.example ",
+    ] {
+        assert_eq!(
+            place(words),
+            Ok(("https://github.example".into(), None)),
+            "{words}"
+        );
+    }
+    assert_eq!(
+        place("https://bank.example:8443/x"),
+        Ok(("https://bank.example:8443".into(), None))
+    );
+    // an app by its name, a leading "the" and a trailing "app" aside
+    for words in ["Example Notes", "the example notes app"] {
+        assert_eq!(
+            place(words),
+            Ok(("app:com.example.Notes".into(), Some("Example Notes".into()))),
+            "{words}"
+        );
+    }
+    // refused, saying what to ask: a word that names no address or app, a plain-HTTP address, a browser, two apps
+    for (words, says) in [
+        (
+            "github",
+            "neither a site's address nor an installed app's name",
+        ),
+        (
+            "my bank",
+            "neither a site's address nor an installed app's name",
+        ),
+        (
+            "http://github.example",
+            "neither a site's address nor an installed app's name",
+        ),
+        (
+            "localhost",
+            "neither a site's address nor an installed app's name",
+        ),
+        ("Example Browser", "a web browser"),
+        ("Twin", "more than one installed app"),
+        ("  ", "name the site or app"),
+    ] {
+        let e = place(words).unwrap_err();
+        assert!(e.contains(says), "{words}: {e}");
+    }
+}

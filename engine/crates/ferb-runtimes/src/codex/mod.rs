@@ -202,7 +202,7 @@ pub struct CodexRuntime {
     /// Codex's own error text passes through this before it is raised or reported.
     pub redact: Redact,
     /// P20: the role whose turns resume FERB's template thread ("planner", "front" for the front door's plain run
-    /// (RUN-488), or "checker" for a worker-mode check); None for an ephemeral thread, whose id (so Codex's
+    /// (RUN-488), "checker" for a worker-mode check, "worker:<type>" for a worker run, RUN-495); None for an ephemeral thread, whose id (so Codex's
     /// prompt_cache_key) is new in every app-server. A worker-mode run resumes it with its whole context in the user
     /// turn.
     pub cache_role: Option<String>,

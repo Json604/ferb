@@ -1,7 +1,8 @@
 //! The front door (kb/plans/front-door.md, step 5): a chat turn decided by one plain-mode run (RUN-480) in place of
 //! the planner's answer form and its repair round. The run streams plain text to the owner through `PlainReply`
 //! (ORCH-734) and acts only through typed calls: `chat.dispatch_task`, `chat.control_task`, `chat.ask`,
-//! `chat.set_reminder`, `chat.schedule` and `chat.remember` (ferb-orchestrator `FRONT_TOOLS`). Each call's arguments
+//! `chat.set_reminder`, `chat.schedule` and `chat.remember` (ferb-orchestrator `FRONT_TOOLS`), and `chat.save_login`
+//! (GATE-629: FERB's hidden input to save a login, opened as the turn's side entries are applied). Each call's arguments
 //! are the matching part of today's answer form, field for field, and the gateway hands each one to
 //! [`Inner::front_call`], which runs today's checks (`problems`, `side_quote_problems`) on it: a refusal goes back to
 //! the model as the tool's error (the owner sees nothing) and the model repairs it inside the same run; an accepted
@@ -14,7 +15,7 @@
 //! code writes its task from, checked by the same `problems` as the planner's task, and starts at once with no planner
 //! call; a complex one carries its goal and the planner writes its task (ORCH-743).
 //!
-//! decision: ORCH-735, ORCH-736, ORCH-737
+//! decision: ORCH-735, ORCH-736, ORCH-737, GATE-629
 
 use std::sync::{Arc, Mutex};
 
@@ -26,7 +27,7 @@ use ferb_worker::{Call, CallHooks};
 use serde_json::{json, Map, Value};
 
 use super::{text_frame, Cancel, Prepare};
-use crate::flow::{Emit, Failure, Flow, Inner, Turn};
+use crate::flow::{Emit, Failure, Flow, Inner, SaveLogin, Turn};
 use crate::words::{FRONT_TOOLS, LOOKUPS, PLANNER_TOOLS};
 
 /// The hand-off: one task per message (today's answer form holds one).
@@ -37,15 +38,22 @@ pub const ASK: &str = "chat.ask";
 pub const SET_REMINDER: &str = "chat.set_reminder";
 pub const SCHEDULE: &str = "chat.schedule";
 pub const REMEMBER: &str = "chat.remember";
+/// GATE-629: a login to save, typed by the owner into FERB's hidden input, never into the chat.
+pub const SAVE_LOGIN: &str = "chat.save_login";
+/// GATE-629: a login's name when the owner gives none.
+pub const LOGIN_NAME: &str = "password";
 
-/// The calls whose acceptance ends the run (ORCH-733 `Call::ends_on`).
-pub const ENDS_ON: [&str; 2] = [DISPATCH, ASK];
+/// The calls whose acceptance ends the run (ORCH-733 `Call::ends_on`; GATE-629: code writes the login's line, so the
+/// model says nothing after it).
+pub const ENDS_ON: [&str; 3] = [DISPATCH, ASK, SAVE_LOGIN];
 
 /// What the model reads back when code accepted its call (never shown to the owner).
 pub const ACCEPTED_TASK: &str = "Accepted: the task starts as this message ends.";
 pub const ACCEPTED_QUESTION: &str = "Accepted: the owner is asked this question.";
 pub const ACCEPTED: &str =
     "Accepted: it takes effect as this message ends, and code tells the owner what it did.";
+pub const ACCEPTED_LOGIN: &str =
+    "Accepted: FERB opens its private box for the owner to type it in as this message ends, and code tells the owner.";
 
 /// A front door's run of one turn while it runs (on [`Turn::front`]).
 pub struct FrontRun {
@@ -59,6 +67,8 @@ pub struct FrontRun {
     /// ORCH-742: the tasks a message stops beyond its first control (every control of it a stop), stopped as the
     /// app's Stop does when the run ends.
     pub stops: Vec<String>,
+    /// GATE-629: the logins accepted to save, opened as the turn's side entries are applied.
+    pub save_logins: Vec<SaveLogin>,
 }
 
 /// The answer form's fields each front tool takes as its arguments (`ack` is the form's `text` for a hand-off, and
@@ -97,6 +107,7 @@ pub fn arguments_of(tool: &str) -> Option<&'static [&'static str]> {
             "answers_question",
         ],
         REMEMBER => &["remember", "forget", "answers_question"],
+        SAVE_LOGIN => &["destination", "name", "answers_question"],
         _ => return None,
     })
 }
@@ -161,6 +172,10 @@ pub fn part_of(tool: &str, arguments: &Value) -> Result<SupervisorOutcome, Strin
             }
         }
         ASK => ("clarify", said("question")?),
+        SAVE_LOGIN => {
+            said("destination")?;
+            ("reply", String::new())
+        }
         _ => ("reply", String::new()),
     };
     form.insert("kind".into(), json!(kind));
@@ -172,7 +187,7 @@ pub fn part_of(tool: &str, arguments: &Value) -> Result<SupervisorOutcome, Strin
     for (k, v) in &given {
         // a hand-off's and a question's own fields are read above; the rest of each call is the form's part
         let passed = match tool {
-            DISPATCH | ASK => k == "answers_question",
+            DISPATCH | ASK | SAVE_LOGIN => k == "answers_question",
             _ => true,
         };
         if passed {
@@ -185,8 +200,7 @@ pub fn part_of(tool: &str, arguments: &Value) -> Result<SupervisorOutcome, Strin
         part.kind = "task".into();
     }
     let carries = match tool {
-        DISPATCH => true,
-        ASK => true,
+        DISPATCH | ASK | SAVE_LOGIN => true,
         CONTROL => {
             part.control.is_some()
                 || part.answer_question.is_some()
@@ -449,6 +463,9 @@ impl Inner {
             (front.emit.clone(), front.parts.clone())
         };
         let mut part = part_of(tool, arguments)?;
+        if tool == SAVE_LOGIN {
+            return self.front_save_login(&turn, &accepted, part, arguments);
+        }
         let had = |name: &str| accepted.iter().any(|(t, _)| t == name);
         if tool == DISPATCH && had(DISPATCH) {
             return Err(
@@ -554,6 +571,83 @@ impl Inner {
         }
         front.parts.push((tool.to_string(), part));
         answer
+    }
+
+    /// GATE-629 (owner 2026-11-29: "yes build it"): the front door's call to save a login. Its destination (and its
+    /// name, when given) must be the owner's own words, held by this message or a recent one of his (the one quote
+    /// check); code then works out the place ([`crate::flow::Daemon::login_place`]: a site's HTTPS origin or an
+    /// installed app, never a guess). One per message. Accepted, it is kept on the turn and its hidden input opens as
+    /// the turn's side entries are applied; refused, the model reads why and fixes the call or asks the owner.
+    fn front_save_login(
+        &self,
+        turn: &Arc<Mutex<Turn>>,
+        accepted: &[(String, SupervisorOutcome)],
+        part: SupervisorOutcome,
+        arguments: &Value,
+    ) -> Result<String, String> {
+        if accepted.iter().any(|(t, _)| t == SAVE_LOGIN) {
+            return Err(
+                "One login per message: a login was already accepted for this message.".into(),
+            );
+        }
+        // decision: ORCH-737 — the earlier question joins the message before its words are checked
+        self.join_question(turn, &part);
+        let text = |key: &str| {
+            arguments
+                .get(key)
+                .and_then(Value::as_str)
+                .map(|s| ferb_orchestrator::py::strip(s).to_string())
+                .filter(|s| !s.is_empty())
+        };
+        let destination = text("destination").unwrap_or_default();
+        let name = text("name");
+        let mut problems = Vec::new();
+        if self.owner_said(turn, &destination).is_none() {
+            problems.push(format!(
+                "destination: “{destination}” isn't in the owner's words: pass the site or app exactly as he wrote \
+                 it, or ask him which."
+            ));
+        }
+        if let Some(n) = name
+            .as_deref()
+            .filter(|n| self.owner_said(turn, n).is_none())
+        {
+            problems.push(format!(
+                "name: “{n}” isn't in the owner's words: pass his own name for it, or leave name out."
+            ));
+        }
+        let rid = turn.lock().unwrap().request_id.clone();
+        let found = if problems.is_empty() {
+            match self.deps.daemon.login_place(&destination) {
+                Ok(found) => Some(found),
+                Err(why) => {
+                    problems.push(format!("destination: {why}."));
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let Some((place, shown)) = found else {
+            self.journal(
+                "task.repair",
+                json!({"request_id": rid, "tool": SAVE_LOGIN, "problems": problems}),
+                None,
+            );
+            return Err(problems.join("\n"));
+        };
+        let mut t = turn.lock().unwrap();
+        let Some(front) = t.front.as_mut() else {
+            return Err("No chat message is being answered for this call.".into());
+        };
+        front.save_logins.push(SaveLogin {
+            place,
+            shown,
+            name: name.unwrap_or_else(|| LOGIN_NAME.to_string()),
+            request_id: rid,
+        });
+        front.parts.push((SAVE_LOGIN.to_string(), part));
+        Ok(ACCEPTED_LOGIN.to_string())
     }
 
     /// ORCH-739: a side call that failed its checks, its entries checked one at a time (each alone, as the whole call
@@ -679,6 +773,7 @@ impl Inner {
         turn.lock().unwrap().front = Some(FrontRun {
             parts: Vec::new(),
             stops: Vec::new(),
+            save_logins: Vec::new(),
             handoff: None,
             emit: emit.clone(),
         });
@@ -793,12 +888,12 @@ impl Inner {
         };
         clocked.mark("model_call");
         // the run is over: a call still on its way finds no run open
-        let (parts, stops, handoff) = turn
+        let (parts, stops, handoff, save_logins) = turn
             .lock()
             .unwrap()
             .front
             .take()
-            .map(|f| (f.parts, f.stops, f.handoff))
+            .map(|f| (f.parts, f.stops, f.handoff, f.save_logins))
             .unwrap_or_default();
         // ORCH-743: the planner writes the hand-off's task (decide), its tail naming this goal
         turn.lock().unwrap().handoff = handoff;
@@ -872,6 +967,8 @@ impl Inner {
             }
             return Err(f);
         }
+        // GATE-629: the run's accepted logins open with the turn's side entries (a cancelled run's never do)
+        turn.lock().unwrap().save_logins = save_logins;
         // the plain answer: what streamed, else (a runtime that streamed nothing) the run's own answer, unless the
         // run ended on its hand-off or question (its answer is then that call's record)
         let ended = parts.iter().any(|(t, _)| ENDS_ON.contains(&t.as_str()));

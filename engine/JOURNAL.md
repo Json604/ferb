@@ -16797,3 +16797,89 @@ reason_findings, the two rewritten answers in chat-entries/scenarios.json and en
 `orch_764_golden`, front_door_replay and task_trace were stopped when the disk fell under 12 GB; clippy not run. The
 engine's own goldens (chat-entries/engine_*.json, written with UPDATE_GOLDEN=1) could instead be rewritten with the
 Swift transcripts (ENG-22).
+
+## 2026-11-29 · 304 · The front door saves a login in FERB's hidden input; its approved lines with the capabilities on lookup; Codex workers on a fixed key (GATE-629, PRM-391, RUN-495)
+
+**Why (owner, 2026-11-29, relayed by the coordinator).** At 05:25 "ok save one for me, its key name is test" was
+answered "FERB can save passwords" and handed to a worker that found no tool and failed after 46 s. Three answers:
+"yes build it" (a front-door tool that saves a login in FERB's secure box); "all presented rokdin are good … rest can
+be added" and "add it" (concierge.md's lines), then "ok just make sure we are not balloonign its prompt with teh ferb
+list BUT saying it to see it or some better way you thoth of" (no `{capabilities}` in concierge.md); "ok, but why is it
+better??" and "also you can build the fixed key" (RUN-491 had rested on the coordinator's wrong explanation).
+
+**What.**
+- concierge.md (PRM-391), 3,710 -> 4,628 chars: the conversation bullet gains supervisor.md's capability, nearby-answer
+  and diagnostics sentences, the capability one pointing at `about.read section=capabilities`; the dispatch bullet the
+  earlier_results sentence; the ask bullet the secret sentence; the reminder bullet one line for save_login. No
+  `{capabilities}` paragraph: ferbd `about.read` answers `section=capabilities` (context.rs `CAPABILITIES_SECTION`,
+  lookup only, never in the whole document or the frozen section list, as `answers`) with
+  `Reads::availability()`, the text the planner's `{capabilities}` is filled from (compose/mod.rs sets it on the tool
+  parts from the supervisor's reads, a weak reference).
+- `chat.save_login` (GATE-629), the seventh front tool (FRONT_TOOLS, catalog_additions.json, tool_lines.json, misc.rs):
+  `destination` (required), `name` (default ""), `answers_question`. Supervisor `front_save_login` (front_door.rs):
+  one per message; the earlier question joins first (ORCH-737); destination and name must be the owner's words
+  (`owner_said`, the one quote check); `Daemon::login_place` works the place out (ferb-identity
+  `owner_secrets::named_place`: an installed app by its name, "the"/"app" aside, else one address's HTTPS origin with a
+  dotted host; a browser, http, a bare word, two same-named apps refused with what to ask); accepted, it is kept on the
+  run (`FrontRun.save_logins`, then `Turn.save_logins` only for a run that wasn't cancelled) and ends the run
+  (ENDS_ON). `side_entries_named` (turn.rs) takes them once, calls `Daemon::save_login` and writes code's line.
+  ferbd `SupDaemon::save_login` spawns, on the calls' thread, the gateway's new `save_secret` (hidden.rs): the same
+  hidden question as a worker's (`hidden_question`, `Seal`, `hidden_wait`; kind owner_secret, capability secret.save,
+  task "", request id in its event, no stall clock for a worker it has none of), its own words (hidden_words.rs
+  `save_question`, `save_summary`, `save_detail`, `SAVE_ONLY_LABELS`), the value straight into the store
+  (`remember`, or `remember_identifier` by GATE-603's rule) and dropped; then `login.save` journaled
+  {request_id, place, state} and the owner's line through the notifier's `tell_owner` (a chat notice).
+- RUN-495 (supersedes RUN-491): `cache::codex_role` gives a worker-mode run that isn't a check its role as the thread
+  (`worker:<type>`), `worker_run_role`, `[runtimes] codex_worker_cache`; UNCACHED keeps Gemini only.
+
+**What each changed call kept.**
+- The front door's run: effort, limit (call_limit supervisor, not planner: 900 s), its cache role "front" and
+  thread, cleanup and records unchanged; its tools one more (the listing grew 1,014 chars, so the cached prefix is
+  written once more after the install); its instructions 918 chars more. In o200k tokens (ferb-supervisor
+  front_door_input's measure, ORCH-726): fixed part 13,132 -> 13,598 (instructions +220, save_login +246), without
+  the tools 6,376 -> 6,596, an ordinary turn 15,527 -> 15,993; its guards (measured plus about 5%) raised to 14,300,
+  6,900 and 16,800, and ferbd fixed_part's front-door ceiling 41,500 -> 44,000 (41,955 chars measured).
+- A Codex worker run: effort (`run_effort`), limit (none for worker mode), tools (the command's MCP server; the
+  resume carries the same baseInstructions, cwd, read-only sandbox, never-approve), the run's folder and its cleanup
+  (the template is inside it and goes with it, asserted), its records (context_role "user") are as before. New: the
+  resume path's params (`resume_params`) don't send start_params' `ephemeral`, `dynamicTools`, `environments`,
+  `selectedCapabilityRoots`, `allowProviderModelFallback: false`, `experimentalRawEvents`, as for the checker since
+  RUN-466; a failed resume falls back to the ephemeral thread and journals runtime.cache_fallback by task.
+- The architect, planner, checker and one-turn calls: unchanged (b_runtimes' role table).
+
+**Checked.**
+- ferb-runtimes tests/codex_cache.rs `two_worker_runs_in_two_app_servers_share_one_key_and_carry_no_history_of_each_other`
+  (two runs, two fake app-servers: one key, the same instructions, empty developer instructions, each run's own goal
+  only in its turn, each template two lines of FERB's own in its own folder and gone with it; the old build: two
+  keys, the same model-facing bytes). ferb-daemon b_runtimes: the role table (worker:default, worker:codex), the
+  worker switch, the RUN-489 guard (UNCACHED's workers entry gone, so the guard would fail on a worker left without a
+  key); `checks` names one difference from Python's recording (`worker_cache_added`: the connection check's worker
+  build carries "worker").
+- ferb-identity `a_login_place_is_the_site_or_app_the_owner_named_never_a_guess`. ferb-gateway scenarios
+  `the_owners_own_save_asks_in_the_hidden_box_and_only_the_keychain_gets_the_value` (the card's words, the value in
+  the Keychain stand-in only and in no event, journal row or file of the run, Don't save saves nothing, a browser /
+  http / bare host refused before asking); catalog.rs and front_door_tools.rs (the schema by bytes, GATE-629's row).
+- ferb-supervisor tests/front_door.rs: the call accepted for a site and an app (name defaults to "password"), from
+  this Mac and from a phone ("phone:abc"), no task, code's line; refused with no destination, a place he never wrote
+  and a bare word, then the question; refused where no daemon saves logins.
+- ferbd tests/save_login.rs through the composed daemon (tests/life): the scripted front door's call through the
+  socket, the hidden question in chat.status, `chat.answer` with an invented value, `login.save` refused (the test
+  daemon has no Keychain), the owner's notice, and the value in no file of the run (store, journal, traces, the
+  scripted model's record) or chat entry. Shown failing with the box not opened ("never: the hidden input opened").
+  tools_context (section=capabilities), every_tool_through_the_program (the new row), fixed_part (front door 41,955,
+  ceiling 44,000), every_method_answers, seams_wired, front_door_replay (batch 3 failed once while another agent's
+  workspace test ran beside it, its message not kept; alone it passes, as do the other nine). `cargo clippy
+  --workspace --all-targets -D warnings -D clippy::significant_drop_in_scrutinee` and `./gate.sh fmt` clean.
+
+**Unverified / open.**
+- No real model run: whether the front door calls save_login, asks which site without the hidden words and looks
+  capabilities up is LIVE-1228.
+- FERB.app and the phones weren't changed or run: the card is the existing owner_secret card with the daemon's words;
+  a task-less card has no task line on the Mac (`questionContext` is nil for task ""), read in the Swift, not run.
+- A reply whose only text is code's line starts with "\n" (exit_with joins an empty reply and the lines), as for a
+  memory-only front-door turn today; not changed.
+- The save's card waits until answered (no expiry, as a worker's); a restart drops it (the gateway's questions are in
+  memory).
+- A username isn't taken by save_login: the card shows the one a record already has; the owner's username still comes
+  through chat.remember's login_origin (L36 §5).
+- An accepted save_login ends the run, so a call the model would make after it in the same message isn't made.

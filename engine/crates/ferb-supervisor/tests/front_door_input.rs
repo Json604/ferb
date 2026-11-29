@@ -455,12 +455,16 @@ fn measured() -> (usize, usize, usize) {
 /// quality-safe cuts of step 8, not targets to force (the owner, 2026-11-27: "the goal is not to reach too low prompt
 /// size just to get faster but get bad results ... just dont loose quality"). The plan's 8k fixed part is not reached:
 /// the tool descriptions alone are 6,445 tokens (the six front-door tools take the planner form's parts as schemas,
-/// step 5); the rest of the fixed part is 6,116 and an ordinary turn 14,956.
-const FIXED_GUARD: usize = 13_200;
-const OWN_GUARD: usize = 6_450;
-const TURN_GUARD: usize = 15_700;
+/// step 5); the rest of the fixed part is 6,116 and an ordinary turn 14,956. Measured 2026-11-29 before PRM-391 and
+/// GATE-629: fixed 13,132, without the tools 6,376, a turn 15,527; after (concierge.md's approved lines, 220 tokens,
+/// and chat.save_login's description, 246): 13,598, 6,596, 15,993; the guards are those plus about 5%. The
+/// capabilities list stays out of the instructions (about.read section=capabilities).
+const FIXED_GUARD: usize = 14_300;
+const OWN_GUARD: usize = 6_900;
+const TURN_GUARD: usize = 16_800;
 
 // decision: ORCH-726
+// decision: PRM-391
 #[test]
 fn the_front_doors_fixed_part_and_an_ordinary_turn_stay_under_their_guards() {
     let (fixed, own, whole) = measured();

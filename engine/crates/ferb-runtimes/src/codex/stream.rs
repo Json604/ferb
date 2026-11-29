@@ -951,7 +951,7 @@ async fn open_turn(
         resumed = resume_cached(run, request, isolated, workdir, refused.is_empty()).await;
         developer = resumed.is_some() && refused.is_empty();
     } else if rt.cache_role.is_some() {
-        // a worker-mode run (the checker) resumes its role's template only for the cache key: its whole
+        // a worker-mode run (the checker; a worker run, RUN-495) resumes its role's template only for the cache key: its whole
         // context stays in the user turn, never the developer role (RUN-416's rule for any refused turn)
         resumed = resume_cached(run, request, isolated, workdir, false).await;
     }

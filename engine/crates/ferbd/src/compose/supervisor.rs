@@ -1787,6 +1787,88 @@ impl Daemon for SupDaemon {
             }
         }
     }
+    /// GATE-629: the place the owner's words name, over this Mac's installed apps (`apps`) and a browser's reading of
+    /// an address.
+    fn login_place(&self, words: &str) -> Result<(String, Option<String>), String> {
+        ferb_identity::owner_secrets::named_place(
+            words,
+            &self.apps(),
+            &super::gateway::BrowserPlaces,
+        )
+    }
+    /// GATE-629: the gateway's hidden input for the login (`save_secret`), on the calls' thread, waited on in the
+    /// background; then the owner's line as a notice in the chat (code's words, never the value). Journaled
+    /// `login.save` with how it ended and nothing else (GATE-573: never a helper's message).
+    fn save_login(&self, ask: &ferb_supervisor::flow::SaveLogin) -> Result<(), String> {
+        let handle = tokio::runtime::Handle::try_current()
+            .map_err(|_| "FERB's background service isn't running".to_string())?;
+        let (gw, tools, journal) = (
+            self.gateway.clone(),
+            self.tools.clone(),
+            self.journal.clone(),
+        );
+        let ask = ask.clone();
+        let hex = self
+            .notice_hex
+            .get()
+            .map(|f| f())
+            .unwrap_or_else(|| ferb_runtimes::codex::token_hex(6));
+        handle.spawn(async move {
+            let (rid, place, name, shown) = (
+                ask.request_id.clone(),
+                ask.place.clone(),
+                ask.name.clone(),
+                ask.shown.clone(),
+            );
+            let saved = tools
+                .on_calls_thread(move || async move {
+                    gw.save_secret(&rid, &place, &name, shown.as_deref()).await
+                })
+                .await;
+            let shown_place =
+                ferb_gateway::hidden_words::secret_place(&ask.place, ask.shown.as_deref());
+            use ferb_gateway::gateway::HiddenError;
+            let (state, line) = match saved {
+                Some(Ok(Some(any_site))) => (
+                    "saved",
+                    Some(ferb_supervisor::lines::login_saved(&shown_place, &ask.name, any_site)),
+                ),
+                Some(Ok(None)) => ("declined", None),
+                Some(Err(HiddenError::Refused(why))) => (
+                    "refused",
+                    Some(ferb_supervisor::lines::login_not_saved(&shown_place, &why)),
+                ),
+                Some(Err(HiddenError::Failed(_))) | None => (
+                    "failed",
+                    Some(ferb_supervisor::lines::login_not_saved(
+                        &shown_place,
+                        "the Keychain couldn't be reached",
+                    )),
+                ),
+                Some(Err(HiddenError::Cancelled)) => ("cancelled", None),
+            };
+            journal.note(
+                "login.save",
+                serde_json::json!({"request_id": ask.request_id, "place": ask.place, "state": state}),
+            );
+            if let (Some(line), Some(n)) = (line, super::areas::NOTIFIER.get().cloned()) {
+                let _ = n
+                    .tell_owner(
+                        &format!("login-{hex}"),
+                        &[],
+                        &line,
+                        ferb_sanitize::origin::FERB,
+                        "",
+                        "",
+                        &[],
+                        &Value::Null,
+                        None,
+                    )
+                    .await;
+            }
+        });
+        Ok(())
+    }
     fn approval(&self, id: &str) -> Option<Approval> {
         self.gateway.approval(id)
     }

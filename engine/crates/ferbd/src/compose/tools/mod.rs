@@ -106,6 +106,9 @@ struct Inner {
     group_a: OnceLock<ferb_daemon::shared::Local<ferb_daemon::areas_a::State>>,
     /// The About area's document (`_about_document`), once group B is built.
     about: OnceLock<AboutDocument>,
+    /// What is usable right now (the environment area's `availability`, the planner's `{capabilities}`), for
+    /// `about.read section=capabilities` (PRM-391), once the supervisor's reads are built.
+    capabilities: OnceLock<Capabilities>,
     /// The permissions' states `about.diagnostics` reads (the About area's), once group B is built (DMN-595).
     diagnostics_permissions: OnceLock<diagnostics::Permissions>,
     /// This Mac's device state: FERB.app's reports and the exact-location answers (T-1130, memory only).
@@ -245,6 +248,9 @@ pub fn refusing() -> Vec<String> {
 pub type AboutDocument =
     Arc<dyn Fn() -> Result<serde_json::Map<String, serde_json::Value>, String> + Send + Sync>;
 
+/// What is usable right now, as the planner's instructions are filled (`{capabilities}`): one source for both.
+pub type Capabilities = Arc<dyn Fn() -> String + Send + Sync>;
+
 /// An `IdSource` behind an `Arc`, by reference.
 pub struct IdsRef(pub Arc<dyn IdSource>);
 impl IdSource for IdsRef {
@@ -312,6 +318,7 @@ impl Parts {
             secrets: Mutex::new(Vec::new()),
             group_a: OnceLock::new(),
             about: OnceLock::new(),
+            capabilities: OnceLock::new(),
             diagnostics_permissions: OnceLock::new(),
             device: Arc::default(),
             owner_secrets: OnceLock::new(),
@@ -474,6 +481,13 @@ impl Parts {
     }
     pub fn about_document(&self) -> Option<AboutDocument> {
         self.0.about.get().cloned()
+    }
+    pub fn set_capabilities(&self, f: Capabilities) {
+        let _ = self.0.capabilities.set(f);
+    }
+    /// What is usable right now (`about.read section=capabilities`); None before the supervisor's reads are built.
+    pub fn capabilities(&self) -> Option<String> {
+        self.0.capabilities.get().map(|f| f())
     }
     pub fn set_diagnostics_permissions(&self, f: diagnostics::Permissions) {
         let _ = self.0.diagnostics_permissions.set(f);

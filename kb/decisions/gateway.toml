@@ -1573,3 +1573,14 @@ words_source = "Owner 2026-11-24, 'My choices on the FERB work list', to T-1117 
 rule = "For ORCH-518: text the owner pastes into the box under one of FERB's questions counts as his own words, as a paste in chat does: it can name a site for the task and answer the question, as built. HAND-571 still keeps FERB's own keys and pastes out of the box."
 rejected = ["Treating such a paste as data that names no site and answers nothing"]
 untestable = "Keeps built behaviour that ORCH-518's tests drive."
+
+[GATE-629]
+title = "A login the owner asks to save opens FERB's hidden input from chat; only the Keychain gets it"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "yes build it"
+words_source = "Owner 2026-11-29, relayed by the coordinator, on a front-door tool to save a login after \"ok save one for me, its key name is test\" went to a worker with no tool for it."
+rule = "For GATE-572, GATE-603. chat.save_login takes the site or app in the owner's words (quote-checked) and an optional name (else \"password\"); code works out the place (owner_secrets::named_place: an installed app's name or one https origin; else refused saying what to ask). It ends the run; as side entries apply, save_secret opens the hidden input (owner_secret, no task) and code's line says where to type. The value goes only to the Keychain; Don't save saves nothing; a notice says how it ended. No worker starts."
+why = "FERB stored a password only through a worker's fill at a page; the owner's own request to keep one had no path and a worker failed on it."
+paths = ["engine/crates/ferb-gateway/src/gateway/hidden.rs", "engine/crates/ferb-gateway/src/hidden_words.rs", "engine/crates/ferb-identity/src/owner_secrets.rs", "engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/crates/ferb-supervisor/src/flow/turn.rs", "engine/crates/ferb-supervisor/src/lines.rs", "engine/crates/ferbd/src/compose/supervisor.rs", "engine/crates/ferb-gateway/src/catalog_additions.json"]

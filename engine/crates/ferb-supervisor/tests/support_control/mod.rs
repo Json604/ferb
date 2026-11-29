@@ -498,6 +498,23 @@ pub struct TestDaemon {
     pub tagged_results: Mutex<Vec<Option<String>>>,
     /// A test's memory port (None: none here, as the recordings had): each item `remember` was given, saved.
     pub memory_port: Mutex<Option<Vec<Value>>>,
+    /// GATE-629: a test's login saves (None: none here, as the recordings had, so the default refusal): each hidden
+    /// input the turn opened. Its Mac has one installed app, "Example Notes" (com.example.Notes).
+    pub logins: Mutex<Option<Vec<ferb_supervisor::flow::SaveLogin>>>,
+}
+
+/// GATE-629: a browser's reading of an address, for the test Mac's login places; no app is a browser.
+struct TestPlaces;
+
+impl ferb_identity::owner_secrets::Places for TestPlaces {
+    fn is_browser(&self, _bundle_id: &str) -> bool {
+        false
+    }
+    fn url_host(&self, url: &str) -> Option<String> {
+        let rest = url.split_once("://")?.1;
+        let host = rest.split(['/', ':', '?', '#']).next().unwrap_or("");
+        (!host.is_empty()).then(|| host.to_lowercase())
+    }
 }
 
 pub struct Gate {
@@ -737,6 +754,23 @@ impl Daemon for TestDaemon {
     // decision: ORCH-735 (off for every recording; a front door test turns it on)
     fn front_door(&self) -> bool {
         self.front.load(Ordering::SeqCst)
+    }
+    // decision: GATE-629 — the place from his words by the daemon's own rule, over this test Mac's apps
+    fn login_place(&self, words: &str) -> Result<(String, Option<String>), String> {
+        if self.logins.lock().unwrap().is_none() {
+            return Err(ferb_supervisor::lines::SAVE_LOGIN_UNAVAILABLE.into());
+        }
+        let apps = [("com.example.Notes".to_string(), "Example Notes".to_string())];
+        ferb_identity::owner_secrets::named_place(words, &apps, &TestPlaces)
+    }
+    fn save_login(&self, ask: &ferb_supervisor::flow::SaveLogin) -> Result<(), String> {
+        match self.logins.lock().unwrap().as_mut() {
+            Some(opened) => {
+                opened.push(ask.clone());
+                Ok(())
+            }
+            None => Err(ferb_supervisor::lines::SAVE_LOGIN_UNAVAILABLE.into()),
+        }
     }
     fn remember<'a>(
         &'a self,
@@ -2268,6 +2302,7 @@ pub fn world_with(name: &str, edit: impl FnOnce(&mut Vec<Value>)) -> World {
         front_results: Mutex::default(),
         tagged_results: Mutex::default(),
         memory_port: Mutex::default(),
+        logins: Mutex::default(),
         code_look: Mutex::default(),
         probes: Mutex::default(),
         capped: Mutex::default(),

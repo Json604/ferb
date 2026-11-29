@@ -1534,3 +1534,207 @@ fn consecutive_front_door_turns_repeat_the_cached_prefix_byte_for_byte() {
         assert!(!part.starts_with("Layer 2"), "{part}");
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// GATE-629: the owner's own login save (owner 2026-11-29: "yes build it")
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The plain_reply scenario's message, its words replaced by `said` (and sent from `client` when given), through the
+/// front door with `events` as its run, on a Mac that saves logins (`logins`: each hidden input the turn opened).
+fn saving(said: &str, client: Option<&str>, events: Value) -> (World, Report) {
+    let mut w = world_with("plain_reply", |calls| {
+        let c = calls.iter_mut().find(|c| c["key"] == "supervisor").unwrap();
+        c["events"] = events;
+    });
+    w.daemon.bounded.store(true, Ordering::SeqCst);
+    w.daemon.front.store(true, Ordering::SeqCst);
+    *w.daemon.logins.lock().unwrap() = Some(Vec::new());
+    let report = run_with(&mut w, "plain_reply", |steps| {
+        for st in steps.iter_mut() {
+            if st["do"] == "stream" {
+                let mut sent: Value =
+                    serde_json::from_str(st["lines"][0]["send"].as_str().unwrap()).unwrap();
+                sent["params"]["text"] = json!(said);
+                if let Some(c) = client {
+                    sent["params"]["client_id"] = json!(c);
+                    sent["params"]["submission_id"] = json!("sub-login-1");
+                }
+                st["lines"][0]["send"] = json!(sent.to_string());
+            }
+        }
+    });
+    (w, report)
+}
+
+fn logins(w: &World) -> Vec<ferb_supervisor::flow::SaveLogin> {
+    w.daemon.logins.lock().unwrap().clone().unwrap_or_default()
+}
+
+fn save_call(args: Value) -> (String, Value) {
+    ("chat.save_login".to_string(), args)
+}
+
+/// The owner names the site: the call is accepted, the run ends on it, no worker starts, FERB's hidden input opens for
+/// the exact place code worked out (never the model's words as a place), and code's own line tells the owner where to
+/// type it. The value never passes through here: the hidden input is the gateway's (ferb-gateway tests/scenarios.rs
+/// keeps it to the Keychain).
+// decision: GATE-629
+#[test]
+fn a_login_the_owner_names_opens_the_hidden_input_and_code_says_so() {
+    for client in [None, Some("phone:abc")] {
+        let events = script(
+            &[save_call(
+                json!({"destination": "github.example", "name": "test", "answers_question": false}),
+            )],
+            "",
+        );
+        let (w, report) = saving(
+            "save my github.example password for me, its key name is test",
+            client,
+            events,
+        );
+        let got = results(&w);
+        assert_eq!(
+            got,
+            vec![(
+                "chat.save_login".to_string(),
+                Ok(ferb_supervisor::flow::turn::front_door::ACCEPTED_LOGIN.to_string())
+            )],
+            "{client:?}"
+        );
+        let opened = logins(&w);
+        assert_eq!(opened.len(), 1, "{client:?}: {opened:?}");
+        assert_eq!(
+            (
+                opened[0].place.as_str(),
+                opened[0].shown.as_deref(),
+                opened[0].name.as_str()
+            ),
+            ("https://github.example", None, "test")
+        );
+        assert!(!opened[0].request_id.is_empty());
+        // no worker, no task: the turn is a reply whose words are code's
+        assert!(
+            rows(&w, "SELECT id FROM tasks").is_empty(),
+            "{client:?}: a task started"
+        );
+        let frames = frames(&report);
+        let text = of_type(&frames, "reply").last().unwrap()["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(
+            text.contains(
+                "Type your password for github.example in the private box below. It goes only to your Mac's \
+                 Keychain, never into this chat."
+            ),
+            "{client:?}: {text}"
+        );
+        assert!(journal(&w, "chat.failed").is_empty());
+    }
+    // an app by its name, and the name left out: "password"
+    let events = script(&[save_call(json!({"destination": "Example Notes"}))], "");
+    let (w, report) = saving("keep my Example Notes login", None, events);
+    let opened = logins(&w);
+    assert_eq!(
+        (
+            opened[0].place.as_str(),
+            opened[0].shown.as_deref(),
+            opened[0].name.as_str()
+        ),
+        ("app:com.example.Notes", Some("Example Notes"), "password")
+    );
+    let frames = frames(&report);
+    let text = of_type(&frames, "reply").last().unwrap()["text"].to_string();
+    assert!(
+        text.contains("Type your password for the Example Notes app in the private box below."),
+        "{text}"
+    );
+}
+
+/// 2026-11-29 05:25, "ok save one for me, its key name is test": no site or app named. A destination is required, a
+/// place the owner never wrote is refused, words that are neither a site's address nor an app are refused saying what
+/// to ask, and the front door asks which; nothing opens and no worker starts.
+// decision: GATE-629
+#[test]
+fn a_login_save_needs_the_site_or_app_the_owner_named() {
+    let events = script(
+        &[
+            save_call(json!({"name": "test"})),
+            save_call(json!({"destination": "github.example", "name": "test"})),
+            save_call(json!({"destination": "test", "name": "test"})),
+            (
+                "chat.ask".to_string(),
+                json!({"question": "Which site or app is it for?"}),
+            ),
+        ],
+        "",
+    );
+    let (w, report) = saving("ok save one for me, its key name is test", None, events);
+    let got = results(&w);
+    let said: Vec<(&str, &str)> = got
+        .iter()
+        .map(|(n, r)| {
+            (
+                n.as_str(),
+                match r {
+                    Ok(t) | Err(t) => t.as_str(),
+                },
+            )
+        })
+        .collect();
+    assert_eq!(said.len(), 4, "{said:?}");
+    assert!(
+        got[0]
+            .1
+            .as_ref()
+            .unwrap_err()
+            .contains("destination must be a non-empty string"),
+        "{said:?}"
+    );
+    assert!(
+        got[1]
+            .1
+            .as_ref()
+            .unwrap_err()
+            .contains("“github.example” isn't in the owner's words"),
+        "{said:?}"
+    );
+    assert!(
+        got[2].1.as_ref().unwrap_err().contains(
+            "is neither a site's address nor an installed app's name; ask the owner which site"
+        ),
+        "{said:?}"
+    );
+    assert!(got[3].1.is_ok(), "{said:?}");
+    assert!(logins(&w).is_empty(), "nothing opened");
+    assert!(rows(&w, "SELECT id FROM tasks").is_empty(), "no worker");
+    let frames = frames(&report);
+    assert_eq!(
+        of_type(&frames, "clarify")[0]["text"],
+        "Which site or app is it for?"
+    );
+    // each refusal is the model's to repair; the owner never sees it
+    let shown = serde_json::to_string(&frames).unwrap();
+    assert!(!shown.contains("owner's words"), "{shown}");
+}
+
+/// A FERB that saves no logins (the default seam) refuses the call in words the model reads; nothing opens.
+// decision: GATE-629
+#[test]
+fn where_no_login_is_saved_the_call_is_refused() {
+    let events = script(
+        &[save_call(json!({"destination": "github.example"}))],
+        "I can't save that here.",
+    );
+    let (w, _) = said_through("save my github.example password", events);
+    let got = results(&w);
+    assert!(
+        got[0]
+            .1
+            .as_ref()
+            .unwrap_err()
+            .contains(ferb_supervisor::lines::SAVE_LOGIN_UNAVAILABLE),
+        "{got:?}"
+    );
+}

@@ -1,7 +1,8 @@
-//! The front door's six tools (kb/plans/front-door.md, step 5; ORCH-736): five take the matching part of the planner's
+//! The front door's tools (kb/plans/front-door.md, step 5; ORCH-736): five take the matching part of the planner's
 //! answer form (`ferb_context::schemas::supervisor_schema()`), field for field, so every check of a call stays
 //! today's; the hand-off (ORCH-743, ORCH-749) takes its ack, goal and kind, and for a simple one the few fields code
-//! writes its task from (a complex one's task the planner writes). The rows in
+//! writes its task from (a complex one's task the planner writes); the login save (GATE-629) takes the place in the
+//! owner's words and a name. The rows in
 //! `catalog_additions.json` are written by hand; this derives each of the five's schema from the answer form as it is
 //! now and compares the bytes, so the two can never drift apart, and compares the hand-off's with its own. And they
 //! are offered and admitted only to a grant that names them (the front door's), never to a worker, the checker or the
@@ -137,7 +138,7 @@ fn each_front_tool_takes_the_matching_part_of_the_answer_form() {
     assert_eq!(
         mine.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
         FRONT_TOOLS,
-        "the six, in FRONT_TOOLS' order"
+        "every front tool, in FRONT_TOOLS' order"
     );
     let dispatch = mine
         .iter()
@@ -148,8 +149,30 @@ fn each_front_tool_takes_the_matching_part_of_the_answer_form() {
         ferb_py::json::dumps(&dispatch_schema()),
         "chat.dispatch_task: its schema is no longer the hand-off's"
     );
+    // decision: GATE-629 — the login save takes the place in the owner's words and the name he gives, nothing of the
+    // answer form
+    let save = mine.iter().find(|a| a.name == "chat.save_login").unwrap();
+    assert_eq!(
+        ferb_py::json::dumps(&save.row["input_schema"]),
+        ferb_py::json::dumps(&json!({
+            "additionalProperties": false,
+            "properties": {
+                "destination": {"type": "string"},
+                "name": {"type": "string", "default": ""},
+                "answers_question": {"type": "boolean", "default": false},
+                "why": catalog::why_property(),
+            },
+            "required": ["destination"],
+            "title": "Input",
+            "type": "object",
+        })),
+        "chat.save_login: its schema changed"
+    );
     let parts = ARGUMENTS.map(|(name, fields, required)| (name, Some(derived(fields, required))));
-    for (name, schema) in parts.into_iter().chain([("chat.dispatch_task", None)]) {
+    for (name, schema) in parts
+        .into_iter()
+        .chain([("chat.dispatch_task", None), ("chat.save_login", None)])
+    {
         let a = mine.iter().find(|a| a.name == name).unwrap();
         if let Some(schema) = schema {
             assert_eq!(
@@ -158,7 +181,12 @@ fn each_front_tool_takes_the_matching_part_of_the_answer_form() {
                 "{name}: its schema is no longer the answer form's part"
             );
         }
-        assert_eq!(a.decision, "ORCH-736");
+        let decision = if name == "chat.save_login" {
+            "GATE-629"
+        } else {
+            "ORCH-736"
+        };
+        assert_eq!(a.decision, decision);
         assert_eq!(a.after, "chat.history");
         assert_eq!(a.row["identities"], json!(["owner"]));
         assert_eq!(a.row["scopes"], json!(FRONT_SCOPES));
@@ -178,7 +206,7 @@ fn each_front_tool_takes_the_matching_part_of_the_answer_form() {
         .map(|e| e.name.as_str())
         .collect();
     let at = names.iter().position(|n| *n == "chat.history").unwrap();
-    assert_eq!(names[at + 1..at + 7], FRONT_TOOLS);
+    assert_eq!(names[at + 1..at + 1 + FRONT_TOOLS.len()], FRONT_TOOLS);
 }
 
 /// A tool of the catalog, by name only.
@@ -256,7 +284,11 @@ fn the_front_tools_are_offered_and_admitted_only_to_the_front_door() {
     }
     let listed = names(&front);
     let at = listed.iter().position(|n| n == "chat.history").unwrap();
-    assert_eq!(listed[at + 1..at + 7], FRONT_TOOLS, "{listed:?}");
+    assert_eq!(
+        listed[at + 1..at + 1 + FRONT_TOOLS.len()],
+        FRONT_TOOLS,
+        "{listed:?}"
+    );
     for t in FRONT_TOOLS {
         let tool = r.get(t).unwrap();
         assert!(ferb_gateway::admit::admit(&front, Some(tool.as_ref()), t, false, true, 0).is_ok());

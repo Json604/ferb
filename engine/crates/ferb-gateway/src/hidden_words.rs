@@ -3,7 +3,7 @@
 //! redacted each by itself before they get here (GATE-572), and the cards never quote a worker's text before the
 //! place (re-review R1). The asking itself is the gateway's (`gateway::hidden`).
 //!
-//! decision: GATE-513, GATE-520, GATE-559, GATE-566
+//! decision: GATE-513, GATE-520, GATE-559, GATE-566, GATE-629
 
 use ferb_policy::py::{is_cf, is_printable};
 use ferb_policy::urls;
@@ -196,6 +196,57 @@ pub fn secret_question(
         ));
     }
     text
+}
+
+/// GATE-629: the hidden input's field, decline and send words when the owner asked FERB to save a login (nothing is
+/// filled now).
+pub const SAVE_ONLY_LABELS: [&str; 3] = ["Type it here", "Don't save", "Save"];
+
+/// GATE-629: the question when the owner asked FERB to save a login for `target`: the exact destination first, as
+/// every hidden input's, then the account it has, then what happens to the value.
+pub fn save_question(target: &str, remember: &str, username: Option<&str>) -> String {
+    let acct = account(username.unwrap_or(""));
+    let mut text = format!("Destination: {target}.");
+    if !acct.is_empty() {
+        text.push_str(&format!(" Account: {acct}."));
+    }
+    text.push_str(&format!(
+        " Type the password or secret to save for it here (hidden; Enter cancels). FERB saves it in your Mac's \
+         Keychain as {} and fills it only at this exact destination{}.",
+        py_repr(remember),
+        any_site_id(target)
+    ));
+    text
+}
+
+/// GATE-629: the card's summary for a login the owner asked FERB to save: the place first, then the account.
+pub fn save_summary(target: &str, app: Option<&str>, username: Option<&str>) -> String {
+    let acct = account(username.unwrap_or(""));
+    let acct = if acct.is_empty() {
+        String::new()
+    } else {
+        format!(" ({acct})")
+    };
+    format!(
+        "{}{acct}: type the password to save",
+        secret_place(target, app)
+    )
+}
+
+/// GATE-629: the card's detail for a login the owner asked FERB to save.
+pub fn save_detail(target: &str, remember: &str, app: Option<&str>) -> String {
+    let place = secret_place(target, app);
+    let name = shown_name(remember, &place);
+    let named = if name.is_empty() {
+        String::new()
+    } else {
+        format!(", as “{name}”")
+    };
+    format!(
+        "FERB saves it in your Mac's Keychain, for {place} only{}{named}, to fill in there when a task signs in. It \
+         never reaches the service FERB thinks with.",
+        any_site_id(target)
+    )
 }
 
 /// `secret_place(target, app)`: where a hidden value goes, in the owner's terms.

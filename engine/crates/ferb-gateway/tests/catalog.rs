@@ -193,6 +193,7 @@ fn the_rust_additions_are_listed_as_written() {
             ("ORCH-736", "chat.control_task"),
             ("ORCH-736", "chat.dispatch_task"),
             ("ORCH-736", "chat.remember"),
+            ("GATE-629", "chat.save_login"),
             ("ORCH-736", "chat.schedule"),
             ("ORCH-736", "chat.set_reminder"),
             ("ORCH-756", "tools.find")

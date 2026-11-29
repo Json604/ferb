@@ -68,6 +68,40 @@ pub fn not_set(refused: &[(String, String)]) -> String {
     )
 }
 
+/// GATE-629: why the front door's login save is refused where no daemon saves logins (the model reads it).
+pub const SAVE_LOGIN_UNAVAILABLE: &str = "saving a login isn't available in this FERB";
+
+/// GATE-629: the line code writes when the front door accepted a login to save, as FERB's private box opens.
+/// `place`: where, in the owner's terms (ferb-gateway `hidden_words::secret_place`).
+pub fn login_box(place: &str) -> String {
+    format!(
+        "Type your password for {place} in the private box below. It goes only to your Mac's Keychain, never into \
+         this chat."
+    )
+}
+
+/// GATE-629: the box couldn't be opened (`why`: the daemon's words).
+pub fn login_box_failed(place: &str, why: &str) -> String {
+    format!("I couldn't open the private box for {place}: {why}.")
+}
+
+/// GATE-629: the line posted once the owner typed it and it was saved. `any_site`: kept as a personal ID number for
+/// any site (GATE-603).
+pub fn login_saved(place: &str, name: &str, any_site: bool) -> String {
+    if any_site {
+        format!(
+            "Saved “{name}” in your Mac's Keychain. It looks like an ID number, so FERB can fill it in on any site."
+        )
+    } else {
+        format!("Saved your password for {place} in your Mac's Keychain, as “{name}”. FERB fills it in only there.")
+    }
+}
+
+/// GATE-629: the line posted when the owner typed it but it couldn't be saved (`why`: the store's words).
+pub fn login_not_saved(place: &str, why: &str) -> String {
+    format!("Your password for {place} wasn't saved: {why}.")
+}
+
 /// supervisor.py:376 `_not_saved`.
 pub fn not_saved(refused: &[(String, String)]) -> String {
     if refused.is_empty() {

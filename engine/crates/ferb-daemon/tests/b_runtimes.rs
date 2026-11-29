@@ -589,6 +589,28 @@ fn one_turn_cache_added(log: &mut Value) -> usize {
     n
 }
 
+/// Named difference from Python (RUN-495, owner 2026-11-29): a Codex worker run (worker mode, not a check) resumes
+/// its worker type's fixed thread for its cache key (`cache::codex_role`: the role as given), where Python's ran an
+/// ephemeral thread (`cache_role` null). Returns how many recorded builds it named.
+fn worker_cache_added(log: &mut Value) -> usize {
+    let mut n = 0;
+    for e in log.as_array_mut().unwrap() {
+        let is_build = e[0] == "build";
+        let Some(b) = e.get_mut(1) else { continue };
+        let role = b["role"].as_str().unwrap_or_default().to_string();
+        if is_build
+            && b["name"] == "codex"
+            && b["mode"] == "worker"
+            && b["cache_role"].is_null()
+            && (role == "worker" || role.starts_with("worker:"))
+        {
+            b["cache_role"] = json!(role);
+            n += 1;
+        }
+    }
+    n
+}
+
 fn renumber(log: &[Value]) -> Value {
     let text = serde_json::to_string(log).unwrap();
     let re = regex::Regex::new(r"check-#\d+").unwrap();
@@ -744,6 +766,13 @@ async fn play(name: &str) -> (usize, usize, usize) {
         one_turn,
         if name == "checks" { 3 } else { 0 },
         "{name}: the Codex one-turn builds named (the runtime checks' and the connection check's one-turn calls)"
+    );
+    // decision: RUN-495
+    let workers = worker_cache_added(&mut python_log);
+    assert_eq!(
+        workers,
+        usize::from(name == "checks"),
+        "{name}: the Codex worker builds named (the connection check's worker call)"
     );
     diff(
         &format!("{name} log"),
@@ -916,7 +945,7 @@ fn cache_roles(config: &str) -> (Runtimes, Setup, Roles) {
     (rt, st, out)
 }
 
-// decision: RUN-401, RUN-416, RUN-466, RUN-467, RUN-488, RUN-489, RUN-490, RUN-491
+// decision: RUN-401, RUN-416, RUN-466, RUN-467, RUN-488, RUN-489, RUN-490, RUN-495
 #[tokio::test(flavor = "multi_thread")]
 async fn codex_cache_roles_and_their_journal_lines() {
     let (rt, st, roles) = cache_roles("");
@@ -943,9 +972,10 @@ async fn codex_cache_roles_and_their_journal_lines() {
             ("orchestrator".into(), r("front"), true),
             ("checker".into(), r("checker"), false),
             ("checker:codex".into(), r("checker"), false), // the owner's one-tap switch (ORCH-315)
-            // workers keep their own thread (the owner, 2026-11-29; cache::UNCACHED)
-            ("worker:default".into(), None, false),
-            ("worker:codex".into(), None, false),
+            // RUN-495: a worker run resumes its worker type's thread (one key per type, model and Mac), its whole
+            // context in the user turn as the checker's: no developer-role question
+            ("worker:default".into(), r("worker:default"), false),
+            ("worker:codex".into(), r("worker:codex"), false),
             // the architect has its own thread and the planner's question (RUN-489)
             ("orchestrator".into(), r("architect"), true),
             ("checker:codex".into(), r(&router), true),
@@ -1017,6 +1047,17 @@ async fn codex_cache_roles_and_their_journal_lines() {
     // the supervisor-mode calls are all under the planner's switch
     assert_eq!((&off[1].1, &off[7].1, &off[8].1), (&None, &None, &None));
     assert_eq!(off[3].1, r("checker"));
+    assert_eq!(off[5].1, r("worker:default"));
+    // RUN-495: the worker runs have their own switch, and it turns off only theirs
+    let (_, _, off) = cache_roles("[runtimes]\ncodex_worker_cache = false\n");
+    assert_eq!((&off[5].1, &off[6].1), (&None, &None));
+    assert_eq!(
+        (&off[0].1, &off[2].1, &off[3].1),
+        (&r("planner"), &r("front"), &r("checker"))
+    );
+    // a worker run's hooks are the checker's: no developer-role question, its fallback journaled by its task
+    let worker = rt.cache_hooks("worker:default");
+    assert!(worker.refusal.is_none());
 }
 
 /// A home signed in to Codex and Claude, so every runtime of the catalog builds.
@@ -1111,7 +1152,7 @@ fn files_that_start_runs(crates: &Path) -> BTreeSet<String> {
 /// RUN-489's guard: every model call FERB makes ([`cache::MODEL_CALLS`], checked against the source), built on every
 /// runtime of the catalog (CATALOG), gets a cache key fixed per role, model and Mac (the same from two separate
 /// builds, another for another model, never the run's) or is on [`cache::UNCACHED`] with its reason.
-// decision: RUN-489, RUN-490, RUN-491
+// decision: RUN-489, RUN-490, RUN-495
 #[test]
 fn every_model_call_on_every_runtime_has_a_fixed_cache_key_or_a_named_reason() {
     use runtimes::cache::{self, Cache, Miss};

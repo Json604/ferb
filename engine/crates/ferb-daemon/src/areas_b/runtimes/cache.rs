@@ -5,8 +5,8 @@
 //! adapter turns that into its provider's mechanism: Claude Code's and the Anthropic API's `cache_control` marks (the
 //! instructions and the last stable part, an hour), OpenAI's `prompt_cache_key` ([`ferb_runtimes::api::cache_key`])
 //! and its breakpoint after the stable parts, and on Codex a thread whose id is the key: [`codex_role`] names it for
-//! every call (one fixed thread per role, answer form, model and Mac, [`ferb_runtimes::codex::cache_thread_id`]).
-//! A call left without a key is on [`UNCACHED`] with its reason; [`MODEL_CALLS`] lists every call site, and the guard
+//! every call (one fixed thread per role, answer form, model and Mac, [`ferb_runtimes::codex::cache_thread_id`]; a
+//! worker run's per worker type, RUN-495). A call left without a key is on [`UNCACHED`] with its reason; [`MODEL_CALLS`] lists every call site, and the guard
 //! (ferb-daemon tests/b_runtimes.rs) builds each on every runtime of the catalog.
 
 use serde_json::Value;
@@ -31,25 +31,13 @@ pub struct Uncached {
 }
 
 /// RUN-489's named list: every call that gets no fixed key, with its reason. The guard accepts nothing else.
-// decision: RUN-491 — a Codex worker run keeps a fresh thread of its own
-pub const UNCACHED: [Uncached; 2] = [
-    Uncached {
-        runtime: "codex",
-        calls: "a worker run (mode worker, not a check)",
-        why: "RUN-491, the owner (2026-11-29): \"nah thats ok, where its not optima to continue onteh same chat id\": each \
-              worker run keeps a fresh thread of its own. Codex 0.166.0 sends the thread id as prompt_cache_key and \
-              takes no other key (no thread/start, thread/resume or turn/start field, no config key: checked against \
-              the pinned binary and a fake upstream, 2026-11-29), so its first request starts cold; the run's later \
-              requests reuse its own thread's cache.",
-    },
-    Uncached {
-        runtime: "google",
-        calls: "every call",
-        why: "Gemini's API takes no cache key and FERB sends no cache marks: the provider reuses a repeated prefix by \
-              itself (implicit caching, reported as cachedContentTokenCount), so only the stable-first order applies. \
-              Explicit caching (a cachedContents resource) is billed per hour stored: the owner's decision, not taken.",
-    },
-];
+pub const UNCACHED: [Uncached; 1] = [Uncached {
+    runtime: "google",
+    calls: "every call",
+    why: "Gemini's API takes no cache key and FERB sends no cache marks: the provider reuses a repeated prefix by \
+          itself (implicit caching, reported as cachedContentTokenCount), so only the stable-first order applies. \
+          Explicit caching (a cachedContents resource) is billed per hour stored: the owner's decision, not taken.",
+}];
 
 /// What the call answers with (its schema), as far as the cache key cares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -427,15 +415,17 @@ pub const STAND_INS: [&str; 1] = ["ferbd/src/standins_trial.rs"];
 
 /// The Codex thread a call resumes for its cache key (RUN-489), or the entry of [`UNCACHED`] that names why it has
 /// none. The planner, the front door and the architect each have their own (the owner's chat turns, RUN-416); a check
-/// has the checker's (RUN-466); every other one-turn call has one per role and answer form. A worker run has none.
+/// has the checker's (RUN-466); a worker run its worker type's (RUN-495: the role as given, `worker:<type>`); every
+/// other one-turn call has one per role and answer form.
+// decision: RUN-495 — a Codex worker run resumes its worker type's fixed thread, its context in the user turn
 pub fn codex_role(role: &str, mode: &str, schema: &Value) -> Result<String, &'static Uncached> {
     let base = role.split(':').next().unwrap_or_default();
     if mode == "worker" {
-        return if base == "checker" {
-            Ok("checker".into())
+        return Ok(if base == "checker" {
+            "checker".into()
         } else {
-            Err(&UNCACHED[0])
-        };
+            role.to_string()
+        });
     }
     if base == "orchestrator" {
         if schema.is_null() {
@@ -451,6 +441,13 @@ pub fn codex_role(role: &str, mode: &str, schema: &Value) -> Result<String, &'st
     Ok(format!("{base}.{}", form_digest(schema)))
 }
 
+/// A worker run's cached Codex role (RUN-495): `worker` or `worker:<type>`, never a one-turn call's `worker.<form>`.
+/// Like the checker's, its run is in worker mode: it resumes the template for the key only, its whole context in the
+/// user turn (ferb-runtimes codex stream.rs).
+pub fn worker_run_role(role: &str) -> bool {
+    role == "worker" || role.starts_with("worker:")
+}
+
 /// The cached Codex roles whose run is an owner's chat turn (its task's request is the chat message): only they may
 /// hold their stable context in the developer role (RUN-416, RUN-488).
 pub fn chat_turn_role(role: &str) -> bool {
@@ -459,7 +456,7 @@ pub fn chat_turn_role(role: &str) -> bool {
 
 /// A one-turn call's cached Codex role (one of [`codex_role`]'s per-form names).
 pub fn one_turn_role(role: &str) -> bool {
-    !chat_turn_role(role) && role != "checker"
+    !chat_turn_role(role) && role != "checker" && !worker_run_role(role)
 }
 
 /// Eight hex digits of the answer form's bytes: the same form gives the same thread on every Mac start.
@@ -508,7 +505,7 @@ pub fn cache_of(b: &Build) -> Result<Cache, Miss> {
             b.mode == "supervisor",
         ))),
         "claude" | "anthropic" => Ok(Cache::Marks),
-        "google" => Err(Miss::Listed(&UNCACHED[1])),
+        "google" => Err(Miss::Listed(&UNCACHED[0])),
         other => Err(Miss::Unkeyed(format!("{other}: no cache mechanism named"))),
     }
 }

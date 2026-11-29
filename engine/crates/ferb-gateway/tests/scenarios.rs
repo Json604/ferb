@@ -2739,3 +2739,166 @@ fn a_saved_identifier_is_kept_for_any_site_and_a_password_for_its_own() {
     assert!(fill("password", "https://other.example").is_err());
     assert!(r.gw.pending().is_empty(), "a saved handle asks nothing");
 }
+
+/// Every file under `dir`, as bytes (the store, the names' file, whatever the run wrote).
+fn every_file(dir: &std::path::Path) -> Vec<(String, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                stack.push(p);
+            } else {
+                out.push((p.display().to_string(), std::fs::read(&p).unwrap()));
+            }
+        }
+    }
+    out
+}
+
+/// GATE-629 (owner 2026-11-29: "yes build it"): a login the owner asks FERB to save in chat is asked for in FERB's
+/// hidden input (no task asks, nothing to fill now), and the typed value goes from that question to the Keychain only:
+/// never an event, the journal, the store or the names' file; a decline saves nothing; the place must be a login
+/// place, never a whole browser.
+// decision: GATE-629
+#[test]
+fn the_owners_own_save_asks_in_the_hidden_box_and_only_the_keychain_gets_the_value() {
+    let sc = json!({"name": "save_login", "tool_schemas": {}, "tasks": [{"id": "task-1"}],
+                    "requests": [{"id": "req-save", "words": "save my github.example login, its name is test"}]});
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let root = root();
+    let mut r = build(&sc, &root);
+    setup(&mut r, &sc);
+    const VALUE: &str = "invented-pw-6402";
+    let save = |target: &str, name: &str, shown: Option<&str>, typed: Option<&str>| {
+        let gw = r.gw.clone();
+        let (target, name, shown) = (target.to_owned(), name.to_owned(), shown.map(str::to_owned));
+        let typed = typed.map(str::to_owned);
+        rt.block_on(async move {
+            let asked = gw.save_secret("req-save", &target, &name, shown.as_deref());
+            let answer = async {
+                loop {
+                    if let Some(ap) = gw.pending().first() {
+                        gw.resolve(&ap.id, typed.is_some(), None, typed.as_deref())
+                            .unwrap();
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            };
+            let (got, ()) = tokio::join!(asked, answer);
+            got
+        })
+    };
+    assert_eq!(
+        save("https://github.example", "test", None, Some(VALUE)),
+        Ok(Some(false))
+    );
+    // only the Keychain holds it, for that place under that name
+    assert_eq!(
+        *r.keychain.0.lock().unwrap(),
+        vec![(
+            "https://github.example · test".to_string(),
+            VALUE.to_string()
+        )]
+    );
+    assert_eq!(
+        r.secrets.records().unwrap()["https://github.example"]["entries"],
+        json!({"test": "https://github.example · test"})
+    );
+    // the card: FERB's hidden input, no task, the save's own words
+    let events = r.events.lock().unwrap().clone();
+    let asked = events
+        .iter()
+        .find(|e| e[0] == "approval.requested")
+        .expect("the question was published")[1]
+        .clone();
+    assert_eq!(asked["kind"], "owner_secret");
+    assert_eq!(asked["capability"], "secret.save");
+    assert_eq!(asked["task_id"], "");
+    assert_eq!(asked["request_id"], "req-save");
+    assert_eq!(
+        asked["reason"],
+        "Destination: https://github.example. Type the password or secret to save for it here (hidden; Enter \
+         cancels). FERB saves it in your Mac's Keychain as 'test' and fills it only at this exact destination (or any \
+         site, if it's an ID number)."
+    );
+    assert_eq!(
+        asked["summary"],
+        "github.example: type the password to save"
+    );
+    assert_eq!(
+        asked["detail"],
+        "FERB saves it in your Mac's Keychain, for github.example only (or any site, if it's an ID number), as “test”, \
+         to fill in there when a task signs in. It never reaches the service FERB thinks with."
+    );
+    assert_eq!(
+        (
+            &asked["field_label"],
+            &asked["decline_label"],
+            &asked["send_label"]
+        ),
+        (&json!("Type it here"), &json!("Don't save"), &json!("Save"))
+    );
+    // nothing but the Keychain saw the value: no event, no journal row, no file of the run (store, names' file)
+    let said = serde_json::to_string(&events).unwrap()
+        + &serde_json::to_string(&*r.journal.lock().unwrap()).unwrap();
+    assert!(!said.contains(VALUE), "{said}");
+    for (path, bytes) in every_file(std::path::Path::new(&r.home)) {
+        assert!(
+            !bytes.windows(VALUE.len()).any(|w| w == VALUE.as_bytes()),
+            "{path} holds the value"
+        );
+    }
+    assert!(r.gw.pending().is_empty(), "the question closed");
+    // the owner's Don't save: nothing saved, nothing asked again
+    assert_eq!(
+        save("https://other.example", "password", None, None),
+        Ok(None)
+    );
+    assert_eq!(r.keychain.0.lock().unwrap().len(), 1);
+    assert!(r
+        .secrets
+        .records()
+        .unwrap()
+        .get("https://other.example")
+        .is_none());
+    // an app's card names the app
+    assert_eq!(
+        save(
+            "app:com.example.Notes",
+            "password",
+            Some("Example Notes"),
+            Some("invented-app-pw")
+        ),
+        Ok(Some(false))
+    );
+    let events = r.events.lock().unwrap().clone();
+    let app = events
+        .iter()
+        .rev()
+        .find(|e| e[0] == "approval.requested")
+        .unwrap()[1]
+        .clone();
+    assert_eq!(
+        app["summary"],
+        "the Example Notes app: type the password to save"
+    );
+    // never a whole browser, never a place that isn't a login place: refused before anything is asked
+    for target in [
+        "app:com.google.Chrome",
+        "http://plain.example",
+        "github.example",
+    ] {
+        let asked = rt.block_on(r.gw.save_secret("req-save", target, "password", None));
+        assert!(
+            matches!(asked, Err(HiddenError::Refused(_))),
+            "{target}: {asked:?}"
+        );
+    }
+    assert!(r.gw.pending().is_empty());
+}

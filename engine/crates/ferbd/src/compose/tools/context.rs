@@ -288,6 +288,11 @@ fn installed(p: &Parts) -> BTreeSet<String> {
 /// Python's (the frozen catalog), so the planner's prompt names it.
 pub const ANSWERS_SECTION: &str = "answers";
 
+/// `about.read section=capabilities` (PRM-391): what FERB can use right now, the text the planner's instructions hold
+/// as `{capabilities}` (the environment area's `availability`), read when looked up so the front door's instructions
+/// don't carry it. Like `answers`, on lookup only: never in the full document or the frozen section list.
+pub const CAPABILITIES_SECTION: &str = "capabilities";
+
 /// `AboutRead.run` over the document as the About area builds it.
 pub fn about_read(
     section: Option<&str>,
@@ -659,6 +664,17 @@ pub fn tool_named(p: &Parts, name: &'static str) -> Arc<dyn Tool> {
                     let looked = json!({ ANSWERS_SECTION: ferb_gateway::answers::lookup() });
                     return Ok(answer(looked, false, Vec::new()).into());
                 }
+                // decision: PRM-391 — the installed capabilities, from the one source the planner's prompt is filled
+                // from, read off the loop when asked
+                if section.as_deref() == Some(CAPABILITIES_SECTION) {
+                    let read = p.clone();
+                    let text = tokio::task::spawn_blocking(move || read.capabilities())
+                        .await
+                        .map_err(gone)?
+                        .ok_or_else(|| ToolError::failed("FerbError", "daemon not started"))?;
+                    let looked = json!({ CAPABILITIES_SECTION: text });
+                    return Ok(answer(looked, false, Vec::new()).into());
+                }
                 if let Some(sec) = &section {
                     if !ferb_daemon::areas_b::about::SECTIONS.contains(&sec.as_str()) {
                         return about_read(Some(sec), Ok(Map::new())).map(Into::into);
@@ -861,7 +877,7 @@ pub fn tool_named(p: &Parts, name: &'static str) -> Arc<dyn Tool> {
     tool(name, run)
 }
 
-/// The front door's six tools (kb/plans/front-door.md, step 5; ferb-orchestrator `FRONT_TOOLS`): each call is handed
+/// The front door's tools (kb/plans/front-door.md, step 5; ferb-orchestrator `FRONT_TOOLS`): each call is handed
 /// to the supervisor's `front_call` with the run grant's task (`{request}.lookups`), which parses its arguments as the
 /// matching part of today's answer form and runs today's checks on it. Ok: the line the model reads; Err: the tool's
 /// error the model sees (the owner sees nothing) and repairs inside the same run.

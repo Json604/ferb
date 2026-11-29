@@ -1015,6 +1015,54 @@
    }
   },
   {
+   "decision": "GATE-629",
+   "after": "chat.history",
+   "name": "chat.save_login",
+   "description": "Save a password or other secret the owner wants FERB to keep for one site or app. FERB opens its private box when this message ends; the owner types the secret there, and it goes only to his Mac's Keychain, never to you, the chat or FERB's records. destination: the site or app in the owner's own words (an address like example.com, or an installed app's name); code works out the exact place and refuses words it can't. name: what he calls it, in his words, if he names it (else \"password\"). With no site or app named, ask which first. FERB tells the owner what happened.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "destination": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string",
+      "default": ""
+     },
+     "answers_question": {
+      "type": "boolean",
+      "default": false
+     },
+     "why": {
+      "type": "string",
+      "description": "Optional short explanation of what this action does toward the owner's request."
+     }
+    },
+    "required": [
+     "destination"
+    ],
+    "title": "Input",
+    "type": "object"
+   },
+   "added_by_gateway": [
+    "why"
+   ],
+   "acts": false,
+   "scopes": [
+    "chat:act"
+   ],
+   "identities": [
+    "owner"
+   ],
+   "facts": {
+    "risk": 1,
+    "reversible": true,
+    "observation": false,
+    "origin": "ferb",
+    "named_only": true
+   }
+  },
+  {
    "decision": "ORCH-736",
    "after": "chat.history",
    "name": "chat.schedule",

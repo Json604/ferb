@@ -144,6 +144,8 @@ fn calls() -> Vec<(&'static str, Value, Expect, &'static str)> {
             "quote": "write hello into a.txt", "name": "Hello file", "done_when": "a.txt holds hello", "identity": "owner",
             "answers_question": false}), Reaches(NO_TURN), "read"),
         ("chat.remember", json!({"forget": [{"item_id": "m-1", "quote": "forget that"}]}), Reaches(NO_TURN), "read"),
+        // GATE-629: the owner's own login save, the same way in
+        ("chat.save_login", json!({"destination": "github.example", "name": "test"}), Reaches(NO_TURN), "read"),
         ("chat.schedule", json!({"show_schedules": true}), Reaches(NO_TURN), "read"),
         ("chat.set_reminder", json!({"reminder_cancels": [{"id": "r-1", "quote": "cancel it"}]}), Reaches(NO_TURN), "read"),
         ("memory.read", json!({}), Works, "read"),

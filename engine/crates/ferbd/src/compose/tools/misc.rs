@@ -378,6 +378,8 @@ pub fn rest(p: &Parts) -> Vec<Arc<dyn Tool>> {
         super::context::front_door(p, "chat.control_task"),
         super::context::front_door(p, "chat.dispatch_task"),
         super::context::front_door(p, "chat.remember"),
+        // GATE-629: the owner's own login save, the same way in (its hidden input opens with the turn's side entries)
+        super::context::front_door(p, "chat.save_login"),
         super::context::front_door(p, "chat.schedule"),
         super::context::front_door(p, "chat.set_reminder"),
         ctx("memory.read"),

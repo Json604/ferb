@@ -513,7 +513,7 @@ async fn two_front_door_turns_in_two_app_servers_open_with_the_same_bytes() {
 // decision: RUN-488
 #[tokio::test(flavor = "current_thread")]
 async fn two_worker_starts_in_two_app_servers_hand_codex_the_same_bytes() {
-    // a worker keeps its own ephemeral thread (no cache role): what FERB hands each app-server is the same bytes but
+    // a worker with no cache role (the build before RUN-495) keeps its own ephemeral thread: what FERB hands each app-server is the same bytes but
     // for the run's own folder, which Codex 0.166.0 doesn't send to the model (its worker-mode environment context
     // holds the date and the time zone only, measured)
     let mut seen = Vec::new();
@@ -599,6 +599,127 @@ async fn two_one_turn_calls_in_two_app_servers_share_one_key_and_keep_their_cont
     let [old_a, old_b] = two_one_turn_calls(None).await;
     assert_ne!(old_a.key, old_b.key);
     // what the model reads is the same either way
+    assert_eq!(
+        (&old_a.base, &old_a.developer, &old_a.text),
+        (&a.base, &a.developer, &a.text)
+    );
+}
+
+// ---------- a worker run's fixed thread (RUN-495) ----------
+
+/// The daemon's thread name for a worker run (ferb-daemon `cache::codex_role`: the role as given, one per worker
+/// type).
+const WORKER_ROLE: &str = "worker:default";
+const WORKER_SYSTEM: &str = "FERB worker instructions";
+
+fn worker_script(ephemeral: &str) -> Value {
+    let id = codex::cache_thread_id(WORKER_ROLE, MODEL, SCOPE);
+    json!({"on": {
+        "initialize": [[{"out": {"id": "$ID", "result": {}}}]],
+        "thread/resume": [[{"out": {"id": "$ID", "result": thread_result(&id, false)}}]],
+        "thread/start": [[{"out": {"id": "$ID", "result": thread_result(ephemeral, true)}}]],
+        "turn/start": [[{"err": TRACE}, {"out": {"id": "$ID", "result": {"turn": {"id": "tu", "status": "inProgress"}}}}]],
+    }})
+}
+
+fn worker_task(n: usize) -> Task {
+    Task {
+        id: format!("task-{n}"),
+        parent_id: None,
+        goal: "a worker run".into(),
+        device_id: SCOPE.into(),
+        identity: Identity::Owner,
+        scopes: BTreeSet::new(),
+        role: TaskRole::Mixed,
+        request_id: format!("req-{n}"),
+        success_conditions: vec![],
+        deadline: None,
+    }
+}
+
+const WORKER_GOALS: [&str; 2] = ["Goal: find the invoice", "Goal: rename the holiday photos"];
+
+/// Two worker runs of two different tasks, each in its own runtime instance and app-server (its own CODEX_HOME), as
+/// the daemon builds them: worker mode, the worker's answer form, `cache_role` as the daemon sets it. Each one's
+/// prefix, the folder it ran in and (resumed) the template it resumed, read while it lived.
+async fn two_worker_runs(cache_role: Option<&str>) -> Vec<(Prefix, PathBuf, Option<Vec<Value>>)> {
+    let mut out = Vec::new();
+    for (n, goal) in WORKER_GOALS.iter().enumerate() {
+        let f = fixture(worker_script(&format!("th-{n}")), cache_role, None);
+        let request = request_of(&json!({"system": WORKER_SYSTEM, "cacheable": 1,
+            "parts": ["Layer 1 — stable device and capabilities", goal]}));
+        let started =
+            f.rt.start(&worker_task(n), &request, "private-token")
+                .await
+                .unwrap_or_else(|e| panic!("start: {e}"));
+        // a worker-mode run: never the developer role (the fixture's refusal panics if it is asked)
+        assert_eq!(started.handle.state["context_role"], "user");
+        let home = codex_home(&f);
+        let template = sent(&f, "thread/resume").first().map(|resume| {
+            assert_eq!(resume["developerInstructions"], "");
+            assert_eq!(resume["excludeTurns"], true);
+            let path = PathBuf::from(resume["path"].as_str().unwrap());
+            assert!(
+                path.starts_with(&home),
+                "the template is in the run's own folder"
+            );
+            template(&path)
+        });
+        out.push((prefix_of(&f), home.clone(), template));
+        started.control.cancel().await;
+        assert!(
+            !home.exists(),
+            "the run's folder, its template and turn with it, is gone"
+        );
+        assert!(f.notes.lock().unwrap().is_empty(), "no skip, no fallback");
+    }
+    out
+}
+
+// decision: RUN-495
+#[tokio::test(flavor = "current_thread")]
+async fn two_worker_runs_in_two_app_servers_share_one_key_and_carry_no_history_of_each_other() {
+    let runs = two_worker_runs(Some(WORKER_ROLE)).await;
+    let [(a, home_a, Some(template_a)), (b, home_b, Some(template_b))] = &runs[..] else {
+        panic!("both resumed the worker type's thread: {runs:?}");
+    };
+    // one key for both runs, the instructions the same, nothing in the developer role
+    assert_eq!(a.key, codex::cache_thread_id(WORKER_ROLE, MODEL, SCOPE));
+    assert_eq!((&a.key, &a.base), (&b.key, &b.base));
+    assert_eq!(a.base, WORKER_SYSTEM);
+    assert!(a.developer.is_empty() && b.developer.is_empty(), "{a:?}");
+    // each run's own context is its user turn; the second carries nothing of the first
+    assert!(a.text.ends_with(WORKER_GOALS[0]), "{a:?}");
+    assert!(b.text.ends_with(WORKER_GOALS[1]), "{b:?}");
+    assert!(!b.text.contains(WORKER_GOALS[0]), "{b:?}");
+    // the shared part is the id only: each run resumes a fresh two-line template of FERB's own instructions, written
+    // in its own folder, which goes with that run
+    assert_ne!(home_a, home_b);
+    for (template, other) in [(template_a, WORKER_GOALS[1]), (template_b, WORKER_GOALS[0])] {
+        assert_eq!(template.len(), 2, "{template:?}");
+        assert_eq!(
+            template[0]["payload"]["base_instructions"]["text"],
+            WORKER_SYSTEM
+        );
+        let text = template.iter().map(|l| l.to_string()).collect::<String>();
+        assert!(!text.contains("Goal:") && !text.contains(other), "{text}");
+    }
+    // the same two lines but for the run's own work folder (the template's cwd)
+    let no_cwd = |t: &[Value]| -> Vec<Value> {
+        let mut t = t.to_vec();
+        for line in &mut t {
+            line["payload"].as_object_mut().unwrap().remove("cwd");
+        }
+        t
+    };
+    assert_eq!(no_cwd(template_a), no_cwd(template_b));
+    // the build before RUN-495 (no cache role, RUN-491): an ephemeral thread per run, so a new key every run, and
+    // the same model-facing bytes
+    let old = two_worker_runs(None).await;
+    let [(old_a, _, None), (old_b, _, None)] = &old[..] else {
+        panic!("the old build starts an ephemeral thread: {old:?}");
+    };
+    assert_ne!(old_a.key, old_b.key);
     assert_eq!(
         (&old_a.base, &old_a.developer, &old_a.text),
         (&a.base, &a.developer, &a.text)

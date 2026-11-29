@@ -1,10 +1,11 @@
 //! FERB's hidden-input questions (`ferb/daemon/hidden_input.py`): an owner secret (a password, a card detail, a
-//! private answer), a login code, and the Mac password for one approved admin command. The value goes straight to
+//! private answer), a login code, the Mac password for one approved admin command, and a login the owner asked in chat
+//! to save (GATE-629). The value goes straight to
 //! the sealed fill and is never returned in a tool result, a span, a log or a model's context: the caller gets a
 //! [`Secret`] (wiped when dropped), the question keeps no copy once its wait ends, and nothing here writes a span
 //! or the journal. Asking for a hidden value is not a decision about whether a call may run (kb area gateway).
 //!
-//! decision: GATE-204, GATE-513, GATE-520, GATE-559, GATE-562, GATE-563, GATE-572, GATE-566, GATE-572, GATE-603
+//! decision: GATE-204, GATE-513, GATE-520, GATE-559, GATE-562, GATE-563, GATE-572, GATE-566, GATE-572, GATE-603, GATE-629
 
 use std::sync::Arc;
 
@@ -96,7 +97,10 @@ impl Drop for Waiting<'_> {
                 }
             }
         }
-        self.gw.observer().waiting(&self.worker, false);
+        // a question no worker asks (GATE-629: the owner's own save) holds no worker's stall clock
+        if !self.worker.is_empty() {
+            self.gw.observer().waiting(&self.worker, false);
+        }
     }
 }
 
@@ -319,6 +323,111 @@ impl Gateway {
         Ok(Some(value))
     }
 
+    /// GATE-629 (owner 2026-11-29: "yes build it"): the owner asked in chat to save a login for `target` (a login
+    /// place code worked out from his words: an HTTPS origin or `app:<bundle id>`) under the name `remember`. FERB's
+    /// hidden input asks for it, as a worker's does, with no task asking and nothing to fill now; the typed value goes
+    /// from the question straight to the Keychain through the store (GATE-603's rule: a personal identifier by its own
+    /// layout is kept for any site, an app keeps its own) and is never returned, journaled or published. `shown`: the
+    /// app's name. Ok(Some(any_site)) when saved (true: kept as an identifier for any site), Ok(None) when the owner
+    /// declined or nobody is there to answer.
+    pub async fn save_secret(
+        &self,
+        request_id: &str,
+        target: &str,
+        remember: &str,
+        shown: Option<&str>,
+    ) -> Result<Option<bool>, HiddenError> {
+        refuse_whole_browser(self.d.places.as_ref(), target)?;
+        if ferb_identity::owner_secrets::login_place(target) != target {
+            return Err(HiddenError::Refused(
+                "a login is saved for an https:// origin or app:<bundle id>".into(),
+            ));
+        }
+        let Some(store) = self.d.owner_secrets.clone() else {
+            return Err(HiddenError::Refused(
+                "secret storage protection is unavailable".into(),
+            ));
+        };
+        if self.unattended(request_id) {
+            return Ok(None);
+        }
+        // L36 §5: which account, shown to the owner, never a secret
+        let account = {
+            let holds = self.d.username_holds.as_deref();
+            let holding: ferb_identity::owner_secrets::Holding<'_> =
+                holds.map(|f| f as &dyn Fn(&str) -> bool);
+            store.account(target, &[], holding)
+        };
+        let username = match account {
+            Ok((username, _)) => username,
+            Err(ferb_identity::Error::Refused(m)) => return Err(HiddenError::Refused(m)),
+            Err(e) => return Err(e.into()),
+        };
+        let v = |s: Option<&str>| s.filter(|x| !x.is_empty()).map(|x| self.value(x));
+        let (r_remember, r_username, r_shown) =
+            (self.value(remember), v(username.as_deref()), v(shown));
+        let r_target = self.value(target);
+        let question = self.built(
+            &save_question(&r_target, &r_remember, r_username.as_deref()),
+            false,
+        );
+        let summary = self.built(
+            &save_summary(&r_target, r_shown.as_deref(), r_username.as_deref()),
+            false,
+        );
+        let detail = self.built(
+            &save_detail(&r_target, &r_remember, r_shown.as_deref()),
+            false,
+        );
+        // no task asks: the card says what it is itself (task_id "", so no task line is drawn under it)
+        let id = self.hidden_question(
+            "secret.save",
+            ("", request_id),
+            &question,
+            |ap| {
+                ap.kind = "owner_secret".into();
+                ap.summary = summary.clone();
+                ap.detail = detail.clone();
+                ap.secret_labels = SAVE_ONLY_LABELS.iter().map(|s| s.to_string()).collect();
+            },
+            |ap| {
+                let mut e = obj(json!({
+                    "approval_id": ap.id, "kind": ap.kind, "capability": "secret.save", "reason": question,
+                    "task_id": "", "request_id": request_id, "summary": ap.summary
+                }));
+                e.extend(card_parts(ap));
+                e
+            },
+            &[&question, &summary, &detail],
+        );
+        let mut seal = Seal {
+            gw: self,
+            id: id.clone(),
+            used: false,
+        };
+        let state = self.hidden_wait("", "", &id, None).await?;
+        seal.used = state == "granted";
+        let answer = self.take_answer(&id);
+        let Some(value) = answer.filter(|a| state == "granted" && !a.expose().is_empty()) else {
+            seal.used = false;
+            return Ok(None);
+        };
+        let identifier =
+            !target.starts_with("app:") && ferb_sanitize::identifier_kind(value.expose()).is_some();
+        let (target, name) = (target.to_string(), remember.to_string());
+        tokio::task::spawn_blocking(move || {
+            if identifier {
+                store.remember_identifier(&name, &value)
+            } else {
+                store.remember(&name, &target, &value, &[], None)
+            }
+        })
+        .await
+        .map_err(|e| HiddenError::Failed(format!("the store's thread ended: {e}")))??;
+        drop(seal);
+        Ok(Some(identifier))
+    }
+
     /// `ask_login_code(ctx, origin)`: owner-only hidden input for a login code, passed directly to a sealed fill.
     pub async fn ask_login_code(
         &self,
@@ -521,7 +630,9 @@ impl Gateway {
         id: &str,
         call: Option<(&Cancel, &Left)>,
     ) -> Result<String, CallError> {
-        self.observer().waiting(worker, true);
+        if !worker.is_empty() {
+            self.observer().waiting(worker, true);
+        }
         *lock(&self.inner).waiting.entry(id.to_string()).or_insert(0) += 1;
         let mut w = Waiting {
             gw: self,

@@ -175,6 +175,17 @@ fn context_readers_run_through_the_binary() {
     );
     let bad = shim.call("about.read", json!({"section": "bogus"}));
     assert_eq!(bad["is_error"], true);
+    // decision: PRM-391 — the installed capabilities on lookup, the text the planner's `{capabilities}` holds, never
+    // in the whole document
+    let caps = shim.call("about.read", json!({"section": "capabilities"}));
+    assert_eq!(caps["is_error"], false, "{caps}");
+    let text = caps["content"]["capabilities"].as_str().unwrap_or_default();
+    assert!(
+        text.starts_with("Installed worker capabilities:\n- "),
+        "{caps}"
+    );
+    let whole = shim.call("about.read", json!({}));
+    assert!(whole["content"].get("capabilities").is_none(), "{whole}");
 
     // trail.query / trail.days on an empty trail
     let q = shim.call("trail.query", json!({}));

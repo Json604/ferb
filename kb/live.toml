@@ -5335,3 +5335,12 @@ request = "From the phone send \"can you store a password for me?\", then \"what
 pass = "In place of \"FERB is thinking…\" the row beside the dots shows the Mac's words, changing about every 2.5 s, a lookup's line while it runs, and the planning lines under a task's first line; once the reply writes the row goes and no line stays under it; the Mac shows the same words for that message."
 decisions = ["PHN-852", "ORCH-765"]
 sitting = "after this build is installed on the Mac and the phone, about 5 minutes"
+
+[LIVE-1228]
+title = "Saving a login from chat: FERB asks which site, opens its private box, keeps it only in the Keychain"
+area = "gateway"
+surface = "FERB.app with this build and a paired phone; an invented password for a test site (a disposable account)"
+request = "In the chat, write \"save one for me, its key name is test\" (no site). Answer the question with a site's address. Type the invented password in the private box and press Save. Then from the phone ask FERB to save a login for another site, and press Don't save. Then ask what FERB can do with saved logins. Open the saved logins in Settings and `ferb trace` of the messages."
+pass = "FERB asks which site or app without the words password or PIN and starts no task; then a line says to type it in the private box below, and the box (Type it here / Don't save / Save) names the site and test; after Save a line says it was saved; the saved logins list it for that site as test; the phone shows its own box and Don't save saves nothing; the trace shows chat.save_login and login.save, no value anywhere; the capabilities answer comes from about.read section=capabilities."
+decisions = ["GATE-629", "PRM-391"]
+sitting = "after this build is installed, about 5 minutes"

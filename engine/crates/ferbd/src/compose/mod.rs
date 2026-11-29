@@ -773,6 +773,15 @@ impl Daemon {
                 Some(o) => o.supervisor_reads(real),
                 None => real,
             };
+            // decision: PRM-391 — about.read section=capabilities reads what the planner's `{capabilities}` is
+            // filled from (the supervisor's reads keep it alive)
+            let capabilities = Arc::downgrade(&reads);
+            tool_parts.set_capabilities(Arc::new(move || {
+                capabilities
+                    .upgrade()
+                    .map(|r| r.availability())
+                    .unwrap_or_default()
+            }));
             fresh_run = switches.fresh_run.unwrap_or_else(|| reads.fresh_run());
             // the inventory walk's protection check (`roots.protection`), the same lists the gateway was given
             let sup_protection = Arc::new(ferb_gateway::gateway::SyncProtection(

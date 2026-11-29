@@ -22,14 +22,16 @@ pub const PLANNER_SCOPES: [&str; 2] = ["task:read", "trail:read"];
 
 /// The front door's own tools (kb/plans/front-door.md, step 5): its hand-off, control, question and side-entry calls,
 /// each taking the matching part of the planner's answer form and checked by the supervisor's own checks
-/// (`Inner::front_call`). Offered beside the lookups only to the front door's grant; sorted.
+/// (`Inner::front_call`); `chat.save_login` (GATE-629) opens FERB's hidden input to save a login when the message's
+/// turn ends. Offered beside the lookups only to the front door's grant; sorted.
 ///
-/// decision: ORCH-735, ORCH-736
-pub const FRONT_TOOLS: [&str; 6] = [
+/// decision: ORCH-735, ORCH-736, GATE-629
+pub const FRONT_TOOLS: [&str; 7] = [
     "chat.ask",
     "chat.control_task",
     "chat.dispatch_task",
     "chat.remember",
+    "chat.save_login",
     "chat.schedule",
     "chat.set_reminder",
 ];

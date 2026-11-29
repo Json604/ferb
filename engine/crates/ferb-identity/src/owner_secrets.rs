@@ -160,6 +160,63 @@ pub fn login_place(target: &str) -> String {
     }
 }
 
+/// The place the owner's own words for a site or an app name, for saving a login there (GATE-629): an installed app
+/// whose name his words are (a leading "the" and a trailing "app" aside, case aside; `apps` are (bundle id, name)) is
+/// `app:<bundle id>` with that name; else words that are one web address (an `https://` address, or a host with a
+/// dot and no scheme) are its HTTPS origin, with no name. Never a guess: words that are neither, an `http://` or other
+/// scheme's address, an app's name two installed apps share and a web browser (a site's login is kept for its
+/// address) are refused, the error saying what to ask the owner.
+pub fn named_place(
+    words: &str,
+    apps: &[(String, String)],
+    places: &dyn Places,
+) -> std::result::Result<(String, Option<String>), String> {
+    let said = py::strip(words);
+    if said.is_empty() {
+        return Err("name the site or app the login is for, in the owner's words".into());
+    }
+    let folded = said.to_lowercase();
+    let bare = folded.strip_prefix("the ").unwrap_or(&folded);
+    let bare = bare.strip_suffix(" app").unwrap_or(bare).trim();
+    let named: Vec<&(String, String)> = apps
+        .iter()
+        .filter(|(_, name)| !name.is_empty() && name.to_lowercase() == bare)
+        .collect();
+    match named.as_slice() {
+        [(bundle, name)] => {
+            if places.is_browser(bundle) {
+                return Err(format!(
+                    "{name} is a web browser: a site's login is kept for the site's address, never for a whole \
+                     browser; ask the owner which site"
+                ));
+            }
+            return Ok((format!("app:{bundle}"), Some(name.clone())));
+        }
+        [] => {}
+        _ => {
+            return Err(format!(
+                "more than one installed app is called “{said}”; ask the owner which one"
+            ))
+        }
+    }
+    let address = if said.contains("://") {
+        said.to_string()
+    } else if !said.contains(char::is_whitespace) && said.contains('.') {
+        format!("https://{said}")
+    } else {
+        String::new()
+    };
+    let place = login_place(&address);
+    let host = site_host(places, &place);
+    if place.is_empty() || !host.contains('.') {
+        return Err(format!(
+            "“{said}” is neither a site's address nor an installed app's name; ask the owner which site (its \
+             address, like example.com) or app the login is for"
+        ));
+    }
+    Ok((place, None))
+}
+
 /// `owner_secrets.py:86-93`: a web place's or a task site's host as a browser reads it, without
 /// a trailing dot; "" for an app.
 pub fn site_host(places: &dyn Places, place_or_site: &str) -> String {

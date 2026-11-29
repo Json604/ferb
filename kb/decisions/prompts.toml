@@ -992,3 +992,14 @@ rule = "For ORCH-735. concierge.md: a message showing a live task is no longer n
 why = "On 11-29 04:09 the front door answered \"found it\" in words and never called control_task, so the task kept running; its instructions named only stop, pause, correction and retry."
 paths = ["engine/runtime/orchestrator/prompts/concierge.md"]
 untestable = "Model-facing wording: whether the model follows it is a live check; tests don't test exact prompt text (AGENTS.md)."
+
+[PRM-391]
+title = "concierge.md gains supervisor.md's capability, diagnostics, secret and result lines, and save_login"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "all presented rokdin are good … rest can be added / add it / ok just make sure we are not balloonign its prompt with teh ferb list BUT saying it to see it or some better way you thoth of"
+words_source = "Owner 2026-11-29, relayed by the coordinator: to the shown lines, to the secret line, and to putting {capabilities} in concierge.md (replaced by a lookup)."
+rule = "For PRM-385. concierge.md adds supervisor.md's lines: describe FERB from its installed capabilities (about.read section=capabilities), never one task's limits; nothing nearby as the answer; read about.diagnostics first on why FERB failed; never ask for a secret or use password, passcode, passphrase, PIN, pwd, passwd; earlier results by Result id. One line for chat.save_login (GATE-629). about.read section=capabilities returns the text {capabilities} is filled from, on lookup only."
+why = "On 2026-11-29 05:25 the front door said FERB can save passwords and dispatched a worker that had no tool for it. The capabilities list is about 1,800 characters on every front-door turn; a lookup costs a call only when an answer depends on it."
+paths = ["engine/runtime/orchestrator/prompts/concierge.md", "engine/crates/ferbd/src/compose/tools/context.rs", "engine/crates/ferbd/src/compose/mod.rs"]

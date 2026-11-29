@@ -858,7 +858,8 @@ paths = ["engine/crates/ferb-daemon/src/areas_b/runtimes/cache.rs", "engine/crat
 title = "A Codex worker run keeps a fresh thread of its own"
 by = "owner"
 date = 2026-11-29
-status = "active"
+status = "superseded"
+superseded_by = "RUN-495"
 words = "nah thats ok, where its not optima to continue onteh same chat id"
 words_source = "Owner 2026-11-29, relayed by the coordinating agent, asked whether Codex workers should share a fixed thread per worker type for the cache (RUN-489, T-1351)."
 rule = "For RUN-489. A Codex worker run (mode worker, not a check) starts its own ephemeral thread; it is on RUN-489's uncached list with this reason. Codex 0.166.0 sends the thread id as prompt_cache_key and takes no separate key (no thread/start, thread/resume or turn/start field and no config key: checked against the pinned binary), so a worker's first request starts cold; its later requests reuse its own thread's cache."
@@ -893,3 +894,16 @@ rule = "For ORCH-764. codex/spare.rs: the run's folder, sign-in copy and app-ser
 why = "A fresh Codex program's first request waits for its start and account check (1.2 s); ORCH-744's keeper failed because a program or thread made ahead started its MCP server before the run's token existed."
 evidence = "codex_spare.rs (12 tests, fake app-server, paused clock), each failing with its part removed; b_runtimes.rs; RUN-490/493 guards pass. Lab, engine on pinned Codex 0.166.0, fake upstream, account check +1.2 s: message to first request median 1835 ms fresh, 414 ms spare (927/303 ms without the delay)."
 paths = ["engine/crates/ferb-runtimes/src/codex", "engine/crates/ferb-runtimes/src/run.rs", "engine/crates/ferb-runtimes/src/worker.rs", "engine/crates/ferb-worker/src/ports.rs", "engine/crates/ferb-daemon/src/areas_b/runtimes/mod.rs", "engine/crates/ferbd/src/compose/runtimes.rs", "engine/crates/ferbd/src/compose/areas.rs"]
+
+[RUN-495]
+title = "A Codex worker run resumes its worker type's fixed thread for the cache key; context in its turn"
+by = "owner"
+date = 2026-11-29
+status = "active"
+supersedes = ["RUN-491"]
+words = "ok, but why is it better?? / also you can build the fixed key"
+words_source = "Owner 2026-11-29, relayed by the coordinator. RUN-491 rested on the coordinator's wrong explanation: the fixed thread is a fresh template per run, sharing only the id, never history."
+rule = "Supersedes RUN-491. cache::codex_role gives a worker-mode run that isn't a check its role as the thread (worker:<type>; one per worker type, model and Mac by cache_thread_id), under [runtimes] codex_worker_cache (on unless false). Like the checker's, the run resumes a fresh template of FERB's own instructions written in its own folder, its whole context in the user turn (never the developer role, RUN-416), so its first request carries the type's key and nothing of another run. UNCACHED keeps only Gemini."
+why = "Owner's records 11-27..28: a Codex worker's first request reused anything on 5 of 51 though its instructions and tools are the same bytes across starts; a new key per run is routed apart from the last run's cache."
+evidence = "ferb-runtimes tests/codex_cache.rs: two worker runs in two app-servers send one key and the same instructions, each its own context, each template fresh in its own folder and gone with it; the old build gives two keys and the same model-facing bytes."
+paths = ["engine/crates/ferb-daemon/src/areas_b/runtimes/cache.rs", "engine/crates/ferb-daemon/src/areas_b/runtimes/mod.rs"]

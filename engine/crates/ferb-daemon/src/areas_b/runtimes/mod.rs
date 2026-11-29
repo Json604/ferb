@@ -646,11 +646,14 @@ impl Runtimes {
                 // cache::codex_role: the planner's, the front door's (RUN-488: the planner's plain-mode run of a chat
                 // turn, its stable parts in the developer role), the architect's, the checker's (RUN-466, its whole
                 // context in the user turn, `codex_checker_cache`), one per role and answer form for every other
-                // one-turn call; a worker run keeps its own thread (cache::UNCACHED). The supervisor-mode ones are
-                // under `codex_planner_cache`.
+                // one-turn call. The supervisor-mode ones are under `codex_planner_cache`.
+                // decision: RUN-495 — a worker run resumes its worker type's thread for the key only, its whole
+                // context in the user turn as the checker's (`codex_worker_cache`)
                 if let Ok(cached) = cache::codex_role(role, mode, schema) {
                     let key = if cached == "checker" {
                         "codex_checker_cache"
+                    } else if cache::worker_run_role(&cached) {
+                        "codex_worker_cache"
                     } else {
                         "codex_planner_cache"
                     };
