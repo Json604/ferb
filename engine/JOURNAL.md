@@ -17367,3 +17367,23 @@ carry `.authenticationRequired` as [true, false, true]. `build.sh test` succeede
 
 **Unverified.** No test drives Android's receiver (it needs the whole app object), so its locked-phone refusal is
 checked by reading only. Nothing ran on a phone. LIVE-1235 is on the moto, after an APK install.
+
+## 2026-11-30 · 312 · A Codex resource read on FERB's own server no longer stops the run
+
+**Why.** My report of 28 Nov on the owner's fast session found three Codex runs stopped on
+`unexpected_tools: ferb.read_mcp_resource` (27 Nov 23:21, 23:58 and 28 Nov 00:29). Two were checks: their WhatsApp
+tasks ended `done_unverified`, "I couldn't confirm part of this" (the journal's task.result evidence: "The check
+couldn't finish: RuntimeViolation…"). RUN-451 let Codex's resource listings through but still stopped a read on any
+server.
+
+**What (RUN-496, agent, superseding RUN-451).** An `mcpToolCall` item `read_mcp_resource` passes the item gate when its
+server is `ferb`. FERB's bridge declares only tools and answers a `resources/read` with "Method not found"
+(mcp_bridge.rs:415), so nothing leaves FERB and nothing is read. A read on any other server, and every other tool not
+FERB's, still stops the run (RUN-405). The Python fixture's case (a read on `codex`) is unchanged and still stops.
+
+**Evidence.** codex_plain.rs `a_resource_read_on_ferbs_own_server_lets_the_run_go_on_and_any_other_still_stops_it`:
+on `ferb` no violation and the run's final answer; on `codex` the violation names `codex.read_mcp_resource`. It fails
+with the pass removed. `codex_matches_python` still matches.
+
+**Unverified.** Why Codex reads a resource from a check is not known (the item carries no URI in the journal). No live
+run.

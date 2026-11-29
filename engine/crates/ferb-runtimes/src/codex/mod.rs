@@ -86,9 +86,13 @@ pub const BASE_TOOLS: [&str; 6] = [
     "request_user_input",
     "apply_patch",
 ];
-/// RUN-426, RUN-451.
+/// RUN-426, RUN-496.
 pub const RESOURCE_LISTS: [&str; 2] = ["list_mcp_resources", "list_mcp_resource_templates"];
 pub const RESOURCE_LIST_SERVERS: [&str; 2] = ["codex", "ferb"];
+/// RUN-496: a resource read passes only on FERB's own server, whose bridge offers no resources and answers "Method not
+/// found" (mcp_bridge.rs); on any other server it still stops the run.
+pub const RESOURCE_READ: &str = "read_mcp_resource";
+pub const RESOURCE_READ_SERVER: &str = "ferb";
 /// RUN-449.
 pub const PROVIDER_ID: &str = "ferb_chatgpt";
 pub const CHATGPT_CODEX_BASE_URL: &str = "https://chatgpt.com/backend-api/codex";

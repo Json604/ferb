@@ -315,3 +315,54 @@ async fn a_cancel_right_after_a_completed_call_interrupts_the_turn_reports_usage
     let folders: Vec<_> = std::fs::read_dir(&p.tmp).unwrap().collect();
     assert!(folders.is_empty(), "the run's folder is left");
 }
+
+/// A Codex resource read on FERB's own server (seen live 2026-11-27: three runs stopped on `ferb.read_mcp_resource`,
+/// two of them checks, whose tasks ended unconfirmed): FERB's bridge offers no resources and answers "Method not
+/// found", so the read passes and the run goes on to its answer. On any other server it still stops the run.
+// decision: RUN-496, RUN-405
+#[tokio::test(flavor = "current_thread")]
+async fn a_resource_read_on_ferbs_own_server_lets_the_run_go_on_and_any_other_still_stops_it() {
+    fn read(server: &str) -> Vec<Value> {
+        let item = |status: &str| {
+            let mut i = json!({"id": "r1", "type": "mcpToolCall", "server": server, "tool": "read_mcp_resource",
+                "arguments": {"server": server, "uri": "ferb://task/evidence"}, "status": status});
+            if status == "failed" {
+                i["error"] = json!({"message": "Method not found"});
+            }
+            i
+        };
+        vec![
+            note("item/started", json!({"item": item("inProgress")})),
+            note("item/completed", json!({"item": item("failed")})),
+        ]
+    }
+    let mut turn = read("ferb");
+    turn.extend(message("a", json!("final_answer"), &["Checked."]));
+    turn.push(usage(8));
+    turn.push(done("completed"));
+    let mut p = start(script(turn)).await;
+    let got = told(&mut p.started, None).await;
+    assert!(
+        !got.iter().any(|e| e["kind"] == "violation"),
+        "FERB's own server: no violation: {got:?}"
+    );
+    assert_eq!(
+        got.last(),
+        Some(&final_("Checked.")),
+        "the run reached its answer"
+    );
+
+    let mut other = read("codex");
+    other.extend(message("a", json!("final_answer"), &["Checked."]));
+    other.push(done("completed"));
+    let mut p = start(script(other)).await;
+    let got = told(&mut p.started, None).await;
+    let violation = got
+        .iter()
+        .find(|e| e["kind"] == "violation")
+        .expect("another server: stopped");
+    assert_eq!(
+        violation["data"]["unexpected_tools"],
+        json!(["codex.read_mcp_resource"])
+    );
+}

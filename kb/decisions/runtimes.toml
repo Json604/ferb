@@ -532,7 +532,8 @@ live = ["LIVE-834"]
 title = "Codex listing FERB's own server's resources passes the item gate too"
 by = "agent"
 date = 2026-11-10
-status = "active"
+status = "superseded"
+superseded_by = "RUN-496"
 rule = "Refines RUN-426. A Codex mcpToolCall item whose tool is list_mcp_resources or list_mcp_resource_templates passes the item gate when its server is `codex` (a listing of every server) or `ferb` (the model asked for FERB's server by name): FERB's bridge offers no resources, so either lists nothing. read_mcp_resource on any server and every other tool not FERB's still stop the run (RUN-405)."
 why = "Live 2026-11-10 (Codex short run): two attempts were thrown away on ferb.list_mcp_resources (journal runtime.failed 03:23:40, 03:39:16), about 10 s each. Claude Code is never offered resource tools (tools=[], FERB's server declares none): nothing to change there."
 paths = ["ferb/runtimes/codex_stream.py::events", "ferb/runtimes/codex_exec.py::RESOURCE_LIST_SERVERS"]
@@ -907,3 +908,13 @@ rule = "Supersedes RUN-491. cache::codex_role gives a worker-mode run that isn't
 why = "Owner's records 11-27..28: a Codex worker's first request reused anything on 5 of 51 though its instructions and tools are the same bytes across starts; a new key per run is routed apart from the last run's cache."
 evidence = "ferb-runtimes tests/codex_cache.rs: two worker runs in two app-servers send one key and the same instructions, each its own context, each template fresh in its own folder and gone with it; the old build gives two keys and the same model-facing bytes."
 paths = ["engine/crates/ferb-daemon/src/areas_b/runtimes/cache.rs", "engine/crates/ferb-daemon/src/areas_b/runtimes/mod.rs"]
+
+[RUN-496]
+title = "A Codex resource read on FERB's own server passes the item gate"
+by = "agent"
+date = 2026-11-30
+status = "active"
+rule = "Supersedes RUN-451, keeping it: a Codex mcpToolCall item listing resources (list_mcp_resources, list_mcp_resource_templates) passes when its server is `codex` or `ferb`; one reading a resource (read_mcp_resource) passes when its server is `ferb`, whose bridge declares only tools and answers it \"Method not found\" (mcp_bridge.rs). A read on any other server and every other tool not FERB's still stop the run (RUN-405)."
+supersedes = ["RUN-451"]
+why = "Live 2026-11-27: three Codex runs stopped on ferb.read_mcp_resource (journal runtime.failed 23:21, 23:58, 00:29); two were checks, so their WhatsApp tasks ended done_unverified, \"I couldn't confirm part of this\"."
+paths = ["engine/crates/ferb-runtimes/src/codex/stream.rs", "engine/crates/ferb-runtimes/src/codex/mod.rs::RESOURCE_READ"]

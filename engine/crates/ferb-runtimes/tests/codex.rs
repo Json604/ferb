@@ -269,7 +269,7 @@ fn plan_lacks_model(mut python: Value) -> Value {
     python
 }
 
-// decision: RUN-405, RUN-410, RUN-415, RUN-416, RUN-420, RUN-421, RUN-422, RUN-425, RUN-426, RUN-449, RUN-451
+// decision: RUN-405, RUN-410, RUN-415, RUN-416, RUN-420, RUN-421, RUN-422, RUN-425, RUN-426, RUN-449, RUN-496
 #[tokio::test(flavor = "current_thread")]
 async fn codex_matches_python() {
     let fx = fixture("codex.json");

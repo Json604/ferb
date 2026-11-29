@@ -1653,7 +1653,11 @@ async fn event_loop(run: &Arc<CodexRun>, y: &mut Yielder) -> Result<(), Exit> {
             let listing = kind_is("mcpToolCall")
                 && in_set(server.as_ref(), &RESOURCE_LIST_SERVERS)?
                 && in_set(tool.as_ref(), &RESOURCE_LISTS)?;
-            if !in_set(kind.as_ref(), &PASSING_KINDS)? && !mcp_allowed && !listing {
+            // RUN-496: a resource read on FERB's own server is answered by its bridge ("Method not found")
+            let own_read = kind_is("mcpToolCall")
+                && server.as_ref().and_then(Value::as_str) == Some(RESOURCE_READ_SERVER)
+                && tool.as_ref().and_then(Value::as_str) == Some(RESOURCE_READ);
+            if !in_set(kind.as_ref(), &PASSING_KINDS)? && !mcp_allowed && !listing && !own_read {
                 let tool_set = tool.as_ref().is_some_and(ferb_py::value::truthy);
                 let name = if tool_set {
                     format!(
