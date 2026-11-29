@@ -2807,3 +2807,15 @@ words_source = "Owner 2026-11-27, to: FERB still never closes your tabs on its o
 rule = "Supersedes HAND-201's never-close for the owner's tabs; the rest of HAND-201 stands. browser.close (and ferb_browser.close) take owner_asked, the worker's declaration that his words ask to close a tab FERB didn't open: the extension (0.19.15) then closes it as it closes FERB's own (leave_page and dialogs as HAND-446..448). Without it the owner's tab is only let go. An older extension refuses and FERB says to update it."
 supersedes = ["HAND-201"]
 paths = ["engine/crates/ferb-browser/src/driver.rs", "engine/crates/ferb-browser/src/tools.rs", "extension/background.js"]
+
+[HAND-725]
+title = "The daemon admits a native host only by its own signature: FERB's signed host inside FERB.app"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "AGREE TO ALL"
+words_source = "The owner, 2026-11-29, relayed by the coordinator after the security audit's summary: to fixes 1-6, the alerts, and the helper answering only FERB's own programs."
+rule = "Beside the uid and the extension origin, a native host's hello is admitted only when its process, as it connected and still is (DMN-622), meets the designated requirement of FERB.app's Contents/Helpers/ferb-native-host (LinkPeers::native_host); refused with \"the native host isn't FERB's own signed program\", told to on_native_refused (HAND-406) and to the owner (DMN-623). A checkout's daemon (cargo's ad-hoc host) keeps the parent and origin checks alone."
+why = "Audit A6: the host was identified by its parent's bundle id and the origin it named, and its manifest and launcher are user-writable: any same-user program could speak as the extension's relay."
+paths = ["engine/crates/ferb-rpc/src/link_peer.rs::NATIVE_HOST", "engine/crates/ferb-platform-macos/src/rpc.rs::attach"]
+live = ["LIVE-1232"]

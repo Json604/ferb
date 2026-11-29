@@ -254,6 +254,9 @@ pub type Launch = Arc<dyn Fn(&[String]) -> std::io::Result<()> + Send + Sync>;
 pub struct NativeHost {
     pub launcher: PathBuf,
     pub exec_part: String,
+    /// A6: the native host inside FERB.app the manifests name themselves (no launcher in FERB's home); see
+    /// `ferb_device::install::Installer::native_host_direct`.
+    pub direct: Option<PathBuf>,
 }
 
 /// What this area keeps between calls (the daemon's `_browser_files_done`, `_browser_files_lock`, `_handoffs`).
@@ -1299,6 +1302,7 @@ impl Cx {
             &self.deps.native_host.exec_part,
             &ids,
             &dirs,
+            self.deps.native_host.direct.as_deref(),
         )
         .map_err(|e| HandlerError::fault(e.type_name(), e.to_string()))?;
         let keep = if autoinstall::valid_id(&store) {

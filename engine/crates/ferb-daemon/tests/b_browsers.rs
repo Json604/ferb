@@ -629,6 +629,7 @@ fn world(setup: &Value, access: bool) -> World {
         native_host: NativeHost {
             launcher: home.path().join("bin/ferb-native-host"),
             exec_part: "/FX/venv/bin/python -P -m ferb.native_host.main".into(),
+            direct: None,
         },
         chrome_data: home
             .dir

@@ -4536,3 +4536,15 @@ why = "The phones showed fixed words and a separate frozen line; the same frames
 evidence = "ferb-mobile tests/live.rs the_first_streamed_words_end_the_waiting_line; Android ShownTest the_macs_live_words_show_in_the_typing_row; iPhone ParityTests testTheMacsLiveWordsShowInTheTypingRow."
 paths = ["engine/crates/ferb-mobile/src/live.rs", "engine/crates/ferb-mobile-ffi/src/records.rs", "apps/android/app/src/main/kotlin/com/ferb/app/model/Chat.kt", "apps/android/app/src/main/kotlin/com/ferb/app/ui/Main.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/Chat.swift", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Tabs.swift"]
 live = ["LIVE-1227"]
+
+[PHN-853]
+title = "A paired phone is a row FERB sealed: a row it didn't seal is refused and told"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "AGREE TO ALL"
+words_source = "The owner, 2026-11-29, relayed by the coordinator after the security audit's summary: to fixes 1-6, the alerts, and the helper answering only FERB's own programs."
+rule = "Each phone_devices row has a seal (migration 0070): HMAC-SHA256 under the link item's rows-key (the daemon's alone) over its id, link identity, keys, account, lock-off, pairing time and removal (phones::sealed_text). The area seals each row it makes or changes; a removal clears it. The gate and every list (link.devices, phone.list, the pairing count) leave out a row without its seal: journaled phone.row_refused and told once. An item with the identity but no rows-key (an older install) seals every row once (phone.rows_sealed); a new identity seals nothing."
+why = "Audit A3: a forged row in ~/.ferb/ferb.db was a fully paired phone. Residual: a row planted before the upgrade is sealed with the owner's (Settings → Phone shows it); a sealed row saved before its removal and put back later passes, for whoever holds its keys."
+paths = ["engine/crates/ferb-store/src/phones.rs::sealed_text", "engine/crates/ferb-daemon/src/phone/mod.rs", "engine/crates/ferbd/src/compose/link.rs::rows_key"]
+live = ["LIVE-1231"]

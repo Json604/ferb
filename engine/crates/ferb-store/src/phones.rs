@@ -14,6 +14,8 @@ pub const SCHEMA_VERSION: i64 = 65;
 pub const ACCOUNT_VERSION: i64 = 68;
 /// The schema version of migration 0069: whether the owner turned the phone's app lock off (PHN-846).
 pub const LOCK_OFF_VERSION: i64 = 69;
+/// The schema version of migration 0070: each row's seal (security audit 2026-11-29, A3).
+pub const SEAL_VERSION: i64 = 70;
 /// The tables migration 0065 adds.
 pub const TABLES: [&str; 2] = ["phone_devices", "phone_audit"];
 
@@ -41,6 +43,28 @@ pub struct Phone {
     /// The owner turned this phone's app lock off (PHN-846, migration 0069): the daemon gives it chat and tasks without
     /// the unlock window. Set only by the phone's signed call; a new pairing starts with it off.
     pub lock_off: bool,
+    /// The daemon's seal over [`sealed_text`] (migration 0070, A3): a row without a matching one is no paired phone.
+    /// Written only by the daemon's phone area, which holds the key.
+    pub seal: Option<String>,
+}
+
+/// What a row's seal covers (A3): everything that makes the pairing and what it may do, in one canonical text: its row
+/// id, link identity, keys, account, app-lock mark, pairing time and removal. Its name, last use and the unused warning
+/// are not in it (they change on their own and grant nothing).
+pub fn sealed_text(p: &Phone) -> String {
+    serde_json::json!([
+        "ferb-phone-row-1",
+        p.id,
+        p.endpoint,
+        p.unlock_pub,
+        p.device_pub,
+        p.strong_pub,
+        p.paired_at,
+        p.account_id,
+        p.lock_off,
+        p.removed_at
+    ])
+    .to_string()
 }
 
 /// What a pairing adds.
@@ -66,7 +90,7 @@ pub enum AddRefused {
 }
 
 const COLUMNS: &str = "id, endpoint, name, app, unlock_pub, device_pub, strong_pub, paired_at, last_seen, warned_at, \
-                       removed_at, removed_by, account_id, lock_off";
+                       removed_at, removed_by, account_id, lock_off, seal";
 
 fn phone(r: &Row<'_>) -> rusqlite::Result<Phone> {
     Ok(Phone {
@@ -84,7 +108,28 @@ fn phone(r: &Row<'_>) -> rusqlite::Result<Phone> {
         removed_by: r.get(11)?,
         account_id: r.get(12)?,
         lock_off: r.get::<_, i64>(13)? != 0,
+        seal: r.get(14)?,
     })
+}
+
+/// The row with this id, live or removed.
+pub fn by_id(conn: &Connection, id: i64) -> Result<Option<Phone>> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT {COLUMNS} FROM phone_devices WHERE id = ?"),
+            [id],
+            phone,
+        )
+        .optional()?)
+}
+
+/// The row's seal (A3), `None` to clear it; only the daemon's phone area writes it.
+pub fn set_seal(conn: &Connection, id: i64, seal: Option<&str>) -> Result<()> {
+    conn.execute(
+        "UPDATE phone_devices SET seal = ? WHERE id = ?",
+        params![seal, id],
+    )?;
+    Ok(())
 }
 
 /// The live phones, oldest pairing first.
@@ -170,8 +215,9 @@ pub fn remove(conn: &Connection, endpoint: &str, by: &str, now: &str) -> Result<
     let Some(found) = by_endpoint(conn, endpoint)? else {
         return Ok(None);
     };
+    // the seal goes with the removal (A3): a removed row made live again never carries the seal it had live
     conn.execute(
-        "UPDATE phone_devices SET removed_at = ?, removed_by = ?, lock_off = 0 WHERE id = ?",
+        "UPDATE phone_devices SET removed_at = ?, removed_by = ?, lock_off = 0, seal = NULL WHERE id = ?",
         params![now, by, found.id],
     )?;
     Ok(Some(found))

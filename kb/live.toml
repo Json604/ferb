@@ -5353,3 +5353,39 @@ request = "Send \"what's 12 times 12? and make a file hi.txt on my Desktop with 
 pass = "Each answer (144; yes and why the sky is blue; Tokyo; 366) shows first, at once, with the task's line under it in the same bubble, or above the question, or above the private box's line; it is not said again in the task's result; each task runs as before; the WhatsApp question comes after the Tokyo line and \"test\" continues that request; the phone shows the same order; the trace shows one front-door model call with the reply beside what it decided; a message with no question reads as before."
 decisions = ["ORCH-771", "ORCH-772", "PRM-393"]
 sitting = "after this build is installed, about 5 minutes"
+
+[LIVE-1230]
+title = "Another program can't borrow FERB.app's identity on the daemon's socket (the audit's A4, after)"
+area = "daemon"
+surface = "FERB.app with this build installed, its daemon running; the probe built from this checkout (cargo build -p ferb-platform-macos --examples)"
+request = "Run the probe twice: exec_peer_probe --socket ~/.ferb/run/ferb.sock --app /Applications/FERB.app/Contents/MacOS/FERBNotch --attempts 20, then the same with --sender connector. Then use FERB.app for a minute: send a message, change one setting back and forth, press Stop and let FERB work again."
+pass = "Both runs print \"accepted 0 of 20\" (each attempt \"refused -32005\"; before this build 1 of 10 was accepted). FERB.app's chat, Settings and Stop work as before; no extra FERBNotch process is left (ps shows only the app's own)."
+decisions = ["DMN-622"]
+sitting = "after this build is installed, about 3 minutes"
+
+[LIVE-1231]
+title = "After the update FERB still reaches its saved keys and the paired phone without pairing again"
+area = "gateway"
+surface = "FERB.app with this build installed over 0.28.0 (Developer ID), the phone paired before, the phone feature on"
+request = "Install the build and open FERB.app; watch for Keychain dialogs. Open FERB on the phone and send a message. On the Mac, Settings → Phone, and Settings → Data → Stored data → journal: look for phone.rows_sealed and secret.helper_migrated."
+pass = "No Keychain dialog appears (if one does: how many, for which item; Always Allow); the phone connects and its message runs with no new pairing; the journal has phone.rows_sealed once and secret.helper_migrated with left 0; ~/.ferb/bin has no ferb-secrets any more."
+decisions = ["GATE-630", "GATE-631", "PHN-853"]
+sitting = "right after installing, about 5 minutes"
+
+[LIVE-1232]
+title = "The browser extension connects through the native host inside FERB.app"
+area = "hands"
+surface = "FERB.app with this build installed, Chrome with FERB's extension paired"
+request = "After installing, quit and reopen Chrome, then ask FERB to open a page in the background and read its title. Look once at FERB's file in ~/Library/Application Support/Google/Chrome/NativeMessagingHosts/."
+pass = "The task reads the page as before; the manifest's path is /Applications/FERB.app/Contents/Helpers/ferb-native-host; no alert about a native host appears."
+decisions = ["HAND-725", "GATE-631"]
+sitting = "after this build is installed, about 3 minutes"
+
+[LIVE-1233]
+title = "FERB tells you on the Mac and the phone when something security-relevant happens"
+area = "daemon"
+surface = "FERB.app with this build, the paired phone, Terminal"
+request = "In Terminal run /Applications/FERB.app/Contents/Resources/bin/ferb memory add with an invented line (it is refused now), twice. Read the alert on the Mac and on the phone. Optionally pair a second test phone and remove it."
+pass = "The command is refused; one alert on the Mac and the phone says a program that isn't FERB.app tried to add something to FERB's memory and FERB refused it (the second try within the hour adds none); a test phone paired and removed shows an alert for each; the words are what you want (else say which)."
+decisions = ["DMN-623", "GATE-633"]
+sitting = "after this build is installed, about 4 minutes"

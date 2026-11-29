@@ -782,6 +782,7 @@ dependencies = [
  "ferb-identity",
  "ferb-rpc",
  "libc",
+ "plist",
  "serde_json",
  "tempfile",
  "tokio",

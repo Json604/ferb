@@ -953,3 +953,68 @@ fn a_starting_daemon_keeps_a_marker_naming_it_and_drops_any_other() {
         "an earlier daemon's marker never keeps this one stopped"
     );
 }
+
+/// A2 and A6 (security audit 2026-11-29): FERB.app's Rust install with the account's own FERB home leaves nothing in
+/// that home for another program to swap: the manifest names the native host inside FERB.app itself (no launcher is
+/// written), and the secret helper an older FERB.app copied into the home, with its pin, is removed. A checkout, another
+/// home and Python's install keep the launcher as before.
+// decision: GATE-631
+// decision: HAND-725
+#[test]
+fn ferb_app_s_install_names_its_own_native_host_and_keeps_no_helper_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let user = dir.path().join("user");
+    let home = user.join(".ferb");
+    std::fs::create_dir_all(home.join("bin")).unwrap();
+    for left in ["ferb-secrets", "ferb-secrets.requirement"] {
+        std::fs::write(home.join("bin").join(left), b"an older FERB.app's copy").unwrap();
+    }
+    let make = |home: PathBuf| {
+        let mut i = Installer::new(
+            home,
+            dir.path().join("LaunchAgents"),
+            Box::new(ferb_device::install::SystemRunner),
+            Box::new(Stepped::default()),
+            user.clone(),
+            CodexPin {
+                version: "0".into(),
+                native_bin: "x".into(),
+            },
+            Sources {
+                repo_root: "/r".into(),
+                helper_source: "/h".into(),
+                extension: "/e".into(),
+            },
+        );
+        i.bundle = Some(dir.path().join("FERB.app"));
+        i.programs = Programs::Rust(RustPrograms::ferbd(Path::new("/build")));
+        i.native_hosts_dirs = vec![dir.path().join("NativeMessagingHosts")];
+        i.extension_ids = vec!["abcdefghijklmnopabcdefghijklmnop".into()];
+        i
+    };
+    let mut app = make(home.clone());
+    let direct = dir
+        .path()
+        .join("FERB.app/Contents/Helpers/ferb-native-host");
+    assert_eq!(app.native_host_direct(), Some(direct.clone()));
+    let written = app.write_native_host().unwrap();
+    let manifest: Value = serde_json::from_slice(&std::fs::read(&written[0]).unwrap()).unwrap();
+    assert_eq!(manifest["path"], json!(direct.to_string_lossy()));
+    assert!(
+        !app.native_host_launcher().exists(),
+        "no launcher in FERB's home"
+    );
+    app.retire_copied_helper();
+    assert!(!home.join("bin/ferb-secrets").exists());
+    assert!(!home.join("bin/ferb-secrets.requirement").exists());
+
+    // another home (a second FERB beside the first): the launcher that names it, as before
+    let other = make(dir.path().join("elsewhere/.ferb"));
+    assert_eq!(other.native_host_direct(), None);
+    let mut python = make(home.clone());
+    python.programs = Programs::Python;
+    assert_eq!(python.native_host_direct(), None);
+    let mut checkout = make(home);
+    checkout.bundle = None;
+    assert_eq!(checkout.native_host_direct(), None);
+}

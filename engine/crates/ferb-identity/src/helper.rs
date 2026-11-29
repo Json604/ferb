@@ -7,7 +7,7 @@
 //! running it is the platform's part, behind [`Launcher`] (`ferb-platform-macos` on the Mac:
 //! `/usr/bin/codesign` against the pinned requirement, then a child with a scrubbed environment).
 //!
-//! What holds for every call (decisions: GATE-548, GATE-543, HAND-410; AGENTS.md rules 6 and 7):
+//! What holds for every call (decisions: GATE-630, GATE-543, HAND-410; AGENTS.md rules 6 and 7):
 //! - The helper is the program the [`Launcher`] verified for this home, verified again before
 //!   every use. No pin, no file or a refused signature means no run; there is no unsigned
 //!   fallback and no other way to choose the program (`helper.py:29-38`).
@@ -87,6 +87,10 @@ pub enum Request<'a> {
         command: &'a str,
         origin: &'a str,
     },
+    /// `{"operation": "migrate"}` -> `{"migrated": n, "left": m}`: every item of FERB's services an older helper made is
+    /// saved again as this helper's, so no older signed helper (which checks no caller) is trusted by it (security
+    /// audit 2026-11-29, A1). Never a prompt; reads no value out of the helper.
+    Migrate,
 }
 
 impl Request<'_> {
@@ -97,6 +101,7 @@ impl Request<'_> {
             Request::Present { .. } => "present",
             Request::Delete { .. } => "delete",
             Request::Seal { .. } => "seal",
+            Request::Migrate => "migrate",
         }
     }
 
@@ -106,7 +111,7 @@ impl Request<'_> {
             | Request::Lookup { service, .. }
             | Request::Present { service, .. }
             | Request::Delete { service, .. } => service.as_str(),
-            Request::Seal { .. } => "",
+            Request::Seal { .. } | Request::Migrate => "",
         }
     }
 
@@ -148,6 +153,7 @@ impl Request<'_> {
                     ("origin", *origin),
                 ]);
             }
+            Request::Migrate => {}
         }
         let bound: usize = fields
             .iter()
@@ -196,6 +202,24 @@ pub struct HelperFacts {
     pub message: Option<String>,
     /// For a failed lookup with no status: whether the helper's `present` check saw the item.
     pub found: Option<bool>,
+    /// The helper refused to answer the program that asked (`"caller"`: it isn't one of FERB's own signed programs, as
+    /// the helper found it; A1).
+    pub refused: Option<HelperRefused>,
+}
+
+/// Who refused (fix 8): the helper refused the program that asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HelperRefused {
+    /// The helper found the program that asked isn't one of FERB's own (A1).
+    Caller,
+}
+
+impl HelperRefused {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HelperRefused::Caller => CALLER_REFUSED,
+        }
+    }
 }
 
 impl HelperFacts {
@@ -213,11 +237,15 @@ impl HelperFacts {
         if let Some(found) = self.found {
             out.insert("found".into(), found.into());
         }
+        if let Some(refused) = self.refused {
+            out.insert("refused".into(), refused.as_str().into());
+        }
         Value::Object(out)
     }
 }
 
 type FailureHook = Arc<dyn Fn(&HelperFacts) + Send + Sync>;
+type NotPinnedHook = Arc<dyn Fn() + Send + Sync>;
 
 /// The helper of one FERB home.
 #[derive(Clone)]
@@ -225,6 +253,7 @@ pub struct Helper {
     home: PathBuf,
     launcher: Arc<dyn Launcher>,
     on_failure: Option<FailureHook>,
+    on_not_pinned: Option<NotPinnedHook>,
 }
 
 impl fmt::Debug for Helper {
@@ -251,6 +280,7 @@ impl Helper {
             home: home.into(),
             launcher,
             on_failure: None,
+            on_not_pinned: None,
         }
     }
 
@@ -258,6 +288,13 @@ impl Helper {
     /// thread ran the helper. A hook that panics never changes the answer (`helper.py:81-84`).
     pub fn on_failure(mut self, hook: impl Fn(&HelperFacts) + Send + Sync + 'static) -> Self {
         self.on_failure = Some(Arc::new(hook));
+        self
+    }
+
+    /// Fix 8: told when a helper is refused for its signature (it never ran: it isn't the pinned code), from whichever
+    /// thread asked. Python had no such hook; `on_failure` is told only of failures of a helper that ran, as before.
+    pub fn on_not_pinned(mut self, hook: impl Fn() + Send + Sync + 'static) -> Self {
+        self.on_not_pinned = Some(Arc::new(hook));
         self
     }
 
@@ -274,8 +311,13 @@ impl Helper {
 
     /// `helper.py:88-95`: verify, run, and turn the reply into a [`Reply`] or a refusal.
     pub fn request(&self, request: &Request<'_>) -> Result<Reply> {
-        let binary = self.launcher.verified(&self.home)?;
-        let (failed, out) = self.run(&binary, &request.body())?;
+        let binary = self
+            .launcher
+            .verified(&self.home)
+            .map_err(|e| self.not_pinned(e))?;
+        let (failed, out) = self
+            .run(&binary, &request.body())
+            .map_err(|e| self.not_pinned(Error::from(e)))?;
         let said_error =
             matches!(&out, Some(Value::Object(map)) if map.get("error").is_some_and(py::truthy));
         if failed || said_error {
@@ -305,6 +347,16 @@ impl Helper {
         }
     }
 
+    /// Fix 8: a helper refused for its signature is told to `on_not_pinned`; the error itself is returned unchanged.
+    fn not_pinned(&self, e: Error) -> Error {
+        if matches!(&e, Error::Refused(why) if why == HELPER_NOT_PINNED) {
+            if let Some(hook) = &self.on_not_pinned {
+                let _ = catch_unwind(AssertUnwindSafe(|| hook()));
+            }
+        }
+        e
+    }
+
     /// `helper.py:58-85`. `Ok` is the refusal to return; `Err` only when the `present` check
     /// could not be started at all.
     fn failure(&self, binary: &Path, request: &Request<'_>, out: Option<&Value>) -> Result<Error> {
@@ -314,8 +366,14 @@ impl Helper {
             status: None,
             message: None,
             found: None,
+            refused: None,
         };
-        let why = if let Some((status, message)) = status(out) {
+        let caller_refused = matches!(out, Some(Value::Object(map))
+            if map.get("refused").and_then(Value::as_str) == Some(CALLER_REFUSED));
+        let why = if caller_refused {
+            facts.refused = Some(HelperRefused::Caller);
+            "the secret helper didn't answer: it found the program that asked isn't one of FERB's own".to_owned()
+        } else if let Some((status, message)) = status(out) {
             facts.status = Some(status);
             let shown = if message.is_empty() {
                 String::new()
@@ -392,6 +450,14 @@ impl Helper {
         Ok(reply.fields.get("deleted").is_some_and(py::truthy))
     }
 
+    /// A1: every item of FERB's services an older helper made is saved again as this helper's own (no prompt; an item
+    /// it can't read without one is left). (saved, left).
+    pub fn migrate(&self) -> Result<(u64, u64)> {
+        let reply = self.request(&Request::Migrate)?;
+        let n = |k: &str| reply.fields.get(k).and_then(Value::as_u64).unwrap_or(0);
+        Ok((n("migrated"), n("left")))
+    }
+
     /// `helper.py:98-101`: the sealed fill for one command at one origin.
     pub fn seal(
         &self,
@@ -415,6 +481,13 @@ impl Helper {
         }
     }
 }
+
+/// What the helper says when the program that asked isn't one of FERB's own (A1).
+pub const CALLER_REFUSED: &str = "caller";
+/// A helper whose signature isn't the pinned one, refused before it runs (the platform's [`Launcher`] says it in these
+/// words); told to `on_not_pinned` (fix 8).
+pub const HELPER_NOT_PINNED: &str =
+    "the secret helper signature does not match the installed identity";
 
 fn invalid_result() -> Error {
     Error::Refused("the secret helper returned an invalid result".into())

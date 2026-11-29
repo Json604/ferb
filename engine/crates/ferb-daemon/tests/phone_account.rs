@@ -651,6 +651,9 @@ fn legacy(w: &World, endpoint: &str, keys: &Keys) {
     )
     .unwrap()
     .unwrap();
+    drop(db);
+    // as an install from before rows were sealed is sealed once, at the link's start (A3)
+    w.phones.set_row_key(ROW_KEY, true);
 }
 
 fn account_of(w: &World, endpoint: &str) -> Option<String> {
@@ -798,6 +801,8 @@ async fn an_already_paired_phone_works_with_no_key_pinned_or_the_mac_signed_out(
             let db = w.db.lock().unwrap();
             ferb_store::phones::bind_account(db.conn(), "bound", ACCOUNT_ID).unwrap();
         }
+        // the rows as an older install left them, sealed once as the link starts (A3)
+        w.phones.set_row_key(ROW_KEY, true);
         *w.mac.lock().unwrap() = None;
         for (endpoint, keys) in [("old", &k1), ("bound", &k2)] {
             let mut c = Conn::phone(&w, endpoint, "s").await;

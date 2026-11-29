@@ -248,7 +248,6 @@ status = "open"
 why = "APP-666 dropped Try's preview; FERB.app no longer calls intro.preview. Still in place: the intro.preview RPC, Supervisor.preview (_Turn.preview, PREVIEW_SESSION), its auth entry, Conversation's preview helpers, the transcript's preview label, the playground's preview picker, and their tests."
 decisions = ["APP-666"]
 
-
 [T-1051]
 title = "Fit the phone companion plan (iPhone and Android) into FERB's kb and work list"
 area = "project"
@@ -286,14 +285,6 @@ kind = "build"
 status = "open"
 why = "Owner 2026-11-08: \"add in later checklist to redo the ui/ux of ferb window settings\". Settings is functional only (APP-791..793); a later pass redesigns it."
 decisions = ["APP-791", "APP-792", "APP-793"]
-
-[T-1071]
-title = "Next helper change: store api.sealed items by delete-then-add, so a pre-made item's ACL never stays"
-area = "gateway"
-kind = "build"
-status = "open"
-why = "Review of b364b948 #4: the helper's store updates an existing item, keeping its ACL, so a pre-made loose ferb/api.sealed/<p> item makes later keys readable by `security -w`. The fix changes the helper's bytes (every saved secret asks again): do it with the next helper change."
-decisions = ["GATE-543", "GATE-548", "REL-404"]
 
 [T-1072]
 title = "Codex: find what a made-up function name does, against a local Responses stand-in"
@@ -773,7 +764,6 @@ kind = "chore"
 status = "open"
 why = "Owner 2026-11-24, work list (Later)."
 
-
 [T-1325]
 title = "Later: proactiveness, designed with the owner, reusing the paused import and session tracking"
 area = "memory"
@@ -832,7 +822,6 @@ kind = "build"
 status = "open"
 why = "Owner 2026-11-27 on a link card: \"the ferb treats line should go in an onhover icon ro something - the AI's reason is the best adn easy to undersatnd\". Card design discussed with him first, after the front door (ferb-policy wording.rs:1149, :1713)."
 
-
 [T-1347]
 title = "With FERB's own profile, FERB signs in or creates an account there after asking"
 area = "orchestration"
@@ -856,3 +845,19 @@ kind = "build"
 status = "open"
 why = "RUN-492. Research 2026-11-29 (agent): ACP takes images and per-session MCP; sign-in in the login Keychain; 6.3-7.7 s to a conversation; after the Codex spare program (same mechanism)."
 decisions = ["RUN-492"]
+
+[T-1355]
+title = "Tell the owner when an owner-only setting changes outside FERB (config.toml edited)"
+area = "daemon"
+kind = "build"
+status = "open"
+why = "DMN-623's part not built: settings.set is FERB.app's alone (GATE-633), but config.toml is a file any same-user program can write. Needs a record of what FERB last wrote and a check when it reads."
+decisions = ["DMN-623", "GATE-633"]
+
+[T-1356]
+title = "A per-message sender identity from the kernel for FERB.app and FERB's helpers (XPC)"
+area = "daemon"
+kind = "build"
+status = "open"
+why = "DMN-622 and GATE-630 hold a peer to the program the kernel kept from its use of the socket; a program that stamps FERB's executable UUID and wins its exec race still passes. A Mach message's audit trailer records the sender at send time. Plan first."
+decisions = ["DMN-622", "GATE-630"]

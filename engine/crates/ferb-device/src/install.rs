@@ -582,26 +582,37 @@ pub type HostsWritten = (Vec<PathBuf>, Vec<(PathBuf, String)>);
 
 /// install.py:199: FERB's native-host launcher (in FERB's home) and its manifest in each of `dirs`:
 /// (written, [(folder, why)]). `exec_part` is what the launcher `exec`s (with its arguments, before `"$@"`).
+///
+/// `direct`: the native host inside FERB.app, when the manifest names it itself (security audit 2026-11-29, A6: FERB.app
+/// with the account's own FERB home, which the host finds by itself): no launcher is written in FERB's home, where any
+/// program running as the owner could change what it runs. Fixed against Python, which always wrote the launcher.
 pub fn write_native_hosts(
     home: &Path,
     launcher: &Path,
     exec_part: &str,
     extension_ids: &[String],
     dirs: &[PathBuf],
+    direct: Option<&Path>,
 ) -> Result<HostsWritten> {
-    if let Some(parent) = launcher.parent() {
-        mkdirs(parent)?;
-    }
-    let script = format!(
-        "#!/bin/sh\nFERB_HOME=\"{}\" exec {exec_part} \"$@\"\n",
-        home.display()
-    );
-    std::fs::write(launcher, script).map_err(|e| io_err(e, launcher))?;
-    chmod(launcher, 0o700)?;
+    let named = match direct {
+        Some(program) => program.to_path_buf(),
+        None => {
+            if let Some(parent) = launcher.parent() {
+                mkdirs(parent)?;
+            }
+            let script = format!(
+                "#!/bin/sh\nFERB_HOME=\"{}\" exec {exec_part} \"$@\"\n",
+                home.display()
+            );
+            std::fs::write(launcher, script).map_err(|e| io_err(e, launcher))?;
+            chmod(launcher, 0o700)?;
+            launcher.to_path_buf()
+        }
+    };
     let mut manifest = Map::new();
     manifest.insert("name".into(), json!(NATIVE_HOST_NAME));
     manifest.insert("description".into(), json!("FERB native messaging host"));
-    manifest.insert("path".into(), json!(launcher.to_string_lossy()));
+    manifest.insert("path".into(), json!(named.to_string_lossy()));
     manifest.insert("type".into(), json!("stdio"));
     manifest.insert(
         "allowed_origins".into(),
@@ -749,6 +760,18 @@ impl Installer {
     }
     pub fn native_host_launcher(&self) -> PathBuf {
         self.home.join("bin/ferb-native-host")
+    }
+
+    /// A6: the native host inside FERB.app, which a browser's manifest names itself, for the Rust build's FERB.app with
+    /// the account's own FERB home (`~/.ferb`, which the host uses when FERB_HOME is unset); `None`: the launcher in
+    /// FERB's home, as before (a checkout, another home, Python).
+    pub fn native_host_direct(&self) -> Option<PathBuf> {
+        match (&self.programs, &self.bundle) {
+            (Programs::Rust(r), Some(bundle)) if self.home == self.user_home.join(".ferb") => {
+                Some(bundle.join(&r.bundle_native_host))
+            }
+            _ => None,
+        }
     }
     pub fn cli_link(&self) -> Option<PathBuf> {
         self.cli_dir.as_ref().map(|d| d.join("ferb"))
@@ -1685,7 +1708,13 @@ impl Installer {
     /// install.py:767.
     fn install_from_bundle(&mut self, while_stopped: Option<Work<'_>>) -> Result<()> {
         self.install_files()?;
-        self.install_secret_helper()?;
+        if matches!(self.programs, Programs::Rust(_)) {
+            // A2: FERB.app's programs run the helper inside FERB.app, pinned by their own signature; a copy and its pin
+            // left in FERB's home are only something another program could swap or run
+            self.retire_copied_helper();
+        } else {
+            self.install_secret_helper()?;
+        }
         if self.codex_wanted()? {
             self.ensure_codex()?;
         }
@@ -1868,6 +1897,18 @@ impl Installer {
         }
     }
 
+    /// A2: the secret helper an older FERB.app copied into FERB's home, with its pin, removed (FERB.app's programs never
+    /// run it). Nothing else is touched; a file that isn't there is fine.
+    pub fn retire_copied_helper(&mut self) {
+        for name in [
+            "bin/ferb-secrets",
+            "bin/ferb-secrets.requirement",
+            "bin/.ferb-secrets.new",
+        ] {
+            unlink_missing_ok(&self.home.join(name));
+        }
+    }
+
     /// install.py:884.
     pub fn sealed_requirement(&mut self, code: &Path, nested: &str) -> Result<String> {
         let bundle = self
@@ -1920,12 +1961,14 @@ impl Installer {
         if self.native_hosts_dirs.is_empty() {
             return Ok(Vec::new());
         }
+        let direct = self.native_host_direct();
         let (written, failed) = write_native_hosts(
             &self.home,
             &self.native_host_launcher(),
             &self.native_host_exec(),
             &self.extension_ids,
             &self.native_hosts_dirs,
+            direct.as_deref(),
         )?;
         for (d, why) in failed {
             self.notes.push(format!(

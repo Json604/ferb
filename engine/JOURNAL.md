@@ -17045,3 +17045,120 @@ without a reply field the turn reads only "Checking the course site for anything
   later answer, or not at all if no later frame comes; a stop while the architect writes the task ends the turn as
   cancelled without them (they were shown live with the ack).
 - `ferb trace`'s Planner line doesn't show the words; the span's output (`--json`) and the chat.reply record do.
+
+## 2026-11-29 · 307 · The security audit's fixes 1-8: sealed phones, the helper and the native host held to FERB's signature, the peer asked on every call, the run folders closed, the owner's calls FERB.app's, alerts (GATE-630..632, DMN-622, DMN-623, PHN-853, HAND-725)
+
+**Why.** The independent security audit (Fable, 2026-11-29, read-only; the coordinator verified A1, A2, A5) found
+seven ways a program running as the owner gets past FERB; the owner: "AGREE TO ALL" (fixes 1-6, the alerts, and the
+helper answering only FERB's own programs). Each fix is its own decision (owner, his words), with a test shown failing
+without it.
+
+**What.**
+1. **A3, sealed phones (PHN-853).** Migration 0070 adds `phone_devices.seal`: HMAC-SHA256 (ferb-daemon
+   `phone/seal.rs`) under `rows-key` in the phone link's Keychain item (made beside its identity, the daemon's alone:
+   removed from what the helper is handed) over `phones::sealed_text` (id, endpoint, keys, account, lock-off, pairing
+   time, removal; not name or last use). The area seals each row it makes or changes (pair, keys, account, lock-off,
+   fingerprint update); `phones::remove` clears it. `Inner::live` (the gate), `sealed_live` (link.devices, phone.list,
+   the pairing count, the update code, device facts, the 30-day sweep) leave out an unsealed row: journaled
+   `phone.row_refused`, published `security.alert` once per row and seal per run. ferbd `compose/link.rs` `rows_key`:
+   an item with the identity and no rows-key (an older install) seals every row once (`phone.rows_sealed`); the key
+   reaches the area (`Phones::set_row_key`) before the helper starts. Rows before the key is read (phone feature off):
+   listed as stored, never admitted.
+2. **A2, the helper inside FERB.app (GATE-631).** ferb-platform-macos `identity.rs`: a program inside FERB.app
+   (`mode_of_this_process` Bundled) runs `<app>/Contents/Helpers/ferb-secrets`, pinned by `bundled_pin` from its own
+   signature (`security::own_team`): `identifier "com.ferb.secrets" and anchor apple generic and certificate
+   leaf[subject.OU] = "<team>" and info[FERBCallerChecked] = "1"`, ad hoc: the cdhash the app's CodeResources seals.
+   codesign checks it before and the suspended child's running code after, as before. Checkout daemons keep
+   `~/.ferb/bin` and the pin file. ferb-device `install_from_bundle` (Rust): `retire_copied_helper` instead of
+   copying; `native_host_direct`: with the account's own `~/.ferb`, manifests name `Contents/Helpers/ferb-native-host`
+   (no launcher written; the host defaults to ~/.ferb); the daemon's browser area writes the same (`NativeHost.direct`).
+   Why the copy existed: the Python build ran outside any bundle (venv, checkout) and built the helper locally; Keychain
+   trust follows the creator's designated requirement (identifier + team for Developer ID), not its path.
+3. **A5, run folders (GATE-632).** ferb-shell `Sandbox::with_run_folders` (the daemon: `std::env::temp_dir()`, the
+   runtimes' temp_root): deny file-read*/file-write* on `ferb-codex-run-*`, `ferb-claude-run-*`, `ferb-codex-catalog-*`
+   in each form of the folder, after every lift. No roots: Python's profile text (the fixture tests unchanged).
+4. **A4, the peer on every call (DMN-622).** Measured first with a scratch socket (three small C programs, not kept:
+   a connect, a pair, an exec): LOCAL_PEERTOKEN is the current token of the socket's last user (after an exec it names the
+   new program, passing Apple's check; after a child sends, the child); a token read before an exec fails afterwards
+   (pid version); LOCAL_PEERUUID keeps the executable UUID from the use (unchanged by an exec in the same process).
+   ferb-rpc `server.rs`: a dup of the socket (`Peer.probe`) is asked again at every FERB.app-only call and every call
+   of a link or phone session (`same_peer`: the token now must equal the one from the accept), and the check runs on
+   it; a link session whose peer changed ends (`LINK_CHANGED_HANDS`). ferb-platform-macos `peer.rs` `bound_token`:
+   a token only while its process's executable UUID (libproc flavor 17, `PROC_PIDUNIQIDENTIFIERINFO`) equals
+   LOCAL_PEERUUID, with the token's pid version, the token unchanged across the reads.
+5. **A6, the native host (HAND-725).** `Server::set_is_native_host`; `rpc::attach` sets `LinkPeers::native_host`
+   (FERB.app's `Contents/Helpers/ferb-native-host` designated requirement) unless the daemon runs from a checkout;
+   refused with `NOT_FERB_HOST`, told to `on_native_refused` (HAND-406) and as an alert.
+6. **A7 (GATE-633).** `auth::OWNER_AUTHORITY_APP_ONLY`: memory.add, ps.attach, ps.send, settings.set, stop.lift
+   app_only. Callers: FERB.app (FERBWindowStore.swift:159, 390, PanelCoordinator.swift:2121, SetupModel.swift:1040);
+   the models' tools can't (mcp_shim: tools.call, tools.list, ping only, auth.rs table); phones by class (classes.rs
+   241, 242, 256, 316, 361); the `ferb` toolbox loses `ferb memory add` (ferb-device cli/admin.rs:516).
+7. **A1, the helper's caller (GATE-630, supersedes GATE-548).** `secret_helper.swift`: stdin is a socket pair; the
+   caller is the process on the other end, bound as in 4, and must meet the helper's own team with identifier
+   `com.ferb.daemon` (every operation) or `ferb` (present only); else `{"error":…,"refused":"caller"}` before any
+   Keychain call. A team-less helper (development) takes a validly signed caller named com.ferb.daemon, ferbd* or ferb.
+   Store is delete-then-add (T-1071, done) with the item marked (kSecAttrGeneric `ferb:caller-checked`); a lookup
+   re-saves an unmarked item; `migrate` (each daemon start, ferbd `compose/mod.rs`, journaled `secret.helper_migrated`
+   when it did anything) re-saves every unmarked item it reads with no prompt (user interaction off). Each slice embeds
+   an Info.plist (`FERBCallerChecked`, `scripts/secret_helper.py`, pin rebuilt); `scripts/signing.sh` signs it with a
+   designated requirement naming the mark (`ferb_helper_requirement`) and checks it, so a re-saved item trusts no older
+   signed helper. The launcher's stdin is a socket pair (SO_NOSIGPIPE). `Helper::on_not_pinned` (a refused signature)
+   and `HelperFacts.refused` (the helper refused the daemon) feed the alerts; Python's failure facts are unchanged.
+8. **Alerts (DMN-623).** ferbd `compose/alerts.rs`: `security.alert` (and `phone.removed`) to one `alert` notice
+   (every client, for a while, never kept in the chat); app_only_refused journaled `security.app_only_refused` each
+   time, told once an hour per call (`Server::on_app_only_refused`). Not built: config.toml edited outside FERB
+   (T-1355).
+
+**The owner-facing words (built, waiting for his OK, T-1354).**
+- "A phone was paired with FERB: “{name}”. If you didn't pair it, remove it in Settings → Phone."
+- "The phone “{name}” is no longer paired with FERB."
+- "FERB found a phone, “{name}”, in its list that it didn't pair, and won't let it connect. Something on this Mac may
+  have changed FERB's files. If it's your phone, pair it again in Settings → Phone."
+- "FERB didn't use its secrets helper because the helper isn't signed as FERB's. Your saved keys and passwords stay
+  locked; installing FERB again fixes this."
+- "FERB's secrets helper didn't recognise FERB itself, so FERB couldn't reach your saved keys and passwords.
+  Installing FERB again fixes this."
+- "A program that isn't FERB's browser helper tried to connect to FERB as your browser extension. FERB refused it."
+- "A program on this Mac that isn't FERB.app tried to {what}. FERB refused it.", {what}: send FERB a message · answer
+  one of FERB's questions · add something to FERB's memory · let FERB work again after you stopped it · change FERB's
+  settings · use a command FERB is running · change FERB's API keys · delete one of your saved secrets · change FERB's
+  account sign-in · change your paired phones · delete FERB's stored data.
+- Refusal texts a client may show: "the native host isn't FERB's own signed program"; "this connection is no longer
+  the phone link's own"; "the secret helper didn't answer: it found the program that asked isn't one of FERB's own".
+
+**Evidence.**
+- A4 LIVE before, the installed FERB.app 0.28.0 daemon (`~/.ferb/run/ferb.sock`), `examples/exec_peer_probe.rs` (the
+  exec'd FERBNotch is suspended before its first instruction; one `screen_use.status` per attempt; only
+  accepted/refused printed; each P killed by the probe, no process left): control 0 of 2, exec 1 of 10 **accepted**.
+  Stand-in server with HEAD's code (`examples/app_check_server.rs`, Installed mode: the installed app's real
+  designated requirement): child sends 6 of 20, connector sends 1 of 20 accepted. With the fix: 0 of 20 and 0 of 20
+  (twice). The coordinator's after-run on the installed daemon: LIVE-1230.
+- Tests, each shown failing without its fix: ferb-platform-macos tests/rpc.rs (the exec probe against a real server
+  with the lookup slowed so the read is after the exec: HEAD accepted 2 of 2 in both forms; the nc test that a signed
+  program on its own connection stays answered), tests/helper_caller.rs (the real pinned helper, seal only: the old
+  helper failed 4 of the 7 — any program, the toolbox's seal, an exec'd caller, a pipe — the new passes all; the
+  bundled launcher ignores a planted ~/.ferb/bin pair), ferb-rpc tests/peer_checks.rs (5), ferb-shell tests/live.rs
+  `ferbs_own_run_folders…` (real sandbox-exec; fails with the rules off), ferb-daemon tests/phone_seal.rs (3; all fail
+  with `holds` forced true), ferb-store phones (0070), ferbd `compose::link` rows_key and `compose::alerts`, ferb-device
+  installer test, ferb-rpc golden (A7 the named difference; "a stream that fails" replays with FERB.app as caller).
+- Ran: ferb-rpc, ferb-platform-macos, ferb-identity, ferb-shell, ferb-store, ferb-device, ferb-daemon (all binaries),
+  ferbd lib and lifecycle/areas_c/every_method_answers/replay/phone_wired/native_host/link_helper/owner_lines/wiring,
+  ferb-supervisor rpc_server/data_delete/card_sites/sent_from: pass. cargo fmt clean; clippy -D warnings clean on the
+  changed crates; portable check (iOS, Android) clean. `scripts/secret_helper.py --check` and its unittest pass.
+
+**Keychain.** Read-only from the journal (never the Keychain): the owner's FERB items are the phone link's item and
+the FERB account sign-in (account.saved today, not cleared); the Anthropic key was stored and deleted on 11-27; no
+saved logins. Expected prompts at the first start: 0 (the new helper meets those items' recorded designated
+requirement, identifier and team; migrate then re-saves them as its own). Unverified; at worst 2, one per item, at
+the first read (migrate never prompts).
+
+**Fixed against Python.** A4 (once per connection), A7 (no app check), A5 (TMPDIR open), A1/A2 (any caller; helper and
+pin in the home), A6 (parent and origin only): PLAN's table.
+
+**Open / unverified.** Not run against the Keychain or with the Developer ID: the prompts, the ACL a delete-then-add
+leaves, migrate, the team rule (only the team-less rule ran), signing.sh's custom requirement (it compiles; the
+info-plist mark was checked ad hoc). Residual (T-1356): a program that stamps FERB's executable UUID into its own and
+wins its exec race passes A4's and A1's binding; a Mach audit trailer would close it. A row planted before this upgrade
+is sealed with the owner's; a sealed row saved before its removal and put back passes for whoever holds its keys.
+After a downgrade an older helper is asked for every re-saved item. ferb-link tests/real_daemon.rs (one line) not
+compiled (excluded crate, disk). The rest of the workspace's tests not run. LIVE-1230..1231 wait for the owner.

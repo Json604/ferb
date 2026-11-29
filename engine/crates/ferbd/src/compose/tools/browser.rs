@@ -907,7 +907,13 @@ pub fn wire_refusals(p: &Parts, server: &ferb_rpc::Server, repeats: &ferb_daemon
     });
     hub.set_hooks(hooks);
     let h = hub.clone();
-    server.on_native_refused(move |why, origin| h.note_host_refusal(why, origin));
+    server.on_native_refused(move |why, origin| {
+        // fix 8 (A6): a program that isn't FERB's signed native host, told to the owner
+        if why == ferb_rpc::server::NOT_FERB_HOST {
+            crate::compose::alerts::raise(None, "native_host_refused", Map::new());
+        }
+        h.note_host_refusal(why, origin)
+    });
 }
 
 impl Browsers {
@@ -1457,6 +1463,9 @@ pub fn browsers_deps(
         native_host: b::NativeHost {
             launcher: s.home.join("bin/ferb-native-host"),
             exec_part: ferb_device::py::shlex_quote(&relay.to_string_lossy()),
+            // A6: FERB.app with the account's own home: the manifests name the host inside FERB.app
+            direct: (opts.app_bundle.is_some() && s.home == opts.user_home.join(".ferb"))
+                .then(|| relay.clone()),
         },
         chrome_data: opts
             .user_home

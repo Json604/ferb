@@ -9,7 +9,7 @@
 //! - Each value is the Keychain item with service `ferb.owner-secrets` and the account the file
 //!   names; a new entry's account is `"<place> · <name>"` (`owner_secrets.py:342`).
 //!
-//! Decisions: GATE-548 (the helper makes and reads the items), GATE-2 and APP-2 (delete, never
+//! Decisions: GATE-630 (the helper makes and reads the items), GATE-2 and APP-2 (delete, never
 //! reading), GATE-206 and GATE-219 (a card detail fills only its own kind of field), GATE-601 (owner),
 //! GATE-602, GATE-603 and GATE-604 (the owner's personal identifiers: one record for any site, sealed from
 //! a chat message, shown to the AI only on the owner's word).

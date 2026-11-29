@@ -23,6 +23,11 @@ pub const HELPER: &str = "Contents/Helpers/ferb-link";
 pub const HELPER_ID: &str = "com.ferb.link";
 /// What a daemon run from a source checkout accepts.
 pub const DEV_REQUIREMENT: &str = r#"identifier "com.ferb.link""#;
+/// Where FERB's browser native host sits inside FERB.app; the same check admits it (security audit 2026-11-29, A6:
+/// before, only its parent and the extension origin it named were looked at).
+pub const NATIVE_HOST: &str = "Contents/Helpers/ferb-native-host";
+/// What a daemon run from a source checkout accepts as the native host: its signing identifier.
+pub const NATIVE_HOST_DEV_REQUIREMENT: &str = r#"identifier "ferb-native-host""#;
 
 /// What changes when the helper is re-signed or replaced: its path, inode, size and modification time.
 type Stamp = (PathBuf, u64, u64, i128);
@@ -33,12 +38,16 @@ fn stamp(path: &Path) -> Option<Stamp> {
     Some((path.to_path_buf(), stat.ino(), stat.size(), modified))
 }
 
-/// `LinkPeers::check(token)`: whether the process behind this audit token is the phone link's helper. The requirement
-/// is derived again whenever the helper on disk changes (an update), and a token's verdict is kept until then.
+/// `LinkPeers::check(token)`: whether the process behind this audit token is the phone link's helper (or, built with
+/// [`LinkPeers::native_host`], FERB's native host). The requirement is derived again whenever the helper on disk
+/// changes (an update), and a token's verdict is kept until then.
 pub struct LinkPeers<S: Security> {
     mode: Mode,
     candidates: Vec<PathBuf>,
     security: S,
+    /// The helper's place inside FERB.app, and what a checkout accepts instead.
+    helper: &'static str,
+    dev: &'static str,
     requirement: Option<S::Requirement>,
     stamp: Option<Option<Stamp>>,
     seen: HashMap<AuditToken, bool>,
@@ -51,10 +60,34 @@ impl<S: Security> LinkPeers<S> {
 
     /// With other places to look for the installed FERB.app (tests).
     pub fn with_candidates(mode: Mode, security: S, candidates: Vec<PathBuf>) -> Self {
+        Self::for_helper(mode, security, candidates, HELPER, DEV_REQUIREMENT)
+    }
+
+    /// FERB's native host inside FERB.app, by its own signature (A6).
+    pub fn native_host(mode: Mode, security: S) -> Self {
+        Self::for_helper(
+            mode,
+            security,
+            default_candidates(),
+            NATIVE_HOST,
+            NATIVE_HOST_DEV_REQUIREMENT,
+        )
+    }
+
+    /// The helper at `helper` inside FERB.app (`dev`: what a checkout accepts), with these places for FERB.app.
+    pub fn for_helper(
+        mode: Mode,
+        security: S,
+        candidates: Vec<PathBuf>,
+        helper: &'static str,
+        dev: &'static str,
+    ) -> Self {
         LinkPeers {
             mode,
             candidates,
             security,
+            helper,
+            dev,
             requirement: None,
             stamp: None,
             seen: HashMap::new(),
@@ -68,7 +101,7 @@ impl<S: Security> LinkPeers<S> {
             Mode::Installed => installed_app(&self.candidates),
             Mode::Checkout => None,
         };
-        app.map(|app| app.join(HELPER))
+        app.map(|app| app.join(self.helper))
     }
 
     fn derive(&mut self) {
@@ -80,7 +113,7 @@ impl<S: Security> LinkPeers<S> {
         self.stamp = Some(now.clone());
         self.seen.clear();
         self.requirement = match (&self.mode, helper) {
-            (Mode::Checkout, _) => self.security.requirement(DEV_REQUIREMENT),
+            (Mode::Checkout, _) => self.security.requirement(self.dev),
             // a helper that isn't there has no requirement: nobody passes
             (_, Some(helper)) if now.is_some() => self.security.designated(&helper),
             _ => None,
@@ -175,6 +208,56 @@ mod tests {
         assert!(!peers.check(Some(&token(2))), "FERB.app is not the helper");
         assert!(!peers.check(Some(&token(3))));
         assert!(!peers.check(None));
+    }
+
+    /// A6: the native host is held to its own signature inside FERB.app, as the link helper is to its own; neither
+    /// passes for the other.
+    // decision: HAND-725
+    #[test]
+    fn the_native_host_check_is_the_native_host_s_own_signature() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("FERB.app");
+        std::fs::create_dir_all(app.join("Contents/Helpers")).unwrap();
+        std::fs::write(app.join(NATIVE_HOST), b"host").unwrap();
+        std::fs::write(app.join(HELPER), b"helper").unwrap();
+        let fake = Fake::default();
+        fake.signed.borrow_mut().insert(
+            token(1),
+            format!("designated {}", app.join(NATIVE_HOST).display()),
+        );
+        fake.signed.borrow_mut().insert(
+            token(2),
+            format!("designated {}", app.join(HELPER).display()),
+        );
+        let mut host = LinkPeers::for_helper(
+            Mode::Bundled(app.clone()),
+            fake.clone(),
+            vec![],
+            NATIVE_HOST,
+            NATIVE_HOST_DEV_REQUIREMENT,
+        );
+        assert!(host.check(Some(&token(1))));
+        assert!(
+            !host.check(Some(&token(2))),
+            "the link helper is not the host"
+        );
+        assert!(!host.check(Some(&token(3))) && !host.check(None));
+        let mut link = LinkPeers::with_candidates(Mode::Bundled(app), fake.clone(), vec![]);
+        assert!(
+            !link.check(Some(&token(1))),
+            "the host is not the link helper"
+        );
+        fake.signed
+            .borrow_mut()
+            .insert(token(4), NATIVE_HOST_DEV_REQUIREMENT.to_owned());
+        let mut dev = LinkPeers::for_helper(
+            Mode::Checkout,
+            fake,
+            vec![],
+            NATIVE_HOST,
+            NATIVE_HOST_DEV_REQUIREMENT,
+        );
+        assert!(dev.check(Some(&token(4))));
     }
 
     #[test]

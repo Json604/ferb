@@ -150,7 +150,7 @@ pub const METHODS: &[Method] = &[
     m("link.pair_request", &[Role::Link], false),
     m("link.pair_wait", &[Role::Link], false),
     m("logs.subscribe", &[Role::Cli], false),
-    m("memory.add", &[Role::Cli], false),
+    m("memory.add", &[Role::Cli], true),
     m("memory.edit", &[Role::Cli], false),
     m("memory.forget", &[Role::Cli], false),
     m("memory.import.cancel", &[Role::Cli], false),
@@ -224,10 +224,10 @@ pub const METHODS: &[Method] = &[
     // HAND-625: the owner's project folders in Settings, FERB.app's own. Not Python's: PROJECT_ADDITIONS.
     m("projects.list", &[Role::Cli], true),
     m("projects.remove", &[Role::Cli], true),
-    m("ps.attach", &[Role::Cli], false),
+    m("ps.attach", &[Role::Cli], true),
     m("ps.kill", &[Role::Cli], false),
     m("ps.list", &[Role::Cli], false),
-    m("ps.send", &[Role::Cli], false),
+    m("ps.send", &[Role::Cli], true),
     m("questions.picture", &[Role::Cli], true),
     m("recovery.list", &[Role::Cli], false),
     m("recovery.restore", &[Role::Cli], false),
@@ -263,7 +263,7 @@ pub const METHODS: &[Method] = &[
     m("sense.resume", &[Role::Cli], false),
     m("sense.status", &[Role::Cli], false),
     m("settings.get", &[Role::Cli], false),
-    m("settings.set", &[Role::Cli], false),
+    m("settings.set", &[Role::Cli], true),
     m("setup.browser_open", &[Role::Cli], false),
     m("setup.browser_pair", &[Role::Cli], false),
     m("setup.browsers", &[Role::Cli], false),
@@ -276,7 +276,7 @@ pub const METHODS: &[Method] = &[
     // DMN-598: FERB.app's Uninstall has the daemon remove FERB's browser files. Not Python's: UNINSTALL_ADDITIONS.
     m("setup.uninstall_browser_files", &[Role::Cli], true),
     m("stop.engage", &[Role::Cli], false),
-    m("stop.lift", &[Role::Cli], false),
+    m("stop.lift", &[Role::Cli], true),
     m("task.stop", &[Role::Cli], false),
     m("tasks.list", &[Role::Cli], false),
     m("tasks.preview", &[Role::Cli], true),
@@ -319,6 +319,19 @@ pub const IDENTIFIER_ADDITIONS: [&str; 2] = ["secrets.mask", "secrets.unmask"];
 /// check's box) come only from FERB.app (`app_only`), never from any other program running as the owner. Python had
 /// them for the cli role without the app check (the one named difference from its recorded table).
 pub const OWNER_APP_ONLY: [&str; 4] = ["chat.answer", "chat.approve", "chat.correct", "chat.send"];
+
+/// Security audit 2026-11-29, A7 (the owner: "AGREE TO ALL"): calls that act with the owner's authority are FERB.app's
+/// alone (`app_only`): a memory the owner stated (stored as `owner_stated`), lifting a stop, changing a setting, and
+/// a running command's output and typing into it. Any other program running as the owner is refused them; a paired
+/// phone keeps them by their classes (sensitive, signed). Python had them for the cli role without the app check (a
+/// named difference from its recorded table, as `OWNER_APP_ONLY`). The `ferb` toolbox loses `ferb memory add`.
+pub const OWNER_AUTHORITY_APP_ONLY: [&str; 5] = [
+    "memory.add",
+    "ps.attach",
+    "ps.send",
+    "settings.set",
+    "stop.lift",
+];
 
 /// The methods of FERB.app's stored-data viewer and the owner's delete (STORE-423, STORE-424): FERB.app's own
 /// (`app_only`), never a tool's, the phone's or a command line's.
@@ -802,6 +815,20 @@ mod tests {
     #[test]
     fn the_owners_words_and_answers_are_ferb_app_s_alone() {
         for name in OWNER_APP_ONLY {
+            assert!(allowed(Role::Cli, name), "{name}");
+            assert!(app_only(name), "{name}");
+            assert!(
+                !allowed(Role::McpShim, name) && !allowed(Role::NativeHost, name),
+                "{name}"
+            );
+        }
+    }
+
+    /// A7: the calls that act with the owner's authority are FERB.app's alone, never a model's tools or the extension's.
+    // decision: GATE-633
+    #[test]
+    fn the_owner_s_authority_is_ferb_app_s_alone() {
+        for name in OWNER_AUTHORITY_APP_ONLY {
             assert!(allowed(Role::Cli, name), "{name}");
             assert!(app_only(name), "{name}");
             assert!(

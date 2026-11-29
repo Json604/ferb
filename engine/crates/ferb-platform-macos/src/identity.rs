@@ -22,6 +22,15 @@
 //!   source"). Only then is it resumed and given the request; otherwise it is killed, unread and
 //!   unrun, and the call is refused as a refused signature is. The pid cannot name another process
 //!   meanwhile: this process is its parent and has not reaped it.
+//! - Which helper and which pin (security audit 2026-11-29, A2): a daemon or `ferb` program inside FERB.app runs the
+//!   helper inside that same FERB.app (`Contents/Helpers/ferb-secrets`), held to a pin made from this program's own
+//!   signature: the helper's identifier, FERB's Developer ID team this program is signed by, and the Info.plist mark
+//!   only the helper that checks its caller carries (an ad-hoc build: the helper's code hash as FERB.app's own
+//!   signature seals it). Nothing in FERB's home is read for it: before, the program and its pin were both files in
+//!   `~/.ferb/bin`, which any program running as the owner could swap together. Only a daemon run from a checkout's
+//!   build folder still runs `<home>/bin/ferb-secrets` with setup's pin file.
+//! - The request goes on one end of a socket pair, not a pipe: the helper asks the kernel who is on the other end
+//!   and answers only FERB's own signed programs (A1, `engine/runtime/identity/secret_helper.swift`).
 
 use std::{
     ffi::{CString, OsString},
@@ -44,20 +53,28 @@ use ferb_identity::{
 };
 use zeroize::Zeroizing;
 
-use crate::security::{running_code_satisfies, SecurityFramework};
-use ferb_rpc::app_peer::Security;
+use crate::security::{own_team, running_code_satisfies, SecurityFramework};
+use ferb_rpc::app_peer::{mode_of_this_process, Mode, Security};
 
 /// `helper.py:34`. An absolute path: `PATH` is never searched for the verifier.
 const CODESIGN: &str = "/usr/bin/codesign";
 /// Where setup writes the pin, beside the helper (`helper.py:32`).
 const PIN_FILE: &str = "ferb-secrets.requirement";
 const UNAVAILABLE: &str = "the signed secret helper is unavailable; owner setup is required";
-const NOT_PINNED: &str = "the secret helper signature does not match the installed identity";
+/// Why a helper that isn't the pinned code is refused (fix 8's alert hears it from the failure hook).
+pub const NOT_PINNED: &str = ferb_identity::helper::HELPER_NOT_PINNED;
+/// Where the helper is inside FERB.app.
+pub const BUNDLED_HELPER: &str = "Contents/Helpers/ferb-secrets";
+/// The helper's signing identifier.
+pub const HELPER_ID: &str = "com.ferb.secrets";
+/// The Info.plist key only the helper that checks its caller has (A1); its designated requirement names it too, so an
+/// older signed helper is trusted by no item it re-saved.
+pub const CALLER_CHECKED: &str = "FERBCallerChecked";
 
 /// The only environment the helper and `codesign` get: where the login keychain is found and
 /// what Foundation reads at start. Python's `subprocess.run` hands the daemon's whole environment
 /// on (`helper.py:42`); nothing FERB needs from the helper depends on the rest, and a provider
-/// key in the daemon's environment has no business in a child (decision: GATE-548).
+/// key in the daemon's environment has no business in a child (decision: GATE-630).
 pub const PASSED_ENV: [&str; 5] = [
     "HOME",
     "USER",
@@ -67,12 +84,68 @@ pub const PASSED_ENV: [&str; 5] = [
 ];
 
 /// The Mac's [`Launcher`]: `codesign` against the pin, then the helper as a child process.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SignedHelper;
+#[derive(Clone, Debug, Default)]
+pub struct SignedHelper {
+    /// The FERB.app this program runs from, whose own helper it runs (A2); `None`: a checkout's, from FERB's home.
+    bundle: Option<PathBuf>,
+}
 
-/// The helper of the FERB home `home`, verified and run as the Mac does.
+impl SignedHelper {
+    /// The helper this program runs: its own FERB.app's when it runs from one, else the one in `home`.
+    pub fn for_this_process(home: &Path) -> SignedHelper {
+        match mode_of_this_process(home) {
+            Mode::Bundled(app) => SignedHelper::bundled(app),
+            _ => SignedHelper { bundle: None },
+        }
+    }
+
+    /// The helper inside the FERB.app at `app`, pinned by this program's own signature (tests name their own bundle).
+    pub fn bundled(app: impl Into<PathBuf>) -> SignedHelper {
+        SignedHelper {
+            bundle: Some(app.into()),
+        }
+    }
+
+    /// The pin this program holds its FERB.app's helper to; `None` when it can't be made (refused, as no pin is).
+    fn bundled_pin(&self, app: &Path) -> Option<String> {
+        bundled_pin(own_team().as_deref(), app)
+    }
+}
+
+/// The pin of the helper inside `app` for a program signed by `team` (A2): its identifier, the team, and the mark only
+/// the helper that checks its caller has; with no team (an ad-hoc build), its exact code as `app`'s signature seals
+/// it.
+pub fn bundled_pin(team: Option<&str>, app: &Path) -> Option<String> {
+    match team {
+        Some(team) if !team.is_empty() && team.chars().all(|c| c.is_ascii_alphanumeric()) => Some(format!(
+            "identifier \"{HELPER_ID}\" and anchor apple generic and certificate leaf[subject.OU] = \"{team}\" and \
+             info[{CALLER_CHECKED}] = \"1\""
+        )),
+        Some(_) => None,
+        None => sealed_cdhash(app, "Helpers/ferb-secrets").map(|hash| format!("cdhash H\"{hash}\"")),
+    }
+}
+
+/// The code hash `app`'s own signature seals for `nested` (its CodeResources' `files2`), lowercase hex.
+pub fn sealed_cdhash(app: &Path, nested: &str) -> Option<String> {
+    let seal = plist::Value::from_file(app.join("Contents/_CodeSignature/CodeResources")).ok()?;
+    let data = seal
+        .as_dictionary()?
+        .get("files2")?
+        .as_dictionary()?
+        .get(nested)?
+        .as_dictionary()?
+        .get("cdhash")?
+        .as_data()?;
+    Some(data.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// The helper of the FERB home `home`, verified and run as the Mac does: this program's own FERB.app's helper when it
+/// runs from one.
 pub fn helper(home: impl Into<PathBuf>) -> Helper {
-    Helper::new(home, Arc::new(SignedHelper))
+    let home = home.into();
+    let launcher = SignedHelper::for_this_process(&home);
+    Helper::new(home, Arc::new(launcher))
 }
 
 /// The store Python's `OwnerSecrets(home)` is: values through the signed helper of `home`.
@@ -90,12 +163,26 @@ pub fn chrome_data() -> PathBuf {
 impl Launcher for SignedHelper {
     /// `helper.py:29-38`: the helper's path, only once `codesign` accepted it against the pin.
     fn verified(&self, home: &Path) -> Result<PathBuf> {
-        let binary = home.join("bin").join("ferb-secrets");
-        let requirement = home.join("bin").join(PIN_FILE);
-        if !binary.is_file() || !requirement.is_file() {
-            return Err(Error::Refused(UNAVAILABLE.into()));
-        }
-        let pin = fs::read_to_string(&requirement)?;
+        let (binary, pin) = match &self.bundle {
+            Some(app) => {
+                let binary = app.join(BUNDLED_HELPER);
+                if !binary.is_file() {
+                    return Err(Error::Refused(UNAVAILABLE.into()));
+                }
+                let pin = self
+                    .bundled_pin(app)
+                    .ok_or_else(|| Error::Refused(NOT_PINNED.into()))?;
+                (binary, pin)
+            }
+            None => {
+                let binary = home.join("bin").join("ferb-secrets");
+                let requirement = home.join("bin").join(PIN_FILE);
+                if !binary.is_file() || !requirement.is_file() {
+                    return Err(Error::Refused(UNAVAILABLE.into()));
+                }
+                (binary, fs::read_to_string(&requirement)?)
+            }
+        };
         let mut check = Command::new(CODESIGN);
         check
             .args(codesign_args(&pin, &binary))
@@ -114,7 +201,16 @@ impl Launcher for SignedHelper {
     /// and the answer is `Error::Refused`, carried in the `io::Error` (`ferb_identity::Error`'s
     /// `From<io::Error>` gives it back as the refusal).
     fn run(&self, program: &Path, body: &[u8]) -> io::Result<(bool, Zeroizing<Vec<u8>>)> {
-        run(program, body)
+        let pin = match &self.bundle {
+            Some(app) => self.bundled_pin(app).ok_or_else(|| refused(NOT_PINNED))?,
+            // the pin as it is now, read beside the program, as `verified` read it
+            None => program
+                .parent()
+                .map(|bin| bin.join(PIN_FILE))
+                .and_then(|file| fs::read_to_string(file).ok())
+                .ok_or_else(|| refused(UNAVAILABLE))?,
+        };
+        run(program, &pin, body)
     }
 }
 
@@ -145,15 +241,9 @@ fn scrub_env(command: &mut Command) {
 /// but 0, a signal included) and what it wrote on stdout. No argument, private pipes, stderr
 /// discarded, only the three standard descriptors inherited (Python's `close_fds=True`). The
 /// request is written only once the started program is known to be the pinned code.
-fn run(binary: &Path, body: &[u8]) -> io::Result<(bool, Zeroizing<Vec<u8>>)> {
-    // the pin as it is now, read beside the program, as `verified` read it
-    let pin = binary
-        .parent()
-        .map(|bin| bin.join(PIN_FILE))
-        .and_then(|file| fs::read_to_string(file).ok())
-        .ok_or_else(|| refused(UNAVAILABLE))?;
+fn run(binary: &Path, pin: &str, body: &[u8]) -> io::Result<(bool, Zeroizing<Vec<u8>>)> {
     let requirement = SecurityFramework
-        .requirement(py::strip(&pin))
+        .requirement(py::strip(pin))
         .ok_or_else(|| refused(NOT_PINNED))?;
     let mut child = Suspended::spawn(binary)?;
     if !running_code_satisfies(child.pid, &requirement) {
@@ -181,6 +271,36 @@ struct Suspended {
     stdin: Option<OwnedFd>,
     stdout: Option<OwnedFd>,
     reaped: bool,
+}
+
+/// A connected socket pair (the helper's stdin, A1: the helper asks the kernel who is on this end), both
+/// close-on-exec; this end never raises SIGPIPE when the helper has gone.
+fn socket_pair() -> io::Result<(OwnedFd, OwnedFd)> {
+    let mut fds = [0; 2];
+    // SAFETY: `fds` is a valid place for two descriptors.
+    if unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, fds.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `socketpair` succeeded, so both are open descriptors this code alone owns.
+    let (ours, theirs) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
+    for fd in [&ours, &theirs] {
+        // SAFETY: an open descriptor; F_SETFD only sets its close-on-exec flag.
+        if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    let on: libc::c_int = 1;
+    // SAFETY: an open socket and a c_int option value of the size passed.
+    unsafe {
+        libc::setsockopt(
+            ours.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_NOSIGPIPE,
+            (&raw const on).cast(),
+            std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+        )
+    };
+    Ok((theirs, ours))
 }
 
 /// A descriptor pair from `pipe`, both close-on-exec (only the dups the spawn makes reach the
@@ -226,7 +346,7 @@ impl Suspended {
         let argv = [path.as_ptr().cast_mut(), ptr::null_mut()];
         let mut envp: Vec<*mut libc::c_char> = env.iter().map(|e| e.as_ptr().cast_mut()).collect();
         envp.push(ptr::null_mut());
-        let (stdin_read, stdin_write) = pipe()?;
+        let (stdin_read, stdin_write) = socket_pair()?;
         let (stdout_read, stdout_write) = pipe()?;
         let null = c"/dev/null";
         let mut actions: libc::posix_spawn_file_actions_t = ptr::null_mut();

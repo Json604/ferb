@@ -188,16 +188,19 @@ fn a_fresh_store_is_the_one_python_makes() {
     // 0069 (PHN-846): whether the owner turned a phone's app lock off, a column of 0065's phone_devices
     let lock_off = ferb_store::phones::LOCK_OFF_VERSION;
     assert_eq!(lock_off, account + 1);
+    // 0070 (the security audit's A3): each paired phone's seal, a column of 0065's phone_devices
+    let seal = ferb_store::phones::SEAL_VERSION;
+    assert_eq!(seal, lock_off + 1);
 
     assert_eq!(
-        applied[applied.len() - 7..],
-        [stage_2, gaps, phones, repair, memory, account, lock_off]
+        applied[applied.len() - 8..],
+        [stage_2, gaps, phones, repair, memory, account, lock_off, seal]
     );
-    assert_eq!(json!(applied[..applied.len() - 7]), python["applied"]);
-    assert_eq!(known_schema(), lock_off);
+    assert_eq!(json!(applied[..applied.len() - 8]), python["applied"]);
+    assert_eq!(known_schema(), seal);
     assert_eq!(json!(stage_2 - 1), python["known_schema"]);
     let versions = rust["schema_version"].as_array().unwrap();
-    let (before, last) = versions.split_at(versions.len() - 7);
+    let (before, last) = versions.split_at(versions.len() - 8);
     assert_eq!(last[0][0], json!(stage_2));
     assert_eq!(last[1][0], json!(gaps));
     assert_eq!(last[2][0], json!(phones));
@@ -205,6 +208,7 @@ fn a_fresh_store_is_the_one_python_makes() {
     assert_eq!(last[4][0], json!(memory));
     assert_eq!(last[5][0], json!(account));
     assert_eq!(last[6][0], json!(lock_off));
+    assert_eq!(last[7][0], json!(seal));
     assert_eq!(
         json!(before),
         python["schema_version"],
@@ -726,9 +730,9 @@ fn a_populated_store_at_0063_upgrades_to_take_done_with_gaps() {
     let tasks_before = dump(c, "SELECT rowid, * FROM tasks ORDER BY rowid");
     let context_before = dump(c, "SELECT rowid, * FROM task_context ORDER BY rowid");
 
-    // 0065 (T-1202, the paired phones), 0066 (APP-979, chat_history's copies), 0067 (MEM-436), 0068 (PHN-828) and
-    // 0069 (PHN-846) follow
-    assert_eq!(db.migrate().unwrap(), vec![64, 65, 66, 67, 68, 69]);
+    // 0065 (T-1202, the paired phones), 0066 (APP-979, chat_history's copies), 0067 (MEM-436), 0068 (PHN-828), 0069
+    // (PHN-846) and 0070 (the security audit's A3) follow
+    assert_eq!(db.migrate().unwrap(), vec![64, 65, 66, 67, 68, 69, 70]);
     let c = db.conn();
     assert_eq!(
         dump(c, "SELECT rowid, * FROM tasks ORDER BY rowid"),

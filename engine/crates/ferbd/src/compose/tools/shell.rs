@@ -147,12 +147,17 @@ pub fn manager(
         }
     };
     let port = proxy.as_ref().map(|p| p.port());
-    let sandbox = Arc::new(ferb_shell::sandbox::Sandbox::new(
-        protection.clone(),
-        opts.home.join("run").join("sandbox"),
-        Arc::new(move || port),
-        Some(ferb_core::paths::socket_path(&opts.home)),
-    ));
+    let sandbox = Arc::new(
+        ferb_shell::sandbox::Sandbox::new(
+            protection.clone(),
+            opts.home.join("run").join("sandbox"),
+            Arc::new(move || port),
+            Some(ferb_core::paths::socket_path(&opts.home)),
+        )
+        // A5: where the Codex and Claude runs make their folders (their hosts' temp_root, the process's temporary
+        // folder)
+        .with_run_folders(vec![std::env::temp_dir()]),
+    );
     sandbox.sweep();
     let contained = sandbox.available();
     if !contained.0 {

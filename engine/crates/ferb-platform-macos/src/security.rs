@@ -229,6 +229,7 @@ pub(crate) fn running_code_satisfies(pid: libc::pid_t, requirement: &Requirement
 #[link(name = "Security", kind = "framework")]
 extern "C" {
     static kSecCodeInfoCertificates: CFTypeRef;
+    static kSecCodeInfoTeamIdentifier: CFTypeRef;
     fn SecCodeCopySelf(flags: u32, code: *mut CFTypeRef) -> OSStatus;
     fn SecCodeCopySigningInformation(code: CFTypeRef, flags: u32, info: *mut CFTypeRef)
         -> OSStatus;
@@ -242,6 +243,8 @@ extern "C" {
     fn CFArrayGetValueAtIndex(array: CFTypeRef, index: isize) -> CFTypeRef;
     fn CFDataGetLength(data: CFTypeRef) -> isize;
     fn CFDataGetBytePtr(data: CFTypeRef) -> *const u8;
+    fn CFStringGetCString(string: CFTypeRef, buffer: *mut c_char, size: isize, encoding: u32)
+        -> u8;
 }
 
 extern "C" {
@@ -285,6 +288,41 @@ pub fn own_leaf_sha1() -> Option<String> {
     // SAFETY: `len` bytes at `bytes` (the certificate's DER), a 20-byte digest buffer.
     unsafe { CC_SHA1(bytes.cast(), len as u32, md.as_mut_ptr()) };
     Some(md.iter().map(|b| format!("{b:02X}")).collect())
+}
+
+/// The Developer ID team this running program is signed by (`kSecCodeInfoTeamIdentifier`); `None` for an ad-hoc
+/// signature or another certificate, or when it can't be read.
+pub fn own_team() -> Option<String> {
+    let mut code: CFTypeRef = ptr::null();
+    // SAFETY: `code` is a valid place for one pointer; on success an owned SecCode for this process.
+    let status = unsafe { SecCodeCopySelf(NO_FLAGS, &mut code) };
+    let code = Owned::new(code)?;
+    if status != 0 {
+        return None;
+    }
+    let mut info: CFTypeRef = ptr::null();
+    // SAFETY: a live SecCode; kSecCSSigningInformation (2) asks for the team among the rest; `info` receives an owned
+    // dict.
+    let status = unsafe { SecCodeCopySigningInformation(code.0, 2, &mut info) };
+    let info = Owned::new(info)?;
+    if status != 0 {
+        return None;
+    }
+    // SAFETY: a live CFDictionary and a framework constant key; the value is borrowed (Get rule).
+    let team = unsafe { CFDictionaryGetValue(info.0, kSecCodeInfoTeamIdentifier) };
+    if team.is_null() {
+        return None;
+    }
+    let mut buf = [0 as c_char; 64];
+    // SAFETY: `team` is the CFString the dictionary holds (borrowed while `info` lives); `buf` is 64 writable bytes.
+    let ok = unsafe { CFStringGetCString(team, buf.as_mut_ptr(), buf.len() as isize, UTF8) };
+    if ok == 0 {
+        return None;
+    }
+    // SAFETY: CFStringGetCString wrote a NUL-terminated string into `buf`.
+    let text = unsafe { std::ffi::CStr::from_ptr(buf.as_ptr()) };
+    let text = text.to_str().ok()?.to_owned();
+    (!text.is_empty()).then_some(text)
 }
 
 /// The running code the guest attribute `key` with `value` names.

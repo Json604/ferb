@@ -297,10 +297,7 @@ impl Phones {
     /// longer than the keep (PHN-523) goes here.
     pub fn device_views(&self) -> Vec<PhoneView> {
         let inner = &self.inner;
-        let phones = {
-            let db = lock(&inner.seams.db);
-            ferb_store::phones::live(db.conn()).unwrap_or_default()
-        };
+        let phones = inner.sealed_live().unwrap_or_default();
         let now = inner.mono();
         let keep = inner.limits.unlock_max_s;
         let connected: HashMap<String, bool> = {

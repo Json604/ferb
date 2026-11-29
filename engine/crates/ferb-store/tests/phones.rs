@@ -57,7 +57,9 @@ fn a_store_at_0064_upgrades_with_its_rows_kept_and_no_phones() {
             // 0068 (PHN-828): each pairing's FERB account
             phones::ACCOUNT_VERSION,
             // 0069 (PHN-846): whether the owner turned the phone's app lock off
-            phones::LOCK_OFF_VERSION
+            phones::LOCK_OFF_VERSION,
+            // 0070 (the security audit's A3): each row's seal
+            phones::SEAL_VERSION
         ]
     );
     assert_eq!(journal(&db), before);
@@ -209,7 +211,11 @@ fn a_phone_paired_before_accounts_keeps_its_row_with_no_account_and_a_new_pairin
         .unwrap();
     assert_eq!(
         db.migrate().unwrap(),
-        vec![phones::ACCOUNT_VERSION, phones::LOCK_OFF_VERSION]
+        vec![
+            phones::ACCOUNT_VERSION,
+            phones::LOCK_OFF_VERSION,
+            phones::SEAL_VERSION
+        ]
     );
     let old = phones::by_endpoint(db.conn(), "old").unwrap().unwrap();
     assert_eq!(old.name, "Old phone");
@@ -243,7 +249,10 @@ fn the_lock_off_mark_starts_off_is_kept_per_phone_and_goes_with_a_removal_or_a_n
             [],
         )
         .unwrap();
-    assert_eq!(db.migrate().unwrap(), vec![phones::LOCK_OFF_VERSION]);
+    assert_eq!(
+        db.migrate().unwrap(),
+        vec![phones::LOCK_OFF_VERSION, phones::SEAL_VERSION]
+    );
     let old = phones::by_endpoint(db.conn(), "old").unwrap().unwrap();
     assert!(!old.lock_off);
     assert_eq!(old.account_id.as_deref(), Some("acct-1"));
@@ -287,4 +296,53 @@ fn the_lock_off_mark_starts_off_is_kept_per_phone_and_goes_with_a_removal_or_a_n
         .unwrap()
         .unwrap();
     assert!(!again.lock_off, "a new pairing starts with the lock on");
+}
+
+/// Migration 0070 (security audit 2026-11-29, A3): a store at 0069 with a paired phone upgrades with the phone kept as
+/// it was and no seal yet (the daemon seals it once, from the link's key); a seal is kept per row, cleared by the row's
+/// removal, and covers what makes the pairing, not its name or last use.
+// decision: PHN-853
+// decision: STORE-403
+#[test]
+fn the_seal_column_starts_empty_is_kept_per_row_and_goes_with_a_removal() {
+    let tmp = TempDir::new().unwrap();
+    let db = Db::open(tmp.path().join("ferb.db")).unwrap();
+    let upto: Vec<Migration> = Migration::embedded()
+        .into_iter()
+        .filter(|m| m.name.as_ref() < "0070")
+        .collect();
+    db.migrate_files(&upto).unwrap();
+    db.conn()
+        .execute(
+            "INSERT INTO phone_devices (endpoint, name, app, unlock_pub, paired_at, last_seen, account_id) \
+             VALUES ('old', 'Old phone', 'FERB for Android', 'lock-key', '2026-11-16T10:00:00+05:30', \
+             '2026-11-16T10:00:00+05:30', 'acct-1')",
+            [],
+        )
+        .unwrap();
+    assert_eq!(db.migrate().unwrap(), vec![phones::SEAL_VERSION]);
+    let old = phones::by_endpoint(db.conn(), "old").unwrap().unwrap();
+    assert_eq!(old.seal, None);
+    assert_eq!(old.account_id.as_deref(), Some("acct-1"));
+    phones::set_seal(db.conn(), old.id, Some("sealed")).unwrap();
+    assert_eq!(
+        phones::by_id(db.conn(), old.id)
+            .unwrap()
+            .unwrap()
+            .seal
+            .as_deref(),
+        Some("sealed")
+    );
+    // the text a seal covers: not the name or last use, but the keys and the removal
+    let text = phones::sealed_text(&old);
+    let mut renamed = old.clone();
+    renamed.name = "New name".into();
+    renamed.last_seen = "2026-11-20T10:00:00+05:30".into();
+    assert_eq!(phones::sealed_text(&renamed), text);
+    let mut keyed = old.clone();
+    keyed.device_pub = Some("planted".into());
+    assert_ne!(phones::sealed_text(&keyed), text);
+    phones::remove(db.conn(), "old", "mac", "2026-11-29T10:00:00+05:30").unwrap();
+    let removed = phones::by_id(db.conn(), old.id).unwrap().unwrap();
+    assert_eq!(removed.seal, None, "a removed row keeps no seal");
 }

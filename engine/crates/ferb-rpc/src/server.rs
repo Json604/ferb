@@ -12,7 +12,7 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::io;
-use std::os::fd::{AsFd, BorrowedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -77,9 +77,9 @@ pub struct Session {
     pub grant: Option<Arc<RunGrant>>,
     /// A CLI's process, as its socket reports it (L12).
     pub pid: Option<i32>,
-    /// And its audit token (who it is, for FERB.app-only methods).
+    /// And its audit token as the connection was accepted (who it is, for FERB.app-only methods).
     pub token: Option<AuditToken>,
-    /// Whether that process is FERB.app: checked once per connection, on first need.
+    /// Whether that process was FERB.app at the last FERB.app-only call: checked again on every such call (A4).
     pub app: Option<bool>,
     /// A phone session (stage 3, `Role::Phone`): the phone, its link connection and the proof of the call being
     /// answered. `None` on every other role.
@@ -220,14 +220,26 @@ type PeerLookup = dyn Fn(BorrowedFd<'_>) -> PeerFacts + Send + Sync;
 
 /// What the platform says about the process on the other end of a connection (server.py:91-103,
 /// app_peer.py:27-33): each `None` when the socket can't say.
+///
+/// `token` is the audit token of the process that last used the connection, as it runs now. The Mac's lookup gives it
+/// only while that process still runs the program it ran when it used the connection (security audit 2026-11-29, A4):
+/// a process that connected and then turned itself into another program (exec) has no token.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PeerFacts {
     pub pid: Option<i32>,
     pub token: Option<AuditToken>,
 }
+
+/// Who a connection's other end is, for the checks that ask again on every call (A4): a second handle on the socket
+/// (the platform's lookup reads the kernel's facts through it) and the token the connection had when it was accepted.
+struct Peer {
+    probe: Option<OwnedFd>,
+    first: Option<AuditToken>,
+}
 type OnInternal = dyn Fn(&str, &HandlerError) + Send + Sync;
 type OnSlow = dyn Fn(&str, f64) + Send + Sync;
 type OnNativeRefused = dyn Fn(&str, &str) + Send + Sync;
+type OnAppOnlyRefused = dyn Fn(&str) + Send + Sync;
 
 /// Whether the MCP shim call this code runs for has lost its caller (the connection closed mid-call, or the
 /// runtime's adapter abandoned the call). Python keeps this in a context variable that tasks a handler starts
@@ -323,11 +335,15 @@ struct Inner {
     /// Whether a connection's process is the phone link's helper (stage 3): the only caller of `Role::Link` and
     /// `Role::Phone`.
     is_link: RwLock<Arc<IsApp>>,
+    /// Whether a native-host connection's process is FERB's own signed native host (A6): its code signature, not only
+    /// its parent and the origin it names.
+    is_native_host: RwLock<Arc<IsApp>>,
     phone_gate: RwLock<Gate>,
     peer_lookup: RwLock<Arc<PeerLookup>>,
     on_internal: RwLock<Arc<OnInternal>>,
     on_slow: RwLock<Arc<OnSlow>>,
     on_native_refused: RwLock<Arc<OnNativeRefused>>,
+    on_app_only_refused: RwLock<Arc<OnAppOnlyRefused>>,
     phase: watch::Sender<Phase>,
     /// (task id, the runtime's call id) -> each running MCP shim call so named, oldest first (a runtime may
     /// repeat a call id; each call can still be released) (server.py:137-139).
@@ -370,12 +386,15 @@ impl Server {
                 is_app: RwLock::new(Arc::new(|_| false)),
                 // No check in place: nobody is the phone link's helper, and no phone session opens.
                 is_link: RwLock::new(Arc::new(|_| false)),
+                // No check in place: the uid and origin checks alone decide (tests, stand-ins); the daemon sets one.
+                is_native_host: RwLock::new(Arc::new(|_| true)),
                 phone_gate: RwLock::new(None),
                 // No lookup in place: no pid and no audit token, so nobody is FERB.app either.
                 peer_lookup: RwLock::new(Arc::new(|_| PeerFacts::default())),
                 on_internal: RwLock::new(Arc::new(|_, _| {})),
                 on_slow: RwLock::new(Arc::new(|_, _| {})),
                 on_native_refused: RwLock::new(Arc::new(|_, _| {})),
+                on_app_only_refused: RwLock::new(Arc::new(|_| {})),
                 phase,
                 shim_calls: Mutex::default(),
                 accepting: Mutex::new(None),
@@ -478,6 +497,21 @@ impl Server {
             .unwrap_or_else(PoisonError::into_inner) = Arc::new(check);
     }
 
+    /// Whether a native-host connection's process is FERB's own signed native host (its audit token -> bool; security
+    /// audit 2026-11-29, A6), asked at its hello with the token it connected with. A refusal is told to
+    /// `on_native_refused` as the other refusals are. Until set, the uid and origin checks alone decide. It may block,
+    /// so it runs on the blocking pool.
+    pub fn set_is_native_host(
+        &self,
+        check: impl Fn(Option<AuditToken>) -> bool + Send + Sync + 'static,
+    ) {
+        *self
+            .inner
+            .is_native_host
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = Arc::new(check);
+    }
+
     /// The daemon's phone area, asked about every phone session's hello and calls. Until set, a phone session's hello
     /// is refused.
     pub fn set_phone_gate(&self, gate: impl PhoneGate) {
@@ -526,6 +560,16 @@ impl Server {
         *self
             .inner
             .on_native_refused
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = Arc::new(hook);
+    }
+
+    /// Fix 8 (security audit 2026-11-29): told each FERB.app-only call refused to a caller that isn't FERB.app (its
+    /// method), for the daemon to tell the owner. A recording hook never changes a reply.
+    pub fn on_app_only_refused(&self, hook: impl Fn(&str) + Send + Sync + 'static) {
+        *self
+            .inner
+            .on_app_only_refused
             .write()
             .unwrap_or_else(PoisonError::into_inner) = Arc::new(hook);
     }
@@ -676,6 +720,11 @@ async fn connection(inner: Arc<Inner>, stream: UnixStream) {
         return;
     };
     let PeerFacts { pid, token } = read(&inner.peer_lookup)(stream.as_fd());
+    // A4: a second handle on the socket, so who is on it can be asked again at each check
+    let peer = Peer {
+        probe: stream.as_fd().try_clone_to_owned().ok(),
+        first: token,
+    };
     let (reading, writing) = stream.into_split();
     let mut reader = FrameReader::new(reading, inner.phase.subscribe());
     let mut writer = FrameWriter::new(writing, inner.phase.subscribe());
@@ -695,13 +744,15 @@ async fn connection(inner: Arc<Inner>, stream: UnixStream) {
         let rejected = match wire::parse_request(&line) {
             Ok(req) => match session.as_mut() {
                 Some(session) => {
-                    if dispatch(&inner, session, req, &mut reader, &mut writer).await == Flow::End {
+                    if dispatch(&inner, &peer, session, req, &mut reader, &mut writer).await
+                        == Flow::End
+                    {
                         return;
                     }
                     continue;
                 }
                 None => {
-                    let Some(greeted) = hello(&inner, &req, uid, pid, token, &mut writer).await
+                    let Some(greeted) = hello(&inner, &peer, &req, uid, pid, &mut writer).await
                     else {
                         return;
                     };
@@ -755,12 +806,13 @@ async fn connection(inner: Arc<Inner>, stream: UnixStream) {
 /// The first request of a connection (server.py:259-288). `None`: refused, the connection ends.
 async fn hello(
     inner: &Inner,
+    peer: &Peer,
     req: &Request,
     uid: u32,
     pid: Option<i32>,
-    token: Option<AuditToken>,
     writer: &mut FrameWriter,
 ) -> Option<Session> {
+    let token = peer.first;
     if req.method != "auth.hello" {
         let _ = writer
             .send(&wire::error_line(
@@ -772,7 +824,7 @@ async fn hello(
         return None;
     }
     let named = req.params.get("role").and_then(|role| role.as_str());
-    if matches!(named, Some("phone" | "link")) && is_link_peer(inner, token).await {
+    if matches!(named, Some("phone" | "link")) && is_link_peer(inner, peer).await {
         return link_hello(inner, req, uid, writer).await;
     }
     let refuse = |code: i64, why: &str| {
@@ -790,6 +842,8 @@ async fn hello(
         }
         wire::error_line(&req.id, code, why)
     };
+    // A6: a native host's own code signature, as it connected and still is
+    let signed_host = named == Some(Role::NativeHost.as_str()) && is_native_host(inner, peer).await;
     let greeted: Result<Session, Vec<u8>> = match wire::parse_hello(&req.params) {
         Err(message) => Err(wire::error_line(&req.id, wire::INVALID_REQUEST, message)),
         Ok(hello) => match hello.role {
@@ -834,6 +888,13 @@ async fn hello(
                         hello.origin.as_deref().unwrap_or(""),
                         &ids,
                     )
+                    .and_then(|()| {
+                        if signed_host {
+                            Ok(())
+                        } else {
+                            Err(AuthError(NOT_FERB_HOST.to_owned()))
+                        }
+                    })
                     .map(|()| Session {
                         role: Role::NativeHost,
                         grant: None,
@@ -870,9 +931,15 @@ async fn hello(
     }
 }
 
+/// Why a native host whose code signature isn't FERB's own is refused (A6).
+pub const NOT_FERB_HOST: &str = "the native host isn't FERB's own signed program";
+/// Why a phone link connection is ended when another process speaks on it (A4).
+pub const LINK_CHANGED_HANDS: &str = "this connection is no longer the phone link's own";
+
 /// Answer one request; `Flow::End` when the caller has left (the connection ends) (server.py:290-342).
 async fn dispatch(
     inner: &Arc<Inner>,
+    peer: &Peer,
     session: &mut Session,
     mut req: Request,
     reader: &mut FrameReader,
@@ -895,6 +962,17 @@ async fn dispatch(
                 );
             }
         }
+    }
+    if matches!(role, Role::Link | Role::Phone) && !is_link_peer(inner, peer).await {
+        // A4: the helper was checked at the hello; every later call must still come from it, unchanged
+        let _ = writer
+            .send(&wire::error_line(
+                &req.id,
+                wire::UNAUTHORIZED,
+                LINK_CHANGED_HANDS,
+            ))
+            .await;
+        return Flow::End;
     }
     if let Some(phone) = session.phone.as_mut() {
         // this call's proof, as the phone sent it (CONTRACT §12)
@@ -931,7 +1009,9 @@ async fn dispatch(
                     .await,
             );
         }
-    } else if auth::app_only(&req.method) && !is_app(inner, session).await {
+    } else if auth::app_only(&req.method) && !is_app(inner, peer, session).await {
+        let hook = read(&inner.on_app_only_refused);
+        tell(|| hook(&req.method));
         let why = format!("{} is for FERB.app only", req.method);
         return flow(
             writer
@@ -1034,22 +1114,53 @@ async fn dispatch(
     )
 }
 
-/// Whether this connection's process is FERB.app (auth's `app_only`), checked once per connection
-/// (server.py:344-351). A check that fails in any way is a no.
-async fn is_app(inner: &Inner, session: &mut Session) -> bool {
-    if let Some(known) = session.app {
-        return known;
+/// The peer's audit token as the platform reads it now, when it is still the token the connection was accepted with
+/// (security audit 2026-11-29, A4): the process that used the connection last is the one that connected, running the
+/// same program (an exec changes the token's pid version, another sender its pid). `Err` when it is not. Python asked
+/// once per connection with the token read at the accept (server.py:344-351), so a program could connect, fork, turn
+/// itself into FERB.app's own program and have its child speak as FERB.app: the fixed difference.
+fn same_peer(inner: &Inner, peer: &Peer) -> Result<Option<AuditToken>, ()> {
+    let now = match &peer.probe {
+        Some(fd) => read(&inner.peer_lookup)(fd.as_fd()).token,
+        None => None,
+    };
+    if now == peer.first {
+        Ok(now)
+    } else {
+        Err(())
     }
+}
+
+/// Whether this connection's process is FERB.app (auth's `app_only`), asked on every FERB.app-only call with the token
+/// as it is then (A4; `same_peer`). A check that fails in any way is a no. The signature check is cached per token by
+/// the platform's check (`AppPeers`), so asking again costs two socket options and a process lookup.
+async fn is_app(inner: &Inner, peer: &Peer, session: &mut Session) -> bool {
     let verdict = if session.role == Role::Cli {
-        let (check, token) = (read(&inner.is_app), session.token);
-        tokio::task::spawn_blocking(move || check(token))
-            .await
-            .unwrap_or(false)
+        match same_peer(inner, peer) {
+            Ok(token) => {
+                let check = read(&inner.is_app);
+                tokio::task::spawn_blocking(move || check(token))
+                    .await
+                    .unwrap_or(false)
+            }
+            Err(()) => false,
+        }
     } else {
         false
     };
     session.app = Some(verdict);
     verdict
+}
+
+/// Whether a native-host connection's process is FERB's own signed native host (A6), as it connected and still is.
+async fn is_native_host(inner: &Inner, peer: &Peer) -> bool {
+    let Ok(token) = same_peer(inner, peer) else {
+        return false;
+    };
+    let check = read(&inner.is_native_host);
+    tokio::task::spawn_blocking(move || check(token))
+        .await
+        .unwrap_or(false)
 }
 
 fn phone_gate(inner: &Inner) -> Gate {
@@ -1060,8 +1171,12 @@ fn phone_gate(inner: &Inner) -> Gate {
         .clone()
 }
 
-/// Whether this connection's process is the phone link's helper (stage 3, PHN-441). A check that fails is a no.
-async fn is_link_peer(inner: &Inner, token: Option<AuditToken>) -> bool {
+/// Whether this connection's process is the phone link's helper (stage 3, PHN-441), as it connected and still is (A4:
+/// asked at the hello and again on every call of a link or phone session). A check that fails is a no.
+async fn is_link_peer(inner: &Inner, peer: &Peer) -> bool {
+    let Ok(token) = same_peer(inner, peer) else {
+        return false;
+    };
     let check = read(&inner.is_link);
     tokio::task::spawn_blocking(move || check(token))
         .await

@@ -39,6 +39,7 @@ fn names(value: &Value) -> Vec<String> {
 // decision: GATE-602
 // decision: STORE-423
 // decision: GATE-612
+// decision: GATE-633
 // decision: DMN-598
 // decision: PHN-441
 // decision: GATE-615
@@ -50,10 +51,10 @@ fn names(value: &Value) -> Vec<String> {
 fn the_method_table_is_python_s_plus_the_stage_2_additions() {
     use ferb_rpc::auth::{
         ACCOUNT_ADDITIONS, DATA_ADDITIONS, DEVICE_ADDITIONS, IDENTIFIER_ADDITIONS,
-        INSOMNIA_ADDITIONS, LINK_ADDITIONS, MEMORY_IMPORT_ADDITIONS, OWNER_APP_ONLY, PHONE_ACCOUNT,
-        PHONE_ADDITIONS, PHONE_FILES, PHONE_LINK_ADDITIONS, PHONE_LOCK, PHONE_OWN, PHONE_SESSION,
-        PROJECT_ADDITIONS, SCREEN_USE_ADDITIONS, STAGE2_ADDITIONS, TEMPORARY_ADDITIONS,
-        UNINSTALL_ADDITIONS,
+        INSOMNIA_ADDITIONS, LINK_ADDITIONS, MEMORY_IMPORT_ADDITIONS, OWNER_APP_ONLY,
+        OWNER_AUTHORITY_APP_ONLY, PHONE_ACCOUNT, PHONE_ADDITIONS, PHONE_FILES,
+        PHONE_LINK_ADDITIONS, PHONE_LOCK, PHONE_OWN, PHONE_SESSION, PROJECT_ADDITIONS,
+        SCREEN_USE_ADDITIONS, STAGE2_ADDITIONS, TEMPORARY_ADDITIONS, UNINSTALL_ADDITIONS,
     };
     let table = fixture("table.json");
     let added = |name: &str| {
@@ -91,14 +92,21 @@ fn the_method_table_is_python_s_plus_the_stage_2_additions() {
         );
     }
     assert_eq!(table["roles"].as_object().unwrap().len(), Role::ALL.len());
-    // GATE-612 (the named difference): the owner's words and answers are app_only here, cli in Python's table
+    // GATE-612 and the audit's A7 (the named differences): the owner's words and answers, and the calls that act with
+    // his authority, are app_only here, cli in Python's table
     let app_only: Vec<String> = METHODS
         .iter()
-        .filter(|m| m.app_only && !added(m.name) && !OWNER_APP_ONLY.contains(&m.name))
+        .filter(|m| {
+            m.app_only
+                && !added(m.name)
+                && !OWNER_APP_ONLY.contains(&m.name)
+                && !OWNER_AUTHORITY_APP_ONLY.contains(&m.name)
+        })
         .map(|m| m.name.to_owned())
         .collect();
     assert_eq!(app_only, names(&table["app_only"]));
-    for name in OWNER_APP_ONLY {
+    for name in OWNER_APP_ONLY.iter().chain(&OWNER_AUTHORITY_APP_ONLY) {
+        let name = *name;
         assert!(
             METHODS.iter().any(|m| m.name == name && m.app_only),
             "{name}"
@@ -157,7 +165,8 @@ fn the_method_table_is_python_s_plus_the_stage_2_additions() {
     // the owner's word on an imported memory and what the Memory page shows of it, MEM-442, not FERB.app's alone;
     // then 4 with his two switches, MEM-459; then 6: the review of an import and its answers, MEM-460; the last 2:
     // the temporary chat, ORCH-699; the last 3: FERB.app's sign-in to the owner's FERB account, APP-1138; then 8:
-    // the review answered at once and the day's first open, MEM-486, MEM-488)
+    // the review answered at once and the day's first open, MEM-486, MEM-488; and 5 more FERB.app's alone: the calls that
+    // act with the owner's authority, the security audit's A7)
     let count = |role| METHODS.iter().filter(|m| m.roles.contains(&role)).count();
     assert_eq!(
         (
@@ -170,7 +179,7 @@ fn the_method_table_is_python_s_plus_the_stage_2_additions() {
             106 + 6 + 2 + 7 + 1 + 2 + 1 + 5 + 7 + 1 + 2 + 8 + 8 + 2 + 3,
             3,
             0,
-            20 + 6 + 2 + 7 + 4 + 1 + 2 + 1 + 5 + 7 + 1 + 2 + 8 + 2 + 3
+            20 + 6 + 2 + 7 + 4 + 1 + 2 + 1 + 5 + 7 + 1 + 2 + 8 + 2 + 3 + 5
         )
     );
     let mut sorted: Vec<&str> = METHODS.iter().map(|m| m.name).collect();
@@ -235,7 +244,19 @@ async fn play(scenario: &Value) {
     if flag("native") {
         with_native(&server);
     }
-    if flag("is_app") {
+    // A7 (the named difference): a recorded cli call of a method now FERB.app's alone (`ps.attach` in "a stream that
+    // fails") was answered by Python without the check; the scenario records what the method answers, so its caller is
+    // FERB.app here
+    let sends_owner_call = scenario["steps"].as_array().unwrap().iter().any(|step| {
+        step.get("send")
+            .and_then(Value::as_str)
+            .is_some_and(|text| {
+                ferb_rpc::auth::OWNER_AUTHORITY_APP_ONLY
+                    .iter()
+                    .any(|m| text.contains(&format!("\"{m}\"")))
+            })
+    });
+    if flag("is_app") || sends_owner_call {
         server.set_is_app(|_| true);
     }
     if flag("starting") {

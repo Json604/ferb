@@ -152,6 +152,14 @@ ferb_team_requirement() {
   print -r -- "${1:+identifier \"$1\" and }anchor apple generic and certificate leaf[subject.OU] = \"$FERB_TEAM_ID\""
 }
 
+# ferb_helper_requirement: the secret helper's designated requirement in devid mode (security audit 2026-11-29, A1):
+# codesign's default for a Developer ID piece with identifier com.ferb.secrets, and the mark only the helper that
+# checks its caller carries (its embedded Info.plist, scripts/secret_helper.py). A Keychain item the helper saves trusts
+# this requirement, so no older signed helper (which answers any program) is trusted by it.
+ferb_helper_requirement() {
+  print -r -- "identifier \"com.ferb.secrets\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"$FERB_TEAM_ID\" and info[FERBCallerChecked] = \"1\""
+}
+
 # ferb_check_gatekeeper exec|open PATH [TEAM]: Gatekeeper accepts PATH (an app: exec; a disk image: open, by its own
 # signature) as notarized Developer ID code, signed by TEAM when given. The certificate's name (a legal name) is never
 # printed.
@@ -278,7 +286,11 @@ ferb_sign() {
     if [[ -z $id && -f "$target/Contents/Info.plist" ]]; then
       id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$target/Contents/Info.plist" 2>/dev/null || true)
     fi
-    if [[ -n $id ]]; then req=(--requirements "=designated => $(ferb_requirement "$id")"); fi
+    if [[ -n $id ]]; then
+      local dr=$(ferb_requirement "$id")
+      [[ $id == com.ferb.secrets ]] && dr+=' and info[FERBCallerChecked] = "1"'   # A1: see ferb_helper_requirement
+      req=(--requirements "=designated => $dr")
+    fi
   fi
   local log rc=0
   log=$(codesign --force --sign "$FERB_SIGN_ID" --options runtime $stamp $req $kc "$@" "$target" 2>&1) || rc=$?
@@ -357,7 +369,11 @@ ferb_sign_app() {
     ferb_vendor_signed "$f" && continue
     case $f in
       "$app/Contents/Helpers/ferb-secrets")
-        ferb_sign "$f" --identifier com.ferb.secrets ;;
+        if ferb_devid; then
+          ferb_sign "$f" --identifier com.ferb.secrets --requirements "=designated => $(ferb_helper_requirement)"
+        else
+          ferb_sign "$f" --identifier com.ferb.secrets
+        fi ;;
       "$app/Contents/Helpers/ferb-link")            # the daemon accepts it by this signature alone (PHN-468)
         ferb_sign "$f" --identifier com.ferb.link --entitlements "$work/link.entitlements" ;;
       "$app/Contents/Helpers/ferb-power")           # APP-986: the root helper; no entitlement, it answers ferbd alone
@@ -389,6 +405,12 @@ ferb_sign_app() {
       codesign --verify --strict -R="$requirement" "$piece" \
         || { print -u2 "signing.sh: $piece doesn't meet FERB's $what requirement"; return 1 }
     done
+  fi
+  # A1: the helper FERB.app ships is the one that checks its caller (the daemon's pin names the same mark)
+  if [[ -e "$app/Contents/Helpers/ferb-secrets" ]]; then
+    codesign --verify --strict -R='identifier "com.ferb.secrets" and info[FERBCallerChecked] = "1"' \
+        "$app/Contents/Helpers/ferb-secrets" \
+      || { print -u2 "signing.sh: Helpers/ferb-secrets isn't the helper that checks its caller"; return 1 }
   fi
 }
 

@@ -73,6 +73,10 @@ pub const CRITICAL: &[&str] = &[
     "phone.pair_ended",
     "phone.unused",
     "phone.removed",
+    // the security audit's fix 8 (2026-11-29): a security-relevant change the owner is told of on the Mac and the
+    // phones (a phone added, removed or refused; the secrets helper or the native host refused; an owner-only call
+    // refused to another program)
+    "security.alert",
     "phone.heavy_fetch", // stage 3 S3b: a phone took unusually much (PHN-128): a notice, never a cap
     "screen.until_back", // GATE-615: the phone's "until I'm back at my Mac" started or ended (Settings → Phone, a notice)
     // T-1274 (APP-980..APP-985): insomnia mode's state (FERB.app's cover, menu bar and notch line), a step that brings an

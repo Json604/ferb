@@ -63,7 +63,13 @@ pub fn helper(opts: &Options, home: &Path) -> ferb_identity::Helper {
             ferb_identity::Helper::new(home, Arc::new(NoHelper)),
         ),
     };
+    // fix 8: a helper refused for its signature never ran: told to the owner
+    let built = built.on_not_pinned(|| super::alerts::raise(None, "helper_refused", Map::new()));
     built.on_failure(|facts: &ferb_identity::helper::HelperFacts| {
+        // fix 8: a helper refused for its signature, or one that didn't recognise this daemon, is told to the owner
+        if facts.refused == Some(ferb_identity::helper::HelperRefused::Caller) {
+            super::alerts::raise(None, "helper_refused_ferb", Map::new());
+        }
         let Some(r) = HELPER_FAILED.get() else { return };
         let data = crate::basics::object(facts.to_json());
         let why = match (facts.status, facts.found) {

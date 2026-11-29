@@ -10,6 +10,11 @@ code hash (measured), so an approval holds across releases until the helper's co
 
     python3 -I scripts/secret_helper.py --check   # build-app-rust.sh: the pin matches the source and the binary
     python3 -I scripts/secret_helper.py --build   # after changing the helper's code (every saved secret asks again)
+
+Each slice embeds INFO_PLIST (its __TEXT,__info_plist section): the mark FERBCallerChecked that only the helper which
+checks its caller carries (security audit 2026-11-29, A1). signing.sh names it in the helper's designated requirement,
+so an item this helper saves trusts no older signed helper, and the daemon's pin names it (ferb-platform-macos
+identity.rs bundled_pin), so the daemon never runs an older one.
 """
 
 import argparse
@@ -26,6 +31,17 @@ FOLDER = ROOT / "assets/secret-helper"
 BINARY, PIN = FOLDER / "ferb-secrets", FOLDER / "pin.json"
 ARCHS = ("arm64", "x86_64")
 TARGET = "macos14.2"                       # FERB.app's minimum macOS (the build targets it)
+INFO_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.ferb.secrets</string>
+	<key>FERBCallerChecked</key>
+	<string>1</string>
+</dict>
+</plist>
+"""
 
 
 def code(text: str) -> str:
@@ -94,12 +110,15 @@ def build() -> None:
         src = work / "src" / "ferb/identity/secret_helper.swift"
         src.parent.mkdir(parents=True)
         src.write_text(text)
+        info = work / "Info.plist"
+        info.write_text(INFO_PLIST)
         slices = []
         for arch in ARCHS:
             out = work / arch / "ferb-secrets"
             out.parent.mkdir()
             _run("xcrun", "swiftc", "-O", "-target", f"{arch}-apple-{TARGET}", "-file-prefix-map", f"{work / 'src'}=.",
-                 "-o", str(out), str(src), "-framework", "Security", "-framework", "CryptoKit")
+                 "-o", str(out), str(src), "-framework", "Security", "-framework", "CryptoKit",
+                 "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist", "-Xlinker", str(info))
             _run("strip", "-S", str(out))
             slices.append(str(out))
         FOLDER.mkdir(parents=True, exist_ok=True)
@@ -109,7 +128,8 @@ def build() -> None:
                   "binary_sha256": hashlib.sha256(BINARY.read_bytes()).hexdigest(),
                   "slices": {arch: hashlib.sha256(Path(s).read_bytes()).hexdigest() for arch, s in zip(ARCHS, slices)},
                   "swiftc": _run("xcrun", "swiftc", "--version").splitlines()[0],
-                  "sdk": _run("xcrun", "--show-sdk-version"), "target": TARGET}
+                  "sdk": _run("xcrun", "--show-sdk-version"), "target": TARGET,
+                  "info_plist_sha256": hashlib.sha256(INFO_PLIST.encode()).hexdigest()}
     PIN.write_text(json.dumps(record, indent=2) + "\n")
     print(f"pinned {BINARY.relative_to(ROOT)} ({', '.join(ARCHS)}); commit assets/secret-helper")
 

@@ -168,6 +168,8 @@ async fn real(devices_max: usize) -> Real {
     );
     let control = Arc::new(Control::default());
     phones.set_link(control.clone());
+    // A3: the rows' key, as ferbd's link start gives it
+    phones.set_row_key([7; 32], false);
     let tokens = Arc::new(RunTokens::new(Arc::new(ferb_rpc::SystemClock::default())));
     let server = Server::new(dir.join("d.sock"), tokens);
     server.set_is_link(|_| true);

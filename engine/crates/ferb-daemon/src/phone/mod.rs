@@ -44,6 +44,7 @@ pub mod find;
 pub mod gate;
 pub mod link;
 pub mod proof;
+pub mod seal;
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -233,6 +234,11 @@ pub(crate) struct Inner {
     insomnia: std::sync::OnceLock<InsomniaStatus>,
     /// The memory import's live card for `chat.status` (MEM-456), once `Phones::set_memory_import` put it in place.
     memory_import: std::sync::OnceLock<MemoryImportCard>,
+    /// A3: the key the paired phones' rows are sealed with, once the link's Keychain item gave it
+    /// (`Phones::set_row_key`).
+    rows: Mutex<Option<Arc<seal::RowKey>>>,
+    /// The refused rows already told (endpoint and the seal it carried), so each is told once per daemon run.
+    told: Mutex<std::collections::HashSet<String>>,
 }
 
 /// The memory import's live card as last published (`areas_a::memory_import::refresh`), for the phone's `chat.status`
@@ -303,8 +309,33 @@ impl Phones {
                 devices: Mutex::new(device::Devices::default()),
                 insomnia: std::sync::OnceLock::new(),
                 memory_import: std::sync::OnceLock::new(),
+                rows: Mutex::new(None),
+                told: Mutex::new(std::collections::HashSet::new()),
             }),
         }
+    }
+
+    /// A3 (security audit 2026-11-29): the key the paired phones' rows are sealed with, from the phone link's Keychain
+    /// item (ferbd's link start, before the helper runs). `migrate`: the item held the link's identity but no row key
+    /// yet, an install from before rows were sealed: every row is sealed once as it stands, journaled with the count.
+    /// Then every live row is checked; one without its seal is refused from now on, journaled and told.
+    pub fn set_row_key(&self, key: [u8; 32], migrate: bool) {
+        let inner = &self.inner;
+        let key = Arc::new(seal::RowKey::new(key));
+        *lock(&inner.rows) = Some(key.clone());
+        if migrate {
+            let sealed = {
+                let db = lock(&inner.seams.db);
+                let rows = table::all(db.conn()).unwrap_or_default();
+                rows.iter()
+                    .filter(|p| {
+                        table::set_seal(db.conn(), p.id, Some(&seal::seal_of(&key, p))).is_ok()
+                    })
+                    .count()
+            };
+            (inner.seams.journal)("phone.rows_sealed", json!({"rows": sealed}));
+        }
+        let _ = inner.sealed_live();
     }
 
     pub fn limits(&self) -> &Limits {
@@ -443,11 +474,11 @@ impl Phones {
         let cutoff = now - chrono::Duration::days(inner.limits.device_unused_days);
         // marked under the database's lock, journaled and published after it: both take the same database (the
         // journal writes a row, a consumer of the bus reads plans), and a std lock taken twice waits on itself
+        let Ok(phones) = inner.sealed_live() else {
+            return Vec::new();
+        };
         let due = {
             let db = lock(&inner.seams.db);
-            let Ok(phones) = table::live(db.conn()) else {
-                return Vec::new();
-            };
             let mut due = Vec::new();
             for p in phones {
                 let unused =
@@ -494,10 +525,7 @@ impl Phones {
     /// so the phone shows which Mac it is paired with and since when (T-1221).
     pub fn list(&self, session: &Session) -> HandlerResult {
         self.sweep_unused();
-        let phones = {
-            let db = lock(&self.inner.seams.db);
-            table::live(db.conn()).map_err(store_fault)?
-        };
+        let phones = self.inner.sealed_live().map_err(store_fault)?;
         let pairing = self.inner.pending_json();
         let caller = session.phone.as_ref().map(|p| p.device.clone());
         let mut out = Params::new();
@@ -551,8 +579,10 @@ impl Phones {
         };
         let dev = inner.live(&phone.device).map_err(coded)?;
         {
+            let key = inner.row_key();
             let db = lock(&inner.seams.db);
             table::set_lock_off(db.conn(), &dev.endpoint, off).map_err(store_fault)?;
+            Inner::reseal(db.conn(), key.as_deref(), dev.id).map_err(store_fault)?;
         }
         if !off {
             // the sensitive "off" is audited with its outcome by the gate; "on", a plain call, here
@@ -659,13 +689,12 @@ impl Phones {
                 inner.decided.notify_waiters();
             }
         }
-        let others: Vec<Phone> = {
-            let db = lock(&inner.seams.db);
-            table::live(db.conn()).map_err(store_fault)?
-        }
-        .into_iter()
-        .filter(|p| p.account_id.as_deref().is_some_and(|a| a != account_id))
-        .collect();
+        let others: Vec<Phone> = inner
+            .sealed_live()
+            .map_err(store_fault)?
+            .into_iter()
+            .filter(|p| p.account_id.as_deref().is_some_and(|a| a != account_id))
+            .collect();
         let mut removed = Vec::new();
         for p in others {
             if let Some(gone) = self.remove_phone(&p.endpoint, "account")? {
@@ -711,9 +740,11 @@ impl Phones {
             Ok(c) => {
                 let changed = dev.account_id.as_deref() != Some(c.account_id.as_str());
                 if changed {
+                    let key = inner.row_key();
                     let db = lock(&inner.seams.db);
                     table::bind_account(db.conn(), &dev.endpoint, &c.account_id)
                         .map_err(store_fault)?;
+                    Inner::reseal(db.conn(), key.as_deref(), dev.id).map_err(store_fault)?;
                     drop(db);
                     (inner.seams.journal)(
                         "phone.account_bound",
@@ -859,14 +890,19 @@ impl Phones {
         }
         let get = |k: &str| params.get(k).and_then(Value::as_str);
         let now = {
+            let key = inner.row_key();
             let db = lock(&inner.seams.db);
-            table::add_keys(
+            let now = table::add_keys(
                 db.conn(),
                 &phone.device,
                 get("device_pub"),
                 get("strong_pub"),
             )
-            .map_err(store_fault)?
+            .map_err(store_fault)?;
+            if let Some(p) = &now {
+                Inner::reseal(db.conn(), key.as_deref(), p.id).map_err(store_fault)?;
+            }
+            now
         };
         inner.audit(&phone.device, "phone.keys", "link", "ok", json!({}));
         let _ = inner
@@ -887,10 +923,8 @@ impl Phones {
     /// `link.devices`: the live phones as the helper needs them (which endpoints are paired, with what keys).
     pub fn devices(&self) -> HandlerResult {
         self.sweep_unused();
-        let phones = {
-            let db = lock(&self.inner.seams.db);
-            table::live(db.conn()).map_err(store_fault)?
-        };
+        // A3: the helper takes its list from here: a row without its seal never reaches it
+        let phones = self.inner.sealed_live().map_err(store_fault)?;
         let mut out = Params::new();
         out.insert(
             "devices".into(),
@@ -957,10 +991,7 @@ impl Phones {
     ) -> HandlerResult {
         let inner = &self.inner;
         let bad = |why: &str| coded(refused(phone_gate::BAD_REQUEST, why));
-        let live = {
-            let db = lock(&inner.seams.db);
-            table::live(db.conn()).map_err(store_fault)?
-        };
+        let live = inner.sealed_live().map_err(store_fault)?;
         if live.len() >= inner.limits.devices_max {
             return Err(coded(refused(
                 phone_gate::DEVICE_LIMIT,
@@ -1112,13 +1143,18 @@ impl Phones {
         if yes && update {
             // decision: PHN-849 — the Yes replaces the fingerprint-only key of a phone that keeps its row
             let replaced = {
+                let key = inner.row_key();
                 let db = lock(&inner.seams.db);
-                table::replace_strong(
+                let replaced = table::replace_strong(
                     db.conn(),
                     &p.new.endpoint,
                     p.new.strong_pub.as_deref().unwrap_or_default(),
                 )
-                .map_err(store_fault)?
+                .map_err(store_fault)?;
+                if let Some(row) = &replaced {
+                    Inner::reseal(db.conn(), key.as_deref(), row.id).map_err(store_fault)?;
+                }
+                replaced
             };
             paired = replaced.is_some();
             if paired {
@@ -1128,9 +1164,15 @@ impl Phones {
             }
         } else if yes {
             let added = {
+                let key = inner.row_key();
                 let db = lock(&inner.seams.db);
-                table::add(&db, &p.new, &inner.now_iso(), inner.limits.devices_max)
-                    .map_err(store_fault)?
+                let added = table::add(&db, &p.new, &inner.now_iso(), inner.limits.devices_max)
+                    .map_err(store_fault)?;
+                if let Ok(phone) = &added {
+                    // A3: sealed as FERB made it (the owner's Yes after the matching code)
+                    Inner::reseal(db.conn(), key.as_deref(), phone.id).map_err(store_fault)?;
+                }
+                added
             };
             match added {
                 Ok(phone) => {
@@ -1138,6 +1180,12 @@ impl Phones {
                     let _ = inner.events.send(
                         json!({"event": "device_added", "id": phone.endpoint, "name": phone.name}),
                     );
+                    // fix 8: told on the Mac and the phones, as every change to who is paired is
+                    let mut ev = Map::new();
+                    ev.insert("kind".into(), json!("phone_added"));
+                    ev.insert("phone".into(), json!(phone.endpoint));
+                    ev.insert("name".into(), json!(phone.name));
+                    (inner.seams.publish)(seal::ALERT_TOPIC, ev);
                 }
                 Err(AddRefused::Full { max }) => {
                     p.decided = Some(false);
@@ -1308,17 +1356,85 @@ impl Inner {
         proof::b64u(&(self.seams.nonce)())
     }
 
-    /// The live phone of this endpoint, else the refusal a removed or unknown phone gets.
+    /// The live phone of this endpoint, else the refusal a removed or unknown phone gets. A3: a row without its seal
+    /// (or any row before the link's key is known) is no paired phone; such a row is journaled and told once.
     pub(crate) fn live(&self, device: &str) -> Result<Phone, Refusal> {
-        let db = lock(&self.seams.db);
-        match table::by_endpoint(db.conn(), device) {
-            Ok(Some(p)) => Ok(p),
-            Ok(None) => Err(refused(
+        let not_paired = || {
+            refused(
                 phone_gate::UNKNOWN_PHONE,
                 "This phone is not one of FERB's paired phones.",
-            )),
-            Err(e) => Err(refused(wire_failed(), e.to_string())),
+            )
+        };
+        let key = self.row_key();
+        let found = {
+            let db = lock(&self.seams.db);
+            table::by_endpoint(db.conn(), device)
+        };
+        match (found, key) {
+            (Ok(Some(p)), Some(key)) if seal::holds(&key, &p) => Ok(p),
+            (Ok(Some(p)), Some(_)) => {
+                self.refuse_row(&p);
+                Err(not_paired())
+            }
+            (Ok(_), _) => Err(not_paired()),
+            (Err(e), _) => Err(refused(wire_failed(), e.to_string())),
         }
+    }
+
+    /// A3: the rows' key, when the link's Keychain item gave it.
+    pub(crate) fn row_key(&self) -> Option<Arc<seal::RowKey>> {
+        lock(&self.rows).clone()
+    }
+
+    /// A3: the live phones FERB sealed, oldest first; a row without its seal is left out, journaled and told once.
+    /// Before the link's key is known (the phone feature off: no phone reaches this Mac then) the rows as stored, for
+    /// FERB.app's own list.
+    pub(crate) fn sealed_live(&self) -> ferb_store::Result<Vec<Phone>> {
+        let key = self.row_key();
+        let rows = {
+            let db = lock(&self.seams.db);
+            table::live(db.conn())?
+        };
+        let Some(key) = key else {
+            return Ok(rows);
+        };
+        let (kept, refused): (Vec<Phone>, Vec<Phone>) =
+            rows.into_iter().partition(|p| seal::holds(&key, p));
+        for p in &refused {
+            self.refuse_row(p);
+        }
+        Ok(kept)
+    }
+
+    /// A3: the row `id` sealed again as it stands, after a change FERB itself made; with no key its seal is cleared (so
+    /// it is refused once a key is known, never trusted on an old seal).
+    pub(crate) fn reseal(
+        conn: &rusqlite::Connection,
+        key: Option<&seal::RowKey>,
+        id: i64,
+    ) -> ferb_store::Result<()> {
+        let Some(row) = table::by_id(conn, id)? else {
+            return Ok(());
+        };
+        let sealed = key.map(|k| seal::seal_of(k, &row));
+        table::set_seal(conn, id, sealed.as_deref())
+    }
+
+    /// A3 and fix 8: a row that isn't one FERB sealed, journaled and told to the owner once per daemon run.
+    fn refuse_row(&self, p: &Phone) {
+        let mark = format!("{}|{}", p.endpoint, p.seal.as_deref().unwrap_or(""));
+        if !lock(&self.told).insert(mark) {
+            return;
+        }
+        (self.seams.journal)(
+            "phone.row_refused",
+            json!({"phone": p.endpoint, "had_seal": p.seal.is_some()}),
+        );
+        let mut ev = Map::new();
+        ev.insert("kind".into(), json!("phone_refused"));
+        ev.insert("phone".into(), json!(p.endpoint));
+        ev.insert("name".into(), json!(p.name));
+        (self.seams.publish)(seal::ALERT_TOPIC, ev);
     }
 
     /// One audit row (rule 7: `detail` holds structural facts only, and is redacted); rows older than the kept days

@@ -5,6 +5,7 @@
 //! [`Daemon::start`] is Python's `start` + `_start`; [`Daemon::shutdown`] its `shutdown`. What a test or a stripped
 //! run changes comes in through [`Options`] (Python's constructor flags), never through a global.
 
+pub mod alerts;
 pub mod areas;
 pub mod checks;
 pub mod consumers;
@@ -447,6 +448,22 @@ impl Daemon {
             clock.clone(),
         );
         let _ = areas::HELPER_FAILED.set(repeats.clone());
+        // decision: GATE-630 — FERB's Keychain items an older helper made are saved again as the current helper's (so
+        // no older signed helper, which answers any program, is trusted by them), once per start: nothing to do after
+        // the first, never a prompt. Waited for before anything else asks the helper (the link's start saves its item
+        // again, which a migration running beside it could overwrite with the value it read)
+        if matches!(opts.keychain, Keychain::Real) {
+            let helper = areas::helper(&opts, &home);
+            let migrated = tokio::task::spawn_blocking(move || helper.migrate()).await;
+            if let Ok(Ok((migrated, left))) = migrated {
+                if migrated > 0 || left > 0 {
+                    journal.note(
+                        "secret.helper_migrated",
+                        json!({"migrated": migrated, "left": left}),
+                    );
+                }
+            }
+        }
         // a panic is journaled `daemon.unhandled` (Python's `_loop_exception`): handed over a channel, so a panic on
         // a thread that holds the store's lock never waits for it
         {
@@ -523,6 +540,7 @@ impl Daemon {
             None
         };
         let events = Events::new(redactor.clone());
+        alerts::install(&events);
         // the consumers Python runs before the bus (compose.py `_wire_events`: plans, the day's activity, conversations)
         let first = consumers::wire_first(&events);
         // the bus as a consumer of every event (compose.py:237): `logs.subscribe` reads it; a topic the bus doesn't
@@ -612,6 +630,17 @@ impl Daemon {
                     ferb_rpc::server::SLOW_CALL,
                     json!({"method": method, "seconds": (seconds * 10.0).round() / 10.0}),
                 )
+            });
+            // fix 8 (A4, A7): another program asked for one of FERB.app's calls that act with the owner's authority:
+            // journaled each time, told to the owner once an hour per call
+            let (j, ev) = (journal.clone(), events.clone());
+            server.on_app_only_refused(move |method| {
+                if alerts::refused_what(method).is_some() {
+                    j.note("security.app_only_refused", json!({"method": method}));
+                    let mut facts = Map::new();
+                    facts.insert("method".into(), json!(method));
+                    alerts::raise(Some(&ev), "app_only_refused", facts);
+                }
             });
         }
 

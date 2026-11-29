@@ -200,6 +200,39 @@ pub fn wire(
             }),
         );
     }
+    // the security audit's fix 8 (2026-11-29): a security-relevant change, told on the Mac and the phones as an alert
+    {
+        let n = notifier.clone();
+        events.events.on(
+            Some(&[super::alerts::TOPIC, "phone.removed"]),
+            Arc::new(move |topic: &str, data: Map<String, Value>| {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs());
+                let Some((ident, text)) = super::alerts::line(topic, &data, now) else {
+                    return;
+                };
+                let n = n.clone();
+                if let Ok(rt) = tokio::runtime::Handle::try_current() {
+                    rt.spawn(async move {
+                        let _ = n
+                            .tell_owner(
+                                &ident,
+                                &[],
+                                &text,
+                                ferb_sanitize::origin::FERB,
+                                "alert",
+                                "",
+                                &[],
+                                &Value::Null,
+                                None,
+                            )
+                            .await;
+                    });
+                }
+            }),
+        );
+    }
     // compose.py:239 (GATE-562): a page asked again for a value FERB filled sealed
     {
         let n = notifier;

@@ -2,7 +2,7 @@
 //! `fa2d8bb1`). It must not expose credentials or choose accounts (`ferb/identity/__init__.py`).
 //!
 //! - [`helper`]: the caller of the pinned, signed Swift secrets helper (`helper.py`). The helper
-//!   itself stays Swift and unchanged (decisions: GATE-548, REL-404). Verifying and running it is
+//!   itself stays Swift (decisions: GATE-630, REL-404). Verifying and running it is
 //!   the platform's part, behind [`helper::Launcher`] (`ferb-platform-macos`).
 //! - [`owner_secrets`]: the owner's saved secrets, their names and places (`owner_secrets.py`).
 //! - [`secrets`] and [`origin`]: FERB's own configured secrets and origin comparison (`secrets.py`).

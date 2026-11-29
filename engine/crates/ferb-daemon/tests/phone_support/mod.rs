@@ -235,6 +235,9 @@ pub fn assertion(w: &World, endpoint: &str) -> String {
     assertion_of(&site_key(), &claims(w, endpoint))
 }
 
+/// The rows' key of these tests' phone area (A3).
+pub const ROW_KEY: [u8; 32] = [7; 32];
+
 pub struct World {
     pub dir: tempfile::TempDir,
     pub server: Server,
@@ -363,6 +366,8 @@ async fn world_at(
         account,
     };
     let phones = Phones::new(seams, Limits::default());
+    // A3: the rows' key, as the link's start gives it (pairings made through the area are sealed with it)
+    phones.set_row_key(ROW_KEY, false);
     let tokens = Arc::new(RunTokens::new(Arc::new(ferb_rpc::SystemClock::default())));
     let server = Server::new(dir.path().join(sock), tokens);
     // every peer of this test is the link's helper (the peer check itself: ferb-rpc tests/phone_entry.rs)

@@ -36,6 +36,9 @@ pub const ACCOUNT: &str = "phone-link";
 pub const IDENTITY: &str = "identity";
 pub const STATE_KEY: &str = "state-key";
 pub const RELAY_TOKEN: &str = "relay-token";
+/// A3 (security audit 2026-11-29): the key the paired phones' rows are sealed with (ferb-daemon `phone::seal`); the
+/// daemon's alone, never given to the helper.
+pub const ROWS_KEY: &str = "rows-key";
 /// The helper inside FERB.app (ferb-rpc `link_peer::HELPER`).
 pub const BUNDLED: &str = "Contents/Helpers/ferb-link";
 /// The helper's state folder in FERB's home.
@@ -107,8 +110,42 @@ pub fn program(app_bundle: Option<&Path>) -> Option<PathBuf> {
     beside.is_file().then_some(beside)
 }
 
+/// A3: the rows' key of the link's item, made (and the item stored) when it has none: (the key, whether the item held
+/// the link's identity before, without a row key: an install from before rows were sealed, whose rows are sealed once).
+pub fn rows_key(
+    store: &dyn LinkKeys,
+    map: &mut Map<String, Value>,
+    fresh: bool,
+) -> Result<([u8; 32], bool), String> {
+    use base64::Engine;
+    let b64 = base64::engine::general_purpose::STANDARD;
+    if let Some(text) = map.get(ROWS_KEY).and_then(Value::as_str) {
+        let bytes = zeroize::Zeroizing::new(
+            b64.decode(text)
+                .map_err(|_| "the phone link's Keychain item can't be read".to_string())?,
+        );
+        let key: [u8; 32] = bytes
+            .as_slice()
+            .try_into()
+            .map_err(|_| "the phone link's Keychain item can't be read".to_string())?;
+        return Ok((key, false));
+    }
+    let mut key = [0u8; 32];
+    getrandom::fill(&mut key).map_err(|e| format!("the system's random source: {e}"))?;
+    map.insert(ROWS_KEY.into(), json!(b64.encode(key)));
+    store.store(&ferb_identity::Secret::new(
+        Value::Object(map.clone()).to_string(),
+    ))?;
+    Ok((key, !fresh))
+}
+
 /// The item's keys, the two the daemon makes once added (the system's random bytes) and stored before use.
 fn keys(store: &dyn LinkKeys) -> Result<Map<String, Value>, String> {
+    keys_and_fresh(store).map(|(map, _)| map)
+}
+
+/// [`keys`], and whether the item held no link identity before this call (one made now).
+fn keys_and_fresh(store: &dyn LinkKeys) -> Result<(Map<String, Value>, bool), String> {
     use base64::Engine;
     let b64 = base64::engine::general_purpose::STANDARD;
     let found = store.load()?;
@@ -117,6 +154,7 @@ fn keys(store: &dyn LinkKeys) -> Result<Map<String, Value>, String> {
             .map_err(|_| "the phone link's Keychain item can't be read".to_string())?,
         None => Map::new(),
     };
+    let fresh = map.get(IDENTITY).and_then(Value::as_str).is_none();
     let mut made = false;
     for name in [IDENTITY, STATE_KEY] {
         if map.get(name).and_then(Value::as_str).is_none() {
@@ -132,7 +170,7 @@ fn keys(store: &dyn LinkKeys) -> Result<Map<String, Value>, String> {
             Value::Object(map.clone()).to_string(),
         ))?;
     }
-    Ok(map)
+    Ok((map, fresh))
 }
 
 /// The macOS sandbox the helper runs under (sandbox-exec). The last matching rule wins: everything a network program
@@ -187,6 +225,8 @@ pub struct Runner {
     /// Extra arguments (a test's `--shared-relay`, `--no-portmap`).
     pub args: Vec<String>,
     enabled: watch::Sender<bool>,
+    /// The phone area, given the rows' key before each start of the helper (A3); set by [`attach`].
+    phones: std::sync::OnceLock<Phones>,
 }
 
 /// The phone feature's switch, as Settings → Phone sets it (`[phone] enabled`).
@@ -219,6 +259,7 @@ impl Runner {
             sandbox,
             args,
             enabled: watch::channel(on).0,
+            phones: std::sync::OnceLock::new(),
         })
     }
 
@@ -250,7 +291,14 @@ impl Runner {
         std::fs::create_dir_all(&state).map_err(|e| format!("the link's state folder: {e}"))?;
         let _ =
             std::fs::set_permissions(&state, std::os::unix::fs::PermissionsExt::from_mode(0o700));
-        let keys = keys(self.keys.as_ref())?;
+        let (mut keys, fresh) = keys_and_fresh(self.keys.as_ref())?;
+        // A3: the phone area knows the rows' key before the helper can ask for the device list
+        let (rows, migrate) = rows_key(self.keys.as_ref(), &mut keys, fresh)?;
+        if let Some(phones) = self.phones.get() {
+            phones.set_row_key(rows, migrate);
+        }
+        // the helper gets what it got before: the rows' key is the daemon's alone
+        keys.remove(ROWS_KEY);
         let mut cmd = if self.sandbox {
             let mut c = tokio::process::Command::new("/usr/bin/sandbox-exec");
             c.arg("-p")
@@ -372,6 +420,7 @@ impl LinkControl for Runner {
 /// Puts the runner in place as the phone area's control of the link.
 pub fn attach(phones: &Phones, runner: &Arc<Runner>) {
     phones.set_link(runner.clone());
+    let _ = runner.phones.set(phones.clone());
 }
 
 #[cfg(test)]
@@ -392,6 +441,34 @@ mod tests {
         let item: Map<String, Value> =
             serde_json::from_str(store.0.lock().unwrap().as_deref().unwrap()).unwrap();
         assert_eq!(item, first);
+    }
+
+    /// A3: the rows' key joins the same item, made once. An item that held the link's identity before (an install from
+    /// before rows were sealed) asks for the rows to be sealed once; a new item doesn't; a later start gets the same key
+    /// and asks nothing.
+    // decision: PHN-853
+    #[test]
+    fn the_rows_key_is_made_once_in_the_link_s_item_and_seals_an_older_install_s_rows() {
+        let older = MemoryKeys::default();
+        let (mut map, fresh) = keys_and_fresh(&older).unwrap();
+        assert!(fresh, "a new item: no identity before");
+        map.remove(ROWS_KEY);
+        older
+            .store(&ferb_identity::Secret::new(Value::Object(map).to_string()))
+            .unwrap();
+        // the next start: the identity is there, the rows' key isn't
+        let (mut map, fresh) = keys_and_fresh(&older).unwrap();
+        assert!(!fresh);
+        let (key, migrate) = rows_key(&older, &mut map, fresh).unwrap();
+        assert!(migrate, "an older install's rows are sealed once");
+        let (mut again, fresh) = keys_and_fresh(&older).unwrap();
+        assert_eq!(rows_key(&older, &mut again, fresh).unwrap(), (key, false));
+        let new = MemoryKeys::default();
+        let (mut map, fresh) = keys_and_fresh(&new).unwrap();
+        assert!(
+            !rows_key(&new, &mut map, fresh).unwrap().1,
+            "a new identity seals nothing"
+        );
     }
 
     /// A stand-in for the pinned secrets helper: one item kept in memory. As the real helper, a lookup of an item

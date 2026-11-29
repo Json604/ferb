@@ -1247,3 +1247,27 @@ words = "yes to watchdog"
 words_source = "Owner 2026-11-28, to the proposal after the night's freeze: if the engine stops answering for 60 seconds, FERB writes what every thread was doing to its log and restarts itself."
 rule = "For DMN-618. A thread outside the async runtime hands it a job that takes the shared database every 10 s; when none has finished for 60 s (Instant, which stops while the Mac sleeps), the daemon writes `sample` of itself to logs/hang-<time>.txt (the newest 5 kept), leaves run/hung.json, and exits 70 so launchd starts it again; the next start journals daemon.hung with when, how long and the report. A stop on purpose stops the watchdog first."
 paths = ["engine/crates/ferbd/src/watchdog.rs", "engine/crates/ferbd/src/run.rs"]
+
+[DMN-622]
+title = "A FERB.app-only call is answered only while the process FERB accepted is the one on the connection"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "AGREE TO ALL"
+words_source = "The owner, 2026-11-29, relayed by the coordinator after the security audit's summary: to fixes 1-6, the alerts, and the helper answering only FERB's own programs."
+rule = "At every FERB.app-only call and every link or phone session call the peer's audit token is read again: it must equal the one read at the accept (another sender or an exec changes it) and pass the check. The Mac's lookup gives a token only while its process runs the program the kernel kept from its use of the socket (LOCAL_PEERUUID equal to its executable UUID, the token's pid version, the token unchanged across the reads). A link session whose peer changed ends. Before, the first call's verdict was kept for the connection."
+why = "Audit A4, live 2026-11-29: connect, fork, exec FERB.app's program: 1 of 10 app-only reads answered by the installed daemon, 0 of 20 after the fix. Residual: an attacker stamping FERB.app's executable UUID and winning its exec race (T-1356)."
+paths = ["engine/crates/ferb-rpc/src/server.rs", "engine/crates/ferb-platform-macos/src/peer.rs::bound_token"]
+live = ["LIVE-1230"]
+
+[DMN-623]
+title = "FERB tells the owner of a security-relevant change it didn't make, on the Mac and the phones"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "AGREE TO ALL"
+words_source = "The owner, 2026-11-29, relayed by the coordinator after the security audit's summary: to fixes 1-6, the alerts, and the helper answering only FERB's own programs."
+rule = "A security.alert bus event {kind, facts} (and phone.removed) becomes one alert notice (APP-1106: every client, for a while, never kept in the chat): phone_added, phone_removed, phone_refused (PHN-853), helper_refused (not the pinned code), helper_refused_ferb (the helper didn't recognise FERB's daemon), native_host_refused (HAND-725), app_only_refused (another program asked for an owner-authority call: journaled each time, told once an hour per call). The words (compose/alerts.rs, journal 307) wait for the owner's OK (T-1354)."
+why = "The owner's idea with the audit, approved: a refusal that only reaches a log tells the owner nothing while someone keeps trying. Not built: config.toml edited outside FERB (T-1355)."
+paths = ["engine/crates/ferbd/src/compose/consumers.rs", "engine/crates/ferb-daemon/src/phone/mod.rs"]
+live = ["LIVE-1233"]

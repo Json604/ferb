@@ -1003,3 +1003,95 @@ async fn child_of(m: &ShellManager, h: &ferb_shell::manager::ProcHandle) -> i32 
     }
     panic!("the command named no child");
 }
+
+/// A5 (security audit 2026-11-29): FERB's own run folders in the temporary folder (a Codex run's copy of the ChatGPT
+/// sign-in, a Claude run's token) are closed to every command, read and write, a lifted one included, while the rest
+/// of the temporary folder stays open. Before, the temporary folder was all open, so a prompt-injected command could
+/// read the run's sign-in and send it out.
+// decision: GATE-632
+#[test]
+fn ferbs_own_run_folders_in_the_temporary_folder_stay_closed() {
+    if skip() {
+        return;
+    }
+    let (tmp, home) = home();
+    let temp = tmp.path().join("T");
+    for (folder, file, text) in [
+        ("ferb-codex-run-1a2b3c4d", "auth.json", "invented-sign-in"),
+        ("ferb-claude-run-x7y8", "run-token", "invented-run-token"),
+        ("ferb-codex-catalog-q1", "catalog.json", "invented-catalog"),
+        ("someone-elses-folder", "notes.txt", "open-for-commands"),
+    ] {
+        std::fs::create_dir_all(temp.join(folder)).unwrap();
+        std::fs::write(temp.join(folder).join(file), text).unwrap();
+    }
+    let sb = sandbox(tmp.path(), Lists::new(&home, &["~/.aws"], &[], None))
+        .with_run_folders(vec![temp.clone()]);
+    let t = temp.display();
+    for lift in [None, Some("read:~/.aws")] {
+        let (_, out, _) = run(
+            &sb,
+            &format!("/bin/cat '{t}/ferb-codex-run-1a2b3c4d/auth.json'"),
+            lift,
+            &[],
+        );
+        assert!(!out.contains("invented-sign-in"), "{lift:?}");
+    }
+    let (_, out, _) = run(
+        &sb,
+        &format!("/bin/cat '{t}/ferb-claude-run-x7y8/run-token'"),
+        None,
+        &[],
+    );
+    assert!(!out.contains("invented-run-token"));
+    let (_, out, _) = run(
+        &sb,
+        &format!("/bin/cat '{t}/ferb-codex-catalog-q1/catalog.json'"),
+        None,
+        &[],
+    );
+    assert!(!out.contains("invented-catalog"));
+    let (_, out, _) = run(
+        &sb,
+        &format!("/bin/ls '{t}/ferb-codex-run-1a2b3c4d'"),
+        None,
+        &[],
+    );
+    assert!(!out.contains("auth.json"), "not even listed");
+    // nothing written there, nor a folder of that name made
+    let (code, _, _) = run(
+        &sb,
+        &format!("echo x > '{t}/ferb-codex-run-1a2b3c4d/planted'"),
+        None,
+        &[],
+    );
+    assert!(code != 0 && !temp.join("ferb-codex-run-1a2b3c4d/planted").exists());
+    let (code, _, _) = run(
+        &sb,
+        &format!("/bin/mkdir '{t}/ferb-codex-run-new'"),
+        None,
+        &[],
+    );
+    assert!(code != 0 && !temp.join("ferb-codex-run-new").exists());
+    // the rest of the temporary folder stays as it was: read, and written
+    let (code, out, _) = run(
+        &sb,
+        &format!("/bin/cat '{t}/someone-elses-folder/notes.txt'"),
+        None,
+        &[],
+    );
+    assert!(code == 0 && out.contains("open-for-commands"));
+    let (code, _, _) = run(
+        &sb,
+        &format!("echo y > '{t}/someone-elses-folder/w'"),
+        None,
+        &[],
+    );
+    assert!(code == 0 && temp.join("someone-elses-folder/w").exists());
+    // without the daemon's roots (Python's profile), nothing is added
+    let plain = sandbox(tmp.path(), Lists::new(&home, &[], &[], None));
+    assert!(!plain
+        .profile(&Options::default())
+        .unwrap()
+        .contains("ferb-codex-run"));
+}

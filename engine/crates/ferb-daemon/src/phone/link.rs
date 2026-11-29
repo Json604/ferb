@@ -221,11 +221,10 @@ impl Phones {
             .get("update")
             .and_then(Value::as_str)
             .filter(|u| !u.is_empty());
-        let live = {
-            let db = lock(&self.inner.seams.db);
-            ferb_store::phones::live(db.conn())
-                .map_err(|e| HandlerError::fault("OperationalError", e.to_string()))?
-        };
+        let live = self
+            .inner
+            .sealed_live()
+            .map_err(|e| HandlerError::fault("OperationalError", e.to_string()))?;
         if let Some(id) = update {
             match live.iter().find(|p| p.endpoint == id) {
                 None => {

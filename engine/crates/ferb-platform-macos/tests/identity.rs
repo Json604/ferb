@@ -482,13 +482,13 @@ struct SwapAfterCheck {
 
 impl Launcher for SwapAfterCheck {
     fn verified(&self, home: &Path) -> ferb_identity::Result<PathBuf> {
-        let program = SignedHelper.verified(home)?;
+        let program = SignedHelper::default().verified(home)?;
         (self.swap)(&program);
         Ok(program)
     }
 
     fn run(&self, program: &Path, body: &[u8]) -> io::Result<(bool, Zeroizing<Vec<u8>>)> {
-        SignedHelper.run(program, body)
+        SignedHelper::default().run(program, body)
     }
 }
 

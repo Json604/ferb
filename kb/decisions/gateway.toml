@@ -769,7 +769,8 @@ paths = ["ferb/runtimes/keys.py::read_key", "ferb/runtimes/keys.py::store_key", 
 title = "Why FERB keeps secrets through its own small signed helper, and what that does not stop"
 by = "agent"
 date = 2026-11-08
-status = "active"
+status = "superseded"
+superseded_by = "GATE-630"
 rule = "A Keychain item trusts the binary that created it. Created by FERB's Python, which runs any script, that trust would be wide; created by `security`, any program running it reads the item. So one small pinned, signed helper (ferb-secrets) creates and reads FERB's items: generic tools now get a Keychain prompt. Limits: the helper checks no caller, so any program running as the owner can ask it for a secret; FERB.app-only store/delete RPCs, the sandbox keeping models, tasks and the shell away from the Keychain and ~/.ferb, and no key in an environment, log or span are what is enforced."
 why = "A caller check wouldn't stop a same-user program (it can run FERB's signed Python), and changing the helper's bytes asks again for every saved secret, so the helper stays as pinned (REL-404); hardening waits for its next planned change (T-1071)."
 paths = ["ferb/identity/helper.py", "ferb/runtimes/keys.py"]
@@ -1584,3 +1585,51 @@ words_source = "Owner 2026-11-29, relayed by the coordinator, on a front-door to
 rule = "For GATE-572, GATE-603. chat.save_login takes the site or app in the owner's words (quote-checked) and an optional name (else \"password\"); code works out the place (owner_secrets::named_place: an installed app's name or one https origin; else refused saying what to ask). It ends the run; as side entries apply, save_secret opens the hidden input (owner_secret, no task) and code's line says where to type. The value goes only to the Keychain; Don't save saves nothing; a notice says how it ended. No worker starts."
 why = "FERB stored a password only through a worker's fill at a page; the owner's own request to keep one had no path and a worker failed on it."
 paths = ["engine/crates/ferb-gateway/src/gateway/hidden.rs", "engine/crates/ferb-gateway/src/hidden_words.rs", "engine/crates/ferb-identity/src/owner_secrets.rs", "engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/crates/ferb-supervisor/src/flow/turn.rs", "engine/crates/ferb-supervisor/src/lines.rs", "engine/crates/ferbd/src/compose/supervisor.rs", "engine/crates/ferb-gateway/src/catalog_additions.json"]
+
+[GATE-630]
+title = "The secrets helper answers only FERB's own signed programs; FERB's items trust no older helper"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "AGREE TO ALL"
+words_source = "The owner, 2026-11-29, relayed by the coordinator after the security audit's summary: to fixes 1-6, the alerts, and the helper answering only FERB's own programs."
+rule = "ferb-secrets' stdin is a socket pair: the kernel's LOCAL_PEERTOKEN names the caller, which must still run the program it used the socket with (LOCAL_PEERUUID, pid version) and meet the helper's own Developer ID team as com.ferb.daemon (every operation) or ferb (present only); else {error, refused: caller}. A team-less dev helper takes com.ferb.daemon, ferbd* or ferb. Store deletes then adds (T-1071) and marks the item; a lookup re-saves an unmarked item; migrate (each start) re-saves what it reads with no prompt. Its designated requirement names its embedded FERBCallerChecked mark."
+why = "Audit A1: the helper checked no caller, so any same-user program got any FERB secret by running it, or any older signed copy of it. Residual: a program that stamps FERB's executable UUID and wins its exec race (T-1356)."
+untestable = "The Keychain's prompts and ACLs: the owner's Mac only (TEST-508, LIVE-1231). The caller check is tested on a temporary copy of the pinned helper, its seal operation only."
+paths = ["engine/runtime/identity/secret_helper.swift", "engine/crates/ferb-identity/src/helper.rs::Request", "scripts/secret_helper.py", "scripts/signing.sh"]
+supersedes = ["GATE-548"]
+live = ["LIVE-1231"]
+
+[GATE-631]
+title = "A program inside FERB.app runs that FERB.app's own secrets helper, pinned by its own signature"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "AGREE TO ALL"
+words_source = "The owner, 2026-11-29, relayed by the coordinator after the security audit's summary: to fixes 1-6, the alerts, and the helper answering only FERB's own programs."
+rule = "A daemon or ferb program inside FERB.app runs that app's Contents/Helpers/ferb-secrets, held to a pin from its own signature: identifier com.ferb.secrets, its Developer ID team and info[FERBCallerChecked] = \"1\" (ad hoc: the cdhash the app's CodeResources seals). Nothing in ~/.ferb is read for it; the Rust install removes the copy and pin an older build left in ~/.ferb/bin (a checkout keeps them). With the account's own ~/.ferb, browser manifests name Contents/Helpers/ferb-native-host itself: no launcher in ~/.ferb/bin."
+why = "Audit A2: the helper and its pin sat together in ~/.ferb/bin, swappable by any same-user program. Keychain trust follows the creator's designated requirement (identifier and team), not its path; Chrome needs a fixed manifest, not a launcher in FERB's home."
+paths = ["engine/crates/ferb-platform-macos/src/identity.rs::SignedHelper", "engine/crates/ferb-device/src/install.rs", "engine/crates/ferbd/src/compose/tools/browser.rs"]
+live = ["LIVE-1231", "LIVE-1232"]
+
+[GATE-632]
+title = "Commands never read or write FERB's own run folders in the temporary folder"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "AGREE TO ALL"
+words_source = "The owner, 2026-11-29, relayed by the coordinator after the security audit's summary: to fixes 1-6, the alerts, and the helper answering only FERB's own programs."
+rule = "The shell's profile (mac.applescript's too) denies file-read* and file-write* on <temporary folder>/ferb-codex-run-*, ferb-claude-run-* and ferb-codex-catalog-* (each form of the folder, the Data volume's included), after every lift, never lifted (Sandbox::with_run_folders, the daemon's temp_dir, where its Codex and Claude runs make theirs). The rest of the temporary folder stays open; a profile without run roots is Python's."
+why = "Audit A5: each Codex run copies FERB's ChatGPT sign-in into ferb-codex-run-* and each Claude run keeps its run token in ferb-claude-run-*; the shell left the temporary folder open, so an injected command could read and send them."
+paths = ["engine/crates/ferb-shell/src/sandbox.rs::RUN_FOLDER_PREFIXES", "engine/crates/ferbd/src/compose/tools/shell.rs"]
+
+[GATE-633]
+title = "The owner-authority calls are FERB.app's: memory.add, stop.lift, settings.set, ps.attach, ps.send"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "AGREE TO ALL"
+words_source = "The owner, 2026-11-29, relayed by the coordinator after the security audit's summary: to fixes 1-6, the alerts, and the helper answering only FERB's own programs."
+rule = "memory.add (stored as owner_stated), stop.lift, settings.set, ps.attach and ps.send are app_only (auth::OWNER_AUTHORITY_APP_ONLY): another program running as the owner is refused them; a paired phone keeps them by their classes. The models never reach them (mcp_shim has only tools.call, tools.list, ping); FERB.app calls stop.lift and settings.set; the ferb toolbox loses `ferb memory add`. Python's table had them for cli without the check (a named difference, as GATE-612)."
+why = "Audit A7: any same-user program could state a memory as the owner's, lift his stop, change his settings or type into a running command."
+paths = ["engine/crates/ferb-rpc/src/auth.rs::OWNER_AUTHORITY_APP_ONLY"]

@@ -452,6 +452,8 @@ async fn a_fault_is_told_to_the_daemon_and_a_broken_hook_changes_nothing() {
         );
         ok(json!({}))
     });
+    // ps.attach (the stream below) is FERB.app's alone since the security audit's A7: the caller is FERB.app
+    server.set_is_app(|_| true);
     server.start().await.unwrap();
     let mut cli = Raw::cli(server.path()).await;
     assert_eq!(
@@ -613,6 +615,8 @@ async fn a_cancelled_call_closes_its_connection_without_a_reply() {
     server.register_unary("ps.list", |_: Session, _: Params| async move {
         Err(HandlerError::cancelled())
     });
+    // ps.attach (the stream below) is FERB.app's alone since the security audit's A7: the caller is FERB.app
+    server.set_is_app(|_| true);
     server.start().await.unwrap();
     let mut caller = shim(&server).await;
     caller.request("tools.call", json!({"call_id": "c1"})).await;

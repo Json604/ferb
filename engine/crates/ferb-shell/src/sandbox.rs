@@ -96,6 +96,13 @@ doesn't name (macOS refused the write: \"Operation not permitted\"). Change them
 fs.edit, fs.trash: each keeps a recovery copy), or ask which folder the task is about. Hidden folders (.git…), \
 ~/Library, temp folders and FERB's workspace stay writable for commands.";
 /// Every Trash folder (files.in_trash), plus every volume's .Trashes.
+/// The names of FERB's own run folders in the temporary folder (security audit 2026-11-29, A5): each Codex run's and its
+/// spare's (`ferb-codex-run-*`: its copy of FERB's ChatGPT sign-in, its Codex home, its run token), each Claude run's
+/// token (`ferb-claude-run-*`) and the empty catalog folder (`ferb-codex-catalog-*`). A command never reads or writes
+/// them (`Sandbox::with_run_folders`); everything else in the temporary folder stays open.
+pub const RUN_FOLDER_PREFIXES: [&str; 3] =
+    ["ferb-codex-run-", "ferb-claude-run-", "ferb-codex-catalog-"];
+
 pub const TRASHES: [&str; 3] = [
     r"/\.Trash(es)?(/|$)",
     r"^(/System/Volumes/Data)?/\.Trashes(/|$)",
@@ -214,6 +221,8 @@ pub struct Sandbox {
     scan: Scan,
     direct_ports: DirectPorts,
     app_domains: Vec<String>,
+    /// The temporary folders FERB's runs make their folders in (A5); none: no rule (Python's profile text).
+    run_roots: Vec<PathBuf>,
 }
 
 impl Sandbox {
@@ -237,7 +246,17 @@ impl Sandbox {
                 .iter()
                 .map(|s| s.to_string())
                 .collect(),
+            run_roots: Vec::new(),
         }
+    }
+
+    /// A5: FERB's own run folders in these temporary folders (the daemon's: where its Codex and Claude runs make
+    /// theirs) are closed to every command, read and write, after every lift: a command FERB runs for a task, a
+    /// prompt-injected one included, can't read the run's copy of FERB's sign-in or its run token. Fixed against
+    /// Python, whose shell profile left the temporary folder open.
+    pub fn with_run_folders(mut self, roots: Vec<PathBuf>) -> Sandbox {
+        self.run_roots = roots;
+        self
     }
 
     /// Tests and the daemon's own wiring: another scan of the listening ports.
@@ -388,6 +407,18 @@ impl Sandbox {
         for app in p.app_entries() {
             for f in forms(&app) {
                 lines.push(format!("(deny file-write* (subpath {}))", q(text(&f)?)));
+            }
+        }
+        // A5: FERB's own run folders in the temporary folder: after every lift, never lifted
+        for root in &self.run_roots {
+            for f in data_forms(root)? {
+                for prefix in RUN_FOLDER_PREFIXES {
+                    lines.push(format!(
+                        "(deny file-read* file-write* (regex #\"^{}/{}\"))",
+                        rx(text(&f)?),
+                        rx(prefix)
+                    ));
+                }
             }
         }
         // FERB's own launchd definitions (rule 6): after every lift, never lifted

@@ -16,6 +16,7 @@ serde_json.workspace = true
 ferb-identity = { path = "../ferb-identity" }
 ferb-rpc = { path = "../ferb-rpc" }
 libc.workspace = true
+plist.workspace = true
 zeroize.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
