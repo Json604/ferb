@@ -918,3 +918,12 @@ rule = "Supersedes RUN-451, keeping it: a Codex mcpToolCall item listing resourc
 supersedes = ["RUN-451"]
 why = "Live 2026-11-27: three Codex runs stopped on ferb.read_mcp_resource (journal runtime.failed 23:21, 23:58, 00:29); two were checks, so their WhatsApp tasks ended done_unverified, \"I couldn't confirm part of this\"."
 paths = ["engine/crates/ferb-runtimes/src/codex/stream.rs", "engine/crates/ferb-runtimes/src/codex/mod.rs::RESOURCE_READ"]
+
+[RUN-497]
+title = "FERB.app tells the daemon the owner started typing, and the front door is made ready"
+by = "agent"
+date = 2026-11-30
+status = "active"
+rule = "For ORCH-764, RUN-494. When FERB.app's composer goes from empty (or only spaces) to text by the owner's own edit, the app calls runtimes.prepare (FERB.app's own, app_only; a phone's class plain), at most once every 30 s, never waited on. The daemon answers at once and runs prepare_front_door behind the call: a spare Codex program for the front door if none is alive; no model call; nothing on another runtime or when signed out."
+why = "ORCH-764 (owner): a spare starts \"when he starts typing with none ready\"; prepare_front_door existed with no caller, so a first message after five idle minutes waited on a fresh program's start and account check (about 1.2 s, RUN-494's lab)."
+paths = ["engine/crates/ferb-daemon/src/areas_b/runtimes/mod.rs::prepare", "engine/crates/ferb-rpc/src/auth.rs::RUNTIME_ADDITIONS", "apps/mac/FERBNotch/Sources/FERBNotch/DaemonConnection.swift::ownerTyped", "apps/mac/FERBNotch/Sources/FERBNotch/ChatInput.swift"]

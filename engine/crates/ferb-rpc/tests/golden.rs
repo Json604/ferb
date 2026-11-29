@@ -47,6 +47,7 @@ fn names(value: &Value) -> Vec<String> {
 // decision: MEM-442
 // decision: MEM-460
 // decision: APP-1138
+// decision: RUN-497
 #[test]
 fn the_method_table_is_python_s_plus_the_stage_2_additions() {
     use ferb_rpc::auth::{
@@ -54,7 +55,8 @@ fn the_method_table_is_python_s_plus_the_stage_2_additions() {
         INSOMNIA_ADDITIONS, LINK_ADDITIONS, MEMORY_IMPORT_ADDITIONS, OWNER_APP_ONLY,
         OWNER_AUTHORITY_APP_ONLY, PHONE_ACCOUNT, PHONE_ADDITIONS, PHONE_FILES,
         PHONE_LINK_ADDITIONS, PHONE_LOCK, PHONE_OWN, PHONE_SESSION, PROJECT_ADDITIONS,
-        SCREEN_USE_ADDITIONS, STAGE2_ADDITIONS, TEMPORARY_ADDITIONS, UNINSTALL_ADDITIONS,
+        RUNTIME_ADDITIONS, SCREEN_USE_ADDITIONS, STAGE2_ADDITIONS, TEMPORARY_ADDITIONS,
+        UNINSTALL_ADDITIONS,
     };
     let table = fixture("table.json");
     let added = |name: &str| {
@@ -77,6 +79,7 @@ fn the_method_table_is_python_s_plus_the_stage_2_additions() {
             || MEMORY_IMPORT_ADDITIONS.contains(&name)
             || TEMPORARY_ADDITIONS.contains(&name)
             || ACCOUNT_ADDITIONS.contains(&name)
+            || RUNTIME_ADDITIONS.contains(&name)
     };
     for role in Role::ALL {
         let ours: Vec<String> = METHODS
@@ -134,6 +137,7 @@ fn the_method_table_is_python_s_plus_the_stage_2_additions() {
         .chain(&INSOMNIA_ADDITIONS)
         .chain(&TEMPORARY_ADDITIONS)
         .chain(&ACCOUNT_ADDITIONS)
+        .chain(&RUNTIME_ADDITIONS)
     {
         let name = *name;
         let rows: Vec<_> = METHODS.iter().filter(|m| m.name == name).collect();
@@ -166,7 +170,7 @@ fn the_method_table_is_python_s_plus_the_stage_2_additions() {
     // then 4 with his two switches, MEM-459; then 6: the review of an import and its answers, MEM-460; the last 2:
     // the temporary chat, ORCH-699; the last 3: FERB.app's sign-in to the owner's FERB account, APP-1138; then 8:
     // the review answered at once and the day's first open, MEM-486, MEM-488; and 5 more FERB.app's alone: the calls that
-    // act with the owner's authority, the security audit's A7)
+    // act with the owner's authority, the security audit's A7; and 1: the owner started typing, RUN-497)
     let count = |role| METHODS.iter().filter(|m| m.roles.contains(&role)).count();
     assert_eq!(
         (
@@ -176,10 +180,10 @@ fn the_method_table_is_python_s_plus_the_stage_2_additions() {
             METHODS.iter().filter(|m| m.app_only).count()
         ),
         (
-            106 + 6 + 2 + 7 + 1 + 2 + 1 + 5 + 7 + 1 + 2 + 8 + 8 + 2 + 3,
+            106 + 6 + 2 + 7 + 1 + 2 + 1 + 5 + 7 + 1 + 2 + 8 + 8 + 2 + 3 + 1,
             3,
             0,
-            20 + 6 + 2 + 7 + 4 + 1 + 2 + 1 + 5 + 7 + 1 + 2 + 8 + 2 + 3 + 5
+            20 + 6 + 2 + 7 + 4 + 1 + 2 + 1 + 5 + 7 + 1 + 2 + 8 + 2 + 3 + 5 + 1
         )
     );
     let mut sorted: Vec<&str> = METHODS.iter().map(|m| m.name).collect();

@@ -1,6 +1,6 @@
 {
   "counts": {
-    "plain": 61,
+    "plain": 62,
     "private": 45,
     "sensitive": 53,
     "never": 31
@@ -1331,6 +1331,15 @@
       "refused_params": [],
       "owner_to_confirm": false,
       "why": "the models offered"
+    },
+    "runtimes.prepare": {
+      "class": "plain",
+      "locked": "refused",
+      "stream": false,
+      "on_mac_screen": false,
+      "refused_params": [],
+      "owner_to_confirm": false,
+      "why": "readies FERB to answer as the owner types; no model call"
     },
     "runtimes.sign_in": {
       "class": "sensitive",

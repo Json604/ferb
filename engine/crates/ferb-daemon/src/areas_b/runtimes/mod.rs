@@ -332,6 +332,7 @@ pub fn register(server: &Server, host: &Host, deps: &Deps) {
     unary!("keys.store", keys_store);
     unary!("keys.delete", keys_delete);
     unary!("runtimes.check_calls", check_calls);
+    unary!("runtimes.prepare", prepare);
 }
 
 impl Runtimes {
@@ -688,12 +689,23 @@ impl Runtimes {
     /// RUN-494: the front door's runtime made ready for the owner's next message (a spare started on Codex, nothing on
     /// another runtime): built as the front door's run is (the orchestrator's supervisor-mode run with no answer form
     /// and a run token; its tool names are no setting of the program) and asked to `prepare`. No model call. For the
-    /// owner starting to type in FERB's chat when none is ready (an RPC for it is the app's change, still to come).
+    /// owner starting to type in FERB's chat when none is ready (`runtimes.prepare`, RUN-497).
     pub fn prepare_front_door(&self) -> Result<(), RuntimeError> {
         let (_, built) =
             self.make_runtime("orchestrator", "supervisor", &[], &Value::Null, None)?;
         built.adapter.prepare(true);
         Ok(())
+    }
+
+    /// RUN-497: `runtimes.prepare`, FERB.app's word that the owner started typing in its chat: the front door's runtime
+    /// made ready ([`Self::prepare_front_door`]) off the call, which answers at once. No model call; a spare that is
+    /// still alive is kept (one per settings), and a runtime that can't be built (signed out) leaves nothing to do.
+    pub async fn prepare(&self, _params: &Map<String, Value>) -> HandlerResult {
+        let r = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let _ = r.prepare_front_door();
+        });
+        Ok(Map::new())
     }
 
     /// worker.py `model_limits` on the built runtime: a model without documented limits fails before any call (L28).

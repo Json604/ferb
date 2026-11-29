@@ -73,6 +73,21 @@ extension NotchModel {
         sendGuide()
     }
 
+    /// At most this often FERB.app tells the daemon the owner started typing (RUN-497).
+    static let typingWordEvery: TimeInterval = 30
+
+    /// RUN-497: the owner started typing in FERB's chat (the composer went from empty to text, `before` its words just
+    /// before this edit): the daemon readies the front door's runtime ahead of the message (`runtimes.prepare`, a
+    /// spare Codex program, ORCH-764), at most once every `typingWordEvery`. Never waited on; an older daemon that
+    /// doesn't know the call ignores it.
+    func ownerTyped(from before: String, at now: Date = Date()) {
+        guard before.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              now.timeIntervalSince(typingWordAt ?? .distantPast) >= Self.typingWordEvery else { return }
+        typingWordAt = now
+        Task { [rpc] in _ = try? await rpc.call("runtimes.prepare", params: [:]) }
+    }
+
     /// Hands the daemon FERB.app's guide as it stands now (APP-4, APP-728).
     func sendGuide() {
         guideResend?.cancel(); guideResend = nil

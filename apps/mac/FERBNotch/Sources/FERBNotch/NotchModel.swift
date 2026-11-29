@@ -197,6 +197,8 @@ final class NotchModel: ObservableObject {
     var guideDebounce: Duration = .seconds(1)
     private var guideObserver: NSObjectProtocol?
     let rpc: DaemonRPCTransport
+    /// When FERB.app last told the daemon the owner started typing (RUN-497, `ownerTyped`).
+    var typingWordAt: Date?
     /// This Mac's Location permission, city and exact fixes, told to the daemon (SENSE-420); nil outside the real app.
     var deviceLocation: DeviceLocationReporter?
     /// FERB's click-through windows, told to the daemon (D31 fix round 4)

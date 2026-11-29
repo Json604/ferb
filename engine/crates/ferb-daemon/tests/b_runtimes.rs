@@ -1453,3 +1453,38 @@ fn only_the_front_doors_codex_run_takes_spares_and_it_can_be_made_ready_ahead() 
     assert_eq!(log.last(), Some(&json!(["prepare", true])));
     assert!(!log.iter().any(|e| e[0] == "start"), "no model call");
 }
+
+/// RUN-497: FERB.app says the owner started typing (`runtimes.prepare`): the call answers at once and the front
+/// door's runtime is made ready behind it, as `prepare_front_door` makes it, with no model call.
+// decision: RUN-497, RUN-494, ORCH-764
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_apps_typing_word_makes_the_front_door_ready_without_a_model_call() {
+    let st = signed_in_with("[role_models]\norchestrator = {runtime = \"codex\"}\n");
+    let (deps, host) = (st.deps.clone(), st.home.host.clone());
+    let daemon = Daemon::start(move |server| runtimes::register(server, &host, &deps)).await;
+    let mut c = daemon.connect().await;
+    c.send(r#"{"jsonrpc": "2.0", "id": 1, "method": "auth.hello", "params": {"role": "cli"}}"#)
+        .await;
+    c.recv().await.expect("hello answered");
+    c.send(r#"{"jsonrpc": "2.0", "id": 2, "method": "runtimes.prepare", "params": {}}"#)
+        .await;
+    let answer: Value = serde_json::from_str(&c.recv().await.expect("answered")).unwrap();
+    assert_eq!(answer["result"], json!({}), "{answer}");
+    // made ready behind the call
+    let mut log = vec![];
+    for _ in 0..200 {
+        log = st.world.0.log.lock().unwrap().clone();
+        if log.iter().any(|e| e[0] == "prepare") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let built: Vec<&Value> = log.iter().filter(|e| e[0] == "build").collect();
+    assert_eq!(built.len(), 1, "{log:?}");
+    assert_eq!(
+        (&built[0][1]["name"], &built[0][1]["role"]),
+        (&json!("codex"), &json!("orchestrator"))
+    );
+    assert_eq!(log.last(), Some(&json!(["prepare", true])));
+    assert!(!log.iter().any(|e| e[0] == "start"), "no model call");
+}

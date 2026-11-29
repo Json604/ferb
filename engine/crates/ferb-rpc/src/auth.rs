@@ -241,6 +241,9 @@ pub const METHODS: &[Method] = &[
     m("runtimes.check_calls", &[Role::Cli], true),
     m("runtimes.model", &[Role::Cli], false),
     m("runtimes.models", &[Role::Cli], false),
+    // RUN-497: FERB.app's composer: the owner started typing, the front door's runtime made ready. Not Python's:
+    // RUNTIME_ADDITIONS.
+    m("runtimes.prepare", &[Role::Cli], true),
     m("runtimes.sign_in", &[Role::Cli], false),
     m("runtimes.status", &[Role::Cli], false),
     m("runtimes.switch_task", &[Role::Cli], false),
@@ -302,6 +305,10 @@ pub const STAGE2_ADDITIONS: [&str; 6] = [
     "chat.entries.page",
     "chat.entries.watch",
 ];
+
+/// RUN-497: the owner started typing in FERB's chat: the front door's runtime made ready ahead (a spare Codex program,
+/// ORCH-764). FERB.app's own (`app_only`); a phone reaches it by class. Not Python's.
+pub const RUNTIME_ADDITIONS: [&str; 1] = ["runtimes.prepare"];
 
 /// ORCH-699: the temporary chat's two calls, FERB.app's own (`app_only`); a phone reaches them by class. Not Python's.
 pub const TEMPORARY_ADDITIONS: [&str; 2] = ["chat.temporary.get", "chat.temporary.set"];

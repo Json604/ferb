@@ -17387,3 +17387,27 @@ with the pass removed. `codex_matches_python` still matches.
 
 **Unverified.** Why Codex reads a resource from a check is not known (the item carries no URI in the journal). No live
 run.
+
+## 2026-11-30 · 313 · FERB.app tells the daemon the owner started typing; the front door is ready before the message
+
+**Why.** ORCH-764 (owner, 2026-11-29): a spare Codex program for the front door starts after each message and "when
+he starts typing with none ready". RUN-494 built `prepare_front_door` with no caller: its comment said the app's RPC was
+still to come. So the first message after five idle minutes waited on a fresh program's start and account check (about
+1.2 s in RUN-494's lab).
+
+**What (RUN-497, agent).**
+- `runtimes.prepare`: FERB.app's own (`app_only`, RUNTIME_ADDITIONS), plain for a phone (classes.json regenerated: the
+  one new row). It answers `{}` at once and runs `prepare_front_door` on a blocking thread. That builds the front door's
+  run as it is built for a message and asks its adapter to `prepare`: a spare on Codex if none is alive (the pool keeps
+  a live one), nothing on another runtime, nothing when signed out. No model call.
+- FERB.app: the composer's own edit (`textDidChange`, not a programmatic restore) from empty or spaces to text calls it,
+  at most once every 30 s, never waited on. An older daemon refuses the unknown call and the app ignores that.
+- The phones don't send it yet.
+
+**Evidence (checkout, stand-ins only).** b_runtimes.rs `the_apps_typing_word_makes_the_front_door_ready_without_a_model_call`:
+over the socket the call answers `{}`, then one build (codex, orchestrator) and `prepare(true)`, no start. golden.rs: the
+table is Python's plus the named additions (counts +1). The table had to stay sorted: an out-of-order row was refused
+"not allowed for cli". phone_classes and ferb-link classes pass. TypingWordTests: once at the first letter, not for more
+typing, not after clearing within 30 s, not for a space alone, again past 30 s. Engine fmt and lint clean.
+
+**Unverified.** No live measurement of the first reply after a break with the word sent; the phones don't send it.

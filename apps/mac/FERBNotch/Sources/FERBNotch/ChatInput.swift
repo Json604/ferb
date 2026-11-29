@@ -88,7 +88,9 @@ struct ChatInput: NSViewRepresentable {
         }
         func textDidChange(_ notification: Notification) {
             guard let view = notification.object as? NSTextView else { return }
+            let before = model.session.draft
             model.session.draft = view.string
+            model.ownerTyped(from: before)
             model.onInteraction?()
             model.composerChanged()
         }
