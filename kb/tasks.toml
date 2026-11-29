@@ -869,3 +869,10 @@ kind = "bug"
 status = "open"
 why = "2026-11-29: a gate run's identity tests passed the guard's 300 s; under heavy launch load any new program (grep, ps) waited minutes at launch, FERB's stand-in helpers too. Launch fewer fresh signed copies (one shared file?); Apple's launch requirement (forums 795582) is the lasting path."
 decisions = ["GATE-631"]
+
+[T-1358]
+title = "The device profile misses an app updated in place, so doctor warns until setup runs again"
+area = "engine"
+kind = "bug"
+status = "open"
+why = "2026-11-30 doctor: \"2 changed since last scan\" (Chrome 157→158, Epic Games Launcher). The app watcher rescans an app added or removed (desktop.rs app_changed), not a version change; learned cards keep the old version (app_versions). Rescan an app whose bundle changed."
