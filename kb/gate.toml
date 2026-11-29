@@ -109,7 +109,8 @@ run = "engine/gate.sh test"
 # engine/runtime/ (inside engine/): the runtime Markdown and migrations the engine reads; extension/: ferb-browser
 # tests/extension_version.rs and extension_background.rs
 when = ["engine/**", "extension/**"]
-timeout = 2700
+# 2,036-2,553 s on 2026-11-29 (a quiet Mac to a busy one); the owner raised the limit from 2,700 s
+timeout = 3600
 
 # --- the phone apps (area `phone`, stages 3 and 4): when an app or the Rust library both apps link changes ---
 [[check]]
