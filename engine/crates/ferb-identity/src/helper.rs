@@ -205,8 +205,9 @@ pub struct HelperFacts {
     /// The helper refused to answer the program that asked (`"caller"`: it isn't one of FERB's own signed programs, as
     /// the helper found it; A1).
     pub refused: Option<HelperRefused>,
-    /// Which of the helper's caller checks refused (`at`: a short step name, no secret), for diagnosing a refusal.
-    pub refused_at: Option<String>,
+    /// Which of the helper's caller checks refused (`at`, one of [`CALLER_STEPS`] by its index: a step's name, no
+    /// secret), for diagnosing a refusal on the owner's Mac.
+    pub refused_at: Option<u8>,
 }
 
 /// Who refused (fix 8): the helper refused the program that asked.
@@ -242,8 +243,11 @@ impl HelperFacts {
         if let Some(refused) = self.refused {
             out.insert("refused".into(), refused.as_str().into());
         }
-        if let Some(at) = &self.refused_at {
-            out.insert("at".into(), at.clone().into());
+        if let Some(at) = self
+            .refused_at
+            .and_then(|i| CALLER_STEPS.get(usize::from(i)))
+        {
+            out.insert("at".into(), (*at).into());
         }
         Value::Object(out)
     }
@@ -378,16 +382,12 @@ impl Helper {
             if map.get("refused").and_then(Value::as_str) == Some(CALLER_REFUSED));
         let why = if caller_refused {
             facts.refused = Some(HelperRefused::Caller);
-            // the step's name only: letters, digits, ':' and '-', at most 40 characters
+            // the step's name, only when it is one the helper names
             facts.refused_at = out
                 .and_then(|o| o.get("at"))
                 .and_then(Value::as_str)
-                .filter(|a| {
-                    a.len() <= 40
-                        && a.chars()
-                            .all(|c| c.is_ascii_alphanumeric() || c == ':' || c == '-')
-                })
-                .map(str::to_owned);
+                .and_then(|a| CALLER_STEPS.iter().position(|s| *s == a))
+                .and_then(|i| u8::try_from(i).ok());
             "the secret helper didn't answer: it found the program that asked isn't one of FERB's own".to_owned()
         } else if let Some((status, message)) = status(out) {
             facts.status = Some(status);
@@ -500,6 +500,26 @@ impl Helper {
 
 /// What the helper says when the program that asked isn't one of FERB's own (A1).
 pub const CALLER_REFUSED: &str = "caller";
+/// The helper's caller checks, as its refusal names them in `at` (secret_helper.swift `caller`).
+pub const CALLER_STEPS: [&str; 17] = [
+    "caller",
+    "caller:token",
+    "caller:peer-uuid",
+    "caller:guest",
+    "caller:identity",
+    "caller:pidinfo:parent",
+    "caller:pidinfo:self",
+    "caller:pidinfo:other",
+    "caller:pidversion:parent",
+    "caller:pidversion:self",
+    "caller:pidversion:other",
+    "caller:uuid:parent",
+    "caller:uuid:self",
+    "caller:uuid:other",
+    "caller:after:parent",
+    "caller:after:self",
+    "caller:after:other",
+];
 /// A helper whose signature isn't the pinned one, refused before it runs (the platform's [`Launcher`] says it in these
 /// words); told to `on_not_pinned` (fix 8).
 pub const HELPER_NOT_PINNED: &str =
