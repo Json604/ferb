@@ -804,6 +804,7 @@ impl Inner {
         );
         let mut st = tree.lock();
         st.stop_reason = stopped_after(attempts.failed, unattended);
+        st.fail_line.clear();
         st.stop_by_code = true;
         CheckIn::Fail
     }

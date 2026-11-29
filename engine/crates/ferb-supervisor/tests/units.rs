@@ -210,9 +210,14 @@ fn run(group: &str, a: &Value, zone: &Zone) -> Option<Value> {
                 })
                 .collect();
             let states = obj(&a[1]);
-            json!(stopped_plan_summary(&steps, &|id: &str| states
-                .get(id)
-                .map(|st| s(&st["status"]))))
+            // ORCH-770: a recorded state has no output, so no step reads as the owner's stop here
+            json!(stopped_plan_summary(
+                &steps,
+                &|id: &str| states.get(id).map(|st| s(&st["status"])),
+                &|id: &str| states
+                    .get(id)
+                    .is_some_and(|st| st["output"]["summary"] == "stopped by you")
+            ))
         }
         _ => return None,
     })

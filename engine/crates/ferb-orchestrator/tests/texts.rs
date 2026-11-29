@@ -259,7 +259,13 @@ fn run_case(section: &str, case: &Value, root: &str, home: &str) -> Option<Value
                 .map(|p| (s(&p[0]), s(&p[1])))
                 .collect();
             let av = availability::build(&reg, &probs, &s(&a[2]));
-            json!([av.scopes, av.text, av.missing, av.unavailable_line()])
+            // decision: PRM-392 — the owner's browsers' line names where a password is saved; Python's didn't
+            json!([
+                av.scopes,
+                availability::as_recorded(&av.text),
+                av.missing,
+                av.unavailable_line()
+            ])
         }
         ("browsing", "with_label") => {
             let text = match s(&a[0]).as_str() {

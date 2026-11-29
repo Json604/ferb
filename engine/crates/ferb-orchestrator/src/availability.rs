@@ -15,7 +15,7 @@ pub const GROUPS: &[Group] = &[
     Group { key: "files", name: "files", scopes: &["fs:read", "fs:write"],
         text: "Files: list, read, write, edit and move to Trash. Relative paths use FERB's workspace; absolute paths use the supplied location and operating-system access." },
     Group { key: "owner_browsers", name: "the owner's browsers", scopes: &["browser:read", "browser:act"],
-        text: "The owner's browsers, connection observations: {profiles} — open pages in their signed-in sessions, read them, click/type/select, or take over a tab the owner already has open. For work that needs the owner's accounts or a profile they name (prompts decision 5); login codes and passwords come through FERB's hidden input." },
+        text: "The owner's browsers, connection observations: {profiles} — open pages in their signed-in sessions, read them, click/type/select, or take over a tab the owner already has open. For work that needs the owner's accounts or a profile they name (prompts decision 5); login codes and passwords come through FERB's hidden input, each saved only for the site or app it fills." },
     Group { key: "ferb_browser", name: "FERB's own browser", scopes: &["identity:browse", "secrets:fill", "mailbox:send"],
         text: "FERB's own browser ({scopes}): the default for web work, FERB's own accounts, passwords from the Keychain and codes from FERB's inbox (the worker never sees them), and sending email from FERB's own address (mailbox:send)." },
     Group { key: "time", name: "reminders and timers", scopes: &["time"],
@@ -30,6 +30,14 @@ pub const GROUPS: &[Group] = &[
     Group { key: "trail", name: "the owner's activity record", scopes: &["trail:read"],
         text: "FERB's record of the owner's recent activity (trail:read)." },
 ];
+
+/// PRM-392 (owner, 2026-11-29): the words the owner's browsers' line gained; Python's line ended at "hidden input.".
+pub const SAVED_ONLY_FOR: &str = ", each saved only for the site or app it fills";
+
+/// PRM-392's deliberate change taken out of a capabilities text, as Python wrote it (for the fixtures' comparisons).
+pub fn as_recorded(text: &str) -> String {
+    text.replace(SAVED_ONLY_FOR, "")
+}
 
 /// availability.py:47 `Availability`.
 #[derive(Debug, Clone, PartialEq)]

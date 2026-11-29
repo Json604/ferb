@@ -991,11 +991,20 @@ pub struct TreeState {
     pub unconfirmed_short: String,
     pub kept_contradicted: bool,
     pub declined: bool,
+    /// ORCH-770: this run's plan ended on a step the owner had stopped (cancelled, "stopped by you"): its end is told
+    /// as his stop, "Stopped, as you asked.", never as a failure.
+    pub plan_owner_stopped: bool,
     pub check_told: String,
     pub checker_judged: BTreeSet<i64>,
     pub check_problem: String,
     pub owner_answer: String,
     pub reason: String,
+    /// ORCH-769: the not-done report's one line for the owner ("Couldn't <what>: <why>", redacted, on one line); ""
+    /// for a done report or none given.
+    pub owner_line: String,
+    /// ORCH-769: the check's one line for the owner with the fail that set `stop_reason` from its own reason; "" when
+    /// code or the worker gave that reason, or the check wrote none.
+    pub fail_line: String,
     pub worker_question: String,
     pub how: String,
     pub confirmed: HashMap<i64, ConditionResult>,

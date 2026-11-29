@@ -472,7 +472,8 @@ live = ["LIVE-858"]
 title = "worker.md: a failure says what was tried and seen, never what FERB in general can't do"
 by = "owner"
 date = 2026-11-09
-status = "active"
+status = "superseded"
+superseded_by = "PRM-392"
 words = "1. Gap as a gap, 2. No general can't-claims, 3. Fields tidy (optional)"
 words_source = "Owner 2026-11-09, answering the claims build report's three agent-drafted lines after their explanations (item 2); the line text is the agent's, approved as written."
 rule = "worker.md's report field reason gains: \"A failure says what was tried and what was seen; never what FERB in general can or can't do.\""
@@ -1003,3 +1004,16 @@ words_source = "Owner 2026-11-29, relayed by the coordinator: to the shown lines
 rule = "For PRM-385. concierge.md adds supervisor.md's lines: describe FERB from its installed capabilities (about.read section=capabilities), never one task's limits; nothing nearby as the answer; read about.diagnostics first on why FERB failed; never ask for a secret or use password, passcode, passphrase, PIN, pwd, passwd; earlier results by Result id. One line for chat.save_login (GATE-629). about.read section=capabilities returns the text {capabilities} is filled from, on lookup only."
 why = "On 2026-11-29 05:25 the front door said FERB can save passwords and dispatched a worker that had no tool for it. The capabilities list is about 1,800 characters on every front-door turn; a lookup costs a call only when an answer depends on it."
 paths = ["engine/runtime/orchestrator/prompts/concierge.md", "engine/crates/ferbd/src/compose/tools/context.rs", "engine/crates/ferbd/src/compose/mod.rs"]
+
+[PRM-392]
+title = "Every role says early when FERB has no way to do something, never blaming a tool that doesn't exist"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "yes to B"
+words_source = "Owner 2026-11-29 (relayed), approving the model-facing sentences journal 303 proposed after task 980a5052 (items 1-6; item 7, concierge.md, lands with the front door's change)."
+rule = "Supersedes PRM-343. Journal 303's sentences 1-6, as written: worker.md's reason (no tool for it: say so and what comes close; never call a tool or box that doesn't exist unavailable); interaction.md (no way: say so first, never yes first or an unseen reason); question.md (never send a worker to a tool its tools don't show); not_done.md's and verifier.md's fail (what doesn't exist is the reason, first); about.read saved_logins' `how` (records.rs SAVED_LOGINS_HOW, one place); the owner's-browsers line (each saved only for the site or app it fills)."
+why = "Task 980a5052: FERB said yes to saving a password under a name, the question router sent the worker to a box that doesn't exist, and the worker called it unavailable; PRM-343 barred the true reason, and nothing said how a login is saved."
+paths = ["engine/runtime/orchestrator/prompts/worker.md", "engine/runtime/orchestrator/prompts/interaction.md", "engine/runtime/orchestrator/prompts/question.md", "engine/runtime/orchestrator/prompts/not_done.md", "engine/runtime/orchestrator/prompts/verifier.md", "engine/crates/ferb-daemon/src/areas_a/records.rs", "engine/crates/ferb-orchestrator/src/availability.rs", "engine/fixtures/catalog/prompt_changes.json"]
+supersedes = ["PRM-343"]
+untestable = "Model-facing wording: whether the models follow it is a live check; tests don't test exact prompt text (AGENTS.md). The recorded prompts and the capabilities line compare through their named differences (prompt_changes.json, availability::as_recorded)."

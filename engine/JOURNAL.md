@@ -16883,3 +16883,76 @@ better??" and "also you can build the fixed key" (RUN-491 had rested on the coor
 - A username isn't taken by save_login: the card shows the one a record already has; the owner's username still comes
   through chat.remember's login_origin (L36 §5).
 - An accepted save_login ends the run, so a call the model would make after it in the same message isn't made.
+
+## 2026-11-29 · 305 · A failure leads with a line written for the owner; every role says early when FERB has no way (PRM-392, ORCH-769, ORCH-770)
+
+**Why (owner, 2026-11-29: "yes to B", "agree to both C").** Journal 303's proposals for task 980a5052 (a password to
+save under the name "test"): B, the model-facing sentences 1-6 (7, concierge.md, lands with the front door's own
+change); C(a), a failure that reads like "Couldn't save “test”: FERB only saves a password for a specific site or
+app." with no fixed opener; C(b), a step the owner stopped reads "Stopped, as you asked.".
+
+**What.**
+- PRM-392 (supersedes PRM-343): the sentences, word for word, in worker.md (reason field), interaction.md (after "say
+  plainly which step and why"), question.md, not_done.md's and verifier.md's fail. about.read saved_logins gains
+  `how` (ferb-daemon areas_a/records.rs `SAVED_LOGINS_HOW`, the one place it is worded; it names chat.save_login as
+  the owner's way from chat). availability.rs's owner's-browsers line ends "…come through FERB's hidden input, each
+  saved only for the site or app it fills.".
+- ORCH-769 (supersedes ORCH-768's opener): the worker report schema and the check's schema gain `owner_line`, right
+  after `reason`, a string whose description is its only instruction (schemas.rs `OWNER_LINE_REPORT_DESCRIPTION`,
+  `OWNER_LINE_CHECK_DESCRIPTION`). validate.rs reads it (not a string: dropped, never a failed report); a dump has it
+  only when given. attempt.rs keeps the not-done report's line (`owner_line`) and, on a fail whose reason is the
+  check's own, the check's (`fail_line`, also when the check's told reason becomes the lead), each redacted and on one
+  line. lines.rs `failed_answer(FailedFrom)`: the reason is chosen as ORCH-768 chose it; the first line is the line
+  written with that reason, else ORCH-768's "I couldn't finish this task. <reason>"; then what the worker found unless
+  it repeats the reason or the line. The summary keeps "I couldn't finish this task. <reason>" for the record. Code's
+  own sentences (a stop by code, code's disproved claim) keep the fallback.
+- ORCH-770: lines.rs `stopped_plan_summary` takes whether the step's run ended on the owner's stop (cancelled with
+  "stopped by you"): then it says `STOPPED`; tree.rs marks the run (`plan_owner_stopped`, also a one-step plan whose
+  saved step is that stop) and `final_` ends it as the owner's stop (cancelled, "stopped by you", "Stopped, as you
+  asked."), as a stop of the running task does.
+
+**Named differences (ENG-6).** `schemas::before_owner_line` in `as_recorded`; fixtures/catalog/prompt_changes.json
+gains the four PRM-392 changes to recorded prompts (worker.md, interaction.md, question.md, verifier.md; not_done.md
+is newer than the recordings); `availability::as_recorded` takes the line's new words out for texts.rs and
+b_environment.rs; b_runtimes `gaps_answered` answers recorded reports and checks with `"owner_line": ""`. No Python
+recording carries `owner_line`, so every replay reads ORCH-768's layout as before (named_diffs::orch_764 unchanged).
+ORCH-770 fixed against Python: `named_diffs::orch_770` (applied to control_scenarios.json in support_control) turns a
+cancelled object's "The step “…” couldn't be done." into "Stopped, as you asked."; it changes one recording,
+stop_while_step_asks (the owner stops while a plan step asks): its subtask frame and the outcome's `subtasks` row.
+
+**How the three failed tasks read (the owner's records, read-only).** Their recorded reports have no `owner_line`,
+so with them FERB reads as before (ORCH-768): df7ebc3a "I couldn't finish this task. Sending was blocked because
+confirmation to send to BITS TEAM PROJECT was declined." then "I opened BITS TEAM PROJECT in WhatsApp with “hi”
+entered, but it was not sent."; ed23c3f5 "I couldn't finish this task. The required proposal-link field could not be
+completed because no actual proposal link was provided. All other available fields were filled, and the form was not
+submitted." then the worker's answer; 980a5052 "I couldn't finish this task. FERB’s secure password box did not open,
+so no username or password was collected and nothing was saved." then "I couldn't save the login under “test”
+because FERB’s secure password box was unavailable. No secret was exposed in chat.". With a model that writes the
+line, the first line is that line ("Couldn't send “hi” to BITS TEAM PROJECT: you said no when FERB asked." is the
+shape; the words are the model's, not seen live).
+
+**Evidence.** ferb-supervisor tests/failure_reason_first.rs (7; real supervisor, stand-in models): a not-done line
+leads the answer, the stored result and every task.result, the summary keeps the reason; a line alone, a line over
+several lines shown on one, an empty line falls back; a check's fail line leads, none falls back; a step the owner
+stopped reads `STOPPED`. ferb-context parity: `reports_and_the_check_carry_a_line_for_the_owner` and the recorded
+schemas and prompts unchanged through the named differences. Runs: ferb-supervisor in full, 52 binaries, 313 tests
+pass (the first run stopped at control_scenarios' stop_while_step_asks, which orch_770 now names); ferb-context,
+ferb-orchestrator in full; ferb-daemon b_environment,
+b_runtimes, b_small; ferbd chat_replay (10, 2 ignored), fixed_part, front_door_replay (10); cargo fmt --check; clippy
+-D warnings on the four changed crates (all targets). Not run: the workspace-wide `gate.sh lint` and `gate.sh test`.
+
+**Measured (fixed_part, chars).** planner 35,948 + 10,096 = 46,044 (ceiling 48,000); architect 20,064 + 10,096 =
+30,160 (31,500); worker 15,217 + 59,741 = 74,958 (78,500); checker 17,717 + 19,622 = 37,339 (39,000); front door
+9,123 + 31,090 = 40,213 (41,500): no ceiling moved. The prompt growth: worker.md +254, interaction.md (every role)
++190, question.md +146, verifier.md +91, not_done.md about +90. Not in that guard: the answer schemas each gain
+`owner_line` with its description, 288 chars in every worker call's schema and 314 in every check's.
+
+**Open / unverified.** Not run on FERB.app; no live check; no real model has written an `owner_line` (its quality and
+length are unseen; code doesn't cap its length: a cap would be the owner's). `SAVED_LOGINS_HOW` names chat.save_login,
+which is not merged yet: it must land with or after that tool (or the coordinator words it without it). The
+interaction.md sentence sits where the owner placed it, before "This holds for what they ask you to write too", which
+now follows it. ORCH-770's `final_` branch (`plan_owner_stopped`: a run that ends on an earlier stopped step while
+the tree itself isn't stopped) is reached by no recorded scenario and has no test of its own: 111d1ed8's own path (a
+re-plan that saw the stopped step) was fixed by ORCH-682/683 on 2026-11-21 (follow_up_grid's stopped × re-plan runs
+the new plan); stop_while_step_asks shows the summary change, with the tree's own stop. A plan step's lines after a
+daemon restart (no live member) fall back to ORCH-768's opener.

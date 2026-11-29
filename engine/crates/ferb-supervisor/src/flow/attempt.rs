@@ -86,6 +86,8 @@ pub struct Next {
     pub told: String,
     /// ORCH-652: with accept_with_gaps, the conditions accepted as not done.
     pub gaps: Vec<Gap>,
+    /// ORCH-769: with fail, the check's one line for the owner when `reason` is the check's own; else "".
+    pub owner_line: String,
 }
 
 impl Next {
@@ -412,6 +414,8 @@ impl Inner {
         st.unconfirmed_short.clear();
         st.owner_answer.clear();
         st.reason.clear();
+        st.owner_line.clear();
+        st.fail_line.clear();
         st.how.clear();
         st.worker_question.clear();
         st.owner_question.clear();
@@ -742,6 +746,12 @@ impl Inner {
                 } else {
                     NOT_ACCEPTED.into()
                 };
+                // decision: ORCH-769 — the check's line for the owner only with its own reason
+                st.fail_line = if choice.reason.is_empty() {
+                    String::new()
+                } else {
+                    choice.owner_line.clone()
+                };
                 st.stop_by_code = false;
                 st.check_told = choice.told.clone();
                 return Ok(outcome(
@@ -1035,8 +1045,15 @@ impl Inner {
                 return outcome(&task.id, "failed", reason, Vec::new());
             }
         };
+        // ORCH-769: a not-done report's line for the owner, on one line (code puts it first in a failed answer)
+        let owner_line = if w.status == "not_done" {
+            self.redact_text(&crate::lines::one_line(&w.owner_line))
+        } else {
+            String::new()
+        };
         let mut st = tree.lock();
         st.owner_answer = w.answer.clone();
+        st.owner_line = owner_line;
         st.how = w.how.clone();
         st.reported_not_done = w.status == "not_done";
         st.worker_gaps = w
@@ -1576,6 +1593,10 @@ impl Inner {
                         .join("; ")
                 };
                 let mut next = Next::of("fail");
+                if !checked.reason.is_empty() {
+                    next.owner_line =
+                        self.redact_text(&crate::lines::one_line(&checked.owner_line));
+                }
                 next.reason = why;
                 return next;
             }
@@ -1672,6 +1693,9 @@ impl Inner {
         .unwrap_or("")
         .to_string();
         let mut next = Next::of("fail");
+        if !checked.reason.trim().is_empty() {
+            next.owner_line = self.redact_text(&crate::lines::one_line(&checked.owner_line));
+        }
         next.reason = reason_said;
         next.findings = findings;
         next.told = if action == "fail" {

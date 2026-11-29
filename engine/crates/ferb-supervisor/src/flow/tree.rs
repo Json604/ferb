@@ -2520,6 +2520,10 @@ impl Inner {
                 Some(v) if ferb_py::value::truthy(v) => ferb_py::value::py_str(v),
                 _ => stop,
             };
+            if status == "cancelled" && summary == STOPPED_BY_YOU && !self.stopped(tree) {
+                // decision: ORCH-770 — its one step is the run the owner stopped earlier: told as his stop (final_)
+                tree.lock().plan_owner_stopped = true;
+            }
             return Ok(outcome(
                 &tree.worker.id,
                 &status,
@@ -2683,7 +2687,19 @@ impl Inner {
             }
         }
         let status_of_step = |id: &str| state(id).map(|s| s.status);
-        let summary = crate::lines::stopped_plan_summary(&plan.steps, &status_of_step);
+        // decision: ORCH-770 — a step the owner stopped: cancelled by the owner's stop, as its run recorded it
+        let stopped_by_owner = |id: &str| {
+            state(id).is_some_and(|s| {
+                s.status == "cancelled"
+                    && s.output.get("summary").and_then(Value::as_str) == Some(STOPPED_BY_YOU)
+            })
+        };
+        let summary =
+            crate::lines::stopped_plan_summary(&plan.steps, &status_of_step, &stopped_by_owner);
+        if status != "needs_user" && summary == ferb_orchestrator::answer_marks::STOPPED {
+            // the plan ended on that step: the task's end is told as his stop (final_)
+            tree.lock().plan_owner_stopped = true;
+        }
         Ok(outcome(
             &tree.worker.id,
             if status == "blocked" {
@@ -3317,7 +3333,16 @@ impl Inner {
         let stop = tree.lock().stop.clone();
         let (status, mut summary, mut answer);
         let mut worker_reported = String::new();
-        if stop == STOPPED_BY_YOU {
+        // decision: ORCH-770 — a plan that ended on a step the owner stopped ends as his stop does
+        let owner_stopped_plan = stop.is_empty()
+            && out.status != OutcomeStatus::Done
+            && out.status != OutcomeStatus::NeedsUser
+            && tree.lock().plan_owner_stopped;
+        if owner_stopped_plan {
+            status = "cancelled".into();
+            summary = STOPPED_BY_YOU.to_string();
+            answer = ferb_orchestrator::answer_marks::STOPPED.to_string();
+        } else if stop == STOPPED_BY_YOU {
             status = self.stop_status(tree);
             summary = STOPPED_BY_YOU.to_string();
             answer = ferb_orchestrator::answer_marks::STOPPED.to_string();
@@ -3450,21 +3475,45 @@ impl Inner {
                     .unwrap_or_default();
                 worker_reported = reported;
             }
-            // decision: ORCH-768 — the first line says why: code's sentence, else the not-done worker's reason, else
-            // the reason recorded for the end
-            let reason = {
+            // decision: ORCH-769 — the answer leads with why: code's sentence, else the not-done worker's reason, else
+            // the reason recorded for the end; the first line is the line its model wrote for the owner with it
+            let (reason, reason_line, why_line, lead_line) = {
                 let st = src.lock();
+                // the check's line when the lead is the check's own told reason (code found nothing of its own)
+                let lead_line = if !st.stop_by_code
+                    && !st.check_told.trim().is_empty()
+                    && lead.trim() == st.check_told.trim()
+                {
+                    st.fail_line.clone()
+                } else {
+                    String::new()
+                };
                 let not_done = !st
                     .reports
                     .last()
                     .is_some_and(|r| r.get("status").and_then(Value::as_str) == Some("done"));
-                if not_done && !st.stop_by_code {
-                    st.reason.clone()
+                let (reason, reason_line) = if not_done && !st.stop_by_code {
+                    (st.reason.clone(), st.owner_line.clone())
+                } else {
+                    (String::new(), String::new())
+                };
+                // the check's line only with the check's own reason, the one `why` took
+                let why_line = if !st.stop_reason.is_empty() && !st.stop_by_code {
+                    st.fail_line.clone()
                 } else {
                     String::new()
-                }
+                };
+                (reason, reason_line, why_line, lead_line)
             };
-            answer = crate::lines::failed_answer(&lead, &reason, &why, &own);
+            answer = crate::lines::failed_answer(crate::lines::FailedFrom {
+                lead: &lead,
+                lead_line: &lead_line,
+                reason: &reason,
+                reason_line: &reason_line,
+                why: &why,
+                why_line: &why_line,
+                own: &own,
+            });
         }
         // GATE-581, fixed against Python (control.rs): a stop's words other than the owner's ("FERB was stopped", a
         // shutdown, an interruption) are FERB's own and never marked "(from the task)"

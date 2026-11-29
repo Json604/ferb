@@ -537,6 +537,9 @@ pub struct WorkerReport {
     /// ORCH-652: the stated conditions the worker couldn't meet for a reason outside the work; [] (and absent from a
     /// dump) otherwise. Not Python's.
     pub gaps: Vec<ReportGap>,
+    /// ORCH-769: with not_done, one short line for the owner ("Couldn't <what>: <why>"); "" (and absent from a dump)
+    /// otherwise. Not Python's.
+    pub owner_line: String,
 }
 
 /// ORCH-652: one stated success condition the worker couldn't meet: the condition's text as it was given, and why.
@@ -636,4 +639,6 @@ pub struct CheckerOutcome {
     /// ORCH-738: a few words naming what couldn't be confirmed, for the bracket after the unconfirmed line's opening;
     /// "" when not given.
     pub unconfirmed_short: String,
+    /// ORCH-769: with `next` fail, one short line for the owner ("Couldn't <what>: <why>"); "" when not given.
+    pub owner_line: String,
 }

@@ -532,8 +532,10 @@ pub(crate) fn models() -> Vec<ModelDef> {
                 opt("part_updates", T::List(Box::new(T::Dict), 0), nothing),
                 // ORCH-652 (not Python's): the conditions it couldn't meet and why
                 opt("gaps", lm("ReportGap"), nothing),
+                // ORCH-769 (not Python's): a not-done report's one line for the owner
+                opt("owner_line", s(), empty),
             ],
-            vec![],
+            vec![loose_owner_line],
             Some(worker_tags),
         ),
         model(
@@ -619,8 +621,15 @@ pub(crate) fn models() -> Vec<ModelDef> {
                 opt("progress", T::Opt(Box::new(T::Dict)), none),
                 // ORCH-738 (not Python's): what couldn't be confirmed, in a few words for the owner's bracket
                 opt("unconfirmed_short", s(), empty),
+                // ORCH-769 (not Python's): a fail's one line for the owner
+                opt("owner_line", s(), empty),
             ],
-            vec![loose_progress, loose_unconfirmed_short, older_shape],
+            vec![
+                loose_progress,
+                loose_unconfirmed_short,
+                loose_owner_line,
+                older_shape,
+            ],
             Some(checker_tags),
         ),
     ]
@@ -905,6 +914,23 @@ fn loose_unconfirmed_short(data: Py) -> Result<Py, Raised> {
                 .is_some_and(|v| !matches!(v, Py::Str(_)))
             {
                 d.0.shift_remove("unconfirmed_short");
+            }
+            Py::Dict(d)
+        }
+        other => other,
+    })
+}
+
+/// ORCH-769: a report's or a check's `owner_line` that isn't a string is dropped: the failed answer then opens as
+/// before (ORCH-768's line), never fails the report or the check.
+fn loose_owner_line(data: Py) -> Result<Py, Raised> {
+    Ok(match data {
+        Py::Dict(mut d) => {
+            if d.0
+                .get("owner_line")
+                .is_some_and(|v| !matches!(v, Py::Str(_)))
+            {
+                d.0.shift_remove("owner_line");
             }
             Py::Dict(d)
         }
@@ -2020,6 +2046,7 @@ fn worker_from(v: &Py) -> WorkerReport {
         probe: r.maybe("probe", probe_from),
         part_updates: r.list("part_updates").to_vec(),
         gaps: r.each("gaps", report_gap_from),
+        owner_line: r.s("owner_line"),
     }
 }
 fn report_gap_from(v: &Py) -> ReportGap {
@@ -2055,7 +2082,17 @@ fn with_gaps(mut d: Py, gaps: Py) -> Py {
     d
 }
 fn worker_to(m: &WorkerReport) -> Py {
-    with_gaps(worker_to_python(m), pl(&m.gaps, report_gap_to))
+    with_owner_line(
+        with_gaps(worker_to_python(m), pl(&m.gaps, report_gap_to)),
+        &m.owner_line,
+    )
+}
+/// ORCH-769: `owner_line` is in a dump only when given, so a report or verdict without one dumps as Python's.
+fn with_owner_line(mut d: Py, line: &str) -> Py {
+    if let (Py::Dict(map), false) = (&mut d, line.is_empty()) {
+        map.0.insert("owner_line".into(), ps(line));
+    }
+    d
 }
 fn worker_to_python(m: &WorkerReport) -> Py {
     dict(vec![
@@ -2211,6 +2248,7 @@ fn checker_from(v: &Py) -> CheckerOutcome {
         gaps: r.each("gaps", check_gap_from),
         progress: r.maybe("progress", progress_from),
         unconfirmed_short: r.s("unconfirmed_short"),
+        owner_line: r.s("owner_line"),
     }
 }
 fn checker_to(m: &CheckerOutcome) -> Py {
@@ -2224,7 +2262,8 @@ fn checker_to(m: &CheckerOutcome) -> Py {
         map.0
             .insert("unconfirmed_short".into(), ps(&m.unconfirmed_short));
     }
-    d
+    // ORCH-769: in a dump only when given
+    with_owner_line(d, &m.owner_line)
 }
 fn checker_to_python(m: &CheckerOutcome) -> Py {
     dict(vec![

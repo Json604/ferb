@@ -86,10 +86,15 @@ pub fn resolve(v: &Value) -> Value {
     }
 }
 
-/// engine/fixtures/supervisor/control_scenarios.json (made by make_control.py).
+/// engine/fixtures/supervisor/control_scenarios.json (made by make_control.py), with ORCH-770's named difference (a
+/// step the owner stopped reads "Stopped, as you asked.", `named_diffs::orch_770`).
 pub fn control() -> &'static Value {
     static C: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
-    C.get_or_init(|| read("engine/fixtures/supervisor/control_scenarios.json"))
+    C.get_or_init(|| {
+        crate::common::named_diffs::orch_770(read(
+            "engine/fixtures/supervisor/control_scenarios.json",
+        ))
+    })
 }
 
 /// A catalog stored once by make.py or make_control.py (`{"catalog": sha}`).

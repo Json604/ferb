@@ -410,7 +410,9 @@ fn run_case(c: &Value) -> Vec<String> {
         }
         "_availability" => {
             let a = env::availability(&f);
-            json!({"scopes": a.scopes, "text": a.text, "missing": a.missing})
+            // decision: PRM-392 — the owner's browsers' line names where a password is saved; Python's didn't
+            let text = ferb_orchestrator::availability::as_recorded(&a.text);
+            json!({"scopes": a.scopes, "text": text, "missing": a.missing})
         }
         "_facts" => json!(env::facts(host, &f).unwrap()),
         // ORCH-699: a temporary chat's facts (no fact taken from memory)

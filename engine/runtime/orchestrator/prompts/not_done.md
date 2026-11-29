@@ -13,5 +13,6 @@ Choose `next`, one of:
   owner a question, ask it, in its words unless they are unclear. Never ask a question the owner already answered in
   this step: use the answer and retry.
 - fail: nothing more FERB can do would reach it (the thing doesn't exist, the site refuses for good, the request
-  can't be done this way and no other way is known): `reason`, for FERB's record.
+  can't be done this way and no other way is known): `reason`, for FERB's record. When what FERB would need doesn't
+  exist, the reason says so first, in the owner's terms.
 Fields a choice doesn't use are "". Never ask whether to keep trying: FERB asks that itself.

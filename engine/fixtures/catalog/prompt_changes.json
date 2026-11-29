@@ -241,6 +241,30 @@
       "prompt": "supervisor.md",
       "old": "  the message asks for something else (handle that alone without mentioning the open question; it and its request wait).\n  With no open question, false.",
       "new": "  the message asks for something else (handle that alone without mentioning the open question; the question then\n  lapses, and the owner asks again if they still want that request). With no open question, false."
+    },
+    {
+      "decision": "PRM-392",
+      "prompt": "worker.md",
+      "old": "when done. A failure says what was tried and what was seen; never what FERB in general can or can't do.",
+      "new": "when done. A failure says what was tried and what was seen. When FERB has no tool for what the request needs (your\n  tool search and the tools' descriptions show none), say exactly that, and what FERB does instead if a tool comes\n  close (\"FERB saves a password only for the site or app it fills\"); never call a tool or box unavailable that doesn't\n  exist."
+    },
+    {
+      "decision": "PRM-392",
+      "prompt": "interaction.md",
+      "old": "so never decline on their behalf. If one step really\ncan't be done, do every other part and say plainly which step and why.",
+      "new": "so never decline on their behalf. When FERB has no way\nto do what is asked, say so as soon as you know, with why, first: never yes first, and never a reason you haven't seen\n(a tool \"unavailable\", a box that \"didn't open\"). If one step really can't be done, do every other part and say plainly\nwhich step and why."
+    },
+    {
+      "decision": "PRM-392",
+      "prompt": "question.md",
+      "old": "invent a missing fact or claim a disconnected app is connected.\n\nask_owner=false",
+      "new": "invent a missing fact or claim a disconnected app is connected. Never send a worker to a tool, box or route its tools\ndon't show; when what it asks for doesn't exist, say so, and it reports that as its reason.\n\nask_owner=false"
+    },
+    {
+      "decision": "PRM-392",
+      "prompt": "verifier.md",
+      "old": "  worker\" or this check); never a success claim.\n`progress`, whenever",
+      "new": "  worker\" or this check); never a success claim. When what FERB would need doesn't exist, the reason says so first,\n  in the owner's terms.\n`progress`, whenever"
     }
   ]
 }

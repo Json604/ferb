@@ -650,6 +650,10 @@ pub fn worker_schema(flags: WorkerFlags) -> Value {
     let mut props: Vec<(&str, Value)> = vec![
         ("status", s_enum(&["done", "not_done"])),
         ("reason", string()),
+        (
+            "owner_line",
+            owner_line_schema(OWNER_LINE_REPORT_DESCRIPTION),
+        ),
         ("question", nullable("string")),
         ("answer", string()),
         ("artifacts", strings(None)),
@@ -740,6 +744,10 @@ pub fn checker_schema() -> Value {
         ("worker_type", nullable("string")),
         ("question", string()),
         ("reason", string()),
+        (
+            "owner_line",
+            owner_line_schema(OWNER_LINE_CHECK_DESCRIPTION),
+        ),
         ("gaps", check_gaps_schema()),
         ("progress", progress_schema()),
         ("unconfirmed_short", unconfirmed_short_schema()),
@@ -757,6 +765,24 @@ id; no brackets or line breaks. \"\" when everything was confirmed.";
 /// ORCH-738 (not Python's): a check's `unconfirmed_short`, a string with its description.
 pub fn unconfirmed_short_schema() -> Value {
     json!({"type": "string", "description": UNCONFIRMED_SHORT_DESCRIPTION})
+}
+
+/// ORCH-769 (not Python's): a not-done report's `owner_line`: its description is the only instruction the worker gets
+/// about it; code puts it as the failed answer's first line (supervisor lines::failed_answer).
+pub const OWNER_LINE_REPORT_DESCRIPTION: &str = "not_done only: the first line the owner reads, one short line in the \
+owner's terms: \"Couldn't <what they asked>: <why>\" (\"Couldn't save \u{201c}test\u{201d}: FERB only saves a password \
+for a specific site or app.\"). The why is your reason said plainly, never a tool, an id or this report. \"\" when done.";
+
+/// ORCH-769 (not Python's): a check's `owner_line` with `next` fail: its description is the only instruction the
+/// checker gets about it; code puts it as the failed answer's first line.
+pub const OWNER_LINE_CHECK_DESCRIPTION: &str = "With next fail only: the first line the owner reads, one short line in \
+the owner's terms: \"Couldn't <what they asked>: <why>\" (\"Couldn't save \u{201c}test\u{201d}: FERB only saves a \
+password for a specific site or app.\"). The why is your reason said plainly, never this check, the worker, a tool or an \
+id. \"\" for any other next.";
+
+/// ORCH-769 (not Python's): a report's or a check's `owner_line`, a string with its description.
+pub fn owner_line_schema(description: &str) -> Value {
+    json!({"type": "string", "description": description})
 }
 
 /// ORCH-679 (not Python's): a check result's `left`: what is left of an unmet condition, labels only; null for a met
@@ -1373,8 +1399,32 @@ pub fn new_task(answer: &Value) -> Option<&Value> {
 /// wait `event` enum ([`before_wait_events`]). For the tests that compare FERB's schemas with the recorded ones.
 pub fn as_recorded(schema: &Value) -> Value {
     before_wait_events(&before_reading(&before_uploaded(&before_profiles(
-        &before_gaps(&before_left(&before_unconfirmed_short(schema))),
+        &before_gaps(&before_left(&before_unconfirmed_short(&before_owner_line(
+            schema,
+        )))),
     ))))
+}
+
+/// ORCH-769's deliberate change (ENG-6): a worker report's and a check's `owner_line` taken out, as Python built them;
+/// any other schema comes back as it is.
+pub fn before_owner_line(schema: &Value) -> Value {
+    let Some(props) = schema.get("properties").and_then(Value::as_object) else {
+        return schema.clone();
+    };
+    let report = props.contains_key("how") && props.contains_key("status");
+    let check = props.contains_key("results") && props.contains_key("next");
+    if !(report || check) || !props.contains_key("owner_line") {
+        return schema.clone();
+    }
+    let mut out = schema.clone();
+    let o = out.as_object_mut().expect("an object");
+    if let Some(Value::Object(p)) = o.get_mut("properties") {
+        p.shift_remove("owner_line");
+    }
+    if let Some(Value::Array(r)) = o.get_mut("required") {
+        r.retain(|v| v != "owner_line");
+    }
+    out
 }
 
 /// ORCH-761's deliberate change: every `event` that is [`wait_event_schema`] (a step's and a repeat's, beside their

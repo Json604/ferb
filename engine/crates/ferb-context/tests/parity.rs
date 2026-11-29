@@ -929,6 +929,48 @@ fn report_and_check_schemas_carry_gaps() {
     assert!(shape::for_anthropic(&c).is_ok());
 }
 
+/// ORCH-769's named difference: every worker report and the check's answer have `owner_line` right after `reason` (a
+/// string whose description is its only instruction, required as every field is); the recorded schemas
+/// (answer_schemas.json) are FERB's without it.
+// decision: ORCH-769
+#[test]
+fn reports_and_the_check_carry_a_line_for_the_owner() {
+    let mut all: Vec<(Value, &str)> = (0..64u8)
+        .map(|bits| {
+            (
+                schemas::worker_schema(WorkerFlags::from_bits(bits)),
+                schemas::OWNER_LINE_REPORT_DESCRIPTION,
+            )
+        })
+        .collect();
+    all.push((
+        schemas::checker_schema(),
+        schemas::OWNER_LINE_CHECK_DESCRIPTION,
+    ));
+    for (schema, description) in all {
+        let keys: Vec<&String> = schema["properties"].as_object().unwrap().keys().collect();
+        let at = keys.iter().position(|k| *k == "reason").unwrap();
+        assert_eq!(keys[at + 1], "owner_line");
+        assert_eq!(schema["properties"]["owner_line"]["type"], "string");
+        assert_eq!(
+            schema["properties"]["owner_line"]["description"],
+            description
+        );
+        assert!(schema["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("owner_line")));
+        let recorded = schemas::as_recorded(&schema);
+        assert!(recorded["properties"].get("owner_line").is_none());
+        assert!(!recorded["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("owner_line")));
+        assert!(shape::for_anthropic(&schema).is_ok());
+        assert!(shape::for_gemini(&schema).is_ok());
+    }
+}
+
 /// ORCH-738's named difference: the check's answer has `unconfirmed_short` last (a string whose description is its
 /// only instruction, required as every field is); the recorded schema (answer_schemas.json) is FERB's without it.
 // decision: ORCH-738

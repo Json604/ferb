@@ -124,8 +124,17 @@ pub fn permissions_in_force(st: &State, allow_until: Option<&Time>) -> Result<Va
     )
 }
 
+/// PRM-392 (owner, 2026-11-29): how a login is saved, beside the lists, so a model reading them knows FERB saves one
+/// only for a site or an app (task 980a5052 said yes to a password saved under a name alone). The one place this
+/// fact is worded: change it here when how FERB saves a login changes (named secrets).
+pub const SAVED_LOGINS_HOW: &str = "A login is saved for one site's address or one app: FERB asks for it in a hidden \
+box at that site's or app's login field and saves it there; from chat, the owner says \"save my login for <site or \
+app>\" and FERB asks for it in a hidden box (chat.save_login). A password isn't saved on its own under a name; FERB.app \
+only deletes saved ones (Settings \u{2192} Data \u{2192} Saved secrets and cards).";
+
 /// `_saved_logins`: the logins FERB can fill, by name and site only (never a value or a username). `owner`: the owner's
-/// saved entries' inventory, or the error reading it; `mine`: FERB's own secrets (name, account hint, sites).
+/// saved entries' inventory, or the error reading it; `mine`: FERB's own secrets (name, account hint, sites); `how`:
+/// [`SAVED_LOGINS_HOW`] (PRM-392, not Python's).
 pub fn saved_logins(
     owner: Result<Vec<Value>, String>,
     mine: Vec<(String, String, Vec<String>)>,
@@ -137,5 +146,6 @@ pub fn saved_logins(
         .into_iter()
         .map(|(name, account, sites)| json!({"name": name, "account": account, "sites": sites}))
         .collect();
-    json!({"owner_saved": owner, "ferb_own": mine})
+    // decision: PRM-392
+    json!({"owner_saved": owner, "ferb_own": mine, "how": SAVED_LOGINS_HOW})
 }

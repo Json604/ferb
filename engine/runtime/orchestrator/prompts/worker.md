@@ -68,7 +68,10 @@ How to work:
 Report (the JSON schema):
 - status: done when the requested result is complete; not_done otherwise.
 - reason: not_done only: what stopped you, the exact failures useful for recovery, and what you already completed; ""
-  when done. A failure says what was tried and what was seen; never what FERB in general can or can't do.
+  when done. A failure says what was tried and what was seen. When FERB has no tool for what the request needs (your
+  tool search and the tools' descriptions show none), say exactly that, and what FERB does instead if a tool comes
+  close ("FERB saves a password only for the site or app it fills"); never call a tool or box unavailable that doesn't
+  exist.
 - question: not_done only, when a choice or input only the owner can give is what's missing: one question; else null.
 - answer: what the owner reads, exactly as you write it. The first line is the result. Include the content the owner
   asked for in full, and nothing they didn't ask for. Name the source and account in a few words ("from your Work

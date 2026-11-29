@@ -533,8 +533,16 @@ pub fn within(lines: &[String], chars: usize) -> (Vec<String>, usize) {
     (shown, more)
 }
 
-/// supervisor.py:7600 `_stopped_plan_summary` (ORCH-626, ORCH-627). `states`: step id -> its status.
-pub fn stopped_plan_summary(steps: &[Step], status_of: &dyn Fn(&str) -> Option<String>) -> String {
+/// supervisor.py:7600 `_stopped_plan_summary` (ORCH-626, ORCH-627). `status_of`: step id -> its status;
+/// `stopped_by_owner`: whether that step's run ended on the owner's stop (cancelled, "stopped by you").
+///
+/// ORCH-770 (not Python's): a step the owner stopped reads as FERB's stop line, "Stopped, as you asked.", never as a
+/// step that "couldn't be done" (live 2026-11-21, task 111d1ed8).
+pub fn stopped_plan_summary(
+    steps: &[Step],
+    status_of: &dyn Fn(&str) -> Option<String>,
+    stopped_by_owner: &dyn Fn(&str) -> bool,
+) -> String {
     let stopped = steps.iter().find(|s| {
         !matches!(
             status_of(&s.id).as_deref(),
@@ -543,11 +551,17 @@ pub fn stopped_plan_summary(steps: &[Step], status_of: &dyn Fn(&str) -> Option<S
     });
     match stopped {
         None => "The plan stopped before its last step.".into(),
+        Some(s) if stopped_by_owner(&s.id) => STOPPED.into(),
         Some(s) => format!(
             "The step \u{201c}{}\u{201d} couldn't be done.",
             ferb_orchestrator::plans::step_label(s)
         ),
     }
+}
+
+/// ORCH-769: a model's line for the owner as code shows it: on one line, its whitespace squeezed.
+pub fn one_line(text: &str) -> String {
+    squeeze(text)
 }
 
 /// supervisor.py:7638 `_since_line` (ORCH-591).
@@ -565,21 +579,52 @@ pub fn sentence(text: &str) -> String {
     }
 }
 
-/// ORCH-768 (the owner's words of 2026-11-29; supersedes ORCH-605's layout): a failed task's answer says why on its
-/// first line: "I couldn't finish this task." and code's own sentence when code told the failure (`lead`), else the
-/// not-done worker's own reason (`reason`), else the reason FERB recorded for the end (`why`: the check's fail
-/// reason), as the part rows choose (card.rs `couldnt_do`). What the worker found or did (`own`, its answer, or its
-/// reason when it wrote none) follows as its own paragraph unless it is that first line's reason again. Chosen by
-/// where each text came from, never by what it says.
-pub fn failed_answer(lead: &str, reason: &str, why: &str, own: &str) -> String {
-    let first = [lead, reason, why]
-        .into_iter()
-        .find(|t| !strip(t).is_empty())
-        .unwrap_or("");
-    let mut answer = strip(&format!("{NOT_FINISHED} {}", sentence(first))).to_string();
+/// Where a failed task's first-line reason came from ([`failed_answer`]): each source's text and the line its model
+/// wrote for the owner with it (ORCH-769; "" for code's own sentence, a recording from before the field, or a model
+/// that left it empty).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FailedFrom<'a> {
+    /// Code's own sentence, when code told the failure (or the check's own fail reason, when code's facts found
+    /// nothing: `check_told`).
+    pub lead: &'a str,
+    /// The check's `owner_line` when `lead` is the check's own fail reason; "" for code's sentence.
+    pub lead_line: &'a str,
+    /// The not-done worker's own reason.
+    pub reason: &'a str,
+    /// The worker's `owner_line` with that reason.
+    pub reason_line: &'a str,
+    /// The reason FERB recorded for the end (the check's fail reason).
+    pub why: &'a str,
+    /// The check's `owner_line` with its own fail reason.
+    pub why_line: &'a str,
+    /// What the worker found or did (its answer, or its reason when it wrote none).
+    pub own: &'a str,
+}
+
+/// ORCH-769 (the owner's words of 2026-11-29; supersedes ORCH-768): a failed task's answer leads with its reason:
+/// the reason is code's own sentence when code told the failure (`lead`; the check's told reason when code's facts
+/// found nothing), else the not-done worker's own reason (`reason`), else the reason FERB recorded for the end
+/// (`why`: the check's fail reason), as the part rows choose (card.rs `couldnt_do`). The first line is the line the model wrote for the owner with that reason ("Couldn't
+/// <what>: <why>"); when there is none (code's sentence, an older recording, an empty field) it is ORCH-768's "I
+/// couldn't finish this task." and the reason. What the worker found or did (`own`) follows as its own paragraph
+/// unless it is that reason or that line again. Chosen by where each text came from, never by what it says.
+pub fn failed_answer(from: FailedFrom) -> String {
+    let (first, line) = if !strip(from.lead).is_empty() {
+        (from.lead, from.lead_line)
+    } else if !strip(from.reason).is_empty() {
+        (from.reason, from.reason_line)
+    } else {
+        (from.why, from.why_line)
+    };
+    let line = one_line(line);
+    let mut answer = if line.is_empty() {
+        strip(&format!("{NOT_FINISHED} {}", sentence(first))).to_string()
+    } else {
+        line.clone()
+    };
     let bare = |t: &str| rstrip_chars(strip(t), ".!?").to_string();
-    let own = strip(own);
-    if !own.is_empty() && bare(own) != bare(first) {
+    let own = strip(from.own);
+    if !own.is_empty() && bare(own) != bare(first) && bare(own) != bare(&line) {
         answer.push_str(&format!("\n\n{own}"));
     }
     answer

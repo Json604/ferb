@@ -570,7 +570,7 @@ fn an_outcome_that_held_before_ferb_acted_is_already_done() {
 
 /// ORCH-666, ORCH-672: a claim with no acting call at all, and a check that couldn't see it: code's own fact makes it
 /// not done; the reply says what FERB did and didn't do, and the claim is kept, labelled, beside the result.
-// decision: ORCH-664, ORCH-666, ORCH-672, ORCH-768
+// decision: ORCH-664, ORCH-666, ORCH-672, ORCH-769
 #[test]
 fn a_claim_with_no_acting_call_is_told_from_the_record() {
     let name = "one_step_task";

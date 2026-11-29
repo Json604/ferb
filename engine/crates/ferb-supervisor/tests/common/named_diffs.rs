@@ -389,8 +389,9 @@ pub fn app_926(value: serde_json::Value) -> serde_json::Value {
     }
 }
 
-// decision: ORCH-768
-/// ORCH-768 (owner, 2026-11-29; supersedes ORCH-605): a failed task's answer says why on its first line. Python's
+// decision: ORCH-769
+/// ORCH-768 (owner, 2026-11-29; supersedes ORCH-605), kept by ORCH-769 for a report with no line for the owner, as
+/// every Python recording's is: a failed task's answer says why on its first line. Python's
 /// failed answer was "I couldn't finish this task." alone, then the worker's one text; the Rust engine's first line is
 /// "I couldn't finish this task." and the not-done worker's reason (else the end's, the summary's), and the worker's
 /// text follows only when it isn't that reason again. Each recorded failed outcome (an object with a failed status, a summary and an answer, also inside a
@@ -398,6 +399,73 @@ pub fn app_926(value: serde_json::Value) -> serde_json::Value {
 /// as written and JSON-escaped (once and twice). Nothing else in a recording changes.
 pub fn orch_764(value: Value) -> Value {
     orch_764_with(value, &[])
+}
+
+// decision: ORCH-770
+/// ORCH-770 (owner, 2026-11-29, fixed against Python): a plan that ended at a step the owner stopped says "Stopped, as
+/// you asked." where Python's `_stopped_plan_summary` said "The step “…” couldn't be done.". Each recorded object with
+/// status cancelled (the owner's stop of the run) and that summary (also inside a string holding JSON) gives one
+/// pair, replaced in every string of the recording, as written and JSON-escaped (once and twice). Nothing else
+/// changes.
+pub fn orch_770(value: Value) -> Value {
+    const STOPPED: &str = "Stopped, as you asked.";
+    fn collect(v: &Value, found: &mut Vec<String>) {
+        match v {
+            Value::Object(m) => {
+                let text = |k: &str| m.get(k).and_then(Value::as_str);
+                if let (Some("cancelled"), Some(s)) = (text("status"), text("summary")) {
+                    if s.starts_with("The step \u{201c}")
+                        && s.ends_with("\u{201d} couldn't be done.")
+                        && !found.iter().any(|f| f == s)
+                    {
+                        found.push(s.to_string());
+                    }
+                }
+                m.values().for_each(|x| collect(x, found));
+            }
+            Value::Array(items) => items.iter().for_each(|x| collect(x, found)),
+            Value::String(t) if t.contains("couldn't be done") => {
+                if let Ok(inner) = serde_json::from_str::<Value>(t) {
+                    if inner.is_object() || inner.is_array() {
+                        collect(&inner, found);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    fn escaped(t: &str, ascii: bool) -> String {
+        let q = if ascii {
+            ferb_py::json::dumps(&Value::String(t.to_string()))
+        } else {
+            ferb_py::json::dumps_utf8(&Value::String(t.to_string()))
+        };
+        q[1..q.len() - 1].to_string()
+    }
+    fn apply(v: Value, olds: &[String]) -> Value {
+        match v {
+            Value::String(s) => Value::String(olds.iter().fold(s, |s, old| {
+                let mut s = s.replace(old.as_str(), STOPPED);
+                for ascii in [true, false] {
+                    let (o1, n1) = (escaped(old, ascii), escaped(STOPPED, ascii));
+                    s = s
+                        .replace(&escaped(&o1, ascii), &escaped(&n1, ascii))
+                        .replace(&o1, &n1);
+                }
+                s
+            })),
+            Value::Array(items) => {
+                Value::Array(items.into_iter().map(|x| apply(x, olds)).collect())
+            }
+            Value::Object(m) => {
+                Value::Object(m.into_iter().map(|(k, x)| (k, apply(x, olds))).collect())
+            }
+            other => other,
+        }
+    }
+    let mut found = Vec::new();
+    collect(&value, &mut found);
+    apply(value, &found)
 }
 
 /// [`orch_764`] reading the not-done reports also from `sources` (the recordings a golden was built from).

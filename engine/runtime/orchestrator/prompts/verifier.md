@@ -112,7 +112,8 @@ What happens next (`next`), one of:
   `findings`.
 - fail: the work failed or can't be done: `reason` says plainly, in the owner's terms, what was done, what didn't work
   and what they can do, as FERB telling them (the owner may read it as FERB's reply: never about "the answer", "the
-  worker" or this check); never a success claim.
+  worker" or this check); never a success claim. When what FERB would need doesn't exist, the reason says so first,
+  in the owner's terms.
 `progress`, whenever a condition is not met, whatever `next` is: `found`, one plain sentence for the owner of what the
 work has reached ("" for nothing), and `missing`, one full sentence naming only what is still missing and why (FERB may
 show it after "Not done:"); FERB may show both to the owner as they are. Fields a choice doesn't use are empty ("", []

@@ -3039,7 +3039,8 @@ paths = ["engine/crates/ferb-supervisor/src/flow/turn/waiting.rs", "engine/crate
 title = "FERB says plainly, at any step, when it can't do something and why; a failure carries its reason"
 by = "owner"
 date = 2026-11-29
-status = "active"
+status = "superseded"
+superseded_by = "ORCH-769"
 words = "why is ferb not uptodate with what it can do??? why doesnt it clearly say no matter ay any step??? why kist give me a fucking i coudlnt do this failed message??/ why not add a why there???"
 words_source = "Owner 2026-11-29 (relayed), on task 980a5052: a password to save under \"test\" failed as \"I couldn't finish this task.\" alone, then a wrong reason."
 rule = "Supersedes ORCH-605. FERB says plainly, at any step, when it can't do something and why; a failure always carries its reason. A failed task's reply is \"I couldn't finish this task.\" and its reason on the first line: code's own sentence when code told the failure, else the not-done worker's reason, else the check's; then what the worker found, unless it only repeats that reason. A false claim stays out (ORCH-568); a stop is told as before. Role prompts: T-1353."
@@ -3047,3 +3048,28 @@ supersedes = ["ORCH-605"]
 why = "Of the five chat tasks that failed from 2026-11-18 to 11-29, the four ended by a not-done report read \"I couldn't finish this task.\" alone on their first line, their reason only in the summary and the trace."
 evidence = "ferb-supervisor tests/failure_reason_first.rs, real supervisor with stand-ins: the reason leads the answer, the stored result and the task.result event; said once; an answer repeating it isn't. All fail on ORCH-605's layout."
 paths = ["engine/crates/ferb-supervisor/src/flow/tree.rs", "engine/crates/ferb-supervisor/src/lines.rs"]
+
+[ORCH-769]
+title = "A failure leads with its reason in one line the model writes for the owner; no fixed opener"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "agree to both C"
+words_source = "Owner 2026-11-29 (relayed), agreeing to journal 303's owner-facing proposals (a) and (b); (a): the failure reads like \"Couldn't save \u201ctest\u201d: FERB only saves a password for a specific site or app.\""
+rule = "Supersedes ORCH-768's opener. The worker's not-done report and the check's answer carry `owner_line` (schemas.rs descriptions): one line for the owner, \"Couldn't <what>: <why>\". The reason is chosen as ORCH-768 chose it; the first line is the line written with it, on one line; code's sentence, an older recording or an empty field gives \"I couldn't finish this task. <reason>\". Then what the worker found unless it repeats them. The summary keeps the reason for the record; a false claim stays out (ORCH-568); a stop is told as before."
+supersedes = ["ORCH-768"]
+why = "ORCH-768's opener put a generic \"I couldn't finish this task.\" before every reason; the owner wants the reason itself first, in his terms."
+evidence = "ferb-supervisor tests/failure_reason_first.rs (real supervisor, stand-ins): a report's and a check's line lead the answer, stored result and task.result; none or empty: ORCH-768's opener; several lines shown as one. Python recordings replay unchanged."
+paths = ["engine/crates/ferb-supervisor/src/flow/tree.rs", "engine/crates/ferb-supervisor/src/lines.rs", "engine/crates/ferb-supervisor/src/flow/attempt.rs", "engine/crates/ferb-context/src/schemas.rs", "engine/crates/ferb-orchestrator/src/validate.rs"]
+
+[ORCH-770]
+title = "A plan step the owner stopped reads \"Stopped, as you asked.\""
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "agree to both C"
+words_source = "Owner 2026-11-29 (relayed), agreeing to journal 303's owner-facing proposal (b): a step he stopped reads \"Stopped, as you asked.\" instead of \"The step \u201c\u2026\u201d couldn't be done.\""
+rule = "For ORCH-626, ORCH-627. A plan whose run ends at a step the owner stopped (status cancelled, its run's summary \"stopped by you\") says FERB's stop line \"Stopped, as you asked.\" (answer_marks STOPPED), never that the step couldn't be done; the task's end is told as his stop (cancelled, \"stopped by you\"), as a stop of the running task is. Any other ended step still reads \"The step \u201c\u2026\u201d couldn't be done.\""
+why = "Task 111d1ed8 (2026-11-21) read \"I couldn't finish this task. The step \u201cFind every assignment the owner has\u2026\u201d couldn't be done.\" though the owner had stopped that run."
+evidence = "ferb-supervisor failure_reason_first.rs a_step_the_owner_stopped_reads_as_his_stop; control_scenarios stop_while_step_asks (a stop while a plan step asks): its row and outcome read the stop line, named difference named_diffs::orch_770. final_'s plan_owner_stopped branch: no recorded scenario."
+paths = ["engine/crates/ferb-supervisor/src/lines.rs", "engine/crates/ferb-supervisor/src/flow/tree.rs"]
