@@ -637,7 +637,7 @@ final class TranscriptList: NSObject, NSTableViewDataSource, NSTableViewDelegate
 
     private func move(to y: CGFloat, animated: Bool) {
         let target = min(max(0, y), most)
-        if animated, abs(target - clip.bounds.minY) < 2 * viewHeight {
+        if animated, framesCome, abs(target - clip.bounds.minY) < 2 * viewHeight {
             // the rows on the way measured first, so the animation shows them where they stand
             _ = prepare(CGPoint(x: 0, y: target))
             NSAnimationContext.runAnimationGroup { context in
@@ -651,6 +651,17 @@ final class TranscriptList: NSObject, NSTableViewDataSource, NSTableViewDelegate
             scroll.reflectScrolledClipView(clip)
         }
         queueReport()
+    }
+
+    /// Whether an animated move can play: AppKit steps it on the display's frames, which a window off screen (the notch
+    /// ordered out, a hidden or covered chat window, an offscreen test window) or a sleeping display never gets: the
+    /// view would not move at all while they are missing. Without them it moves at once.
+    private var framesCome: Bool {
+        guard let window = clip.window, window.isVisible, window.occlusionState.contains(.visible),
+              let screen = window.screen,
+              let display = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+        else { return false }
+        return CGDisplayIsAsleep(display) == 0
     }
 
     // MARK: - Places, for the follow rules and the pills
