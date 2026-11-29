@@ -464,6 +464,13 @@ fn b_fix(request: &str, python: &str) -> Option<String> {
         ferb_daemon::areas_b::about::add_reasons(doc, "");
         // decision: PHN-650: FERB's phone app is explained at the end of `app`
         ferb_daemon::areas_b::about::add_phone_app(doc);
+        // decision: PRM-392: the saved logins say how a login is saved (Python's had only the two lists)
+        if let Some(logins) = doc.get_mut("saved_logins").and_then(Value::as_object_mut) {
+            logins.insert(
+                "how".into(),
+                json!(ferb_daemon::areas_a::records::SAVED_LOGINS_HOW),
+            );
+        }
         return Some(ferb_py::json::dumps(&line));
     }
     if !python.contains("-32603") {
