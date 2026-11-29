@@ -335,6 +335,15 @@ def run_checks(ctx: Ctx, checks: list[dict], upto: str, only_ci: bool = False) -
                     status = "ok" if r.returncode == 0 else "FAIL"
                     # The end of a failed command's output names what failed; all of what is kept is printed (30 lines).
                     detail = [] if status == "ok" else (r.stdout + r.stderr).strip().splitlines()[-30:]
+                    if status == "FAIL":
+                        # the whole output, for a failure whose cause is earlier than its last lines; kb/local is
+                        # untracked, so nothing of it is committed
+                        logs = ctx.root / "kb" / "local" / "gate-logs"
+                        logs.mkdir(parents=True, exist_ok=True)
+                        slug = re.sub(r"[^A-Za-z0-9]+", "-", c["name"]).strip("-").lower() or "check"
+                        log = logs / f"{slug}.log"
+                        log.write_text(r.stdout + r.stderr)
+                        detail.append(f"(whole output: {log.relative_to(ctx.root)})")
                 except subprocess.TimeoutExpired:
                     status, detail = "FAIL", [f"timed out after {c.get('timeout', 3600)} s"]
             results.append(Result(c["name"], status, round(time.monotonic() - t0, 2), detail))
