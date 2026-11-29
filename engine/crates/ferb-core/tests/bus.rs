@@ -59,8 +59,9 @@ fn the_topic_lists_are_pythons() {
     // notch (decision: PHN-419, journal 106)
     // and a phone that took unusually much (decision: PHN-128, T-1203); the phone's "until I'm back at my Mac"
     // (decision: GATE-615); insomnia mode's state, steps under the cover, expected apps and the camera (decision: APP-980,
-    // APP-983, APP-984); alerts seen or put away on one device (decision: APP-1106)
-    const ADDED: [&str; 12] = [
+    // APP-983, APP-984); alerts seen or put away on one device (decision: APP-1106); a security change the owner
+    // didn't make (decision: DMN-623)
+    const ADDED: [&str; 13] = [
         "device.location_wanted",
         "phone.pair_requested",
         "phone.pair_ended",
@@ -73,6 +74,7 @@ fn the_topic_lists_are_pythons() {
         "insomnia.expect",
         "insomnia.camera",
         "attention.acked",
+        "security.alert",
     ];
     let python: Vec<&str> = CRITICAL
         .iter()
