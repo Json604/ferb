@@ -205,6 +205,8 @@ pub struct HelperFacts {
     /// The helper refused to answer the program that asked (`"caller"`: it isn't one of FERB's own signed programs, as
     /// the helper found it; A1).
     pub refused: Option<HelperRefused>,
+    /// Which of the helper's caller checks refused (`at`: a short step name, no secret), for diagnosing a refusal.
+    pub refused_at: Option<String>,
 }
 
 /// Who refused (fix 8): the helper refused the program that asked.
@@ -239,6 +241,9 @@ impl HelperFacts {
         }
         if let Some(refused) = self.refused {
             out.insert("refused".into(), refused.as_str().into());
+        }
+        if let Some(at) = &self.refused_at {
+            out.insert("at".into(), at.clone().into());
         }
         Value::Object(out)
     }
@@ -367,11 +372,22 @@ impl Helper {
             message: None,
             found: None,
             refused: None,
+            refused_at: None,
         };
         let caller_refused = matches!(out, Some(Value::Object(map))
             if map.get("refused").and_then(Value::as_str) == Some(CALLER_REFUSED));
         let why = if caller_refused {
             facts.refused = Some(HelperRefused::Caller);
+            // the step's name only: letters, digits, ':' and '-', at most 40 characters
+            facts.refused_at = out
+                .and_then(|o| o.get("at"))
+                .and_then(Value::as_str)
+                .filter(|a| {
+                    a.len() <= 40
+                        && a.chars()
+                            .all(|c| c.is_ascii_alphanumeric() || c == ':' || c == '-')
+                })
+                .map(str::to_owned);
             "the secret helper didn't answer: it found the program that asked isn't one of FERB's own".to_owned()
         } else if let Some((status, message)) = status(out) {
             facts.status = Some(status);

@@ -57,22 +57,29 @@ func ownAnchor() -> String? {
 }
 
 /// Who is on the other end of stdin, when it is one of FERB's own programs as it connected; nil for anyone else.
+/// Which of `caller`'s checks refused, for the refusal FERB journals (no secret, no path): diagnosing a refusal on
+/// the owner's Mac needs it.
+var refusedAt = "caller"
+
 func caller() -> Caller? {
-    guard let before = peerToken() else { return nil }
+    guard let before = peerToken() else { refusedAt = "caller:token"; return nil }
     var used = [UInt8](repeating: 0, count: 16)
     var size = socklen_t(16)
-    guard getsockopt(0, 0, 0x004, &used, &size) == 0, size == 16 else { return nil }
+    guard getsockopt(0, 0, 0x004, &used, &size) == 0, size == 16 else { refusedAt = "caller:peer-uuid"; return nil }
     let words = bytes(before.val)
     let word = { (i: Int) in words[i * 4..<i * 4 + 4].withUnsafeBytes { $0.loadUnaligned(as: Int32.self) } }
     var now = Identity()
     let read = proc_pidinfo(word(5), 17, 0, &now, Int32(MemoryLayout<Identity>.size))
-    guard read == Int32(MemoryLayout<Identity>.size), now.pidVersion == word(7), bytes(now.uuid) == used,
-          let after = peerToken(), bytes(after.val) == words else { return nil }
+    let who = word(5) == getppid() ? "parent" : (word(5) == getpid() ? "self" : "other")
+    guard read == Int32(MemoryLayout<Identity>.size) else { refusedAt = "caller:pidinfo:\(who)"; return nil }
+    guard now.pidVersion == word(7) else { refusedAt = "caller:pidversion:\(who)"; return nil }
+    guard bytes(now.uuid) == used else { refusedAt = "caller:uuid:\(who)"; return nil }
+    guard let after = peerToken(), bytes(after.val) == words else { refusedAt = "caller:after:\(who)"; return nil }
     var token = before
     let audit = Data(bytes: &token, count: MemoryLayout<audit_token_t>.size)
     var code: SecCode?
     guard SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributeAudit: audit] as CFDictionary, [], &code)
-            == errSecSuccess, let code else { return nil }
+            == errSecSuccess, let code else { refusedAt = "caller:guest"; return nil }
     let strict = SecCSFlags(rawValue: 1 << 4)  // kSecCSStrictValidate
     if let anchor = ownAnchor() {
         for (who, id) in [(Caller.daemon, "com.ferb.daemon"), (Caller.toolbox, "ferb")] {
@@ -81,6 +88,7 @@ func caller() -> Caller? {
                     == errSecSuccess, let requirement else { continue }
             if SecCodeCheckValidity(code, strict, requirement) == errSecSuccess { return who }
         }
+        refusedAt = "caller:identity"
         return nil
     }
     // A development build's helper has no team to hold a caller to: a validly signed caller named as FERB's daemon
@@ -181,7 +189,7 @@ func perform(_ request: [String: Any], _ who: Caller) throws -> [String: Any] {
 
 do {
     guard let who = caller() else {
-        FileHandle.standardOutput.write(Data("{\"error\":\"secret operation failed\",\"refused\":\"caller\"}".utf8))
+        FileHandle.standardOutput.write(Data("{\"error\":\"secret operation failed\",\"refused\":\"caller\",\"at\":\"\(refusedAt)\"}".utf8))
         exit(1)
     }
     let input = FileHandle.standardInput.readDataToEndOfFile()
