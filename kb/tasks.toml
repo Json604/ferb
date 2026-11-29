@@ -861,3 +861,11 @@ kind = "build"
 status = "open"
 why = "DMN-622 and GATE-630 hold a peer to the program the kernel kept from its use of the socket; a program that stamps FERB's executable UUID and wins its exec race still passes. A Mach message's audit trailer records the sender at send time. Plan first."
 decisions = ["DMN-622", "GATE-630"]
+
+[T-1357]
+title = "The identity tests' many fresh helper launches can stall macOS's program launches"
+area = "engine"
+kind = "bug"
+status = "open"
+why = "2026-11-29: a gate run's identity tests passed the guard's 300 s; under heavy launch load any new program (grep, ps) waited minutes at launch, FERB's stand-in helpers too. Launch fewer fresh signed copies (one shared file?); Apple's launch requirement (forums 795582) is the lasting path."
+decisions = ["GATE-631"]
