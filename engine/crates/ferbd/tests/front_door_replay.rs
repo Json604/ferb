@@ -1450,12 +1450,26 @@ fn differences(old: &Outcome, front: &Outcome) -> Vec<(String, String)> {
     );
     let kinds = |j: &[Value]| -> Vec<String> { j.iter().map(|r| s(&r[0])).collect() };
     if kinds(&ja) != kinds(&jb) {
+        // from just before the first record that differs: the start is the same daemon start-up in both, and a cut
+        // message would end before the difference (the push gate of 2026-11-29 showed only the start)
+        let (ka, kb) = (kinds(&ja), kinds(&jb));
+        let first = ka.iter().zip(&kb).take_while(|(x, y)| x == y).count();
+        let from = first.saturating_sub(2);
+        let near = |k: &[String]| {
+            k[from.min(k.len())..]
+                .iter()
+                .take(12)
+                .cloned()
+                .collect::<Vec<_>>()
+        };
         out.push((
             "journal kinds".into(),
             format!(
-                "planner:    {:?}\n    front door: {:?}",
-                kinds(&ja),
-                kinds(&jb)
+                "from record {from} of {} and {}:\n    planner:    {:?}\n    front door: {:?}",
+                ka.len(),
+                kb.len(),
+                near(&ka),
+                near(&kb)
             ),
         ));
     } else {

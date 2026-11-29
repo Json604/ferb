@@ -17259,3 +17259,34 @@ order through the real library); iPhone FerbApp-Package 263, 0 failures (ParityT
   changes a connection line's time on the phones, which no picture shows.
 - The phones change a word in place, without the Mac's fade.
 - A phone that opens mid-wait shows "FERB is thinking…" until the next word (as journal 302).
+
+## 2026-11-29 · 309 · Two push gates failed on tests that pass alone: launches stalled under load (T-1357), and the replay's journal difference made readable
+
+**Why.** The push gate for journal 308 (265df797) failed twice, each time on tests unrelated to it that pass when run
+alone: first `ferb-platform-macos`'s identity tests, ended by the guard at 300 s; then two `front_door_replay` parts
+(5 and 7, "journal kinds") and the iPhone `FrameWorkTests.testAStreamedWordInALongChatChangesOnlyTheRows` ("waited for
+rows", its 5 s wait). The replay's message was cut before the records that differ, so the gate log could not say what
+differed.
+
+**What.** `front_door_replay.rs`: a journal-kinds difference is shown from just before its first differing record (12
+records each side, with both lengths), not from the daemon's start-up. Nothing else changes; the launcher stays as
+journal 307 left it (verified live). T-1357 records the stall.
+
+**Evidence (checkout only).**
+- The identity stall: two stand-in helpers at `_dyld_start + 0`, state S (a never-resumed suspended start shows T),
+  their requests sent, FERB in `read_all`; a second SIGCONT doesn't free them, SIGKILL ends them. At e05559ee (before
+  journal 307) it stalls too (40 of 60 runs in a loaded period).
+- Under heavy launch load (a C program launching ad-hoc signed copies with code checks beside), any new program on this
+  Mac waited minutes at launch: `grep`, `ps`, `ls`, `sqlite3`, `kb gen`. Calm, 0 of 20 and 0 of 10 launches were slow.
+- Tried and not kept, each still stalling under load: one launch at a time in the process (old 9 of 10, new 10 of 10,
+  alternated); SIGCONT again every 200 ms (60 of 100); resume first with the request written on a thread (2 of 60).
+- Ruled out by C probes (calm): a lost SIGCONT (2,400 starts), the code check of a suspended child (1,200), a fresh
+  signed file per start (200), CPU load with an instant SIGCONT (400 with 16 busy threads). A C copy of FERB's launch
+  never stalled, even under load; I didn't find what makes the Rust tests' launches differ.
+- Apple's DTS calls the suspended start debugging machinery and points to `Process.launchRequirement`, checked by the
+  kernel at exec (developer.apple.com/forums/thread/795582, 855755).
+- `front_door_replay` alone: 10 of 10 twice (220 s, 222 s); part 5 alone passed (72 s).
+
+**Unverified / open.** The cause of the launch stall in macOS is inferred, not found. The replay's and the iPhone test's
+failures are taken as load timing because they pass alone; their difference was not seen. One stopped stand-in of
+mine (pid 44804, a temporary folder) is left: the auto-mode check refused ending it by pid.
