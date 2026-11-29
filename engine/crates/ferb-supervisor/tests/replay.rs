@@ -124,13 +124,42 @@ fn the_recorded_chat_scenarios() {
     let mut failures = Vec::new();
     let mut checked = 0;
     let only = std::env::var("REPLAY").ok();
-    for (i, sc) in chat["scenarios"].as_array().unwrap().iter().enumerate() {
-        let name = s(&sc["name"]);
-        if only.as_ref().is_some_and(|o| *o != name) {
-            continue;
-        }
-        let records = &supervisor.iter().find(|(n, _)| *n == name).unwrap().1;
-        let r = run_scenario(sc, records, i, &run, &tools, &schemas);
+    // each scenario replays in its own run folder (by its index): they run on several threads so the whole set stays
+    // inside the test guard's time, and are reported in their recorded order
+    let picked: Vec<(usize, &Value)> = chat["scenarios"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .filter(|(_, sc)| only.as_ref().is_none_or(|o| *o == s(&sc["name"])))
+        .collect();
+    let threads = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .clamp(1, 8);
+    let mut results: Vec<(usize, String, _)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..threads)
+            .map(|t| {
+                let mine: Vec<(usize, &Value)> =
+                    picked.iter().skip(t).step_by(threads).cloned().collect();
+                let (run, tools, schemas, supervisor) = (&run, &tools, &schemas, &supervisor);
+                scope.spawn(move || {
+                    mine.into_iter()
+                        .map(|(i, sc)| {
+                            let name = s(&sc["name"]);
+                            let records = &supervisor.iter().find(|(n, _)| *n == name).unwrap().1;
+                            (i, name, run_scenario(sc, records, i, run, tools, schemas))
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap())
+            .collect()
+    });
+    results.sort_by_key(|(i, _, _)| *i);
+    for (_, name, r) in results {
         checked += r.checked;
         let verdict = if r.full() {
             "replays fully".to_string()
