@@ -364,13 +364,25 @@ fn a_lookup_shows_the_turns_live_line_while_it_runs() {
     ]);
     let (_, report) = run("plain_reply", true, Some(vec![events]));
     let frames = frames(&report);
-    let progress = of_type(&frames, "progress");
+    // ORCH-765: the lookup's own line among the turn's waiting words
+    let progress: Vec<&Value> = of_type(&frames, "progress")
+        .into_iter()
+        .filter(|f| {
+            !ferb_supervisor::words::WAITING_LINES
+                .iter()
+                .any(|w| f["text"] == json!(w))
+        })
+        .collect();
     assert_eq!(progress.len(), 1, "{frames:#?}");
     assert_eq!(progress[0]["planning"], true);
     assert!(!progress[0]["text"].as_str().unwrap().is_empty());
     // the line came before the reply's words
-    let at = |kind: &str| frames.iter().position(|f| f["type"] == kind).unwrap();
-    assert!(at("progress") < at("reply_delta"));
+    let line = frames.iter().position(|f| f == progress[0]).unwrap();
+    let words = frames
+        .iter()
+        .position(|f| f["type"] == "reply_delta")
+        .unwrap();
+    assert!(line < words);
 }
 
 // decision: ORCH-735, ORCH-736, ORCH-743
@@ -906,9 +918,16 @@ fn a_hand_off_shows_its_accepted_ack_then_a_planning_line_until_the_plan() {
         .iter()
         .position(|f| f["type"] == "plan")
         .expect("the plan");
+    // (ORCH-765's waiting words come before the ack; the planning line after it)
     let line = frames
         .iter()
-        .position(|f| f["type"] == "progress" && f["planning"] == json!(true))
+        .position(|f| {
+            f["type"] == "progress"
+                && f["planning"] == json!(true)
+                && ferb_supervisor::words::PLANNING_LINES
+                    .iter()
+                    .any(|l| f["text"] == json!(l))
+        })
         .expect("a planning line");
     assert!(end < line && line < plan, "{kinds:?}");
     assert_eq!(

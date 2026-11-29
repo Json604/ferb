@@ -16641,3 +16641,73 @@ messages a day: about 10; a heavy user's chained messages: none beyond today's o
 `spare.taken` and its first-request time in the trace). The typing RPC and the app's signal (another change). An
 effort or environment change leaves the old spare until its 5 minutes. Whether the refill, starting while the taken
 run's first request is in flight, slows it on a busy Mac (on the lab's Mac: not measurably).
+
+## 2026-11-29 · 302 · FERB's waiting words: changing words and a lookup's own line until its first words (ORCH-765..766, APP-1149, PHN-852)
+
+**Why (owner, 2026-11-29, option C of the waiting-status design: "option C is good to me too, words are good too. just
+inrease it from 8, you can have anythign").** From the ack until FERB's first words the Mac drew bare typing dots
+(`TypingDots`), and a front-door lookup added one frozen line under them, "reading · 3s" for all nine lookups
+(`progress::describe(.., "read")`); the phones showed dots and a fixed "FERB is thinking…". A planning line was also
+left showing under a reply that had started streaming (the leftover-line bug): nothing cleared it before the answer.
+
+**What.**
+- Engine (one source, ferb-supervisor). `words::WAITING_LINES` (14 words, the owner's list and order) and
+  `words::LOOKUP_LINES` (one line per lookup). `flow/turn/waiting.rs` `Waiting`: made once per chat message in
+  `turn()` (only with the bounded planner, so a Python recording's replay keeps its frames), with the turn's start time;
+  each `think` is raced (biased) against `Waiting::run`, which sends the first word at once and then one every 2.5 s on
+  the injected clock (`sleep_until`). Each word is `progress {planning: true, text, started_at}`, the frame a lookup's
+  line already was: no new event, no RPC change, an older app draws each word as its live line. The front door's
+  `on_tool_event` sends a lookup's own line through `Waiting::lookup` (same start time; a lookup not in the table keeps
+  `describe`'s line) and holds the words; `completed` of the last running lookup sends the next word at once and
+  makes the next one due 2.5 s later. The next word's due time is held in Waiting's state, set by every tick (the
+  first version computed it when the loop woke, and under load a lookup's end could be seen only after the clock had
+  moved on: a word went missing in 10 of 24 parallel runs; with the time held, 32 of 32 pass). The clock is read
+  before the state's lock is taken (ENG-24). The first reply or plan text frame (PlainReply's and ReplyDraft's emit callbacks, where ORCH-732
+  already detects it) calls `said()`: no more words for that run; the frame is sent under Waiting's lock so no word
+  follows it. A restarted think and ORCH-740's fallback to the planner call `restart()` (the words go on from the next
+  one). The turn's `waiting` is cleared when the turn has thought; the architect's planning lines (ORCH-747/748) come
+  after, as before. A scheduled run's turn has none.
+- Mac (FERB.app). `LiveProgress.planning`; `WaitingBubble` (TurnCardView.swift): one bubble in FERB's bubble style with
+  the dots, the words (fading, no fade under Reduce Motion) and a faint seconds count from `started_at`; the dots alone
+  while no words came (an older daemon). Drawn at the typing dots' place, and in place of the live line under a
+  hand-off's ack; a connection line keeps `LiveLineView`. `ConversationArchive.append`/`streamPlan` end a planning line
+  on the first non-empty piece (`endWaitingLine`); EntryWatch does the same for a turn another device sent.
+- ferb-mobile: `LiveLine.planning` (FFI record field, default false); a non-empty `reply_delta`/`plan_delta` ends a
+  planning line. Android (`ChatRow.Typing.words`) and iPhone (`.typing(key:words:)`) show a planning line's words in the
+  dots row in place of "FERB is thinking…" (kept when none came), also under a hand-off's ack, never as a separate line.
+
+**Owner-facing strings (exactly as landed).** Thinking… · Weighing… · Figuring… · Pondering… · Crafting… · Mulling… ·
+Noodling… · Sorting… · Focusing… · Connecting… · Puzzling… · Untangling… · Shaping… · Considering…; memory.read
+"Checking memory…", chat.history "Reading earlier chats…", task.evidence "Checking a task…", task.trace "Reading a
+task’s record…", trail.query "Checking your recent activity…", trail.days "Checking your past days…", about.read
+"Checking FERB’s settings…", about.diagnostics "Checking FERB’s health…", device.facts "Checking this Mac…". No new
+phone string resources (the words are the Mac's; the fallback is the existing chat_thinking).
+
+**Changed tests.** ferb-supervisor tests/front_door.rs: `a_lookup_shows_the_turns_live_line_while_it_runs` counts the
+lookup's line among the waiting words; `a_hand_off_shows_its_accepted_ack_then_a_planning_line_until_the_plan` looks
+for ORCH-747's line by its words (the waiting words now come before the ack). The scripted model yields after an
+`advance` event so what waits on the clock runs before the model's next event (support_control).
+
+**Cost.** No model call. One progress frame per 2.5 s per thinking turn on the turn's stream (live state only, never an
+entry or a row).
+
+**Evidence (checkout, stand-ins only).** ferb-supervisor tests/waiting_words.rs (4: the words every 2.5 s on the
+injected clock, a lookup's line holding them and the next word at its end, none after the first text frame or the
+turn's end, one start time; two lookups at once and the list cycling; the planner's turn; a replay shows none; 32 of
+32 parallel runs pass), the whole ferb-supervisor and ferbd suites, ferb-mobile tests/live.rs
+`the_first_streamed_words_end_the_waiting_line` and its whole suite, ferb-mobile-ffi (all but the two real-link tests,
+which need a short build path for their Unix socket: "path must be shorter than SUN_LEN" in this worktree), gate
+fmt and lint; FERB.app `swift test` (1,008, WaitingBubbleTests: the state, the bubble drawn offscreen, the
+seven states drawn as PNGs with FERB_WAITING_SHOTS); Android `:core:test :app:testDebugUnitTest` (ShownTest
+`the_macs_live_words_show_in_the_typing_row`; TemporaryChatTest now finds the planning line in the typing row);
+iPhone FerbApp-Package tests (263, ParityTests `testTheMacsLiveWordsShowInTheTypingRow`).
+
+**Unverified / open.**
+- No live run: the words' pace against a real model, and how they read on a real turn, are LIVE-1226 and LIVE-1227.
+- The walk of a plan's files (ORCH-625, a front-door hand-off's checks) still sends its own line; the next waiting word
+  replaces it within 2.5 s (before, it stayed until the next frame).
+- The planner's turn (ORCH-740 fallback) shows no lookup lines: its lookups report no tool events (as before).
+- A phone that opens mid-wait shows "FERB is thinking…" until the next word (live frames are not replayed after
+  caught_up for a turn with no task, ENG-25).
+- PHN-852 is recorded as the agent's (the owner's words were about option C on the Mac); the phones' seconds count
+  was not added (their typing row had none).

@@ -323,13 +323,21 @@ extension NotchModel {
 
     /// A live frame of a watched turn's stream: at most the live line the app shows for its own turns (a connection
     /// line, or FERB looking at the plan's files before the task exists); it goes when the plan or the answer comes.
+    /// APP-1149: FERB's first words (a streamed reply or plan line) end the waiting line.
     func receiveEntryLive(_ requestID: String?, _ frame: [String: Any]) {
-        guard let requestID, let turn = conversation.turn(requestID: requestID), watchWrites(turn),
-              frame["type"] as? String == "progress", frame["connection"] != nil || frame["planning"] as? Bool == true
-        else { return }
+        guard let requestID, let turn = conversation.turn(requestID: requestID), watchWrites(turn) else { return }
+        let type = frame["type"] as? String
+        if type == "reply_delta" || type == "plan_delta" {
+            guard turn.liveLine?.planning == true, !(frame["text"] as? String ?? "").isEmpty else { return }
+            changeConversation { $0.clearLiveLine(id: turn.id) }
+            return
+        }
+        let planning = frame["planning"] as? Bool == true
+        guard type == "progress", frame["connection"] != nil || planning else { return }
         changeConversation {
             $0.showProgress(id: turn.id, text: frame["text"] as? String ?? "",
-                            startedAt: LiveProgress.time(frame["started_at"]) ?? LiveProgress.time(frame["at"]) ?? Date())
+                            startedAt: LiveProgress.time(frame["started_at"]) ?? LiveProgress.time(frame["at"]) ?? Date(),
+                            planning: planning)
         }
     }
 

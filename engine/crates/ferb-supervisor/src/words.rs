@@ -545,6 +545,46 @@ pub const PLAN_REPAIR: &str = "Layer 6 — plan repair:\n";
 pub const PLANNING_LINES: [&str; 3] = ["Planning steps…", "Choosing tools…", "Setting checks…"];
 /// How long each planning line shows before the next.
 pub const PLANNING_LINE_S: f64 = 2.5;
+/// ORCH-765 (owner 2026-11-29): the words a chat turn shows from the ack until FERB's first words, one every
+/// [`WAITING_LINE_S`] in this order, starting again after the last.
+pub const WAITING_LINES: [&str; 14] = [
+    "Thinking…",
+    "Weighing…",
+    "Figuring…",
+    "Pondering…",
+    "Crafting…",
+    "Mulling…",
+    "Noodling…",
+    "Sorting…",
+    "Focusing…",
+    "Connecting…",
+    "Puzzling…",
+    "Untangling…",
+    "Shaping…",
+    "Considering…",
+];
+/// How long each waiting word shows before the next (as the planning lines, ORCH-747).
+pub const WAITING_LINE_S: f64 = PLANNING_LINE_S;
+/// ORCH-765 (owner 2026-11-29): the line each lookup shows while it runs, in place of the waiting words.
+pub const LOOKUP_LINES: [(&str, &str); 9] = [
+    ("memory.read", "Checking memory…"),
+    ("chat.history", "Reading earlier chats…"),
+    ("task.evidence", "Checking a task…"),
+    ("task.trace", "Reading a task’s record…"),
+    ("trail.query", "Checking your recent activity…"),
+    ("trail.days", "Checking your past days…"),
+    ("about.read", "Checking FERB’s settings…"),
+    ("about.diagnostics", "Checking FERB’s health…"),
+    ("device.facts", "Checking this Mac…"),
+];
+
+/// A lookup's own line ([`LOOKUP_LINES`]); None for a tool not in the table.
+pub fn lookup_line(name: &str) -> Option<&'static str> {
+    LOOKUP_LINES
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, line)| *line)
+}
 /// ORCH-743: the planner's note when the front door handed the message off: it writes that task.
 pub const HANDOFF: &str = "Layer 6 — the front door's hand-off:\nThe front door handed this message off as a task, \
 and the owner has already read its first line. Answer with kind \"task\": the whole task for this goal. The goal is the \

@@ -5316,3 +5316,22 @@ request = "Open the chat at its end, scroll up a little, then far up. Click the 
 pass = "At the end nothing shows; scrolled up a dark round pill with a white down arrow shows centred just above the message box, like the phone's; something arriving while you are up adds \"New message\"; a click brings you to the latest message (smoothly when near, at once from far) and the pill goes; scrolling to the end yourself hides it; with an alert showing the pill sits above it; in an earlier day it goes to that day's last message; a question or task-done pill shows in its place."
 decisions = ["APP-1148"]
 sitting = "after this change is installed, about 3 minutes"
+
+
+[LIVE-1226]
+title = "While FERB works out its answer the chat shows changing words beside the dots"
+area = "app"
+surface = "FERB.app with this build, the notch chat and the chat window"
+request = "Send \"can you store a password for me?\". Watch the bubble under your message until FERB answers. Then ask \"what did I ask you yesterday?\" (FERB reads earlier chats) and \"how is FERB doing?\" (it checks its health). Then send a task that needs planning (\"compare three laptops under $1000 and save a table to my Desktop\") and watch under its first line. Once with Reduce Motion on (System Settings → Accessibility → Display)."
+pass = "Right after sending one bubble shows the dots, \"Thinking…\" and a faint 0s; the word changes about every 2.5 s in order, the seconds counting on; a lookup shows its own line (\"Reading earlier chats…\", \"Checking FERB’s health…\") in the same bubble, then the words go on; when the reply starts writing the bubble goes and nothing stays under the reply; under a task's first line the same bubble shows \"Planning steps…\" and its two other lines; with Reduce Motion the words change without fading."
+decisions = ["ORCH-765", "ORCH-766", "APP-1149"]
+sitting = "after this build is installed, about 5 minutes"
+
+[LIVE-1227]
+title = "The phone shows FERB's waiting words in its typing row"
+area = "phone"
+surface = "The Android APK (and the iPhone app) of this change, paired with FERB.app of this build"
+request = "From the phone send \"can you store a password for me?\", then \"what did I ask you yesterday?\", then the laptop task of LIVE-1226; watch the typing row each time."
+pass = "In place of \"FERB is thinking…\" the row beside the dots shows the Mac's words, changing about every 2.5 s, a lookup's line while it runs, and the planning lines under a task's first line; once the reply writes the row goes and no line stays under it; the Mac shows the same words for that message."
+decisions = ["PHN-852", "ORCH-765"]
+sitting = "after this build is installed on the Mac and the phone, about 5 minutes"

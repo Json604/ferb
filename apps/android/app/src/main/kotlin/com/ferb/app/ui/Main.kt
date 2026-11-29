@@ -777,9 +777,10 @@ private fun ChatRowContent(vm: FerbViewModel, today: Long, olderLoading: Boolean
             }
         }
         // FERB has his message and is on it: never a silent screen (kb PHN-628)
+        // with FERB's live words from the Mac in place of the fixed ones when it sends them (kb PHN-852)
         is ChatRow.Typing -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             TypingDots()
-            PhoneText(stringResource(R.string.chat_thinking), 14f, FerbType.Medium, ink.low)
+            PhoneText(row.words ?: stringResource(R.string.chat_thinking), 14f, FerbType.Medium, ink.low, maxLines = 1)
         }
         is ChatRow.Day -> DayDivider(dayLabel(row.day, today))
         // FERB.app's inline question leads with its title (else "FERB needs your answer") and the question under it;

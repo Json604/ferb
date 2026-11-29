@@ -901,6 +901,8 @@ pub struct Turn {
     pub planned_task: Option<String>,
     /// Front door step 8: what each conversation tag the planner was shown names.
     pub tags: std::collections::BTreeMap<String, crate::history::Tagged>,
+    /// ORCH-765: a chat turn's waiting words while it thinks; None for a scheduled run's turn and a replay.
+    pub waiting: Option<Arc<turn::waiting::Waiting>>,
 }
 
 impl Turn {

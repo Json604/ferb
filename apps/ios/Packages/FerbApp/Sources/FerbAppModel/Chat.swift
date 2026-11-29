@@ -78,8 +78,9 @@ public enum ChatRow: Equatable, Identifiable {
     case task(ChatTask)
     /// Typed result cards and the files a task made.
     case cards(key: String, cards: [CardLine])
-    /// FERB is writing.
-    case typing(key: String)
+    /// FERB is writing: the typing dots, with FERB's live words beside them when the Mac sends them (its waiting words,
+    /// a lookup's or a hand-off's planning line, kb PHN-852); nil for the fixed words.
+    case typing(key: String, words: String? = nil)
     /// An open question, drawn where the chat reaches it; tapping opens its sheet. `title` and `reason` are the words
     /// FERB.app's inline question leads with (kb PHN-729).
     case asking(key: String, approvalId: String, title: String?, reason: String?, hidden: Bool)
@@ -107,7 +108,7 @@ public enum ChatRow: Equatable, Identifiable {
 
     public var key: String {
         switch self {
-        case .owner(let k, _, _, _), .ferb(let k, _), .line(let k, _, _, _), .small(let k, _, _), .cards(let k, _), .typing(let k),
+        case .owner(let k, _, _, _), .ferb(let k, _), .line(let k, _, _, _), .small(let k, _, _), .cards(let k, _), .typing(let k, _),
              .asking(let k, _, _, _, _), .outbox(let k, _), .older(let k, _), .day(let k, _), .withFiles(let k, _), .earlierLink(let k),
              .rich(let k, _, _, _, _), .answer(let k, _), .notice(let k, _, _, _), .results(let k, _), .importProgress(let k, _):
             return k
@@ -399,9 +400,15 @@ public enum ChatModel {
             if let a = t.answer { answer("\(e):card", a, card: true, hidden: t.hidden, &out, taskId: t.taskId, status: nil) }
         }
         for (i, p) in t.parts.enumerated() where !p.isBlank { out.append(rich("\(e):parts:\(i)", p)) }
-        // the connection line with its time (FERB.app's LiveLineView, "… · 0:42")
-        if let l = live?.line { out.append(.line(key: "\(e):line", text: l.text, quotes: [], since: Present.time(l.startedAt))) }
-        if let live, live.typing && (live.streamingReply ?? "").isBlank { out.append(.typing(key: "\(e):typing")) }
+        // the connection line with its time (FERB.app's LiveLineView, "… · 0:42"); a planning line's words go in the
+        // typing dots' row, as FERB.app's waiting bubble holds them (kb PHN-852)
+        let waiting = live?.line.flatMap { $0.planning ? $0 : nil }
+        if let l = live?.line, !l.planning {
+            out.append(.line(key: "\(e):line", text: l.text, quotes: [], since: Present.time(l.startedAt)))
+        }
+        if let live, (live.typing && (live.streamingReply ?? "").isBlank) || waiting != nil {
+            out.append(.typing(key: "\(e):typing", words: waiting?.text))
+        }
         if let q = t.question, !questionBelow { out.append(rich("\(e):asked", q)) }
         if t.answeredBelow {
             out.append(.line(key: "\(e):below", text: "Answered below", quotes: []))

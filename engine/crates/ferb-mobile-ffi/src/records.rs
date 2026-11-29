@@ -592,6 +592,10 @@ mirror! {
     LiveLine from fl::LiveLine {
         text: String,
         started_at: Option<String>,
+        /// A line from before the task exists: FERB's waiting words, a lookup's or a hand-off's planning line
+        /// (PHN-852: drawn in the typing dots' row).
+        #[uniffi(default = false)]
+        planning: bool,
     }
 }
 

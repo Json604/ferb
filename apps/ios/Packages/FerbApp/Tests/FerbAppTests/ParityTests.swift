@@ -365,6 +365,39 @@ final class ParityTests: XCTestCase {
         XCTAssertEqual(since, Date(timeIntervalSince1970: 1_767_344_400))
     }
 
+    /// FERB's live words from the Mac (its waiting words, a lookup's line) show in the typing dots' row in place of the
+    /// fixed words; under a hand-off's ack the planning line does too; a connection line stays a line of its own.
+    // decision: PHN-852
+    func testTheMacsLiveWordsShowInTheTypingRow() throws {
+        var v = try view([entry("m1", "message", "r1", ["text": "can you store a password for me?", "attachments": [String](),
+                                                         "hidden": [String]()], task: nil, state: "working")])
+        let lv = try XCTUnwrap(v.live.first)
+        XCTAssertTrue(lv.typing)
+        func typing(_ rows: [ChatRow]) -> [String?] {
+            rows.compactMap { if case .typing(_, let w) = $0 { return .some(w) } else { return nil } }
+        }
+        XCTAssertEqual(typing(ChatModel.rows(v)), [nil], "no words yet: the fixed ones")
+        var words = lv
+        words.line = LiveLine(text: "Weighing…", startedAt: "2026-01-02T09:00:00+00:00", planning: true)
+        v.live = [words]
+        var rows = ChatModel.rows(v)
+        XCTAssertEqual(typing(rows), ["Weighing…"])
+        XCTAssertFalse(rows.contains { if case .line(let k, _, _, _) = $0 { return k.hasSuffix(":line") } else { return false } },
+                       "no separate line")
+        var handOff = lv
+        handOff.typing = false
+        handOff.streamingPlan = "I’ll open it."
+        handOff.line = LiveLine(text: "Planning steps…", startedAt: "2026-01-02T09:00:00+00:00", planning: true)
+        v.live = [handOff]
+        XCTAssertEqual(typing(ChatModel.rows(v)), ["Planning steps…"])
+        var connection = lv
+        connection.line = LiveLine(text: "Reconnected to the service", startedAt: "2026-01-02T09:00:00+00:00")
+        v.live = [connection]
+        rows = ChatModel.rows(v)
+        XCTAssertTrue(rows.contains { if case .line(_, let t, _, _) = $0 { return t == "Reconnected to the service" } else { return false } })
+        XCTAssertEqual(typing(rows), [nil])
+    }
+
     /// Two rows waiting on the same running step: its picture shows under the first only (FERB.app's feederLines,
     /// APP-891's once), a step that ended shows none, and each keeps its own mark.
     // decision: PHN-736, PHN-737, PHN-851

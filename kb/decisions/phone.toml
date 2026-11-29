@@ -4524,3 +4524,15 @@ words = "correct it"
 words_source = "Owner 2026-11-28, shown: the phone's spinner draws 30% of a circle (a still frame reads as \"(\"), the Mac's 70%; the nested step row was full size and cut off. Keep the glass-lab arc or match the Mac?"
 rule = "Departs from PHN-416 for these two only: the running spinner on both phones is the Mac's (a 70% arc, one turn in 0.9 s, round ends), everywhere it shows; a part's nested step rows are compact lines like the Mac's, under the part's label, the label kept whole before the words, with the step's preview circle while it runs."
 why = "On his phone the misplaced row cut its label and the short arc read as a bracket."
+
+
+[PHN-852]
+title = "The phones show FERB's waiting words in their typing row; the line ends when the reply streams"
+by = "agent"
+date = 2026-11-29
+status = "active"
+rule = "For APP-1149, ORCH-765, ORCH-766 (the phone shows things like the Mac). ferb-mobile's LiveLine carries planning (a progress frame's planning: true; the FFI record's field defaults false); a reply_delta or plan_delta with text ends a planning line (a connection line stays). Android and iPhone draw a planning line's words in the typing dots' row in place of the fixed \"FERB is thinking…\" (kept when no words came: an older Mac, a restarted watch), also under a hand-off's ack, and never as a separate line; any other line is drawn as before. The words are the Mac's, not new phone strings."
+why = "The phones showed fixed words and a separate frozen line; the same frames now read the same way on every device."
+evidence = "ferb-mobile tests/live.rs the_first_streamed_words_end_the_waiting_line; Android ShownTest the_macs_live_words_show_in_the_typing_row; iPhone ParityTests testTheMacsLiveWordsShowInTheTypingRow."
+paths = ["engine/crates/ferb-mobile/src/live.rs", "engine/crates/ferb-mobile-ffi/src/records.rs", "apps/android/app/src/main/kotlin/com/ferb/app/model/Chat.kt", "apps/android/app/src/main/kotlin/com/ferb/app/ui/Main.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/Chat.swift", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Tabs.swift"]
+live = ["LIVE-1227"]

@@ -40,6 +40,8 @@ const QUOTE_ADVICE: &str =
 pub mod front_door;
 // the task architect (front door step 7): a complex hand-off's task, written off the owner's line
 pub mod architect;
+// the words a chat turn shows until FERB's first words (ORCH-765)
+pub mod waiting;
 
 /// A turn's cancellation (Python's `run.think.cancel()`): set once, seen by every await that checks it.
 #[derive(Default)]
@@ -360,6 +362,12 @@ impl Inner {
     async fn turn(&self, session_id: &str, lead: &str, emit: &Emit) -> Flow<()> {
         // RUN-474: a message is thought again once, on the service the owner picked when the plan lacked the model
         let mut switched = false;
+        // decision: ORCH-765 — the waiting words while the turn thinks, one start time for all of them (a replay of a
+        // Python recording keeps its frames)
+        let waiting =
+            self.deps.daemon.bounded_planner().then(|| {
+                waiting::Waiting::new(emit.clone(), self.now_iso(), self.deps.clock.clone())
+            });
         let decided: Flow<Decided> = loop {
             let cancel = Arc::new(Cancel::default());
             {
@@ -370,7 +378,18 @@ impl Inner {
                 }
                 line.cancel = Some(cancel.clone());
             }
-            let r = self.think(session_id, lead, emit, &cancel).await;
+            let r = match &waiting {
+                Some(w) => {
+                    w.restart();
+                    // biased: the words are polled first, so the first goes out before the turn's intake
+                    tokio::select! {
+                        biased;
+                        _ = w.run() => unreachable!("the words run until the turn has thought"),
+                        r = self.think(session_id, lead, emit, &cancel, Some(w)) => r,
+                    }
+                }
+                None => self.think(session_id, lead, emit, &cancel, None).await,
+            };
             if let Err(Failure::Worker(ferb_worker::Error::Service(s))) = &r {
                 if !switched && s.account == ferb_worker::errors::PLAN_LACKS_MODEL {
                     let runtime = s.runtime.clone();
@@ -419,6 +438,9 @@ impl Inner {
             self.live().turns.insert(lead.to_string(), t.clone());
             t
         });
+        // the turn has thought: its waiting words are over (and their stream's sender goes with them)
+        turn.lock().unwrap().waiting = None;
+        drop(waiting);
         let result = match decided {
             Err(failure) => self.failed(&turn, &failure, emit).await,
             Ok(d) => {
@@ -450,8 +472,10 @@ impl Inner {
         lead: &str,
         emit: &Emit,
         cancel: &Cancel,
+        waiting: Option<&Arc<waiting::Waiting>>,
     ) -> Flow<Decided> {
         let turn = self.intake(session_id, lead, cancel).await?;
+        turn.lock().unwrap().waiting = waiting.cloned();
         // front door step 7: a complex hand-off's task is written once this turn has answered (`route`)
         let out = self.choose(&turn, emit, cancel).await?;
         self.kept_question(session_id, &turn);
@@ -1060,6 +1084,11 @@ impl Inner {
                         json!({"request_id": rid, "error": e.to_string()}),
                         None,
                     );
+                    // ORCH-765: the planner's turn shows the waiting words until its own first words
+                    let waiting = turn.lock().unwrap().waiting.clone();
+                    if let Some(w) = waiting {
+                        w.restart();
+                    }
                 }
                 other => return other,
             }
@@ -1604,6 +1633,7 @@ impl Inner {
         // text frame (only with the bounded planner: a Python recording's replay keeps its model.turn bytes)
         let first_text: Arc<Mutex<Option<f64>>> = Arc::default();
         let timed = self.deps.daemon.bounded_planner();
+        let waiting = turn.lock().unwrap().waiting.clone();
         let draft = emit.map(|emit| {
             let emit = emit.clone();
             let first = first_text.clone();
@@ -1618,6 +1648,10 @@ impl Inner {
                                 .lock()
                                 .unwrap()
                                 .get_or_insert_with(|| clock.monotonic());
+                        }
+                        // decision: ORCH-765 — the planner's first words end the waiting words
+                        if let (true, Some(w)) = (text_frame(&v), &waiting) {
+                            w.said();
                         }
                         let _ = emit.send(v);
                     }),

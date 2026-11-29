@@ -572,11 +572,12 @@ struct ChatRowView: View {
                     }
                 }
             }
-        case .typing:
-            // FERB has his message and is on it: never a silent screen (kb PHN-628)
+        case .typing(_, let words):
+            // FERB has his message and is on it: never a silent screen (kb PHN-628); FERB's live words from the Mac in
+            // place of the fixed ones when it sends them (kb PHN-852)
             HStack(spacing: 10) {
                 TypingDots()
-                Text(L.s("chat_thinking")).type(14, .medium, ink.low)
+                Text(words ?? L.s("chat_thinking")).type(14, .medium, ink.low).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         case .day(_, let day):

@@ -102,6 +102,8 @@ public struct ConversationTurn: Identifiable, Codable, Equatable {
         awaitingReply && status == "working" && answer.isEmpty && plan == nil && (streamingPlan ?? "").isEmpty
             && mergedInto == nil && card == nil
     }
+    /// APP-1149: the line the waiting bubble shows beside the typing dots (a `planning` live line), none for any other.
+    public var waitingLine: LiveProgress? { liveLine?.planning == true ? liveLine : nil }
     /// The first reply's bubble above a card (APP-755, owner 2026-11-06: "keep the row in the card. and dont show in
     /// the above reply"): a part answered at once shows only as its own card row, so with a card the bubble says no
     /// direct answer, and the planner's own copy of one is taken out of the plan line (a line or paragraph that is exactly
@@ -373,10 +375,15 @@ public struct RowPlace: Equatable {
 public struct LiveProgress: Equatable {
     public let text: String
     public let startedAt: Date
+    /// A line from before the task exists (`progress {planning: true}`): FERB's waiting words (ORCH-765), a lookup's
+    /// line, the walk of a plan's files (ORCH-625) or a hand-off's planning line (ORCH-747). Drawn in the waiting
+    /// bubble with the typing dots (APP-1149); any other line (a connection's) is drawn as before.
+    public let planning: Bool
 
-    public init(text: String, startedAt: Date) {
+    public init(text: String, startedAt: Date, planning: Bool = false) {
         self.text = text
         self.startedAt = startedAt
+        self.planning = planning
     }
 
     /// Elapsed time since `startedAt`: "12s", "3m 05s", "1h 02m". Clock skew never shows negative time.
@@ -963,6 +970,13 @@ public struct ConversationArchive: Codable, Equatable {
         guard !delta.isEmpty, let index = turns.firstIndex(where: { $0.id == id && $0.status == "working" }) else { return }
         turns[index].streamingPlan = (turns[index].streamingPlan ?? "") + delta
         turns[index].awaitingReply = false
+        endWaitingLine(at: index)
+    }
+
+    /// APP-1149: FERB's own words started, so the line it showed while it worked them out (a waiting word, a lookup's
+    /// line) is over; a connection line stays as before.
+    private mutating func endWaitingLine(at index: Int) {
+        if turns[index].liveLine?.planning == true { turns[index].liveLine = nil }
     }
 
     public mutating func abortPlanStream(id: UUID) {
@@ -1154,9 +1168,9 @@ public struct ConversationArchive: Codable, Equatable {
     }
 
     /// Replaces the turn's one live line while it waits for its answer.
-    public mutating func showProgress(id: UUID, text: String, startedAt: Date) {
+    public mutating func showProgress(id: UUID, text: String, startedAt: Date, planning: Bool = false) {
         guard !text.isEmpty, let index = turns.firstIndex(where: { $0.id == id && $0.status == "working" }) else { return }
-        turns[index].liveLine = LiveProgress(text: text, startedAt: startedAt)
+        turns[index].liveLine = LiveProgress(text: text, startedAt: startedAt, planning: planning)
     }
 
     /// The live line describes a stream that is still reporting; without one it would show a stale step.
@@ -1168,6 +1182,7 @@ public struct ConversationArchive: Codable, Equatable {
     public mutating func append(id: UUID, delta: String) {
         guard let index = turns.firstIndex(where: { $0.id == id && $0.status == "working" && $0.backendTaskID == nil }) else { return }
         turns[index].answer += delta
+        if !delta.isEmpty { endWaitingLine(at: index) }
     }
 
     public mutating func clearProvisionalReply(id: UUID) {

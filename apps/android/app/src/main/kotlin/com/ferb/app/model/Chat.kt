@@ -102,8 +102,11 @@ sealed interface ChatRow {
     /** Typed result cards and the files a task made. */
     data class Cards(override val key: String, val cards: List<CardLine>) : ChatRow
 
-    /** FERB is writing. */
-    data class Typing(override val key: String) : ChatRow
+    /**
+     * FERB is writing: the typing dots, with FERB's live words beside them when the Mac sends them (its waiting words,
+     * a lookup's or a hand-off's planning line, kb PHN-852); null for the fixed words.
+     */
+    data class Typing(override val key: String, val words: String? = null) : ChatRow
 
     /**
      * An open question, drawn where the chat reaches it; tapping opens its sheet. [title] and [reason] are the words
@@ -391,9 +394,13 @@ object ChatModel {
             t.answer?.let { a -> answer("$e:card", a, true, t.hidden, out, t.taskId, null) }
         }
         t.parts.forEachIndexed { i, p -> if (p.isNotBlank()) out.add(rich("$e:parts:$i", p)) }
-        // the connection line with its time (FERB.app's LiveLineView, "… · 0:42")
-        live?.line?.let { l -> out.add(ChatRow.Line("$e:line", l.text, since = Present.time(l.startedAt)?.toEpochMilli())) }
-        if (live != null && live.typing && live.streamingReply.isNullOrBlank()) out.add(ChatRow.Typing("$e:typing"))
+        // the connection line with its time (FERB.app's LiveLineView, "… · 0:42"); a planning line's words go in the
+        // typing dots' row, as FERB.app's waiting bubble holds them (kb PHN-852)
+        val waiting = live?.line?.takeIf { it.planning }
+        live?.line?.takeIf { !it.planning }?.let { l -> out.add(ChatRow.Line("$e:line", l.text, since = Present.time(l.startedAt)?.toEpochMilli())) }
+        if (live != null && ((live.typing && live.streamingReply.isNullOrBlank()) || waiting != null)) {
+            out.add(ChatRow.Typing("$e:typing", waiting?.text))
+        }
         // a question FERB asked stays here unless it was itself shown below
         t.question?.let { q -> if (!questionBelow) out.add(rich("$e:asked", q)) }
         if (t.answeredBelow) {

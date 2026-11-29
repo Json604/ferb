@@ -499,9 +499,11 @@ extension NotchModel {
             // `connection`: offline, reconnected); ordinary steps ("opening …") stay out of it (owner, 2026-10-24:
             // only the "N active tasks" row) and remain in the task's Inspect view.
             // ORCH-625: a line from before the task exists (`planning`: FERB looking at the plan's files) shows too
+            // ORCH-765: FERB's waiting words and a lookup's line come as `planning` lines too (APP-1149: drawn with the dots)
             if event["connection"] != nil || event["planning"] as? Bool == true {
                 conversation.showProgress(id: localID, text: event["text"] as? String ?? "",
-                    startedAt: LiveProgress.time(event["started_at"]) ?? LiveProgress.time(event["at"]) ?? Date())
+                    startedAt: LiveProgress.time(event["started_at"]) ?? LiveProgress.time(event["at"]) ?? Date(),
+                    planning: event["planning"] as? Bool == true)
             } else if let step = event["step_task_id"] as? String, !step.isEmpty, conversation.showsStep(step) {
                 // A card row's own live line (APP-718): what that step is doing now, shown in its row only (or its
                 // checklist line, APP-894, APP-895).

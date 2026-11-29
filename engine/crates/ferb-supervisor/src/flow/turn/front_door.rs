@@ -640,10 +640,13 @@ impl Inner {
         );
         // decision: ORCH-732 — the time to the owner's first word, as the planner's call records it
         let first_text: Arc<Mutex<Option<f64>>> = Arc::default();
+        // decision: ORCH-765 — the turn's waiting words: a lookup's line in their place, and FERB's first words end them
+        let waiting = turn.lock().unwrap().waiting.clone();
         let plain = {
             let emit = emit.clone();
             let first = first_text.clone();
             let clock = self.deps.clock.clone();
+            let waiting = waiting.clone();
             Arc::new(Mutex::new(PlainReply::new(
                 self.deps.redactor.clone(),
                 self.deps.policy.clone(),
@@ -653,6 +656,9 @@ impl Inner {
                             .lock()
                             .unwrap()
                             .get_or_insert_with(|| clock.monotonic());
+                        if let Some(w) = &waiting {
+                            w.said();
+                        }
                     }
                     let _ = emit.send(v);
                 }),
@@ -700,24 +706,23 @@ impl Inner {
             Arc::new(move |data: &Value| {
                 let name = data.get("name").and_then(Value::as_str).unwrap_or("");
                 match data.get("phase").and_then(Value::as_str) {
-                    // a lookup's start: the turn's live line, as the walk of a plan's folders shows it (ORCH-625)
+                    // a lookup's start: the turn's live line, as the walk of a plan's folders shows it (ORCH-625), in
+                    // its own words (ORCH-765)
                     Some("started") if PLANNER_TOOLS.contains(&name) => {
-                        let args = data
-                            .get("arguments")
-                            .and_then(Value::as_object)
-                            .cloned()
-                            .unwrap_or_default();
-                        let text = ferb_orchestrator::progress::describe(
-                            me.deps.policy.as_ref(),
-                            name,
-                            &args,
-                            "read",
-                            None,
-                            None,
-                        );
-                        let _ = emit
-                            .send(json!({"type": "progress", "text": me.redact_text(&text),
-                            "planning": true, "started_at": me.now_iso()}));
+                        let text = super::waiting::lookup_text(&me, name, data);
+                        match &waiting {
+                            Some(w) => w.lookup(&text),
+                            None => {
+                                let _ = emit.send(json!({"type": "progress", "text": text,
+                                    "planning": true, "started_at": me.now_iso()}));
+                            }
+                        }
+                    }
+                    // decision: ORCH-765 — a lookup's end: the waiting words go on
+                    Some("completed") if PLANNER_TOOLS.contains(&name) => {
+                        if let Some(w) = &waiting {
+                            w.looked();
+                        }
                     }
                     // the hand-off's ack, shown only once code accepted the call; a refused one is withdrawn
                     Some("completed") if name == DISPATCH => {

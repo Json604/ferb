@@ -2998,3 +2998,38 @@ words = "it was parked because it was not happenign, if you wanna try that then 
 words_source = "Owner 2026-11-29, shown a fresh Codex program's account check (about 1.2 s a message); same day: \"i agree with version check fix too\"; 2026-11-26: \"5 minutes is the program uptime\"."
 rule = "Supersedes ORCH-744 for Codex: the front door's run on Codex may take an app-server started ahead (a spare) that starts no thread or MCP server ahead; the run that takes it is today's run. An unused one ends after 5 idle minutes. Claude Code and the APIs keep ORCH-744: every run starts its program fresh. The pinned Codex version is checked once per binary per daemon. When one starts (after each message; when he starts typing with none ready) was proposed: RUN-494."
 paths = ["engine/crates/ferb-runtimes/src/codex", "engine/crates/ferbd/src/compose/runtimes.rs"]
+
+
+[ORCH-765]
+title = "From the ack until FERB's first words the chat turn shows changing waiting words"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "option C is good to me too, words are good too. just inrease it from 8, you can have anythign"
+words_source = "Owner 2026-11-29, shown option C of the waiting-status design (sheet-C.png) with six proposed words; the list in rule then given to the building agent as approved, as relayed."
+rule = "While FERB works out a chat message's answer (the front door's run, or the planner's turn after ORCH-740's fallback) the turn's live line shows from the ack one word every 2.5 s, in this order, starting again after the last: Thinking… · Weighing… · Figuring… · Pondering… · Crafting… · Mulling… · Noodling… · Sorting… · Focusing… · Connecting… · Puzzling… · Untangling… · Shaping… · Considering… (words::WAITING_LINES). They stop at FERB's first words; under a hand-off's ack ORCH-747's planning lines take over."
+why = "The bare typing dots and one frozen \"reading\" line read as stuck while the model works out its answer."
+paths = ["engine/crates/ferb-supervisor/src/words.rs", "engine/crates/ferb-supervisor/src/flow/turn/waiting.rs"]
+live = ["LIVE-1226", "LIVE-1227"]
+
+[ORCH-766]
+title = "Each lookup shows its own line while it runs, in place of the waiting words"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "option C is good to me too, words are good too. just inrease it from 8, you can have anythign"
+words_source = "Owner 2026-11-29, shown option C (sheet-C.png: \"Checking FERB’s settings…\" while a lookup runs); the nine lines in rule then given to the building agent as approved, as relayed."
+rule = "For ORCH-765. While a front-door lookup runs the turn's line is its own: memory.read \"Checking memory…\"; chat.history \"Reading earlier chats…\"; task.evidence \"Checking a task…\"; task.trace \"Reading a task’s record…\"; trail.query \"Checking your recent activity…\"; trail.days \"Checking your past days…\"; about.read \"Checking FERB’s settings…\"; about.diagnostics \"Checking FERB’s health…\"; device.facts \"Checking this Mac…\" (words::LOOKUP_LINES). When it ends the waiting words go on."
+why = "Every lookup read \"reading\" before; the owner sees what FERB is checking."
+paths = ["engine/crates/ferb-supervisor/src/words.rs", "engine/crates/ferb-supervisor/src/flow/turn/front_door.rs"]
+live = ["LIVE-1226"]
+
+[ORCH-767]
+title = "The waiting words are the turn's own progress frames, raced against its thinking"
+by = "agent"
+date = 2026-11-29
+status = "active"
+rule = "For ORCH-765, ORCH-766. turn() makes one Waiting per message (bounded planner only: a Python replay keeps its frames); each think races Waiting::run on the injected clock, first word before intake. A word is progress {planning: true, started_at: the turn's start}, the frame a lookup line was: no event or RPC change. A lookup holds the words; when the last one completes the next word goes at once. The first reply or plan text frame ends them (sent under Waiting's lock); a restart or the ORCH-740 fallback resumes them. A lookup not listed keeps progress::describe's line."
+why = "One shared path for the front door and the planner, nothing new for clients; the injected clock lets a test move time."
+evidence = "ferb-supervisor tests/waiting_words.rs: words every 2.5 s, a lookup holding them, none after the first words or the turn's end, one start time; two lookups; the list cycling; the planner's turn; a replay shows none."
+paths = ["engine/crates/ferb-supervisor/src/flow/turn/waiting.rs", "engine/crates/ferb-supervisor/src/flow/turn.rs", "engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/crates/ferb-supervisor/tests/waiting_words.rs"]

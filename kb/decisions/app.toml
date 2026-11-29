@@ -4938,3 +4938,16 @@ rule = "As PHN-662 on the phones: whenever the owner is not at the end of the ch
 why = "The Mac showed only \"New message\" (since 758ce419) and APP-720's pills, after something arrived. First drawn lower right; shown the pictures, the owner chose centred above the composer like the phones' pill (2026-11-28, as relayed). Above the toast, not hidden: an alert with a button stays."
 paths = ["apps/mac/FERBNotch/Sources/NotchCore/TranscriptFollow.swift::TranscriptEnd", "apps/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift::TranscriptFoot", "apps/mac/FERBNotch/Sources/FERBNotch/TranscriptList.swift::TranscriptJumpButton", "apps/mac/FERBNotch/Sources/FERBNotch/ChatBody.swift"]
 live = ["LIVE-1225"]
+
+
+[APP-1149]
+title = "The waiting words show in one bubble with the dots and a faint seconds count"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "option C is good to me too, words are good too. just inrease it from 8, you can have anythign"
+words_source = "Owner 2026-11-29, shown option C of the waiting-status design (sheet-C.png): dots, a changing word and a faint seconds count in one bubble, the same under a hand-off's ack."
+rule = "From the ack until FERB's first words the turn shows one bubble in FERB's bubble style holding the typing dots, the engine's live words (ORCH-765, ORCH-766; ORCH-747's planning line under a hand-off's ack) and a faint seconds count from the turn's start, in place of bare dots and a separate \"reading · 3s\" line; with no words yet, the dots alone. A word fades into the next, without the fade under Reduce Motion. The line ends when a reply or plan line streams (it was left under the reply). A connection line is drawn as before."
+why = "The bare dots and a frozen line under them read as stuck; one bubble says FERB is working and for how long."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/TurnCardView.swift::WaitingBubble", "apps/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift", "apps/mac/FERBNotch/Sources/NotchCore/ConversationArchive.swift", "apps/mac/FERBNotch/Sources/FERBNotch/DaemonConnection.swift", "apps/mac/FERBNotch/Sources/FERBNotch/EntryWatch.swift"]
+live = ["LIVE-1226"]

@@ -333,6 +333,30 @@ class ShownTest {
         assertEquals(1_767_344_400_000L, line.since)
     }
 
+    /** FERB's live words from the Mac (its waiting words, a lookup's line) show in the typing dots' row, in place of the
+     * fixed words; a connection line stays a line of its own. */
+    // decision: PHN-852
+    @Test
+    fun the_macs_live_words_show_in_the_typing_row() {
+        val v = Parity.view(message("m1", "r1", "can you store a password for me?", task = null))
+        val lv = v.live.single()
+        assertTrue(lv.typing)
+        val fixed = ChatModel.rows(v).filterIsInstance<ChatRow.Typing>().single()
+        assertEquals("no words yet: the fixed ones", null, fixed.words)
+        val words = ChatModel.rows(v.copy(live = listOf(lv.copy(
+            line = com.ferb.mobile.LiveLine("Weighing…", "2026-01-02T09:00:00+00:00", planning = true)))))
+        assertEquals("Weighing…", words.filterIsInstance<ChatRow.Typing>().single().words)
+        assertTrue("no separate line", words.none { it is ChatRow.Line && it.key.endsWith(":line") })
+        // under a hand-off's ack (no typing dots of its own) the planning line still shows in the dots' row
+        val handOff = ChatModel.rows(v.copy(live = listOf(lv.copy(typing = false, streamingPlan = "I'll open it.",
+            line = com.ferb.mobile.LiveLine("Planning steps…", "2026-01-02T09:00:00+00:00", planning = true)))))
+        assertEquals("Planning steps…", handOff.filterIsInstance<ChatRow.Typing>().single().words)
+        val connection = ChatModel.rows(v.copy(live = listOf(lv.copy(
+            line = com.ferb.mobile.LiveLine("Reconnected to the service", "2026-01-02T09:00:00+00:00")))))
+        assertTrue(connection.any { it is ChatRow.Line && it.text == "Reconnected to the service" })
+        assertEquals(null, connection.filterIsInstance<ChatRow.Typing>().single().words)
+    }
+
     /** A reply still coming says so; the work row also counts the Mac's tasks started elsewhere. */
     // decision: PHN-736
     @Test

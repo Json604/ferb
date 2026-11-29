@@ -1717,6 +1717,10 @@ impl EventSource for ScriptEvents {
                     );
                 } else if let Some(clock) = &self.clock {
                     clock.advance(ev["seconds"].as_f64().unwrap_or(0.0));
+                    // what waits on the clock runs before the model's next event (ORCH-765's waiting words)
+                    for _ in 0..20 {
+                        tokio::task::yield_now().await;
+                    }
                 }
                 ev = self.events.get(self.at)?.clone();
                 self.at += 1;

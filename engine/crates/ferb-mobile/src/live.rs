@@ -63,6 +63,10 @@ impl StepState {
 pub struct LiveLine {
     pub text: String,
     pub started_at: Option<String>,
+    /// A line from before the task exists (`progress {planning: true}`): FERB's waiting words (ORCH-765), a lookup's
+    /// line, a hand-off's planning line. A phone draws it in the typing dots' row (PHN-852); any other line (a
+    /// connection's) as before.
+    pub planning: bool,
 }
 
 /// What is live for one turn (by its request).
@@ -93,6 +97,14 @@ fn frame_time(f: &serde_json::Map<String, Value>) -> Option<String> {
     words(f, "started_at").or_else(|| words(f, "at"))
 }
 
+/// PHN-852 (FERB.app's ConversationArchive `endWaitingLine`, APP-1149): FERB's own words started streaming, so the line
+/// it showed while it worked them out (a waiting word, a lookup's line) is over; a connection line stays.
+fn ended_waiting(t: &mut LiveTurn, text: &str) {
+    if !text.is_empty() && t.line.as_ref().is_some_and(|l| l.planning) {
+        t.line = None;
+    }
+}
+
 impl LiveState {
     pub fn new() -> LiveState {
         LiveState::default()
@@ -112,15 +124,20 @@ impl LiveState {
         let before = self.turns.get(&request).cloned();
         let t = self.turns.entry(request.clone()).or_default();
         match s(f, "type").as_deref() {
-            Some("plan_delta") => t.streaming_plan.push_str(&s(f, "text").unwrap_or_default()),
+            Some("plan_delta") => {
+                let text = s(f, "text").unwrap_or_default();
+                ended_waiting(t, &text);
+                t.streaming_plan.push_str(&text);
+            }
             // the streamed plan goes back for repair: its walk's line is over, the typing dots show again
             Some("plan_abort") => {
                 t.streaming_plan.clear();
                 t.line = None;
             }
             Some("reply_delta") => {
-                t.streaming_reply
-                    .push_str(&s(f, "text").unwrap_or_default());
+                let text = s(f, "text").unwrap_or_default();
+                ended_waiting(t, &text);
+                t.streaming_reply.push_str(&text);
                 t.reply_notice = None;
             }
             Some("reply_abort") => {
@@ -135,19 +152,20 @@ impl LiveState {
             }
             Some("progress") => {
                 let text = s(f, "text").unwrap_or_default();
-                if f.contains_key("connection")
-                    || f.get("planning").and_then(Value::as_bool) == Some(true)
-                {
+                let planning = f.get("planning").and_then(Value::as_bool) == Some(true);
+                if f.contains_key("connection") || planning {
                     if !text.is_empty() {
                         t.line = Some(LiveLine {
                             text,
                             started_at: frame_time(f),
+                            planning,
                         });
                     }
                 } else if let Some(step) = words(f, "step_task_id") {
                     let line = LiveLine {
                         text,
                         started_at: words(f, "started_at"),
+                        planning: false,
                     };
                     if !line.text.is_empty() {
                         t.current = Some(line.clone());
@@ -157,6 +175,7 @@ impl LiveState {
                     t.current = Some(LiveLine {
                         text,
                         started_at: frame_time(f),
+                        planning: false,
                     });
                 }
             }
@@ -178,6 +197,7 @@ impl LiveState {
                     t.current = Some(LiveLine {
                         text: text.clone(),
                         started_at: frame_time(f),
+                        planning: false,
                     });
                     t.activity = Some(text);
                 }
@@ -187,6 +207,7 @@ impl LiveState {
                 t.current = Some(LiveLine {
                     text: "Checking the result".into(),
                     started_at: frame_time(f),
+                    planning: false,
                 });
             }
             Some("memory") | Some("timer") => {

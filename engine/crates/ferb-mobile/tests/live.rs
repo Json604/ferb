@@ -424,3 +424,58 @@ fn a_waiting_row_shows_the_steps_it_waits_on() {
     assert_eq!(f[0].line.words.as_deref(), Some("Reading the notes"));
     assert_eq!(f[1].line.kind, "upcoming");
 }
+
+/// ORCH-765's waiting words and a lookup's line are planning lines, drawn in the typing dots' row; FERB's first
+/// streamed words (a reply or a hand-off's ack) end them, as FERB.app's `endWaitingLine` does; a connection line stays.
+// decision: PHN-852
+#[test]
+fn the_first_streamed_words_end_the_waiting_line() {
+    let mut live = LiveState::new();
+    let word = |text: &str| {
+        json!({"type": "progress", "planning": true, "text": text,
+               "started_at": "2026-01-01T09:00:00+00:00"})
+    };
+    live.frame(Some("r1"), &word("Thinking…"));
+    live.frame(Some("r1"), &word("Weighing…"));
+    let line = live.turn("r1").unwrap().line.clone().unwrap();
+    assert_eq!(line.text, "Weighing…");
+    assert!(line.planning);
+    assert_eq!(
+        line.started_at.as_deref(),
+        Some("2026-01-01T09:00:00+00:00")
+    );
+    // an empty piece is no words
+    live.frame(Some("r1"), &json!({"type": "reply_delta", "text": ""}));
+    assert!(live.turn("r1").unwrap().line.is_some());
+    assert!(live.frame(
+        Some("r1"),
+        &json!({"type": "reply_delta", "text": "Yes. FERB can"})
+    ));
+    assert!(
+        live.turn("r1").unwrap().line.is_none(),
+        "the reply streams: no leftover line"
+    );
+
+    // a hand-off's ack ends it the same way; its planning line then shows again
+    live.frame(Some("r2"), &word("Figuring…"));
+    live.frame(
+        Some("r2"),
+        &json!({"type": "plan_delta", "text": "I'll open it."}),
+    );
+    assert!(live.turn("r2").unwrap().line.is_none());
+    live.frame(Some("r2"), &word("Planning steps…"));
+    assert_eq!(
+        live.turn("r2").unwrap().line.as_ref().unwrap().text,
+        "Planning steps…"
+    );
+
+    // a connection line is not a waiting line: the reply's words leave it
+    live.frame(
+        Some("r3"),
+        &json!({"type": "progress", "connection": "back", "text": "Reconnected"}),
+    );
+    live.frame(Some("r3"), &json!({"type": "reply_delta", "text": "Hi"}));
+    let kept = live.turn("r3").unwrap().line.clone().unwrap();
+    assert!(!kept.planning);
+    assert_eq!(kept.text, "Reconnected");
+}

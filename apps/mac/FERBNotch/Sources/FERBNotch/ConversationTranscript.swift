@@ -389,7 +389,8 @@ private struct TurnView: View {
                 MergedLabel(lead: leadIndex.map { turns[$0] },
                             leadIsAbove: (leadIndex ?? 0) < (turns.firstIndex { $0.id == turn.id } ?? 0))
             }
-            if turn.showsTyping { TypingDots() }
+            // APP-1149: the dots and FERB's waiting words in one bubble
+            if turn.showsTyping { WaitingBubble(line: turn.waitingLine) }
             FirstReplyView(turn: turn, model: model)
             if let cards = turn.receiptCards {
                 ResultCardsView(cards: CardBoxes.shown(cards, hiding: hidden), turnID: turn.id, model: model)
@@ -409,7 +410,10 @@ private struct TurnView: View {
                     FerbBubble { MarkdownContent(part).equatable() }
                 }
             }
-            if let live = turn.liveLine { LiveLineView(progress: live) }
+            if let live = turn.liveLine {
+                if !live.planning { LiveLineView(progress: live) }
+                else if !turn.showsTyping { WaitingBubble(line: live) }      // under a hand-off's ack (ORCH-747)
+            }
             // A question FERB asked stays here unless it was itself shown below.
             if let question = turn.question,
                !model.shownArchive.repliesBelow(turn.id).contains(where: { $0.part == .question }) {
