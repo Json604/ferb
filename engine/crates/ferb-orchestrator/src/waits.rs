@@ -63,6 +63,8 @@ pub const NOT_WAITED: &[&str] = &[
     "insomnia.camera",
     // APP-1106: alerts put away on a device: what clients show, not a plan's to wait on
     "attention.acked",
+    // DMN-623: a security change the owner didn't make, for his alert: never a plan's to wait on
+    "security.alert",
     "tool.called",
     "tool.finished",
     "trail.event",
