@@ -82,13 +82,15 @@ final class NotificationPoster: NSObject, UNUserNotificationCenterDelegate {
 
     nonisolated static func category(id: String, buttons: [NotificationButton], publicText: String) -> UNNotificationCategory {
         let actions: [UNNotificationAction] = buttons.enumerated().map { i, b in
+            // a question's answer but a plain No asks for the phone's unlock first (kb PHN-854); insomnia's Lock my Mac
+            // and It's fine, and a plain No, are answered in the background from the lock screen too
+            let unlock: UNNotificationActionOptions = b.unlock ? [.authenticationRequired] : []
             if let choice = b.choice {
-                // insomnia's Show me opens the app (its unlock, then the camera); every other button is answered in the
-                // background, from the lock screen too (no .authenticationRequired)
-                let options: UNNotificationActionOptions = choice == NotificationButton.showMe ? [.foreground] : []
+                // insomnia's Show me opens the app (its unlock, then the camera)
+                let options: UNNotificationActionOptions = choice == NotificationButton.showMe ? [.foreground] : unlock
                 return UNNotificationAction(identifier: choicePrefix + String(choice), title: b.label, options: options)
             }
-            return UNTextInputNotificationAction(identifier: typedAction, title: b.label, options: [],
+            return UNTextInputNotificationAction(identifier: typedAction, title: b.label, options: unlock,
                                                  textInputButtonTitle: b.label, textInputPlaceholder: b.placeholder ?? "")
         }
         if publicText.isEmpty { return UNNotificationCategory(identifier: id, actions: actions, intentIdentifiers: [], options: []) }

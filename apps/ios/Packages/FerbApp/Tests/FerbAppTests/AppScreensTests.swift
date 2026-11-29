@@ -326,13 +326,13 @@ final class AppScreensTests: XCTestCase {
 
     // ---- notifications as iOS gets them (PHN-415, PHN-417, PHN-422, PHN-566) ------------------------------------
 
-    // decision: PHN-417, PHN-519, PHN-566
+    // decision: PHN-417, PHN-519, PHN-566, PHN-854
     func testARoutineQuestionGetsItsButtonsAndAWordlessCheckNone() {
         let routine = PlannedNotification(id: "q:a-1", kind: .question, title: "Send the invoice to Dana?", body: "Invented reason",
                                           publicText: "FERB has a question", wordless: false,
-                                          buttons: [NotificationButton(label: "Yes", choice: 1, placeholder: nil),
+                                          buttons: [NotificationButton(label: "Yes", choice: 1, placeholder: nil, unlock: true),
                                                     NotificationButton(label: "No", choice: 0, placeholder: nil),
-                                                    NotificationButton(label: "Answer", choice: nil, placeholder: "Your answer")],
+                                                    NotificationButton(label: "Answer", choice: nil, placeholder: "Your answer", unlock: true)],
                                           tap: .question("a-1"), quietly: false)
         let r = NotificationPoster.request(routine)
         XCTAssertEqual(r.identifier, "q:a-1")
@@ -343,6 +343,8 @@ final class AppScreensTests: XCTestCase {
         let c = NotificationPoster.category(id: r.content.categoryIdentifier, buttons: routine.buttons, publicText: routine.publicText)
         XCTAssertEqual(c.actions.map(\.identifier), ["choice.1", "choice.0", "typed"])
         XCTAssertTrue(c.actions[2] is UNTextInputNotificationAction)
+        // the Yes and the typed answer ask for the phone's unlock first; the No doesn't (kb PHN-854)
+        XCTAssertEqual(c.actions.map { $0.options.contains(.authenticationRequired) }, [true, false, true])
         XCTAssertEqual(c.hiddenPreviewsBodyPlaceholder, "FERB has a question", "a lock screen hiding previews shows only this")
 
         let check = PlannedNotification(id: "q:a-2", kind: .check, title: "FERB has a check for you", body: "Unlock your phone to see it.",

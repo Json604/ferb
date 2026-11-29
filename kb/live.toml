@@ -5398,3 +5398,12 @@ request = "Whenever an alert's card rises at the chat's foot (an update note, a 
 pass = "At the end the chat glides up as the card rises: the last line (FERB's grey waiting line too) stays above it, nothing hidden; as it goes the chat glides back down; scrolled up nothing moves. Under a reply still being written while FERB looks something up there is one grey line (\"Reading earlier chats… · 2s\"), and \"Draft · still responding\" only once that line is gone."
 decisions = ["APP-1152", "APP-1153"]
 sitting = "whenever an alert next shows, about 2 minutes"
+
+[LIVE-1235]
+title = "A Yes from a phone notification asks for the phone's unlock first; a No doesn't"
+area = "phone"
+surface = "the moto with this APK, locked, Stay connected on; FERB.app on the Mac"
+request = "Lock the phone. Send FERB a task that asks a routine question (\"draft a reply to my last email and ask me before saving it\"). When its notification arrives on the lock screen, tap Yes. Once more with No."
+pass = "Tapping Yes on the lock screen first asks for your phone's PIN, fingerprint or face; after it the Mac shows the answer given. Tapping No answers at once without unlocking. Nothing is answered from the lock screen without the unlock."
+decisions = ["PHN-854"]
+sitting = "after this APK is installed, about 5 minutes"

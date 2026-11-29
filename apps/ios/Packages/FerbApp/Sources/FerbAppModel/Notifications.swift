@@ -56,11 +56,14 @@ public struct NotificationButton: Equatable, Sendable {
     public let label: String
     public let choice: Int?
     public let placeholder: String?
+    /// The phone asks for its unlock before the answer goes (kb PHN-854): every answer to a question but a plain No.
+    public let unlock: Bool
 
-    public init(label: String, choice: Int?, placeholder: String?) {
+    public init(label: String, choice: Int?, placeholder: String?, unlock: Bool = false) {
         self.label = label
         self.choice = choice
         self.placeholder = placeholder
+        self.unlock = unlock
     }
 }
 
@@ -368,13 +371,16 @@ public final class NotificationPlanner {
             if !choices.isEmpty && choices.count <= 3 {
                 // Yes first where there is one, as the phone's sheet reads left to right with Yes on the right
                 let order = choices.indices.sorted { a, b in choices[a].yes && !choices[b].yes }
-                buttons = order.map { NotificationButton(label: choices[$0].label, choice: $0, placeholder: nil) }
+                // every answer but a plain No asks for the phone's unlock first (kb PHN-854)
+                buttons = order.map { NotificationButton(label: choices[$0].label, choice: $0, placeholder: nil,
+                                                         unlock: !choices[$0].input.plainNo) }
                 // "until I'm back at my Mac" when the Mac offers it (PHN-611); iOS shows up to four actions
                 if q.untilBack {
-                    buttons.append(NotificationButton(label: L.s("until_back_yes"), choice: NotificationButton.untilBack, placeholder: nil))
+                    buttons.append(NotificationButton(label: L.s("until_back_yes"), choice: NotificationButton.untilBack,
+                                                      placeholder: nil, unlock: true))
                 }
             } else if q.options.isEmpty {
-                buttons = [NotificationButton(label: L.s("n_answer"), choice: nil, placeholder: L.s("n_answer_hint"))]
+                buttons = [NotificationButton(label: L.s("n_answer"), choice: nil, placeholder: L.s("n_answer_hint"), unlock: true)]
             }
         }
         posted[id] = q

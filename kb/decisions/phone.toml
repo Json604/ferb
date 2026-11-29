@@ -4548,3 +4548,15 @@ rule = "Each phone_devices row has a seal (migration 0070): HMAC-SHA256 under th
 why = "Audit A3: a forged row in ~/.ferb/ferb.db was a fully paired phone. Residual: a row planted before the upgrade is sealed with the owner's (Settings → Phone shows it); a sealed row saved before its removal and put back later passes, for whoever holds its keys."
 paths = ["engine/crates/ferb-store/src/phones.rs::sealed_text", "engine/crates/ferb-daemon/src/phone/mod.rs", "engine/crates/ferbd/src/compose/link.rs::rows_key"]
 live = ["LIVE-1231"]
+
+[PHN-854]
+title = "A Yes or a typed answer from a phone notification needs the phone unlocked"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "go wtih your rec."
+words_source = "Owner 2026-11-29, asked: \"Keep one-tap Yes on routine questions from the phone's lock screen, or require unlocking the phone first? I recommend requiring unlock.\""
+rule = "For PHN-417, PHN-415. A routine question keeps its buttons in the notification, but every answer except the gateway's plain No (the Yes, a further Yes such as until I'm back, a typed answer) asks for the phone's own unlock first: the action requires authentication (Android 12 on, iOS). A tap that reaches FERB while the phone is locked (Android 11) is not sent and says to unlock. No FERB fingerprint is added. Insomnia's Lock my Mac and It's fine stay answerable locked (APP-983)."
+why = "The security audit: anyone holding the locked phone could approve FERB's routine questions, or type an answer that carries the owner's authority, from the lock screen."
+paths = ["apps/android/app/src/main/kotlin/com/ferb/app/Notifier.kt", "apps/android/app/src/main/kotlin/com/ferb/app/Background.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Notifications.swift", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/Notifications.swift"]
+live = ["LIVE-1235"]

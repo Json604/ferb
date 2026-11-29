@@ -340,16 +340,18 @@ class Notifier(
             if (choices.isNotEmpty() && choices.size <= 3) {
                 // Yes first where there is one, as the phone's sheet reads left to right with Yes on the right
                 choices.sortedByDescending { it.yes }.forEach { c ->
-                    b.addAction(Notification.Action.Builder(null, c.label, answerIntent(id, q.choices.indexOf(c), null)).build())
+                    b.addAction(Notification.Action.Builder(null, c.label, answerIntent(id, q.choices.indexOf(c), null))
+                        .unlocked(!AnswerReceiver.plainNo(c.input)).build())
                 }
                 // Android shows three actions: "until I'm back at my Mac" when the Mac offers it and there is room (PHN-611)
                 if (q.untilBack && choices.size < 3) {
                     b.addAction(Notification.Action.Builder(null, context.getString(R.string.until_back_yes),
-                        answerIntent(id, AnswerReceiver.UNTIL_BACK, null)).build())
+                        answerIntent(id, AnswerReceiver.UNTIL_BACK, null)).unlocked(true).build())
                 }
             } else if (q.options.isEmpty()) {
                 val input = RemoteInput.Builder(AnswerReceiver.TEXT).setLabel(context.getString(R.string.n_answer_hint)).build()
-                b.addAction(Notification.Action.Builder(null, context.getString(R.string.n_answer), answerIntent(id, -1, true)).addRemoteInput(input).build())
+                b.addAction(Notification.Action.Builder(null, context.getString(R.string.n_answer), answerIntent(id, -1, true))
+                    .addRemoteInput(input).unlocked(true).build())
             }
         }
         posted[id] = q
@@ -419,6 +421,13 @@ class Notifier(
         return PendingIntent.getActivity(context, (approvalId ?: entry ?: "open").hashCode(), i,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
+
+    /**
+     * Every answer from a notification but a plain No asks for the phone's unlock first (kb PHN-854): the system asks
+     * before the tap reaches FERB (Android 12 on); [AnswerReceiver] also refuses one made while the phone is locked.
+     */
+    private fun Notification.Action.Builder.unlocked(needed: Boolean): Notification.Action.Builder =
+        if (needed && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) setAuthenticationRequired(true) else this
 
     private fun answerIntent(approvalId: String, choice: Int, text: Boolean?): PendingIntent {
         val i = Intent(context, AnswerReceiver::class.java).setAction(AnswerReceiver.ACTION)

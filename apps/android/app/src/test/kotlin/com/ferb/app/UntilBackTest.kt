@@ -131,7 +131,7 @@ class UntilBackTest {
     }
 
     /** The notification's third action is "Yes, until I'm back at my Mac" when the Mac offers it. */
-    // decision: PHN-611
+    // decision: PHN-611, PHN-854
     @Test
     fun the_notification_offers_it_when_the_mac_does() {
         val context = ApplicationProvider.getApplicationContext<Application>()
@@ -145,5 +145,7 @@ class UntilBackTest {
         assertEquals(listOf("Yes", "No", context.getString(R.string.until_back_yes)), n.actions.map { it.title.toString() })
         val intent = org.robolectric.Shadows.shadowOf(n.actions[2].actionIntent).savedIntent
         assertEquals(AnswerReceiver.UNTIL_BACK, intent.getIntExtra(AnswerReceiver.CHOICE, 0))
+        // a further Yes: the phone's unlock first, as the Yes (kb PHN-854)
+        assertEquals(listOf(true, false, true), n.actions.map { it.isAuthenticationRequired })
     }
 }

@@ -87,12 +87,13 @@ final class UntilBackTests: XCTestCase {
     }
 
     /// The notification's third action is "Yes, until I'm back at my Mac" when the Mac offers it.
-    // decision: PHN-611
+    // decision: PHN-611, PHN-854
     func testTheNotificationOffersItWhenTheMacDoes() async {
         let planner = NotificationPlanner(prefs: rig.prefs)
         let q = Questions.fromStatus(screenQuestion(untilBack: true))
         let planned = planner.question(q, lockedNow: false, quietly: false)
         XCTAssertEqual(planned.buttons.map(\.choice), [1, 0, NotificationButton.untilBack])
+        XCTAssertEqual(planned.buttons.map(\.unlock), [true, false, true], "a further Yes: the phone's unlock first (kb PHN-854)")
         XCTAssertEqual(planned.buttons.last?.label, "Yes, until I'm back at my Mac")
     }
 }

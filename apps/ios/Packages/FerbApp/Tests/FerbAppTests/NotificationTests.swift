@@ -28,15 +28,21 @@ final class NotificationTests: XCTestCase {
         a.compactMap { if case .post(let p) = $0 { return p } else { return nil } }
     }
 
-    // decision: PHN-417, PHN-470, PHN-519
+    // decision: PHN-417, PHN-470, PHN-519, PHN-854
     func testButtonsOnlyForARoutineQuestionYesFirst() {
         let routine = planner.question(q(needs(unlock: false)), lockedNow: false, quietly: false)
         XCTAssertEqual(routine.buttons.map(\.choice), [1, 0], "Yes first")
         XCTAssertEqual(routine.title, "Book the table?")
         XCTAssertFalse(routine.wordless)
+        // every answer but a plain No asks for the phone's unlock first (kb PHN-854): the Yes, not the No
+        XCTAssertEqual(routine.buttons.map(\.unlock), [true, false])
         let typed = planner.question(q(needs(unlock: false), options: []), lockedNow: false, quietly: false)
         XCTAssertEqual(typed.buttons.count, 1)
         XCTAssertNil(typed.buttons[0].choice, "no options: a typed answer")
+        XCTAssertTrue(typed.buttons[0].unlock, "his typed words: unlocked first")
+        XCTAssertTrue(AnswerInput.approve(granted: false, choice: nil).plainNo)
+        XCTAssertFalse(AnswerInput.approve(granted: true, choice: 1).plainNo)
+        XCTAssertFalse(AnswerInput.untilBack.plainNo)
         for n in [needs(unlock: true), needs(unlock: true, fingerprint: true), needs(unlock: false, can: false)] {
             XCTAssertTrue(planner.question(q(n), lockedNow: false, quietly: false).buttons.isEmpty, "\(n): opens FERB instead")
         }

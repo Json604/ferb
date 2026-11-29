@@ -17340,3 +17340,30 @@ added or removed, not an app updated in place. Learned cards note an app's versi
 run. The Mac's animated glide never ran in a test: the tests' windows are offscreen, so the glide takes its instant
 path. The daemon's Accessibility read of the Dock was not run (the installed build's grant; doctor shows it after
 install). LIVE-1234 is the owner's.
+
+## 2026-11-30 · 311 · A Yes or a typed answer from a phone notification asks for the phone's unlock first
+
+**Why (owner, 2026-11-29, "go wtih your rec." on the security audit's question (iii)).** "Keep one-tap Yes on routine
+questions from the phone's lock screen, or require unlocking the phone first? I recommend requiring unlock." (PHN-854,
+for PHN-417). Anyone holding the locked phone could approve a routine question, or type an answer that carries the
+owner's authority, from the lock screen.
+
+**What.** Routine questions keep their notification buttons. Every answer except the gateway's plain No (its
+`Approve(granted: false)`, a structural fact, never a label) asks for the phone's own unlock before it reaches FERB.
+That covers the Yes, "until I'm back at my Mac" and a typed answer. Insomnia's Lock my Mac and It's fine stay
+answerable locked (APP-983).
+- Android: `setAuthenticationRequired(true)` on those actions (Android 12 on). `AnswerReceiver` also refuses such an
+  answer while the keyguard says the phone is locked, with the existing words "Needs you to unlock. Tap to answer it in
+  FERB.". That covers Android 11 (minSdk 30), whose actions have no such flag.
+- iPhone: `NotificationButton.unlock` → `UNNotificationActionOptions.authenticationRequired` on the action, the typed
+  answer's too.
+No new owner-facing words.
+
+**Evidence (checkout only).** Android `NotifierTest.a_yes_or_a_typed_answer_from_a_notification_asks_for_the_phone_s_unlock_first`:
+Yes requires authentication, No doesn't, a typed answer does; `plainNo` is true only for the plain No. UntilBackTest:
+Yes, No and until-back read [true, false, true]. design, core and app suites: 559 tests, 0 failures. iPhone:
+NotificationTests and UntilBackTests check the buttons' `unlock`. AppScreensTests checks the real category's actions
+carry `.authenticationRequired` as [true, false, true]. `build.sh test` succeeded.
+
+**Unverified.** No test drives Android's receiver (it needs the whole app object), so its locked-phone refusal is
+checked by reading only. Nothing ran on a phone. LIVE-1235 is on the moto, after an APK install.

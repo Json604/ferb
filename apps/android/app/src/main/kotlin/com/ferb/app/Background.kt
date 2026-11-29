@@ -82,9 +82,12 @@ class UpdatedReceiver : BroadcastReceiver() {
 }
 
 /**
- * An answer given in a notification (PHN-415, PHN-417): sent at once, never queued, with no prompt (a routine Yes,
- * an ordinary answer and a plain No need none, PHN-470). When the Mac says this one needs the phone's own proof, the
- * notification says so and a tap opens the question in the app, where the fingerprint is asked (PHN-13).
+ * An answer given in a notification (PHN-415, PHN-417): sent at once, never queued, with no prompt of FERB's own (a
+ * routine Yes, an ordinary answer and a plain No need no fingerprint, PHN-470). Every answer but a plain No needs the
+ * phone unlocked (kb PHN-854): its button asks for the unlock first, and one that reaches here while the phone is
+ * locked (Android 11 has no such button) is not sent: the notification says to unlock and answer in FERB. When the Mac
+ * says this one needs the phone's own proof, the notification says so and a tap opens the question in the app, where
+ * the fingerprint is asked (PHN-13).
  */
 class AnswerReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -114,6 +117,11 @@ class AnswerReceiver : BroadcastReceiver() {
                     typed.isNotEmpty() -> AnswerInput.Words(typed)
                     else -> return@launch
                 }
+                val keyguard = context.getSystemService(android.app.KeyguardManager::class.java)
+                if (!plainNo(input) && keyguard?.isDeviceLocked != false) {
+                    app.notifier.answered(id, context.getString(R.string.n_needs_unlock), true)
+                    return@launch
+                }
                 when (val r = app.api.answer(id, input, null)) {
                     is Outcome.Ok -> app.notifier.answered(id, null, false)
                     is Outcome.Failed -> {
@@ -138,6 +146,9 @@ class AnswerReceiver : BroadcastReceiver() {
 
         /** The notification's "Yes, until I'm back at my Mac" (not an index into the question's choices). */
         const val UNTIL_BACK = -2
+
+        /** The gateway's plain No: the one answer a locked phone may give from a notification (kb PHN-854, PHN-470). */
+        fun plainNo(input: AnswerInput): Boolean = input is AnswerInput.Approve && !input.granted
     }
 }
 

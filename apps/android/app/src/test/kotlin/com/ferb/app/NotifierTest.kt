@@ -142,6 +142,33 @@ class NotifierTest {
         assertEquals(NotificationManager.IMPORTANCE_HIGH, nm.getNotificationChannel(Notifier.CH_CHECKS).importance)
     }
 
+    /**
+     * Every answer from a notification but a plain No asks for the phone's unlock first (kb PHN-854; the owner,
+     * 2026-11-29, "go wtih your rec." on "require unlocking the phone first"): the routine Yes and a typed answer; the No
+     * stays answerable on the lock screen.
+     */
+    // decision: PHN-854, PHN-417, PHN-470
+    @Test
+    fun a_yes_or_a_typed_answer_from_a_notification_asks_for_the_phone_s_unlock_first() {
+        allow()
+        session.unlocked()
+        session.foreground(false)
+        started()
+        val typed = StatusQuestion("ap-typed", "approve", "owner.ask", "t1", "Which folder should the report go in?", emptyList(), false,
+            QuestionNeeds(true, false, false, false, null, null, false))
+        macSays(routine, typed)
+        val r = posted("ap-routine")!!
+        assertEquals(mapOf("Yes" to true, "No" to false), r.actions.associate { it.title.toString() to it.isAuthenticationRequired })
+        val t = posted("ap-typed")!!
+        assertEquals(context.getString(R.string.n_answer), t.actions.single().title.toString())
+        assertTrue("a typed answer carries his words: unlocked first", t.actions.single().isAuthenticationRequired)
+        // the receiver's own rule for a tap that reaches it while the phone is locked (Android 11 has no such button)
+        assertTrue(AnswerReceiver.plainNo(com.ferb.mobile.AnswerInput.Approve(false, null)))
+        assertFalse(AnswerReceiver.plainNo(com.ferb.mobile.AnswerInput.Approve(true, 1L)))
+        assertFalse(AnswerReceiver.plainNo(com.ferb.mobile.AnswerInput.UntilBack))
+        assertFalse(AnswerReceiver.plainNo(com.ferb.mobile.AnswerInput.Words("Desktop")))
+    }
+
     /** The Mac's banner words (ferb-daemon notify.rs approval_notice), from the library's presentation of the question. */
     // decision: PHN-760, PHN-767
     @Test

@@ -250,3 +250,8 @@ public final class AnswerFlow {
         }
     }
 }
+
+extension AnswerInput {
+    /// The gateway's plain No: the one answer a locked phone may give from a notification (kb PHN-854, PHN-470).
+    public var plainNo: Bool { if case .approve(granted: false, _) = self { return true } else { return false } }
+}
