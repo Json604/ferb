@@ -747,7 +747,7 @@ private fun ChatRowContent(vm: FerbViewModel, today: Long, olderLoading: Boolean
         }
         is ChatRow.Ferb -> FerbBubble(row.text)
         is ChatRow.Line -> Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            // a connection line ticks its time as FERB.app's LiveLineView ("… · 0:42")
+            // the live line (a connection line, FERB's waiting words) ticks its time as FERB.app's LiveLineView ("… · 2s")
             if (row.since != null) com.ferb.design.components.TickingText(row.text, row.since, 14.5f, ink.low)
             // FERB.app's status words and notices under a reply: 10 points under its 12 (the phone's 16 scaled the same),
             // grey, "Delivered, with parts not done" amber, on FERB's dark surface so either reads on any sky (kb PHN-773)
@@ -776,11 +776,11 @@ private fun ChatRowContent(vm: FerbViewModel, today: Long, olderLoading: Boolean
                 else CardRow(c.title, c.detail, leading = { if (c.file) FileIcon(c.title, 26.dp) else RowIcon(FerbIcons.doc) })
             }
         }
-        // FERB has his message and is on it: never a silent screen (kb PHN-628)
-        // with FERB's live words from the Mac in place of the fixed ones when it sends them (kb PHN-852)
+        // FERB has his message and is on it: never a silent screen (kb PHN-628); the fixed words only until the Mac's
+        // live words come, which show as the line under the dots (kb PHN-852)
         is ChatRow.Typing -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             TypingDots()
-            PhoneText(row.words ?: stringResource(R.string.chat_thinking), 14f, FerbType.Medium, ink.low, maxLines = 1)
+            if (row.thinking) PhoneText(stringResource(R.string.chat_thinking), 14f, FerbType.Medium, ink.low)
         }
         is ChatRow.Day -> DayDivider(dayLabel(row.day, today))
         // FERB.app's inline question leads with its title (else "FERB needs your answer") and the question under it;

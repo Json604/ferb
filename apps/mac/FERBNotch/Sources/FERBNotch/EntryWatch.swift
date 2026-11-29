@@ -323,7 +323,7 @@ extension NotchModel {
 
     /// A live frame of a watched turn's stream: at most the live line the app shows for its own turns (a connection
     /// line, or FERB looking at the plan's files before the task exists); it goes when the plan or the answer comes.
-    /// APP-1149: FERB's first words (a streamed reply or plan line) end the waiting line.
+    /// APP-1150: FERB's first words (a streamed reply or plan line) end the waiting line.
     func receiveEntryLive(_ requestID: String?, _ frame: [String: Any]) {
         guard let requestID, let turn = conversation.turn(requestID: requestID), watchWrites(turn) else { return }
         let type = frame["type"] as? String

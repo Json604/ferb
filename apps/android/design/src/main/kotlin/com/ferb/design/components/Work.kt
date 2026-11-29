@@ -79,6 +79,16 @@ fun elapsed(seconds: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, r) else "%d:%02d".format(m, r)
 }
 
+/** FERB.app's live line's time (LiveProgress.elapsedText): "12s", "3m 05s", "1h 02m". */
+fun lineElapsed(seconds: Long): String {
+    val s = maxOf(0L, seconds)
+    return when {
+        s < 60 -> "${s}s"
+        s < 3600 -> "%dm %02ds".format(s / 60, s % 60)
+        else -> "%dh %02dm".format(s / 3600, s % 3600 / 60)
+    }
+}
+
 /**
  * The work row (FERB.app's WorkRowView): the running mark (a paused glyph when nothing runs), its words, the time since
  * the longest-running active task started ([since], epoch ms; ticking once a second in this text alone), the round
@@ -124,9 +134,12 @@ fun ActiveWorkRow(
     }
 }
 
-/** The time since [since] (epoch ms) as `.timer` says it, again each second in this text alone; null: no time. */
+/**
+ * The time since [since] (epoch ms) as [format] says it (`.timer`'s words unless told), again each second in this text
+ * alone; null: no time.
+ */
 @Composable
-private fun Ticking(since: Long?, fixed: Long?, content: @Composable (String?) -> Unit) {
+private fun Ticking(since: Long?, fixed: Long?, format: (Long) -> String = ::elapsed, content: @Composable (String?) -> Unit) {
     if (since == null) { content(null); return }
     val clock = fixed ?: LocalCardClock.current
     var now by remember { mutableLongStateOf(clock ?: System.currentTimeMillis()) }
@@ -136,13 +149,18 @@ private fun Ticking(since: Long?, fixed: Long?, content: @Composable (String?) -
             delay(1000 - now % 1000)
         }
     }
-    content(elapsed((now - since) / 1000))
+    content(format((now - since) / 1000))
 }
 
-/** [text] and the time since [since] (epoch ms), again each second in this text alone (FERB.app's LiveLineView). */
+/**
+ * [text] and the time since [since] (epoch ms) as FERB.app's LiveLineView writes it ("Weighing… · 2s", [lineElapsed]),
+ * again each second in this text alone.
+ */
 @Composable
 fun TickingText(text: String, since: Long, size: Float, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
-    Ticking(since, null) { time -> PhoneText(if (time == null) text else "$text · $time", size, FerbType.Medium, color, modifier, maxLines = 1) }
+    Ticking(since, null, ::lineElapsed) { time ->
+        PhoneText(if (time == null) text else "$text · $time", size, FerbType.Medium, color, modifier, maxLines = 1)
+    }
 }
 
 /** A paused task's mark where a running one has its spinner (FERB.app's PausedGlyph). */

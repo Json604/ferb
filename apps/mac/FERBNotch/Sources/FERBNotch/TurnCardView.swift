@@ -64,31 +64,25 @@ struct PlanLineBlock: View {
     }
 }
 
-/// FERB has the message and is reading it: three dots, from the acknowledgement until its first words.
+/// FERB has the message and is reading it: three dots, from the acknowledgement until its first words. FERB's waiting
+/// words show under them as the turn's live line (APP-1150, LiveLineView).
 struct TypingDots: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        Dots()
-            .padding(.horizontal, 12).padding(.vertical, 9)
-            .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 15))
-            .accessibilityLabel("FERB is reading")
-    }
-
-    /// The three blinking dots alone (still under Reduce Motion).
-    struct Dots: View {
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-        var body: some View {
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
-                let t = context.date.timeIntervalSinceReferenceDate
-                HStack(spacing: 4) {
-                    ForEach(0..<3, id: \.self) { index in
-                        Circle().fill(Palette.secondary)
-                            .frame(width: 5, height: 5)
-                            .opacity(reduceMotion ? 0.6 : TypingDots.blink(t - Double(index) * 0.2))
-                    }
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 4) {
+                ForEach(0..<3, id: \.self) { index in
+                    Circle().fill(Palette.secondary)
+                        .frame(width: 5, height: 5)
+                        .opacity(reduceMotion ? 0.6 : Self.blink(t - Double(index) * 0.2))
                 }
             }
         }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 15))
+        .accessibilityLabel("FERB is reading")
     }
 
     /// The mock's blink: faint, bright at 40 % of each 1.2 s cycle, faint again by 80 %.
@@ -97,47 +91,6 @@ struct TypingDots: View {
         if f < 0.4 { return 0.25 + 0.75 * f / 0.4 }
         if f < 0.8 { return 1 - 0.75 * (f - 0.4) / 0.4 }
         return 0.25
-    }
-}
-
-/// APP-1149 (owner 2026-11-29, option C): while FERB works out its answer, one bubble in the transcript's style holds
-/// the typing dots, the live words (ORCH-765's waiting words, a lookup's line, a hand-off's planning line) and a faint
-/// count of the seconds since the turn started. Without a line yet it is the dots alone, as before. The words fade
-/// from one to the next; under Reduce Motion they change without the fade (and the dots stand still).
-struct WaitingBubble: View {
-    let line: LiveProgress?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        if let line {
-            HStack(spacing: 8) {
-                TypingDots.Dots()
-                ZStack(alignment: .leading) {
-                    Text(line.text)
-                        .font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.ink.opacity(0.92))
-                        .lineLimit(1).truncationMode(.tail)
-                        .id(line.text)
-                        .transition(reduceMotion ? .identity : .opacity)
-                }
-                .animation(Self.wordChange(reduceMotion: reduceMotion), value: line.text)
-                // Ticks on whole elapsed seconds; a start time ahead of this Mac's clock ticks from now.
-                TimelineView(.periodic(from: min(line.startedAt, Date()), by: 1)) { context in
-                    Text(line.elapsedText(at: context.date))
-                        .font(.system(size: 11)).monospacedDigit().foregroundStyle(Palette.secondary.opacity(0.8))
-                }
-            }
-            .padding(.horizontal, 12).padding(.vertical, 7)
-            .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 15))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(line.text)
-        } else {
-            TypingDots()
-        }
-    }
-
-    /// How one word gives way to the next: a short fade, none under Reduce Motion.
-    static func wordChange(reduceMotion: Bool) -> Animation? {
-        reduceMotion ? nil : .easeInOut(duration: 0.25)
     }
 }
 

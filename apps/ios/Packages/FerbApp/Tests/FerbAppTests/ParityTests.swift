@@ -365,37 +365,56 @@ final class ParityTests: XCTestCase {
         XCTAssertEqual(since, Date(timeIntervalSince1970: 1_767_344_400))
     }
 
-    /// FERB's live words from the Mac (its waiting words, a lookup's line) show in the typing dots' row in place of the
-    /// fixed words; under a hand-off's ack the planning line does too; a connection line stays a line of its own.
-    // decision: PHN-852
-    func testTheMacsLiveWordsShowInTheTypingRow() throws {
+    /// FERB's live words from the Mac (its waiting words, a lookup's line) show as the live line under the typing dots,
+    /// with its time as FERB.app writes it; the fixed words only until they come; under a hand-off's ack its planning
+    /// line shows under the ack; a connection line is drawn the same way.
+    // decision: PHN-852, APP-1151
+    func testTheMacsLiveWordsShowAsALineUnderTheDots() throws {
         var v = try view([entry("m1", "message", "r1", ["text": "can you store a password for me?", "attachments": [String](),
                                                          "hidden": [String]()], task: nil, state: "working")])
         let lv = try XCTUnwrap(v.live.first)
         XCTAssertTrue(lv.typing)
-        func typing(_ rows: [ChatRow]) -> [String?] {
-            rows.compactMap { if case .typing(_, let w) = $0 { return .some(w) } else { return nil } }
+        /// Each row as a short mark: "dots" or "dots+thinking", "line:<text>", "first", else "-".
+        func marks(_ rows: [ChatRow]) -> [String] {
+            rows.map {
+                switch $0 {
+                case .typing(_, let thinking): return thinking ? "dots+thinking" : "dots"
+                case .line(let k, let t, _, _) where k.hasSuffix(":line"): return "line:" + t
+                case .rich(let k, _, _, _, _) where k.hasSuffix(":first"): return "first"
+                case .rich(let k, _, _, _, _) where k.hasSuffix(":answer"): return "answer"
+                case .small(let k, _, _) where k.hasSuffix(":draft"): return "draft"
+                default: return "-"
+                }
+            }.filter { $0 != "-" }
         }
-        XCTAssertEqual(typing(ChatModel.rows(v)), [nil], "no words yet: the fixed ones")
+        XCTAssertEqual(marks(ChatModel.rows(v)), ["dots+thinking"], "no words yet: the fixed ones")
         var words = lv
         words.line = LiveLine(text: "Weighing…", startedAt: "2026-01-02T09:00:00+00:00", planning: true)
         v.live = [words]
         var rows = ChatModel.rows(v)
-        XCTAssertEqual(typing(rows), ["Weighing…"])
-        XCTAssertFalse(rows.contains { if case .line(let k, _, _, _) = $0 { return k.hasSuffix(":line") } else { return false } },
-                       "no separate line")
+        XCTAssertEqual(marks(rows), ["dots", "line:Weighing…"], "the dots alone, the words as the line under them")
+        let since = rows.compactMap { if case .line(let k, _, _, let s) = $0, k.hasSuffix(":line") { return s } else { return nil } }.first
+        XCTAssertEqual(since, Date(timeIntervalSince1970: 1_767_344_400))
         var handOff = lv
         handOff.typing = false
         handOff.streamingPlan = "I’ll open it."
         handOff.line = LiveLine(text: "Planning steps…", startedAt: "2026-01-02T09:00:00+00:00", planning: true)
         v.live = [handOff]
-        XCTAssertEqual(typing(ChatModel.rows(v)), ["Planning steps…"])
+        XCTAssertEqual(marks(ChatModel.rows(v)), ["first", "line:Planning steps…"], "under a hand-off's ack, no dots")
         var connection = lv
         connection.line = LiveLine(text: "Reconnected to the service", startedAt: "2026-01-02T09:00:00+00:00")
         v.live = [connection]
         rows = ChatModel.rows(v)
-        XCTAssertTrue(rows.contains { if case .line(_, let t, _, _) = $0 { return t == "Reconnected to the service" } else { return false } })
-        XCTAssertEqual(typing(rows), [nil])
+        XCTAssertEqual(marks(rows), ["dots+thinking", "line:Reconnected to the service"])
+        // a lookup's line while FERB's first words are still a draft: last, under the draft, never above it
+        var draft = lv
+        draft.typing = false
+        draft.streamingReply = "Let me look at yesterday’s chat."
+        draft.line = LiveLine(text: "Reading earlier chats…", startedAt: "2026-01-02T09:00:00+00:00", planning: true)
+        v.live = [draft]
+        XCTAssertEqual(marks(ChatModel.rows(v)), ["answer", "draft", "line:Reading earlier chats…"])
+        // the live line's time as FERB.app's LiveLineView writes it
+        XCTAssertEqual([0, 2, 59, 185, 3720].map(lineElapsedText), ["0s", "2s", "59s", "3m 05s", "1h 02m"])
     }
 
     /// Two rows waiting on the same running step: its picture shows under the first only (FERB.app's feederLines,

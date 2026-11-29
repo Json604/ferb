@@ -333,28 +333,47 @@ class ShownTest {
         assertEquals(1_767_344_400_000L, line.since)
     }
 
-    /** FERB's live words from the Mac (its waiting words, a lookup's line) show in the typing dots' row, in place of the
-     * fixed words; a connection line stays a line of its own. */
-    // decision: PHN-852
+    /** FERB's live words from the Mac (its waiting words, a lookup's line) show as the live line under the typing dots,
+     * with its time as FERB.app writes it; the fixed words only until they come; under a hand-off's ack its planning line
+     * shows under the ack; a connection line is drawn the same way. */
+    // decision: PHN-852, APP-1151
     @Test
-    fun the_macs_live_words_show_in_the_typing_row() {
+    fun the_macs_live_words_show_as_a_line_under_the_dots() {
         val v = Parity.view(message("m1", "r1", "can you store a password for me?", task = null))
         val lv = v.live.single()
         assertTrue(lv.typing)
-        val fixed = ChatModel.rows(v).filterIsInstance<ChatRow.Typing>().single()
-        assertEquals("no words yet: the fixed ones", null, fixed.words)
+        val fixed = ChatModel.rows(v)
+        assertTrue("no words yet: the fixed ones", fixed.filterIsInstance<ChatRow.Typing>().single().thinking)
+        assertTrue(fixed.none { it is ChatRow.Line && it.key.endsWith(":line") })
         val words = ChatModel.rows(v.copy(live = listOf(lv.copy(
             line = com.ferb.mobile.LiveLine("Weighing…", "2026-01-02T09:00:00+00:00", planning = true)))))
-        assertEquals("Weighing…", words.filterIsInstance<ChatRow.Typing>().single().words)
-        assertTrue("no separate line", words.none { it is ChatRow.Line && it.key.endsWith(":line") })
-        // under a hand-off's ack (no typing dots of its own) the planning line still shows in the dots' row
+        val dots = words.indexOfFirst { it is ChatRow.Typing }
+        assertFalse("the dots alone", (words[dots] as ChatRow.Typing).thinking)
+        val line = words[dots + 1] as ChatRow.Line
+        assertEquals("the words as the line under the dots", "Weighing…", line.text)
+        assertEquals(1_767_344_400_000L, line.since)
+        // under a hand-off's ack: no dots, its planning line under the ack
         val handOff = ChatModel.rows(v.copy(live = listOf(lv.copy(typing = false, streamingPlan = "I'll open it.",
             line = com.ferb.mobile.LiveLine("Planning steps…", "2026-01-02T09:00:00+00:00", planning = true)))))
-        assertEquals("Planning steps…", handOff.filterIsInstance<ChatRow.Typing>().single().words)
+        assertTrue(handOff.none { it is ChatRow.Typing })
+        val ack = handOff.indexOfFirst { it.key.endsWith(":first") }
+        assertEquals("Planning steps…", (handOff[ack + 1] as ChatRow.Line).text)
+        // a connection line keeps the fixed words beside the dots and is the line under them
         val connection = ChatModel.rows(v.copy(live = listOf(lv.copy(
             line = com.ferb.mobile.LiveLine("Reconnected to the service", "2026-01-02T09:00:00+00:00")))))
-        assertTrue(connection.any { it is ChatRow.Line && it.text == "Reconnected to the service" })
-        assertEquals(null, connection.filterIsInstance<ChatRow.Typing>().single().words)
+        val c = connection.indexOfFirst { it is ChatRow.Typing }
+        assertTrue((connection[c] as ChatRow.Typing).thinking)
+        assertEquals("Reconnected to the service", (connection[c + 1] as ChatRow.Line).text)
+        // a lookup's line while FERB's first words are still a draft: last, under the draft, never above it
+        val draft = ChatModel.rows(v.copy(live = listOf(lv.copy(typing = false, streamingReply = "Let me look at yesterday's chat.",
+            line = com.ferb.mobile.LiveLine("Reading earlier chats…", "2026-01-02T09:00:00+00:00", planning = true)))))
+        val draftAt = draft.indexOfFirst { it.key.endsWith(":draft") }
+        val lineAt = draft.indexOfFirst { it.key.endsWith(":line") }
+        assertTrue("the draft and its line: $draft", draftAt > draft.indexOfFirst { it.key.endsWith(":answer") } && lineAt == draftAt + 1)
+        assertEquals("Reading earlier chats…", (draft[lineAt] as ChatRow.Line).text)
+        // the live line's time as FERB.app's LiveLineView writes it
+        assertEquals(listOf("0s", "2s", "59s", "3m 05s", "1h 02m"),
+            listOf(0L, 2L, 59L, 185L, 3720L).map { com.ferb.design.components.lineElapsed(it) })
     }
 
     /** A reply still coming says so; the work row also counts the Mac's tasks started elsewhere. */

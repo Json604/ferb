@@ -5319,20 +5319,20 @@ sitting = "after this change is installed, about 3 minutes"
 
 
 [LIVE-1226]
-title = "While FERB works out its answer the chat shows changing words beside the dots"
+title = "While FERB works out its answer the chat shows changing words as a line under the dots"
 area = "app"
 surface = "FERB.app with this build, the notch chat and the chat window"
-request = "Send \"can you store a password for me?\". Watch the bubble under your message until FERB answers. Then ask \"what did I ask you yesterday?\" (FERB reads earlier chats) and \"how is FERB doing?\" (it checks its health). Then send a task that needs planning (\"compare three laptops under $1000 and save a table to my Desktop\") and watch under its first line. Once with Reduce Motion on (System Settings → Accessibility → Display)."
-pass = "Right after sending one bubble shows the dots, \"Thinking…\" and a faint 0s; the word changes about every 2.5 s in order, the seconds counting on; a lookup shows its own line (\"Reading earlier chats…\", \"Checking FERB’s health…\") in the same bubble, then the words go on; when the reply starts writing the bubble goes and nothing stays under the reply; under a task's first line the same bubble shows \"Planning steps…\" and its two other lines; with Reduce Motion the words change without fading."
-decisions = ["ORCH-765", "ORCH-766", "APP-1149"]
+request = "Send \"can you store a password for me?\". Watch under your message until FERB answers. Then ask \"what did I ask you yesterday?\" (FERB reads earlier chats) and \"how is FERB doing?\" (it checks its health). Then send a task that needs planning (\"compare three laptops under $1000 and save a table to my Desktop\") and watch under its first line. Once with Reduce Motion on (System Settings → Accessibility → Display)."
+pass = "Right after sending the dots show in their own small bubble, a grey line under them: \"Thinking… · 0s\"; the word changes about every 2.5 s in order, the seconds counting on; a lookup shows its own line there (\"Reading earlier chats…\", \"Checking FERB’s health…\"), then the words go on; when the reply writes the dots and line go, nothing stays under it; under a task's first line the grey line shows \"Planning steps…\" and its other lines, no dots; with Reduce Motion the words change without fading."
+decisions = ["ORCH-765", "ORCH-766", "APP-1150"]
 sitting = "after this build is installed, about 5 minutes"
 
 [LIVE-1227]
-title = "The phone shows FERB's waiting words in its typing row"
+title = "The phone shows FERB's waiting words as a line under its typing dots"
 area = "phone"
 surface = "The Android APK (and the iPhone app) of this change, paired with FERB.app of this build"
-request = "From the phone send \"can you store a password for me?\", then \"what did I ask you yesterday?\", then the laptop task of LIVE-1226; watch the typing row each time."
-pass = "In place of \"FERB is thinking…\" the row beside the dots shows the Mac's words, changing about every 2.5 s, a lookup's line while it runs, and the planning lines under a task's first line; once the reply writes the row goes and no line stays under it; the Mac shows the same words for that message."
+request = "From the phone send \"can you store a password for me?\", then \"what did I ask you yesterday?\", then the laptop task of LIVE-1226; watch under your message each time."
+pass = "The dots show with \"FERB is thinking…\" beside them only until the Mac's first word; then the dots alone and under them a line with the Mac's words and the seconds (\"Weighing… · 2s\"), changing about every 2.5 s, a lookup's line while it runs, and under a task's first line its planning lines with no dots; once the reply writes the dots and the line go and no line stays under it; the Mac shows the same words for that message."
 decisions = ["PHN-852", "ORCH-765"]
 sitting = "after this build is installed on the Mac and the phone, about 5 minutes"
 

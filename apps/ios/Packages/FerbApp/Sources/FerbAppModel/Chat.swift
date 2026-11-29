@@ -78,9 +78,9 @@ public enum ChatRow: Equatable, Identifiable {
     case task(ChatTask)
     /// Typed result cards and the files a task made.
     case cards(key: String, cards: [CardLine])
-    /// FERB is writing: the typing dots, with FERB's live words beside them when the Mac sends them (its waiting words,
-    /// a lookup's or a hand-off's planning line, kb PHN-852); nil for the fixed words.
-    case typing(key: String, words: String? = nil)
+    /// FERB is writing: the typing dots, with the fixed "FERB is thinking…" beside them (`thinking`) only until the Mac's
+    /// live words come; those show as the live line under the dots (FERB.app's waiting words, kb PHN-852).
+    case typing(key: String, thinking: Bool = true)
     /// An open question, drawn where the chat reaches it; tapping opens its sheet. `title` and `reason` are the words
     /// FERB.app's inline question leads with (kb PHN-729).
     case asking(key: String, approvalId: String, title: String?, reason: String?, hidden: Bool)
@@ -400,14 +400,9 @@ public enum ChatModel {
             if let a = t.answer { answer("\(e):card", a, card: true, hidden: t.hidden, &out, taskId: t.taskId, status: nil) }
         }
         for (i, p) in t.parts.enumerated() where !p.isBlank { out.append(rich("\(e):parts:\(i)", p)) }
-        // the connection line with its time (FERB.app's LiveLineView, "… · 0:42"); a planning line's words go in the
-        // typing dots' row, as FERB.app's waiting bubble holds them (kb PHN-852)
-        let waiting = live?.line.flatMap { $0.planning ? $0 : nil }
-        if let l = live?.line, !l.planning {
-            out.append(.line(key: "\(e):line", text: l.text, quotes: [], since: Present.time(l.startedAt)))
-        }
-        if let live, (live.typing && (live.streamingReply ?? "").isBlank) || waiting != nil {
-            out.append(.typing(key: "\(e):typing", words: waiting?.text))
+        // FERB.app's typing dots; "FERB is thinking…" beside them only until the Mac's words come (kb APP-1150, PHN-852)
+        if let live, live.typing && (live.streamingReply ?? "").isBlank {
+            out.append(.typing(key: "\(e):typing", thinking: live.line?.planning != true))
         }
         if let q = t.question, !questionBelow { out.append(rich("\(e):asked", q)) }
         if t.answeredBelow {
@@ -424,6 +419,10 @@ public enum ChatModel {
         if let n = live?.replyNotice { out.append(.small(key: "\(e):reply-notice", text: n, amber: false)) }
         if let n = t.notice { out.append(.small(key: "\(e):notice", text: n, amber: false)) }
         else if let w = t.statusWords { out.append(.small(key: "\(e):status", text: w, amber: t.status == gaps)) }
+        // the turn's live line with its time (FERB.app's LiveLineView, "… · 2s"), last, under what FERB said so far: a
+        // connection line, or the Mac's waiting words under the dots, a hand-off's planning line under its ack, a
+        // lookup's line under a reply still being written (kb APP-1150, PHN-852)
+        if let l = live?.line { out.append(.line(key: "\(e):line", text: l.text, quotes: [], since: Present.time(l.startedAt))) }
     }
 
     /// ORCH-651's status: delivered with parts not done, said in amber (FERB.app ConversationTranscript.swift:678-683).

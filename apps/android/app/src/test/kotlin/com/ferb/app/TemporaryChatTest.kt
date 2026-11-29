@@ -334,8 +334,8 @@ class TemporaryChatTest {
             sink.frame("""{"type":"live","request_id":"temporary-r1","frame":{"type":"progress","planning":true,"text":"Reading the page"}}""")
             val rows = vm.ui.value.temporary!!.rows
             assertTrue("his turn: $rows", rows.any { it is ChatRow.Owner && it.text == "look this up" })
-            // a planning line shows in the typing dots' row (kb PHN-852)
-            assertTrue("the plan line streamed in: $rows", rows.any { it is ChatRow.Typing && it.words == "Reading the page" })
+            // a planning line shows as the live line (kb PHN-852)
+            assertTrue("the plan line streamed in: $rows", rows.any { it is ChatRow.Line && it.text == "Reading the page" })
             assertEquals("never read again per change", reads, mac.calls.count { it == "chat.temporary.get" })
             assertTrue(phone.calls.contains("last-temporary"))
         } finally {

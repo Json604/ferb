@@ -515,7 +515,7 @@ struct ChatRowView: View {
             FerbBubble(text).frame(maxWidth: .infinity, alignment: .leading)
         case .line(_, let text, let quotes, let since):
             VStack(alignment: .leading, spacing: 4) {
-                // a connection line ticks its time as FERB.app's LiveLineView ("… · 0:42")
+                // the live line (a connection line, FERB's waiting words) ticks its time as FERB.app's LiveLineView ("… · 2s")
                 if let since { TickingText(text, since: since, size: 14.5, color: ink.low) } else { Text(text).type(14.5, .medium, ink.low) }
                 ForEach(quotes, id: \.self) { Text($0).type(14, .regular, ink.low) }
             }
@@ -572,12 +572,12 @@ struct ChatRowView: View {
                     }
                 }
             }
-        case .typing(_, let words):
-            // FERB has his message and is on it: never a silent screen (kb PHN-628); FERB's live words from the Mac in
-            // place of the fixed ones when it sends them (kb PHN-852)
+        case .typing(_, let thinking):
+            // FERB has his message and is on it: never a silent screen (kb PHN-628); the fixed words only until the Mac's
+            // live words come, which show as the line under the dots (kb PHN-852)
             HStack(spacing: 10) {
                 TypingDots()
-                Text(words ?? L.s("chat_thinking")).type(14, .medium, ink.low).lineLimit(1)
+                if thinking { Text(L.s("chat_thinking")).type(14, .medium, ink.low) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         case .day(_, let day):

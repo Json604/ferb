@@ -106,6 +106,49 @@ class ChatStateShotsTest {
         shoot("chat-sending-thinking.png")
     }
 
+    /** FERB.app's waiting words from the Mac: the dots alone, the words as the live line under them with their time. */
+    // decision: PHN-852
+    @Test
+    fun ferb_thinking_with_the_macs_words_under_the_dots() {
+        val clock = 1_767_340_800_000L
+        val rows = listOf(
+            ChatRow.Owner("c", "can you store a password for me?", emptyList(), null),
+            ChatRow.Typing("c:typing", thinking = false),
+            ChatRow.Line("c:line", "Weighing…", since = clock - 2_000),
+        )
+        compose.mainClock.autoAdvance = false // the typing dots move for as long as FERB thinks: never idle by themselves
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(com.ferb.design.components.LocalCardClock provides clock) {
+                Frame(base.copy(conversation = "c1", rows = rows))
+            }
+        }
+        shoot("chat-thinking-words.png")
+    }
+
+    /**
+     * A lookup's line while FERB's first words are still a draft: under the draft's line, never above the bubble. The
+     * rows in the order ChatModel gives them (ShownTest `the_macs_live_words_show_as_a_line_under_the_dots` checks that
+     * order through the real library); built here so this golden doesn't load the library in a second sandbox.
+     */
+    // decision: PHN-852, APP-1151
+    @Test
+    fun a_lookup_line_under_a_reply_still_being_written() {
+        val clock = 1_767_340_800_000L
+        val rows = listOf(
+            ChatRow.Owner("m1", "what did I ask you yesterday?", emptyList(), null),
+            ChatRow.Ferb("m1:answer", "Let me look at yesterday’s chat."),
+            ChatRow.Line("m1:draft", "Draft · still responding", small = true),
+            ChatRow.Line("m1:line", "Reading earlier chats…", since = clock - 2_000),
+        )
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(com.ferb.design.components.LocalCardClock provides clock) {
+                Frame(base.copy(conversation = "c1", rows = rows))
+            }
+        }
+        shoot("chat-draft-then-lookup.png")
+    }
+
     // decision: PHN-696
     @Test
     fun today_shows_only_today_with_the_way_to_earlier_days() {

@@ -499,7 +499,7 @@ extension NotchModel {
             // `connection`: offline, reconnected); ordinary steps ("opening …") stay out of it (owner, 2026-10-24:
             // only the "N active tasks" row) and remain in the task's Inspect view.
             // ORCH-625: a line from before the task exists (`planning`: FERB looking at the plan's files) shows too
-            // ORCH-765: FERB's waiting words and a lookup's line come as `planning` lines too (APP-1149: drawn with the dots)
+            // ORCH-765: FERB's waiting words and a lookup's line come as `planning` lines too (APP-1150: the line under the dots)
             if event["connection"] != nil || event["planning"] as? Bool == true {
                 conversation.showProgress(id: localID, text: event["text"] as? String ?? "",
                     startedAt: LiveProgress.time(event["started_at"]) ?? LiveProgress.time(event["at"]) ?? Date(),

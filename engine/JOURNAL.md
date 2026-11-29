@@ -17162,3 +17162,100 @@ wins its exec race passes A4's and A1's binding; a Mach audit trailer would clos
 is sealed with the owner's; a sealed row saved before its removal and put back passes for whoever holds its keys.
 After a downgrade an older helper is asked for every re-saved item. ferb-link tests/real_daemon.rs (one line) not
 compiled (excluded crate, disk). The rest of the workspace's tests not run. LIVE-1230..1231 wait for the owner.
+
+## 2026-11-29 · 308 · FERB's waiting words as a line under the dots, not in their bubble (APP-1150, PHN-852)
+
+**Why (owner, 2026-11-29, looking at the installed Mac bubble "••• Weighing… 2s" of journal 302): "yk what, i like
+these wording as a line and not in the bubble box - teh variant B you provided ig, that looks better".** Option B of the
+waiting-status design (sheet-B.png): the typing dots in their own small bubble and under them the engine's words as
+FERB.app's grey live line with the seconds ("Weighing… · 2s", "Checking FERB’s settings… · 9s"; under a hand-off's ack
+"Planning steps… · 9s"). APP-1150 supersedes APP-1149.
+
+**What.**
+- Mac (FERB.app). `WaitingBubble` is gone and `TypingDots` is again the dots' own bubble (as before 2bcedeee, without
+  its `Dots` split). TurnView's FERB side draws `TypingDots()` while `showsTyping` and the turn's one `liveLine` with
+  `LiveLineView`, whatever it is: a connection line as before, a `planning` line (a waiting word, a lookup's line) right
+  under the dots, a hand-off's planning line under its ack. This is the layout from before 2bcedeee (journal 302's
+  "reading · 3s" under the dots), now with the engine's changing words. `LiveLineView` (no longer private) fades a
+  planning line's words into the next (0.25 s, `wordChange(planning:reduceMotion:)`; none under Reduce Motion, none
+  for a connection line) and gives VoiceOver the words alone ("Connection: …" kept for a connection line).
+  `ConversationTurn.waitingLine` is removed (it only fed the bubble). The rest of APP-1149 stays as journal 302 left
+  it: the engine's words, `endWaitingLine` (no leftover line under a reply), EntryWatch's end at the first reply or
+  plan text, `LiveProgress.planning`; one change covers the notch and the window (ChatBodyView, APP-748).
+- Phones (PHN-852 rewritten; the phone shows things like the Mac). Android `ChatRow.Typing(key, thinking)` and iPhone
+  `.typing(key:thinking:)`: the dots, with "FERB is thinking…" beside them only while the turn's live line is not a
+  planning line. The live line (planning or connection) is the `Line` row with its time, now placed after the dots'
+  row (it came before it; the Mac draws it under the dots). Under a hand-off's ack there are no dots and the line shows
+  under the ack. The phones' live line's time is now FERB.app's LiveLineView's ("2s", "3m 05s", "1h 02m": Android
+  `lineElapsed`, iPhone `lineElapsedText`, used by `TickingText` alone) where it was `.timer`'s "0:02"; the work row
+  keeps `.timer`'s, as FERB.app's WorkRowView does. This also changes a connection line's time on the phones (no
+  golden draws one). The phones change a word in place, without the Mac's fade (as PHN-852's row did).
+- No engine change: the progress frames are as journal 302 left them.
+
+**Owner-facing strings.** No new string. The words are the engine's (journal 302's list). On the phones the live
+line's time reads "2s", "3m 05s", "1h 02m" where it read "0:02", "3:05", "1:02:00".
+
+**Changed tests.** FERB.app WaitingBubbleTests → WaitingLineTests (4: the words as the live line under the dots until
+FERB's first words; a hand-off's planning line and a connection line; the line drawn offscreen, lower than the dots'
+bubble and as tall as a connection line, the fade and Reduce Motion; the seven states drawn from the real notch with
+FERB_WAITING_SHOTS). Android ShownTest `the_macs_live_words_show_as_a_line_under_the_dots` (replaces
+`the_macs_live_words_show_in_the_typing_row`; with the time's format), TemporaryChatTest finds the planning line as a
+`Line` again, ChatStateShotsTest `ferb_thinking_with_the_macs_words_under_the_dots` with its new golden
+`chat-thinking-words.png`. iPhone ParityTests `testTheMacsLiveWordsShowAsALineUnderTheDots` (replaces
+`testTheMacsLiveWordsShowInTheTypingRow`; with the time's format).
+
+**Beside its neighbours (owner, approving B: "yesh looks good, go forward with it, just make sure they dont clash
+with another wording placemntes adn ahve wierd looking UIs").** WaitingLineNeighboursTests draws each case from the
+real chat body (the notch; the window where it differs) into FERB_CLASH_SHOTS:
+- The way back to the latest (APP-1148): the arrow floats centred over the transcript's foot as decided; scrolled up,
+  the line (the chat's last item) is below the view. No change.
+- An alert's toast (APP-1109) floats over the chat's foot with no room of its own, so for its six seconds it covers the
+  dots' lower half and the whole line; the first letter of the line shows at the toast's left edge (the toast is
+  inset 2 pt, the line starts at the chat's side). No change: the toast's float is APP-1109's; the owner's call.
+- "Answered below" and a quoted message (APP-580, APP-1146): the line sits under the dots, the late answer's quote line
+  under it with the entries' gap. No change.
+- A connection line: one live line per turn, the newer replaces the older. It never comes during the waiting words: the
+  front door's and the planner's calls run with no connection notice (front_door.rs `notify: None`, turn.rs
+  `notify: None`; ferb-worker worker.rs makes a ConnectionNotice only with a notify hook or a task tree), and a task's
+  connection line comes once its task runs, when the planning lines are over. Drawn anyway: the long "Lost the
+  connection …" line is cut at the chat's width and its seconds with it (LiveLineView as before).
+- The longest lookup line with an hour's count ("Checking your recent activity… · 1h 02m") fits on one line in the
+  notch and in the window at its 360-pt minimum (asserted).
+- Two messages waiting at once: each its own dots and line.
+- A hand-off's ack with its plain answer (ORCH-772): one bubble, the planning line under it.
+- Fixed (APP-1151): a lookup's line after FERB's first words was drawn ABOVE the draft bubble it follows (the live
+  line's place was between the turn's parts and its answer). The live line is now the last thing on FERB's side of the
+  turn, on the Mac (ConversationTranscript.swift TurnView) and in both phones' folds (Chat.kt, Chat.swift: the line row
+  after the answer, draft and status rows). Under the dots and under an ack nothing moves (the answer draws nothing
+  while FERB waits). It now reads: the draft bubble, "Draft · still responding", the lookup's line: two grey lines
+  stacked (on the phones the draft's line is its dark pill).
+- A question card arriving while the line shows: the card under it at the chat's end; the work row under the
+  transcript with its gap.
+- Seen, not changed: when FERB's own line streamed before a hand-off, the ack's bubble is drawn above the draft that came
+  first, until the plan event clears the draft (FirstReplyView before AnswerView, as before).
+
+**Evidence (checkout, stand-ins only, no live run).** FERB.app `swift test` (1,008, 0 failures, 9 skipped as before;
+WaitingLineTests' seven states drawn from the real notch chat body, offscreen, as PNGs in the scratchpad for the
+coordinator); Android `:app:testDebugUnitTest` (410, 0 failures; the goldens verified, the one new golden recorded in
+this change), `:core:test` (33 debug and 33 release, 0 failures), `:design:testDebugUnitTest` (113, 0 failures; its
+goldens unchanged, `Work.kt` changed); iPhone FerbApp-Package tests (263, 0 failures, its goldens unchanged) and
+FerbDesign-Package tests (77, 0 failures; `Parity.swift` changed); `git diff --check`; kb check ok. After the
+neighbours' check: FERB.app `swift test` 1,016, 0 failures, 9 skipped (WaitingLineNeighboursTests' 8 added; its
+draft-then-lookup case fails with the line put back in its old place: the bubble moved down 21 pt); Android
+`:app:testDebugUnitTest` 411 (with `--rerun-tasks`), `:core:test` 33 and 33, `:design:testDebugUnitTest` 113, all 0
+failures, the new golden `chat-draft-then-lookup.png` recorded from rows in ChatModel's order (ShownTest checks that
+order through the real library); iPhone FerbApp-Package 263, 0 failures (ParityTests checks the same order).
+- Android, seen once: a run with a first version of that golden test, which read its rows through the real phone
+  library in ChatStateShotsTest, had 46 tests fail with "FERB's reply could not be read" (ShownTest, ParityShotsTest,
+  ReplyTest and others, all through FixtureMac); the next run failed only that test, and with the rows built directly
+  every run passed. I didn't find the cause; my guess, unverified, is the library's callbacks shared across
+  Robolectric sandboxes in one test JVM.
+
+**Unverified / open.**
+- No live run: LIVE-1226 and LIVE-1227 (their texts now describe the line under the dots) wait for the owner.
+- The fade was checked as the animation the line asks for (`wordChange`), not watched moving; the pictures are drawn
+  offscreen in a test window, never on the installed FERB.app.
+- The phones' new time format ("2s" for "0:02") is the agent's parity call (PHN-852's why), not the owner's; it also
+  changes a connection line's time on the phones, which no picture shows.
+- The phones change a word in place, without the Mac's fade.
+- A phone that opens mid-wait shows "FERB is thinking…" until the next word (as journal 302).

@@ -102,8 +102,6 @@ public struct ConversationTurn: Identifiable, Codable, Equatable {
         awaitingReply && status == "working" && answer.isEmpty && plan == nil && (streamingPlan ?? "").isEmpty
             && mergedInto == nil && card == nil
     }
-    /// APP-1149: the line the waiting bubble shows beside the typing dots (a `planning` live line), none for any other.
-    public var waitingLine: LiveProgress? { liveLine?.planning == true ? liveLine : nil }
     /// The first reply's bubble above a card (APP-755, owner 2026-11-06: "keep the row in the card. and dont show in
     /// the above reply"): a part answered at once shows only as its own card row, so with a card the bubble says no
     /// direct answer, and the planner's own copy of one is taken out of the plan line (a line or paragraph that is exactly
@@ -376,8 +374,9 @@ public struct LiveProgress: Equatable {
     public let text: String
     public let startedAt: Date
     /// A line from before the task exists (`progress {planning: true}`): FERB's waiting words (ORCH-765), a lookup's
-    /// line, the walk of a plan's files (ORCH-625) or a hand-off's planning line (ORCH-747). Drawn in the waiting
-    /// bubble with the typing dots (APP-1149); any other line (a connection's) is drawn as before.
+    /// line, the walk of a plan's files (ORCH-625) or a hand-off's planning line (ORCH-747). Drawn as the live line
+    /// under the typing dots, its words fading (APP-1150), and ended by FERB's first words; any other line (a
+    /// connection's) is drawn as before.
     public let planning: Bool
 
     public init(text: String, startedAt: Date, planning: Bool = false) {
@@ -973,7 +972,7 @@ public struct ConversationArchive: Codable, Equatable {
         endWaitingLine(at: index)
     }
 
-    /// APP-1149: FERB's own words started, so the line it showed while it worked them out (a waiting word, a lookup's
+    /// APP-1150: FERB's own words started, so the line it showed while it worked them out (a waiting word, a lookup's
     /// line) is over; a connection line stays as before.
     private mutating func endWaitingLine(at index: Int) {
         if turns[index].liveLine?.planning == true { turns[index].liveLine = nil }
