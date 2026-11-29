@@ -263,3 +263,25 @@ fn a_team_signed_program_pins_the_helper_by_its_team_and_the_mark() {
     assert_eq!(bundled_pin(Some("AB\" or true"), dir.path()), None);
     assert_eq!(bundled_pin(None, dir.path()), None, "no seal, no pin");
 }
+
+/// FERB's own launcher (the daemon's spawn: started suspended, checked, then resumed) gives the helper a stdin whose
+/// peer the kernel can name. POSIX_SPAWN_CLOEXEC_DEFAULT left it no peer token, so on the owner's Developer ID build the
+/// helper refused FERB itself at its first check (2026-11-29); the callers above spawn on their own, so they never
+/// went through this path. This test isn't FERB's daemon, so it is refused, but only for who it is: every check of the
+/// connection passed first.
+// decision: GATE-630
+#[test]
+fn ferb_s_own_launcher_gives_the_helper_a_peer_it_can_name() {
+    let dir = TempDir::new().unwrap();
+    let app = bundle(dir.path(), &helper().1);
+    let launcher = SignedHelper::bundled(&app);
+    let program = launcher.verified(dir.path()).unwrap();
+    let request = br#"{"operation": "seal", "key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "value": "invented", "command": "c", "origin": "o"}"#;
+    let (_failed, out) = launcher.run(&program, request).unwrap();
+    let reply: Value = serde_json::from_slice(&out).unwrap();
+    assert!(refused_caller(&reply), "{reply}");
+    assert_eq!(
+        reply["at"], "caller",
+        "refused before it could name its caller: {reply}"
+    );
+}

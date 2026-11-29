@@ -249,17 +249,33 @@ fn run(binary: &Path, pin: &str, body: &[u8]) -> io::Result<(bool, Zeroizing<Vec
     if !running_code_satisfies(child.pid, &requirement) {
         return Err(refused(NOT_PINNED)); // `child` is killed and reaped as it drops, never resumed
     }
+    // The whole request is on the socket, and this end shut for writing, before the helper runs a single instruction:
+    // the helper asks the kernel who is on the other end of its stdin first thing, and the kernel names the program that
+    // last sent on it (GATE-630). Resumed first and written after, the helper found no peer and refused FERB itself (the
+    // owner's Developer ID build, 2026-11-29). The socket's send buffer is made to hold the whole request.
+    let stdin = child.stdin.take().expect("stdin is a socket");
+    let room = libc::c_int::try_from(body.len() + 4096).unwrap_or(libc::c_int::MAX);
+    // SAFETY: an open socket and a c_int option value of the size passed.
+    unsafe {
+        libc::setsockopt(
+            stdin.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_SNDBUF,
+            (&raw const room).cast(),
+            std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+        );
+    }
+    let mut writer = fs::File::from(stdin);
+    // A helper that exits without reading closes the socket: as in Python's `communicate`, that is not an error of its
+    // own; the exit code says it.
+    let _ = writer.write_all(body);
+    // SAFETY: an open socket; SHUT_WR only ends this end's sending.
+    unsafe { libc::shutdown(writer.as_raw_fd(), libc::SHUT_WR) };
     child.resume()?;
-    let mut stdin = fs::File::from(child.stdin.take().expect("stdin is piped"));
     let mut stdout = fs::File::from(child.stdout.take().expect("stdout is piped"));
-    let reply = std::thread::scope(|scope| {
-        scope.spawn(move || {
-            // A helper that exits without reading closes the pipe: as in Python's
-            // `communicate`, that is not an error of its own; the exit code says it.
-            let _ = stdin.write_all(body);
-        });
-        read_all(&mut stdout)
-    });
+    let reply = read_all(&mut stdout);
+    // this end stays open until the helper is done: a closed peer has no token to name
+    drop(writer);
     let status = child.wait()?;
     Ok((!status, reply?))
 }

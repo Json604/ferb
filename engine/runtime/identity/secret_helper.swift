@@ -187,6 +187,10 @@ func perform(_ request: [String: Any], _ who: Caller) throws -> [String: Any] {
     return ["value": value]
 }
 
+// Only stdin, stdout and stderr: anything else FERB's daemon left open is closed before this helper does anything
+// (its spawn can't close them for it: POSIX_SPAWN_CLOEXEC_DEFAULT leaves stdin's socket without a peer token).
+for fd in 3..<max(3, Int32(getdtablesize())) { close(fd) }
+
 do {
     guard let who = caller() else {
         FileHandle.standardOutput.write(Data("{\"error\":\"secret operation failed\",\"refused\":\"caller\",\"at\":\"\(refusedAt)\"}".utf8))
