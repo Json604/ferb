@@ -103,7 +103,12 @@ pub fn line(topic: &str, data: &Map<String, Value>, now_s: u64) -> Option<(Strin
         ),
         _ => return None,
     };
-    let when = if kind == "app_only_refused" {
+    // a refused call and a helper that can't be used repeat on every try: told once an hour (the helper's every minute
+    // while it refused FERB itself, 2026-11-29); the rest are one event each
+    let when = if matches!(
+        kind,
+        "app_only_refused" | "helper_refused" | "helper_refused_ferb"
+    ) {
         now_s / 3600
     } else {
         now_s
@@ -147,6 +152,20 @@ mod tests {
             .0
         };
         assert_eq!(refused(7200), refused(7300), "the same hour: one notice");
+        let helper = |at: u64| {
+            line(
+                TOPIC,
+                json!({"kind": "helper_refused_ferb"}).as_object().unwrap(),
+                at,
+            )
+            .unwrap()
+            .0
+        };
+        assert_eq!(
+            helper(7200),
+            helper(7260),
+            "a helper refusing every minute: one notice an hour"
+        );
         assert_ne!(refused(7200), refused(10800));
         // a call that isn't one of the owner's, an unknown kind, another topic: nothing
         let none = [
