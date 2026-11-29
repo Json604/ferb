@@ -1935,6 +1935,8 @@ impl Inner {
             }
         };
         let told = opts.told.as_ref().map(|(a, b)| (a.as_str(), b.as_str()));
+        // decision: ORCH-772 — the front door's answers to the rest of the message open this reply or question
+        let first = self.said_first_reply(turn).await;
         self.record_reply(turn, kind, &said, &written, &code_lines, told)
             .await;
         let (session, rid, typed, payload) = {
@@ -1951,7 +1953,8 @@ impl Inner {
                 .map_err(Failure::from)?;
         }
         self.release(&session, &rid);
-        let mut event = obj(json!({"type": kind, "text": said}));
+        let shown = super::turn::said_after(first.as_deref(), &said);
+        let mut event = obj(json!({"type": kind, "text": shown}));
         if let Some(extra) = extra {
             event.extend(extra);
         }

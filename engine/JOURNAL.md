@@ -16956,3 +16956,92 @@ the tree itself isn't stopped) is reached by no recorded scenario and has no tes
 re-plan that saw the stopped step) was fixed by ORCH-682/683 on 2026-11-21 (follow_up_grid's stopped × re-plan runs
 the new plan); stop_while_step_asks shows the summary change, with the tree's own stop. A plan step's lines after a
 daemon restart (no live member) fall back to ORCH-768's opener.
+
+## 2026-11-29 · 306 · A mixed message's other answers come in the ending call's reply, said first (ORCH-771, ORCH-772, PRM-393)
+
+**Why (owner, 2026-11-29, relayed by the coordinator).** "when i have so many questions in which most are tasks adn a
+few jsut direct answers then ferb sometime forgets to answer the normal questiona adn just ack the tasks, i think this
+is a limitation in our harness". It was: the front door's run ends the moment code accepts chat.dispatch_task,
+chat.ask or chat.save_login (ENDS_ON, ORCH-733), and a plain answer after an ended run is dropped (front_decide's
+`text`), so the answer the model would write after the call never came; with one task per message the question was
+folded into the task and answered only in its result (his records, 2026-11-27 10:25: a question beside a task got only
+the task's line; the answer came with the task's result two minutes later). Shown the wording below: "ok to fix adn
+build the mixed-messages issue".
+
+**What.**
+- The three ending calls take `reply` (catalog_additions.json: a string, default "", last before `why`; each
+  description ends with the approved sentence: "reply: your plain answers to anything else in the owner's message
+  that you can answer now, written for the owner; empty when there is nothing else. Never the task's own work or
+  result."). concierge.md's several-calls paragraph adds the approved line ("When a message also asks or says something
+  you can answer now, answer it in the call's reply field; the task's own line stays in ack.") and, for ask, the
+  coordinator's analogous one ("With ask, the question stays in the question field."); the paragraph is reflowed
+  (PRM-393). concierge.md 4,628 -> 4,814 chars; each of the three tools' description and schema 229 chars more.
+- front_door.rs: `REPLY`; `arguments_of` lists it last for the three (front_door_replay's guard: the gateway's
+  listing equals what the supervisor takes); `part_of` refuses a reply that isn't a string ("{tool}: reply must be a
+  string.") and keeps it out of the answer form's part, so every check of the call reads the same part as before;
+  `front_call` and `front_save_login` keep the accepted ending call's reply on the run (`FrontRun.reply`).
+  `Inner::front_said(reply, shown)` gives "" or the words as the owner reads them: nothing when the text streamed
+  before the call, the ack or the question holds the reply, a line or paragraph equal to one of those taken out
+  (ORCH-549's `without_whole`), then a plain reply's checks (exit's: history labels off, redact_text,
+  `confirm::reply_lines`, GATE-581's mark). The reply quotes nothing, so the quote check (the call's own fields: a
+  simple hand-off's quote, save_login's destination and name) doesn't apply to it.
+- Live, for a hand-off: when code accepted the call (the tool's completed event) the words go out on the plan channel
+  before the ack (`PlainReply::said_first`: one `plan_delta` "<words>\n\n"; the ack streams after it under its own
+  guard; `plan_end`'s text holds both; an abort before the ack ends withdraws both). `FrontRun.said` keeps what was
+  shown, so it is worked out once.
+- After the run the words wait on the turn (`Turn::front_reply`, only when front_decide returns its answer) and
+  `Inner::said_first_reply` takes them once: recorded as a chat.reply of their own (the turn's origins and inferred, as
+  a plain reply's), then shown first where the turn speaks: `start_with` puts them first in `said_first`, so the plan
+  event's text is "<words>\n\n<plan line>" and its first receipt the words (ORCH-638's place, before a stop's or a card
+  answer's words); `exit_with`, control.rs `exit_as` and `failed` put them at the start of the reply, question or
+  failure frame (`said_after`), each turn record keeping its own words; save_pending still gets the question alone.
+  The front door's model.turn span's output names them (`reply`) beside `decided`.
+
+**Why the plan event and not an answer entry before it.** FERB.app's DaemonConnection ends a turn's session at its
+`reply` frame (finishBackendWork) and a plan after it is dropped (ORCH-638's evidence); the projector does the same
+(entries.rs `reply` sets the turn inactive; a later `plan` is live only). The plan event's receipts are drawn above the
+plan line: the Mac's FirstReplyView (TurnCardView.swift: direct + receipts + plan line, one bubble), Android
+Chat.kt:379 and iOS Chat.swift:386 (direct + receiptsShown + line), ferb-mobile's fold (`first_reply`), and the stored
+plan entry keeps them (entries.rs:730). The Mac's transcript golden already holds a plan with a receipt above its line
+(transcripts.json scenario 13, a stop then a new task, EntryFoldTranscriptTests). No client changes.
+
+**How a mixed message now reads (a stand-in model; the test's invented message after his of 2026-11-27 10:25).**
+"btw did you know the course site had my stats assignment??? anyways, those overdue are gone, i just wanted to know if
+there were any due", the hand-off carrying reply "Yes: the earlier check of your course site showed your stats
+assignment there." and ack "Checking the course site for anything due.": the owner sees, at once when code accepts the
+call, one bubble: the answer, a blank line, the ack (`plan_delta` "Yes: ... there.\n\n", then the ack's pieces;
+`plan_end` both); the plan event's text is the same, its first receipt the answer, its plan line the ack; the task
+starts as it would without the answer; one model call; the answer is one chat.reply record; nothing later says it
+again. Before this change the same call was refused ("chat.dispatch_task takes only ack, ...; not: reply."), and
+without a reply field the turn reads only "Checking the course site for anything due." (today's, byte for byte).
+
+**Checked.**
+- ferb-supervisor tests/front_door.rs, the real supervisor with stand-in models on recorded scenarios (8 new, 37 in
+  all): a question beside a simple hand-off (one model call, no planner; live frames, plan_end, the plan event's text,
+  first receipt and plan line; the task rows as without the answer; one chat.reply, model-written; said nowhere else;
+  the span's `reply`); beside a complex one (shown with the ack before the architect's planning line, first in the plan
+  after it); beside a question FERB asks ("<answer>\n\n<question>" in the one clarify frame; chat.clarify and the open
+  question the question alone; the next message joins it as before); beside a login save (the answer, then code's
+  line about the private box); an absent, empty or blank reply leaves every frame and effect as before, for a hand-off
+  and a question; a reply the streamed text or the ack already says changes nothing, one holding the streamed text and
+  more says only the rest; a line "FERB: ..." is marked; a reply that isn't a string is refused by name and only the
+  ending calls take one. All eight failed with the change taken out (the call refused: "takes only ...; not: reply").
+- ferb-orchestrator plain_reply `answers_said_first_open_the_acks_line`; ferb-gateway front_door_tools (the three schemas
+  by bytes) and catalog; the whole ferb-supervisor suite (51 binaries, front_door_input's token guards included);
+  ferbd front_door_replay (all eight batches and each_front_tool_lists_what_the_supervisor_takes: the Python recordings'
+  calls carry no reply and replay as before), chat_replay, fixed_part (under its 44,000 ceiling),
+  every_tool_through_the_program; ferb-daemon b_runtimes (RUN-490, RUN-493 guards). `./gate.sh fmt` and `./gate.sh lint` clean; FERB.app untouched, so no `swift test`.
+
+**Unverified / open.**
+- No real model run: whether models put the answer in reply, and keep the task's own work out of it, is LIVE-1229.
+- FERB.app and the phones were not built or run: the order is read in their code and the existing goldens. The Mac
+  draws receipts as plain text (TurnCardView.swift: `NativeMessageText($0)`, Markdown off; direct answers go through
+  `MarkdownTextAttributes`), so a reply's Markdown marks would show as written there (read, not seen on screen; the
+  phones not read for this).
+- chat.ask's approved description keeps "Write nothing else in this reply." before the new "reply: ..." sentence; the
+  two read oddly together (no wording was changed without the owner).
+- Where a control path ends the turn with its own frame sent directly (route's line for a card answer before a
+  correction, a retry's or restart's waiting line), the words come in the turn's later frame, which the app shows as a
+  later answer, or not at all if no later frame comes; a stop while the architect writes the task ends the turn as
+  cancelled without them (they were shown live with the ack).
+- `ferb trace`'s Planner line doesn't show the words; the span's output (`--json`) and the chat.reply record do.

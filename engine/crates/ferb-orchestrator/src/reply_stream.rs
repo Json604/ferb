@@ -588,6 +588,21 @@ impl PlainReply {
             .show(self.policy.as_ref(), self.emit.as_ref(), piece, false);
     }
 
+    /// ORCH-772: the front door's plain answer that came with its accepted hand-off (`said`, already redacted and
+    /// marked as a reply's text is, `confirm::reply_lines`), shown on the plan channel before the ack and a blank line,
+    /// so the stream reads as the plan event will: that answer, then the plan line. It opens the `plan_end` text the
+    /// ack ends with, and is withdrawn with the ack (`plan_abort`) if the run ends before the ack does. Nothing for
+    /// empty words.
+    pub fn said_first(&mut self, said: &str) {
+        if self.ended || crate::py::strip(said).is_empty() {
+            return;
+        }
+        let piece = format!("{said}\n\n");
+        self.ack.visible = true;
+        self.ack.shown.push_str(&piece);
+        (self.emit)(json!({"type": "plan_delta", "text": piece}));
+    }
+
     /// Code accepted the hand-off and `final_ack` is its ack. Equal to what streamed, the rest is shown and the
     /// plan stream ends (`plan_end`, as `ReplyDraft::finish` ends a plan line); anything else withdraws it. A later
     /// call's ack streams afresh.

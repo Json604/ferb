@@ -1017,3 +1017,15 @@ why = "Task 980a5052: FERB said yes to saving a password under a name, the quest
 paths = ["engine/runtime/orchestrator/prompts/worker.md", "engine/runtime/orchestrator/prompts/interaction.md", "engine/runtime/orchestrator/prompts/question.md", "engine/runtime/orchestrator/prompts/not_done.md", "engine/runtime/orchestrator/prompts/verifier.md", "engine/crates/ferb-daemon/src/areas_a/records.rs", "engine/crates/ferb-orchestrator/src/availability.rs", "engine/fixtures/catalog/prompt_changes.json"]
 supersedes = ["PRM-343"]
 untestable = "Model-facing wording: whether the models follow it is a live check; tests don't test exact prompt text (AGENTS.md). The recorded prompts and the capabilities line compare through their named differences (prompt_changes.json, availability::as_recorded)."
+
+[PRM-393]
+title = "concierge.md and the ending calls' descriptions say where the rest of a mixed message is answered"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "ok to fix adn build the mixed-messages issue"
+words_source = "Owner 2026-11-29, relayed by the coordinator, shown the field's description and the concierge.md line in rule."
+rule = "For ORCH-771. concierge.md's several-calls paragraph adds: \"When a message also asks or says something you can answer now, answer it in the call's reply field; the task's own line stays in ack. With ask, the question stays in the question field.\" chat.dispatch_task's, chat.ask's and chat.save_login's descriptions end with ORCH-771's reply sentence, and their schemas gain reply (a string, default empty)."
+why = "The front door wrote nothing after an accepted hand-off, question or login save, so a plain question beside one went unanswered until the task's end."
+paths = ["engine/runtime/orchestrator/prompts/concierge.md", "engine/crates/ferb-gateway/src/catalog_additions.json"]
+live = ["LIVE-1229"]

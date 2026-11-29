@@ -5344,3 +5344,12 @@ request = "In the chat, write \"save one for me, its key name is test\" (no site
 pass = "FERB asks which site or app without the words password or PIN and starts no task; then a line says to type it in the private box below, and the box (Type it here / Don't save / Save) names the site and test; after Save a line says it was saved; the saved logins list it for that site as test; the phone shows its own box and Don't save saves nothing; the trace shows chat.save_login and login.save, no value anywhere; the capabilities answer comes from about.read section=capabilities."
 decisions = ["GATE-629", "PRM-391"]
 sitting = "after this build is installed, about 5 minutes"
+
+[LIVE-1229]
+title = "A message with a question and a task: FERB answers the question first, then starts the task"
+area = "orchestration"
+surface = "FERB.app with this build (the notch chat and the chat window) and a paired phone; a disposable file on the Desktop; WhatsApp's message-yourself chat"
+request = "Send \"what's 12 times 12? and make a file hi.txt on my Desktop with the word hi in it\"; then \"is 97 prime? also how many words are in hi.txt on my Desktop, and why is the sky blue?\"; then \"what's the capital of Japan? and send something to my WhatsApp message-yourself chat\", and answer FERB's question with \"test\"; then from the phone \"how many days are in a leap year? and save my login for example.com\" and press Don't save. Then `ferb trace` the first. Delete hi.txt."
+pass = "Each answer (144; yes and why the sky is blue; Tokyo; 366) shows first, at once, with the task's line under it in the same bubble, or above the question, or above the private box's line; it is not said again in the task's result; each task runs as before; the WhatsApp question comes after the Tokyo line and \"test\" continues that request; the phone shows the same order; the trace shows one front-door model call with the reply beside what it decided; a message with no question reads as before."
+decisions = ["ORCH-771", "ORCH-772", "PRM-393"]
+sitting = "after this build is installed, about 5 minutes"

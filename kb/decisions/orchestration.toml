@@ -3073,3 +3073,26 @@ rule = "For ORCH-626, ORCH-627. A plan whose run ends at a step the owner stoppe
 why = "Task 111d1ed8 (2026-11-21) read \"I couldn't finish this task. The step \u201cFind every assignment the owner has\u2026\u201d couldn't be done.\" though the owner had stopped that run."
 evidence = "ferb-supervisor failure_reason_first.rs a_step_the_owner_stopped_reads_as_his_stop; control_scenarios stop_while_step_asks (a stop while a plan step asks): its row and outcome read the stop line, named difference named_diffs::orch_770. final_'s plan_owner_stopped branch: no recorded scenario."
 paths = ["engine/crates/ferb-supervisor/src/lines.rs", "engine/crates/ferb-supervisor/src/flow/tree.rs"]
+
+[ORCH-771]
+title = "A message's other answers come with its task, question or login save: said first, same turn and call"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "when i have so many questions in which most are tasks adn a few jsut direct answers then ferb sometime forgets to answer the normal questiona adn just ack the tasks, i think this is a limitation in our harness / ok to fix adn build the mixed-messages issue"
+words_source = "Owner 2026-11-29, relayed by the coordinator: the problem, then the go-ahead once shown the wording in rule. 2026-11-27 10:25 a question beside a task got only the task's line."
+rule = "The front door's calls that end its run (chat.dispatch_task, chat.ask, chat.save_login) take an optional reply: its plain answers to anything else in the message it can answer now. Code says them first, then the task's ack, the question or code's line, in the same turn and model call; no reply, the turn is as before. The field: \"reply: your plain answers to anything else in the owner's message that you can answer now, written for the owner; empty when there is nothing else. Never the task's own work or result.\""
+why = "The run ends the moment such a call is accepted (ORCH-733), so what the model would write after it never reached the owner, and with one task per message (ORCH-736) the rest of a mixed message waited for the task's end."
+paths = ["engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/crates/ferb-gateway/src/catalog_additions.json", "engine/runtime/orchestrator/prompts/concierge.md"]
+live = ["LIVE-1229"]
+
+[ORCH-772]
+title = "The reply is said once and first: with the ack, as the plan's first receipt, or above the question"
+by = "agent"
+date = 2026-11-29
+status = "active"
+rule = "For ORCH-771. front_call keeps the accepted ending call's reply (a string or nothing). front_said leaves out what the streamed text, the ack or the question already holds (without_whole) and gives it a plain reply's checks (labels off, redacted, GATE-581's mark). A hand-off's shows live before the ack (PlainReply::said_first). Then it is taken once (Turn::front_reply): its own chat.reply record, then first in the plan event (text and first receipt, ORCH-638's place), else at the start of the reply, question or failure frame."
+why = "FERB.app ends a turn at its reply frame and drops a plan after it (ORCH-638). The plan's receipts are drawn above its line on the Mac and both phones and kept in the stored plan entry, so no client changes; the app keeps one answer per turn, so an answer and a question are one entry."
+rejected = ["A reply frame, then the plan event: finishBackendWork ends the turn on the reply (ORCH-638)", "A part's direct answer: with a card the Mac shows direct answers only as card rows (APP-755)", "The reply channel: the plan event clears a provisional reply, so it would show under the ack, then jump above it"]
+evidence = "ferb-supervisor tests/front_door.rs (real supervisor, stand-in models): a question beside a simple and a complex task, one FERB asks and a login save; empty or repeated replies leave the turn byte for byte; GATE-581's mark. All failed before (the call was refused)."
+paths = ["engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/crates/ferb-supervisor/src/flow/turn.rs", "engine/crates/ferb-supervisor/src/flow/control.rs", "engine/crates/ferb-supervisor/src/flow/mod.rs", "engine/crates/ferb-orchestrator/src/reply_stream.rs"]

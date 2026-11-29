@@ -386,6 +386,36 @@ fn a_refused_hand_off_withdraws_its_ack_and_a_repaired_one_streams_afresh() {
     );
 }
 
+/// ORCH-772: the front door's answers to the rest of a message, shown before an accepted hand-off's ack on the plan
+/// channel as given (code already redacted and marked them as a reply's words, `Inner::front_said`): the ack keeps its
+/// own guard, `plan_end` holds both, and a run that ends before the ack does withdraws both.
+// decision: ORCH-772
+#[test]
+fn answers_said_first_open_the_acks_line() {
+    let (frames, mut reply) = plain();
+    reply.said_first(" \n ");
+    assert!(taken(&frames).is_empty(), "nothing for no words");
+    reply.said_first("144.");
+    reply.ack("FERB will book it.");
+    reply.ack_end("FERB will book it.");
+    assert_eq!(
+        joined(&taken(&frames)),
+        vec![
+            json!({"type": "plan_delta", "text": "144.\n\n(from the task) FERB will book it."}),
+            json!({"type": "plan_end", "accepted": true, "text": "144.\n\n(from the task) FERB will book it."}),
+        ]
+    );
+    reply.said_first("144.");
+    reply.abort();
+    assert_eq!(
+        joined(&taken(&frames)),
+        vec![
+            json!({"type": "plan_delta", "text": "144.\n\n"}),
+            json!({"type": "plan_abort", "reason": "The draft was interrupted; wait for the final reply."}),
+        ]
+    );
+}
+
 #[test]
 fn plain_text_is_never_read_as_json() {
     let raw = "{\"kind\": \"reply\", \"text\": \"a\\nb\"}";

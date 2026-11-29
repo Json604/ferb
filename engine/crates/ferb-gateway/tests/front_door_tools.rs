@@ -21,9 +21,10 @@ use ferb_rpc::auth::{Identity, RunGrant};
 use serde_json::{json, Map, Value};
 
 /// Each front tool's arguments but the hand-off's, in order: the answer form's field each one is (`question` is a
-/// question's `text`), and the ones a call must give.
+/// question's `text`; `reply`, ORCH-771, the ending call's answers to the rest of the message, no field of the form),
+/// and the ones a call must give.
 const ARGUMENTS: [(&str, &[&str], &[&str]); 5] = [
-    ("chat.ask", &["question"], &["question"]),
+    ("chat.ask", &["question", "reply"], &["question"]),
     (
         "chat.control_task",
         &[
@@ -74,6 +75,7 @@ fn derived(fields: &[&str], required: &[&str]) -> Value {
     for f in fields {
         let field = match *f {
             "question" => top["text"].clone(),
+            "reply" => reply_property(),
             _ => top
                 .get(*f)
                 .or_else(|| side.get(*f))
@@ -95,6 +97,12 @@ fn derived(fields: &[&str], required: &[&str]) -> Value {
     schema.insert("title".into(), json!("Input"));
     schema.insert("type".into(), json!("object"));
     Value::Object(schema)
+}
+
+/// ORCH-771: an ending call's `reply`, the front door's plain answers to the rest of the owner's message (optional,
+/// empty when there are none).
+fn reply_property() -> Value {
+    json!({"type": "string", "default": ""})
 }
 
 /// The hand-off's `Input` schema: the line the owner reads, the goal and which kind it is (ORCH-743, ORCH-749); for a
@@ -120,6 +128,7 @@ fn dispatch_schema() -> Value {
             "paths": strings,
             "recipients": strings,
             "earlier_results": strings,
+            "reply": reply_property(),
             "why": catalog::why_property(),
         },
         "required": ["ack", "goal", "complexity"],
@@ -129,6 +138,7 @@ fn dispatch_schema() -> Value {
 }
 
 // decision: ORCH-736, ORCH-743
+// decision: PRM-393
 #[test]
 fn each_front_tool_takes_the_matching_part_of_the_answer_form() {
     let mine: Vec<&catalog::Addition> = catalog::additions()
@@ -160,6 +170,7 @@ fn each_front_tool_takes_the_matching_part_of_the_answer_form() {
                 "destination": {"type": "string"},
                 "name": {"type": "string", "default": ""},
                 "answers_question": {"type": "boolean", "default": false},
+                "reply": reply_property(),
                 "why": catalog::why_property(),
             },
             "required": ["destination"],

@@ -183,6 +183,20 @@ fn obj(v: Value) -> Map<String, Value> {
     }
 }
 
+/// ORCH-772: `said` with the front door's answers (`first`) above it, a blank line between; `said` alone when there
+/// are none, and `first` alone when `said` says nothing (a reply with only code's lines starts on its own line).
+pub(crate) fn said_after(first: Option<&str>, said: &str) -> String {
+    let Some(first) = first.filter(|f| !ferb_orchestrator::py::strip(f).is_empty()) else {
+        return said.to_string();
+    };
+    let rest = said.trim_start();
+    if rest.is_empty() {
+        first.to_string()
+    } else {
+        format!("{first}\n\n{rest}")
+    }
+}
+
 fn unique(items: impl IntoIterator<Item = String>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for item in items {
@@ -550,6 +564,8 @@ impl Inner {
             }
         };
         let text = self.redact_text(&text);
+        // decision: ORCH-772 — the front door's answers to the rest of the message stay above the failure
+        let first = self.said_first_reply(turn).await;
         self.record_reply(turn, "reply", &text, &origin_set(&[origin::FERB]), "", None)
             .await;
         let (session, lead) = {
@@ -557,7 +573,8 @@ impl Inner {
             (t.session.clone(), t.request_id.clone())
         };
         self.release(&session, &lead);
-        let mut ev = obj(json!({"type": "reply", "text": text, "status": "failed"}));
+        let shown = said_after(first.as_deref(), &text);
+        let mut ev = obj(json!({"type": "reply", "text": shown, "status": "failed"}));
         ev.extend(extra);
         let _ = emit.send(Value::Object(ev));
         Ok(())
@@ -3199,6 +3216,8 @@ impl Inner {
             w.insert(origin::INFERRED.into());
             w
         };
+        // decision: ORCH-772 — the front door's answers to the rest of the message open this reply or question
+        let first = self.said_first_reply(turn).await;
         self.record_reply(turn, kind, &said, &written, &code_lines, None)
             .await;
         let (session, rid, typed, payload) = {
@@ -3215,7 +3234,7 @@ impl Inner {
                 .map_err(Failure::from)?;
         }
         self.release(&session, &rid);
-        let mut reply = json!({"type": kind, "text": said});
+        let mut reply = json!({"type": kind, "text": said_after(first.as_deref(), &said)});
         if !effects.cards.is_empty() {
             // step 8e: the app draws these in place of their lines
             reply["cards"] = Value::Array(self.said_cards(&effects.cards, true));
@@ -3223,6 +3242,23 @@ impl Inner {
         let _ = emit.send(reply);
         let _ = effects.refused;
         Ok(())
+    }
+
+    /// decision: ORCH-772 — the front door's answers to the rest of the message (ORCH-771), taken once: recorded as a
+    /// reply of their own (model-written, as a plain reply is: the turn's origins and inferred), before whatever
+    /// shows them, and handed back for it to show first. None when there are none.
+    pub(crate) async fn said_first_reply(&self, turn: &Arc<Mutex<Turn>>) -> Option<String> {
+        let (said, mut written) = {
+            let mut t = turn.lock().unwrap();
+            (std::mem::take(&mut t.front_reply), t.turn_origins.clone())
+        };
+        if ferb_orchestrator::py::strip(&said).is_empty() {
+            return None;
+        }
+        written.insert(origin::INFERRED.into());
+        self.record_reply(turn, "reply", &said, &written, "", None)
+            .await;
+        Some(said)
     }
 
     /// supervisor.py:2790 `_record_reply`.
@@ -3341,6 +3377,12 @@ impl Inner {
         };
         for (kind, text) in &effects.refused {
             let _ = emit.send(json!({"type": kind, "text": text}));
+        }
+        // decision: ORCH-772 — the front door's answers to the rest of the message come first in the plan event
+        // (its text and first receipt, ORCH-638's place), before the plan line
+        if let Some(first) = self.said_first_reply(turn).await {
+            let mut t = turn.lock().unwrap();
+            t.said_first = said_after(Some(&first), &t.said_first);
         }
         if resumed.is_none() {
             // supervisor.py:1503 `_targets`: the spec's targets, its paths normalized

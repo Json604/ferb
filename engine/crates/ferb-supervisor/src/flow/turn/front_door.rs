@@ -47,6 +47,11 @@ pub const LOGIN_NAME: &str = "password";
 /// model says nothing after it).
 pub const ENDS_ON: [&str; 3] = [DISPATCH, ASK, SAVE_LOGIN];
 
+/// ORCH-771: the field of each call in [`ENDS_ON`] that carries the front door's plain answers to the rest of the
+/// owner's message, said to him first, before the task's ack, the question or code's line (the run ends on the call,
+/// so nothing the model would write after it is ever said). Absent or empty: nothing more is said.
+pub const REPLY: &str = "reply";
+
 /// What the model reads back when code accepted its call (never shown to the owner).
 pub const ACCEPTED_TASK: &str = "Accepted: the task starts as this message ends.";
 pub const ACCEPTED_QUESTION: &str = "Accepted: the owner is asked this question.";
@@ -69,6 +74,10 @@ pub struct FrontRun {
     pub stops: Vec<String>,
     /// GATE-629: the logins accepted to save, opened as the turn's side entries are applied.
     pub save_logins: Vec<SaveLogin>,
+    /// ORCH-771: the accepted ending call's `reply`, as the model wrote it ("" for none).
+    pub reply: String,
+    /// ORCH-772: that reply as it was shown with an accepted hand-off's ack, once (see [`Inner::front_said`]).
+    pub said: Option<String>,
 }
 
 /// The answer form's fields each front tool takes as its arguments (`ack` is the form's `text` for a hand-off, and
@@ -91,6 +100,7 @@ pub fn arguments_of(tool: &str) -> Option<&'static [&'static str]> {
             "paths",
             "recipients",
             "earlier_results",
+            REPLY,
         ],
         CONTROL => &[
             "control",
@@ -98,7 +108,7 @@ pub fn arguments_of(tool: &str) -> Option<&'static [&'static str]> {
             "conversation_changes",
             "answers_question",
         ],
-        ASK => &["question"],
+        ASK => &["question", REPLY],
         SET_REMINDER => &["timers", "reminder_cancels", "answers_question"],
         SCHEDULE => &[
             "schedules",
@@ -107,7 +117,7 @@ pub fn arguments_of(tool: &str) -> Option<&'static [&'static str]> {
             "answers_question",
         ],
         REMEMBER => &["remember", "forget", "answers_question"],
-        SAVE_LOGIN => &["destination", "name", "answers_question"],
+        SAVE_LOGIN => &["destination", "name", "answers_question", REPLY],
         _ => return None,
     })
 }
@@ -142,6 +152,13 @@ pub fn part_of(tool: &str, arguments: &Value) -> Result<SupervisorOutcome, Strin
             takes.join(", "),
             unknown.join(", ")
         ));
+    }
+    // decision: ORCH-771 — the answers to the rest of his message are words, said as written: a string or nothing
+    if !matches!(
+        given.get(REPLY),
+        None | Some(Value::Null) | Some(Value::String(_))
+    ) {
+        return Err(format!("{tool}: {REPLY} must be a string."));
     }
     let said = |key: &str| -> Result<String, String> {
         match given.get(key) {
@@ -224,6 +241,15 @@ pub fn part_of(tool: &str, arguments: &Value) -> Result<SupervisorOutcome, Strin
         ));
     }
     Ok(part)
+}
+
+/// ORCH-771: an ending call's `reply` as the model wrote it ("" when it gives none).
+pub fn reply_of(arguments: &Value) -> String {
+    arguments
+        .get(REPLY)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
 }
 
 /// A hand-off one worker can do in one go (ORCH-749): code writes its task, no planner call.
@@ -569,6 +595,10 @@ impl Inner {
         if tool == DISPATCH && part.task.is_none() {
             front.handoff = arguments["goal"].as_str().map(str::to_string);
         }
+        // decision: ORCH-771 — the ending call's answers to the rest of his message, said first when the run ends
+        if ENDS_ON.contains(&tool) {
+            front.reply = reply_of(arguments);
+        }
         front.parts.push((tool.to_string(), part));
         answer
     }
@@ -646,6 +676,8 @@ impl Inner {
             name: name.unwrap_or_else(|| LOGIN_NAME.to_string()),
             request_id: rid,
         });
+        // decision: ORCH-771 — its answers to the rest of his message, said before code's line
+        front.reply = reply_of(arguments);
         front.parts.push((SAVE_LOGIN.to_string(), part));
         Ok(ACCEPTED_LOGIN.to_string())
     }
@@ -776,6 +808,8 @@ impl Inner {
             save_logins: Vec::new(),
             handoff: None,
             emit: emit.clone(),
+            reply: String::new(),
+            said: None,
         });
         let (token, looker) = self.lookup_grant(turn, &span, &offered, true);
         let system = self.system_for_request("concierge.md", false, &[], &rid);
@@ -798,6 +832,7 @@ impl Inner {
             let plain = plain.clone();
             let turn = turn.clone();
             let emit = emit.clone();
+            let streamed = streamed.clone();
             Arc::new(move |data: &Value| {
                 let name = data.get("name").and_then(Value::as_str).unwrap_or("");
                 match data.get("phase").and_then(Value::as_str) {
@@ -822,15 +857,26 @@ impl Inner {
                     // the hand-off's ack, shown only once code accepted the call; a refused one is withdrawn
                     Some("completed") if name == DISPATCH => {
                         if data.get("error") == Some(&Value::Bool(false)) {
-                            let ack = turn
-                                .lock()
-                                .unwrap()
-                                .front
-                                .as_ref()
-                                .and_then(|f| f.parts.iter().rev().find(|(t, _)| t == DISPATCH))
-                                .map(|(_, p)| p.text.clone());
-                            if let Some(ack) = ack {
+                            let held = turn.lock().unwrap().front.as_ref().and_then(|f| {
+                                f.parts
+                                    .iter()
+                                    .rev()
+                                    .find(|(t, _)| t == DISPATCH)
+                                    .map(|(_, p)| (p.text.clone(), f.reply.clone()))
+                            });
+                            if let Some((ack, reply)) = held {
+                                // decision: ORCH-772 — his other answers first, then the ack: as the plan event will
+                                // read, and said once (the same words are never said again after the run)
+                                let so_far = streamed.lock().unwrap().clone();
+                                let said = me.front_said(&reply, &[&so_far, &ack]);
+                                {
+                                    let mut t = turn.lock().unwrap();
+                                    if let Some(f) = t.front.as_mut() {
+                                        f.said = Some(said.clone());
+                                    }
+                                }
                                 let mut p = plain.lock().unwrap();
+                                p.said_first(&said);
                                 p.ack(&ack);
                                 p.ack_end(&ack);
                             }
@@ -888,12 +934,12 @@ impl Inner {
         };
         clocked.mark("model_call");
         // the run is over: a call still on its way finds no run open
-        let (parts, stops, handoff, save_logins) = turn
+        let (parts, stops, handoff, save_logins, reply, said_live) = turn
             .lock()
             .unwrap()
             .front
             .take()
-            .map(|f| (f.parts, f.stops, f.handoff, f.save_logins))
+            .map(|f| (f.parts, f.stops, f.handoff, f.save_logins, f.reply, f.said))
             .unwrap_or_default();
         // ORCH-743: the planner writes the hand-off's task (decide), its tail naming this goal
         turn.lock().unwrap().handoff = handoff;
@@ -982,6 +1028,20 @@ impl Inner {
             final_.clone()
         };
         plain.lock().unwrap().finish(&text);
+        // decision: ORCH-771 — the ending call's answers to the rest of his message, as shown with its ack (a hand-off),
+        // else made ready now: said first when the turn shows its task, its question or code's line
+        let said = match said_live {
+            Some(said) => said,
+            None => {
+                let own = parts
+                    .iter()
+                    .rev()
+                    .find(|(t, _)| ENDS_ON.contains(&t.as_str()))
+                    .map(|(_, p)| p.text.clone())
+                    .unwrap_or_default();
+                self.front_said(&reply, &[&streamed, &own])
+            }
+        };
         self.after_decision(turn, &ctx, &sourced);
         self.lookups_read(turn);
         clocked.mark("ferb_after");
@@ -1016,6 +1076,10 @@ impl Inner {
             // what the run decided, in the planner's answer form as its span holds it (`ferb trace`, episodes)
             output.insert("decided".into(), json!(dump_json_supervisor_outcome(d)));
         }
+        if !said.is_empty() {
+            // ORCH-772: what the owner is told first, beside what the run decided
+            output.insert(REPLY.into(), json!(said));
+        }
         output.insert("usage".into(), Value::Object(kept));
         output.insert("timing".into(), timing(&clocked));
         self.span_finish(
@@ -1044,7 +1108,29 @@ impl Inner {
             );
             return Err(Failure::PlanRejected(problems));
         }
+        turn.lock().unwrap().front_reply = said;
         Ok(out)
+    }
+
+    /// ORCH-772: the front door's `reply` as the owner reads it, or "" for nothing to say: shown once, so it is left out
+    /// when what is already shown (`shown`: the text streamed before the call, the ack or the question) holds it, and
+    /// a line or paragraph of it that is exactly one of those is taken out (ORCH-549's `without_whole`); then the checks
+    /// a plain reply's words get (`exit`): the conversation's labels taken off, redacted, and a line in the form of
+    /// FERB's own checks marked (GATE-581). The quote check is for the call's own fields; these words quote nothing.
+    pub fn front_said(&self, reply: &str, shown: &[&str]) -> String {
+        let mut said = ferb_orchestrator::py::strip(reply).to_string();
+        for seen in shown {
+            let seen = ferb_orchestrator::py::strip(seen);
+            if said.is_empty() || (!seen.is_empty() && seen.contains(said.as_str())) {
+                return String::new();
+            }
+            said = crate::lines::without_whole(&said, seen);
+        }
+        if ferb_orchestrator::py::strip(&said).is_empty() {
+            return String::new();
+        }
+        let redacted = self.redact_text(&crate::lines::without_history_labels(&said));
+        ferb_policy::confirm::reply_lines(&redacted)
     }
 }
 

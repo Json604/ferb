@@ -158,6 +158,16 @@ fn recorded_answer(call: &Value) -> Value {
 /// The recorded scenario through the old planner (`front` false) or through the front door, each planner call's
 /// recorded answer converted to its calls (or replaced by `scripts`, one per planner call, when given).
 fn run(name: &str, front: bool, scripts: Option<Vec<Value>>) -> (World, Report) {
+    run_said(name, front, scripts, None)
+}
+
+/// As [`run`], the scenario's first message sent as `said` when given (its other messages as recorded).
+fn run_said(
+    name: &str,
+    front: bool,
+    scripts: Option<Vec<Value>>,
+    said: Option<&str>,
+) -> (World, Report) {
     let handing: std::sync::Arc<std::sync::Mutex<Vec<bool>>> = Default::default();
     let flags = handing.clone();
     let mut w = world_with(name, move |calls| {
@@ -215,7 +225,15 @@ fn run(name: &str, front: bool, scripts: Option<Vec<Value>>) -> (World, Report) 
             at += 1;
         }
     }
-    let report = run_with(&mut w, name, |_| {});
+    let report = run_with(&mut w, name, |steps| {
+        if let Some(said) = said {
+            let st = steps.iter_mut().find(|st| st["do"] == "stream").unwrap();
+            let mut sent: Value =
+                serde_json::from_str(st["lines"][0]["send"].as_str().unwrap()).unwrap();
+            sent["params"]["text"] = json!(said);
+            st["lines"][0]["send"] = json!(sent.to_string());
+        }
+    });
     (w, report)
 }
 
@@ -1737,4 +1755,411 @@ fn where_no_login_is_saved_the_call_is_refused() {
             .contains(ferb_supervisor::lines::SAVE_LOGIN_UNAVAILABLE),
         "{got:?}"
     );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// ORCH-771, ORCH-772: a message that asks something beside a task (or beside a question FERB must ask, or a login to
+// save). The run ends on the accepted call, so the front door answers the rest of the message in that call's `reply`:
+// said to the owner first, in the same turn, from the same one model call.
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The owner's mixed message, invented after his own of 2026-11-27 10:25 (a question beside a task in one message,
+/// whose question got only the task's line then): his question, then the task.
+const MIXED: &str =
+    "btw did you know the course site had my stats assignment???\n\n\nanyways, those \
+    overdue are gone, i just wanted to know if there were any due";
+const MIXED_QUOTE: &str = "i just wanted to know if there were any due";
+const ANSWER: &str =
+    "Yes: the earlier check of your course site showed your stats assignment there.";
+const ACK: &str = "Checking the course site for anything due.";
+
+/// The one_step_task scenario's hand-off as a simple one for [`MIXED`] (its ack [`ACK`]), with `reply` as its reply
+/// field (None: no reply field, as every call before ORCH-771).
+fn mixed_call(reply: Option<&str>) -> (String, Value) {
+    simple_call(|a| {
+        a["quote"] = json!(MIXED_QUOTE);
+        a["ack"] = json!(ACK);
+        if let Some(r) = reply {
+            a["reply"] = json!(r);
+        }
+    })
+}
+
+/// [`MIXED`] through the front door, `events` its run (one_step_task's recorded worker and checker after it).
+fn mixed(events: Value) -> (World, Report) {
+    run_said("one_step_task", true, Some(vec![events]), Some(MIXED))
+}
+
+/// The plan channel's live frames: the first one's text, and the rest's joined (an ack streams in pieces through the
+/// redaction stream and the guard).
+fn said_live(frames: &[Value]) -> (String, String) {
+    let all = plan_deltas(frames);
+    (all[0].clone(), all[1..].concat())
+}
+
+/// The texts of the plan channel's live frames, in order.
+fn plan_deltas(frames: &[Value]) -> Vec<String> {
+    of_type(frames, "plan_delta")
+        .iter()
+        .map(|f| f["text"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn at(frames: &[Value], pred: impl Fn(&Value) -> bool) -> usize {
+    frames.iter().position(pred).expect("the frame")
+}
+
+/// The owner's question beside his task: answered first, then the task's ack, in one turn from the one model call;
+/// the task starts as it does without the answer, and the answer is FERB's model-written reply, recorded once.
+// decision: ORCH-771
+// decision: ORCH-772
+#[test]
+fn a_question_beside_a_task_is_answered_first_and_the_task_starts_from_the_same_call() {
+    let (w, report) = mixed(script(&[mixed_call(Some(ANSWER))], ""));
+    assert_eq!(
+        results(&w),
+        vec![(
+            "chat.dispatch_task".to_string(),
+            Ok(ferb_supervisor::flow::turn::front_door::ACCEPTED_TASK.to_string())
+        )]
+    );
+    // one model call: the front door's run, no planner or second run for the answer
+    let made = w.daemon.calls.lock().unwrap().made.clone();
+    let runs = made
+        .iter()
+        .filter(|m| m["runtime_role"] == "orchestrator")
+        .count();
+    assert_eq!(runs, 1, "{made:?}");
+    assert_eq!(planner_calls(&w), 0);
+    // the task is the one the same call starts without an answer
+    let (plain, plain_report) = mixed(script(&[mixed_call(None)], ""));
+    assert_eq!(effects(&w)["tasks"], effects(&plain)["tasks"]);
+    assert!(!effects(&w)["tasks"].as_array().unwrap().is_empty());
+    let shown = frames(&report);
+    // live, at once when code accepted the call: the answer, then the ack, as one line FERB says
+    assert_eq!(
+        said_live(&shown),
+        (format!("{ANSWER}\n\n"), ACK.to_string()),
+        "{shown:#?}"
+    );
+    let ended = of_type(&shown, "plan_end");
+    assert_eq!(ended.len(), 1);
+    assert_eq!(ended[0]["accepted"], json!(true));
+    assert_eq!(ended[0]["text"], json!(format!("{ANSWER}\n\n{ACK}")));
+    // the plan event (what the chat keeps): the answer first, as its text and first receipt; the ack its plan line
+    let plan = of_type(&shown, "plan")[0].clone();
+    assert_eq!(plan["text"], json!(format!("{ANSWER}\n\n{ACK}")));
+    assert_eq!(plan["receipts"][0], json!(ANSWER));
+    assert_eq!(plan["plan_line"], json!(ACK));
+    let answer = at(&shown, |f| {
+        f["type"] == "plan_delta" && f["text"] == json!(format!("{ANSWER}\n\n"))
+    });
+    let ack = at(&shown, |f| {
+        f["type"] == "plan_delta" && f["text"] != json!(format!("{ANSWER}\n\n"))
+    });
+    let planned = at(&shown, |f| f["type"] == "plan");
+    assert!(answer < ack && ack < planned, "{shown:#?}");
+    // said once: no reply, question or result carries it again
+    for f in &shown {
+        if !matches!(f["type"].as_str(), Some("plan_delta" | "plan_end" | "plan")) {
+            assert!(!f.to_string().contains(ANSWER), "{f}");
+        }
+    }
+    // recorded once, as FERB's own model-written reply to this message (the next turn's conversation shows it)
+    let replies: Vec<Value> = journal(&w, "chat.reply")
+        .into_iter()
+        .filter(|r| r["text"] == ANSWER)
+        .collect();
+    assert_eq!(replies.len(), 1, "{replies:?}");
+    let kinds = replies[0]["provenance"]["kinds"].as_array().unwrap();
+    assert!(kinds.contains(&json!("inferred")), "{kinds:?}");
+    // the run's record names what it said first beside what it decided
+    let out = rows(
+        &w,
+        "SELECT output_json FROM spans WHERE kind = 'model.turn' AND input_json LIKE '%\"front_door\": true%'",
+    );
+    let out: Value = serde_json::from_str(out[0][0].as_str().unwrap()).unwrap();
+    assert_eq!(out["reply"], json!(ANSWER));
+    // without an answer the turn is today's: the ack alone
+    assert_eq!(plan_deltas(&frames(&plain_report)).concat(), ACK);
+}
+
+/// The owner's question beside a request FERB must ask about: answered first, then the question, in the one question
+/// entry; the open question is the question alone, so his next message joins it as before.
+// decision: ORCH-771
+// decision: ORCH-772
+#[test]
+fn a_question_beside_one_ferb_must_ask_is_answered_then_asked() {
+    const SAID: &str = "what's 12 times 12? and find me a table tonight";
+    const SUM: &str = "12 times 12 is 144.";
+    let question = "Which restaurant, and for what time?";
+    let scripts = |reply: Option<&str>| -> Vec<Value> {
+        support_control::scenario("clarify_then_answer").1["model_calls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["key"] == "supervisor")
+            .enumerate()
+            .map(|(i, c)| {
+                let (mut calls, text) = convert(&recorded_answer(c));
+                if let (0, Some(r)) = (i, reply) {
+                    let ask = calls.iter_mut().find(|(n, _)| n == "chat.ask").unwrap();
+                    ask.1["reply"] = json!(r);
+                }
+                script(&calls, &text)
+            })
+            .collect()
+    };
+    let (before, _) = run_said("clarify_then_answer", true, Some(scripts(None)), Some(SAID));
+    let (w, report) = run_said(
+        "clarify_then_answer",
+        true,
+        Some(scripts(Some(SUM))),
+        Some(SAID),
+    );
+    let got = results(&w);
+    assert!(got.iter().all(|(_, r)| r.is_ok()), "{got:?}");
+    let frames = frames(&report);
+    assert_eq!(
+        of_type(&frames, "clarify")[0]["text"],
+        json!(format!("{SUM}\n\n{question}"))
+    );
+    // the answer is its own reply record, the question its own question record
+    let reply: Vec<Value> = journal(&w, "chat.reply")
+        .into_iter()
+        .filter(|r| r["text"] == SUM)
+        .collect();
+    assert_eq!(reply.len(), 1);
+    assert_eq!(journal(&w, "chat.clarify")[0]["text"], json!(question));
+    // one model call for the message, and his answer joins the question as before
+    let runs = |w: &World| {
+        w.daemon
+            .calls
+            .lock()
+            .unwrap()
+            .made
+            .iter()
+            .filter(|m| m["runtime_role"] == "orchestrator")
+            .count()
+    };
+    assert_eq!(runs(&w), runs(&before));
+    // (the answer's own record takes an id, so the ids after it are one higher: compared without them)
+    let (a, b) = (without_ids(&effects(&before)), without_ids(&effects(&w)));
+    assert_eq!(a["answered"], b["answered"]);
+    assert_eq!(b["answered"].as_array().unwrap().len(), 1);
+    assert_eq!(a["tasks"], b["tasks"], "the joined request's task");
+    assert!(!b["tasks"].as_array().unwrap().is_empty());
+    assert_eq!(a["questions"], b["questions"], "asked as the same question");
+    assert_eq!(a["pending"], b["pending"]);
+}
+
+/// `v` with each injected id ("id-000024") read as "id".
+fn without_ids(v: &Value) -> Value {
+    match v {
+        Value::String(t) => {
+            let mut out = String::new();
+            let mut rest = t.as_str();
+            while let Some(at) = rest.find("id-") {
+                out.push_str(&rest[..at]);
+                let digits = rest[at + 3..]
+                    .chars()
+                    .take_while(char::is_ascii_digit)
+                    .count();
+                out.push_str("id");
+                rest = &rest[at + 3 + digits..];
+            }
+            out.push_str(rest);
+            json!(out)
+        }
+        Value::Array(a) => Value::Array(a.iter().map(without_ids).collect()),
+        Value::Object(m) => {
+            Value::Object(m.iter().map(|(k, x)| (k.clone(), without_ids(x))).collect())
+        }
+        other => other.clone(),
+    }
+}
+
+/// No answer (no field, an empty or blank one): the turn's frames and effects are today's, byte for byte, for a
+/// hand-off and for a question.
+// decision: ORCH-771
+#[test]
+fn an_empty_reply_leaves_the_turn_as_it_was() {
+    let (a, ra) = mixed(script(&[mixed_call(None)], ""));
+    for reply in ["", "  \n "] {
+        let (b, rb) = mixed(script(&[mixed_call(Some(reply))], ""));
+        assert_eq!(frames(&ra), frames(&rb), "{reply:?}");
+        assert_eq!(effects(&a), effects(&b), "{reply:?}");
+    }
+    let asked = |reply: Option<&str>| {
+        let recorded = support_control::scenario("clarify_then_answer").1["model_calls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["key"] == "supervisor")
+            .map(|c| {
+                let (mut calls, text) = convert(&recorded_answer(c));
+                for (n, args) in calls.iter_mut() {
+                    if let (true, Some(r)) = (n == "chat.ask", reply) {
+                        args["reply"] = json!(r);
+                    }
+                }
+                script(&calls, &text)
+            })
+            .collect::<Vec<_>>();
+        run("clarify_then_answer", true, Some(recorded))
+    };
+    let (a, ra) = asked(None);
+    let (b, rb) = asked(Some(""));
+    assert_eq!(frames(&ra), frames(&rb));
+    assert_eq!(effects(&a), effects(&b));
+}
+
+/// Words the model streamed before the call stay as today; a reply that only repeats them, or the ack, says nothing
+/// more; a reply holding them and more says only the rest.
+// decision: ORCH-772
+#[test]
+fn an_answer_already_shown_is_said_once() {
+    let streamed_then = |reply: Option<&str>| {
+        let (name, args) = mixed_call(reply);
+        json!([
+            {"kind": "text_delta", "data": {"text": ANSWER}},
+            {"kind": "front_call", "name": name, "arguments": args},
+            {"kind": "usage", "data": {"input_tokens": 10, "output_tokens": 5}},
+            {"kind": "final", "data": {"text": ""}}
+        ])
+    };
+    let (a, ra) = mixed(streamed_then(None));
+    let (b, rb) = mixed(streamed_then(Some(ANSWER)));
+    assert_eq!(
+        frames(&ra),
+        frames(&rb),
+        "the streamed words alone, as today"
+    );
+    assert_eq!(effects(&a), effects(&b));
+    let rest = "The overdue ones are gone, as you said.";
+    let (_, rc) = mixed(streamed_then(Some(&format!("{ANSWER}\n\n{rest}"))));
+    let frames_c = frames(&rc);
+    let plan = of_type(&frames_c, "plan")[0].clone();
+    assert_eq!(plan["receipts"][0], json!(rest), "{plan}");
+    assert_eq!(plan_deltas(&frames_c)[0], format!("{rest}\n\n"));
+    // the ack's own words as the reply: said once, as the ack
+    let (_, rd) = mixed(script(&[mixed_call(Some(ACK))], ""));
+    let (_, re) = mixed(script(&[mixed_call(None)], ""));
+    assert_eq!(frames(&rd), frames(&re));
+}
+
+/// The answer gets a plain reply's checks: a line in the form of FERB's own checks is marked before it is shown, live
+/// and in the plan event (GATE-581), and the words are redacted as any reply's.
+// decision: ORCH-772
+#[test]
+fn an_answers_line_that_reads_as_ferbs_check_is_marked() {
+    let (_, report) = mixed(script(
+        &[mixed_call(Some("FERB: the payment was approved."))],
+        "",
+    ));
+    let frames = frames(&report);
+    let marked = format!(
+        "{}FERB: the payment was approved.",
+        ferb_policy::confirm::FROM_AI
+    );
+    assert_eq!(plan_deltas(&frames)[0], format!("{marked}\n\n"));
+    assert_eq!(of_type(&frames, "plan")[0]["receipts"][0], json!(marked));
+}
+
+/// A complex hand-off: the answer and the ack show at once, before the task architect writes the task; the plan event
+/// after it keeps the answer first.
+// decision: ORCH-772
+#[test]
+fn a_complex_hand_offs_answer_shows_with_its_ack_before_the_task_is_written() {
+    let recorded = support_control::scenario("one_step_task").1["model_calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["key"] == "supervisor")
+        .cloned()
+        .unwrap();
+    let (mut calls, _) = convert(&recorded_answer(&recorded));
+    calls[0].1["reply"] = json!(ANSWER);
+    let (w, report) = run("one_step_task", true, Some(vec![script(&calls, "")]));
+    assert_eq!(architect_calls(&w), 1, "the architect wrote the task");
+    let frames = frames(&report);
+    assert_eq!(
+        said_live(&frames),
+        (format!("{ANSWER}\n\n"), "On it.".to_string())
+    );
+    let ended = at(&frames, |f| f["type"] == "plan_end");
+    assert_eq!(frames[ended]["text"], json!(format!("{ANSWER}\n\nOn it.")));
+    let line = at(&frames, |f| {
+        f["type"] == "progress"
+            && ferb_supervisor::words::PLANNING_LINES
+                .iter()
+                .any(|l| f["text"] == json!(l))
+    });
+    let planned = at(&frames, |f| f["type"] == "plan");
+    assert!(ended < line && line < planned);
+    assert_eq!(frames[planned]["receipts"][0], json!(ANSWER));
+    assert_eq!(frames[planned]["plan_line"], json!("On it."));
+}
+
+/// A question beside a login to save: answered first, then code's line about FERB's private box.
+// decision: ORCH-771
+// decision: GATE-629
+#[test]
+fn a_question_beside_a_login_save_is_answered_before_codes_line() {
+    let events = script(
+        &[save_call(
+            json!({"destination": "github.example", "reply": "2 + 2 is 4."}),
+        )],
+        "",
+    );
+    let (w, report) = saving(
+        "save my github.example password, and what's 2 + 2?",
+        None,
+        events,
+    );
+    assert_eq!(logins(&w).len(), 1);
+    let frames = frames(&report);
+    let text = of_type(&frames, "reply").last().unwrap()["text"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        text.starts_with(
+            "2 + 2 is 4.\n\nType your password for github.example in the private box below."
+        ),
+        "{text}"
+    );
+}
+
+/// A reply that isn't words is refused naming the field; the model repairs it in the run.
+// decision: ORCH-771
+#[test]
+fn a_reply_that_isnt_words_is_refused() {
+    let (name, mut args) = mixed_call(None);
+    args["reply"] = json!(["Yes"]);
+    let err = ferb_supervisor::flow::turn::front_door::part_of(&name, &args).unwrap_err();
+    assert_eq!(err, "chat.dispatch_task: reply must be a string.");
+    for (tool, args) in [
+        (
+            "chat.ask",
+            json!({"question": "Which one?", "reply": "Yes."}),
+        ),
+        (
+            "chat.save_login",
+            json!({"destination": "github.example", "reply": "Yes."}),
+        ),
+        ("chat.dispatch_task", mixed_call(Some("Yes.")).1),
+    ] {
+        assert!(
+            ferb_supervisor::flow::turn::front_door::part_of(tool, &args).is_ok(),
+            "{tool}"
+        );
+    }
+    // only the ending calls take it
+    let err = ferb_supervisor::flow::turn::front_door::part_of(
+        "chat.remember",
+        &json!({"remember": [], "reply": "Yes."}),
+    )
+    .unwrap_err();
+    assert!(err.contains("not: reply"), "{err}");
 }

@@ -910,6 +910,10 @@ pub struct Turn {
     pub handoff: Option<String>,
     /// GATE-629: the logins the front door's run accepted to save, opened as the turn's side entries are applied.
     pub save_logins: Vec<SaveLogin>,
+    /// ORCH-771, ORCH-772: the front door's answers to the rest of the message that came with its ending call (redacted
+    /// and marked as a reply's words are), said once and first: before the task's plan line in its plan event, else
+    /// before the turn's reply, question or failure ("" for none; `Inner::said_first_reply` takes it).
+    pub front_reply: String,
     /// Front door step 7: the id the task architect's task has while it is written, which its tree keeps (run_tree);
     /// None otherwise.
     pub planned_task: Option<String>,

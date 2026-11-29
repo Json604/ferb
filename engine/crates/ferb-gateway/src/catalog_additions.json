@@ -492,12 +492,16 @@
    "decision": "ORCH-736",
    "after": "chat.history",
    "name": "chat.ask",
-   "description": "Ask the owner one short question about a missing what, who or which. Write nothing else in this reply.",
+   "description": "Ask the owner one short question about a missing what, who or which. reply: your plain answers to anything else in the owner's message that you can answer now, written for the owner; empty when there is nothing else. Never the task's own work or result.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
      "question": {
       "type": "string"
+     },
+     "reply": {
+      "type": "string",
+      "default": ""
      },
      "why": {
       "type": "string",
@@ -724,7 +728,7 @@
    "decision": "ORCH-736",
    "after": "chat.history",
    "name": "chat.dispatch_task",
-   "description": "Start one task on the Mac, the web or in an app. ack comes first: the one line the owner reads while it starts, in their words. FERB shows it once the task is accepted. goal is what the task must do and for whom, with every detail the owner gave. complexity: simple when one worker can do it in one go; then quote (the owner's exact words for it), name (two to five words), done_when (what the result must show) and identity (ferb for ordinary web work with no profile named, owner when it needs his accounts or he names his profile) are required, and profiles, folders, sites, apps, paths, recipients and earlier_results when his words name them. Otherwise complex: FERB plans it. Set answers_question when this message answers FERB's previous question.",
+   "description": "Start one task on the Mac, the web or in an app. ack comes first: the one line the owner reads while it starts, in their words. FERB shows it once the task is accepted. goal is what the task must do and for whom, with every detail the owner gave. complexity: simple when one worker can do it in one go; then quote (the owner's exact words for it), name (two to five words), done_when (what the result must show) and identity (ferb for ordinary web work with no profile named, owner when it needs his accounts or he names his profile) are required, and profiles, folders, sites, apps, paths, recipients and earlier_results when his words name them. Otherwise complex: FERB plans it. Set answers_question when this message answers FERB's previous question. reply: your plain answers to anything else in the owner's message that you can answer now, written for the owner; empty when there is nothing else. Never the task's own work or result.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -805,6 +809,10 @@
       "items": {
        "type": "string"
       }
+     },
+     "reply": {
+      "type": "string",
+      "default": ""
      },
      "why": {
       "type": "string",
@@ -1018,7 +1026,7 @@
    "decision": "GATE-629",
    "after": "chat.history",
    "name": "chat.save_login",
-   "description": "Save a password or other secret the owner wants FERB to keep for one site or app. FERB opens its private box when this message ends; the owner types the secret there, and it goes only to his Mac's Keychain, never to you, the chat or FERB's records. destination: the site or app in the owner's own words (an address like example.com, or an installed app's name); code works out the exact place and refuses words it can't. name: what he calls it, in his words, if he names it (else \"password\"). With no site or app named, ask which first. FERB tells the owner what happened.",
+   "description": "Save a password or other secret the owner wants FERB to keep for one site or app. FERB opens its private box when this message ends; the owner types the secret there, and it goes only to his Mac's Keychain, never to you, the chat or FERB's records. destination: the site or app in the owner's own words (an address like example.com, or an installed app's name); code works out the exact place and refuses words it can't. name: what he calls it, in his words, if he names it (else \"password\"). With no site or app named, ask which first. FERB tells the owner what happened. reply: your plain answers to anything else in the owner's message that you can answer now, written for the owner; empty when there is nothing else. Never the task's own work or result.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -1032,6 +1040,10 @@
      "answers_question": {
       "type": "boolean",
       "default": false
+     },
+     "reply": {
+      "type": "string",
+      "default": ""
      },
      "why": {
       "type": "string",
