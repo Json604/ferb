@@ -39,7 +39,7 @@ final class OwnerAlertsModelTests: XCTestCase {
     }
 
     // decision: APP-1108
-    // decision: APP-1109
+    // decision: APP-1152
     func testAToastLeavesByItselfUnlessItNeedsTheOwnerAndAPutAwayOneNeverComesBack() async throws {
         let rpc = ScriptedRPC()
         let model = NotchModel(rpc: rpc, preferences: scratchDefaults("ferb-owner-toasts"))

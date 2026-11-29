@@ -10,6 +10,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
 import com.ferb.design.components.FerbBubble
@@ -126,18 +130,18 @@ class ChatStateShotsTest {
     }
 
     /**
-     * A lookup's line while FERB's first words are still a draft: under the draft's line, never above the bubble. The
+     * A lookup's line while FERB's first words are still a draft: under the bubble, never above it, and the draft's own
+     * line waits while it shows (kb APP-1153). The
      * rows in the order ChatModel gives them (ShownTest `the_macs_live_words_show_as_a_line_under_the_dots` checks that
      * order through the real library); built here so this golden doesn't load the library in a second sandbox.
      */
-    // decision: PHN-852, APP-1151
+    // decision: PHN-852, APP-1153
     @Test
     fun a_lookup_line_under_a_reply_still_being_written() {
         val clock = 1_767_340_800_000L
         val rows = listOf(
             ChatRow.Owner("m1", "what did I ask you yesterday?", emptyList(), null),
             ChatRow.Ferb("m1:answer", "Let me look at yesterday’s chat."),
-            ChatRow.Line("m1:draft", "Draft · still responding", small = true),
             ChatRow.Line("m1:line", "Reading earlier chats…", since = clock - 2_000),
         )
         compose.mainClock.autoAdvance = false
@@ -147,6 +151,42 @@ class ChatStateShotsTest {
             }
         }
         shoot("chat-draft-then-lookup.png")
+    }
+
+    /**
+     * An alert's toast takes room of its own at the chat's end (kb APP-1152; owner 2026-11-30, "go with your rec" on
+     * "move the line up so a 6-second alert never hides it"): at the end, FERB's waiting line sits above the toast, not
+     * under it; when it goes, the line is back at the foot. Bounds as drawn, no golden.
+     */
+    // decision: APP-1152, PHN-852
+    @Test
+    fun an_alerts_toast_never_covers_the_waiting_line_at_the_chats_end() {
+        val clock = 1_767_340_800_000L
+        val rows = (1..14).flatMap { i ->
+            listOf(ChatRow.Owner("m$i", "Question number $i about the week ahead?", emptyList(), null),
+                ChatRow.Ferb("m$i:answer", "Answer number $i: a couple of lines so the chat fills the screen well past its height."))
+        } + listOf(
+            ChatRow.Owner("w1", "And which of them open on Sunday?", emptyList(), null),
+            ChatRow.Line("w1:line", "Weighing…", since = clock - 2_000),
+        )
+        val alert = com.ferb.mobile.StatusAlert("alert:update", "Updated to 0.28.1", null)
+        var ui by androidx.compose.runtime.mutableStateOf(base.copy(conversation = "c1", rows = rows, alerts = listOf(alert)))
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(com.ferb.design.components.LocalCardClock provides clock) {
+                Frame(ui)
+            }
+        }
+        repeat(60) { compose.mainClock.advanceTimeByFrame() }
+        val line = compose.onNodeWithText("Weighing", substring = true).getBoundsInRoot()
+        val toast = compose.onNodeWithTag("alert-toast").getBoundsInRoot()
+        org.junit.Assert.assertTrue("the line ($line) above the toast ($toast)", line.bottom <= toast.top)
+        // the toast gone: the line comes back down to the chat's foot
+        ui = ui.copy(alerts = emptyList())
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        repeat(90) { compose.mainClock.advanceTimeByFrame() }
+        val after = compose.onNodeWithText("Weighing", substring = true).getBoundsInRoot()
+        org.junit.Assert.assertTrue("back down by the room ($line, then $after)", after.top - line.top >= (toast.bottom - toast.top) - 1.dp)
     }
 
     // decision: PHN-696

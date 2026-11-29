@@ -140,6 +140,8 @@ struct ConversationTranscript: View {
     @Environment(\.chatInWindowHost) private var inWindow
     /// The control at the chat's foot (APP-1148), drawn by the chat body.
     let foot: TranscriptFoot
+    /// The height of what floats over the chat's foot now (an alert's toast): the end keeps that much room (APP-1152).
+    var footRoom: CGFloat = 0
     @State private var place = TranscriptPlace()
 
     /// The list's rows: the space under the fade, the loader while an earlier page comes, the entries, the questions.
@@ -191,6 +193,7 @@ struct ConversationTranscript: View {
             }
             .onChange(of: questions) { _, _ in followNewest() }
             .onChange(of: memoryImport == nil) { _, gone in if !gone { followNewest() } }
+            .onChange(of: footRoom) { _, room in makeRoom(room) }
             .onAppear {
                 // The control at the chat's foot answers for this transcript (APP-1148)
                 foot.reset()
@@ -212,6 +215,7 @@ struct ConversationTranscript: View {
                 } else {
                     place.list.toEnd(animated: false)
                 }
+                place.list.setEndRoom(footRoom, animated: false)
                 consume()
             }
             .onDisappear {
@@ -246,6 +250,18 @@ struct ConversationTranscript: View {
 
     private func frame(of target: String) -> CGRect? {
         place.list.frame(of: target, holder: place.list.holder(of: target))
+    }
+
+    /// An alert's toast came, went or changed its height over the chat's foot (APP-1152): the end makes room for it. The
+    /// view going with it is FERB's own scroll: following the newest stays as it was, and the way back to the latest
+    /// doesn't show on the way.
+    private func makeRoom(_ room: CGFloat) {
+        let following = place.follow.following
+        place.follow.scrolledByFERB(at: Date(), settle: 0.6)
+        if following { foot.goingDown() }
+        place.list.setEndRoom(room, animated: !reduceMotion) { [place] in
+            if following { place.follow.follow() }
+        }
     }
 
     /// One row of the list, as the transcript draws it.
@@ -776,7 +792,7 @@ private struct AnswerView: View {
             }
             .transcriptAnchor(TranscriptTarget.answer(turn: turn.id))
         }
-        if turn.isProvisional {
+        if turn.showsDraftLine {
             Text("Draft · still responding")
                 .font(.system(size: 10)).foregroundStyle(Palette.secondary)
                 .accessibilityLabel("Provisional response. FERB is still responding.")

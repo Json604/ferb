@@ -56,7 +56,7 @@ final class OwnerAlertsTests: XCTestCase {
         XCTAssertTrue(archive.addNotice(id: "notice-1", text: "Something FERB noticed"))
     }
 
-    // decision: APP-1109
+    // decision: APP-1152
     func testTheToastIsTheNewestAndOnlyAnAlertWithAButtonOrAnUpdateAskWaitsForTheOwner() {
         let plain = OwnerAlert(id: "alert:a", text: "a", fromDaemon: true)
         let ask = OwnerAlert(id: "update-ask-0.29", text: "b", fromDaemon: false)

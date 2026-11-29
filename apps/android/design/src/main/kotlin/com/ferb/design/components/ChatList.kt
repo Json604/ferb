@@ -299,10 +299,12 @@ fun rememberChatFollow(list: LazyListState, lastKey: Any?, last: Any?, mine: Boo
         }
     }
     // the keyboard sliding in or out, the message box growing, a status line: the list's height changes on every frame
-    // of it. At the end, the end stays against the message box by a scroll of the difference (never a jump: PHN-670);
-    // scrolled up, nothing moves (the rows he reads stay where they are).
+    // of it; an alert's toast coming: the room at its end does (kb APP-1152). At the end, the end stays against the
+    // message box by a scroll of the difference (never a jump: PHN-670); scrolled up, nothing moves (the rows he reads
+    // stay where they are).
     LaunchedEffect(list) {
-        snapshotFlow { list.layoutInfo.viewportSize.height }.collect { if (follow.following && lastSeenKey != null && !follow.auto) follow.keepEnd() }
+        snapshotFlow { list.layoutInfo.viewportSize.height to list.layoutInfo.afterContentPadding }
+            .collect { if (follow.following && lastSeenKey != null && !follow.auto) follow.keepEnd() }
     }
     return follow
 }

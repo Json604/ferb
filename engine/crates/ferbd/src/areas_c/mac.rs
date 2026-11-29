@@ -152,9 +152,11 @@ extern "C" fn pass(
 
 impl ferb_device::selftest::Probes for Probes {
     fn dock_children(&mut self) -> Result<usize, Option<i32>> {
-        let Some(dock) = ferb_mac_hands::native::apps::running()
+        // The Dock is an agent, not a Regular app: looked up by its bundle id among every running app (selftest.py),
+        // never in the Regular apps' list, where it is never found ("Dock not running" on every Mac)
+        let Some(pid) = ferb_mac_hands::native::apps::pids_of("com.apple.dock")
             .into_iter()
-            .find(|a| a.bundle_id == "com.apple.dock")
+            .next()
         else {
             return Err(None);
         };
@@ -162,7 +164,7 @@ impl ferb_device::selftest::Probes for Probes {
         // SAFETY: plain CF calls on objects this function creates and releases once each; the attribute's value is
         // checked to be an array before it is counted.
         unsafe {
-            let element = ffi::AXUIElementCreateApplication(dock.pid);
+            let element = ffi::AXUIElementCreateApplication(pid);
             if element.is_null() {
                 return Err(None);
             }

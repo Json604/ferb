@@ -17290,3 +17290,53 @@ journal 307 left it (verified live). T-1357 records the stall.
 **Unverified / open.** The cause of the launch stall in macOS is inferred, not found. The replay's and the iPhone test's
 failures are taken as load timing because they pass alone; their difference was not seen. One stopped stand-in of
 mine (pid 44804, a temporary folder) is left: the auto-mode check refused ending it by pid.
+
+## 2026-11-30 · 310 · An alert's toast gets room at the chat's end; one grey line under a draft; the doctor's Dock self-test finds the Dock
+
+**Why (owner, 2026-11-30, "go with your rec." on journal 308's two open questions).** "Alert covering the waiting line:
+move the line up so a 6-second alert never hides it?" (APP-1152, superseding APP-1109's "no room of its own") and "Two
+grey lines stacked: hide 'Draft · still responding' while the waiting line shows?" (APP-1153, superseding APP-1151). Asked
+about `ferb doctor`'s three lines, I read each one's code; the `ax_read` line was a porting drift.
+
+**What.**
+- Mac: the transcript's end keeps the toast's height plus 4 pt as room while one shows (TranscriptList `setEndRoom`,
+  the toast measured in ChatBody). At the end the view glides up with it (0.3 s) and, as it goes, glides down first and
+  then drops the room, so nothing jumps; scrolled up, nothing in view moves. The glide is FERB's own scroll: following
+  stays as it was and the way-back arrow stays hidden on the way. `ConversationTurn.showsDraftLine` (no draft line
+  while the live line shows) draws the draft line.
+- Android: the chat list's end padding grows by the toast's height, eased; ChatFollow keeps the end when the end's
+  padding changes, as it does for the keyboard (ChatList.kt). Compose's list comes back down by itself as it shrinks:
+  tried with and without code for it. The fold drops the draft row while the live line shows.
+- iPhone: FollowingList takes `room` (a space above its end marker, so going to the end shows it), and goes to the end
+  when it changes while at the end; the fold as Android's.
+- Engine: the self-test looked for the Dock among the Regular apps (`apps::running`), where the Dock, an agent
+  (UIElement), never is, so it said "Dock not running" on every Mac. selftest.py asked
+  `runningApplicationsWithBundleIdentifier`; `apps::pids_of` now does the same over every running app. A drift from
+  Python, now fixed (Python was right).
+
+**The doctor's other two lines (read, nothing changed).** "insomnia.wakes_unavailable": the root helper isn't approved
+in Login Items. Keeping the Mac awake with the lid open, or on power, works without it. Two things need it: running
+with the lid closed on battery (the helper's lease, DMN-615's warning says so) and waking a sleeping Mac for a
+schedule. "device profile: 2 changed": the stored installed-app list (27 Nov) against a scan now. By version, Chrome
+157.0.8103.79 → 158.0.8127.37 and Epic Games Launcher 20.1.6 → 20.3.10 updated in place. The app watcher rescans apps
+added or removed, not an app updated in place. Learned cards note an app's version (`app_versions`); a rescan
+(setup) brings it up to date.
+
+**Evidence (checkout, stand-ins only, no live run).**
+- Mac: `WaitingLineNeighboursTests.testAnAlertToastAtTheFootWhileFerbWaits`, in the notch and the window, read in the
+  drawn list. The toast adds about 45 pt at the end, the view rises by the same and stays at its end. Dismissed, both
+  come back. Scrolled up 120 pt, the view doesn't move either way. The draft test asserts the draft line only without a
+  live line. 26 tests of the alert, scroll and waiting-line suites passed. The pictures (clash-2-toast-notch.png): the
+  line 4 pt above the toast.
+- Android: `an_alerts_toast_never_covers_the_waiting_line_at_the_chats_end` reads the drawn bounds. The line ends at
+  775 dp and the toast starts at 779 dp; when it goes, the line comes down 40 dp. It fails without the follow change (the
+  line at 798–815 dp under the toast at 779–819 dp). The draft golden was re-recorded without the draft row. design,
+  core and app suites: 558 tests, 0 failures.
+- iPhone: `apps/ios/tools/build.sh test` succeeded, ParityTests' draft order included.
+- Dock: `native::finds_the_dock_though_it_is_not_a_regular_app`, by hand on this Mac: Dock pid 673, absent from the
+  Regular list. Engine fmt and lint clean.
+
+**Unverified.** The iPhone's room has no drawn check (no iPhone test reads a scroll position) and the iPhone was not
+run. The Mac's animated glide never ran in a test: the tests' windows are offscreen, so the glide takes its instant
+path. The daemon's Accessibility read of the Dock was not run (the installed build's grant; doctor shows it after
+install). LIVE-1234 is the owner's.

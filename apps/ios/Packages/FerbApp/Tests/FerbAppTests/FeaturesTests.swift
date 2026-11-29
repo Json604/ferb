@@ -83,7 +83,7 @@ final class FeaturesTests: XCTestCase {
 
     /// The toast (kb APP-1109): the count opens the stack and closes it; the shown one leaves by itself after its six
     /// seconds in front of him (put away on every device), then the older one shows; an open stack never leaves.
-    // decision: APP-1109
+    // decision: APP-1152
     func testTheToastLeavesByItselfAfterItsSecondsUnlessTheStackIsOpen() async {
         session.unlocked()
         session.foreground(true)

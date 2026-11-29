@@ -410,8 +410,11 @@ public enum ChatModel {
         } else if t.card == nil {
             if let streaming = live?.streamingReply, !streaming.isBlank, t.answer == nil {
                 out.append(rich("\(e):answer", streaming, keep: false))
-                // FERB.app's `isProvisional`: a reply that isn't a task's, still coming
-                if t.taskId == nil { out.append(.small(key: "\(e):draft", text: "Draft · still responding", amber: false)) }
+                // FERB.app's `showsDraftLine`: a reply that isn't a task's, still coming; not while the turn's live line
+                // shows under it, one grey line at a time (kb APP-1153)
+                if t.taskId == nil && live?.line == nil {
+                    out.append(.small(key: "\(e):draft", text: "Draft · still responding", amber: false))
+                }
             } else if let a = t.answer {
                 answer(e, a, card: false, hidden: t.hidden, &out, taskId: t.taskId, status: nil)
             }

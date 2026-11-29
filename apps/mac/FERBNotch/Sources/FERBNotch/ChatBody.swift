@@ -15,6 +15,9 @@ struct ChatBodyView: View {
     @FocusState private var composerFocused: Bool
     /// The way back to the latest message (APP-1148): the transcript writes it, the chat's foot draws it.
     @StateObject private var foot = TranscriptFoot()
+    /// The alert toast's height while one shows, and the gap kept above it: the chat's end keeps that room (APP-1152).
+    @State private var toastHeight: CGFloat = 0
+    static let toastGap: CGFloat = 4
 
     var body: some View {
         content
@@ -108,7 +111,8 @@ struct ChatBodyView: View {
                 if model.showsTranscript {
                     ConversationTranscript(entries: model.visibleEntries, earlier: model.earlierEntries,
                                            questions: model.inlineQuestions, memoryImport: model.inlineMemoryImport,
-                                           model: model, foot: foot)
+                                           model: model, foot: foot,
+                                           footRoom: toastHeight > 0 ? toastHeight + Self.toastGap : 0)
                 } else if model.shownDayLoading {
                     // its first page on its way: the loader, in the chat's own height (APP-806)
                     ProgressView().controlSize(.small).accessibilityLabel("Loading messages")
@@ -118,15 +122,17 @@ struct ChatBodyView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            // FERB's alerts float over the chat's foot as a toast (APP-1109): no room of their own. The way back to the
-            // latest message (APP-1148) is centred just above the composer, and rises above the toast while one shows.
+            // FERB's alerts float over the chat's foot as a toast (APP-1109) with room of their own (APP-1152): at the
+            // end the newest lines rise above it as it comes. The way back to the latest message (APP-1148) is centred
+            // just above the composer, and rises above the toast while one shows.
             .overlay(alignment: .bottom) {
                 VStack(spacing: 0) {
                     if model.showsTranscript { TranscriptFootControl(foot: foot) }
                     // the toast keeps its place laid out while hidden (it fades and slides); only a shown one lifts
-                    // the control
+                    // the control and takes room
                     AlertToastView(model: model)
                         .frame(height: model.alerts.isEmpty ? 0 : nil, alignment: .bottom)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { toastHeight = $0 }
                 }
                 .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.4, bounce: 0.15),
                            value: model.alerts.isEmpty)

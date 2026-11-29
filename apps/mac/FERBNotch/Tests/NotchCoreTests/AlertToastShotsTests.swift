@@ -8,7 +8,7 @@ import XCTest
 /// runs when FERB_TOAST_SHOTS names a folder (never his screen).
 @MainActor
 final class AlertToastShotsTests: XCTestCase {
-    // decision: APP-1109
+    // decision: APP-1152
     func testTheToastDrawsCollapsedAndOpen() throws {
         let model = NotchModel(rpc: ScriptedRPC(), preferences: scratchDefaults("ferb-toast-shots"))
         model.receiveNotices([

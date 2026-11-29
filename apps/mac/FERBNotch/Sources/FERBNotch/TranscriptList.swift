@@ -195,7 +195,7 @@ final class TranscriptList: NSObject, NSTableViewDataSource, NSTableViewDelegate
         let row = rows[i]
         switch row {
         case .top: return Self.topSpace
-        case .bottom: return Self.endSpace
+        case .bottom: return Self.endSpace + endRoom
         default:
             if let known = measured[row.key] { return known }
             // An estimate, once given to the table, stays what the table has until the row is measured: the table asks
@@ -271,7 +271,7 @@ final class TranscriptList: NSObject, NSTableViewDataSource, NSTableViewDelegate
         }
         switch row {
         case .top: return Self.topSpace
-        case .bottom: return Self.endSpace
+        case .bottom: return Self.endSpace + endRoom
         case .loader: return 24 + Self.spacing
         case .question: return 150 + Self.spacing
         case let .memoryImport(card): return MemoryImportCardView.estimate(card) + Self.spacing
@@ -635,22 +635,70 @@ final class TranscriptList: NSObject, NSTableViewDataSource, NSTableViewDelegate
         move(to: y, animated: animated)
     }
 
-    private func move(to y: CGFloat, animated: Bool) {
+    /// `done`: once the view is there (at the animation's end, or at once).
+    private func move(to y: CGFloat, animated: Bool, done: (() -> Void)? = nil) {
         let target = min(max(0, y), most)
         if animated, framesCome, abs(target - clip.bounds.minY) < 2 * viewHeight {
             // the rows on the way measured first, so the animation shows them where they stand
             _ = prepare(CGPoint(x: 0, y: target))
-            NSAnimationContext.runAnimationGroup { context in
+            NSAnimationContext.runAnimationGroup({ context in
                 context.duration = 0.3
                 context.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 clip.animator().setBoundsOrigin(CGPoint(x: clip.bounds.minX, y: min(max(0, target), most)))
-            }
+            }, completionHandler: done.map { done in { MainActor.assumeIsolated { done() } } })
             scroll.reflectScrolledClipView(clip)
         } else {
             clip.scroll(to: CGPoint(x: clip.bounds.minX, y: target))
             scroll.reflectScrolledClipView(clip)
+            done?()
         }
         queueReport()
+    }
+
+    // MARK: - Room at the end
+
+    /// Room at the end of the list for what floats over the chat's foot (an alert's toast, APP-1152).
+    private(set) var endRoom: CGFloat = 0
+    /// Counts the room's changes, so a glide that finishes after a newer change leaves that one alone.
+    private var roomChange = 0
+
+    /// What floats over the chat's foot takes `room` of its own at the end (APP-1152). At the end the view goes with
+    /// it, a short glide (at once when `animated` is false or the display's frames don't come): the newest lines rise
+    /// above it as it comes and come back down as it goes, the view first and then the room, so nothing jumps.
+    /// Anywhere else nothing in view moves. `done` comes once the view is where it ends up.
+    func setEndRoom(_ room: CGFloat, animated: Bool, done: @escaping () -> Void = {}) {
+        let room = max(0, room.rounded())
+        guard abs(room - endRoom) > 0.5 else { done(); return }
+        roomChange += 1
+        let change = roomChange
+        guard width > 0, !rows.isEmpty else { endRoom = room; done(); return }
+        let end = atEnd, anchor = currentAnchor()
+        if room > endRoom || !end {
+            let from = clip.bounds.minY
+            endRoom = room
+            noteHeights(IndexSet(integer: rows.count - 1))
+            if end {
+                set(from)
+                move(to: most, animated: animated, done: done)
+            } else {
+                restore(anchor)
+                done()
+            }
+            tileNow()
+            queueReport()
+            return
+        }
+        // the room goes while the view is at the end: down by what goes first, then the room itself
+        let target = table.frame.height - (endRoom - room) - viewHeight
+        move(to: target, animated: animated) { [weak self] in
+            guard let self, change == self.roomChange else { return done() }
+            self.endRoom = room
+            self.noteHeights(IndexSet(integer: self.rows.count - 1))
+            self.restore(Anchor(key: nil, offset: 0, end: true))
+            self.tileNow()
+            self.queueReport()
+            done()
+        }
     }
 
     /// Whether an animated move can play: AppKit steps it on the display's frames, which a window off screen (the notch

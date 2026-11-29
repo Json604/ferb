@@ -18,6 +18,9 @@ public struct ConversationTurn: Identifiable, Codable, Equatable {
     public var artifacts: [URL] = []
     public var responseNotice: String?
     public var isProvisional: Bool { status == "working" && backendTaskID == nil && !answer.isEmpty }
+    /// "Draft · still responding" under a reply still coming, except while the turn's live line shows under it: one
+    /// grey line at a time, and that line already says FERB is at it (APP-1153).
+    public var showsDraftLine: Bool { isProvisional && liveLine == nil }
     /// The daemon's `request_id` for this message. Every contract event names it, so it ties events to this turn.
     public var requestID: String?
     /// The words an older daemon's `ack` carried (a canned phrase), kept as saved and never drawn (ORCH-570,

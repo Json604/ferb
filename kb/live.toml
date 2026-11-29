@@ -5389,3 +5389,12 @@ request = "In Terminal run /Applications/FERB.app/Contents/Resources/bin/ferb me
 pass = "The command is refused; one alert on the Mac and the phone says a program that isn't FERB.app tried to add something to FERB's memory and FERB refused it (the second try within the hour adds none); a test phone paired and removed shows an alert for each; the words are what you want (else say which)."
 decisions = ["DMN-623", "GATE-633"]
 sitting = "after this build is installed, about 4 minutes"
+
+[LIVE-1234]
+title = "An alert never covers FERB's waiting line, and one grey line shows under a draft"
+area = "app"
+surface = "FERB.app with this build (the notch chat and the chat window) and the phone"
+request = "Whenever an alert's card rises at the chat's foot (an update note, a phone asking to pair, FERB's warnings) while you are at the end of the chat, watch the last lines; once while FERB is still answering. Scroll up a little and let one come. And when FERB starts writing and then looks something up (\"what did I ask you yesterday?\"), watch under its words."
+pass = "At the end the chat glides up as the card rises: the last line (FERB's grey waiting line too) stays above it, nothing hidden; as it goes the chat glides back down; scrolled up nothing moves. Under a reply still being written while FERB looks something up there is one grey line (\"Reading earlier chats… · 2s\"), and \"Draft · still responding\" only once that line is gone."
+decisions = ["APP-1152", "APP-1153"]
+sitting = "whenever an alert next shows, about 2 minutes"

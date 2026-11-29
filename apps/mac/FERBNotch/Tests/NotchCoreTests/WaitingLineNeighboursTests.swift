@@ -69,16 +69,57 @@ final class WaitingLineNeighboursTests: XCTestCase {
         }
     }
 
-    // decision: APP-1150, APP-1109
+    /// An alert's toast takes room of its own at the chat's end (owner 2026-11-30, "go with your rec" on "move the line
+    /// up so a 6-second alert never hides it"): at the end the chat rises by the toast's height, the waiting line above
+    /// it, and comes back down as it goes; scrolled up, nothing in view moves. In the notch and in the window.
+    // decision: APP-1152, APP-1150
     func testAnAlertToastAtTheFootWhileFerbWaits() async throws {
-        let model = makeModel()
-        model.conversation = try TranscriptScrollProbeTests.archive(day: Date(), entries: 12)
-        waiting("And which of them open on Sunday?", "Weighing…", in: model)
-        model.showOwnAlert(id: "update-0.28.1", text: "Updated to 0.28.1")
-        let (host, window) = drawn(model, inWindow: false)
-        try await settle(host)
-        try shot(host, "clash-2-toast-notch.png")
-        withExtendedLifetime(window) {}
+        for inWindow in [false, true] {
+            let model = makeModel()
+            model.conversation = try TranscriptScrollProbeTests.archive(day: Date(), entries: 12)
+            let id = waiting("And which of them open on Sunday?", "Weighing…", in: model)
+            let (host, window) = drawn(model, inWindow: inWindow)
+            try await settle(host)
+            let scroll = try XCTUnwrap(probe.scrollView(in: host))
+            let clip = scroll.contentView
+            func place() throws -> (top: CGFloat, height: CGFloat, end: Bool) {
+                let height = try XCTUnwrap(scroll.documentView).frame.height
+                return (clip.bounds.minY, height, clip.bounds.maxY >= height - 1)
+            }
+            let before = try place()
+            XCTAssertTrue(before.end, "the chat opens at its end")
+            try shot(host, "clash-2-before-toast-\(inWindow ? "window" : "notch").png")
+
+            model.showOwnAlert(id: "update-0.28.1", text: "Updated to 0.28.1")
+            try await settle(host)
+            let shown = try place()
+            let room = shown.height - before.height
+            XCTAssertGreaterThan(room, 30, "the end keeps the toast's height")
+            XCTAssertEqual(shown.top - before.top, room, accuracy: 1, "at the end the chat rises by it")
+            XCTAssertTrue(shown.end, "and stays at its end")
+            XCTAssertEqual(turn(id, model).liveLine?.text, "Weighing…")
+            try shot(host, "clash-2-toast-\(inWindow ? "window" : "notch").png")
+
+            model.dismissAlert("update-0.28.1")
+            try await settle(host)
+            let gone = try place()
+            XCTAssertEqual(gone.height, before.height, accuracy: 1, "the room goes with the toast")
+            XCTAssertEqual(gone.top, before.top, accuracy: 1, "the chat comes back down")
+            XCTAssertTrue(gone.end)
+
+            // scrolled up: the toast comes and goes, the rows in view stay where they are
+            clip.scroll(to: CGPoint(x: 0, y: max(0, clip.bounds.minY - 120)))
+            scroll.reflectScrolledClipView(clip)
+            try await settle(host)
+            let up = clip.bounds.minY
+            model.showOwnAlert(id: "update-0.28.2", text: "Updated to 0.28.2")
+            try await settle(host)
+            XCTAssertEqual(clip.bounds.minY, up, accuracy: 0.5, "scrolled up, nothing in view moves")
+            model.dismissAlert("update-0.28.2")
+            try await settle(host)
+            XCTAssertEqual(clip.bounds.minY, up, accuracy: 0.5)
+            withExtendedLifetime(window) {}
+        }
     }
 
     // decision: APP-1150, APP-580, APP-1146
@@ -156,7 +197,7 @@ final class WaitingLineNeighboursTests: XCTestCase {
         withExtendedLifetime(window) {}
     }
 
-    // decision: APP-1150, APP-1151, ORCH-747, ORCH-772
+    // decision: APP-1150, APP-1153, ORCH-747, ORCH-772
     func testAHandOffsAckWithItsAnswerAndAReplyThatStreamedBeforeALookup() async throws {
         // a mixed message: the plain answer, a blank line, the ack, in one bubble; the planning line under it
         let mixed = makeModel()
@@ -180,10 +221,12 @@ final class WaitingLineNeighboursTests: XCTestCase {
             let words = try XCTUnwrap(probe.textViews(in: draftHost).first { $0.string == "Let me look at yesterday’s chat." })
             return words.convert(words.bounds, to: draftHost).minY
         }
+        XCTAssertTrue(turn(d, draft).showsDraftLine, "a draft with no live line says it is one")
         let before = try bubbleTop()
         draft.conversation.showProgress(id: d, text: "Reading earlier chats…", startedAt: Date().addingTimeInterval(-2),
                                         planning: true)
         XCTAssertTrue(turn(d, draft).isProvisional, "the reply is still a draft")
+        XCTAssertFalse(turn(d, draft).showsDraftLine, "one grey line at a time: the lookup's line, not the draft's")
         try await settle(draftHost)
         XCTAssertEqual(try bubbleTop(), before, accuracy: 0.5, "the lookup's line goes under the draft, never above it")
         try shot(draftHost, "clash-7-draft-then-lookup.png")

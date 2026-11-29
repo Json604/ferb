@@ -560,6 +560,16 @@ private fun ChatOf(vm: FerbViewModel, ui: UiState, temporary: com.ferb.app.Tempo
         // coming up never folds or unfolds what is on screen
         var tallest by remember { mutableIntStateOf(0) }
         val density = androidx.compose.ui.platform.LocalDensity.current
+        // an alert's toast takes room of its own at the chat's end (kb APP-1152): its height while one shows, eased in
+        // and out; at the end the chat rises above it and comes back down as it goes (ChatFollow keeps the end)
+        var toastHeight by remember { mutableIntStateOf(0) }
+        val reducedRoom = com.ferb.design.rememberReducedMotion()
+        val room by androidx.compose.animation.core.animateDpAsState(
+            with(density) { (if (ui.alerts.isNotEmpty()) toastHeight else 0).toDp() },
+            if (reducedRoom) androidx.compose.animation.core.snap()
+            else androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow),
+            label = "toast room",
+        )
         Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { if (it.height > tallest) tallest = it.height }) {
           CompositionLocalProvider(LocalChatViewport provides with(density) { tallest.toDp() }, LocalCardsLive provides !earlier,
               LocalQuestions provides questions, LocalBusy provides ui.busy, LocalQuoteLit provides lit) {
@@ -574,7 +584,7 @@ private fun ChatOf(vm: FerbViewModel, ui: UiState, temporary: com.ferb.app.Tempo
                 Modifier.fillMaxSize().testTag("chat-list"),
                 state = list,
                 // with the way to today always there, the end keeps room for it (kb PHN-698)
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = if (earlier) 64.dp else 12.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = (if (earlier) 64.dp else 12.dp) + room),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 // a row that arrives fades in where it lands, the others glide (kb PHN-624); a row that was there already
@@ -585,8 +595,9 @@ private fun ChatOf(vm: FerbViewModel, ui: UiState, temporary: com.ferb.app.Tempo
                 items(rows, key = { it.key }, contentType = { it::class }) { row -> Box(motionItem(arriving = row.key in arriving)) { ChatRowView(vm, today, olderLoading, row, host) } }
             }
             ChatOverlays(vm, list, rows, follow, earlier, today)
-            // FERB's alerts float over the chat's foot as a toast: no room of their own (kb APP-1109)
-            AlertToast(vm, ui, Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+            // FERB's alerts float over the chat's foot as a toast (kb APP-1109), with room of their own (kb APP-1152)
+            AlertToast(vm, ui, Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+                .onSizeChanged { if (it.height > 0) toastHeight = it.height })
           }
         }
         Composer(vm, draft, stringResource(R.string.chat_placeholder), Modifier.paddingOverBottom(insets, 8.dp, start = 16.dp, end = 16.dp), host, running,

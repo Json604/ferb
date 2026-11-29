@@ -409,8 +409,9 @@ object ChatModel {
                 // a reply as it streams: its words so far, read again for each piece (never kept: only the last one is)
                 streaming != null && t.answer == null -> {
                     out.add(rich("$e:answer", streaming, keep = false))
-                    // FERB.app's `isProvisional`: a reply that isn't a task's, still coming
-                    if (t.taskId == null) out.add(ChatRow.Line("$e:draft", "Draft · still responding", small = true))
+                    // FERB.app's `showsDraftLine`: a reply that isn't a task's, still coming; not while the turn's live
+                    // line shows under it, one grey line at a time (kb APP-1153)
+                    if (t.taskId == null && line == null) out.add(ChatRow.Line("$e:draft", "Draft · still responding", small = true))
                 }
                 else -> t.answer?.let { answer(e, it, false, t.hidden, out, t.taskId, null, quote = t.answerQuote) }
             }

@@ -318,6 +318,9 @@ public struct FollowingList<Value: Equatable, Rows: View, Over: View>: View {
     var reveal: ListReveal?
     var fade: CGFloat
     var still: Bool
+    /// Room at the end for what floats over the list's foot (an alert's toast, kb APP-1152): at the end the list goes
+    /// with it, so the last rows rise above it as it comes and come back down as it goes.
+    var room: CGFloat
     let jump: (ListScroll) -> ListJump?
     let over: (ListScroll) -> Over
     let rows: Rows
@@ -325,7 +328,7 @@ public struct FollowingList<Value: Equatable, Rows: View, Over: View>: View {
     static var endId: String { "list-end" }
 
     public init(end: ListEnd<Value>?, keys: [String], spacing: CGFloat = 12, padding: EdgeInsets, toEnd: Int = 0, reveal: ListReveal? = nil,
-                fade: CGFloat = 0, still: Bool = false, jump: @escaping (ListScroll) -> ListJump?,
+                fade: CGFloat = 0, still: Bool = false, room: CGFloat = 0, jump: @escaping (ListScroll) -> ListJump?,
                 @ViewBuilder over: @escaping (ListScroll) -> Over, @ViewBuilder rows: () -> Rows) {
         self.end = end
         self.keys = keys
@@ -335,6 +338,7 @@ public struct FollowingList<Value: Equatable, Rows: View, Over: View>: View {
         self.reveal = reveal
         self.fade = fade
         self.still = still
+        self.room = room
         self.jump = jump
         self.over = over
         self.rows = rows()
@@ -343,7 +347,7 @@ public struct FollowingList<Value: Equatable, Rows: View, Over: View>: View {
     public var body: some View {
         if still {
             // its own height (every row whole), its end at the bottom, what is above cut off (or dissolved)
-            VStack(spacing: spacing) { rows }.padding(padding).fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: spacing) { rows }.padding(padding).padding(.bottom, room).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .bottom).clipped()
                 .mask(ListFade(top: fade))
         } else {
@@ -358,6 +362,8 @@ public struct FollowingList<Value: Equatable, Rows: View, Over: View>: View {
                 ScrollView {
                     LazyVStack(spacing: spacing) {
                         rows
+                        // the room for what floats over the foot sits above the end, so the end in view shows it
+                        if room > 0 { Color.clear.frame(height: room).accessibilityHidden(true) }
                         // the end of the list: in view means he is at the end, and it is followed (PHN-628)
                         Color.clear.frame(height: 1).id(Self.endId)
                             .onAppear { scroll.atEnd = true; scroll.unseen = false }
@@ -365,6 +371,7 @@ public struct FollowingList<Value: Equatable, Rows: View, Over: View>: View {
                     }
                     .scrollTargetLayout()
                     .animation(FerbMotion.item.animation, value: keys)
+                    .animation(FerbMotion.item.animation, value: room)
                     .padding(padding)
                 }
                 .scrollPosition(id: $scroll.topKey, anchor: .top)
@@ -396,6 +403,8 @@ public struct FollowingList<Value: Equatable, Rows: View, Over: View>: View {
             }
             .animation(FerbMotion.item.animation, value: shown.map { "\($0.text ?? ""):\($0.label)" })
             .onChange(of: toEnd) { toEndNow(reader) }
+            // the room at the end came or went (kb APP-1152): at the end, the list goes with it; scrolled up, nothing moves
+            .onChange(of: room) { if scroll.atEnd { withAnimation(FerbMotion.item.animation) { reader.scrollTo(Self.endId, anchor: .bottom) } } }
             .onChange(of: reveal) { _, r in
                 guard let r else { return }
                 withAnimation(FerbMotion.item.animation) { reader.scrollTo(r.id, anchor: .center) }

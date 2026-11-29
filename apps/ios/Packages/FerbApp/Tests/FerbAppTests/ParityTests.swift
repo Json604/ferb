@@ -368,7 +368,7 @@ final class ParityTests: XCTestCase {
     /// FERB's live words from the Mac (its waiting words, a lookup's line) show as the live line under the typing dots,
     /// with its time as FERB.app writes it; the fixed words only until they come; under a hand-off's ack its planning
     /// line shows under the ack; a connection line is drawn the same way.
-    // decision: PHN-852, APP-1151
+    // decision: PHN-852, APP-1153
     func testTheMacsLiveWordsShowAsALineUnderTheDots() throws {
         var v = try view([entry("m1", "message", "r1", ["text": "can you store a password for me?", "attachments": [String](),
                                                          "hidden": [String]()], task: nil, state: "working")])
@@ -406,13 +406,17 @@ final class ParityTests: XCTestCase {
         v.live = [connection]
         rows = ChatModel.rows(v)
         XCTAssertEqual(marks(rows), ["dots+thinking", "line:Reconnected to the service"])
-        // a lookup's line while FERB's first words are still a draft: last, under the draft, never above it
+        // a lookup's line while FERB's first words are still a draft: last, right under the draft, never above it; the
+        // draft's own line waits until it goes, one grey line at a time (kb APP-1153)
         var draft = lv
         draft.typing = false
         draft.streamingReply = "Let me look at yesterday’s chat."
         draft.line = LiveLine(text: "Reading earlier chats…", startedAt: "2026-01-02T09:00:00+00:00", planning: true)
         v.live = [draft]
-        XCTAssertEqual(marks(ChatModel.rows(v)), ["answer", "draft", "line:Reading earlier chats…"])
+        XCTAssertEqual(marks(ChatModel.rows(v)), ["answer", "line:Reading earlier chats…"])
+        draft.line = nil
+        v.live = [draft]
+        XCTAssertEqual(marks(ChatModel.rows(v)), ["answer", "draft"])
         // the live line's time as FERB.app's LiveLineView writes it
         XCTAssertEqual([0, 2, 59, 185, 3720].map(lineElapsedText), ["0s", "2s", "59s", "3m 05s", "1h 02m"])
     }

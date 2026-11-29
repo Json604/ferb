@@ -35,6 +35,22 @@ fn lists_running_apps_and_windows() {
     );
 }
 
+/// The doctor's self-test reads the Dock, which is an agent, not a Regular app: found by its bundle id among every
+/// running app, never missed as "Dock not running".
+#[test]
+#[ignore = "reads this Mac: run by hand"]
+fn finds_the_dock_though_it_is_not_a_regular_app() {
+    let pids = native::apps::pids_of("com.apple.dock");
+    assert!(!pids.is_empty(), "the Dock runs in a logged-in session");
+    assert!(
+        !native::apps::running()
+            .iter()
+            .any(|a| a.bundle_id == "com.apple.dock"),
+        "the Regular apps' list never has it (why the old lookup failed)"
+    );
+    println!("Dock pid {:?}", pids);
+}
+
 #[test]
 #[ignore = "reads this Mac: run by hand (needs Accessibility for the test binary to see a title)"]
 fn reads_the_frontmost_apps_window_title() {

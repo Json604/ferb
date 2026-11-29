@@ -329,6 +329,8 @@ struct ChatView: View {
     let picking: Picking
     @Environment(\.skyInk) private var ink
     @State private var tallest: CGFloat = 0
+    /// The alert toast's height while one shows: the chat's end keeps that room (kb APP-1152).
+    @State private var toastHeight: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -402,6 +404,8 @@ struct ChatView: View {
                               // in view (kb PHN-770)
                               // or a tap on a quote: the quoted message (kb APP-1146)
                               toEnd: model.chatToEnd, reveal: model.chatReveal.map { ListReveal(id: $0.id, n: $0.n) },
+                              // an alert's toast takes room of its own at the end: the last rows rise above it (kb APP-1152)
+                              room: model.ui.alerts.isEmpty ? 0 : toastHeight,
                               jump: { s in
                                   let jump = ChatJump.of(atEnd: s.atEnd, unseen: s.unseen, shownDay: shownDay(s), endDay: endDay, earlier: earlier)
                                   if jump == .none { return nil }
@@ -420,8 +424,13 @@ struct ChatView: View {
                                           .transition(.motionItem)
                                           .accessibilityIdentifier("sticky-day")
                                   }
-                                  // FERB's alerts float over the chat's foot as a toast: no room of their own (kb APP-1109)
-                                  AlertToastView(model: model).padding(.horizontal, 16).padding(.bottom, 8)
+                                  // FERB's alerts float over the chat's foot as a toast (kb APP-1109), with room of
+                                  // their own at the list's end (kb APP-1152)
+                                  AlertToastView(model: model)
+                                      .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { h in
+                                          if h > 0 { toastHeight = h }
+                                      }
+                                      .padding(.horizontal, 16).padding(.bottom, 8)
                                       .frame(maxHeight: .infinity, alignment: .bottom)
                               }) {
                     ForEach(rows) { row in

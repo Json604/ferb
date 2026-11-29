@@ -336,7 +336,7 @@ class ShownTest {
     /** FERB's live words from the Mac (its waiting words, a lookup's line) show as the live line under the typing dots,
      * with its time as FERB.app writes it; the fixed words only until they come; under a hand-off's ack its planning line
      * shows under the ack; a connection line is drawn the same way. */
-    // decision: PHN-852, APP-1151
+    // decision: PHN-852, APP-1153
     @Test
     fun the_macs_live_words_show_as_a_line_under_the_dots() {
         val v = Parity.view(message("m1", "r1", "can you store a password for me?", task = null))
@@ -364,13 +364,16 @@ class ShownTest {
         val c = connection.indexOfFirst { it is ChatRow.Typing }
         assertTrue((connection[c] as ChatRow.Typing).thinking)
         assertEquals("Reconnected to the service", (connection[c + 1] as ChatRow.Line).text)
-        // a lookup's line while FERB's first words are still a draft: last, under the draft, never above it
+        // a lookup's line while FERB's first words are still a draft: last, right under the draft, never above it; the
+        // draft's own line waits until it goes, one grey line at a time (kb APP-1153)
         val draft = ChatModel.rows(v.copy(live = listOf(lv.copy(typing = false, streamingReply = "Let me look at yesterday's chat.",
             line = com.ferb.mobile.LiveLine("Reading earlier chats…", "2026-01-02T09:00:00+00:00", planning = true)))))
-        val draftAt = draft.indexOfFirst { it.key.endsWith(":draft") }
         val lineAt = draft.indexOfFirst { it.key.endsWith(":line") }
-        assertTrue("the draft and its line: $draft", draftAt > draft.indexOfFirst { it.key.endsWith(":answer") } && lineAt == draftAt + 1)
+        assertTrue("the line under the draft: $draft", lineAt == draft.indexOfFirst { it.key.endsWith(":answer") } + 1)
+        assertTrue("no draft line beside it: $draft", draft.none { it.key.endsWith(":draft") })
         assertEquals("Reading earlier chats…", (draft[lineAt] as ChatRow.Line).text)
+        val after = ChatModel.rows(v.copy(live = listOf(lv.copy(typing = false, streamingReply = "Let me look at yesterday's chat."))))
+        assertTrue("the lookup over, the draft says it is one: $after", after.any { it.key.endsWith(":draft") })
         // the live line's time as FERB.app's LiveLineView writes it
         assertEquals(listOf("0s", "2s", "59s", "3m 05s", "1h 02m"),
             listOf(0L, 2L, 59L, 185L, 3720L).map { com.ferb.design.components.lineElapsed(it) })

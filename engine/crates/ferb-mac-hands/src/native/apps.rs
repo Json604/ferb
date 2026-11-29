@@ -44,6 +44,19 @@ fn running_all() -> Vec<(Retained<NSRunningApplication>, Option<String>, i32)> {
         .collect()
 }
 
+/// The process ids of every running copy of `bundle_id`, whatever its activation policy (NSRunningApplication's
+/// runningApplicationsWithBundleIdentifier, as selftest.py's Dock lookup): the Dock and other agents are not Regular
+/// apps, so [`running`] never lists them.
+pub fn pids_of(bundle_id: &str) -> Vec<i32> {
+    objc2::rc::autoreleasepool(|_| {
+        running_all()
+            .into_iter()
+            .filter(|(_, b, _)| b.as_deref() == Some(bundle_id))
+            .map(|(_, _, p)| p)
+            .collect()
+    })
+}
+
 /// apps.py:17: the Regular apps with a bundle id.
 pub fn running() -> Vec<RunningApp> {
     objc2::rc::autoreleasepool(|_| {

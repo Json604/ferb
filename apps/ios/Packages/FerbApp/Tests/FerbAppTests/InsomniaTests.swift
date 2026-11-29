@@ -82,7 +82,7 @@ final class InsomniaTests: XCTestCase {
     }
 
     /// How it ended is the Mac's alert on every device (kb APP-1108, APP-1109): the app adds no note of its own.
-    // decision: APP-980, APP-1109
+    // decision: APP-980, APP-1152
     func testHowItEndedIsNotSaidAgainByTheApp() async {
         rig.session.foreground(true)
         let vm = rig.model()

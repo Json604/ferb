@@ -4627,7 +4627,8 @@ paths = ["engine/crates/ferb-daemon/src/insomnia.rs", "engine/crates/ferb-daemon
 title = "FERB's alerts are a toast over the chat's foot that leaves by itself"
 by = "agent"
 date = 2026-11-21
-status = "active"
+status = "superseded"
+superseded_by = "APP-1152"
 rule = "For APP-1105, refining APP-1107's look. The newest alert rises in as a small card over the bottom of the chat (no room of its own): mark, words, then \"N alerts\" and × on its first line. \"N alerts\" opens the stack (each alert with its ×) and closes it. After six seconds in front of the owner (chat shown, stack closed, pointer off it) it is put away on every device and the next shows; one with a button or an update that asks first stays. Phones mirror it."
 why = "The owner's words of 2026-11-21: \"aling N tasks adn cross, also make it clickbale on n tasks to exapnd, make it like a toaster\"."
 evidence = "OwnerAlertsTests, OwnerAlertsModelTests (lapse, needs-owner, no return after put away), AlertToastShotsTests (by hand: the PNGs)."
@@ -4969,7 +4970,34 @@ live = ["LIVE-1226"]
 title = "The turn's live line is the last thing on FERB's side of the turn"
 by = "agent"
 date = 2026-11-29
-status = "active"
+status = "superseded"
+superseded_by = "APP-1153"
 rule = "For APP-1150, APP-579. The turn's one live line (a connection line, FERB's waiting words, a lookup's line, a hand-off's planning line) is drawn last on FERB's side of its turn: under the dots, under a hand-off's ack, and under a reply still being written and its \"Draft · still responding\" line. The phones' fold puts it last in the turn's rows the same way (PHN-852)."
 why = "Checked beside its neighbours as the owner asked when approving B (\"make sure they dont clash with another wording placemntes\"): a lookup's line after FERB's first words was drawn above the draft bubble it follows."
 paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift"]
+
+[APP-1152]
+title = "An alert's toast has room of its own at the chat's end"
+by = "owner"
+date = 2026-11-30
+status = "active"
+words = "go with your rec."
+words_source = "Owner 2026-11-30, asked: \"Alert covering the waiting line: move the line up so a 6-second alert never hides it? I recommend yes.\""
+rule = "Supersedes APP-1109, keeping all of it but its float: the newest alert's toast rises in over the chat's foot and the chat's end keeps its height as room. At the end, the newest lines (the waiting line too) rise above it as it comes and come back down as it goes, a short glide (at once under Reduce Motion); scrolled up, nothing in view moves. The rest as APP-1109: mark, words, \"N alerts\" and ×, the stack, six seconds in front of the owner. Phones match."
+supersedes = ["APP-1109"]
+why = "For its six seconds the toast covered the dots' lower half and the whole waiting line (journal 308's check beside its neighbours)."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ChatBody.swift", "apps/mac/FERBNotch/Sources/FERBNotch/TranscriptList.swift", "apps/mac/FERBNotch/Sources/NotchCore/OwnerAlerts.swift"]
+live = ["LIVE-1234"]
+
+[APP-1153]
+title = "One grey line at a time: no draft line while the live line shows"
+by = "owner"
+date = 2026-11-30
+status = "active"
+words = "go with your rec."
+words_source = "Owner 2026-11-30, asked: \"Two grey lines stacked: hide 'Draft · still responding' while the waiting line shows? I recommend yes.\""
+rule = "Supersedes APP-1151, keeping it: the turn's one live line is drawn last on FERB's side of its turn. While it shows under a reply still being written, that reply's \"Draft · still responding\" line is not drawn; when the live line goes, the draft line is back until the reply ends. The phones' folds the same (PHN-852)."
+supersedes = ["APP-1151"]
+why = "Two grey lines stacked under a draft said the same thing twice; the live line already says FERB is still at it."
+paths = ["apps/mac/FERBNotch/Sources/NotchCore/ConversationArchive.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift"]
+live = ["LIVE-1234"]

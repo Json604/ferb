@@ -150,7 +150,7 @@ class InsomniaTest {
     }
 
     /** How it ended is the Mac's alert on every device (kb APP-1108, APP-1109): the app adds no note of its own. */
-    // decision: APP-980, APP-1109
+    // decision: APP-980, APP-1152
     @Test
     fun how_it_ended_is_not_said_again_by_the_app() {
         session.foreground(true)

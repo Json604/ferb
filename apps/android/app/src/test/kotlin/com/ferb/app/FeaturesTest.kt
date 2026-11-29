@@ -147,7 +147,7 @@ class FeaturesTest {
     }
 
     /** FERB's alerts (the owner, 2026-11-21): above the message box, the newest first, never in the chat; × puts one away. */
-    // decision: APP-1105, PHN-791, APP-1109
+    // decision: APP-1105, PHN-791, APP-1152
     @Test
     fun the_newest_alert_shows_above_the_box_and_dismissing_it_hides_it_at_once_and_tells_the_mac() {
         session.unlocked()
@@ -177,7 +177,7 @@ class FeaturesTest {
 
     /** The toast (kb APP-1109): the count opens the stack and closes it; the shown one leaves by itself after its six
      *  seconds in front of him (put away on every device), then the older one shows; an open stack never leaves. */
-    // decision: APP-1109
+    // decision: APP-1152
     @Test
     fun the_toast_leaves_by_itself_after_its_seconds_unless_the_stack_is_open() {
         session.unlocked()
