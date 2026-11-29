@@ -16564,3 +16564,80 @@ Python's; the connection checks keep their own loop.
 **Unverified / open.** No real model call, no live run. Not re-checked kind by kind: the gateway's redaction at
 capture (one path for every tool result) and the planner blocks' (shared by the three chat-turn kinds). A dropped
 learning call's usage at the end is still lost (its callback goes with the call); its run is ended.
+
+## 2026-11-29 · 301 · A Codex program started ahead of the owner's message, the version checked once (ORCH-764, RUN-494)
+
+**Why (owner, 2026-11-29).** ORCH-744 dropped every program made ahead after the old keeper failed live on Claude
+Code; shown that a fresh Codex program's first request waits about 1.2 s for its account check, he reopened it for
+Codex: "if you wanna try that then sure you can if you can make it actually work", with his idle limit of 2026-11-26
+("5 minutes is the program uptime") and "i agree with version check fix too". No real model call in this entry.
+
+**What.**
+- The version check (a drift from Python, fixed): `ensure_version` remembers a checked binary in `Host::caches`, but
+  ferbd's factory built `Host::system()` (new caches) for every build, so every Codex run spawned `codex --version`
+  again (20-170 ms; the lab's first run: 109 ms). RealFactory now holds one `codex_caches` (compose/runtimes.rs:238)
+  and every build's host shares it (`codex_host`, :244), as Python's module global did.
+- The spare (ferb-runtimes codex/spare.rs, new): `spawn_spare` (:250) is today's start up to `initialize`: the run's
+  own folder (lock, Codex home, work folder; `new_folder`, stream.rs:615), FERB's sign-in copied, the app-server with
+  the command line and environment the call would use (`program`, stream.rs:674, shared with today's path) and
+  `initialize` sent and answered by its own task (`life`, :197), which then reads both pipes while it waits (stdout
+  kept for the run, stderr's lines dropped: no model request can come before a turn). No thread and no run token:
+  Codex starts the MCP server only with `thread/start` or `thread/resume` (measured), so the token, written at the
+  take before the thread (stream.rs:846), is the one the MCP server reads.
+- `Spares::take` (:430) hands one over only for the same settings key (argv and environment with a stand-in folder,
+  plus the catalog's sources, `key_of` :157) and when `refusal` (:472) finds none of: its program ended, past the
+  idle limit, FERB's sign-in not the bytes it copied, argv or environment not exactly the call's with its own folder.
+  A refused one is ended and the call starts as today (the run's state says `spare: {taken: false, why}`).
+- `start_stream` (stream.rs:726) is one path: a taken spare's folder, sign-in bytes and program replace the folder,
+  sign-in copy, spawn and `initialize` (step `spare` instead of `files`, `spawn`, `initialize`; request ids go on
+  from 1); everything after is today's: the same `attach` (:909: the only stdout and stderr readers, the item gate,
+  the catalog check), `open_turn` (:933: the fixed thread resumed or a new one, the turn, the call timer begun at the
+  turn), cancel, clean-up, T-1349's `Abandoned`, the overall limit (counted from the take).
+- When: after each start of a call that takes spares, taken or not (`refill`, stream.rs:499: so the first message of
+  a session leaves one too; the owner was shown "after each message takes one"), and on `prepare`, a no-op method of
+  the shared interface (`Adapter::prepare` run.rs:64, `ModelRuntime::prepare` ports.rs:123, forwarded by
+  `WorkerRuntime`) that Codex implements; `Runtimes::prepare_front_door` (ferb-daemon runtimes mod.rs:689) is the
+  engine side of "he starts typing and none is ready" (the RPC and the app's signal are not built). At most one per
+  settings key. Which calls: `takes_spares` (mod.rs:127): the front door's run on Codex only; every other call and
+  every other runtime is unchanged (Claude Code starts its MCP server at spawn; ORCH-744's rule stands for it).
+- Ending one (`end`, :310): its input closed (Codex ends on end of input, its MCP children with it), killed after
+  2 s, a sign-in Codex refreshed meanwhile published (`save_refresh`, now a free function shared with the run), its
+  folder removed. On the idle limit (`expire`, a 5-minute timer per spare), a refusal, and the daemon's stop
+  (`Factory::shutdown`, mod.rs:119; RealFactory's closes them all; GroupB's shutdown calls it). The stale-run sweep
+  leaves a spare's folder (it holds its lock).
+
+**What a taken run keeps, against today's path.** The same argv (checked equal), environment, sandbox and approval
+settings, disabled features, catalog, effort, compaction setting, MCP server and token file path, sign-in copy and
+refresh publishing, thread (RUN-488's fixed id, a fresh Codex home holding only the two-line template, so nothing
+carried between messages), turn parameters, readers, item gate, tool-catalog check, usage and RUN-477's unreported
+usage, timing (CallTimer from the take; runtime_ms is turn to request), overall limit, cancel and T-1349 clean-up.
+Different: start_steps (`spare` in place of `files`, `spawn`, `initialize`), the state's `spare` fact, and what the
+program wrote between `initialize` and the take reaches the run's reader at once (a request to FERB in it still ends
+the run).
+
+**Evidence.** ferb-runtimes tests/codex_spare.rs, 12 tests on a fake app-server (in process, tokio's paused clock):
+the version once for runtimes sharing caches (3 for 3 with their own); a message takes the spare (one `initialize`
+ever, the token absent until the take and the take's token at `thread/resume`, steps, timing keys, clean-up, one
+refilled); a request the spare's program made while it waited ends the run; two taken spares carry no history; a
+changed sign-in, other settings (effort, environment, no run token) and an ended program are not taken; the idle
+limit ends one (input closed, folder gone); a start that found none leaves one and never two; a runtime without
+spares neither takes nor leaves one; a stop and a start dropped mid-take clean up; the daemon's stop leaves no program
+or folder and starts none after. Shown failing with each part removed (the sign-in check, the refill, a thread made
+ahead, the idle timer). ferb-daemon b_runtimes.rs: only the front door on Codex takes spares, on all five runtimes;
+`prepare_front_door` builds the front door's runtime and calls prepare, with no start. ferbd runtimes.rs: every build
+shares the daemon's caches. The RUN-490 and RUN-493 guards pass unchanged.
+Measured (keepalive lab, by hand; its driver test was not kept): the engine's front-door run on the copy of FERB.app's
+pinned Codex 0.166.0 against the lab's fake upstream, refuse-all proxy (no attempts), account check delayed 1.2 s,
+5 runs each, 3 s apart: message to first model request median 1835 ms fresh (1728-2998), 414 ms taken (388-429);
+without the delay 927 ms and 303 ms. Every MCP server read its own message's token at its start; nothing was left in
+the temporary folder after the stop. On a taken run the only account check before the request is the refilled
+spare's (in parallel), never the run's.
+
+**Rates.** One idle Codex program (about 120 MB, no network while idle, measured in the research) for up to 5 minutes
+after each front-door message; one more account check per spare that expires unused (a light user's 10 spread
+messages a day: about 10; a heavy user's chained messages: none beyond today's one per message). No model call.
+
+**Unverified / open.** No live check on FERB.app (one to add: two messages a minute apart, the second's
+`spare.taken` and its first-request time in the trace). The typing RPC and the app's signal (another change). An
+effort or environment change leaves the old spare until its 5 minutes. Whether the refill, starting while the taken
+run's first request is in flight, slows it on a busy Mac (on the lab's Mac: not measurably).

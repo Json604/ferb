@@ -118,6 +118,9 @@ pub trait ModelRuntime: Send + Sync {
         request: &'a ModelRequest,
         run_token: &'a str,
     ) -> BoxFuture<'a, Result<StartedRun, Error>>;
+    /// RUN-494: get ready for a call like this one before it comes (`with_token`: it will be given a run token);
+    /// nothing by default. Never a model call.
+    fn prepare(&self, _with_token: bool) {}
 }
 
 /// The part of the supervisor's `_Tree` the worker reads and writes. Python reads these attributes directly; the

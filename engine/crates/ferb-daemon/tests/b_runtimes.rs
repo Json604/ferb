@@ -98,6 +98,9 @@ impl Adapter for Scripted {
     fn name(&self) -> &str {
         "scripted"
     }
+    fn prepare(&self, with_token: bool) {
+        self.0 .0.log(json!(["prepare", with_token]));
+    }
     fn start<'a>(
         &'a self,
         task: &'a Task,
@@ -1344,4 +1347,64 @@ fn gaps_answered(data: &mut Map<String, Value>) {
             *v = Value::String(ferb_py::json::dumps(&Value::Object(report)));
         }
     }
+}
+
+/// RUN-494 (the owner's ORCH-764): only the front door's run on Codex takes an app-server started ahead and leaves
+/// one for the next message; every other call on every runtime starts its program fresh. And the front door's
+/// runtime is made ready (its adapter's `prepare`, with a run token as the front door has) without a model call.
+// decision: RUN-494, ORCH-764
+#[test]
+fn only_the_front_doors_codex_run_takes_spares_and_it_can_be_made_ready_ahead() {
+    use runtimes::cache;
+    let st = signed_in_everywhere();
+    let area = Runtimes::new(st.home.host.clone(), st.deps.clone());
+    for rt in ferb_runtimes::catalog::CATALOG.iter() {
+        for call in cache::MODEL_CALLS.iter() {
+            let (b, _) = area
+                .build_runtime(
+                    rt.name,
+                    call.role,
+                    call.mode,
+                    &[],
+                    &call.form.schema(),
+                    None,
+                    rt.default_model,
+                    "",
+                )
+                .unwrap();
+            assert_eq!(
+                runtimes::takes_spares(&b),
+                rt.name == "codex" && call.name == "front door",
+                "{} on {}",
+                call.name,
+                rt.name
+            );
+        }
+    }
+    let st = signed_in_with("[role_models]\norchestrator = {runtime = \"codex\"}\n");
+    let area = Runtimes::new(st.home.host.clone(), st.deps.clone());
+    area.prepare_front_door().expect("built");
+    let log = st.world.0.log.lock().unwrap().clone();
+    let built: Vec<&Value> = log.iter().filter(|e| e[0] == "build").collect();
+    assert_eq!(built.len(), 1);
+    assert_eq!(
+        (
+            &built[0][1]["name"],
+            &built[0][1]["role"],
+            &built[0][1]["mode"]
+        ),
+        (
+            &json!("codex"),
+            &json!("orchestrator"),
+            &json!("supervisor")
+        )
+    );
+    assert!(runtimes::takes_spares(
+        &area
+            .make_runtime("orchestrator", "supervisor", &[], &Value::Null, None)
+            .unwrap()
+            .0
+    ));
+    assert_eq!(log.last(), Some(&json!(["prepare", true])));
+    assert!(!log.iter().any(|e| e[0] == "start"), "no model call");
 }

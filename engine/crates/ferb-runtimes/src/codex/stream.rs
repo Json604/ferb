@@ -3,7 +3,7 @@
 //! notifications, the stderr reader that checks the request trace's tool catalog, the item gate, and the clean-up
 //! that kills and reaps the app-server, publishes a refreshed sign-in and removes the run's folder.
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::fs;
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
@@ -34,11 +34,53 @@ pub const INTERRUPT_WAIT_S: f64 = 2.0;
 pub const LINE_LIMIT: usize = 64 * 1024 * 1024;
 
 type Waiter = oneshot::Sender<Result<Value, RuntimeError>>;
+/// An app-server's output pipe.
+pub(super) type Read = Box<dyn AsyncRead + Send + Unpin>;
+/// An app-server's input pipe.
+pub(super) type Write = Box<dyn AsyncWrite + Send + Unpin>;
 
-struct Auth {
-    source: PathBuf,
-    copy: PathBuf,
-    original: Vec<u8>,
+/// FERB's sign-in (`source`), the run's own copy Codex reads and refreshes, and the bytes copied.
+pub(super) struct Auth {
+    pub(super) source: PathBuf,
+    pub(super) copy: PathBuf,
+    pub(super) original: Vec<u8>,
+}
+
+/// codex_stream.py `_save_refresh`: a refreshed login goes back only while the source is still the one copied.
+pub(super) fn save_refresh(auth: &mut Auth) {
+    let Ok(refreshed) = fs::read(&auth.copy) else {
+        return;
+    };
+    if refreshed == auth.original {
+        return;
+    }
+    let parsed = std::str::from_utf8(&refreshed)
+        .ok()
+        .and_then(|t| ferb_py::json::loads(t).ok());
+    if !matches!(parsed, Some(Value::Object(_))) {
+        return;
+    }
+    if fs::read(&auth.source).ok().as_deref() != Some(auth.original.as_slice()) {
+        return; // another run or login owns the newer credentials
+    }
+    let Some(parent) = auth.source.parent() else {
+        return;
+    };
+    let Ok(mut tmp) = tempfile::Builder::new()
+        .prefix(".ferb-auth-refresh-")
+        .tempfile_in(parent)
+    else {
+        return;
+    };
+    use std::io::Write;
+    if tmp.write_all(&refreshed).is_err() || tmp.flush().is_err() {
+        return;
+    }
+    if fs::read(&auth.source).ok().as_deref() == Some(auth.original.as_slice())
+        && tmp.persist(&auth.source).is_ok()
+    {
+        auth.original = refreshed;
+    }
 }
 
 struct State {
@@ -73,7 +115,7 @@ pub struct CodexRun {
     st: Mutex<State>,
     auth: Mutex<Option<Auth>>,
     proc: Mutex<Option<Arc<dyn ProcControl>>>,
-    stdin: tokio::sync::Mutex<Option<Box<dyn AsyncWrite + Send + Unpin>>>,
+    stdin: tokio::sync::Mutex<Option<Write>>,
     notes_tx: mpsc::UnboundedSender<Result<Value, RuntimeError>>,
     notes_rx: tokio::sync::Mutex<mpsc::UnboundedReceiver<Result<Value, RuntimeError>>>,
     checked: watch::Sender<bool>,
@@ -241,42 +283,11 @@ impl CodexRun {
         out
     }
 
-    /// codex_stream.py `_save_refresh`: a refreshed login goes back only while the source is still the one copied.
+    /// codex_stream.py `_save_refresh` on this run's sign-in ([`save_refresh`]).
     fn save_refresh(&self) {
         let mut guard = self.auth.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(auth) = guard.as_mut() else { return };
-        let Ok(refreshed) = fs::read(&auth.copy) else {
-            return;
-        };
-        if refreshed == auth.original {
-            return;
-        }
-        let parsed = std::str::from_utf8(&refreshed)
-            .ok()
-            .and_then(|t| ferb_py::json::loads(t).ok());
-        if !matches!(parsed, Some(Value::Object(_))) {
-            return;
-        }
-        if fs::read(&auth.source).ok().as_deref() != Some(auth.original.as_slice()) {
-            return; // another run or login owns the newer credentials
-        }
-        let Some(parent) = auth.source.parent() else {
-            return;
-        };
-        let Ok(mut tmp) = tempfile::Builder::new()
-            .prefix(".ferb-auth-refresh-")
-            .tempfile_in(parent)
-        else {
-            return;
-        };
-        use std::io::Write;
-        if tmp.write_all(&refreshed).is_err() || tmp.flush().is_err() {
-            return;
-        }
-        if fs::read(&auth.source).ok().as_deref() == Some(auth.original.as_slice())
-            && tmp.persist(&auth.source).is_ok()
-        {
-            auth.original = refreshed;
+        if let Some(auth) = guard.as_mut() {
+            save_refresh(auth);
         }
     }
 
@@ -411,20 +422,20 @@ fn is_os_error(r: &Raised) -> bool {
 
 /// Reads newline-ended lines, each at most LINE_LIMIT bytes before its newline (asyncio's StreamReader with
 /// `limit`): a longer line is dropped whole and reported once.
-struct Lines<R> {
+pub(super) struct Lines<R> {
     inner: R,
     buf: Vec<u8>,
     eof: bool,
 }
 
-enum Line {
+pub(super) enum Line {
     Text(Vec<u8>),
     TooLong,
     Eof,
 }
 
 impl<R: AsyncRead + Unpin> Lines<R> {
-    fn new(inner: R) -> Self {
+    pub(super) fn new(inner: R) -> Self {
         Lines {
             inner,
             buf: Vec::new(),
@@ -432,7 +443,15 @@ impl<R: AsyncRead + Unpin> Lines<R> {
         }
     }
 
-    async fn next(&mut self) -> std::io::Result<Line> {
+    /// The same reader with `front` (whole lines read earlier) to be read again first.
+    pub(super) fn unread(mut self, mut front: Vec<u8>) -> Self {
+        front.append(&mut self.buf);
+        self.buf = front;
+        self
+    }
+
+    /// The next line. Dropped while it waits, it loses nothing it read (a line over the limit aside).
+    pub(super) async fn next(&mut self) -> std::io::Result<Line> {
         let mut skipping = false;
         loop {
             if let Some(i) = self.buf.iter().position(|b| *b == b'\n') {
@@ -474,7 +493,11 @@ pub async fn start(
     check_input(&request.context())?;
     ensure_version(rt).await?;
     let version = steps.mark("version");
-    let (run, held) = start_stream(rt, task, request, run_token).await?;
+    let (run, held, spare) = start_stream(rt, task, request, run_token).await?;
+    if rt.spare {
+        // RUN-494: after each such start, one started ahead for the next call like it
+        super::spare::refill(rt, rt.mode == Mode::Worker || !run_token.is_empty());
+    }
     let mut start_steps = Map::new();
     start_steps.insert("version".into(), json!(version));
     for (k, v) in held {
@@ -487,6 +510,9 @@ pub async fn start(
     state.insert("context_role".into(), json!(ctx_role));
     if let Some(t) = run.token_file.lock().ok().and_then(|t| t.clone()) {
         state.insert("token_file".into(), json!(path_str(&t)));
+    }
+    if let Some(spare) = spare {
+        state.insert("spare".into(), spare);
     }
     let handle = RunHandle {
         id: run.run_id.clone(),
@@ -576,19 +602,18 @@ fn new_temporary(root: &Path) -> std::io::Result<PathBuf> {
     ))
 }
 
-/// codex_stream.py `start`: the run's folder, the copied sign-in, the app-server, initialize, the thread (resumed
-/// for a cached turn), the turn. Any failure cancels what was started.
-async fn start_stream(
-    rt: &CodexRuntime,
-    task: &Task,
-    request: &ModelRequest,
-    run_token: &str,
-) -> Result<(Arc<CodexRun>, Map<String, Value>), RuntimeError> {
-    let mut steps = Steps::new(timer_now(rt));
-    let Some(home) = codex_home(&rt.ferb_home) else {
-        return Err(RuntimeError::account_error("auth_required", None));
-    };
-    let root = new_temporary(&rt.host.temp_root)?;
+/// The run's own folder in the temporary folder (Python's `tempfile.TemporaryDirectory(prefix=RUN_PREFIX)`): its
+/// lock, held while the run lives so a start's sweep leaves it, its Codex home and its work folder.
+pub(super) struct Folder {
+    pub(super) root: PathBuf,
+    pub(super) lock: fs::File,
+    pub(super) isolated: PathBuf,
+    pub(super) workdir: PathBuf,
+}
+
+/// A new [`Folder`]; nothing is left behind when it fails.
+pub(super) fn new_folder(temp_root: &Path) -> Result<Folder, RuntimeError> {
+    let root = new_temporary(temp_root)?;
     let lock = fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -618,11 +643,145 @@ async fn start_stream(
         let _ = fs::remove_dir_all(&root);
         return Err(e.into());
     }
-    let (notes_tx, notes_rx) = mpsc::unbounded_channel();
-    let (checked, _) = watch::channel(false);
+    Ok(Folder {
+        root,
+        lock,
+        isolated,
+        workdir,
+    })
+}
+
+/// FERB's ChatGPT sign-in as a run copies it (its bytes), or `auth_required`.
+pub(super) fn read_sign_in(source: &Path) -> Result<Vec<u8>, RuntimeError> {
+    let original = fs::read(source)?;
+    if !chatgpt_login(&original) {
+        return Err(RuntimeError::account_error("auth_required", None));
+    }
+    Ok(original)
+}
+
+/// The home Codex runs with (`HOME`): FERB's own, owner-only.
+pub(super) fn user_home(rt: &CodexRuntime) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(rt.ferb_home.join(CODEX_USER))
+}
+
+/// The app-server's command line and whole environment for a run whose Codex home is `isolated` and whose MCP server
+/// reads its run token from `token_file`.
+pub(super) fn program(
+    rt: &CodexRuntime,
+    isolated: &Path,
+    token_file: Option<&Path>,
+) -> Result<(Vec<String>, BTreeMap<String, String>), RuntimeError> {
+    let mut env = rt.host.environ.clone();
+    for k in [
+        "OPENAI_API_KEY",
+        "CODEX_API_KEY",
+        "OPENAI_BASE_URL",
+        "CODEX_ACCESS_TOKEN",
+        "CODEX_AUTHAPI_BASE_URL",
+        "CODEX_AGENT_IDENTITY_AUTHAPI_BASE_URL",
+    ] {
+        env.remove(k);
+    }
+    env.insert("HOME".into(), path_str(&rt.ferb_home.join(CODEX_USER)));
+    env.insert("CODEX_HOME".into(), path_str(isolated));
+    env.insert("RUST_LOG".into(), "trace".into());
+    // a trial daemon's relay, CA, refresh address and refuse-all proxy (crate::trial; never in FERB.app)
+    if let Some(t) = &rt.trial {
+        env.extend(t.env.iter().map(|(k, v)| (k.clone(), v.clone())));
+    }
+    let catalog = locked_catalog(&rt.ferb_home, &rt.host.caches);
+    let argv = command(rt, catalog.as_deref(), token_file)?;
+    Ok((argv, env))
+}
+
+/// codex_stream.py `initialize`'s request: the first frame every app-server gets.
+pub(super) fn initialize_frame() -> Value {
+    json!({"id": 1, "method": "initialize",
+        "params": {"clientInfo": {"name": "ferb", "title": "FERB", "version": "0.27"},
+            "capabilities": {"experimentalApi": true}}})
+}
+
+/// The notification that follows `initialize`'s answer.
+pub(super) fn initialized_frame() -> Value {
+    json!({"method": "initialized"})
+}
+
+/// What a run starts with: its folder and sign-in and, from an app-server started ahead (RUN-494), that program.
+struct Begun {
+    folder: Folder,
+    original: Option<Vec<u8>>,
+    program: Option<super::spare::Ready>,
+}
+
+/// codex_stream.py `start`: the run's folder, the copied sign-in, the app-server, initialize, the thread (resumed
+/// for a cached turn), the turn. Any failure cancels what was started. With [`CodexRuntime::spare`], an app-server
+/// started ahead for exactly this call's settings is taken in place of the folder, sign-in, program and initialize
+/// (RUN-494); everything after (the run token, the thread, the turn, the run's clean-up) is the same path. The third
+/// value is the spare's fact for the run's state (taken, or why not), None when the call takes none.
+async fn start_stream(
+    rt: &CodexRuntime,
+    task: &Task,
+    request: &ModelRequest,
+    run_token: &str,
+) -> Result<(Arc<CodexRun>, Map<String, Value>, Option<Value>), RuntimeError> {
+    let mut steps = Steps::new(timer_now(rt));
+    let Some(home) = codex_home(&rt.ferb_home) else {
+        return Err(RuntimeError::account_error("auth_required", None));
+    };
     let deadline = rt
         .timeout_s
         .map(|s| Instant::now() + Duration::from_secs_f64(s.max(0.0)));
+    let token_used = rt.mode == Mode::Worker || !run_token.is_empty();
+    let mut fact = None;
+    let mut begun = None;
+    if rt.spare {
+        let take = rt.host.caches.spares.take(rt, token_used);
+        let took = match deadline {
+            Some(d) => match tokio::time::timeout_at(d, take).await {
+                Ok(t) => t,
+                Err(_) => return Err(RuntimeError::Raised(Raised::timeout())),
+            },
+            None => take.await,
+        };
+        fact = Some(match took {
+            super::spare::Take::Taken(mut t) => {
+                let v = json!({"taken": true, "age_ms": t.age_ms});
+                begun = Some(Begun {
+                    folder: t.folder.take().expect("a taken spare's folder"),
+                    original: Some(std::mem::take(&mut t.original)),
+                    program: t.ready.take(),
+                });
+                v
+            }
+            super::spare::Take::Refused(why) => json!({"taken": false, "why": why}),
+            super::spare::Take::None => json!({"taken": false, "why": "none ready"}),
+        });
+    }
+    let Begun {
+        folder,
+        original,
+        program: ready,
+    } = match begun {
+        Some(b) => b,
+        None => Begun {
+            folder: new_folder(&rt.host.temp_root)?,
+            original: None,
+            program: None,
+        },
+    };
+    let Folder {
+        root,
+        lock,
+        isolated,
+        workdir,
+    } = folder;
+    let (notes_tx, notes_rx) = mpsc::unbounded_channel();
+    let (checked, _) = watch::channel(false);
     let run = Arc::new(CodexRun {
         rt: rt.clone(),
         task_id: task.id.clone(),
@@ -651,7 +810,7 @@ async fn start_stream(
         auth: Mutex::new(Some(Auth {
             source: home.join("auth.json"),
             copy: isolated.join("auth.json"),
-            original: Vec::new(),
+            original: original.unwrap_or_default(),
         })),
         proc: Mutex::new(None),
         stdin: tokio::sync::Mutex::new(None),
@@ -671,151 +830,60 @@ async fn start_stream(
     // T-1349: a start dropped part way (the worker's watchdog gave up before it returned) still ends its program:
     // the reader and stderr tasks hold the run, so its `Drop` alone would never come
     let mut abandoned = Abandoned(Some(run.clone()));
+    // a spare's program is the run's from here (its readers attached at once), so the run's clean-up ends it
+    let took = match ready {
+        Some(r) => {
+            attach(&run, r.control, Some(r.stdin), Some(r.stdout), r.stderr).await;
+            // the spare sent `initialize` as request 1
+            run.lock().request_id = 1;
+            true
+        }
+        None => false,
+    };
     let body = async {
         let mut token_file = None;
-        if rt.mode == Mode::Worker || !run_token.is_empty() {
+        if token_used {
+            // RUN-494: a spare's MCP server starts only with the thread below, so it reads this run's token
             let path = root.join("run-token");
             private_write(&path, run_token.as_bytes())?;
             *run.token_file.lock().unwrap_or_else(|e| e.into_inner()) = Some(path.clone());
             token_file = Some(path);
         }
         let inner = async {
-            let (source, copy) = {
-                let a = run.auth.lock().unwrap_or_else(|e| e.into_inner());
-                let a = a.as_ref().expect("set above");
-                (a.source.clone(), a.copy.clone())
-            };
-            let original = fs::read(&source)?;
-            if !chatgpt_login(&original) {
-                return Err(RuntimeError::account_error("auth_required", None));
-            }
-            if let Some(a) = run.auth.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                a.original = original.clone();
-            }
-            private_write(&copy, &original)?;
-            let user_home = rt.ferb_home.join(CODEX_USER);
-            {
-                use std::os::unix::fs::DirBuilderExt;
-                fs::DirBuilder::new()
-                    .recursive(true)
-                    .mode(0o700)
-                    .create(&user_home)?;
-            }
-            steps.mark("files");
-            let mut env = rt.host.environ.clone();
-            for k in [
-                "OPENAI_API_KEY",
-                "CODEX_API_KEY",
-                "OPENAI_BASE_URL",
-                "CODEX_ACCESS_TOKEN",
-                "CODEX_AUTHAPI_BASE_URL",
-                "CODEX_AGENT_IDENTITY_AUTHAPI_BASE_URL",
-            ] {
-                env.remove(k);
-            }
-            env.insert("HOME".into(), path_str(&user_home));
-            env.insert("CODEX_HOME".into(), path_str(&isolated));
-            env.insert("RUST_LOG".into(), "trace".into());
-            // a trial daemon's relay, CA, refresh address and refuse-all proxy (crate::trial; never in FERB.app)
-            if let Some(t) = &rt.trial {
-                env.extend(t.env.iter().map(|(k, v)| (k.clone(), v.clone())));
-            }
-            let catalog = locked_catalog(&rt.ferb_home, &rt.host.caches);
-            let argv = command(rt, catalog.as_deref(), token_file.as_deref())?;
-            let mut spec = Spawn::new(argv, env);
-            spec.cwd = Some(workdir.clone());
-            let mut child = rt.host.spawner.spawn(spec)?;
-            *run.proc.lock().unwrap_or_else(|e| e.into_inner()) = Some(child.control.clone());
-            *run.stdin.lock().await = child.stdin.take();
-            if let Some(stderr) = child.stderr.take() {
-                let w = run.clone();
-                *run.watcher.lock().unwrap_or_else(|e| e.into_inner()) =
-                    Some(tokio::spawn(watch_catalog(w, stderr)));
+            if took {
+                steps.mark("spare");
             } else {
-                run.set_checked();
-            }
-            if let Some(stdout) = child.stdout.take() {
-                let r = run.clone();
-                *run.reader.lock().unwrap_or_else(|e| e.into_inner()) =
-                    Some(tokio::spawn(dispatch(r, stdout)));
-            }
-            steps.mark("spawn");
-            run.rpc(
-                "initialize",
-                json!({"clientInfo": {"name": "ferb", "title": "FERB", "version": "0.27"},
-                    "capabilities": {"experimentalApi": true}}),
-            )
-            .await?;
-            run.write(&json!({"method": "initialized"})).await?;
-            steps.mark("initialize");
-            let mut resumed: Option<String> = None;
-            let mut developer = false;
-            if rt.cache_role.is_some() && rt.mode == Mode::Supervisor {
-                let refused = cache_refusal(rt, task, request);
-                if !refused.is_empty() {
-                    if let Some(note) = &rt.on_cache_skipped {
-                        note(&task.id, &refused);
-                    }
+                let (source, copy) = {
+                    let a = run.auth.lock().unwrap_or_else(|e| e.into_inner());
+                    let a = a.as_ref().expect("set above");
+                    (a.source.clone(), a.copy.clone())
+                };
+                let original = read_sign_in(&source)?;
+                if let Some(a) = run.auth.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                    a.original = original.clone();
                 }
-                resumed =
-                    resume_cached(&run, request, &isolated, &workdir, refused.is_empty()).await;
-                developer = resumed.is_some() && refused.is_empty();
-            } else if rt.cache_role.is_some() {
-                // a worker-mode run (the checker) resumes its role's template only for the cache key: its whole
-                // context stays in the user turn, never the developer role (RUN-416's rule for any refused turn)
-                resumed = resume_cached(&run, request, &isolated, &workdir, false).await;
-            }
-            if let Ok(mut r) = run.context_role.lock() {
-                *r = if developer { "developer" } else { "user" }.into();
-            }
-            match &resumed {
-                None => {
-                    let thread = run
-                        .rpc("thread/start", start_params(rt, request, &workdir))
-                        .await?;
-                    let thread = Value::Object(thread);
-                    let fits = isolated_thread(&thread, rt)? && {
-                        let t = get_or_empty(&thread, "thread")?;
-                        get(&t, "ephemeral")?.is_some_and(ferb_py::value::truthy)
-                    };
-                    if !fits {
-                        return Err(RuntimeError::protocol(
-                            "Codex runtime configuration did not match FERB isolation",
-                        ));
-                    }
-                    let id = thread
-                        .get("thread")
-                        .and_then(|t| t.get("id"))
-                        .cloned()
-                        .ok_or_else(|| Raised::key_error("id"))?;
-                    run.lock().thread_id = Some(id);
-                }
-                Some(id) => run.lock().thread_id = Some(json!(id)),
-            }
-            steps.mark(if resumed.is_some() {
-                "thread_resume"
-            } else {
-                "thread_start"
-            });
-            if let Some(t) = run.lock().timer.as_mut() {
-                t.begin();
-            }
-            let thread_id = run.lock().thread_id.clone().unwrap_or(Value::Null);
-            let turn = run
-                .rpc(
-                    "turn/start",
-                    turn_params(rt, request, &thread_id, developer),
+                private_write(&copy, &original)?;
+                user_home(rt)?;
+                steps.mark("files");
+                let (argv, env) = program(rt, &isolated, token_file.as_deref())?;
+                let mut spec = Spawn::new(argv, env);
+                spec.cwd = Some(workdir.clone());
+                let mut child = rt.host.spawner.spawn(spec)?;
+                attach(
+                    &run,
+                    child.control.clone(),
+                    child.stdin.take(),
+                    child.stdout.take().map(Lines::new),
+                    child.stderr.take().map(Lines::new),
                 )
-                .await?;
-            let turn_id = turn
-                .get("turn")
-                .ok_or_else(|| Raised::key_error("turn"))?
-                .get("id")
-                .cloned()
-                .ok_or_else(|| Raised::key_error("id"))?;
-            run.lock().turn_id = Some(turn_id);
-            steps.mark("turn_start");
-            Ok(())
+                .await;
+                steps.mark("spawn");
+                let init = initialize_frame();
+                run.rpc("initialize", init["params"].clone()).await?;
+                run.write(&initialized_frame()).await?;
+                steps.mark("initialize");
+            }
+            open_turn(&run, task, request, &isolated, &workdir, &mut steps).await
         };
         match deadline {
             Some(d) => match tokio::time::timeout_at(d, inner).await {
@@ -828,12 +896,116 @@ async fn start_stream(
     let result = body.await;
     abandoned.0 = None;
     match result {
-        Ok(()) => Ok((run, steps.steps.clone())),
+        Ok(()) => Ok((run, steps.steps.clone(), fact)),
         Err(e) => {
             run.cancel().await;
             Err(e)
         }
     }
+}
+
+/// The run's program: its control, its input and the readers of its output (the only stdout reader and the only
+/// stderr reader, for a fresh program and a spare alike).
+async fn attach(
+    run: &Arc<CodexRun>,
+    control: Arc<dyn ProcControl>,
+    stdin: Option<Write>,
+    stdout: Option<Lines<Read>>,
+    stderr: Option<Lines<Read>>,
+) {
+    *run.proc.lock().unwrap_or_else(|e| e.into_inner()) = Some(control);
+    *run.stdin.lock().await = stdin;
+    if let Some(stderr) = stderr {
+        let w = run.clone();
+        *run.watcher.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(tokio::spawn(watch_catalog(w, stderr)));
+    } else {
+        run.set_checked();
+    }
+    if let Some(stdout) = stdout {
+        let r = run.clone();
+        *run.reader.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(tokio::spawn(dispatch(r, stdout)));
+    }
+}
+
+/// The thread (FERB's template resumed for a cached turn, else a new ephemeral one) and the turn.
+async fn open_turn(
+    run: &Arc<CodexRun>,
+    task: &Task,
+    request: &ModelRequest,
+    isolated: &Path,
+    workdir: &Path,
+    steps: &mut Steps,
+) -> Result<(), RuntimeError> {
+    let rt = &run.rt;
+    let mut resumed: Option<String> = None;
+    let mut developer = false;
+    if rt.cache_role.is_some() && rt.mode == Mode::Supervisor {
+        let refused = cache_refusal(rt, task, request);
+        if !refused.is_empty() {
+            if let Some(note) = &rt.on_cache_skipped {
+                note(&task.id, &refused);
+            }
+        }
+        resumed = resume_cached(run, request, isolated, workdir, refused.is_empty()).await;
+        developer = resumed.is_some() && refused.is_empty();
+    } else if rt.cache_role.is_some() {
+        // a worker-mode run (the checker) resumes its role's template only for the cache key: its whole
+        // context stays in the user turn, never the developer role (RUN-416's rule for any refused turn)
+        resumed = resume_cached(run, request, isolated, workdir, false).await;
+    }
+    if let Ok(mut r) = run.context_role.lock() {
+        *r = if developer { "developer" } else { "user" }.into();
+    }
+    match &resumed {
+        None => {
+            let thread = run
+                .rpc("thread/start", start_params(rt, request, workdir))
+                .await?;
+            let thread = Value::Object(thread);
+            let fits = isolated_thread(&thread, rt)? && {
+                let t = get_or_empty(&thread, "thread")?;
+                get(&t, "ephemeral")?.is_some_and(ferb_py::value::truthy)
+            };
+            if !fits {
+                return Err(RuntimeError::protocol(
+                    "Codex runtime configuration did not match FERB isolation",
+                ));
+            }
+            let id = thread
+                .get("thread")
+                .and_then(|t| t.get("id"))
+                .cloned()
+                .ok_or_else(|| Raised::key_error("id"))?;
+            run.lock().thread_id = Some(id);
+        }
+        Some(id) => run.lock().thread_id = Some(json!(id)),
+    }
+    steps.mark(if resumed.is_some() {
+        "thread_resume"
+    } else {
+        "thread_start"
+    });
+    if let Some(t) = run.lock().timer.as_mut() {
+        t.begin();
+    }
+    let thread_id = run.lock().thread_id.clone().unwrap_or(Value::Null);
+    let turn = run
+        .rpc(
+            "turn/start",
+            turn_params(rt, request, &thread_id, developer),
+        )
+        .await?;
+    let turn_id = turn
+        .get("turn")
+        .ok_or_else(|| Raised::key_error("turn"))?
+        .get("id")
+        .cloned()
+        .ok_or_else(|| Raised::key_error("id"))?;
+    run.lock().turn_id = Some(turn_id);
+    steps.mark("turn_start");
+    Ok(())
 }
 
 /// T-1349: the run of a start that never finished, ended when the start's future is dropped: the reader and stderr
@@ -1038,8 +1210,7 @@ async fn resume_cached(
 }
 
 /// codex_stream.py `_dispatch`: the only stdout reader.
-async fn dispatch(run: Arc<CodexRun>, stdout: Box<dyn AsyncRead + Send + Unpin>) {
-    let mut lines = Lines::new(stdout);
+async fn dispatch(run: Arc<CodexRun>, mut lines: Lines<Read>) {
     let failure = loop {
         let raw = match lines.next().await {
             Ok(Line::Text(l)) => l,
@@ -1174,8 +1345,7 @@ fn observe(run: &CodexRun, obj: &Value) {
 }
 
 /// codex_stream.py `_watch_catalog`: the only stderr reader; it reads to the end whatever happens.
-async fn watch_catalog(run: Arc<CodexRun>, stderr: Box<dyn AsyncRead + Send + Unpin>) {
-    let mut lines = Lines::new(stderr);
+async fn watch_catalog(run: Arc<CodexRun>, mut lines: Lines<Read>) {
     loop {
         let raw = match lines.next().await {
             Ok(Line::Text(l)) => l,
@@ -1735,6 +1905,10 @@ impl crate::run::Adapter for CodexRuntime {
         run_token: &'a str,
     ) -> ferb_core::interfaces::BoxFuture<'a, Result<Started, RuntimeError>> {
         Box::pin(start(self, task, request, run_token))
+    }
+    /// RUN-494: an app-server started ahead for this call's settings (only a call that takes spares).
+    fn prepare(&self, with_token: bool) {
+        super::spare::prepare(self, with_token);
     }
 }
 

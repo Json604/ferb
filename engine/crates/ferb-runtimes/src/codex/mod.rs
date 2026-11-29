@@ -4,6 +4,7 @@
 //! catalog, a read-only sandbox, approval never, a tool-catalog check of the request trace that fails closed and an
 //! item gate that stops the run on anything not FERB's.
 
+pub mod spare;
 pub mod stream;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -148,12 +149,14 @@ pub struct Host {
 }
 
 /// codex_exec.py `_checked` (versions checked once per binary) and `_locked` (the locked catalog, rewritten only
-/// when Codex's own catalog changed).
+/// when Codex's own catalog changed), and the app-servers started ahead of a message ([`spare::Spares`]). One per
+/// daemon, shared by every runtime it builds (Python's were module globals: once per process).
 #[derive(Default)]
 pub struct Caches {
     pub checked: Mutex<HashSet<PathBuf>>,
     #[allow(clippy::type_complexity)]
     pub locked: Mutex<BTreeMap<PathBuf, (Vec<String>, Option<PathBuf>)>>,
+    pub spares: Arc<spare::Spares>,
 }
 
 impl Host {
@@ -222,6 +225,9 @@ pub struct CodexRuntime {
     pub host: Host,
     /// FERB's capability names the run was given (a plain-mode tool event names its call's, RUN-480).
     pub tool_names: Vec<String>,
+    /// RUN-494: this call takes an app-server started ahead for its settings ([`spare::Spares`]) when one is ready,
+    /// and leaves one started for the next call like it; false (the default) starts every run's program fresh.
+    pub spare: bool,
 }
 
 impl CodexRuntime {
@@ -263,6 +269,7 @@ impl CodexRuntime {
             allowed,
             host,
             tool_names: tool_names.to_vec(),
+            spare: false,
         }
     }
 
@@ -664,7 +671,7 @@ fn models_mut(data: &mut Value) -> Option<&mut Vec<Value>> {
 }
 
 /// What the locked catalog was written from (codex_exec.py `_catalog_stamp`).
-fn catalog_stamp(ferb_home: &Path) -> Vec<String> {
+pub(crate) fn catalog_stamp(ferb_home: &Path) -> Vec<String> {
     use std::os::unix::fs::MetadataExt;
     let mut paths = Vec::new();
     if let Some(home) = codex_home(ferb_home) {

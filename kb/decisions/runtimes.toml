@@ -883,3 +883,13 @@ rule = "For RUN-489, RUN-490. Each MODEL_CALLS entry (runtimes/cache.rs) states 
 why = "ORCH-735 and ORCH-762 split the planner's job into kinds whose build keyed on the planner's form: the front door lost the owner's planner effort and got the 900 s limit, and the architect lost both (RUN-490). The parity audit of every call kind (journal 300) found the rest in the shared paths."
 evidence = "b_runtimes.rs guard failed on the front door on all five runtimes (low effort, 900 s, with the owner's planner effort set) and on the architect with the pre-RUN-490 build; the close_after, calls.rs, run.rs and usage_stats tests each failed with their fix taken out."
 paths = ["engine/crates/ferb-daemon/src/areas_b/runtimes/cache.rs", "engine/crates/ferb-daemon/src/areas_b/runtimes/mod.rs", "engine/crates/ferbd/src/compose/runtimes.rs", "engine/crates/ferb-worker/src/worker.rs", "engine/crates/ferb-worker/src/runs.rs", "engine/crates/ferb-learning/src/calls.rs", "engine/crates/ferb-runtimes/src/run.rs", "engine/crates/ferb-core/src/interfaces.rs", "engine/crates/ferbd/src/usage_stats.rs"]
+
+[RUN-494]
+title = "A Codex spare: today's start up to initialize, taken only by a front-door run with its settings"
+by = "agent"
+date = 2026-11-29
+status = "active"
+rule = "For ORCH-764. codex/spare.rs: the run's folder, sign-in copy and app-server with the call's argv and env, initialize answered; no thread or token. Taken (runtimes::takes_spares: the front door on Codex) only while alive, under 5 minutes, same argv/env with its folder, sign-in bytes and catalog; else ended. The run writes its token, then today's thread, turn, readers, timing and cleanup. One per settings; restarted after each such start and by prepare (Adapter, ModelRuntime). Expiry and stop close its input. A daemon's Codex builds share one Caches."
+why = "A fresh Codex program's first request waits for its start and account check (1.2 s); ORCH-744's keeper failed because a program or thread made ahead started its MCP server before the run's token existed."
+evidence = "codex_spare.rs (12 tests, fake app-server, paused clock), each failing with its part removed; b_runtimes.rs; RUN-490/493 guards pass. Lab, engine on pinned Codex 0.166.0, fake upstream, account check +1.2 s: message to first request median 1835 ms fresh, 414 ms spare (927/303 ms without the delay)."
+paths = ["engine/crates/ferb-runtimes/src/codex", "engine/crates/ferb-runtimes/src/run.rs", "engine/crates/ferb-runtimes/src/worker.rs", "engine/crates/ferb-worker/src/ports.rs", "engine/crates/ferb-daemon/src/areas_b/runtimes/mod.rs", "engine/crates/ferbd/src/compose/runtimes.rs", "engine/crates/ferbd/src/compose/areas.rs"]

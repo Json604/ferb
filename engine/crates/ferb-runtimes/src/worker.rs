@@ -141,6 +141,9 @@ impl ModelRuntime for WorkerRuntime {
             })
         })
     }
+    fn prepare(&self, with_token: bool) {
+        self.adapter.prepare(with_token);
+    }
 }
 
 #[cfg(test)]

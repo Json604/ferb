@@ -1007,6 +1007,7 @@ pub fn group_b(
             .as_ref()
             .map(|o| o.switches())
             .unwrap_or_default(),
+        codex_caches: Arc::default(),
     });
     let rt_deps = rt_deps_partial(factory);
     let rt = runtimes::Runtimes::new(host.clone(), rt_deps.clone());
@@ -1090,6 +1091,8 @@ impl GroupB {
     }
 
     pub async fn shutdown(&self) {
+        // RUN-494: the Codex app-servers started ahead end with the daemon
+        self.runtimes.deps.factory.shutdown().await;
         if let Some(s) = &self.sense {
             s.stop().await;
             for (part, ms) in s.slow_stop() {

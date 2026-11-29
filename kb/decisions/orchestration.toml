@@ -2786,7 +2786,8 @@ paths = ["engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/cr
 title = "No ready model program kept ahead of a message: front door step 6 is dropped"
 by = "owner"
 date = 2026-11-27
-status = "active"
+status = "superseded"
+superseded_by = "ORCH-764"
 words = "ok i thinkthis program starting first thign isnt happenigna dn rather improving speed its just error after err - if you think some more tries can help then do, else lets just not do this"
 words_source = "Owner 2026-11-27, after two failed live checks of step 6 on his build (a ready Claude program without tools, then its calls on the listing grant), for a gain of about 0.2 s a message."
 rule = "Supersedes RUN-481, RUN-482 and RUN-483 and step 6 of ORCH-726's plan: every model run starts its program fresh, as before step 6; no keeper, no program made ahead, no listing grant, no preparing while he types. The code was reverted."
@@ -2986,3 +2987,14 @@ rule = "Refines ORCH-760. One builder for any note size: the first 1,500 tokens 
 why = "TEST-519's 6,000-token arm must use its room on what the work found, not only on more one-line counts; at 1,500 the lines keep their coverage and the findings use only what is left."
 evidence = "ferb-orchestrator tests/hand_off.rs: 400 calls at 6,000 (more calls listed than at 1,500, the newest with results and span ids, the oldest counted), twelve long reads keep each planted fact at 6,000 and every read listed at 1,500, a short attempt gets every call's findings."
 paths = ["engine/crates/ferb-orchestrator/src/hand_off.rs", "engine/crates/ferb-orchestrator/tests/hand_off.rs"]
+
+[ORCH-764]
+title = "A Codex program made ahead of a message if it really works; 5 idle minutes; version checked once"
+by = "owner"
+date = 2026-11-29
+status = "active"
+supersedes = ["ORCH-744"]
+words = "it was parked because it was not happenign, if you wanna try that then sure you can if you can make it actually work"
+words_source = "Owner 2026-11-29, shown a fresh Codex program's account check (about 1.2 s a message); same day: \"i agree with version check fix too\"; 2026-11-26: \"5 minutes is the program uptime\"."
+rule = "Supersedes ORCH-744 for Codex: the front door's run on Codex may take an app-server started ahead (a spare) that starts no thread or MCP server ahead; the run that takes it is today's run. An unused one ends after 5 idle minutes. Claude Code and the APIs keep ORCH-744: every run starts its program fresh. The pinned Codex version is checked once per binary per daemon. When one starts (after each message; when he starts typing with none ready) was proposed: RUN-494."
+paths = ["engine/crates/ferb-runtimes/src/codex", "engine/crates/ferbd/src/compose/runtimes.rs"]

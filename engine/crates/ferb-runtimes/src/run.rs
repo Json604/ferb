@@ -58,6 +58,10 @@ pub trait Adapter: Send + Sync {
         request: &'a ModelRequest,
         run_token: &'a str,
     ) -> BoxFuture<'a, Result<Started, RuntimeError>>;
+    /// RUN-494: the runtime may get ready for a call like this one before it comes (`with_token`: the call will be
+    /// given a run token). Codex starts an app-server ahead ([`crate::codex::spare`]); every other runtime does nothing.
+    /// It never makes a model call.
+    fn prepare(&self, _with_token: bool) {}
 }
 
 /// A runtime event from kind and data.

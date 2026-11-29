@@ -233,6 +233,18 @@ pub struct RealFactory {
     pub trial: Option<Arc<ferb_runtimes::trial::Trial>>,
     /// A test daemon's switches (the net's size, RUN-470's rewriting kept off); FERB.app's are all None.
     pub switches: super::Switches,
+    /// The Codex runs' once-per-daemon state, shared by every build (Python's module globals): the pinned version
+    /// checked once per binary, the locked catalog, and the app-servers started ahead (RUN-494).
+    pub codex_caches: Arc<ferb_runtimes::codex::Caches>,
+}
+
+/// What a Codex run of this daemon is lent: real programs, the temporary folder, the environment as it is now, and
+/// the daemon's one [`ferb_runtimes::codex::Caches`].
+// decision: RUN-494 — the version is checked once per binary per daemon, not once per build
+pub fn codex_host(caches: &Arc<ferb_runtimes::codex::Caches>) -> ferb_runtimes::codex::Host {
+    let mut host = ferb_runtimes::codex::Host::system();
+    host.caches = caches.clone();
+    host
 }
 
 impl RealFactory {
@@ -289,6 +301,11 @@ pub fn answer_tool(b: &Build) -> bool {
 }
 
 impl Factory for RealFactory {
+    /// RUN-494: the daemon's stop ends every Codex app-server started ahead.
+    fn shutdown(&self) -> BoxFuture<'_, ()> {
+        Box::pin(self.codex_caches.spares.close_all())
+    }
+
     fn build(&self, b: &Build) -> Result<Built, RuntimeError> {
         let r = self.redactor.clone();
         let redact: ferb_runtimes::codex::Redact = Arc::new(move |s: &str| r.text(s));
@@ -314,7 +331,7 @@ impl Factory for RealFactory {
                     b.home.clone(),
                     &b.model,
                     &b.tool_names,
-                    ferb_runtimes::codex::Host::system(),
+                    codex_host(&self.codex_caches),
                 );
                 rt.shim_cmd = Some(mcp_shim_command());
                 rt.output_schema = output_schema;
@@ -332,6 +349,7 @@ impl Factory for RealFactory {
                 rt.effort = b.effort.clone();
                 rt.compact_at = self.net(b);
                 rt.trial = self.trial.clone();
+                rt.spare = ferb_daemon::areas_b::runtimes::takes_spares(b);
                 Ok(Built {
                     adapter: Arc::new(rt),
                     retried: none(),
@@ -522,6 +540,22 @@ mod tests {
         assert!(answer_tool(&b), "the task architect's");
         b.planner = false;
         assert!(!answer_tool(&b), "a one-turn call");
+    }
+
+    // decision: RUN-494, ORCH-764 — one daemon's Codex runs share one set of caches (so the version is checked once
+    // per binary per daemon, as Python's module global did); a fresh `Host::system()` per build had its own
+    #[test]
+    fn every_codex_build_of_a_daemon_shares_its_caches() {
+        let caches = Arc::new(ferb_runtimes::codex::Caches::default());
+        let (one, two) = (codex_host(&caches), codex_host(&caches));
+        assert!(Arc::ptr_eq(&one.caches, &two.caches));
+        assert!(Arc::ptr_eq(&one.caches, &caches));
+        // what each build had before
+        let (a, b) = (
+            ferb_runtimes::codex::Host::system(),
+            ferb_runtimes::codex::Host::system(),
+        );
+        assert!(!Arc::ptr_eq(&a.caches, &b.caches));
     }
 
     #[test]

@@ -115,6 +115,17 @@ pub struct Built {
 /// wiring kept there (rule 12).
 pub trait Factory: Send + Sync {
     fn build(&self, b: &Build) -> Result<Built, RuntimeError>;
+    /// The daemon's stop: whatever the factory's runtimes keep between calls is ended (RUN-494: Codex's spares).
+    fn shutdown(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
+}
+
+/// RUN-494 (the owner's ORCH-764): the calls that take an app-server started ahead and leave one for the next: the
+/// front door's run on Codex (the orchestrator's supervisor-mode run with no answer form, ORCH-735), the one each of
+/// the owner's messages waits on. Every other call starts its program fresh.
+pub fn takes_spares(b: &Build) -> bool {
+    b.name == "codex" && b.role == "orchestrator" && b.mode == "supervisor" && b.schema.is_null()
 }
 
 /// The programs FERB runs for its runtimes (the Mac's part).
@@ -669,6 +680,17 @@ impl Runtimes {
         }
         let built = self.deps.factory.build(&b)?;
         Ok((b, built))
+    }
+
+    /// RUN-494: the front door's runtime made ready for the owner's next message (a spare started on Codex, nothing on
+    /// another runtime): built as the front door's run is (the orchestrator's supervisor-mode run with no answer form
+    /// and a run token; its tool names are no setting of the program) and asked to `prepare`. No model call. For the
+    /// owner starting to type in FERB's chat when none is ready (an RPC for it is the app's change, still to come).
+    pub fn prepare_front_door(&self) -> Result<(), RuntimeError> {
+        let (_, built) =
+            self.make_runtime("orchestrator", "supervisor", &[], &Value::Null, None)?;
+        built.adapter.prepare(true);
+        Ok(())
     }
 
     /// worker.py `model_limits` on the built runtime: a model without documented limits fails before any call (L28).
