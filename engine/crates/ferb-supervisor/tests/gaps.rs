@@ -307,10 +307,10 @@ fn a_not_done_report_that_did_nothing_ends_without_the_checker() {
     assert_eq!(skipped, 1);
     let (row, out) = root_outcome(&w);
     assert_eq!(row, "failed");
-    // ORCH-568's reply for a not-done report with its reason and no check of its own words
+    // ORCH-768's reply for a not-done report with its reason and no check of its own words: the reason on line one
     assert_eq!(
         out["answer"],
-        "I couldn't finish this task.\n\nThe site errored."
+        "I couldn't finish this task. The site errored."
     );
 }
 

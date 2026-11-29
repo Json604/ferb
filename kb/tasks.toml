@@ -856,3 +856,11 @@ kind = "build"
 status = "open"
 why = "RUN-492. Research 2026-11-29 (agent): ACP takes images and per-session MCP; sign-in in the login Keychain; 6.3-7.7 s to a conversation; after the Codex spare program (same mechanism)."
 decisions = ["RUN-492"]
+
+[T-1353]
+title = "Every role says early and plainly when FERB has no way to do something (ORCH-768's prompt part)"
+area = "prompts"
+kind = "build"
+status = "open"
+why = "ORCH-768. Task 980a5052: no role knew a password is saved only for a site or app; worker.md's reason (PRM-343) bars saying what FERB can't do, so the worker blamed an \"unavailable\" box. Proposed sentences: journal 303, for the owner's approval."
+decisions = ["ORCH-768", "PRM-343"]

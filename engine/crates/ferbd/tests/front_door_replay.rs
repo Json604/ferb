@@ -184,18 +184,19 @@ fn catalogs() -> &'static Value {
     C.get_or_init(|| resolve(&fixture("supervisor/scenarios.json")["catalogs"]))
 }
 
-/// The newer recordings as chat_replay's `More` reads them (ORCH-642's topic and APP-926's words applied).
+/// The newer recordings as chat_replay's `More` reads them (ORCH-642's topic, APP-926's words and ORCH-768's failed
+/// answers applied).
 fn more() -> &'static Value {
     static M: OnceLock<Value> = OnceLock::new();
     M.get_or_init(|| {
-        named_diffs::app_926(
+        named_diffs::orch_764(named_diffs::app_926(
             serde_json::from_str(
                 &serde_json::to_string(&fixture("supervisor/more_scenarios.json"))
                     .unwrap()
                     .replace("browser.download_finished", "timer.fired"),
             )
             .unwrap(),
-        )
+        ))
     })
 }
 
@@ -209,7 +210,7 @@ struct Recorded {
 
 fn recorded() -> Vec<Recorded> {
     let mut out = Vec::new();
-    let chat = fixture("daemon/chat_scenarios.json");
+    let chat = named_diffs::orch_764(fixture("daemon/chat_scenarios.json"));
     let base = fixture("supervisor/scenarios.json");
     for (i, sc) in chat["scenarios"].as_array().unwrap().iter().enumerate() {
         let recs = base["scenarios"][s(&sc["name"])]["records"]
@@ -1737,7 +1738,7 @@ fn compare(r: &Recorded, len: usize, debug: bool) -> Vec<(String, String)> {
 /// Batch `k` of [`BATCHES`] (`FRONT_REPLAY=<name>` runs that one scenario in whichever batch holds it): each scenario
 /// through both paths, every difference checked against [`EXPECTED`].
 fn batch(k: usize) {
-    let chat = fixture("daemon/chat_scenarios.json");
+    let chat = named_diffs::orch_764(fixture("daemon/chat_scenarios.json"));
     let len = recorded_root_len(&chat);
     let only = std::env::var("FRONT_REPLAY").ok();
     let debug = std::env::var("FRONT_REPLAY_DEBUG").is_ok();

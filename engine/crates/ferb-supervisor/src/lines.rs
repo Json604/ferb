@@ -531,6 +531,26 @@ pub fn sentence(text: &str) -> String {
     }
 }
 
+/// ORCH-768 (the owner's words of 2026-11-29; supersedes ORCH-605's layout): a failed task's answer says why on its
+/// first line: "I couldn't finish this task." and code's own sentence when code told the failure (`lead`), else the
+/// not-done worker's own reason (`reason`), else the reason FERB recorded for the end (`why`: the check's fail
+/// reason), as the part rows choose (card.rs `couldnt_do`). What the worker found or did (`own`, its answer, or its
+/// reason when it wrote none) follows as its own paragraph unless it is that first line's reason again. Chosen by
+/// where each text came from, never by what it says.
+pub fn failed_answer(lead: &str, reason: &str, why: &str, own: &str) -> String {
+    let first = [lead, reason, why]
+        .into_iter()
+        .find(|t| !strip(t).is_empty())
+        .unwrap_or("");
+    let mut answer = strip(&format!("{NOT_FINISHED} {}", sentence(first))).to_string();
+    let bare = |t: &str| rstrip_chars(strip(t), ".!?").to_string();
+    let own = strip(own);
+    if !own.is_empty() && bare(own) != bare(first) {
+        answer.push_str(&format!("\n\n{own}"));
+    }
+    answer
+}
+
 /// supervisor.py:7657 `_clipped`: the "Couldn't confirm" line's text, whole, on one line, no end period.
 pub fn clipped(text: &str) -> String {
     rstrip_chars(&squeeze(text), ".").to_string()

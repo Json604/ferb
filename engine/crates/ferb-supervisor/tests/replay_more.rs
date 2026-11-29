@@ -25,11 +25,12 @@ fn more() -> &'static Value {
         // ORCH-642 (a named difference): make_more.py's event wait waits on an invented topic nothing publishes,
         // which the port refuses at admission; the scenario replays with a topic FERB does publish, everywhere it
         // appears (the plan, the step's state, the stored plan and event, the event the test delivers)
-        // and APP-926's (named_diffs::app_926): owner-facing words that spoke of AI
-        named_diffs::app_926(
+        // and APP-926's (named_diffs::app_926): owner-facing words that spoke of AI, and ORCH-768's
+        // (named_diffs::orch_764): a failed answer's first line says why
+        named_diffs::orch_764(named_diffs::app_926(
             serde_json::from_str(&text.replace("browser.download_finished", EVENT_WAIT_TOPIC))
                 .expect("fixture JSON"),
-        )
+        ))
     })
 }
 

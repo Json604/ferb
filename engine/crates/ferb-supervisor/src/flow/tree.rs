@@ -3450,14 +3450,21 @@ impl Inner {
                     .unwrap_or_default();
                 worker_reported = reported;
             }
-            answer = ferb_orchestrator::py::strip(&format!(
-                "{not_finished} {}",
-                crate::lines::sentence(&lead)
-            ))
-            .to_string();
-            if !own.is_empty() {
-                answer.push_str(&format!("\n\n{own}"));
-            }
+            // decision: ORCH-768 — the first line says why: code's sentence, else the not-done worker's reason, else
+            // the reason recorded for the end
+            let reason = {
+                let st = src.lock();
+                let not_done = !st
+                    .reports
+                    .last()
+                    .is_some_and(|r| r.get("status").and_then(Value::as_str) == Some("done"));
+                if not_done && !st.stop_by_code {
+                    st.reason.clone()
+                } else {
+                    String::new()
+                }
+            };
+            answer = crate::lines::failed_answer(&lead, &reason, &why, &own);
         }
         // GATE-581, fixed against Python (control.rs): a stop's words other than the owner's ("FERB was stopped", a
         // shutdown, an interruption) are FERB's own and never marked "(from the task)"

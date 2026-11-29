@@ -188,7 +188,9 @@ pub fn recorded_root(chat: &Value) -> String {
 
 pub fn chat() -> &'static Value {
     static C: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
-    C.get_or_init(|| read("engine/fixtures/daemon/chat_scenarios.json"))
+    C.get_or_init(|| {
+        crate::common::named_diffs::orch_764(read("engine/fixtures/daemon/chat_scenarios.json"))
+    })
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -503,12 +503,26 @@ fn compared(table: &str) -> bool {
 // stage 2: the wired projector against the pure one
 // ---------------------------------------------------------------------------------------------------------------
 
+/// ORCH-768's named difference on a golden built from the Python recordings (or written before ORCH-768), the
+/// recordings' not-done reports telling which reason leads.
+fn orch_764_golden(golden: Value) -> Value {
+    static R: OnceLock<(Value, Value)> = OnceLock::new();
+    let (chat, more) = R.get_or_init(|| {
+        (
+            fixture("daemon/chat_scenarios.json"),
+            fixture("supervisor/more_scenarios.json"),
+        )
+    });
+    named_diffs::orch_764_with(golden, &[chat, more])
+}
+
 /// The golden entries of every recorded scenario (`engine/fixtures/chat-entries/scenarios.json`, ferb-supervisor's
 /// `ChatProjector` folded over each scenario's timeline), by name.
 fn golden_entries() -> &'static HashMap<String, Vec<Value>> {
     static G: OnceLock<HashMap<String, Vec<Value>>> = OnceLock::new();
     G.get_or_init(|| {
-        fixture("chat-entries/scenarios.json")["scenarios"]
+        // ORCH-768 (named_diffs::orch_764): a failed answer's first line says why, read from the recordings' reports
+        orch_764_golden(fixture("chat-entries/scenarios.json"))["scenarios"]
             .as_array()
             .unwrap()
             .iter()
@@ -1839,7 +1853,7 @@ fn run_scenario(
 // decision: ENG-13
 #[test]
 fn the_recorded_chat_scenarios_through_the_program() {
-    let chat = fixture("daemon/chat_scenarios.json");
+    let chat = named_diffs::orch_764(fixture("daemon/chat_scenarios.json"));
     let (_folder, run_root) = RunRoot::new(recorded_root_len(&chat));
     let answers = fixture("catalog/answer_schemas.json");
     let schemas: Map<String, Value> = answers["schemas"]
@@ -1966,7 +1980,8 @@ fn engine_order_file(file: &str, orders: &[Value], filtered: bool, clean: bool) 
     let Ok(text) = std::fs::read_to_string(&path) else {
         return vec![format!("{file}: missing (UPDATE_GOLDEN=1 writes it)")];
     };
-    let kept: Value = serde_json::from_str(&text).unwrap();
+    // ORCH-768 (named_diffs::orch_764): written before a failed answer's first line said why
+    let kept: Value = orch_764_golden(serde_json::from_str(&text).unwrap());
     let kept: HashMap<String, &Value> = kept["scenarios"]
         .as_array()
         .unwrap()
@@ -2042,16 +2057,17 @@ impl More {
     fn new() -> More {
         // ORCH-642 (a named difference, as ferb-supervisor's replay_more): event_wait's invented topic, which the port
         // refuses at admission, replays as one FERB publishes
-        // and APP-926's (named_diffs::app_926): owner-facing words that spoke of AI
-        let more: Value = named_diffs::app_926(
+        // and APP-926's (named_diffs::app_926): owner-facing words that spoke of AI, and ORCH-768's
+        // (named_diffs::orch_764): a failed answer's first line says why
+        let more: Value = named_diffs::orch_764(named_diffs::app_926(
             serde_json::from_str(
                 &serde_json::to_string(&fixture("supervisor/more_scenarios.json"))
                     .unwrap()
                     .replace("browser.download_finished", "timer.fired"),
             )
             .unwrap(),
-        );
-        let chat = fixture("daemon/chat_scenarios.json");
+        ));
+        let chat = named_diffs::orch_764(fixture("daemon/chat_scenarios.json"));
         let (_folder, run_root) = RunRoot::new(recorded_root_len(&chat));
         let answers = fixture("catalog/answer_schemas.json");
         let schemas: Map<String, Value> = answers["schemas"]
@@ -2240,7 +2256,7 @@ struct Stage2 {
 }
 
 fn stage2() -> Stage2 {
-    let chat = fixture("daemon/chat_scenarios.json");
+    let chat = named_diffs::orch_764(fixture("daemon/chat_scenarios.json"));
     let (folder, run_root) = RunRoot::new(recorded_root_len(&chat));
     let sc = scenario(&chat, "plain_reply");
     let root = PathBuf::from(&run_root.root);

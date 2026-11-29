@@ -16711,3 +16711,89 @@ iPhone FerbApp-Package tests (263, ParityTests `testTheMacsLiveWordsShowInTheTyp
   caught_up for a turn with no task, ENG-25).
 - PHN-852 is recorded as the agent's (the owner's words were about option C on the Mac); the phones' seconds count
   was not added (their typing row had none).
+
+## 2026-11-29 · 303 · A failure says why on its first line (ORCH-768); why the password task's reason was wrong
+
+**Why (owner, 2026-11-29, ORCH-768: "why is ferb not uptodate with what it can do??? why doesnt it clearly say no
+matter ay any step??? why kist give me a fucking i coudlnt do this failed message??/ why not add a why there???").**
+Task 980a5052 (05:25): "ok save one for me, its key name is test", after FERB had said it can save passwords.
+
+**What happened, step by step (the trace and the code).**
+- 05:24 front door (c586): `about.read saved_logins` returned `{"owner_saved": [], "ferb_own": []}` (ferb-daemon
+  areas_a/records.rs:129 `saved_logins`: lists only, nothing on how a login is saved). The front door has no
+  capability facts (concierge.md has no `{capabilities}`; its Layer 1 is the Mac, the browsers and the worker types)
+  and no tool catalog. It answered "Yes—FERB can securely save passwords …". Nothing it read says a password is saved
+  only for one site's address or one app (browser.secret / mac.secret `remember`).
+- 05:25 front door: a simple hand-off whose goal invents "FERB's password store" and "secure password box".
+- Worker (Codex gpt-5.6-luna, 46 s, 7 calls): actions.search twice (browser.secret, mac.secret, secrets.list: each
+  tied to a site's field or an app's), about.read saved_logins and app (only "Delete a saved secret or card"), then
+  asked the owner to type the login "in FERB's secure password box". The question router (question.md, no capability
+  facts) answered for the owner, ask_owner false: "Use FERB's secure password box …". The worker reported not_done,
+  reason "FERB's secure password box did not open …", answer "… because FERB's secure password box was unavailable."
+  Nothing failed: the thing doesn't exist. worker.md's reason field (PRM-343, owner) says "never what FERB in general
+  can or can't do", which bars the true reason.
+- No check ran (ORCH-654: verify.skipped, no acting call, no changed file). tree.rs `final_`'s failed branch put the
+  reason in the summary and stop_reason; ORCH-605's layout made the answer "I couldn't finish this task." alone, then
+  the worker's answer (`told_failure` returns no lead for a not-done report).
+- The generic line is code's (ferb-orchestrator answer_marks.rs:14 `NOT_FINISHED`); the reason text is the model's;
+  it was wrong because no role is told how FERB saves passwords and the worker's rule forbids saying FERB can't.
+
+**Records (read-only, 2026-11-18..29).** task_results: 6 failed (5 chat tasks, 1 scheduled run). The 4 ended by a
+not-done report (df7ebc3a, 5b0a9371, ed23c3f5, 980a5052) read "I couldn't finish this task." alone on line 1; their
+reasons were only in the summary, three good ("Sending was blocked because confirmation to send to BITS TEAM PROJECT
+was declined."; "The required proposal-link field could not be completed because no actual proposal link was
+provided …"), one wrong (980a). 111d1ed8 read "I couldn't finish this task. The step “Find every assignment the owner
+has…” couldn't be done.": vague, and wrong: the owner had stopped that run at 07:13 and the resumed plan's cancelled
+step reads as "couldn't be done" (lines.rs `stopped_plan_summary`). The scheduled run (e9135335) carried its error.
+
+**What.** ferb-supervisor lines.rs `failed_answer`, called from tree.rs `final_`: "I couldn't finish this task." and,
+on the same line, code's own sentence when code told the failure, else the not-done worker's reason, else the end's
+recorded reason (the check's fail); the same order the part rows use (card.rs `couldnt_do`, "Couldn't do: <why>").
+Then the worker's answer as its own paragraph unless it is that reason again (a worker with no answer: its reason,
+once). Stop lines, ORCH-568's false-claim rule, the summary and the part rows are unchanged. FERB.app's chat, the
+Schedules page's last result, the phone and every notification draw this answer; no client change. ORCH-605 is
+superseded (action_routes.rs's citation moves to ORCH-768).
+
+**Evidence.** tests/failure_reason_first.rs (three, the real supervisor with stand-in models on check_in_after_five):
+the outcome's answer, task_results and the published task.result lead with "I couldn't finish this task. <reason>.";
+a reason without an answer is said once; an answer equal to the reason isn't repeated. All three failed before
+(left: "I couldn't finish this task.\n\nThe site errored."). gaps.rs's ORCH-654 assertion now expects one line. The
+Python recordings: named difference `named_diffs::orch_764` (each recorded failed answer rewritten to the new layout
+from the recording's own not-done report and summary), applied in replay.rs, replay_more.rs, support_control,
+ferbd chat_replay.rs and front_door_replay.rs; confirm_no (chat_scenarios) and reason_findings (more_scenarios) are
+the two recordings it changes. ferb-supervisor: the full run (51 binaries) failed only gaps, replay and replay_more
+before the named difference; after it and the final first-line order, failure_reason_first, gaps, replay,
+replay_more and action_routes pass (the other 46 not rerun on the final order).
+
+**Proposed, not landed (model-facing, for the owner's approval, T-1353).**
+1. worker.md reason (refines PRM-343): "A failure says what was tried and what was seen. When FERB has no tool for
+   what the request needs (your tool search and the tools' descriptions show none), say exactly that, and what FERB
+   does instead if a tool comes close (\"FERB saves a password only for the site or app it fills\"); never call a tool
+   or box unavailable that doesn't exist."
+2. interaction.md, after "say plainly which step and why": "When FERB has no way to do what is asked, say so as soon
+   as you know, with why, first: never yes first, and never a reason you haven't seen (a tool \"unavailable\", a box
+   that \"didn't open\")."
+3. question.md: "Never send a worker to a tool, box or route its tools don't show; when what it asks for doesn't
+   exist, say so, and it reports that as its reason."
+4. not_done.md fail and verifier.md fail: "When what FERB would need doesn't exist, the reason says so first, in the
+   owner's terms."
+5. about.read saved_logins, a code fact beside the lists: "how": "A login is saved for one site's address or one
+   app: FERB asks for it in a hidden box at that site's or app's login field and saves it there. A password isn't
+   saved on its own under a name; FERB.app only deletes saved ones (Settings → Data → Saved secrets and cards)." (If
+   the front-door save-login tool another agent is adding lands, this names it instead.)
+6. availability.rs owner_browsers: "login codes and passwords come through FERB's hidden input" gains ", each saved
+   only for the site or app it fills".
+7. concierge.md (another agent's file): "A question about what FERB can do is answered from FERB's records and your
+   tools; when they show no way, say \"FERB can't …\" and why, first."
+
+**Proposed, not landed (owner-facing).** (a) The reason alone, no opener: "Couldn't save “test”: FERB only saves a
+password for a specific site or app." (needs a model-written first line: a new report field). (b) A resumed plan whose
+step the owner had stopped reads "Stopped, as you asked." instead of "The step “…” couldn't be done.".
+
+**Open / unverified.** The landed layout says the why twice when a worker breaks PRM-344 and puts it in its answer
+too (980a would read the box reason twice): code doesn't judge content; the prompt part fixes it. Not run on FERB.app;
+no live check. Unverified: ferbd chat_replay's first run (before the golden transform) failed only on confirm_no and
+reason_findings, the two rewritten answers in chat-entries/scenarios.json and engine_*.json; its rerun with
+`orch_764_golden`, front_door_replay and task_trace were stopped when the disk fell under 12 GB; clippy not run. The
+engine's own goldens (chat-entries/engine_*.json, written with UPDATE_GOLDEN=1) could instead be rewritten with the
+Swift transcripts (ENG-22).

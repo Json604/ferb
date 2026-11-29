@@ -388,3 +388,133 @@ pub fn app_926(value: serde_json::Value) -> serde_json::Value {
         other => other,
     }
 }
+
+// decision: ORCH-768
+/// ORCH-768 (owner, 2026-11-29; supersedes ORCH-605): a failed task's answer says why on its first line. Python's
+/// failed answer was "I couldn't finish this task." alone, then the worker's one text; the Rust engine's first line is
+/// "I couldn't finish this task." and the not-done worker's reason (else the end's, the summary's), and the worker's
+/// text follows only when it isn't that reason again. Each recorded failed outcome (an object with a failed status, a summary and an answer, also inside a
+/// string holding JSON) gives one (Python's answer, the Rust answer) pair, replaced in every string of the recording,
+/// as written and JSON-escaped (once and twice). Nothing else in a recording changes.
+pub fn orch_764(value: Value) -> Value {
+    orch_764_with(value, &[])
+}
+
+/// [`orch_764`] reading the not-done reports also from `sources` (the recordings a golden was built from).
+pub fn orch_764_with(value: Value, sources: &[&Value]) -> Value {
+    const NOT_FINISHED: &str = "I couldn't finish this task.";
+    fn bare(t: &str) -> &str {
+        t.trim().trim_end_matches(['.', '!', '?'])
+    }
+    /// (Python's answer, its summary, the worker's one text) of each failed outcome; the reasons of not-done reports
+    /// that wrote no answer (Python showed that reason as the one text; the Rust engine says the end's reason once).
+    #[derive(Default)]
+    struct Found {
+        ends: Vec<(String, String, String)>,
+        bare_reasons: Vec<String>,
+        /// a not-done report's (answer, reason)
+        reasons: Vec<(String, String)>,
+    }
+    fn collect(v: &Value, found: &mut Found) {
+        match v {
+            Value::Object(m) => {
+                let text = |k: &str| m.get(k).and_then(Value::as_str);
+                let status = text("status");
+                if let (Some(s), Some(a)) = (text("summary"), text("answer")) {
+                    let lead = format!("{NOT_FINISHED}\n\n");
+                    if status == Some("failed")
+                        && a.starts_with(&lead)
+                        && s.starts_with(NOT_FINISHED)
+                        && s != NOT_FINISHED
+                        && !s.contains('\n')
+                        && !found.ends.iter().any(|(old, _, _)| old == a)
+                    {
+                        let own = a[lead.len()..].to_string();
+                        found.ends.push((a.to_string(), s.to_string(), own));
+                    }
+                }
+                if let (Some("not_done"), Some(r), Some(a)) =
+                    (status, text("reason"), text("answer"))
+                {
+                    if a.trim().is_empty() {
+                        found.bare_reasons.push(r.trim().to_string());
+                    } else {
+                        found
+                            .reasons
+                            .push((a.trim().to_string(), r.trim().to_string()));
+                    }
+                }
+                m.values().for_each(|x| collect(x, found));
+            }
+            Value::Array(items) => items.iter().for_each(|x| collect(x, found)),
+            Value::String(t) if t.contains(NOT_FINISHED) || t.contains("not_done") => {
+                if let Ok(inner) = serde_json::from_str::<Value>(t) {
+                    if inner.is_object() || inner.is_array() {
+                        collect(&inner, found);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    fn escaped(t: &str) -> String {
+        let q = ferb_py::json::dumps(&Value::String(t.to_string()));
+        q[1..q.len() - 1].to_string()
+    }
+    fn apply(v: Value, pairs: &[(String, String)]) -> Value {
+        match v {
+            Value::String(s) => Value::String(pairs.iter().fold(s, |s, (old, new)| {
+                let (o1, n1) = (escaped(old), escaped(new));
+                s.replace(old, new)
+                    .replace(&o1, &n1)
+                    .replace(&escaped(&o1), &escaped(&n1))
+            })),
+            Value::Array(items) => {
+                Value::Array(items.into_iter().map(|x| apply(x, pairs)).collect())
+            }
+            Value::Object(m) => {
+                Value::Object(m.into_iter().map(|(k, x)| (k, apply(x, pairs))).collect())
+            }
+            other => other,
+        }
+    }
+    let mut found = Found::default();
+    collect(&value, &mut found);
+    // the sources give reports only: their failed outcomes are rewritten where they are read
+    let ends = found.ends.len();
+    for source in sources {
+        collect(source, &mut found);
+    }
+    found.ends.truncate(ends);
+    let ended = |t: &str| {
+        if t.ends_with(['.', '!', '?']) {
+            t.to_string()
+        } else {
+            format!("{t}.")
+        }
+    };
+    let pairs: Vec<(String, String)> = found
+        .ends
+        .iter()
+        .map(|(old, summary, own)| {
+            let own = own.trim();
+            // the first line's reason: the worker's (its reason standing in for an answer, or the reason its report
+            // gave with that answer), else the end's (the summary's)
+            let first = if found.bare_reasons.iter().any(|r| r == own) {
+                own.to_string()
+            } else if let Some((_, r)) = found.reasons.iter().find(|(a, _)| a == own) {
+                r.clone()
+            } else {
+                summary[NOT_FINISHED.len()..].trim().to_string()
+            };
+            let lead = format!("{NOT_FINISHED} {}", ended(&first));
+            let new = if bare(own) == bare(&first) {
+                lead
+            } else {
+                format!("{lead}\n\n{own}")
+            };
+            (old.clone(), new)
+        })
+        .collect();
+    apply(value, &pairs)
+}
