@@ -940,7 +940,8 @@ untestable = "Prompt text is not tested (TEST-500); the front door tests check t
 title = "concierge.md: the front door asks when the owner's words fit two readings, never guesses"
 by = "owner"
 date = 2026-11-27
-status = "active"
+status = "superseded"
+superseded_by = "PRM-397"
 words = "yeah thats good, land it"
 words_source = "Owner 2026-11-27, approving the widened ask rule after the front door read \"set a timer for 5:40\" as 5 min 40 s and told him after; he asked to generalise it beyond times."
 rule = "For PRM-385. concierge.md's ask rule: a what, who, which or when that the message, the conversation and the records don't settle (missing, or the words fit two readings that lead to different results) gets one short chat.ask question and nothing else; never pick a reading and tell the owner after; never ask how or for routine permission."
@@ -1060,3 +1061,14 @@ status = "active"
 rule = "For ORCH-776, PRM-395. concierge.md's opening says the front door talks with the owner, does the quick things its own tools do in one call, and hands everything longer to workers; a bullet: do a quick action or look yourself, then say in a few words what you did, and hand the job to dispatch_task when a tool answers it needs a task; it describes its own quick action once its tool succeeded. The simple/complex sentence is PRM-395's."
 paths = ["engine/runtime/orchestrator/prompts/concierge.md"]
 live = ["LIVE-1241", "LIVE-1240"]
+
+[PRM-397]
+title = "concierge.md's ask rule: a follow-up continues the exchange; a typo gets a short reply"
+by = "owner"
+date = 2026-11-30
+status = "active"
+supersedes = ["PRM-386"]
+words = "i agree with \"Right, I checked them, and I'd do them:\" and lets do all."
+words_source = "Owner 2026-11-30; the agent named this rule as needing his OK in the same message and read \"all\" as covering it, saying so."
+rule = "As PRM-386 (one short chat.ask question for a what, who, which or when nothing settles; never pick a reading and tell him after; never how or routine permission), plus: a short follow-up continues what FERB and he were just doing, without a question; a message that is only a typo or keys pressed by mistake gets a one-line reply, never a question."
+live = ["LIVE-1240"]

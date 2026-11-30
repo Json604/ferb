@@ -13,7 +13,7 @@ Today's batch, committed, waiting for the push gate, then push and install (FERB
 - question cards: the task's reason first, the ownership line behind an info icon (T-1346, GATE-635);
 - the paused-correction probe in every gate (T-1329).
 
-## 1. The prompt audit's fixes (owner: "lets do all", 2026-11-30)
+## 1. The prompt audit's fixes (owner: "lets do all", 2026-11-30): built, in the next push (ORCH-777, PRM-397)
 
 1. Calls that use no tools (recheck.md, not_done.md) stop carrying the tool catalog.
 2. A chat reply can be handed to a task (earlier_results takes a reply's id, not only task results).

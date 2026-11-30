@@ -133,6 +133,92 @@ pub fn arguments_of(tool: &str) -> Option<&'static [&'static str]> {
     })
 }
 
+/// decision: ORCH-777 — the fields a front-door call may leave out, each with its "not given" value, filled before the
+/// form's own check (which, as Python's, requires every field). The tools' schemas list them as optional.
+const DEFAULTS: &[(&str, &str, &str)] = &[
+    // (tool's list or object, field, default as JSON)
+    ("control", "new_goal", "false"),
+    ("control", "standing_sends", "\"unchanged\""),
+    ("control", "supersedes", "[]"),
+    ("remember", "login_origin", "null"),
+    ("remember", "until", "null"),
+    ("remember", "replaces", "[]"),
+    ("remember", "review_in_days", "0"),
+    ("remember.until", "day", "null"),
+    ("remember.until", "date", "null"),
+    ("remember.until", "in_days", "null"),
+    ("timers", "when_active", "false"),
+    ("timers", "name", "\"\""),
+    ("timers", "kind", "\"reminder\""),
+    ("timers.when", "in_minutes", "null"),
+    ("timers.when", "in_days", "null"),
+    ("timers.when", "day", "null"),
+    ("timers.when", "date", "null"),
+    ("timers.when", "time", "null"),
+    ("schedules", "name", "\"\""),
+    ("schedules", "weekday", "null"),
+    ("schedules", "every_minutes", "null"),
+    ("schedules", "times", "[]"),
+    ("schedules", "random", "[]"),
+    (
+        "schedules",
+        "targets",
+        "{\"apps\": [], \"sites\": [], \"paths\": [], \"recipients\": []}",
+    ),
+    ("schedules", "standing_sends", "[]"),
+    ("schedules", "watch", "\"none\""),
+    ("schedules", "until", "null"),
+    ("schedules", "when_active", "false"),
+    ("schedules", "folders", "[]"),
+    ("schedules", "worker_type", "\"\""),
+    ("schedules", "profile", "\"\""),
+    ("schedules", "account", "\"\""),
+    ("schedules.when", "in_minutes", "null"),
+    ("schedules.when", "in_days", "null"),
+    ("schedules.when", "day", "null"),
+    ("schedules.when", "date", "null"),
+    ("schedules.when", "time", "null"),
+    ("schedules.targets", "apps", "[]"),
+    ("schedules.targets", "sites", "[]"),
+    ("schedules.targets", "paths", "[]"),
+    ("schedules.targets", "recipients", "[]"),
+];
+
+/// [`DEFAULTS`] filled into a call's arguments where it left a field out (a list's every item, an object as given).
+fn with_defaults(tool: &str, given: &mut Map<String, Value>) {
+    let _ = tool;
+    fn fill(v: &mut Value, path: &str) {
+        match v {
+            Value::Array(items) => items.iter_mut().for_each(|x| fill(x, path)),
+            Value::Object(m) => {
+                for (at, field, default) in DEFAULTS {
+                    if *at == path && !m.contains_key(*field) {
+                        m.insert(
+                            (*field).to_string(),
+                            serde_json::from_str(default).expect("a default is JSON"),
+                        );
+                    }
+                }
+                let nested: Vec<String> = m.keys().cloned().collect();
+                for k in nested {
+                    let sub = format!("{path}.{k}");
+                    if DEFAULTS.iter().any(|(at, _, _)| *at == sub) {
+                        if let Some(x) = m.get_mut(&k) {
+                            fill(x, &sub);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    for top in ["control", "remember", "timers", "schedules"] {
+        if let Some(v) = given.get_mut(top) {
+            fill(v, top);
+        }
+    }
+}
+
 /// A call's arguments as the matching part of today's answer form, validated as the form is (the same model, the same
 /// field names, types and errors): kind `task` with the ack as its text for a hand-off (a simple one with the task code
 /// writes from its fields, ORCH-749; a complex one with none, the planner writing it, ORCH-743), `clarify` with the
@@ -171,6 +257,10 @@ pub fn part_of(tool: &str, arguments: &Value) -> Result<SupervisorOutcome, Strin
     ) {
         return Err(format!("{tool}: {REPLY} must be a string."));
     }
+    // decision: ORCH-777 — the rare fields a call left out get their "not given" value before the form's check
+    let mut given = given;
+    with_defaults(tool, &mut given);
+    let given = given;
     let said = |key: &str| -> Result<String, String> {
         match given.get(key) {
             Some(Value::String(s)) if !ferb_orchestrator::py::strip(s).is_empty() => Ok(s.clone()),

@@ -186,10 +186,17 @@ fn each_front_tool_takes_the_matching_part_of_the_answer_form() {
     {
         let a = mine.iter().find(|a| a.name == name).unwrap();
         if let Some(schema) = schema {
+            // decision: ORCH-777 — the tool may leave a form field optional (code fills it) and describe it; every
+            // field, type and enum is still the form's, and nothing it requires is outside the form's required list
+            let (tool, form) = (lenient(&a.row["input_schema"]), lenient(&schema));
             assert_eq!(
-                ferb_py::json::dumps(&a.row["input_schema"]),
-                ferb_py::json::dumps(&schema),
+                ferb_py::json::dumps(&tool),
+                ferb_py::json::dumps(&form),
                 "{name}: its schema is no longer the answer form's part"
+            );
+            assert!(
+                required_within(&a.row["input_schema"], &schema),
+                "{name}: it requires a field the answer form doesn't"
             );
         }
         let decision = if name == "chat.save_login" {
@@ -369,4 +376,35 @@ fn a_hand_off_passes_the_argument_model_unchanged() {
     assert!(check(
         json!({"ack": "On it.", "goal": goal, "complexity": "complex", "task": {"goal": goal}})
     ));
+}
+
+/// A schema with its descriptions and required lists left out (ORCH-777: what may differ from the form's part).
+fn lenient(v: &Value) -> Value {
+    match v {
+        Value::Object(m) => Value::Object(
+            m.iter()
+                .filter(|(k, _)| *k != "description" && *k != "required")
+                .map(|(k, x)| (k.clone(), lenient(x)))
+                .collect(),
+        ),
+        Value::Array(a) => Value::Array(a.iter().map(lenient).collect()),
+        other => other.clone(),
+    }
+}
+
+/// Every required list of `tool` holds only names the matching list of `form` holds.
+fn required_within(tool: &Value, form: &Value) -> bool {
+    match (tool, form) {
+        (Value::Object(t), Value::Object(f)) => t.iter().all(|(k, x)| match f.get(k) {
+            Some(y) if k == "required" => x
+                .as_array()
+                .unwrap_or(&Vec::new())
+                .iter()
+                .all(|n| y.as_array().is_some_and(|ys| ys.contains(n))),
+            Some(y) => required_within(x, y),
+            None => true,
+        }),
+        (Value::Array(t), Value::Array(f)) => t.iter().zip(f).all(|(x, y)| required_within(x, y)),
+        _ => true,
+    }
 }

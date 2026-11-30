@@ -2634,6 +2634,15 @@ impl Inner {
             {
                 continue;
             }
+            // decision: ORCH-777 — only a change made there counts as acting on a page or app (ORCH-694's "acted
+            // on"): opening a tab, going to an address or reading leaves nothing for a fresh look to confirm
+            let kind = call
+                .get("kind")
+                .map(ferb_py::value::py_str)
+                .unwrap_or_default();
+            if ["open_tab", "navigate", "read"].contains(&kind.as_str()) {
+                continue;
+            }
             let at = ActedAt::of(&call);
             if at.tab.is_none() && at.site.is_none() {
                 continue;
@@ -3523,7 +3532,7 @@ impl Inner {
             goal: "recheck".into(),
             device_id: self.deps.device_id.clone(),
             identity: task.identity,
-            scopes: task.scopes.clone(),
+            scopes: BTreeSet::new(), // ORCH-777: it judges the revised text alone, with no tools
             role: TaskRole::Verifier,
             request_id: task.request_id.clone(),
             success_conditions: Vec::new(),

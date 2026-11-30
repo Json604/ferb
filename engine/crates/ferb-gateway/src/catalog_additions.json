@@ -550,10 +550,7 @@
         "additionalProperties": false,
         "required": [
          "task_id",
-         "action",
-         "new_goal",
-         "standing_sends",
-         "supersedes"
+         "action"
         ],
         "properties": {
          "task_id": {
@@ -569,7 +566,8 @@
           ]
          },
          "new_goal": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Leave out unless the correction makes it a new goal (default false)."
          },
          "standing_sends": {
           "anyOf": [
@@ -631,13 +629,15 @@
              "description": "One exact send scope. Posting from the owner's browser (a campaign): capability browser.act, site the page's host (x.com), recipients [] for public posts, content null unless the owner gave the exact text, account the account the posts go out from."
             }
            }
-          ]
+          ],
+          "description": "Leave out to keep the task's send scopes as they are (default \"unchanged\")."
          },
          "supersedes": {
           "type": "array",
           "items": {
            "type": "string"
-          }
+          },
+          "description": "Questions this correction replaces, by id; leave out for none."
          }
         }
        }
@@ -728,7 +728,7 @@
    "decision": "ORCH-736",
    "after": "chat.history",
    "name": "chat.dispatch_task",
-   "description": "Start one task on the Mac, the web or in an app. ack comes first: the one line the owner reads while it starts, in their words. FERB shows it once the task is accepted. goal is what the task must do and for whom, with every detail the owner gave. complexity: simple when one worker can do it in one run, several steps in order included; then quote (the owner's exact words for it), name (two to five words), done_when (what the result must show) and identity (ferb for ordinary web work with no profile named, owner when it needs his accounts or he names his profile) are required, and profiles, folders, sites, apps, paths, recipients and earlier_results when his words name them. Otherwise complex (parallel work, waiting or repeating, a batch of files, or a conversation FERB carries on for the owner): FERB plans it. Set answers_question when this message answers FERB's previous question. reply: your plain answers to anything else in the owner's message that you can answer now, written for the owner; empty when there is nothing else. Never the task's own work or result.",
+   "description": "Start one task on the Mac, the web or in an app. ack comes first: the one line the owner reads while it starts, in their words. FERB shows it once the task is accepted. goal is what the task must do and for whom, with every detail the owner gave. complexity: simple when one worker can do it in one run, several steps in order included; then quote (the owner's exact words for it), name (two to five words), done_when (what the result must show) and identity (ferb for ordinary web work with no profile named, owner when it needs his accounts or he names his profile) are required, and profiles, folders, sites, apps, paths, recipients and earlier_results (a Result id, or the tag of your reply that holds what the task uses) when his words name them. Otherwise complex (parallel work, waiting or repeating, a batch of files, or a conversation FERB carries on for the owner): FERB plans it. Set answers_question when this message answers FERB's previous question. reply: your plain answers to anything else in the owner's message that you can answer now, written for the owner; empty when there is nothing else. Never the task's own work or result.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -863,11 +863,7 @@
         "subject",
         "key",
         "content",
-        "quote",
-        "login_origin",
-        "until",
-        "replaces",
-        "review_in_days"
+        "quote"
        ],
        "properties": {
         "kind": {
@@ -896,7 +892,8 @@
          "type": [
           "string",
           "null"
-         ]
+         ],
+         "description": "Leave out unless the fact is which account signs in to a site."
         },
         "until": {
          "anyOf": [
@@ -907,10 +904,7 @@
            "type": "object",
            "additionalProperties": false,
            "required": [
-            "quote",
-            "day",
-            "date",
-            "in_days"
+            "quote"
            ],
            "properties": {
             "quote": {
@@ -944,32 +938,38 @@
               {
                "type": "null"
               }
-             ]
+             ],
+             "description": "Leave out if not given."
             },
             "date": {
              "type": [
               "string",
               "null"
-             ]
+             ],
+             "description": "Leave out if not given."
             },
             "in_days": {
              "type": [
               "integer",
               "null"
-             ]
+             ],
+             "description": "Leave out if not given."
             }
            }
           }
-         ]
+         ],
+         "description": "Leave out unless the owner says until when it holds."
         },
         "replaces": {
          "type": "array",
          "items": {
           "type": "string"
-         }
+         },
+         "description": "Memory item ids this replaces; leave out for none."
         },
         "review_in_days": {
-         "type": "integer"
+         "type": "integer",
+         "description": "Leave out (0) unless the owner asks FERB to check it again in N days."
         }
        }
       }
@@ -1137,42 +1137,23 @@
        "additionalProperties": false,
        "required": [
         "request",
-        "name",
         "when",
         "repeat",
-        "weekday",
-        "every_minutes",
-        "times",
-        "random",
         "quote",
-        "targets",
-        "standing_sends",
-        "watch",
-        "until",
-        "when_active",
-        "folders",
-        "identity",
-        "worker_type",
-        "profile",
-        "account"
+        "identity"
        ],
        "properties": {
         "request": {
          "type": "string"
         },
         "name": {
-         "type": "string"
+         "type": "string",
+         "description": "Two to five words; leave out to use the owner's words."
         },
         "when": {
          "type": "object",
          "additionalProperties": false,
-         "required": [
-          "in_minutes",
-          "in_days",
-          "day",
-          "date",
-          "time"
-         ],
+         "required": [],
          "properties": {
           "in_minutes": {
            "anyOf": [
@@ -1182,7 +1163,8 @@
             {
              "type": "null"
             }
-           ]
+           ],
+           "description": "Only the time words the owner gave; leave the rest out."
           },
           "in_days": {
            "anyOf": [
@@ -1192,7 +1174,8 @@
             {
              "type": "null"
             }
-           ]
+           ],
+           "description": "Only the time words the owner gave; leave the rest out."
           },
           "day": {
            "anyOf": [
@@ -1222,7 +1205,8 @@
             {
              "type": "null"
             }
-           ]
+           ],
+           "description": "Only the time words the owner gave; leave the rest out."
           },
           "date": {
            "anyOf": [
@@ -1232,7 +1216,8 @@
             {
              "type": "null"
             }
-           ]
+           ],
+           "description": "Only the time words the owner gave; leave the rest out."
           },
           "time": {
            "anyOf": [
@@ -1242,7 +1227,8 @@
             {
              "type": "null"
             }
-           ]
+           ],
+           "description": "Only the time words the owner gave; leave the rest out."
           }
          }
         },
@@ -1260,19 +1246,22 @@
          "type": [
           "string",
           "null"
-         ]
+         ],
+         "description": "For repeat weekly; else leave out."
         },
         "every_minutes": {
          "type": [
           "integer",
           "null"
-         ]
+         ],
+         "description": "For repeat every; else leave out."
         },
         "times": {
          "type": "array",
          "items": {
           "type": "string"
-         }
+         },
+         "description": "Times of day it runs, as the owner said them; leave out when when or repeat says it."
         },
         "random": {
          "type": "array",
@@ -1295,7 +1284,8 @@
             "type": "string"
            }
           }
-         }
+         },
+         "description": "Random runs in a window; leave out for none."
         },
         "quote": {
          "type": "string"
@@ -1303,38 +1293,38 @@
         "targets": {
          "type": "object",
          "additionalProperties": false,
-         "required": [
-          "apps",
-          "sites",
-          "paths",
-          "recipients"
-         ],
+         "required": [],
          "properties": {
           "apps": {
            "type": "array",
            "items": {
             "type": "string"
-           }
+           },
+           "description": "Leave out for none."
           },
           "sites": {
            "type": "array",
            "items": {
             "type": "string"
-           }
+           },
+           "description": "Leave out for none."
           },
           "paths": {
            "type": "array",
            "items": {
             "type": "string"
-           }
+           },
+           "description": "Leave out for none."
           },
           "recipients": {
            "type": "array",
            "items": {
             "type": "string"
-           }
+           },
+           "description": "Leave out for none."
           }
-         }
+         },
+         "description": "The apps, sites, paths and recipients the owner named; leave out for none."
         },
         "standing_sends": {
          "type": "array",
@@ -1386,7 +1376,8 @@
            }
           },
           "description": "One exact send scope. Posting from the owner's browser (a campaign): capability browser.act, site the page's host (x.com), recipients [] for public posts, content null unless the owner gave the exact text, account the account the posts go out from."
-         }
+         },
+         "description": "Send scopes the owner gave this schedule; leave out for none."
         },
         "watch": {
          "type": "string",
@@ -1394,7 +1385,8 @@
           "none",
           "until_met",
           "standing"
-         ]
+         ],
+         "description": "\"until_met\" or \"standing\" for a watch; leave out (\"none\") otherwise."
         },
         "until": {
          "anyOf": [
@@ -1454,7 +1446,8 @@
             }
            }
           }
-         ]
+         ],
+         "description": "When the schedule ends; leave out for no end."
         },
         "when_active": {
          "type": "boolean",
@@ -1464,7 +1457,8 @@
          "type": "array",
          "items": {
           "type": "string"
-         }
+         },
+         "description": "Folders the owner named; leave out for none."
         },
         "identity": {
          "type": "string",
@@ -1474,13 +1468,16 @@
          ]
         },
         "worker_type": {
-         "type": "string"
+         "type": "string",
+         "description": "Leave out for the default worker."
         },
         "profile": {
-         "type": "string"
+         "type": "string",
+         "description": "A browser profile the owner named; else leave out."
         },
         "account": {
-         "type": "string"
+         "type": "string",
+         "description": "An account the owner named; else leave out."
         }
        }
       }
@@ -1692,22 +1689,13 @@
        "required": [
         "when",
         "message",
-        "quote",
-        "when_active",
-        "name",
-        "kind"
+        "quote"
        ],
        "properties": {
         "when": {
          "type": "object",
          "additionalProperties": false,
-         "required": [
-          "in_minutes",
-          "in_days",
-          "day",
-          "date",
-          "time"
-         ],
+         "required": [],
          "properties": {
           "in_minutes": {
            "anyOf": [
@@ -1717,7 +1705,8 @@
             {
              "type": "null"
             }
-           ]
+           ],
+           "description": "Only the time words the owner gave; leave the rest out."
           },
           "in_days": {
            "anyOf": [
@@ -1727,7 +1716,8 @@
             {
              "type": "null"
             }
-           ]
+           ],
+           "description": "Only the time words the owner gave; leave the rest out."
           },
           "day": {
            "anyOf": [
@@ -1757,7 +1747,8 @@
             {
              "type": "null"
             }
-           ]
+           ],
+           "description": "Only the time words the owner gave; leave the rest out."
           },
           "date": {
            "anyOf": [
@@ -1767,7 +1758,8 @@
             {
              "type": "null"
             }
-           ]
+           ],
+           "description": "Only the time words the owner gave; leave the rest out."
           },
           "time": {
            "anyOf": [
@@ -1777,7 +1769,8 @@
             {
              "type": "null"
             }
-           ]
+           ],
+           "description": "Only the time words the owner gave; leave the rest out."
           }
          }
         },
@@ -1792,14 +1785,16 @@
          "description": "true when the owner's words want it when they're at their Mac (\"whenever I'm on my Mac\", \"when I'm back at my Mac\"): it comes due as `when` and `repeat` say and FERB holds it until they're active at the Mac. `when` may then leave the time out (all null: from today; a day alone: from that day). false otherwise."
         },
         "name": {
-         "type": "string"
+         "type": "string",
+         "description": "Two to five words; leave out to use the owner's words."
         },
         "kind": {
          "type": "string",
          "enum": [
           "reminder",
           "timer"
-         ]
+         ],
+         "description": "\"timer\" when the owner asked for a timer; leave out for a reminder."
         }
        }
       }

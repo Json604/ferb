@@ -1092,24 +1092,10 @@ impl Inner {
         // everything after `decide` is the same
         let rid = turn.lock().unwrap().request_id.clone();
         if self.deps.daemon.front_door() {
-            match self.front_decide(turn, emit, cancel).await {
-                // decision: ORCH-740 — a front-door run that failed in its runtime with nothing accepted (a runtime
-                // that refuses the front tools, a provider error) falls back to the planner for this turn, journaled;
-                // ORCH-776: not once it did one of its quick actions (the planner would do it again)
-                Err(Failure::Worker(e)) if !self.front_acted(&rid) => {
-                    self.journal(
-                        "front_door.fallback",
-                        json!({"request_id": rid, "error": e.to_string()}),
-                        None,
-                    );
-                    // ORCH-765: the planner's turn shows the waiting words until its own first words
-                    let waiting = turn.lock().unwrap().waiting.clone();
-                    if let Some(w) = waiting {
-                        w.restart();
-                    }
-                }
-                other => return other,
-            }
+            // decision: ORCH-777 (T-1342) — the front door decides every live turn; a run that fails in its runtime
+            // fails the turn (ORCH-740's fallback to the old planner is gone; supervisor.md runs only with the switch
+            // off, in the Python recordings' replays)
+            return self.front_decide(turn, emit, cancel).await;
         }
         self.planner_decide(turn, Some(emit), cancel).await
     }
@@ -1202,10 +1188,17 @@ impl Inner {
             if let Some(control) = candidate.control.as_mut() {
                 named(&mut control.task_id, Named::Task);
             }
+            // ORCH-777: a hand-off may name FERB's reply by its tag (the entry), as well as a result
+            let handed = |v: &mut String| {
+                if let Some(id) = self
+                    .tagged_in(turn, v, Named::Result)
+                    .or_else(|| self.tagged_in(turn, v, Named::Entry))
+                {
+                    *v = id;
+                }
+            };
             if let Some(task) = candidate.task.as_mut() {
-                task.earlier_results
-                    .iter_mut()
-                    .for_each(|r| named(r, Named::Result));
+                task.earlier_results.iter_mut().for_each(handed);
                 if let Some(plan) = task.plan.as_mut() {
                     for step in plan.steps.iter_mut() {
                         step.earlier_results
@@ -2407,14 +2400,6 @@ impl Inner {
     /// `continuity.conversation_of` for a task lent a chat (the planner's lookups read it).
     pub fn lent_conversation(&self, task_id: &str) -> Option<String> {
         self.live().lent.get(task_id).cloned()
-    }
-
-    /// decision: ORCH-776 — whether the front door's run for this request did one of its quick actions that change
-    /// something (its grant's recorded calls).
-    pub(crate) fn front_acted(&self, rid: &str) -> bool {
-        !self
-            .tool_outputs_of(&format!("{rid}{LOOKUPS}"), &FRONT_ACTING)
-            .is_empty()
     }
 
     /// decision: ORCH-776 — the front door's quick actions that are installed (none in a temporary chat's turn for

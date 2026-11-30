@@ -2750,7 +2750,8 @@ paths = ["engine/crates/ferb-supervisor/src/flow/turn/front_door.rs"]
 title = "A front-door run that fails in its runtime falls back to the planner for that turn"
 by = "agent"
 date = 2026-11-27
-status = "active"
+status = "superseded"
+superseded_by = "ORCH-777"
 rule = "For ORCH-735. When the front door's run fails in its runtime with nothing accepted (a runtime that refuses the front tools, a provider error, a run that ended with nothing), decide journals front_door.fallback with the error and runs today's planner for that turn. A refused call, a cancelled run and the cross-part check's failure don't fall back. The fallback goes with the planner's removal."
 why = "No real runtime had taken the six tools when the front door was turned on; a refusal must not cost the owner his message, and the journal names the runtime."
 paths = ["engine/crates/ferb-supervisor/src/flow/turn.rs"]
@@ -3139,3 +3140,15 @@ words_source = "Owner 2026-11-30, asked which quick tools the front door should 
 rule = "The front door calls FERB's quick tools directly (lookups FRONT_DIRECT: clipboard, running apps, one window's text or picture, the browsers' tabs and profiles, what FERB learned). Its grant is quick: a call that would ask him or wait is refused back with a hand-off to a task. A run that already did one never falls back to the planner. Files, opening apps and links, and media follow in T-1361."
 paths = ["engine/crates/ferb-orchestrator/src/lookups.rs", "engine/crates/ferb-supervisor/src/flow/turn.rs", "engine/crates/ferb-gateway/src/gateway.rs"]
 live = ["LIVE-1241"]
+
+[ORCH-777]
+title = "The audit's checked fixes: lean calls and tools, replies handed, reading needs no look, no fallback"
+by = "owner"
+date = 2026-11-30
+status = "active"
+supersedes = ["ORCH-740"]
+words = "i agree with \"Right, I checked them, and I'd do them:\" and lets do all."
+words_source = "Owner 2026-11-30, on the agent's review of an outside prompt audit, listing the five fixes it had checked."
+rule = "recheck.md and not_done.md run with no tools and no catalog. A hand-off may name FERB's reply as an earlier result. The checker's no-look downgrade follows only a change made on a page or app, never opening, going to or reading one. The front door's tools leave rare fields out, filled by code (front_door::DEFAULTS), and describe them. A front-door run that fails in its runtime fails the turn: the old planner (supervisor.md) runs only in the Python replays."
+paths = ["engine/crates/ferb-supervisor/src/prompts.rs", "engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/crates/ferb-supervisor/src/flow/attempt.rs"]
+untestable = "Its parts are tested where each lives (prompts, front_door, action_routes); live behaviour is LIVE-1240."

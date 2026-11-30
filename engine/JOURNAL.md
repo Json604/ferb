@@ -17716,3 +17716,35 @@ with journal 322's gateway changes: ferb-gateway and ferb-policy pass, ferbd bui
 **Unverified.** The popover in the real notch (hover, click, folding when the pointer leaves); the Mac's hover picture
 is put together offscreen. The iPhone app's UI tests, FerbDesign/FerbCore, Android :core/:design not run. Whether the
 reason in the card's text colour still reads as GATE-225's "one small line" (the owner's to say on the pictures).
+
+## 2026-11-30 · 325 · The prompt audit's checked fixes (ORCH-777, PRM-397, T-1342)
+
+**Why.** The owner had an outside agent (agy) audit FERB's prompts; the coordinator checked its claims against the code
+and his records, and the owner agreed to the five that held: "i agree with \"Right, I checked them, and I'd do
+them:\" and lets do all".
+
+**What.**
+- recheck.md and not_done.md are tool-free roles (prompts.rs TOOLLESS_ROLES, NO_CATALOG_ROLES): no skills or
+  abilities catalog; the re-check's task has no scopes, so it is offered only the always-on lookups. Its reserved
+  budget on the recorded scenario fell from 46,871 to 11,295 tokens.
+- A hand-off may name FERB's own reply as an earlier result (words HANDED_KINDS; the tag resolves to the entry when it
+  is no result); concierge.md and chat.dispatch_task say so in a clause. The conversation still labels only results.
+- The checker's no-look downgrade (ORCH-694) follows only a change made on a page or app: a call of kind open_tab,
+  navigate or read is not acting (attempt.rs last_action_at). Research that only read pages is no longer "not all of
+  it confirmed" for a look it didn't need.
+- The front door's tools leave 41 rare fields optional (control, remember, timers, schedules: front_door::DEFAULTS
+  fills each "not given" value before the form's check, which requires every field as Python's did), each described.
+- PRM-397 (supersedes PRM-386): a short follow-up continues the exchange; a typo gets a one-line reply.
+- T-1342: the front door decides every live turn; a run that fails in its runtime fails the turn. ORCH-740's
+  fallback is gone; supervisor.md runs only with the switch off, in the Python replays.
+
+**Named differences (ENG-6).** prompts.rs catalog_free (the recorded re-check's instructions end before the catalog);
+named_diffs: the re-check's tools within Python's, its tools and budget lines, its span's instructions and scopes,
+its task row's scopes; front_door_tools.rs compares each tool with the form's part, descriptions and required lists
+aside, and requires nothing the form doesn't. The front door's fixed-part guard rises to 49,500 (48,191 now: round
+one's seven quick tools and the new descriptions).
+
+**Evidence.** ferb-supervisor prompts, front_door (the fallback test now asserts the turn fails with no planner),
+action_routes, replay, replay_more, control_scenarios; ferb-gateway; ferbd fixed_part and every_tool.
+
+**Unverified.** Live: whether the front door asks fewer needless questions and hands replies on (LIVE-1240).

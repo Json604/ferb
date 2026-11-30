@@ -9,14 +9,17 @@
 use ferb_context::prompts::{PromptError, PromptRoot};
 use serde_json::Value;
 
-/// supervisor.py:165 `TOOLLESS_ROLES`: roles that run without tools; their instructions name no catalog.
-pub const TOOLLESS_ROLES: [&str; 2] = ["question.md", "attention.md"];
+/// supervisor.py:165 `TOOLLESS_ROLES`: roles that run without tools; their instructions name no catalog. ORCH-777:
+/// the not-done router and the answer's re-check too (they judge text they are given; Python gave them the catalog).
+pub const TOOLLESS_ROLES: [&str; 4] = ["question.md", "attention.md", "recheck.md", "not_done.md"];
 /// supervisor.py:166 `NO_CATALOG_ROLES`: those and the planner (ORCH-515: its lookups describe themselves), and the
 /// front door that takes the planner's place (ORCH-735: the same assembly with `concierge.md` for `supervisor.md`), and
 /// the task architect that writes a complex hand-off's task (front door step 7: `architect.md`, the planner's lookups).
-pub const NO_CATALOG_ROLES: [&str; 5] = [
+pub const NO_CATALOG_ROLES: [&str; 7] = [
     "question.md",
     "attention.md",
+    "recheck.md",
+    "not_done.md",
     "supervisor.md",
     "concierge.md",
     "architect.md",

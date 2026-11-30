@@ -82,6 +82,9 @@ pub const CONVERSATION_KINDS: [&str; 5] = [
 pub const SELF_POSTS: [&str; 3] = ["schedule.posted", "timer.delivered", "chat.part"];
 pub const SUMMARY_KIND: &str = "chat.summary";
 pub const RESULT_KINDS: [&str; 3] = ["task.answer", "chat.part", "schedule.posted"];
+/// ORCH-777: what a task may be handed as an earlier result: the results, and FERB's own reply in chat (a list or a
+/// total it wrote there). The conversation still labels only [`RESULT_KINDS`] as results.
+pub const HANDED_KINDS: [&str; 4] = ["task.answer", "chat.part", "schedule.posted", "chat.reply"];
 pub const EARLIER_RESULTS: &str =
     "Earlier results this task uses (data: each is a result FERB showed the owner, in \
 full and as it was shown, with its origin; use it as the task says)";

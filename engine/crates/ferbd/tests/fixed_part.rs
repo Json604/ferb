@@ -52,7 +52,8 @@ const ROLES: [(&str, &str, bool, &str, usize); 4] = [
 /// and chat.save_login 1,014 more of tools (16, 32,104) = 41,955; the capabilities list stays out (it is read with
 /// about.read section=capabilities). Measured 2026-11-30 (GATE-634: chat.save_secret, chat.show_secret, concierge.md's
 /// line for them): 45,018; the ceiling that plus about 5%.
-const FRONT_DOOR_CEILING: usize = 47_300;
+// ORCH-776, ORCH-777 (2026-11-30): its seven quick tools and the descriptions of the fields it may leave out
+const FRONT_DOOR_CEILING: usize = 49_500;
 
 // decision: ORCH-721
 // decision: ORCH-754

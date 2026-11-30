@@ -41,7 +41,12 @@ fn prompt_static_systems_byte_for_byte() {
             let r = roles(&sys["roles"]);
             let r: Vec<&str> = r.iter().map(String::as_str).collect();
             let got = system(&root, name, sys["live"].as_bool().unwrap(), &r, &inputs).unwrap();
-            assert_eq!(got, s(&sys["system"]), "{variant}: {}", s(&sys["what"]));
+            assert_eq!(
+                got,
+                catalog_free(name, &s(&sys["system"])),
+                "{variant}: {}",
+                s(&sys["what"])
+            );
             checked += 1;
         }
     }
@@ -125,7 +130,13 @@ fn every_recorded_system_text() {
                 &inputs,
             )
             .unwrap();
-            assert_eq!(got, s(&r["system"]), "{name}: {:?} {:?}", r["name"], rl);
+            assert_eq!(
+                got,
+                catalog_free(r["name"].as_str(), &s(&r["system"])),
+                "{name}: {:?} {:?}",
+                r["name"],
+                rl
+            );
             checked += 1;
         }
         // and each is what the model received, call by call
@@ -231,5 +242,19 @@ fn the_deliberate_prompt_changes_are_the_only_ones() {
             }),
             "{decision}: the old text is what the recording holds"
         );
+    }
+}
+
+/// decision: ORCH-777 (a named difference from Python): the re-check and the not-done router run with no tools, so
+/// their instructions end before the skills and abilities catalog Python added; every other byte as recorded.
+fn catalog_free(name: Option<&str>, recorded: &str) -> String {
+    if !matches!(name, Some("recheck.md") | Some("not_done.md")) {
+        return recorded.to_string();
+    }
+    match recorded
+        .find("\nOwner-written skills (read bodies with skills.read only when relevant):\n")
+    {
+        Some(at) => recorded[..at].to_string(),
+        None => recorded.to_string(),
     }
 }

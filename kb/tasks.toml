@@ -798,15 +798,6 @@ why = "ORCH-726 (owner 2026-11-26); kb/plans/front-door.md, step 4. Done in jour
 decisions = ["ORCH-726"]
 after = ["T-1339"]
 
-[T-1342]
-title = "Front door step 5: concierge.md and the typed tools, replayed, then the old planner path removed"
-area = "orchestration"
-kind = "build"
-status = "open"
-why = "ORCH-726, plan step 5. The front door decides every turn (262-270). Left: removing the old planner path (supervisor.md), kept for ORCH-740's fallback; the task architect (ORCH-762) uses its checks and repair; then the switch serves only the Python replays (journals 289, 295)."
-decisions = ["ORCH-726"]
-after = ["T-1341"]
-
 [T-1347]
 title = "With FERB's own profile, FERB signs in or creates an account there after asking"
 area = "orchestration"

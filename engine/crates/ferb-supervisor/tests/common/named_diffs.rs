@@ -192,6 +192,13 @@ pub fn named_rows(
     let mut rust = rust.to_vec();
     for (a, b) in python.iter_mut().zip(rust.iter_mut()) {
         paused_run(table, cols, a, b);
+        if table == "spans" {
+            recheck_scopes(cols, a, b);
+            recheck_span_lines(cols, a, b);
+        }
+        if table == "tasks" {
+            recheck_task_scopes(cols, a, b);
+        }
         downgrade_words_stored(cols, a, b);
         bracket_origins(cols, a, b);
         if table == "spans" {
@@ -383,6 +390,7 @@ pub fn named_call(
     mut actual: Value,
     taken: &mut Vec<String>,
 ) -> (Value, Value) {
+    recheck_without_tools(&mut expected, &actual);
     if let Some(parts) = expected.get("parts").cloned() {
         expected["parts"] = attempts_last(&parts);
     }
@@ -395,6 +403,147 @@ pub fn named_call(
     } else {
         (expected, actual)
     }
+}
+
+/// ORCH-777 (owner, 2026-11-30; a named difference from Python): the answer's re-check runs with no tools: it is
+/// offered only FERB's always-on lookups, a subset of what Python offered, and its instructions end before the
+/// skills and abilities catalog. A recorded re-check call is compared with those taken as the port has them, only
+/// when the port's tools are within Python's.
+// decision: ORCH-777
+fn recheck_without_tools(expected: &mut Value, actual: &Value) {
+    let recheck = expected
+        .get("task_id")
+        .and_then(Value::as_str)
+        .is_some_and(|t| t.ends_with(".recheck"));
+    if !recheck {
+        return;
+    }
+    let names = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(String::from)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let (python, rust) = (names(&expected["tools"]), names(&actual["tools"]));
+    if !rust.iter().all(|t| python.contains(t)) {
+        return;
+    }
+    expected["tools"] = actual["tools"].clone();
+    // the tools line of its context names the same tools, and its budget line reserves for the smaller instructions
+    align_recheck_lines(&mut expected["parts"], &actual["parts"]);
+    if let Some(Value::String(system)) = expected.get_mut("system") {
+        if let Some(at) = system
+            .find("\nOwner-written skills (read bodies with skills.read only when relevant):\n")
+        {
+            system.truncate(at);
+        }
+    }
+}
+
+/// The re-check's context lines that follow from its tools (ORCH-777): "Your FERB tools …" and the budget line, taken
+/// from the port's run wherever the recorded text has them.
+fn align_recheck_lines(expected: &mut Value, actual: &Value) {
+    const LINES: [&str; 2] = ["Your FERB tools (MCP server `ferb`): ", "Context budget: "];
+    fn line_of(v: &Value, mark: &str) -> Option<String> {
+        match v {
+            Value::String(t) => t.find(mark).map(|at| {
+                let rest = &t[at..];
+                rest[..rest.find('\n').unwrap_or(rest.len())].to_string()
+            }),
+            Value::Array(a) => a.iter().find_map(|x| line_of(x, mark)),
+            Value::Object(m) => m.values().find_map(|x| line_of(x, mark)),
+            _ => None,
+        }
+    }
+    fn swap(v: &mut Value, mark: &str, now: &str) {
+        match v {
+            Value::String(t) => {
+                if let Some(at) = t.find(mark) {
+                    let end = t[at..].find('\n').map_or(t.len(), |e| at + e);
+                    t.replace_range(at..end, now);
+                }
+            }
+            Value::Array(a) => a.iter_mut().for_each(|x| swap(x, mark, now)),
+            Value::Object(m) => m.values_mut().for_each(|x| swap(x, mark, now)),
+            _ => {}
+        }
+    }
+    for mark in LINES {
+        if let Some(now) = line_of(actual, mark) {
+            swap(expected, mark, &now);
+        }
+    }
+}
+
+/// ORCH-777: the re-check's model run, as its span records it: the same lines as [`align_recheck_lines`].
+fn recheck_span_lines(cols: &[String], python: &mut [Value], rust: &mut [Value]) {
+    let Some(c) = cols.iter().position(|c| c == "input_json") else {
+        return;
+    };
+    let (Some(Value::String(p)), Some(Value::String(r))) = (python.get(c), rust.get(c)) else {
+        return;
+    };
+    let recheck = r.contains(".recheck") || r.starts_with("{\"goal\": \"recheck\"");
+    if !recheck || !r.contains("Your FERB tools (MCP server `ferb`): ") {
+        return;
+    }
+    let (Ok(mut pv), Ok(rv)) = (
+        serde_json::from_str::<Value>(p),
+        serde_json::from_str::<Value>(r),
+    ) else {
+        return;
+    };
+    align_recheck_lines(&mut pv, &rv);
+    // and its instructions end before the catalog (ORCH-777)
+    const CATALOG: &str =
+        "\nOwner-written skills (read bodies with skills.read only when relevant):\n";
+    if let Some(Value::String(system)) = pv.get_mut("system_prompt") {
+        if let Some(at) = system.find(CATALOG) {
+            system.truncate(at);
+        }
+    }
+    python[c] = Value::String(ferb_py::json::dumps(&pv));
+    rust[c] = Value::String(ferb_py::json::dumps(&rv));
+}
+
+/// ORCH-777: the re-check's task row holds no scopes.
+fn recheck_task_scopes(cols: &[String], python: &mut [Value], rust: &[Value]) {
+    let (Some(id), Some(c)) = (
+        cols.iter().position(|c| c == "id"),
+        cols.iter().position(|c| c == "scopes_json"),
+    ) else {
+        return;
+    };
+    let is_recheck = rust
+        .get(id)
+        .and_then(Value::as_str)
+        .is_some_and(|t| t.ends_with(".recheck"));
+    if is_recheck && rust.get(c) == Some(&Value::String("[]".into())) {
+        python[c] = Value::String("[]".into());
+    }
+}
+
+/// ORCH-777: the re-check's task carries no scopes (Python gave it the checker's); its recorded span input is compared
+/// with them as the port has them.
+fn recheck_scopes(cols: &[String], python: &mut [Value], rust: &[Value]) {
+    let Some(c) = cols.iter().position(|c| c == "input_json") else {
+        return;
+    };
+    let (Some(Value::String(p)), Some(Value::String(r))) = (python.get(c), rust.get(c)) else {
+        return;
+    };
+    if !p.starts_with("{\"goal\": \"recheck\"") || !r.contains("\"scopes\": []") {
+        return;
+    }
+    let Ok(mut pv) = serde_json::from_str::<Value>(p) else {
+        return;
+    };
+    pv["scopes"] = serde_json::json!([]);
+    python[c] = Value::String(ferb_py::json::dumps(&pv));
 }
 
 // decision: APP-926

@@ -14,7 +14,7 @@ use serde_json::{Map, Value};
 use super::store::Entry;
 use super::{Inner, Tree, Turn};
 use crate::lines::stored_values;
-use crate::words::{ENTRY, RESULT_KINDS};
+use crate::words::{ENTRY, HANDED_KINDS};
 
 /// supervisor.py:202 `EARLIER_RESULTS`.
 pub const EARLIER_RESULTS: &str =
@@ -109,7 +109,7 @@ impl Inner {
             seen.push(rid.clone());
             let shown = !rid.is_empty()
                 && self
-                    .continuity(|c| c.result(conversation, &rid, &RESULT_KINDS))
+                    .continuity(|c| c.result(conversation, &rid, &HANDED_KINDS))
                     .unwrap_or(false);
             let row = if shown {
                 self.journal_by_id(&rid)
