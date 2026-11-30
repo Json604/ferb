@@ -789,6 +789,10 @@ mirror! {
         /// FERB's review of what an import brought in (MEM-460): drawn as the review's list (`Mobile.memory_review`).
         #[uniffi(default = false)]
         review: bool,
+        /// T-1346: code's line on why FERB counts a value as yours, behind the info icon by the question (a tap shows
+        /// it); none for a question without one.
+        #[uniffi(default = None)]
+        basis: Option<String>,
     }
 }
 

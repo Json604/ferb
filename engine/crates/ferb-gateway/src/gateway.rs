@@ -4568,6 +4568,14 @@ impl Gateway {
             Ok(made) => {
                 ap.summary = self.built(&made.question, false);
                 ap.detail = self.built(&made.detail, false);
+                // T-1346: one line per need, each built as the detail is
+                ap.basis = made
+                    .basis
+                    .split('\n')
+                    .filter(|l| !ferb_py::value::strip(l).is_empty())
+                    .map(|l| self.built(l, false))
+                    .collect::<Vec<_>>()
+                    .join("\n");
                 ap.exact = made
                     .exact
                     .split('\n')
@@ -4593,6 +4601,7 @@ impl Gateway {
                 );
                 ap.summary = self.summary_line(needs, typed, terminal);
                 ap.detail = String::new();
+                ap.basis = String::new();
                 ap.exact = String::new();
                 ap.labels = Vec::new();
             }
@@ -5201,7 +5210,7 @@ impl Gateway {
             event.extend(card_parts(&ap));
             event.extend(card_flags(&ap));
             // FERB's own built words keep their mark (`built`); the exact part is joined from them (unmarked)
-            let mut built = Marks::of(&[&text, &ap.summary, &ap.why, &ap.detail]);
+            let mut built = Marks::of(&[&text, &ap.summary, &ap.why, &ap.detail, &ap.basis]);
             for l in ap.labels.iter().take(if file_card { 3 } else { 2 }) {
                 built.add(l);
             }

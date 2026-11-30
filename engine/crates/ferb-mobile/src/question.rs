@@ -1,6 +1,6 @@
-//! A question as FERB.app shows it (kb PHN-739): the card's header, its one question, the payment picture, the why
-//! line, the exact thing in its box, the task's reason, the evidence, the buttons, the note and the typed answer's
-//! box, all from the approval's own fields (the gateway's `card_parts`, GATE-513, GATE-566), never from its text.
+//! A question as FERB.app shows it (kb PHN-739): the card's header, its one question with the info icon over code's
+//! line on whose value it is (T-1346), the task's reason, the payment picture, the why line, the exact thing in its
+//! box, the evidence, the buttons, the note and the typed answer's box, all from the approval's own fields (the gateway's `card_parts`, GATE-513, GATE-566), never from its text.
 //! Ported from apps/mac/FERBNotch/Sources/NotchCore/DaemonApproval.swift and FERBNotch/ApprovalView.swift so both
 //! phones draw the Mac's words; the phone adds only its own lines (the fingerprint, its sheet). The Mac's banner for a
 //! question (ferb-daemon areas_b/notify.rs `approval_notice`) is here too, for the phone's notification.
@@ -8,7 +8,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
-/// What a question shows, in FERB.app's order (ApprovalView.swift:22-108).
+/// What a question shows, as FERB.app draws it (ApprovalView.swift).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
 pub struct QuestionShown {
     /// The card's header (ApprovalView.swift:26): the daemon's `title` (questions.rs `header`), else "Private input
@@ -25,11 +25,16 @@ pub struct QuestionShown {
     /// The payment page's picture was captured (GATE-579), or why it couldn't be.
     pub picture: bool,
     pub picture_problem: Option<String>,
-    /// Why FERB asks, under the question in grey (GATE-513).
+    /// Why FERB asks, in grey under the task's reason (GATE-513).
     pub detail: Option<String>,
+    /// T-1346: code's line on why FERB counts a value as yours (the daemon's `basis`), behind a small info icon by the
+    /// question: a hover shows it on the Mac, a tap on the phones. None for a question without one, or from a Mac
+    /// from before.
+    pub basis: Option<String>,
     /// The exact thing approved, in its own code box, word for word.
     pub exact: Option<String>,
-    /// "The task's reason: …" (or "The task's note: …" for a retry), smaller (ApprovalView.swift:60-64).
+    /// "The task's reason: …" (or "The task's note: …" for a retry), one small line right under the question (T-1346:
+    /// the task's own reason first, in the card's text colour; ApprovalView.swift).
     pub why: Option<String>,
     /// The "App-use evidence" lines, behind a disclosure (ApprovalView.swift:65-73).
     pub evidence: Vec<String>,
@@ -192,6 +197,7 @@ pub fn shown(v: &Value) -> QuestionShown {
         picture: flag("picture"),
         picture_problem: some("picture_problem"),
         detail: some("detail"),
+        basis: some("basis"),
         exact: some("exact"),
         why,
         evidence: v

@@ -542,6 +542,8 @@ extension AppWindowPresentation {
               mechanism: .withParent, file: "TurnCardView.swift", code: ".popover("),
         .init(name: "An enlarged picture: a payment page, a card row's or a task's live preview (APP-889, APP-890)",
               mechanism: .withParent, file: "VisualComponents.swift", code: ".popover("),
+        .init(name: "A question card's info icon: code's line on whose value it is (T-1346)", mechanism: .withParent,
+              file: "ApprovalView.swift", code: ".popover("),
         .init(name: "Settings' confirmations (Uninstall, Delete secret)", mechanism: .withParent,
               file: "SettingsPages.swift", code: ".alert("),
         .init(name: "Memory's Forget confirmation", mechanism: .withParent, file: "WindowPages.swift", code: ".alert("),

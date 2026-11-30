@@ -41,7 +41,8 @@ struct ApprovalView: View {
                 // GATE-513 (refining GATE-225): one question in plain words, why FERB asks under it, and the exact
                 // thing approved in its own code box. A long question or exact part (a command, rule 6) stays fully
                 // shown in a capped-height block that scrolls, never behind a click.
-                ApprovalText(text: approval.visibleReason, size: 12.5, bold: true)
+                withBasis { ApprovalText(text: approval.visibleReason, size: 12.5, bold: true) }
+                taskReason
                 if approval.hasPicture || approval.pictureProblem != nil {   // GATE-579: the payment page, once
                     PaymentPictureView(model: model, pictures: model.paymentPictures, approval: approval)
                 }
@@ -53,17 +54,16 @@ struct ApprovalView: View {
                 }
                 if let exact = approval.exact { ExactBox(text: exact) }
             } else {
-                MarkdownContent(approval.visibleReason).equatable().font(.system(size: 12, weight: inRow ? .medium : .regular))
+                withBasis {
+                    MarkdownContent(approval.visibleReason).equatable()
+                        .font(.system(size: 12, weight: inRow ? .medium : .regular))
+                }
+                taskReason
                 if let detail = approval.detail {
                     // ORCH-623: what a plan's question is about (the checked answers of the steps before it), whole,
                     // under it, as the answers themselves read
                     MarkdownContent(detail).equatable().font(.system(size: 11.5)).foregroundStyle(Palette.secondary)
                 }
-            }
-            if let why = approval.why {                // the task's reason, its own words, smaller (2026-10-27)
-                // chat text draws through FERB's own text view (APP-788); GATE-566: marked as the AI's words
-                NativeMessageText((approval.capability == "ferb.retry" ? "The task's note: " : "The task's reason: ") + why,
-                                  size: 11, secondary: true)
             }
             if !approval.evidence.isEmpty {
                 DisclosureGroup("App-use evidence") {
@@ -124,6 +124,28 @@ struct ApprovalView: View {
         .onDisappear {
             answer = ""
             if model.questionFocus?.id == approval.id { model.questionFocus = nil }
+        }
+    }
+
+    /// The task's reason, its own words, as one small line right under the question (GATE-225; owner 2026-11-27, T-1346:
+    /// "the AI's reason is the best adn easy to undersatnd", so it comes first, in the card's text colour). Chat text
+    /// draws through FERB's own text view (APP-788); the lead marks it as the task's words (GATE-566).
+    @ViewBuilder private var taskReason: some View {
+        if let why = approval.why {
+            NativeMessageText((approval.capability == "ferb.retry" ? "The task's note: " : "The task's reason: ") + why,
+                              size: 11.5)
+        }
+    }
+
+    /// The question, with the info icon over code's line on whose value it is when the daemon sends one (T-1346).
+    @ViewBuilder private func withBasis<Line: View>(@ViewBuilder _ line: () -> Line) -> some View {
+        if let basis = approval.basis {
+            HStack(alignment: .top, spacing: 6) {
+                line()
+                QuestionBasisInfo(model: model, text: basis)
+            }
+        } else {
+            line()
         }
     }
 
@@ -221,6 +243,50 @@ struct ExactBox: View {
         }
         .background(.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .accessibilityLabel("Exactly: " + text)
+    }
+}
+
+/// T-1346 (owner 2026-11-27: "the ferb treats line should go in an onhover icon"): code's line on why FERB counts a
+/// value as yours, kept off the card behind a small info icon. Hovering the icon shows it in a popover; a click keeps
+/// it open until the next click (or a click elsewhere), for a pointer that doesn't hover. The answer is unchanged.
+struct QuestionBasisInfo: View {
+    @ObservedObject var model: NotchModel
+    let text: String
+    @State private var hovering = false
+    @State private var kept = false
+
+    var body: some View {
+        Button { kept.toggle() } label: {
+            Image(systemName: "info.circle")
+                .font(.system(size: 11.5))
+                .foregroundStyle(Palette.secondary)
+                .frame(width: 18, height: 18)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityLabel("More about this question")
+        .accessibilityValue(text)
+        .popover(isPresented: Binding(get: { hovering || kept },
+                                      set: { if !$0 { hovering = false; kept = false } }),
+                 arrowEdge: .bottom) {
+            QuestionBasisBubble(text: text)
+        }
+        .onChange(of: model.expanded) { _, expanded in if !expanded { hovering = false; kept = false } }
+        .onDisappear { hovering = false; kept = false }
+    }
+}
+
+/// What the info icon's popover holds: code's line, word for word.
+struct QuestionBasisBubble: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11.5))
+            .foregroundStyle(Palette.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: 250, alignment: .leading)
+            .padding(.horizontal, 11).padding(.vertical, 9)
     }
 }
 

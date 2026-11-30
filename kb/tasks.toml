@@ -807,13 +807,6 @@ why = "ORCH-726, plan step 5. The front door decides every turn (262-270). Left:
 decisions = ["ORCH-726"]
 after = ["T-1341"]
 
-[T-1346]
-title = "Question cards: the task's reason first; the \"FERB treats ... as yours\" line behind an info icon"
-area = "app"
-kind = "build"
-status = "open"
-why = "Owner 2026-11-27 on a link card: \"the ferb treats line should go in an onhover icon ro something - the AI's reason is the best adn easy to undersatnd\". Card design discussed with him first, after the front door (ferb-policy wording.rs:1149, :1713)."
-
 [T-1347]
 title = "With FERB's own profile, FERB signs in or creates an account there after asking"
 area = "orchestration"

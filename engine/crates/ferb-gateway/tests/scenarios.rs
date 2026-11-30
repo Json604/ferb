@@ -1056,9 +1056,10 @@ fn setup(r: &mut Run, sc: &Value) {
     }
 }
 
-/// What a recorded Approval snapshot holds (make.py `jsonable(ap)`).
+/// What a recorded Approval snapshot holds (make.py `jsonable(ap)`), with T-1346's `basis` after `detail` when the
+/// question has one (Python had no such field: [`basis_moved`]).
 fn approval_json(ap: &ferb_gateway::questions::Approval) -> Value {
-    json!({
+    let mut v = json!({
         "id": ap.id, "capability": ap.capability, "reason": ap.reason, "request_id": ap.request_id, "kind": ap.kind,
         "state": ap.state.as_str(), "options": ap.options, "choice": ap.choice, "answer": ap.answer,
         "summary": ap.summary, "from_task": ap.from_task, "why": ap.why, "detail": ap.detail, "exact": ap.exact,
@@ -1066,7 +1067,13 @@ fn approval_json(ap: &ferb_gateway::questions::Approval) -> Value {
         "runtime_switch": ap.runtime_switch, "hidden": ap.hidden, "options_only": ap.options_only,
         "corrects": ap.corrects, "labels": ap.labels, "note": ap.note, "title": ap.title,
         "secret_labels": ap.secret_labels, "site": ap.site, "picture": ap.picture
-    })
+    });
+    if !ap.basis.is_empty() {
+        let m = v.as_object_mut().unwrap();
+        let at = m.keys().position(|k| k == "detail").unwrap() + 1;
+        m.shift_insert(at, "basis".into(), json!(ap.basis));
+    }
+    v
 }
 
 /// What a step's job gives back once driven to its end.
@@ -1917,6 +1924,38 @@ fn any_site_clause(sc: &Value) -> Value {
     sc
 }
 
+/// T-1346 (owner 2026-11-27: "the ferb treats line should go in an onhover icon"): the named difference in the link
+/// question's card. Its "FERB treats … as yours because it read it in …" sentence leaves `detail` for `basis`, right
+/// after `detail` in the question and in its approval.requested event; the card shows it behind an info icon. Python's
+/// detail is that sentence, a space and the rest; it is cut from Python's own text here, every other byte as recorded.
+fn basis_moved(sc: &Value) -> Value {
+    const NEXT: &str = " Opening this link shows it to ";
+    fn walk(v: &mut Value) {
+        match v {
+            Value::Object(m) => {
+                let detail = m.get("detail").and_then(Value::as_str).unwrap_or_default();
+                if let Some(at) = detail.find("FERB treats ") {
+                    let end = at
+                        + detail[at..]
+                            .find(NEXT)
+                            .expect("the link card's next sentence");
+                    let basis = detail[at..end].to_string();
+                    let rest = format!("{}{}", &detail[..at], &detail[end + 1..]);
+                    let i = m.keys().position(|k| k == "detail").unwrap();
+                    m.insert("detail".into(), json!(rest));
+                    m.shift_insert(i + 1, "basis".into(), json!(basis));
+                }
+                m.values_mut().for_each(walk);
+            }
+            Value::Array(a) => a.iter_mut().for_each(walk),
+            _ => {}
+        }
+    }
+    let mut sc = sc.clone();
+    walk(&mut sc);
+    sc
+}
+
 // decision: ENG-3, GATE-219, GATE-220
 // decision: GATE-605
 #[test]
@@ -1935,7 +1974,10 @@ fn every_scenario_replays_as_python_ran_it() {
             continue;
         }
         count += 1;
-        let problems = rt.block_on(replay(&screen_asks(&any_site_clause(sc)), &root));
+        let problems = rt.block_on(replay(
+            &screen_asks(&any_site_clause(&basis_moved(sc))),
+            &root,
+        ));
         if !problems.is_empty() {
             failed.push(format!("{}\n{}", sc["name"], problems.join("\n")));
         }

@@ -55,8 +55,8 @@ import com.ferb.mobile.AnswerInput
 /**
  * One of FERB's questions as a box in the chat, as FERB.app draws it (kb PHN-770; ApprovalView.swift, placed by
  * ConversationTranscript.swift:205-208 at the end of the chat and TurnCardView.swift:298-301 in its row): its header,
- * the question, why, the exact thing, the task's reason, the evidence, the buttons with the Mac's words, the note, and
- * the typed answer's box. It stays until it is answered anywhere or withdrawn (the transcript closes it); back never
+ * the question with its info icon (T-1346), the task's reason, why, the exact thing, the evidence, the buttons with the
+ * Mac's words, the note, and the typed answer's box. It stays until it is answered anywhere or withdrawn (the transcript closes it); back never
  * dismisses it. The buttons act in place: a Yes that needs the fingerprint asks for it when pressed (the system's
  * prompt over the chat), No needs nothing. A hidden input is entered here: a code on the lab's own keypad (the system
  * keyboard never sees it), anything else in a password field; the screen stays out of screenshots while its field
@@ -97,10 +97,11 @@ fun QuestionBox(vm: FerbViewModel, approvalId: String, title: String?, reason: S
             detail = if (review) null
                 else if (m != null) listOfNotNull(m.pictureProblem, m.detail).joinToString("\n\n").ifEmpty { null } else live.reason.takeIf { live.title != null },
             fromTask = m?.fromTask == true,
+            why = m?.why,
+            basis = m?.basis,
         )
         if (review) ReviewIn(vm, ink)
         (m?.exact ?: live.exact)?.let { ExactBox(it, ink) }
-        m?.why?.let { PhoneText(it, 13.5f, color = ink.secondary) }
         if (m != null && m.evidence.isNotEmpty()) Evidence(m.evidence, ink)
         when {
             live.onlyOnMac -> PhoneText(listOfNotNull(live.needs?.problem, stringResource(R.string.question_on_mac)).joinToString("\n\n"), 14.5f, color = ink.secondary)
@@ -121,8 +122,16 @@ private fun ReviewIn(vm: FerbViewModel, ink: CardInk) {
     }
 }
 
+/**
+ * The box's words, as FERB.app's card has them (ApprovalView.swift): the header, the question, the task's reason right
+ * under it (T-1346, owner 2026-11-27: "the AI's reason is the best adn easy to undersatnd"), then why FERB asks. Code's
+ * line on whose value it is ([basis]) sits behind a small info icon by the question; a tap shows it under the question
+ * and another hides it (FERB.app shows it on hover).
+ */
 @Composable
-private fun Words(ink: CardInk, header: String?, question: String, detail: String?, fromTask: Boolean = false) {
+private fun Words(ink: CardInk, header: String?, question: String, detail: String?, fromTask: Boolean = false,
+                  why: String? = null, basis: String? = null) {
+    var basisShown by remember(basis) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Mark(MarkKind.ASKING)
@@ -133,7 +142,21 @@ private fun Words(ink: CardInk, header: String?, question: String, detail: Strin
                     PhoneText("from the task", 11.5f, FerbType.Medium, ink.secondary,
                         Modifier.background(ink.fill, RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 1.dp))
                 }
-                PhoneText(question, 16.5f, FerbType.Semibold, ink.primary, Modifier.semantics { contentDescription = question })
+                if (basis == null) {
+                    PhoneText(question, 16.5f, FerbType.Semibold, ink.primary, Modifier.semantics { contentDescription = question })
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PhoneText(question, 16.5f, FerbType.Semibold, ink.primary, Modifier.weight(1f).semantics { contentDescription = question })
+                        val more = stringResource(R.string.question_more)
+                        FerbIcon(FerbIcons.info, 15f, ink.secondary,
+                            Modifier.padding(top = 2.dp).pressable({ basisShown = !basisShown }, label = more), description = more)
+                    }
+                    if (basisShown) {
+                        PhoneText(basis, 13.5f, color = ink.secondary,
+                            modifier = Modifier.fillMaxWidth().background(ink.fill, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 8.dp))
+                    }
+                }
+                why?.let { PhoneText(it, 14.5f, color = ink.primary) }
                 detail?.let { PhoneText(it, 14.5f, color = ink.secondary) }
             }
         }

@@ -596,6 +596,23 @@ final class ParityTests: XCTestCase {
         }
     }
 
+    /// T-1346 (owner 2026-11-27: "the ferb treats line should go in an onhover icon ro something - the AI's reason is the
+    /// best"): a link question as the daemon sends it now, its line on whose value it is in `basis`, apart from the
+    /// detail; the task's reason sits under the question and the line shows only after a tap on the info icon
+    /// (Android: ParityShotsTest).
+    // decision: PHN-739
+    func testGoldenALinkQuestionKeepsItsLineBehindTheInfoIcon() throws {
+        let rig = Rig()
+        defer { rig.tearDown() }
+        let m = rig.model()
+        let q = question("q-link", #"{"approval_id":"q-link","capability":"ferb.confirm","kind":"owner_question","reason":"FERB: this opens www.overleaf.com with “ceae41” in its address. Go ahead?","options":["Yes","No"],"summary":"Open www.overleaf.com? The link includes “ceae41”","why":"Open the report template from Ana's email so I can start the draft.","detail":"Opening this link shows it to www.overleaf.com. Yes also lets FERB open www.overleaf.com in later tasks.","basis":"FERB treats “ceae41” as yours because it read it in your signed-in mail.google.com page.","exact":"https://www.overleaf.com/latex/templates/ceae41","title":"Check before FERB goes on","labels":["Open it","Don't open"],"corrects":true}"#)
+        XCTAssertEqual(q.shown?.basis, "FERB treats “ceae41” as yours because it read it in your signed-in mail.google.com page.")
+        XCTAssertEqual(q.shown?.detail, "Opening this link shows it to www.overleaf.com. Yes also lets FERB open www.overleaf.com in later tasks.")
+        shot(QuestionBox(model: m, approvalId: q.approvalId, title: q.title, reason: nil).environment(\.questions, [q]), "question-link")
+        shot(QuestionBox(model: m, approvalId: q.approvalId, title: q.title, reason: nil, basisShownAtFirst: true).environment(\.questions, [q]),
+             "question-link-open")
+    }
+
     private func answerEntry(_ id: String, _ request: String, _ of: String, _ text: String, lines: [String], note: String?, status: String) -> [String: Any] {
         entry(id, "answer", request, ["from": "task", "text": text, "status": status, "verified": true, "artifacts": [String](), "note": note ?? NSNull(),
                                       "lines": lines, "cards": [[String: Any]]()], task: "t-1", answers: of)

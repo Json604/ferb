@@ -3027,6 +3027,17 @@
         }
       }
     },
+    "question_more": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More about this question"
+          }
+        }
+      }
+    },
     "question_needs_answer": {
       "extractionState": "manual",
       "localizations": {

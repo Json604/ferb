@@ -13,6 +13,10 @@ public struct DaemonApproval: Identifiable, Equatable {
     public let why: String?
     /// FERB's own question's why line (GATE-513): plain words under the question, from the daemon's code.
     public let detail: String?
+    /// T-1346 (owner 2026-11-27: "the ferb treats line should go in an onhover icon"): code's line on why FERB counts a
+    /// value as yours, apart from `detail`; the card keeps it behind a small info icon by the question. Nil when the
+    /// question has none, or from a daemon from before (its detail then still carries it).
+    public let basis: String?
     /// The exact thing the owner approves (GATE-513): a command, an address, a value, a path, an amount; the card shows
     /// it in its own code box, word for word.
     public let exact: String?
@@ -83,6 +87,7 @@ public struct DaemonApproval: Identifiable, Equatable {
         fromTask = value["from_task"] as? Bool ?? false
         why = (value["why"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         detail = (value["detail"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        basis = (value["basis"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         exact = (value["exact"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         options = value["options"] as? [String] ?? []
         labels = value["labels"] as? [String] ?? []

@@ -1645,3 +1645,12 @@ rule = "chat.save_secret saves a secret under the owner's own name (his words), 
 why = "Before, a password could be saved only for a site or app, and nothing gave one back (the visa task's security answers)."
 paths = ["engine/crates/ferb-identity/src/owner_secrets.rs::NAMED", "engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/crates/ferb-daemon/src/areas_b/about.rs", "apps/mac/FERBNotch/Sources/FERBNotch/SecretCard.swift"]
 live = ["LIVE-1236", "LIVE-1237"]
+
+[GATE-635]
+title = "Question cards: the task's reason first; whose value it is behind an info icon"
+by = "agent"
+date = 2026-11-30
+status = "active"
+rule = "For the owner's T-1346. A question's `basis` (wording Card.basis: why FERB counts a value as his, today the link question's \"FERB treats … as yours\") is a field of approval.requested and chat.status approvals, after detail, sent only when non-empty; the link detail no longer holds it. The Mac, Android and iPhone show the task's reason right under the question and the basis behind an info icon (hover on the Mac, tap on the phones). An older client shows no basis."
+paths = ["engine/crates/ferb-policy/src/wording.rs", "engine/crates/ferb-gateway/src/questions.rs", "apps/mac/FERBNotch/Sources/FERBNotch/ApprovalView.swift"]
+live = ["LIVE-1242"]

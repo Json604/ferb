@@ -17685,3 +17685,34 @@ unknown.
 
 **Unverified.** The stall's cause (inferred: several suspended starts at once from one process); whether Apple's
 launch requirement ends it; whether the daemon ever starts the helper twice at once. T-1357 stays open.
+
+## 2026-11-30 · 324 · Question cards: the task's reason first; whose value it is behind an info icon (T-1346, GATE-635)
+
+**Why.** The owner, 2026-11-27, on a link question: "the ferb treats line should go in an onhover icon ro something -
+the AI's reason is the best adn easy to undersatnd"; on 2026-11-30 he said to do it.
+
+**What (agent, merged by the coordinator).** ferb-policy wording.rs: `Card.basis`, code's line on why FERB counts a
+value as the owner's; the link question (sink:private_url) moves its "FERB treats “V” (inside “P”) as yours because it
+read it in S." there word for word, its detail keeping "Opening this link shows it to D. Yes also lets FERB open D in
+later tasks."; `card()` joins each need's basis with newlines. ferb-gateway: `Approval.basis`, built line by line like
+`exact`, marked as FERB's own words; `card_parts` sends it after `detail` (approval.requested, chat.status), only when
+non-empty. ferb-mobile `QuestionShown.basis` and the FFI record field (default none). FERB.app ApprovalView: the
+task's reason right under the question (11.5 pt, the card's text colour; it was 11 pt grey after the exact box), and
+an info.circle at the end of the question line when there is a basis: hover shows it in a popover, a click keeps it.
+Both phones' QuestionBox: the reason under the question, the icon, a tap shows the line in a small box. New string
+"More about this question" (the icon's label).
+
+**Named differences (ENG-6, ENG-17).** parity.rs `basis_moved`: Python's link detail is the sentence, a space, then the
+rest; the sentence is cut into `basis`; 22 of wording.json's 409 cases change, exactly those built with
+sink:private_url. scenarios.rs `basis_moved` does the same for scenarios 40 and 62's questions and events.
+
+**Contract.** Added only: `basis` on approval.requested and chat.status approvals; the link question's detail is
+shorter; a client from before shows the card without the line; a locked phone's held question never carries it.
+
+**Evidence.** Agent: ferb-policy, ferb-gateway (22 binaries), ferb-mobile; swift test 1021; Android
+:app:testDebugUnitTest 415 with question-link and question-link-open goldens; iPhone FerbApp 265. Coordinator, merged
+with journal 322's gateway changes: ferb-gateway and ferb-policy pass, ferbd builds.
+
+**Unverified.** The popover in the real notch (hover, click, folding when the pointer leaves); the Mac's hover picture
+is put together offscreen. The iPhone app's UI tests, FerbDesign/FerbCore, Android :core/:design not run. Whether the
+reason in the card's text colour still reads as GATE-225's "one small line" (the owner's to say on the pictures).

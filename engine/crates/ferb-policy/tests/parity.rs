@@ -667,7 +667,33 @@ const LINK_RULE_CHANGES: [(usize, bool, &str); 8] = [
 
 fn card_json(c: &confirm::Card) -> Value {
     json!({"question": c.question, "detail": c.detail, "exact": c.exact, "yes": c.yes, "no": c.no,
-        "aside": c.aside, "clause": c.clause, "tail": c.tail})
+        "aside": c.aside, "clause": c.clause, "tail": c.tail, "basis": c.basis})
+}
+
+/// T-1346 (owner 2026-11-27: "the ferb treats line should go in an onhover icon"), the one named difference in the
+/// cards: the link question's "FERB treats … as yours because it read it in …" sentence leaves `detail` for `basis`,
+/// which the card shows behind an info icon. In Python's detail that sentence is followed by a space and the link's
+/// next sentence; here it is cut from Python's own text (never taken from the Rust card) and every other byte of the
+/// card stays Python's. Returns Python's card so moved, and whether it held such a sentence.
+fn basis_moved(want: &Value) -> (Value, bool) {
+    const NEXT: &str = " Opening this link shows it to ";
+    let mut want = want.clone();
+    let Some(card) = want.get_mut("ok").and_then(Value::as_object_mut) else {
+        return (want, false);
+    };
+    let mut rest = s(&card["detail"]);
+    let mut lines = Vec::new();
+    while let Some(at) = rest.find("FERB treats ") {
+        let end = at
+            + rest[at..]
+                .find(NEXT)
+                .expect("the link card's next sentence");
+        lines.push(rest[at..end].to_string());
+        rest = format!("{}{}", &rest[..at], &rest[end + 1..]);
+    }
+    card.insert("detail".into(), json!(rest));
+    card.insert("basis".into(), json!(lines.join("\n")));
+    (want, !lines.is_empty())
 }
 
 fn words_res(r: Result<String, confirm::Missing>) -> Value {
@@ -682,6 +708,7 @@ fn words_res(r: Result<String, confirm::Missing>) -> Value {
 fn the_questions_words_match_python() {
     let fx = fixture("wording.json");
     let mut d = Diffs::new();
+    let (mut moved, mut links) = (0, 0);
     for c in fx.as_array().unwrap() {
         let needs: Vec<confirm::Need> = c["needs"].as_array().unwrap().iter().map(need).collect();
         let typed = s(&c["typed"]);
@@ -693,10 +720,18 @@ fn the_questions_words_match_python() {
         let got = json!({"summary": words_res(confirm::summary(&needs, &typed)),
             "line": words_res(confirm::line(&needs, &s(&c["call"]), &s(&c["why"]), &typed)), "card": card,
             "missed": apps.missed.borrow().clone()});
+        let (python_card, had) = basis_moved(&c["card"]);
+        moved += usize::from(had);
+        if c["card"].get("ok").is_some() && needs.iter().any(|n| n.rule == "sink:private_url") {
+            links += 1;
+        }
         let want =
-            json!({"summary": c["summary"], "line": c["line"], "card": c["card"], "missed": []});
+            json!({"summary": c["summary"], "line": c["line"], "card": python_card, "missed": []});
         d.check("wording", &c["needs"], &want, &got);
     }
+    // T-1346: every card built with the link rule, and only those, moved its sentence
+    assert!(links > 0);
+    assert_eq!(moved, links, "cards whose basis moved");
     d.finish("wording");
 }
 

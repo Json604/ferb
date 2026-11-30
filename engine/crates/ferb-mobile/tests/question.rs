@@ -90,8 +90,8 @@ fn every_question_in_the_fixtures_reads_as_the_macs_card() {
             .into())
         );
         assert_eq!(
-            (s.detail.clone(), s.exact.clone()),
-            (str_of(q, "detail"), str_of(q, "exact"))
+            (s.detail.clone(), s.exact.clone(), s.basis.clone()),
+            (str_of(q, "detail"), str_of(q, "exact"), str_of(q, "basis"))
         );
         let options = q["options"].as_array().unwrap();
         if s.secret {
@@ -281,6 +281,33 @@ fn a_tasks_question_a_check_in_a_runtime_offer_and_a_hidden_input_take_the_macs_
         &json!({"approval_id": "a", "kind": "owner_question", "reason": "x", "options": ["Yes", "No"], "evidence": ["Notes was in front"]}),
     );
     assert_eq!(evidence.evidence, ["Notes was in front"]);
+}
+
+/// T-1346: code's line on whose value it is comes as its own field and is shown behind the info icon, apart from the
+/// detail; a Mac from before sends none, and its card reads as it did.
+// decision: PHN-739
+#[test]
+fn the_line_behind_the_info_icon_is_its_own_field() {
+    let q = json!({
+        "approval_id": "ap-2", "capability": "ferb.confirm", "kind": "owner_question", "reason": "FERB: x. Go ahead?",
+        "options": ["Yes", "No"], "summary": "Open docs.example? The link includes “k-7”", "why": "Open the shared doc.",
+        "detail": "Opening this link shows it to docs.example.", "basis": "FERB treats “k-7” as yours because it read it in your own data.",
+        "exact": "https://docs.example/d/k-7", "labels": ["Open it", "Don't open"], "corrects": true,
+    });
+    let s = shown(&q);
+    assert_eq!(s.basis.as_deref(), q["basis"].as_str());
+    assert_eq!(s.detail.as_deref(), q["detail"].as_str());
+    let mut older = q.clone();
+    older.as_object_mut().unwrap().remove("basis");
+    let o = shown(&older);
+    assert_eq!(o.basis, None);
+    assert_eq!(
+        QuestionShown {
+            basis: s.basis.clone(),
+            ..o
+        },
+        s
+    );
 }
 
 /// The planner's question is FERB's bubble on the Mac (no card, no banner); the setup profile question no banner.

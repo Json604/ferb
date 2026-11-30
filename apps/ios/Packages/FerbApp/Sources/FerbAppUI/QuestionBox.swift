@@ -16,8 +16,8 @@ extension EnvironmentValues {
     var busy: Set<String> { get { self[BusyKey.self] } set { self[BusyKey.self] = newValue } }
 }
 
-/// The question's card: its header, the question, why, the exact thing, the task's reason, the evidence, the buttons
-/// with the Mac's words, the note, and the typed answer's box. It stays until answered anywhere or withdrawn (the
+/// The question's card: its header, the question with its info icon (T-1346), the task's reason, why, the exact thing,
+/// the evidence, the buttons with the Mac's words, the note, and the typed answer's box. It stays until answered anywhere or withdrawn (the
 /// transcript closes it); nothing dismisses it. The buttons act in place: a Yes that needs Face ID asks for it when
 /// pressed, No needs nothing. A hidden input is entered here: a code on the lab's own keypad (the system keyboard never
 /// sees it), anything else in a SecureField; the app stays out of captures while its field shows, and the value is
@@ -34,6 +34,10 @@ struct QuestionBox: View {
     @State private var secret = ""
     @State private var digits: [UInt16] = []
     @State private var evidenceOpen = false
+    /// T-1346: whether code's line on whose value it is shows under the question (a tap on the info icon toggles it).
+    @State private var basisShown: Bool?
+    /// Draws the box with that line already shown (the screenshot tests: a tap can't be drawn).
+    var basisShownAtFirst = false
     private static let maxCode = 10
     private let ink = CardInk(true)
 
@@ -58,7 +62,8 @@ struct QuestionBox: View {
                 // FERB's review of an import (kb MEM-460): its list in place of the detail; the typed answer's box stays
                 let review = m?.review == true
                 head(header: m.flatMap { $0.header.isEmpty ? nil : $0.header } ?? L.s(q.hidden ? "question_private_title" : "question_needs_answer"),
-                     question: m?.question ?? q.title ?? q.reason, detail: review ? nil : detail, fromTask: m?.fromTask == true)
+                     question: m?.question ?? q.title ?? q.reason, detail: review ? nil : detail, fromTask: m?.fromTask == true,
+                     why: m?.why, basis: m?.basis)
                 if review { ReviewList(model: model, ink: ink) }
                 if let e = m?.exact ?? q.exact {
                     Text(e).font(.system(size: 14.5, design: .monospaced)).foregroundStyle(ink.primary)
@@ -66,7 +71,6 @@ struct QuestionBox: View {
                         .background(ink.fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .accessibilityLabel("Exactly: " + e)
                 }
-                if let why = m?.why { Text(why).type(13.5, .regular, ink.secondary).fixedSize(horizontal: false, vertical: true) }
                 if let ev = m?.evidence, !ev.isEmpty {
                     Button { evidenceOpen.toggle() } label: { Text((evidenceOpen ? "▾ " : "▸ ") + "App-use evidence").type(13.5, .medium, ink.secondary) }
                         .buttonStyle(.plain)
@@ -93,7 +97,12 @@ struct QuestionBox: View {
         .onDisappear { words = ""; secret = ""; for i in digits.indices { digits[i] = 0 }; digits = [] }
     }
 
-    private func head(header: String?, question: String, detail: String?, fromTask: Bool) -> some View {
+    /// The box's words, as FERB.app's card has them (ApprovalView.swift): the header, the question, the task's reason
+    /// right under it (T-1346, owner 2026-11-27: "the AI's reason is the best adn easy to undersatnd"), then why FERB
+    /// asks. Code's line on whose value it is (`basis`) sits behind a small info icon by the question; a tap shows it
+    /// under the question and another hides it (FERB.app shows it on hover).
+    private func head(header: String?, question: String, detail: String?, fromTask: Bool, why: String? = nil,
+                      basis: String? = nil) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Mark(kind: .asking)
             VStack(alignment: .leading, spacing: 3) {
@@ -103,7 +112,27 @@ struct QuestionBox: View {
                     Text("from the task").type(11.5, .medium, ink.secondary).padding(.horizontal, 7).padding(.vertical, 1)
                         .background(ink.fill, in: Capsule())
                 }
-                Text(question).type(16.5, .semibold, ink.primary).fixedSize(horizontal: false, vertical: true)
+                if let basis {
+                    HStack(alignment: .top, spacing: 8) {
+                        Text(question).type(16.5, .semibold, ink.primary).fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button { basisShown = !(basisShown ?? basisShownAtFirst) } label: {
+                            Image(systemName: "info.circle").font(.system(size: 15)).foregroundStyle(ink.secondary)
+                                .padding(.top, 2).frame(minWidth: 28, minHeight: 28, alignment: .top).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(L.s("question_more"))
+                    }
+                    if basisShown ?? basisShownAtFirst {
+                        Text(basis).type(13.5, .regular, ink.secondary).fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 10).padding(.vertical, 8)
+                            .background(ink.fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                } else {
+                    Text(question).type(16.5, .semibold, ink.primary).fixedSize(horizontal: false, vertical: true)
+                }
+                if let why { Text(why).type(14.5, .regular, ink.primary).fixedSize(horizontal: false, vertical: true) }
                 if let detail { Text(detail).type(14.5, .regular, ink.secondary).fixedSize(horizontal: false, vertical: true) }
             }
         }

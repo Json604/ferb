@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Keyboard
@@ -97,6 +98,7 @@ object FerbIcons {
     val qrScan = Icons.Rounded.QrCodeScanner               // qrcode.viewfinder
     val keyboard = Icons.Outlined.Keyboard                 // keyboard
     val help = Icons.AutoMirrored.Outlined.HelpOutline     // questionmark.circle
+    val info = Icons.Outlined.Info                         // info.circle (not from the lab: a question's info icon, T-1346)
     val alert = Icons.Outlined.ErrorOutline                // exclamationmark.circle (FERB's alerts, kb PHN-791)
     val terminal = Icons.Rounded.Terminal                  // terminal
     val key = Icons.Outlined.Key                           // key

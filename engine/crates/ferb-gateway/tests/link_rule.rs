@@ -1468,7 +1468,8 @@ const ACCOUNT: &str = "Json604";
 const REPO: &str = "notes-archive-7K2Q";
 const GITHUB_NEW: &str = "https://github.com/new";
 
-/// What one call did: the rules of the questions it asked, its error, and each card as the owner saw it.
+/// What one call did: the rules of the questions it asked, its error, and each card as the owner saw it (question,
+/// the line behind its info icon (T-1346), detail, exact).
 #[derive(Debug, Default)]
 struct Done {
     asked: Vec<String>,
@@ -1498,7 +1499,7 @@ impl Run {
                 () = tokio::task::yield_now() => {
                     if let Some(ap) = self.gw.pending().into_iter().find(|a| !seen.contains(&a.id)) {
                         seen.insert(ap.id.clone());
-                        cards.push(format!("{} | {} | {}", ap.summary, ap.detail, ap.exact));
+                        cards.push(format!("{} | {} | {} | {}", ap.summary, ap.basis, ap.detail, ap.exact));
                         let want = if yes { "Yes" } else { "No" };
                         let i = ap.options.iter().position(|o| o == want).expect("a Yes/No question") + 1;
                         self.gw.resolve(&ap.id, true, Some(i), None).unwrap();
@@ -1979,7 +1980,7 @@ impl Run {
                 r = &mut job => break r.expect("the call returns"),
                 () = tokio::task::yield_now() => {
                     if let Some(ap) = self.gw.pending().into_iter().next() {
-                        cards.push(format!("{} | {} | {}", ap.summary, ap.detail, ap.exact));
+                        cards.push(format!("{} | {} | {} | {}", ap.summary, ap.basis, ap.detail, ap.exact));
                         sites_asked.extend(ap.site_hosts.clone());
                         self.gw.record_request(Request {
                             request_id: "req-1".into(),

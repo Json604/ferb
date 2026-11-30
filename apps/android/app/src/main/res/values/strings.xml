@@ -126,6 +126,8 @@
     <string name="question_answer_hint">Your answer</string>
     <string name="question_send">Send</string>
     <string name="question_skip">Skip</string>
+    <!-- T-1346: the info icon by a question that holds code's line on whose value it is (a tap shows it) -->
+    <string name="question_more">More about this question</string>
     <string name="private_title_default">Private answer</string>
     <string name="private_send">Send</string>
     <string name="private_decline">Don\'t fill in</string>

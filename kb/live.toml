@@ -5461,3 +5461,12 @@ request = "After FERB shows a list, ask \"add 500 for snacks and copy the list t
 pass = "Each is answered in FERB's own reply within a few seconds, with no task card or planning line; the clipboard holds just the list; FERB says in a few words what it did."
 decisions = ["ORCH-776", "PRM-396"]
 sitting = "after this build is installed, about 3 minutes"
+
+[LIVE-1242]
+title = "A link question shows the task's reason first, and the ownership line behind the info icon"
+area = "app"
+surface = "FERB.app with this build and the phone app, a task that opens a link with something of yours in it"
+request = "Ask FERB to open a link from one of your emails (one with a code or name in its address), so it asks before opening it."
+pass = "The card shows the question, then \"The task's reason: …\" right under it, then what opening shows; the \"FERB treats … as yours\" line appears only when you hover the (i) on the Mac or tap it on the phone; the card doesn't fold away while you hover."
+decisions = ["GATE-635"]
+sitting = "after this build is installed, about 3 minutes"

@@ -62,6 +62,9 @@ pub struct Approval {
     pub from_task: bool,
     pub why: String,
     pub detail: String,
+    /// T-1346: code's line on why FERB counts a value as the owner's (`confirm::Card::basis`), out of `detail`: the
+    /// card shows it behind a small info icon. Empty for every other question.
+    pub basis: String,
     pub exact: String,
     pub taken: bool,
     pub key: String,
@@ -118,6 +121,7 @@ impl Approval {
             from_task: false,
             why: String::new(),
             detail: String::new(),
+            basis: String::new(),
             exact: String::new(),
             taken: false,
             key: String::new(),
@@ -226,6 +230,10 @@ pub fn card_parts(ap: &Approval) -> Map<String, Value> {
     let s = |v: &str| Value::String(v.to_string());
     if !ap.detail.is_empty() {
         m.insert("detail".into(), s(&ap.detail));
+    }
+    // T-1346: added beside `detail`, never in place of it; a client from before reads the card without it
+    if !ap.basis.is_empty() {
+        m.insert("basis".into(), s(&ap.basis));
     }
     if !ap.exact.is_empty() {
         m.insert("exact".into(), s(&ap.exact));
@@ -639,6 +647,20 @@ mod tests {
             ferb_py::json::dumps(&parts),
             r#"{"picture_problem": "x", "title": "Check before FERB retries", "labels": ["Try again", "Don't retry"]}"#
         );
+    }
+
+    /// T-1346: the line on whose value it is travels as its own field beside the detail, only when there is one.
+    #[test]
+    fn a_cards_basis_travels_beside_its_detail() {
+        let (a, id) = asked("ferb.confirm", &["Yes", "No"]);
+        let mut ap = a.get(&id).unwrap().clone();
+        ap.detail = "d".into();
+        let without = card_parts(&ap);
+        assert!(!without.contains_key("basis"));
+        ap.basis = "b".into();
+        ap.exact = "e".into();
+        let keys: Vec<String> = card_parts(&ap).keys().take(3).cloned().collect();
+        assert_eq!(keys, ["detail", "basis", "exact"]);
     }
 
     const NOT: &str = "x";

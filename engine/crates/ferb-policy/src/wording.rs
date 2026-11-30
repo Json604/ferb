@@ -696,6 +696,10 @@ pub struct Card {
     pub aside: String,
     pub clause: String,
     pub tail: String,
+    /// T-1346 (owner 2026-11-27: "the ferb treats line should go in an onhover icon"): code's line on why FERB counts
+    /// a value as the owner's, kept out of `detail` so the card shows it behind a small info icon (hover on the Mac,
+    /// a tap on the phones). One line per need that has one, joined by newlines; empty for every other card.
+    pub basis: String,
 }
 
 fn c(question: String, detail: String, exact: String, yes: &str, no: &str) -> Card {
@@ -1143,17 +1147,17 @@ fn card_of(n: &Need, alongside: &[&str]) -> Option<Card> {
                 String::new()
             };
             let source = if v.has("source_plain") { v.opt("source_plain") } else { "your own data" };
-            Some(c(
-                format!("Open {dest}? The link includes {}", word(value)),
-                format!(
-                    "FERB treats {}{inside} as yours because it read it in {source}. Opening this link shows it to \
-                     {dest}. Yes also lets FERB open {dest} in later tasks.",
-                    word(value)
-                ),
-                if v.has("url") { v.opt("url").to_string() } else { dest.to_string() },
-                "Open it",
-                "Don't open",
-            ))
+            // T-1346: whose value it is goes behind the card's info icon; what opening it does stays in the detail
+            Some(Card {
+                basis: format!("FERB treats {}{inside} as yours because it read it in {source}.", word(value)),
+                ..c(
+                    format!("Open {dest}? The link includes {}", word(value)),
+                    format!("Opening this link shows it to {dest}. Yes also lets FERB open {dest} in later tasks."),
+                    if v.has("url") { v.opt("url").to_string() } else { dest.to_string() },
+                    "Open it",
+                    "Don't open",
+                )
+            })
         }
         "sink:new_destination" if v.has("files") => {
             let dest = v.opt("destination");
@@ -1700,12 +1704,20 @@ pub fn card(needs: &[Need], typed: &str, apps: &dyn Apps) -> R<Card> {
         .filter(|e| !e.is_empty())
         .collect::<Vec<_>>()
         .join("\n");
+    // T-1346: each need's line on whose value it is, behind the card's info icon, in the cards' order
+    let basis = cards
+        .iter()
+        .map(|x| x.basis.as_str())
+        .filter(|b| !b.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
     Ok(Card {
         question: first.question,
         detail,
         exact,
         yes: first.yes,
         no: first.no,
+        basis,
         ..Card::default()
     })
 }

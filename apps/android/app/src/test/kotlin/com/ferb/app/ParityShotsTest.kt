@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -394,6 +395,26 @@ class ParityShotsTest {
     @Test fun a_tasks_question_reads_as_the_macs_card() = ask("task")
     // decision: PHN-739
     @Test fun a_login_code_reads_as_the_macs_card() = ask("code")
+
+    /**
+     * T-1346 (owner 2026-11-27: "the ferb treats line should go in an onhover icon ro something - the AI's reason is the
+     * best"): a link question as the daemon sends it now, its line on whose value it is in `basis`, apart from the
+     * detail. The task's reason sits under the question; the line shows only after a tap on the info icon.
+     */
+    // decision: PHN-739
+    @Test
+    fun a_link_questions_line_on_whose_value_it_is_waits_behind_the_info_icon() {
+        val basis = "FERB treats “ceae41” as yours because it read it in your signed-in mail.google.com page."
+        val body = """{"approval_id":"q-link","capability":"ferb.confirm","kind":"owner_question","reason":"FERB: this opens www.overleaf.com with “ceae41” in its address. Go ahead?","options":["Yes","No"],"summary":"Open www.overleaf.com? The link includes “ceae41”","why":"Open the report template from Ana's email so I can start the draft.","detail":"Opening this link shows it to www.overleaf.com. Yes also lets FERB open www.overleaf.com in later tasks.","basis":"$basis","exact":"https://www.overleaf.com/latex/templates/ceae41","title":"Check before FERB goes on","labels":["Open it","Don't open"],"corrects":true}"""
+        val q = question("q-link", body)
+        compose.setContent { Frame(base.copy(rows = listOf(ChatRow.Owner("m", "Start the report from Ana's template", emptyList(), null)), questions = listOf(q))) }
+        compose.onNodeWithText(basis).assertDoesNotExist()
+        shoot("question-link.png")
+        val more = ApplicationProvider.getApplicationContext<android.content.Context>().getString(R.string.question_more)
+        compose.onNodeWithContentDescription(more).performClick()
+        shoot("question-link-open.png")
+        compose.onNodeWithText(basis).assertExists()
+    }
 
     /** A tap on FERB's own question's notification (a clarify) opens the chat with the cursor in the box. */
     // decision: PHN-739
