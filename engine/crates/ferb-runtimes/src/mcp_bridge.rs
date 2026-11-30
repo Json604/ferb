@@ -155,7 +155,7 @@ pub fn gemini_schema(v: &mut Value) {
                     .as_array()
                     .unwrap()
                     .iter()
-                    .map(|x| ferb_py::json::dumps(x))
+                    .map(ferb_py::json::dumps)
                     .collect();
                 m.remove("enum");
                 let allowed = format!("One of: {}.", values.join(", "));
