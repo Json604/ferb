@@ -701,7 +701,8 @@ async fn a_plain_reply_streams_its_chunks_and_ends_with_its_usage_and_the_answer
         session["mcpServers"],
         json!([{"name": "ferb", "command": "/opt/ferb/bin/ferb", "args": ["mcp"], "env": [
             {"name": "FERB_RUN_TOKEN_FILE", "value": token_file},
-            {"name": "FERB_HOME", "value": m.home.to_string_lossy()}]}])
+            {"name": "FERB_HOME", "value": m.home.to_string_lossy()},
+            {"name": "FERB_MCP_SCHEMAS", "value": "gemini"}]}])
     );
     // the bridge started only with this session, the token already written
     assert_eq!(app.at_session.lock().unwrap()[0].0, TOKEN);
@@ -762,7 +763,7 @@ async fn the_agent_has_no_built_in_tools_and_only_ferbs_server() {
             "---\nname: \"ferb\"\ndescription: \"FERB's runtime: FERB's tools only\"\nexcludeDefaultComponents: true\n\
              inheritMcp: true\nmainAgent: true\nsubagent: false\ncommandExecutionPolicy: off\nmcpServers:\n  - name: \"ferb\"\n\
              \x20   command: \"/opt/ferb/bin/ferb\"\n    args: [\"mcp\"]\n    env:\n      FERB_RUN_TOKEN_FILE: \"{}\"\n\
-             \x20     FERB_HOME: \"{}\"\n    tools:\n      \"files_read\":\n        eager: true\n      \"memory_read\":\n\
+             \x20     FERB_HOME: \"{}\"\n      FERB_MCP_SCHEMAS: \"gemini\"\n    tools:\n      \"files_read\":\n        eager: true\n      \"memory_read\":\n\
              \x20       eager: true\n---\n# System Prompt\n{}\n",
             token.display(),
             m.home.display(),
@@ -1204,4 +1205,23 @@ async fn the_owners_agy_answers_one_short_reply() {
         0,
         "its folder went"
     );
+}
+
+// decision: RUN-499 — Gemini refuses a function declaration whose enum holds "" ("enum[0]: cannot be empty"): agy's
+// bridge writes such an enum as a plain string listing every value, "" included; everything else is unchanged
+#[test]
+fn an_enum_with_an_empty_value_becomes_a_described_string_for_gemini() {
+    let mut schema = serde_json::json!({"type": "object", "properties": {
+        "repeat": {"type": "string", "enum": ["", "none", "daily"]},
+        "day": {"type": "string", "enum": ["", "today"], "description": "When."},
+        "kind": {"type": "string", "enum": ["reminder", "timer"]}}});
+    ferb_runtimes::mcp_bridge::gemini_schema(&mut schema);
+    let p = &schema["properties"];
+    assert!(p["repeat"].get("enum").is_none());
+    assert_eq!(
+        p["repeat"]["description"],
+        "One of: \"\", \"none\", \"daily\"."
+    );
+    assert_eq!(p["day"]["description"], "When. One of: \"\", \"today\".");
+    assert_eq!(p["kind"]["enum"], serde_json::json!(["reminder", "timer"]));
 }

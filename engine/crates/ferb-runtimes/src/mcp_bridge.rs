@@ -136,6 +136,42 @@ async fn daemon_call(
 }
 
 /// `inputSchema` as the `mcp` library writes it: `properties`, `required`, `type`, then every other key in order.
+/// The environment variable that asks for [`gemini_schema`] (set in agy's agent file).
+pub const SCHEMAS_ENV: &str = "FERB_MCP_SCHEMAS";
+
+/// decision: RUN-499 — a schema as Gemini's function declarations accept it: an enum may not hold an empty string
+/// (Gemini refuses the whole request, "enum[0]: cannot be empty"), so an enum that does becomes a plain string whose
+/// description lists every allowed value, the empty one included. Nothing else changes; every other runtime gets
+/// FERB's schemas as they are.
+pub fn gemini_schema(v: &mut Value) {
+    match v {
+        Value::Object(m) => {
+            let empty = m
+                .get("enum")
+                .and_then(Value::as_array)
+                .is_some_and(|e| e.iter().any(|x| x.as_str() == Some("")));
+            if empty {
+                let values: Vec<String> = m["enum"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|x| ferb_py::json::dumps(x))
+                    .collect();
+                m.remove("enum");
+                let allowed = format!("One of: {}.", values.join(", "));
+                let said = match m.get("description").and_then(Value::as_str) {
+                    Some(d) if !d.is_empty() => format!("{d} {allowed}"),
+                    _ => allowed,
+                };
+                m.insert("description".into(), Value::String(said));
+            }
+            m.values_mut().for_each(gemini_schema);
+        }
+        Value::Array(a) => a.iter_mut().for_each(gemini_schema),
+        _ => {}
+    }
+}
+
 fn input_schema(schema: &Value) -> Value {
     let Value::Object(m) = schema else {
         return schema.clone();
@@ -188,6 +224,8 @@ fn text_result(text: &str, is_error: bool) -> Value {
 struct Bridge {
     socket: PathBuf,
     token: Secret,
+    /// RUN-499: the schemas as Gemini's function declarations take them (agy's runs).
+    gemini: bool,
     /// mcp name -> capability name, from the last list.
     names: Mutex<HashMap<String, String>>,
     out: tokio::sync::Mutex<Box<dyn AsyncWrite + Send + Unpin>>,
@@ -214,9 +252,13 @@ impl Bridge {
                 for t in &tools {
                     let name = ferb_py::value::py_str(t.get("name").unwrap_or(&Value::Null));
                     names.insert(mcp_name(&name), name.clone());
+                    let mut schema = input_schema(t.get("input_schema").unwrap_or(&Value::Null));
+                    if self.gemini {
+                        gemini_schema(&mut schema);
+                    }
                     listed.push(
                         json!({"description": t.get("description").cloned().unwrap_or(Value::Null),
-                        "inputSchema": input_schema(t.get("input_schema").unwrap_or(&Value::Null)),
+                        "inputSchema": schema,
                         "name": mcp_name(&name)}),
                     );
                 }
@@ -317,9 +359,19 @@ where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
 {
+    serve_for(input, output, socket, token, false).await
+}
+
+/// [`serve`], with the tools' schemas written for Gemini when `gemini` (RUN-499).
+pub async fn serve_for<R, W>(input: R, output: W, socket: PathBuf, token: Secret, gemini: bool)
+where
+    R: AsyncRead + Unpin + Send + 'static,
+    W: AsyncWrite + Unpin + Send + 'static,
+{
     let bridge = Arc::new(Bridge {
         socket,
         token,
+        gemini,
         names: Mutex::new(HashMap::new()),
         out: tokio::sync::Mutex::new(Box::new(output)),
         calls: Mutex::new(HashMap::new()),
@@ -437,11 +489,13 @@ pub async fn run_stdio(ferb_home: &Path) -> i32 {
         eprintln!("{NO_TOKEN}");
         return 1;
     };
-    serve(
+    let gemini = env.get(SCHEMAS_ENV).is_some_and(|v| v == "gemini");
+    serve_for(
         tokio::io::stdin(),
         tokio::io::stdout(),
         ferb_home.join("run").join("ferb.sock"),
         token,
+        gemini,
     )
     .await;
     0

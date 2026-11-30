@@ -17748,3 +17748,19 @@ one's seven quick tools and the new descriptions).
 action_routes, replay, replay_more, control_scenarios; ferb-gateway; ferbd fixed_part and every_tool.
 
 **Unverified.** Live: whether the front door asks fewer needless questions and hands replies on (LIVE-1240).
+
+## 2026-11-30 · 326 · agy's tools as Gemini takes them (RUN-499)
+
+**Why.** The owner's first message on agy failed: "INVALID_ARGUMENT (code 400): GenerateContentRequest.tools[0].
+function_declarations[19].parameters.properties[schedule_changes]...[repeat].enum[0]: cannot be empty". FERB's
+schedule-change tool (the planner form's part) lists "" (keep as it is) among repeat's and until.day's values.
+
+**What.** mcp_bridge::gemini_schema: an enum holding "" becomes a plain string whose description lists every value,
+"" included; nothing else changes. The bridge applies it only when FERB_MCP_SCHEMAS=gemini, which agy's agent file and
+its session's MCP server set; ferbd's rebuilt environment carries the variable (host.rs CARRIED). Codex, Claude and
+the API routes get FERB's schemas as before.
+
+**Evidence.** tests/agy.rs (the rewrite; the agent file and session's server carry the variable); ferb-runtimes and
+ferbd's host tests pass.
+
+**Unverified.** Whether Gemini accepts every other schema of FERB's tools: the refusal named only this one. LIVE-1239.

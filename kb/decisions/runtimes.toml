@@ -937,3 +937,13 @@ rule = "For RUN-492, ORCH-764. Each run is `agy acp --agent ferb --gemini-dir <r
 why = "The owner chose agy (RUN-492) and said its slow start \"would also come under this codex method\" (2026-11-29); measured live: the default agent refuses to drop its tools, a custom agent does."
 paths = ["engine/crates/ferb-runtimes/src/agy", "engine/crates/ferbd/src/compose/runtimes.rs", "engine/crates/ferb-daemon/src/areas_b/runtimes/mod.rs"]
 live = ["LIVE-1239"]
+
+[RUN-499]
+title = "agy's bridge writes FERB's tool schemas as Gemini takes them"
+by = "agent"
+date = 2026-11-30
+status = "active"
+rule = "For RUN-492. Gemini refuses a function declaration whose enum holds an empty string. agy's MCP server runs FERB's bridge with FERB_MCP_SCHEMAS=gemini (carried by ferbd's rebuilt environment); the bridge then writes such an enum as a plain string whose description lists every allowed value, the empty one included. Every other runtime gets FERB's schemas unchanged."
+why = "The owner's first agy message failed: INVALID_ARGUMENT, schedule_changes ... timing.repeat.enum[0]: cannot be empty."
+paths = ["engine/crates/ferb-runtimes/src/mcp_bridge.rs", "engine/crates/ferb-runtimes/src/agy/mod.rs", "engine/crates/ferbd/src/host.rs"]
+live = ["LIVE-1239"]

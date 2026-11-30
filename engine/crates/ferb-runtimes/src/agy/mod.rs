@@ -293,7 +293,8 @@ impl AgyRuntime {
         Ok(Some(
             json!({"name": SERVER, "command": shim[0], "args": &shim[1..], "env": [
             {"name": "FERB_RUN_TOKEN_FILE", "value": path_str(token_file)},
-            {"name": "FERB_HOME", "value": path_str(&self.ferb_home)}]}),
+            {"name": "FERB_HOME", "value": path_str(&self.ferb_home)},
+            {"name": crate::mcp_bridge::SCHEMAS_ENV, "value": "gemini"}]}),
         ))
     }
 
@@ -326,10 +327,13 @@ impl AgyRuntime {
                 "    args: {}\n",
                 ferb_py::json::dumps(&json!(&shim[1..]))
             ));
+            // RUN-499: the bridge writes the tools' schemas as Gemini takes them
             out.push_str(&format!(
-                "    env:\n      FERB_RUN_TOKEN_FILE: {}\n      FERB_HOME: {}\n",
+                "    env:\n      FERB_RUN_TOKEN_FILE: {}\n      FERB_HOME: {}\n      {}: {}\n",
                 q(&path_str(token_file)),
-                q(&path_str(&self.ferb_home))
+                q(&path_str(&self.ferb_home)),
+                crate::mcp_bridge::SCHEMAS_ENV,
+                q("gemini")
             ));
             let mut names: Vec<String> = self.tool_names.iter().map(|n| mcp_name(n)).collect();
             names.sort();

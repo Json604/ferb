@@ -39,7 +39,7 @@ pub const NOT_AN_ENTRY: &str =
     "FERB's background agent runs only FERB's own entry points; open FERB.app instead.";
 
 /// The variables carried over by exact name (main.c `carried`); `LC_*` by prefix.
-pub const CARRIED: [&str; 8] = [
+pub const CARRIED: [&str; 9] = [
     "LANG",
     "TZ",
     "__CF_USER_TEXT_ENCODING",
@@ -48,6 +48,8 @@ pub const CARRIED: [&str; 8] = [
     "FERB_APP_BUILD",
     "FERB_RUN_TOKEN",
     "FERB_RUN_TOKEN_FILE",
+    // RUN-499: agy's bridge writes the schemas as Gemini takes them (formatting only)
+    "FERB_MCP_SCHEMAS",
 ];
 
 /// main.c's fixed PATH.
