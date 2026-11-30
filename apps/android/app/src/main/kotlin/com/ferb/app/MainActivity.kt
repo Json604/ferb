@@ -235,6 +235,7 @@ class MainActivity : ComponentActivity() {
                 Why.KEYS -> R.string.prompt_keys_subtitle
                 Why.INSOMNIA -> R.string.prompt_insomnia_subtitle
                 Why.LOCK_OFF -> R.string.prompt_lock_off_subtitle
+                Why.SECRET -> R.string.prompt_secret_subtitle
             }
             return app.phone.signer(this@MainActivity, kind, PromptText(getString(title), getString(subtitle), cancel = getString(R.string.prompt_cancel)))
         }

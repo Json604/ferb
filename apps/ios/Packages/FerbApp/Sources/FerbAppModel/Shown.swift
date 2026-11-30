@@ -272,6 +272,9 @@ public enum Present {
                 return ScheduleShown(name: r.name, rule: cap(r.repeatRule) + (r.watch.map { ", " + $0 } ?? ""), state: r.state == "active" ? nil : r.state,
                                      day: next.map { day($0) }, time: next.map(clock))
             })
+        case "secret":
+            // kb GATE-634: a saved secret the owner asked to see, drawn by its own live card (place and name, no value)
+            return c.place.map { .secret(name: c.name ?? "Secret", place: $0, shownPlace: c.shownPlace) }
         default:
             return nil   // a kind this build doesn't draw: its line stays in FERB's words, as on the Mac
         }

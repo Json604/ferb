@@ -188,6 +188,10 @@ mirror! {
         count: Option<i64>,
         #[serde(skip_serializing_if = "Option::is_none")]
         schedules: Option<Vec<ScheduleRow>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        place: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        shown_place: Option<String>,
     }
 }
 

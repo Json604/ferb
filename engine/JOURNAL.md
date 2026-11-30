@@ -17412,6 +17412,91 @@ typing, not after clearing within 30 s, not for a space alone, again past 30 s. 
 
 **Unverified.** No live measurement of the first reply after a break with the word sent; the phones don't send it.
 
+## 2026-11-30 · 314 · Named secrets and showing a saved secret back, part 1 (the Mac), on branch named-secrets
+
+**Why (owner, 2026-11-29, GATE-634).** "make sure the passwrd can be saved for anythign not jsut a website and if i need
+one or i say it to give me how can it give me that???", and "yes touchid/passowrd sound good, make sure its accebile
+from phoen too and theres a circling line depicting the timer to show it expires". The approved Keychain wording,
+without the "Limits" line, joins it.
+
+**What (held on the branch until the owner OKs the pictures and words).**
+- Store: record `named` (`NAMED`) for secrets under his own name; `remember_named`; `reveal_to_owner(place, name)`,
+  that one entry, card fields refused; `reveal_entry` refuses `named`, so nothing fills one by itself.
+- Gateway: `save_secret` at `named` opens the same hidden box with its own words (named_save_question, summary,
+  detail) and keeps it named whatever it looks like.
+- Front door: `chat.save_secret` {name} and `chat.show_secret` {name, site}, both ending the run.
+  - The name (and a login's site) must be his words (the quote check).
+  - show_secret checks the entry is saved, by name only (`Daemon::secret_saved`, the store's inventory), and posts
+    a card `{"type": "secret", place, name, shown_place}`; no value passes through the supervisor.
+  - Code's lines: named_box, named_saved, named_not_saved.
+- `secrets.show`: app_only, SECRET_SHOW_ADDITIONS; a phone's class is sensitive. Journaled `secret.shown` by place and
+  name. Another program asking for it raises the app_only alert "read one of your saved secrets".
+- about.read saved_logins: SAVED_LOGINS_HOW rewritten (it said a password isn't saved under a name alone) and
+  KEYCHAIN_FACT (Apple's words, the owner's wording). concierge.md's login line names both tools.
+- FERB.app: ResultCard `secret`; SecretCardLive: Show → LocalAuthentication (`deviceOwnerAuthentication`, "show your
+  <name>") → `secrets.show` → shown 30 s in SecretRing with Copy and Hide, then dropped. Copy marks the clipboard
+  concealed and transient and clears it after 30 s if unchanged (my recommendation, waiting for the owner's answer).
+- Phones: design SecretCard.kt and its showcase only (part 2: T-1359). Fill where he names it: T-1360.
+
+**Cost.** The front door's fixed part grows by about 500 tokens (14,349; 45,018 chars), read from the cache. The
+guards were raised to that plus about 5%.
+
+**Evidence (checkout, stand-ins only, no live run).**
+- owner_secrets_rules: a named secret is never filled from any target, the owner's look reads it and a login, a card
+  is refused and never read.
+- front_door: save_secret's quote check and the box at `named`; show_secret refuses an unsaved name and posts the card
+  (a login's by its site).
+- b_small: secrets.show over the socket returns the two values, refuses a card, an unsaved name and no place, and the
+  journal holds no value.
+- Size guards and the RPC table (golden, phone classes regenerated) updated. FERB.app SecretCardTests: decode, stored
+  round trip, the call.
+- Pictures: Mac 5 states (scratchpad), phone showcase golden.
+- fmt, lint and portable pass.
+
+**Unverified.** LocalAuthentication's prompt, the ring's drain and the clipboard clear were not run (no window, no
+Touch ID in tests). No model has called the new tools. Phones and filling are not built.
+
+## 2026-11-30 · 315 · Named secrets part 2: the phones show a saved secret after their own lock (branch named-secrets)
+
+**What (T-1359, GATE-634).**
+- Phone library: the secret card in the fold (`place`, `shown_place`, CARD_TYPES), passed below the answer;
+  `show_secret` signs `secrets.show` (the sensitive class, PHN-112/133); FFI mirror and wrapper.
+- Android: Why.SECRET ("Shows a saved secret from your Mac", new words for the owner's review), PhoneApi.showSecret,
+  FerbViewModel.showSecret (the value only to the card's callback; a refusal's own words on the card; offline and the
+  rest as the app's usual note), ResultShown.Secret, SecretRow (Show → the prompt → 30 s in the ring, Copy marks the clip
+  sensitive and clears it after 30 s if unchanged, Hide).
+- iPhone: the same, with SecretCardView in FerbDesign and UIPasteboard's own expiry (local only, 30 s).
+  Localizable.xcstrings regenerated (the one new line).
+- Engine: a secret card stands for code's line ("Your WiFi password is in the card below: it shows after Touch ID or your
+  Mac's password, or your phone's lock."), so a turn with only a card still draws it on the Mac and older apps read the
+  line.
+
+**Evidence (checkout, stand-ins).** Android FeaturesTest `a_saved_secret_comes_back_only_to_its_card_after_the_phones_own_prompt`
+(one SECRET prompt on the strong key, the signed call, the value never in UiState, the refusal's words, the card
+mapping): all 561 Android tests pass. iPhone FeaturesTests `testASavedSecretComesBackOnlyToItsCardAfterThePhonesOwnPrompt`:
+`build.sh test` succeeded. ferb-mobile tests pass; front_door's card test includes the line. fmt and portable pass.
+
+**Unverified.** No phone ran it: the prompts, the ring and the clipboard on a device are LIVE checks after the owner's
+OK. iPhone not drawn in a screenshot test.
+
+## 2026-11-30 · 316 · Named secrets part 3: one fills only where the owner's words name it and the site (branch named-secrets)
+
+**What (T-1360, GATE-634).** The gateway's sealed fill by name (`ask_secret` with a handle): when the page's own record
+and the identifiers kept for any site hold no such name but a secret is saved under the owner's own name
+(`OwnerSecrets::named_saved`), it fills only when `named_cleared` holds. Two conditions: the owner's words for this
+task (the request and his answers) carry that name, its words in order (a quote check, `words_in`), and they name the
+page's site (`host_named`, the sink rule's reading). Otherwise the model reads: "“X” is a secret the owner saved under
+his own name: FERB fills it only on a site his words for this task name, together with that name. Ask him." An app's
+place never takes one. The visa case is better served by saving each answer for its site ("save my first-pet answer for
+ceac.state.gov", GATE-629), which fills there already.
+
+**Evidence.** outside_destinations `a_named_secret_fills_only_where_the_owners_words_name_it_and_the_site`: fills when
+his words name both; refused with only the site named, and with only the secret named. With the guard turned off the test
+fails ("filled without his naming it"). ferb-gateway and ferb-identity suites, fmt and lint pass.
+
+**Unverified.** No worker has filled one live; whether workers pass the exact saved name as the handle is a model's
+behaviour, read in the trials.
+
 ## 2026-11-30 · 317 · Apps that update themselves in place are read again into the device profile (T-1358)
 
 **Why.** `ferb doctor` said "0 added, 0 removed, 2 changed since last scan" (Chrome 157 → 158, Epic Games Launcher). The

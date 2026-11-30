@@ -163,6 +163,8 @@ sealed interface ResultShown {
     data class Send(val initials: String, val title: String, val verb: String, val icon: ImageVector, val account: String?) : ResultShown
     /** The owner's schedules: "N schedules" and each one's name, timing, state and next run. */
     data class Schedules(val meta: String, val rows: List<ScheduleShown>) : ResultShown
+    /** A saved secret the owner asked to see (kb GATE-634): its name, where it is kept, and for a login its place. */
+    data class Secret(val name: String, val place: String, val shownPlace: String?) : ResultShown
 }
 
 @Immutable
@@ -171,6 +173,8 @@ data class ScheduleShown(val name: String, val rule: String, val state: String?,
 /** One card by its kind (FERB.app's ResultCardView). */
 @Composable
 fun ResultCard(card: ResultShown, modifier: Modifier = Modifier) {
+    // the live card (its Show) is the app's; drawn alone here, kept back
+    if (card is ResultShown.Secret) return SecretCard(card.name, card.shownPlace, SecretPhase.Kept, 0L, modifier = modifier)
     val ink = CardInk.current()
     ResultSurface(modifier.semantics(mergeDescendants = true) {}) {
         when (card) {
@@ -226,6 +230,7 @@ fun ResultCard(card: ResultShown, modifier: Modifier = Modifier) {
                     card.account?.let { PhoneText("From $it", 13.5f, color = ink.faint) }
                 }
             }
+            is ResultShown.Secret -> Unit
             is ResultShown.Schedules -> {
                 CardMeta(CardIcons.calendar, card.meta)
                 card.rows.forEach { r ->

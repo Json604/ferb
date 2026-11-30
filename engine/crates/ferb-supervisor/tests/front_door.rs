@@ -1670,6 +1670,136 @@ fn a_login_the_owner_names_opens_the_hidden_input_and_code_says_so() {
     );
 }
 
+/// GATE-634 (owner 2026-11-29: "make sure the passwrd can be saved for anythign not jsut a website"): a secret under
+/// his own name, tied to no site. Its name must be his words; accepted, the run ends, FERB's hidden input opens at the
+/// named place (never a site) and code says where to type it; no worker starts.
+// decision: GATE-634
+#[test]
+fn a_secret_saved_under_the_owners_own_name_opens_the_hidden_input_at_no_site() {
+    let events = script(
+        &[
+            (
+                "chat.save_secret".to_string(),
+                json!({"name": "home WiFi key"}),
+            ),
+            (
+                "chat.save_secret".to_string(),
+                json!({"name": "WiFi password"}),
+            ),
+        ],
+        "",
+    );
+    let (w, report) = saving("save my WiFi password", None, events);
+    let got = results(&w);
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert!(
+        got[0]
+            .1
+            .as_ref()
+            .unwrap_err()
+            .contains("“home WiFi key” isn't in the owner's words"),
+        "{got:?}"
+    );
+    assert_eq!(
+        got[1],
+        (
+            "chat.save_secret".to_string(),
+            Ok(ferb_supervisor::flow::turn::front_door::ACCEPTED_LOGIN.to_string())
+        )
+    );
+    let opened = logins(&w);
+    assert_eq!(opened.len(), 1, "{opened:?}");
+    assert_eq!(
+        (
+            opened[0].place.as_str(),
+            opened[0].shown.as_deref(),
+            opened[0].name.as_str()
+        ),
+        (ferb_supervisor::flow::NAMED_PLACE, None, "WiFi password")
+    );
+    assert!(
+        rows(&w, "SELECT id FROM tasks").is_empty(),
+        "a task started"
+    );
+    let frames = frames(&report);
+    let text = of_type(&frames, "reply").last().unwrap()["text"].to_string();
+    assert!(
+        text.contains(
+            "Type your WiFi password in the private box below. It goes only to your Mac's Keychain, never into this \
+             chat."
+        ),
+        "{text}"
+    );
+}
+
+fn frames_of(report: &Report) -> Vec<Value> {
+    frames(report)
+}
+
+/// GATE-634: "give me my WiFi password": the saved secret's name must be his words and saved (names only, never a
+/// value); accepted, the turn's reply carries a secret card naming it (place and name, no value) for FERB.app or the
+/// phone to unlock, the run ends and no worker starts. A login is shown by its site in his words.
+// decision: GATE-634
+#[test]
+fn a_saved_secret_the_owner_asks_for_comes_back_as_a_card_he_unlocks() {
+    let events = script(
+        &[
+            ("chat.show_secret".to_string(), json!({"name": "bank PIN"})),
+            (
+                "chat.show_secret".to_string(),
+                json!({"name": "WiFi password"}),
+            ),
+        ],
+        "",
+    );
+    let (w, report) = saving("give me my WiFi password, and the bank PIN", None, events);
+    let got = results(&w);
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert!(
+        got[0]
+            .1
+            .as_ref()
+            .unwrap_err()
+            .contains("nothing is saved as “bank PIN”"),
+        "{got:?}"
+    );
+    assert_eq!(
+        got[1].1,
+        Ok(ferb_supervisor::flow::turn::front_door::ACCEPTED_SHOW.to_string())
+    );
+    assert!(logins(&w).is_empty(), "no hidden input opens to show one");
+    assert!(
+        rows(&w, "SELECT id FROM tasks").is_empty(),
+        "a task started"
+    );
+    let first = frames_of(&report);
+    let cards = of_type(&first, "reply").last().unwrap()["cards"].clone();
+    assert_eq!(
+        cards,
+        json!([{"type": "secret", "place": "named", "name": "WiFi password", "shown_place": null,
+                "line": "Your WiFi password is in the card below: it shows after Touch ID or your Mac's password, or \
+                         your phone's lock."}]),
+        "{cards}"
+    );
+    // a login by its site
+    let events = script(
+        &[(
+            "chat.show_secret".to_string(),
+            json!({"name": "test", "site": "github.example"}),
+        )],
+        "",
+    );
+    let (_w, report) = saving(
+        "show me my github.example password called test",
+        None,
+        events,
+    );
+    let shown = frames_of(&report);
+    let cards = of_type(&shown, "reply").last().unwrap()["cards"].clone();
+    assert_eq!(cards[0]["place"], "https://github.example", "{cards}");
+    assert_eq!(cards[0]["shown_place"], "github.example", "{cards}");
+}
+
 /// 2026-11-29 05:25, "ok save one for me, its key name is test": no site or app named. A destination is required, a
 /// place the owner never wrote is refused, words that are neither a site's address nor an app are refused saying what
 /// to ask, and the front door asks which; nothing opens and no worker starts.

@@ -1075,6 +1075,54 @@
    }
   },
   {
+   "decision": "GATE-634",
+   "after": "chat.history",
+   "name": "chat.save_secret",
+   "description": "Save a secret the owner wants kept under his own name, tied to no site or app (a WiFi password, a PIN, security answers). FERB's private box opens when this message ends; he types it there and it goes only to his Mac's Keychain, never to you or the chat. Nothing fills it by itself. name: his own words for it. For a login to a site or app, use save_login. reply: your plain answers to anything else in the owner's message that you can answer now, written for the owner; empty when there is nothing else. Never the task's own work or result.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "answers_question": {
+      "type": "boolean",
+      "default": false
+     },
+     "reply": {
+      "type": "string",
+      "default": ""
+     },
+     "why": {
+      "type": "string",
+      "description": "Optional short explanation of what this action does toward the owner's request."
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "title": "Input",
+    "type": "object"
+   },
+   "added_by_gateway": [
+    "why"
+   ],
+   "acts": false,
+   "scopes": [
+    "chat:act"
+   ],
+   "identities": [
+    "owner"
+   ],
+   "facts": {
+    "risk": 1,
+    "reversible": true,
+    "observation": false,
+    "origin": "ferb",
+    "named_only": true
+   }
+  },
+  {
    "decision": "ORCH-736",
    "after": "chat.history",
    "name": "chat.schedule",
@@ -1783,6 +1831,58 @@
       "description": "Optional short explanation of what this action does toward the owner's request."
      }
     },
+    "title": "Input",
+    "type": "object"
+   },
+   "added_by_gateway": [
+    "why"
+   ],
+   "acts": false,
+   "scopes": [
+    "chat:act"
+   ],
+   "identities": [
+    "owner"
+   ],
+   "facts": {
+    "risk": 1,
+    "reversible": true,
+    "observation": false,
+    "origin": "ferb",
+    "named_only": true
+   }
+  },
+  {
+   "decision": "GATE-634",
+   "after": "chat.history",
+   "name": "chat.show_secret",
+   "description": "Show the owner a saved login or secret in a card he unlocks with Touch ID, his Mac's password or his phone's lock; you never see the value. name: as saved_logins lists it, in his words. site: a login's site or app in his words; empty for one saved under his own name. reply: your plain answers to anything else in the owner's message that you can answer now, written for the owner; empty when there is nothing else. Never the task's own work or result.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "site": {
+      "type": "string",
+      "default": ""
+     },
+     "answers_question": {
+      "type": "boolean",
+      "default": false
+     },
+     "reply": {
+      "type": "string",
+      "default": ""
+     },
+     "why": {
+      "type": "string",
+      "description": "Optional short explanation of what this action does toward the owner's request."
+     }
+    },
+    "required": [
+     "name"
+    ],
     "title": "Input",
     "type": "object"
    },

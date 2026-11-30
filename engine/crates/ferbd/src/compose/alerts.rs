@@ -55,6 +55,7 @@ pub fn refused_what(method: &str) -> Option<&'static str> {
         "ps.attach" | "ps.send" => "use a command FERB is running",
         "keys.store" | "keys.delete" => "change FERB's API keys",
         "secrets.delete" => "delete one of your saved secrets",
+        "secrets.show" => "read one of your saved secrets",
         "account.save" | "account.clear" => "change FERB's account sign-in",
         "phone.pair_start" | "phone.pair_decide" | "phone.remove" | "phone.enable"
         | "phone.relay_set" => "change your paired phones",

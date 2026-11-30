@@ -2480,6 +2480,28 @@ public final class AppModel {
         }
     }
 
+    /// A saved secret shown back to the owner (kb GATE-634): one prompt (the Face ID / Touch ID key where the phone has
+    /// one), then the Mac's signed `secrets.show`. The value goes only to `shown`, which the card holds while it shows;
+    /// it is never kept in the app's state. `failed`: the Mac's words when it refused ("" when he cancelled, or when the
+    /// app's own note says why).
+    @discardableResult
+    public func showSecret(place: String, name: String, shown: @escaping @MainActor (String) -> Void,
+                           failed: @escaping @MainActor (String) -> Void) -> Task<Void, Never> {
+        busy("secret:\(place)/\(name)", tap: true) { [self] in
+            guard let signer = await freshSigner(.secret) else { return }
+            switch await unlocker.run({ await api.showSecret(place: place, name: name, signer: signer) }) {
+            case .ok(let value):
+                shown(value)
+            case .failed(let e):
+                switch e {
+                case .Refused(let detail, _), .NotFound(let detail, _): failed(detail)
+                case .NotSigned: failed("")
+                default: failed(""); self.failed(e)
+                }
+            }
+        }
+    }
+
     /// The signer for one sensitive call (PHN-112, PHN-133): the Face ID / Touch ID key where the phone has one, else
     /// the lock key. A key made after the pairing that the Mac doesn't know yet is registered first (its one prompt, kb
     /// PHN-656). Nil when there is none (said) or the owner cancelled.

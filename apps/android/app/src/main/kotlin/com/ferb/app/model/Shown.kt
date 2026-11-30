@@ -288,6 +288,8 @@ object Present {
                 },
             )
         }
+        // kb GATE-634: a saved secret the owner asked to see, drawn by its own live card (place and name, never a value)
+        "secret" -> c.place?.let { place -> ResultShown.Secret(c.name ?: "Secret", place, c.shownPlace) }
         // a kind this build doesn't draw: nothing (its line stays in FERB's words, as on the Mac)
         else -> null
     }

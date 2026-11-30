@@ -2950,6 +2950,17 @@
         }
       }
     },
+    "prompt_secret_subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows a saved secret from your Mac"
+          }
+        }
+      }
+    },
     "prompt_setting_subtitle": {
       "extractionState": "manual",
       "localizations": {

@@ -502,6 +502,11 @@ pub trait Daemon: Send + Sync {
     fn save_login(&self, _ask: &SaveLogin) -> Result<(), String> {
         Err(crate::lines::SAVE_LOGIN_UNAVAILABLE.into())
     }
+    /// GATE-634: whether the owner has a secret saved as `name` for `place` (a login place, or [`NAMED_PLACE`]), read
+    /// from the saved names only, never a value. Err: the names couldn't be read. Refused by default.
+    fn secret_saved(&self, _place: &str, _name: &str) -> Result<bool, String> {
+        Err(crate::lines::SAVE_LOGIN_UNAVAILABLE.into())
+    }
 
     // --- the paths make_more.py records (fold.rs, card.rs, memory side entries, ...) ---
     /// memory's `settle_identity(why)` (MEM-429): the owner's core profile settles what moved into its block.
@@ -910,6 +915,9 @@ pub struct Turn {
     pub handoff: Option<String>,
     /// GATE-629: the logins the front door's run accepted to save, opened as the turn's side entries are applied.
     pub save_logins: Vec<SaveLogin>,
+    /// GATE-634: the saved secrets the front door's run accepted to show the owner, posted as cards with the turn's
+    /// side entries.
+    pub show_secrets: Vec<ShowSecret>,
     /// ORCH-771, ORCH-772: the front door's answers to the rest of the message that came with its ending call (redacted
     /// and marked as a reply's words are), said once and first: before the task's plan line in its plan event, else
     /// before the turn's reply, question or failure ("" for none; `Inner::said_first_reply` takes it).
@@ -945,11 +953,28 @@ pub struct Start {
     pub focus: Option<answer::Focus>,
 }
 
+/// GATE-634: the place of a secret saved under the owner's own name, tied to no site (ferb-identity
+/// `owner_secrets::NAMED`; ferbd's composition checks the two agree).
+pub const NAMED_PLACE: &str = "named";
+
+/// GATE-634: a saved secret the front door accepted to show the owner: a card in the chat that shows it after his Touch
+/// ID or Mac password, or his phone's lock (FERB.app's `secrets.show`); the value never passes through here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShowSecret {
+    /// A login place ([`Daemon::login_place`]) or [`NAMED_PLACE`].
+    pub place: String,
+    /// The app's name for an app place.
+    pub shown: Option<String>,
+    /// The entry's name, as saved.
+    pub name: String,
+}
+
 /// GATE-629: a login the owner asked the front door to save ([`Daemon::save_login`]): where, under which name, for
 /// which message. Never a value.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SaveLogin {
-    /// The login place code worked out ([`Daemon::login_place`]): an HTTPS origin or `app:<bundle id>`.
+    /// The login place code worked out ([`Daemon::login_place`]): an HTTPS origin or `app:<bundle id>`, or
+    /// [`NAMED_PLACE`] for a secret saved under the owner's own name (GATE-634).
     pub place: String,
     /// The app's name for an app place.
     pub shown: Option<String>,

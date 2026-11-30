@@ -2,7 +2,7 @@
   "counts": {
     "plain": 62,
     "private": 45,
-    "sensitive": 53,
+    "sensitive": 54,
     "never": 31
   },
   "methods": {
@@ -1439,6 +1439,15 @@
       "refused_params": [],
       "owner_to_confirm": false,
       "why": "the saved-secrets list, names only (PHN-404)"
+    },
+    "secrets.show": {
+      "class": "sensitive",
+      "locked": "refused",
+      "stream": false,
+      "on_mac_screen": false,
+      "refused_params": [],
+      "owner_to_confirm": false,
+      "why": "shows a saved secret to the owner after the phone's lock"
     },
     "secrets.unmask": {
       "class": "sensitive",

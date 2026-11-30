@@ -286,6 +286,8 @@ public enum ResultShown: Equatable, Sendable {
     case payment(title: String, site: String?, savedCard: String?, amount: String?)
     case send(initials: String, title: String, verb: String, symbol: String, account: String?)
     case schedules(meta: String, rows: [ScheduleShown])
+    /// A saved secret the owner asked to see (kb GATE-634): its name, where it is kept, and for a login its place.
+    case secret(name: String, place: String, shownPlace: String?)
 }
 
 /// One card by its kind, on the phone's white card.
@@ -298,8 +300,19 @@ public struct ResultCardView: View {
     public init(_ card: ResultShown) { self.card = card }
 
     public var body: some View {
+        // the live card (its Show) is the app's; drawn alone here, kept back
+        if case let .secret(name, _, shownPlace) = card {
+            SecretCardView(name: name, place: shownPlace, phase: .kept, now: Date())
+        } else {
+            regular
+        }
+    }
+
+    private var regular: some View {
         VStack(alignment: .leading, spacing: 8) {
             switch card {
+            case .secret:
+                EmptyView()
             case let .reminder(timer, title, words, due, repeats, countdown):
                 meta(timer ? "timer" : "alarm", timer ? "Timer" : "Reminder")
                 Text(title).type(17, .semibold, ink.primary)

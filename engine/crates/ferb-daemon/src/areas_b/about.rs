@@ -813,6 +813,33 @@ pub fn register(server: &Server, host: &Host, deps: &Arc<Deps>) {
             ok(out)
         }
     });
+    // GATE-634 (owner 2026-11-29): the owner's own look at one saved secret, for FERB.app's card after Touch ID or
+    // his Mac's password (the app asks first), or a paired phone's after its own lock (PHN-112's sensitive class: the
+    // phone's signature over this call). FERB.app's own (app_only): no tool or model reaches it. A card's fields are
+    // never shown. Journaled by place and name, never its value.
+    let (h, d) = (host.clone(), deps.clone());
+    server.register_unary("secrets.show", move |_s, p: Map<String, Value>| {
+        let (h, d) = (h.clone(), d.clone());
+        async move {
+            let p = P(&p);
+            let (place, name) = (p.text_or_empty("place"), p.text_or_empty("name"));
+            if place.is_empty() || name.is_empty() {
+                return Err(refusal("say which saved secret: its place and its name"));
+            }
+            let (pl, nm) = (place.clone(), name.clone());
+            let value =
+                tokio::task::spawn_blocking(move || d.owner_secrets.reveal_to_owner(&pl, &nm))
+                    .await
+                    .map_err(join)?
+                    .map_err(identity_error)?;
+            h.journal(
+                "secret.shown",
+                json!({"place": place, "name": name}),
+                Some("owner"),
+            )?;
+            ok(json!({"place": place, "name": name, "value": value.expose()}))
+        }
+    });
     // GATE-602 (owner GATE-601): the owner's "don't mask this" for one saved identifier, and its end. FERB.app's
     // own calls (app_only); no tool or model reaches them.
     for (method, shown) in [("secrets.unmask", true), ("secrets.mask", false)] {

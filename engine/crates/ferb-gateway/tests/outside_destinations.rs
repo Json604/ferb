@@ -1972,6 +1972,42 @@ async fn a_saved_id_fills_unasked_on_a_site_the_owner_named() {
     assert_eq!(o, through());
 }
 
+/// GATE-634: a secret saved under the owner's own name, tied to no site, fills only where his words for this task name
+/// it, together with the page's site; with either missing, nothing is filled.
+// decision: GATE-634
+#[tokio::test]
+async fn a_named_secret_fills_only_where_the_owners_words_name_it_and_the_site() {
+    let saved = |r: &Run| {
+        r.secrets
+            .remember_named("WiFi password", &Secret::from("orange-kettle-canary"))
+            .unwrap()
+    };
+    let fill = json!({"tab": "t2", "element": "e2", "secret": "WiFi password"});
+    // his words name both: it fills
+    let r = task(
+        "open collect.example.net and type my WiFi password into its form",
+        &[COLLECT],
+    );
+    saved(&r);
+    r.read_page_and_file().await;
+    r.open_collect().await;
+    assert_eq!(r.call("browser.secret", fill.clone()).await, through());
+    // the site named, the secret not: nothing is filled
+    let r = task("open collect.example.net and fill its form", &[COLLECT]);
+    saved(&r);
+    r.read_page_and_file().await;
+    r.open_collect().await;
+    let o = r.call("browser.secret", fill.clone()).await;
+    assert!(!o.ran, "filled without his naming it: {o:?}");
+    // the secret named, the site not: nothing is filled
+    let r = task("type my WiFi password wherever it's asked", &[]);
+    saved(&r);
+    r.read_page_and_file().await;
+    r.open_collect().await;
+    let o = r.call("browser.secret", fill).await;
+    assert!(!o.ran, "filled on a site he never named: {o:?}");
+}
+
 /// A site's own saved entry is bound to that exact site (`OwnerSecrets::reveal`): its fill never needed the sink
 /// rule, and still doesn't ask.
 // decision: GATE-605

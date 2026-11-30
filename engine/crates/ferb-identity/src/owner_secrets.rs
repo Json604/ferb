@@ -51,6 +51,10 @@ pub const FILE_NAME: &str = "owner-secret-handles.json";
 pub const ANY_SITE: &str = "any site";
 /// An identifier entry's kind in its record's `kinds`.
 pub const IDENTIFIER: &str = "identifier";
+/// The record holding the secrets the owner saved under his own name for them, tied to no site or app (his WiFi
+/// password, a PIN, security answers; owner 2026-11-29). Never a login place and never a fill's target: a fill reads
+/// the page's or app's own record, and [`OwnerSecrets::reveal_entry`] refuses this one.
+pub const NAMED: &str = "named";
 /// The record's list of the entries the owner let the AI see (decision: GATE-602).
 const SHOWN: &str = "shown";
 
@@ -767,6 +771,9 @@ impl OwnerSecrets {
         kind: Option<&str>,
     ) -> Result<(Secret, bool)> {
         refuse_whole_browser(self.places.as_ref(), target)?; // one saved that way before the rule is never filled
+        if target == NAMED {
+            return refused("a secret saved under the owner's own name is never filled by itself");
+        }
         let data = self.load()?;
         let records = object(&data, "records");
         let Some((any_site, record, account)) = entry_for(records, handle, target) else {
@@ -846,6 +853,50 @@ impl OwnerSecrets {
             record.insert("sites".into(), all.into_iter().collect::<Vec<_>>().into());
             Ok(())
         })
+    }
+
+    /// Save `value` under the owner's own `name` for it, tied to no site or app ([`NAMED`]), replacing that name's
+    /// value. Nothing fills it by itself; the owner gets it back with [`OwnerSecrets::reveal_to_owner`].
+    pub fn remember_named(&self, name: &str, value: &Secret) -> Result<()> {
+        self.remember(name, NAMED, value, &[], None)
+    }
+
+    /// The owner's own look at one saved entry (owner 2026-11-29: a saved secret shown back to him after Touch ID or
+    /// his Mac's password, or his phone's lock): the value saved as `name` for exactly `place` (a login's place, or
+    /// [`NAMED`]), for FERB.app's card or a paired phone's, never for a model or a fill. A card's fields aren't shown.
+    pub fn reveal_to_owner(&self, place: &str, name: &str) -> Result<Secret> {
+        let data = self.load()?;
+        let record = object(&data, "records")
+            .get(place)
+            .and_then(Value::as_object);
+        let Some(account) = record.and_then(|r| text(object(r, "entries"), name)) else {
+            return refused("nothing is saved under that name for that place");
+        };
+        if record
+            .and_then(|r| text(object(r, "kinds"), name))
+            .is_some_and(|kind| CARD_KINDS.contains(&kind))
+        {
+            return refused("a saved card's details aren't shown");
+        }
+        match self.keychain.lookup(account)? {
+            Some(value) => Ok(value),
+            None => refused("the saved secret is unavailable"),
+        }
+    }
+
+    /// GATE-634: whether a secret is saved under the owner's own `name` (the names' file only, never the Keychain).
+    pub fn named_saved(&self, name: &str) -> Result<bool> {
+        let data = self.load()?;
+        Ok(object(&data, "records")
+            .get(NAMED)
+            .and_then(Value::as_object)
+            .is_some_and(|r| text(object(r, "entries"), name).is_some()))
+    }
+
+    /// GATE-634: a secret saved under the owner's own name, for a fill the gateway cleared (his words for the task name
+    /// it and the page's site); never called by itself.
+    pub fn reveal_named(&self, name: &str) -> Result<Secret> {
+        self.reveal_to_owner(NAMED, name)
     }
 
     /// GATE-603: save `value` as the personal identifier `handle`, filled on any site; a new value under a name ends

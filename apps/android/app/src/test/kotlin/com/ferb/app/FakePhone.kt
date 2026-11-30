@@ -337,6 +337,14 @@ class FakePhone : PhoneApi {
         settingsValues[key] = valueJson
         return Outcome.Ok(valueJson)
     }
+    /** The saved secrets [showSecret] gives back, by (place, name) (kb GATE-634). */
+    val secrets = mutableMapOf<Pair<String, String>, String>()
+    override suspend fun showSecret(place: String, name: String, signer: Signer): Outcome<String> {
+        calls += "showSecret:$place/$name"
+        val sig = signer.sign("secrets.show") ?: return Outcome.Failed(FerbException.NotSigned("Nothing was sent.", null))
+        signed += sig
+        return secrets[place to name]?.let { Outcome.Ok(it) } ?: Outcome.Failed(FerbException.Refused("nothing is saved under that name for that place", null))
+    }
     override suspend fun tasks(limit: Int, before: String?): Outcome<TaskPage> { calls += "tasks"; return tasks }
     /** The alerts put away through [dismissAlert], in order. */
     val dismissed = mutableListOf<String>()

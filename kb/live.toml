@@ -5407,3 +5407,21 @@ request = "Lock the phone. Send FERB a task that asks a routine question (\"draf
 pass = "Tapping Yes on the lock screen first asks for your phone's PIN, fingerprint or face; after it the Mac shows the answer given. Tapping No answers at once without unlocking. Nothing is answered from the lock screen without the unlock."
 decisions = ["PHN-854"]
 sitting = "after this APK is installed, about 5 minutes"
+
+[LIVE-1236]
+title = "Save a secret under your own name and see it again after Touch ID"
+area = "gateway"
+surface = "FERB.app with this build, the notch chat"
+request = "Say \"save my WiFi password\" and type an invented one into the private box. Then say \"give me my WiFi password\". Press Show, pass Touch ID (once cancel it), press Copy, paste it somewhere, wait. Then \"show me my login for github.com\" (any login you saved)."
+pass = "The box asks for your WiFi password and FERB says it's saved, tied to no site; the card shows it only after Touch ID or your password, in the draining ring for 30 s with Copy and Hide, then hides by itself; a cancelled Touch ID says so; the pasted value is gone from the clipboard after 30 s; FERB's reply never contains the value; a login's card names its site."
+decisions = ["GATE-634"]
+sitting = "after this build is installed, about 5 minutes"
+
+[LIVE-1237]
+title = "See a saved secret on the phone after the phone's own lock"
+area = "phone"
+surface = "the moto with this APK, paired, the chat"
+request = "On the phone, send \"give me my WiFi password\" (saved in LIVE-1236). Press Show on the card and pass the phone's prompt; once cancel it. Press Copy."
+pass = "The phone's prompt reads \"Shows a saved secret from your Mac\"; after it the value shows 30 s in the ring with Copy and Hide and then hides; a cancelled prompt shows nothing; the copy leaves the clipboard after 30 s."
+decisions = ["GATE-634"]
+sitting = "after the APK is installed, about 3 minutes"

@@ -10,6 +10,8 @@ import com.ferb.mobile.Signer
 
 /** What a prompt is for: its words (the system prompt's subtitle). */
 enum class Why { OPEN, YES, FILE, SETTING, KEYS, INSOMNIA,
+    /** A saved secret shown back (kb GATE-634): the Mac's signed `secrets.show`, the fingerprint-only key where it has one. */
+    SECRET,
     /** Turning off "Fingerprint to open" (kb PHN-846): the Mac's signed call, the fingerprint-only key where it has one. */
     LOCK_OFF }
 

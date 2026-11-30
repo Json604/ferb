@@ -263,10 +263,16 @@ pub struct ResultCard {
     pub count: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub schedules: Option<Vec<ScheduleRow>>,
+    /// GATE-634, a secret card: where the saved secret is kept (a login's place, or "named") and, for a login, the
+    /// place in the owner's terms. Never a value.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shown_place: Option<String>,
 }
 
 /// The card types FERB.app draws (`ResultCard.types`).
-pub const CARD_TYPES: [&str; 9] = [
+pub const CARD_TYPES: [&str; 10] = [
     "reminder",
     "event",
     "note",
@@ -276,6 +282,7 @@ pub const CARD_TYPES: [&str; 9] = [
     "file",
     "page",
     "schedules",
+    "secret",
 ];
 
 impl ResultCard {
@@ -328,6 +335,8 @@ impl ResultCard {
                 .get("filter")
                 .and_then(Value::as_object)
                 .and_then(|f| words(f, "imported_from")),
+            place: w("place"),
+            shown_place: w("shown_place"),
         };
         let has_nothing = match c.kind_of.as_str() {
             "note" => c.item_id.is_none() || c.text.is_none(),
@@ -338,6 +347,7 @@ impl ResultCard {
             "event" => c.what.is_none(),
             "page" => c.page.is_none(),
             "schedules" => c.schedules.is_none(),
+            "secret" => c.place.is_none() || c.name.is_none(),
             _ => false,
         };
         (!has_nothing).then_some(c)
@@ -391,6 +401,8 @@ impl ResultCard {
             request: w("request")?,
             count: opt(m, "count", whole)?,
             schedules: lossy_list(m, "schedules", ScheduleRow::saved)?,
+            place: w("place")?,
+            shown_place: w("shownPlace")?,
         })
     }
 

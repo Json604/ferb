@@ -1633,3 +1633,15 @@ words_source = "The owner, 2026-11-29, relayed by the coordinator after the secu
 rule = "memory.add (stored as owner_stated), stop.lift, settings.set, ps.attach and ps.send are app_only (auth::OWNER_AUTHORITY_APP_ONLY): another program running as the owner is refused them; a paired phone keeps them by their classes. The models never reach them (mcp_shim has only tools.call, tools.list, ping); FERB.app calls stop.lift and settings.set; the ferb toolbox loses `ferb memory add`. Python's table had them for cli without the check (a named difference, as GATE-612)."
 why = "Audit A7: any same-user program could state a memory as the owner's, lift his stop, change his settings or type into a running command."
 paths = ["engine/crates/ferb-rpc/src/auth.rs::OWNER_AUTHORITY_APP_ONLY"]
+
+[GATE-634]
+title = "Secrets saved under the owner's own name, and any saved secret shown back to him after his lock"
+by = "owner"
+date = 2026-11-29
+status = "active"
+words = "yes to A, jus tmake sure the passwrd can be saved for anythign not jsut a website and if i need one or i say it to give me how can it give me that??? ... yes touchid/passowrd sound good, make sure its accebile from phoen too and theres a circling line depicting the timer to show it expires"
+words_source = "Owner 2026-11-29, to the proposal: named secrets in the same hidden box and Keychain, tied to no site; shown back after Touch ID or the Mac's password, with Copy, hidden again after 30 s."
+rule = "chat.save_secret saves a secret under the owner's own name (his words), record \"named\", tied to no site; nothing fills it by itself. chat.show_secret (name and a login's site in his words, saved by name) posts a card; FERB.app shows the value after Touch ID or the Mac's password (LocalAuthentication), the phone after its own lock, for 30 s in a draining ring with Copy and Hide, via secrets.show (app_only; a phone's class sensitive). The model never sees the value; a saved card's details are never shown; journaled by name."
+why = "Before, a password could be saved only for a site or app, and nothing gave one back (the visa task's security answers)."
+paths = ["engine/crates/ferb-identity/src/owner_secrets.rs::NAMED", "engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/crates/ferb-daemon/src/areas_b/about.rs", "apps/mac/FERBNotch/Sources/FERBNotch/SecretCard.swift"]
+live = ["LIVE-1236", "LIVE-1237"]

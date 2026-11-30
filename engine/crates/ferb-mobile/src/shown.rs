@@ -296,7 +296,10 @@ pub fn answer(a: &AnswerView, card: bool, hidden: &[String]) -> AnswerShown {
     );
     let below = drawn
         .iter()
-        .filter(|c| ["event", "note", "payment", "send", "schedules"].contains(&c.kind_of.as_str()))
+        .filter(|c| {
+            ["event", "note", "payment", "send", "schedules", "secret"]
+                .contains(&c.kind_of.as_str())
+        })
         .cloned()
         .collect();
     let mut shown = AnswerShown {

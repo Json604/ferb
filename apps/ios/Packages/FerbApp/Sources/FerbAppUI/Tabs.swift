@@ -1036,7 +1036,17 @@ struct AnswerRow: View {
                     }
                 }
             }
-            if !a.below.isEmpty { VStack(spacing: 8) { ForEach(Array(a.below.enumerated()), id: \.offset) { _, c in ResultCardView(c) } }.padding(.trailing, 28) }
+            if !a.below.isEmpty {
+                VStack(spacing: 8) {
+                    ForEach(Array(a.below.enumerated()), id: \.offset) { _, c in
+                        if case let .secret(name, place, shownPlace) = c {
+                            SecretRow(model: model, name: name, place: place, shownPlace: shownPlace)
+                        } else {
+                            ResultCardView(c)
+                        }
+                    }
+                }.padding(.trailing, 28)
+            }
             if !a.sites.isEmpty {
                 SitesChip(sites: a.sites, onOpen: { h in if let u = Present.siteLink(h) { openURL(u) } }, onAll: { model.show(.sites(row: key)) })
             }
@@ -1088,5 +1098,52 @@ struct NoticeRow: View {
                 }
             }
         }
+    }
+}
+
+/// A saved secret the owner asked to see (kb GATE-634; FERB.app's SecretCardLive): Show asks the phone's own prompt,
+/// then the Mac's signed `secrets.show`; the value shows 30 s in the draining ring with Copy and Hide, held only here
+/// and dropped when it hides or the card leaves the screen. Copy puts it on the clipboard on this phone only, ending
+/// after 30 s by itself.
+struct SecretRow: View {
+    @Bindable var model: AppModel
+    let name: String
+    let place: String
+    let shownPlace: String?
+    @State private var phase: SecretPhase = .kept
+    @State private var copied = false
+
+    var body: some View {
+        TimelineView(.periodic(from: Date(), by: 1)) { context in
+            SecretCardView(name: name, place: shownPlace, phase: phase, now: context.date, copied: copied,
+                           onShow: show, onCopy: copy, onHide: hide)
+        }
+        .task(id: phase) {
+            guard case .shown(_, let until) = phase else { return }
+            try? await Task.sleep(for: .seconds(max(0, until.timeIntervalSinceNow)))
+            if !Task.isCancelled { hide() }
+        }
+        .onDisappear(perform: hide)
+    }
+
+    private func show() {
+        model.showSecret(place: place, name: name, shown: { value in
+            copied = false
+            phase = .shown(value: value, until: Date().addingTimeInterval(secretShowFor))
+        }, failed: { why in
+            if !why.isEmpty { phase = .failed(why) }
+        })
+    }
+
+    private func copy() {
+        guard case .shown(let value, _) = phase else { return }
+        UIPasteboard.general.setItems([["public.utf8-plain-text": value]],
+                                      options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(secretShowFor)])
+        copied = true
+    }
+
+    private func hide() {
+        copied = false
+        if case .shown = phase { phase = .kept }
     }
 }

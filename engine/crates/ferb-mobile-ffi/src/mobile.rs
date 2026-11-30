@@ -1060,6 +1060,17 @@ impl Mobile {
         })
     }
 
+    /// One saved secret's value for its card (`secrets.show`, GATE-634): signed by `signer` after the phone's own
+    /// prompt. Held by the app only while the card shows it, stored nowhere. Network and the prompt.
+    pub fn show_secret(
+        &self,
+        place: String,
+        name: String,
+        signer: Arc<dyn Signer>,
+    ) -> Result<String, FerbError> {
+        guard(|| Ok(self.core()?.show_secret(&place, &name, signer_of(signer))?))
+    }
+
     /// Puts one of FERB's alerts away on every device (`attention.ack`, APP-1106, PHN-791). Network.
     pub fn dismiss_alert(&self, id: String) -> Result<(), FerbError> {
         guard(|| Ok(self.core()?.dismiss_alert(&id)?))

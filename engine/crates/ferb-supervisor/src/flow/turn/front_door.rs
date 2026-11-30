@@ -27,7 +27,7 @@ use ferb_worker::{Call, CallHooks};
 use serde_json::{json, Map, Value};
 
 use super::{text_frame, Cancel, Prepare};
-use crate::flow::{Emit, Failure, Flow, Inner, SaveLogin, Turn};
+use crate::flow::{Emit, Failure, Flow, Inner, SaveLogin, ShowSecret, Turn, NAMED_PLACE};
 use crate::words::{FRONT_TOOLS, LOOKUPS, PLANNER_TOOLS};
 
 /// The hand-off: one task per message (today's answer form holds one).
@@ -42,10 +42,14 @@ pub const REMEMBER: &str = "chat.remember";
 pub const SAVE_LOGIN: &str = "chat.save_login";
 /// GATE-629: a login's name when the owner gives none.
 pub const LOGIN_NAME: &str = "password";
+/// GATE-634: a secret to save under the owner's own name for it, tied to no site, typed into FERB's hidden input.
+pub const SAVE_SECRET: &str = "chat.save_secret";
+/// GATE-634: a saved secret to show the owner in a card he unlocks; the model never sees the value.
+pub const SHOW_SECRET: &str = "chat.show_secret";
 
 /// The calls whose acceptance ends the run (ORCH-733 `Call::ends_on`; GATE-629: code writes the login's line, so the
 /// model says nothing after it).
-pub const ENDS_ON: [&str; 3] = [DISPATCH, ASK, SAVE_LOGIN];
+pub const ENDS_ON: [&str; 5] = [DISPATCH, ASK, SAVE_LOGIN, SAVE_SECRET, SHOW_SECRET];
 
 /// ORCH-771: the field of each call in [`ENDS_ON`] that carries the front door's plain answers to the rest of the
 /// owner's message, said to him first, before the task's ack, the question or code's line (the run ends on the call,
@@ -59,6 +63,9 @@ pub const ACCEPTED: &str =
     "Accepted: it takes effect as this message ends, and code tells the owner what it did.";
 pub const ACCEPTED_LOGIN: &str =
     "Accepted: FERB opens its private box for the owner to type it in as this message ends, and code tells the owner.";
+pub const ACCEPTED_SHOW: &str =
+    "Accepted: a card in the chat shows it to the owner once he unlocks it, as this message \
+ends. You never see the value.";
 
 /// A front door's run of one turn while it runs (on [`Turn::front`]).
 pub struct FrontRun {
@@ -74,6 +81,8 @@ pub struct FrontRun {
     pub stops: Vec<String>,
     /// GATE-629: the logins accepted to save, opened as the turn's side entries are applied.
     pub save_logins: Vec<SaveLogin>,
+    /// GATE-634: the saved secrets accepted to show, posted as cards with the turn's side entries.
+    pub show_secrets: Vec<ShowSecret>,
     /// ORCH-771: the accepted ending call's `reply`, as the model wrote it ("" for none).
     pub reply: String,
     /// ORCH-772: that reply as it was shown with an accepted hand-off's ack, once (see [`Inner::front_said`]).
@@ -118,6 +127,8 @@ pub fn arguments_of(tool: &str) -> Option<&'static [&'static str]> {
         ],
         REMEMBER => &["remember", "forget", "answers_question"],
         SAVE_LOGIN => &["destination", "name", "answers_question", REPLY],
+        SAVE_SECRET => &["name", "answers_question", REPLY],
+        SHOW_SECRET => &["name", "site", "answers_question", REPLY],
         _ => return None,
     })
 }
@@ -193,6 +204,10 @@ pub fn part_of(tool: &str, arguments: &Value) -> Result<SupervisorOutcome, Strin
             said("destination")?;
             ("reply", String::new())
         }
+        SAVE_SECRET | SHOW_SECRET => {
+            said("name")?;
+            ("reply", String::new())
+        }
         _ => ("reply", String::new()),
     };
     form.insert("kind".into(), json!(kind));
@@ -204,7 +219,7 @@ pub fn part_of(tool: &str, arguments: &Value) -> Result<SupervisorOutcome, Strin
     for (k, v) in &given {
         // a hand-off's and a question's own fields are read above; the rest of each call is the form's part
         let passed = match tool {
-            DISPATCH | ASK | SAVE_LOGIN => k == "answers_question",
+            DISPATCH | ASK | SAVE_LOGIN | SAVE_SECRET | SHOW_SECRET => k == "answers_question",
             _ => true,
         };
         if passed {
@@ -217,7 +232,7 @@ pub fn part_of(tool: &str, arguments: &Value) -> Result<SupervisorOutcome, Strin
         part.kind = "task".into();
     }
     let carries = match tool {
-        DISPATCH | ASK | SAVE_LOGIN => true,
+        DISPATCH | ASK | SAVE_LOGIN | SAVE_SECRET | SHOW_SECRET => true,
         CONTROL => {
             part.control.is_some()
                 || part.answer_question.is_some()
@@ -244,6 +259,15 @@ pub fn part_of(tool: &str, arguments: &Value) -> Result<SupervisorOutcome, Strin
 }
 
 /// ORCH-771: an ending call's `reply` as the model wrote it ("" when it gives none).
+/// A front call's text argument, trimmed; None when absent or empty.
+fn text_arg(arguments: &Value, key: &str) -> Option<String> {
+    arguments
+        .get(key)
+        .and_then(Value::as_str)
+        .map(|s| ferb_orchestrator::py::strip(s).to_string())
+        .filter(|s| !s.is_empty())
+}
+
 pub fn reply_of(arguments: &Value) -> String {
     arguments
         .get(REPLY)
@@ -489,8 +513,11 @@ impl Inner {
             (front.emit.clone(), front.parts.clone())
         };
         let mut part = part_of(tool, arguments)?;
-        if tool == SAVE_LOGIN {
-            return self.front_save_login(&turn, &accepted, part, arguments);
+        if tool == SAVE_LOGIN || tool == SAVE_SECRET {
+            return self.front_save_login(&turn, &accepted, part, arguments, tool == SAVE_SECRET);
+        }
+        if tool == SHOW_SECRET {
+            return self.front_show_secret(&turn, part, arguments);
         }
         let had = |name: &str| accepted.iter().any(|(t, _)| t == name);
         if tool == DISPATCH && had(DISPATCH) {
@@ -608,17 +635,27 @@ impl Inner {
     /// check); code then works out the place ([`crate::flow::Daemon::login_place`]: a site's HTTPS origin or an
     /// installed app, never a guess). One per message. Accepted, it is kept on the turn and its hidden input opens as
     /// the turn's side entries are applied; refused, the model reads why and fixes the call or asks the owner.
+    ///
+    /// GATE-634: `named` (`chat.save_secret`): a secret saved under the owner's own name for it, tied to no site
+    /// ([`NAMED_PLACE`]); its name must be his words. One login or secret per message.
     fn front_save_login(
         &self,
         turn: &Arc<Mutex<Turn>>,
         accepted: &[(String, SupervisorOutcome)],
         part: SupervisorOutcome,
         arguments: &Value,
+        named: bool,
     ) -> Result<String, String> {
-        if accepted.iter().any(|(t, _)| t == SAVE_LOGIN) {
+        if accepted
+            .iter()
+            .any(|(t, _)| t == SAVE_LOGIN || t == SAVE_SECRET)
+        {
             return Err(
                 "One login per message: a login was already accepted for this message.".into(),
             );
+        }
+        if named {
+            return self.front_save_named(turn, part, arguments);
         }
         // decision: ORCH-737 — the earlier question joins the message before its words are checked
         self.join_question(turn, &part);
@@ -680,6 +717,112 @@ impl Inner {
         front.reply = reply_of(arguments);
         front.parts.push((SAVE_LOGIN.to_string(), part));
         Ok(ACCEPTED_LOGIN.to_string())
+    }
+
+    /// GATE-634: `chat.save_secret`: its name must be the owner's own words (the one quote check); the hidden input
+    /// opens for it as the turn's side entries are applied, at [`NAMED_PLACE`].
+    fn front_save_named(
+        &self,
+        turn: &Arc<Mutex<Turn>>,
+        part: SupervisorOutcome,
+        arguments: &Value,
+    ) -> Result<String, String> {
+        self.join_question(turn, &part);
+        let name = text_arg(arguments, "name").unwrap_or_default();
+        let rid = turn.lock().unwrap().request_id.clone();
+        if self.owner_said(turn, &name).is_none() {
+            let problems = vec![format!(
+                "name: “{name}” isn't in the owner's words: pass his own name for it, or ask him what to call it."
+            )];
+            self.journal(
+                "task.repair",
+                json!({"request_id": rid, "tool": SAVE_SECRET, "problems": problems}),
+                None,
+            );
+            return Err(problems.join("\n"));
+        }
+        let mut t = turn.lock().unwrap();
+        let Some(front) = t.front.as_mut() else {
+            return Err("No chat message is being answered for this call.".into());
+        };
+        front.save_logins.push(SaveLogin {
+            place: NAMED_PLACE.to_string(),
+            shown: None,
+            name,
+            request_id: rid,
+        });
+        front.reply = reply_of(arguments);
+        front.parts.push((SAVE_SECRET.to_string(), part));
+        Ok(ACCEPTED_LOGIN.to_string())
+    }
+
+    /// GATE-634: `chat.show_secret`: the saved secret's name (and a login's site) must be the owner's own words; code
+    /// works out a login's place as for saving it, and the entry must be saved (names only, never a value). Accepted,
+    /// a card goes into the chat with the turn's side entries; FERB.app's card shows the value after his Touch ID or
+    /// Mac password (or the phone's after its lock), so the model never sees it.
+    fn front_show_secret(
+        &self,
+        turn: &Arc<Mutex<Turn>>,
+        part: SupervisorOutcome,
+        arguments: &Value,
+    ) -> Result<String, String> {
+        self.join_question(turn, &part);
+        let name = text_arg(arguments, "name").unwrap_or_default();
+        let site = text_arg(arguments, "site");
+        let rid = turn.lock().unwrap().request_id.clone();
+        let mut problems = Vec::new();
+        if self.owner_said(turn, &name).is_none() {
+            problems.push(format!(
+                "name: “{name}” isn't in the owner's words: pass the saved secret's name as he says it, or ask which."
+            ));
+        }
+        if let Some(s) = site
+            .as_deref()
+            .filter(|s| self.owner_said(turn, s).is_none())
+        {
+            problems.push(format!(
+                "site: “{s}” isn't in the owner's words: pass the site or app as he wrote it, or leave it empty."
+            ));
+        }
+        let found = if !problems.is_empty() {
+            None
+        } else if let Some(s) = site.as_deref() {
+            match self.deps.daemon.login_place(s) {
+                Ok(found) => Some(found),
+                Err(why) => {
+                    problems.push(format!("site: {why}."));
+                    None
+                }
+            }
+        } else {
+            Some((NAMED_PLACE.to_string(), None))
+        };
+        if let Some((place, _)) = &found {
+            match self.deps.daemon.secret_saved(place, &name) {
+                Ok(true) => {}
+                Ok(false) => problems.push(format!(
+                    "nothing is saved as “{name}”{}: about.read's saved_logins lists what is saved.",
+                    site.as_deref().map(|s| format!(" for {s}")).unwrap_or_default()
+                )),
+                Err(why) => problems.push(why),
+            }
+        }
+        let Some((place, shown)) = found.filter(|_| problems.is_empty()) else {
+            self.journal(
+                "task.repair",
+                json!({"request_id": rid, "tool": SHOW_SECRET, "problems": problems}),
+                None,
+            );
+            return Err(problems.join("\n"));
+        };
+        let mut t = turn.lock().unwrap();
+        let Some(front) = t.front.as_mut() else {
+            return Err("No chat message is being answered for this call.".into());
+        };
+        front.show_secrets.push(ShowSecret { place, shown, name });
+        front.reply = reply_of(arguments);
+        front.parts.push((SHOW_SECRET.to_string(), part));
+        Ok(ACCEPTED_SHOW.to_string())
     }
 
     /// ORCH-739: a side call that failed its checks, its entries checked one at a time (each alone, as the whole call
@@ -806,6 +949,7 @@ impl Inner {
             parts: Vec::new(),
             stops: Vec::new(),
             save_logins: Vec::new(),
+            show_secrets: Vec::new(),
             handoff: None,
             emit: emit.clone(),
             reply: String::new(),
@@ -934,12 +1078,21 @@ impl Inner {
         };
         clocked.mark("model_call");
         // the run is over: a call still on its way finds no run open
-        let (parts, stops, handoff, save_logins, reply, said_live) = turn
+        let (parts, stops, handoff, (save_logins, show_secrets), reply, said_live) = turn
             .lock()
             .unwrap()
             .front
             .take()
-            .map(|f| (f.parts, f.stops, f.handoff, f.save_logins, f.reply, f.said))
+            .map(|f| {
+                (
+                    f.parts,
+                    f.stops,
+                    f.handoff,
+                    (f.save_logins, f.show_secrets),
+                    f.reply,
+                    f.said,
+                )
+            })
             .unwrap_or_default();
         // ORCH-743: the planner writes the hand-off's task (decide), its tail naming this goal
         turn.lock().unwrap().handoff = handoff;
@@ -1015,6 +1168,8 @@ impl Inner {
         }
         // GATE-629: the run's accepted logins open with the turn's side entries (a cancelled run's never do)
         turn.lock().unwrap().save_logins = save_logins;
+        // GATE-634: the secrets to show, posted as cards with the same side entries
+        turn.lock().unwrap().show_secrets = show_secrets;
         // the plain answer: what streamed, else (a runtime that streamed nothing) the run's own answer, unless the
         // run ended on its hand-off or question (its answer is then that call's record)
         let ended = parts.iter().any(|(t, _)| ENDS_ON.contains(&t.as_str()));

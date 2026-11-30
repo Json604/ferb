@@ -286,3 +286,59 @@ fn a_login_place_is_the_site_or_app_the_owner_named_never_a_guess() {
         assert!(e.contains(says), "{words}: {e}");
     }
 }
+
+/// Named secrets (owner 2026-11-29: "make sure the passwrd can be saved for anythign not jsut a website"): saved under
+/// his own name, tied to no site; listed by name only; never filled by themselves, whatever page asks; shown back
+/// only by the owner's own look, which reads that one entry and never a card's fields.
+// decision: GATE-634
+#[test]
+fn a_named_secret_is_never_filled_by_itself_and_only_the_owners_look_reads_it() {
+    use ferb_identity::owner_secrets::NAMED;
+    let home = TempDir::new().unwrap();
+    let keychain = Arc::new(Memory::default());
+    let s = store(&home, &keychain);
+    s.remember_named("WiFi password", &Secret::from("orange-kettle-canary"))
+        .unwrap();
+    s.remember("password", SHOP, &Secret::from("hunter2-canary"), &[], None)
+        .unwrap();
+    s.remember(
+        "card",
+        SHOP,
+        &Secret::from("4111111111111111"),
+        &[],
+        Some("card_number"),
+    )
+    .unwrap();
+    // listed by its name under the named record, never its value
+    let listed = json!(s.inventory().unwrap()).to_string();
+    assert!(
+        listed.contains("\"place\":\"named\"") && listed.contains("WiFi password"),
+        "{listed}"
+    );
+    assert!(!listed.contains("orange-kettle"), "{listed}");
+    // no fill reaches it: not by the named record, not from a page, not as an identifier for any site
+    for target in [NAMED, SHOP, "https://wifi.example"] {
+        assert!(
+            s.reveal("WiFi password", target, None).is_err(),
+            "filled at {target}"
+        );
+    }
+    // the owner's look: that one entry; a login's too; a card's fields never
+    assert_eq!(
+        s.reveal_to_owner(NAMED, "WiFi password").unwrap().expose(),
+        "orange-kettle-canary"
+    );
+    assert_eq!(
+        s.reveal_to_owner(SHOP, "password").unwrap().expose(),
+        "hunter2-canary"
+    );
+    let card = s.reveal_to_owner(SHOP, "card").unwrap_err();
+    assert!(card.refusal().is_some(), "{card:?}");
+    let missing = s.reveal_to_owner(NAMED, "bank PIN").unwrap_err();
+    assert!(missing.refusal().is_some(), "{missing:?}");
+    // a card's field was never read from the Keychain
+    assert!(!keychain
+        .calls()
+        .iter()
+        .any(|c| c == &format!("lookup {SHOP} \u{b7} card")));
+}

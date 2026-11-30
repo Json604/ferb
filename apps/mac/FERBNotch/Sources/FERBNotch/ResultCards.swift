@@ -60,6 +60,7 @@ struct ResultCardView: View {
         case "payment": ExpenseRow(card: card)
         case "send": ContactCard(card: card)
         case "schedules": SchedulesCard(card: card)
+        case "secret": SecretCardLive(card: card, model: model)
         default: EmptyView()
         }
     }

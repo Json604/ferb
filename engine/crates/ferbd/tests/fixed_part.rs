@@ -50,8 +50,9 @@ const ROLES: [(&str, &str, bool, &str, usize); 4] = [
 /// Measured: concierge.md with the shared rules 8,376 + 15 tools (the nine lookups and the six front tools) 31,090 =
 /// 39,466. Measured 2026-11-29 (PRM-391, GATE-629): concierge.md 3,710 -> 4,628 chars, its instructions 8,933 -> 9,851,
 /// and chat.save_login 1,014 more of tools (16, 32,104) = 41,955; the capabilities list stays out (it is read with
-/// about.read section=capabilities).
-const FRONT_DOOR_CEILING: usize = 44_000;
+/// about.read section=capabilities). Measured 2026-11-30 (GATE-634: chat.save_secret, chat.show_secret, concierge.md's
+/// line for them): 45,018; the ceiling that plus about 5%.
+const FRONT_DOOR_CEILING: usize = 47_300;
 
 // decision: ORCH-721
 // decision: ORCH-754

@@ -23,6 +23,7 @@
     <string name="prompt_yes_subtitle">FERB goes ahead on your Mac</string>
     <string name="prompt_file_subtitle">Opens this from your Mac</string>
     <string name="prompt_setting_subtitle">Changes FERB\'s setting on your Mac</string>
+    <string name="prompt_secret_subtitle">Shows a saved secret from your Mac</string>
     <string name="prompt_keys_title">Use your fingerprint with FERB</string>
     <string name="prompt_keys_subtitle">Your Mac can then ask for it before FERB goes ahead</string>
     <string name="prompt_cancel">Cancel</string>

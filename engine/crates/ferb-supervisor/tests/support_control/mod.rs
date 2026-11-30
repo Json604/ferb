@@ -777,6 +777,17 @@ impl Daemon for TestDaemon {
             None => Err(ferb_supervisor::lines::SAVE_LOGIN_UNAVAILABLE.into()),
         }
     }
+    // decision: GATE-634 — the test Mac's saved names: "WiFi password" under his own name, "test" for github.example
+    fn secret_saved(&self, place: &str, name: &str) -> Result<bool, String> {
+        if self.logins.lock().unwrap().is_none() {
+            return Err(ferb_supervisor::lines::SAVE_LOGIN_UNAVAILABLE.into());
+        }
+        Ok([
+            (ferb_supervisor::flow::NAMED_PLACE, "WiFi password"),
+            ("https://github.example", "test"),
+        ]
+        .contains(&(place, name)))
+    }
     fn remember<'a>(
         &'a self,
         items: &'a [Value],

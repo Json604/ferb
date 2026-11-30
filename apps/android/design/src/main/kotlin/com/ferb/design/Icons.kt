@@ -9,6 +9,7 @@ import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.outlined.ArrowCircleDown
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DesktopWindows
@@ -76,6 +77,7 @@ object FerbIcons {
     val chevronRight = Icons.Rounded.ChevronRight          // chevron.right
     val arrowDown = Icons.Rounded.ArrowDownward            // arrow.down (not from the lab: the chat's new-message pill)
     val check = Icons.Rounded.Check                        // checkmark
+    val copy = Icons.Outlined.ContentCopy                  // doc.on.doc
     val eye = Icons.Outlined.Visibility                    // eye
     val stop = Icons.Rounded.Stop                          // stop.fill
     val plus = Icons.Rounded.Add                           // plus

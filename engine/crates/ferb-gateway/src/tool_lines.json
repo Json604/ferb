@@ -82,6 +82,8 @@
   "chat.dispatch_task": "Start a task on the Mac, the web or in an app. Use when the owner asks FERB to do something.",
   "chat.remember": "Remember or forget something the owner said. Use when he asks FERB to remember or forget.",
   "chat.save_login": "Save a password or secret the owner types into FERB's private box. Use when he asks FERB to keep a login for a site or app.",
+  "chat.save_secret": "Save a secret under the owner's own name for it, tied to no site, typed into FERB's private box. Use when he asks FERB to keep one that isn't a login.",
+  "chat.show_secret": "Show the owner one of his saved secrets in a card he unlocks; you never see it. Use when he asks for one back.",
   "chat.schedule": "Create, change, cancel or show schedules. Use when the owner asks for something on a schedule.",
   "chat.set_reminder": "Set or cancel reminders and timers. Use when the owner asks for a reminder or a timer.",
   "memory.read": "Read what FERB remembers about the owner, with where each item came from. Use before stating a fact about him or his preferences.",
