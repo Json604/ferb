@@ -1090,7 +1090,6 @@ impl Inner {
     ) -> Flow<SupervisorOutcome> {
         // decision: ORCH-735 — the front door decides in place of the planner's answer form and its repair round;
         // everything after `decide` is the same
-        let rid = turn.lock().unwrap().request_id.clone();
         if self.deps.daemon.front_door() {
             // decision: ORCH-777 (T-1342) — the front door decides every live turn; a run that fails in its runtime
             // fails the turn (ORCH-740's fallback to the old planner is gone; supervisor.md runs only with the switch

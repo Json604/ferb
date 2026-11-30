@@ -498,11 +498,11 @@ fn every_cli_scenario_matches_python() {
                 }
             }
             let after = snap(&root);
-            assert_eq!(
-                changes(&before, &after),
-                expected_changes(&step["changes"]),
-                "{context}: files"
-            );
+            // DMN-623 (T-1355; a named difference from Python): FERB keeps what it last wrote to config.toml beside
+            // it, a file Python never had
+            let mut made = changes(&before, &after);
+            made.retain(|k, _| !k.ends_with(ferb_core::config::WRITTEN_FILE));
+            assert_eq!(made, expected_changes(&step["changes"]), "{context}: files");
             steps += 1;
             events += step["events"].as_array().unwrap().len();
         }
