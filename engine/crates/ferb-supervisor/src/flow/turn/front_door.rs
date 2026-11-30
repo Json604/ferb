@@ -113,11 +113,11 @@ pub fn arguments_of(tool: &str) -> Option<&'static [&'static str]> {
         ],
         CONTROL => &[
             "control",
-            "task_id",
-            "action",
             "answer_question",
             "conversation_changes",
             "answers_question",
+            "task_id",
+            "action",
         ],
         ASK => &["question", REPLY],
         SET_REMINDER => &["timers", "reminder_cancels", "answers_question"],
