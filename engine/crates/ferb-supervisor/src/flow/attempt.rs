@@ -2779,12 +2779,18 @@ impl Inner {
             .map(|p| ferb_fs::changes::shown(p, &self.deps.home))
             .collect::<Vec<_>>()
             .join(", ");
+        let mut downgraded = false;
         for r in verdict.results.iter_mut() {
             if r.met == Some(true) {
                 r.met = None;
                 r.evidence = format!("{} {}", NO_LOOK.replace("{files}", &shown), r.evidence);
                 r.how = Some(NO_LOOK_HOW.replace("{files}", &shown));
+                downgraded = true;
             }
+        }
+        // ORCH-738: code's own downgrade names what wasn't confirmed, for the line's bracket
+        if downgraded && verdict.unconfirmed_short.trim().is_empty() {
+            verdict.unconfirmed_short = format!("the changes to {shown}");
         }
     }
 
@@ -2811,11 +2817,20 @@ impl Inner {
             None,
             None,
         );
+        let mut downgraded = false;
         for r in verdict.results.iter_mut() {
             if r.met == Some(true) && r.applies && r.index.as_i64().is_some_and(outward) {
                 r.met = None;
                 r.evidence = format!("{} {}", crate::endings::no_look_at(&at.said), r.evidence);
+                downgraded = true;
             }
+        }
+        // ORCH-738: code's own downgrade names what wasn't confirmed (the place the check never looked at), for the
+        // line's bracket, when the check named nothing itself
+        if downgraded && verdict.unconfirmed_short.trim().is_empty() {
+            // the site, never FERB's tab name ("tab t21 on www.trips.example")
+            let site = at.said.rsplit(" on ").next().unwrap_or(&at.said);
+            verdict.unconfirmed_short = format!("the details from {site}");
         }
     }
 

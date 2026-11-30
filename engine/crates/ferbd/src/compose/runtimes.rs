@@ -108,6 +108,11 @@ fn machine() -> &'static str {
 }
 
 impl Programs for MacPrograms {
+    /// RUN-492: the user's own agy, where its installer puts it (the daemon's own HOME).
+    fn agy_binary(&self) -> Option<PathBuf> {
+        let environ: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+        ferb_runtimes::agy::find_binary(&environ)
+    }
     fn codex_binary(&self) -> Result<PathBuf, FerbError> {
         // FERB.app carries its own node folder; a checkout's Codex is in FERB's home
         let repo = self
@@ -301,9 +306,9 @@ pub fn answer_tool(b: &Build) -> bool {
 }
 
 impl Factory for RealFactory {
-    /// RUN-494: the daemon's stop ends every Codex app-server started ahead.
+    /// RUN-494: the daemon's stop ends every program started ahead (Codex's app-servers and agy's).
     fn shutdown(&self) -> BoxFuture<'_, ()> {
-        Box::pin(self.codex_caches.spares.close_all())
+        Box::pin(self.codex_caches.close_all())
     }
 
     fn build(&self, b: &Build) -> Result<Built, RuntimeError> {
@@ -349,6 +354,40 @@ impl Factory for RealFactory {
                 rt.effort = b.effort.clone();
                 rt.compact_at = self.net(b);
                 rt.trial = self.trial.clone();
+                rt.spare = ferb_daemon::areas_b::runtimes::takes_spares(b);
+                Ok(Built {
+                    adapter: Arc::new(rt),
+                    retried: none(),
+                })
+            }
+            // RUN-492 (owner): the user's own agy over ACP, its built-in tools off, FERB's tools only through the bridge
+            "agy" => {
+                let host = codex_host(&self.codex_caches);
+                let binary = ferb_runtimes::agy::find_binary(&host.environ).ok_or_else(|| {
+                    RuntimeError::unsupported(
+                        "agy isn't installed: install Google's Antigravity CLI and sign in with agy",
+                    )
+                })?;
+                let mode = if b.mode == "supervisor" {
+                    ferb_runtimes::codex::Mode::Supervisor
+                } else {
+                    ferb_runtimes::codex::Mode::Worker
+                };
+                let mut rt = ferb_runtimes::agy::AgyRuntime::new(
+                    binary,
+                    mode,
+                    b.home.clone(),
+                    &b.model,
+                    &b.tool_names,
+                    host,
+                );
+                rt.shim_cmd = Some(mcp_shim_command());
+                rt.output_schema = output_schema;
+                rt.timeout_s = b.limit_s;
+                rt.redact = redact;
+                rt.effort = b.effort.clone();
+                // ORCH-764: agy's slow start (about 7-9 s) is what a program started ahead saves most, as the owner
+                // said agy would come under the Codex spare's method
                 rt.spare = ferb_daemon::areas_b::runtimes::takes_spares(b);
                 Ok(Built {
                     adapter: Arc::new(rt),

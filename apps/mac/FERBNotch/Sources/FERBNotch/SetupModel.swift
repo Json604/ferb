@@ -502,6 +502,9 @@ final class SetupModel: ObservableObject {
     func useClaude() async { await use("claude", check: true) }
     /// A key already in the Keychain, used without entering it again (RUN-429).
     func useAPIKey(_ provider: APIProvider) async { await use(provider.rawValue, check: true) }
+    /// RUN-492: FERB thinks with the owner's own agy (Google's Antigravity CLI), checked with one tiny call first.
+    func useAntigravity() async { await use("agy", check: true) }
+
     func useChatGPT() async { await use("codex", check: true) }
 
     var claudeSignIn: SignInStatus? { ai?.signIn("claude") }

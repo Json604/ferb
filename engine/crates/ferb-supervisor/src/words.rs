@@ -395,6 +395,20 @@ pub const UNCONFIRMED_SHORT_CHARS: usize = 120;
 /// a short bracket what the check named as unconfirmed (`unconfirmed_short`), on one line, without brackets of its
 /// own; UNCONFIRMED_LINE when the check named nothing usable.
 pub fn unconfirmed_line(short: &str) -> String {
+    match unconfirmed_flat(short) {
+        Some(flat) => format!("{UNCONFIRMED_OPENING} ({flat})."),
+        None => UNCONFIRMED_LINE.to_string(),
+    }
+}
+
+/// ORCH-738: what wasn't confirmed, cleaned as the line's bracket holds it, for a part's note ("Couldn't confirm: …");
+/// empty when it is unusable.
+pub fn unconfirmed_what(short: &str) -> String {
+    unconfirmed_flat(short).unwrap_or_default()
+}
+
+/// The check's `unconfirmed_short` on one line, without brackets, within its word and character limits.
+fn unconfirmed_flat(short: &str) -> Option<String> {
     let cleaned: String = short
         .chars()
         .map(|c| match c {
@@ -410,9 +424,9 @@ pub fn unconfirmed_line(short: &str) -> String {
         || words.len() > UNCONFIRMED_SHORT_WORDS
         || flat.chars().count() > UNCONFIRMED_SHORT_CHARS
     {
-        return UNCONFIRMED_LINE.to_string();
+        return None;
     }
-    format!("{UNCONFIRMED_OPENING} ({flat}).")
+    Some(flat.to_string())
 }
 /// ORCH-653: the question before a step with an outside effect after a step delivered with gaps, its options, and
 /// what a No leaves in the step's place.

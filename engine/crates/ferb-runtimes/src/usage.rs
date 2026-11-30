@@ -281,6 +281,29 @@ pub fn from_gemini(
     ))
 }
 
+/// RUN-492: agy's ACP turn usage (its `session/prompt` answer's `usage`, one per turn, summed over the turn's model
+/// requests). Measured on agy 1.5.19 (2026-11-30): `totalTokens` = `inputTokens` + `cachedReadTokens` +
+/// `outputTokens`, so its input leaves the cached part out and its output holds the thought tokens (FERB's meaning:
+/// input includes cached and written, output includes reasoning). On the owner's own Google plan: subscription.
+pub fn from_agy(model: &str, usage: &Map<String, Value>, day: &str) -> Result<Usage, Raised> {
+    let read = int(usage, "cachedReadTokens")?;
+    let write = int(usage, "cachedWriteTokens")?;
+    Ok(make(
+        model,
+        int(usage, "inputTokens")? + read + write,
+        read,
+        write,
+        int(usage, "outputTokens")?,
+        int(usage, "thoughtTokens")?,
+        "subscription",
+        None,
+        0,
+        false,
+        usage.contains_key("cachedWriteTokens"),
+        day,
+    ))
+}
+
 /// The local date as `date.today().isoformat()` writes it.
 pub fn today() -> String {
     chrono::Local::now()

@@ -31,6 +31,7 @@ pub fn label(name: &str) -> &str {
         "anthropic" => "the Anthropic API",
         "openai" => "the OpenAI API",
         "google" => "the Google API",
+        "agy" => "Antigravity",
         other => other,
     }
 }
@@ -40,6 +41,8 @@ pub enum SignIn {
     Codex,
     Claude,
     Key,
+    /// RUN-492: agy's own Google sign-in, which agy keeps in the account's login Keychain; FERB never reads it.
+    Agy,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,8 +55,8 @@ pub struct Runtime {
     pub billing: &'static str,
 }
 
-/// catalog.py CATALOG, in its order.
-pub const CATALOG: [Runtime; 5] = [
+/// catalog.py CATALOG, in its order, then agy (RUN-492, no Python counterpart).
+pub const CATALOG: [Runtime; 6] = [
     Runtime {
         name: "codex",
         default_model: "gpt-5.6-sol",
@@ -83,6 +86,13 @@ pub const CATALOG: [Runtime; 5] = [
         default_model: "gemini-3.8-flash",
         sign_in: SignIn::Key,
         billing: "api",
+    },
+    // decision: RUN-492 — the user's own agy, on his own Google plan; its default is agy's own for a new session
+    Runtime {
+        name: "agy",
+        default_model: "gemini-4-neon",
+        sign_in: SignIn::Agy,
+        billing: "subscription",
     },
 ];
 
@@ -215,6 +225,7 @@ pub fn sign_in_fix(name: &str) -> String {
     match name {
         "codex" => "sign in to ChatGPT again in Settings → Thinking".into(),
         "claude" => "sign in to Claude again in Settings → Thinking".into(),
+        "agy" => "sign in to agy again: run agy in a terminal and sign in with Google".into(),
         other => {
             let l = label(other);
             format!(
@@ -229,6 +240,12 @@ pub fn sign_in_fix(name: &str) -> String {
 pub trait SignInFacts {
     fn codex_binary(&self) -> bool;
     fn has_api_key(&self, provider: &str) -> bool;
+    /// RUN-492: the user's agy is installed ([`crate::agy::find_binary`]). Its sign-in is agy's own, in the login
+    /// Keychain, which FERB never reads: a signed-out agy is known only when a run is refused ("Authentication
+    /// required"). False until the host says otherwise.
+    fn agy_binary(&self) -> bool {
+        false
+    }
 }
 
 /// catalog.py `Runtime.signed_in`.
@@ -258,6 +275,17 @@ pub fn signed_in(rt: &Runtime, home: &Path, facts: &dyn SignInFacts) -> (bool, S
                 (
                     false,
                     "Claude isn't signed in for FERB: sign in to Claude in Settings → Thinking"
+                        .into(),
+                )
+            }
+        }
+        SignIn::Agy => {
+            if facts.agy_binary() {
+                (true, String::new())
+            } else {
+                (
+                    false,
+                    "agy isn't installed: install Google's Antigravity CLI and sign in with agy"
                         .into(),
                 )
             }
@@ -316,6 +344,7 @@ pub fn limits(name: &str, model: Option<&str>, home: &Path) -> Result<ModelLimit
         "anthropic" => Ok(crate::api::anthropic::limits_for(chosen)),
         "openai" => Ok(crate::api::openai::limits_for(chosen)),
         "google" => Ok(crate::api::google::limits_for(chosen)),
+        "agy" => crate::agy::limits_for(chosen),
         other => Err(FerbError::ModelLimitsUnknown(format!(
             "no runtime named {other}"
         ))),

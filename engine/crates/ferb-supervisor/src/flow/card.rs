@@ -310,8 +310,14 @@ impl Inner {
                 };
                 let mut shown =
                     crate::lines::with_gap_lines(ferb_orchestrator::py::strip(&text), &gaps);
+                // ORCH-738: what wasn't confirmed: the line's bracket in the answer, or (when the answer carries no
+                // line of its own) the row's note, which the apps show as "Couldn't confirm: …" and the part's line
+                // names in its bracket
+                let mut row_note = String::new();
                 if !note.is_empty() && !verified {
                     shown.push_str(&format!("\n\n{}", crate::words::unconfirmed_line(&short)));
+                } else if !verified && !short.trim().is_empty() {
+                    row_note = crate::words::unconfirmed_what(&short);
                 }
                 let row = self.said(&shown);
                 let state = if gaps.is_empty() {
@@ -321,7 +327,7 @@ impl Inner {
                 };
                 let verified = verified && gaps.is_empty();
                 self.with_card(&tree.id, &card, |c| {
-                    c.settle(part, state, &row, "", verified, &task_id)
+                    c.settle(part, state, &row, &row_note, verified, &task_id)
                 });
             } else if ["failed", "blocked", "needs_user"].contains(&status) {
                 let row = self.said(&self.couldnt_do(member, output));

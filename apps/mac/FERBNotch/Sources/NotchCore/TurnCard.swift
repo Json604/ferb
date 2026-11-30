@@ -307,7 +307,7 @@ public struct RuntimeSwitch: Codable, Equatable {
     /// The runtime's name as FERB says it (ferb/runtimes/catalog.py LABELS).
     public static func label(_ name: String) -> String {
         ["codex": "Codex", "claude": "Claude", "anthropic": "the Anthropic API", "openai": "the OpenAI API",
-         "google": "the Google API"][name] ?? name
+         "google": "the Google API", "agy": "Antigravity"][name] ?? name
     }
 }
 

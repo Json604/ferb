@@ -35,9 +35,9 @@ pub const LINE_LIMIT: usize = 64 * 1024 * 1024;
 
 type Waiter = oneshot::Sender<Result<Value, RuntimeError>>;
 /// An app-server's output pipe.
-pub(super) type Read = Box<dyn AsyncRead + Send + Unpin>;
+pub(crate) type Read = Box<dyn AsyncRead + Send + Unpin>;
 /// An app-server's input pipe.
-pub(super) type Write = Box<dyn AsyncWrite + Send + Unpin>;
+pub(crate) type Write = Box<dyn AsyncWrite + Send + Unpin>;
 
 /// FERB's sign-in (`source`), the run's own copy Codex reads and refreshes, and the bytes copied.
 pub(super) struct Auth {
@@ -422,20 +422,20 @@ fn is_os_error(r: &Raised) -> bool {
 
 /// Reads newline-ended lines, each at most LINE_LIMIT bytes before its newline (asyncio's StreamReader with
 /// `limit`): a longer line is dropped whole and reported once.
-pub(super) struct Lines<R> {
+pub(crate) struct Lines<R> {
     inner: R,
     buf: Vec<u8>,
     eof: bool,
 }
 
-pub(super) enum Line {
+pub(crate) enum Line {
     Text(Vec<u8>),
     TooLong,
     Eof,
 }
 
 impl<R: AsyncRead + Unpin> Lines<R> {
-    pub(super) fn new(inner: R) -> Self {
+    pub(crate) fn new(inner: R) -> Self {
         Lines {
             inner,
             buf: Vec::new(),
@@ -444,14 +444,14 @@ impl<R: AsyncRead + Unpin> Lines<R> {
     }
 
     /// The same reader with `front` (whole lines read earlier) to be read again first.
-    pub(super) fn unread(mut self, mut front: Vec<u8>) -> Self {
+    pub(crate) fn unread(mut self, mut front: Vec<u8>) -> Self {
         front.append(&mut self.buf);
         self.buf = front;
         self
     }
 
     /// The next line. Dropped while it waits, it loses nothing it read (a line over the limit aside).
-    pub(super) async fn next(&mut self) -> std::io::Result<Line> {
+    pub(crate) async fn next(&mut self) -> std::io::Result<Line> {
         let mut skipping = false;
         loop {
             if let Some(i) = self.buf.iter().position(|b| *b == b'\n') {

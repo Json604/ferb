@@ -409,7 +409,7 @@ fn a_script_button_confirmed_on_the_page_ends_done_with_the_answer() {
 /// no rerun, is tests/lean_check.rs): the same task, but the check never looks at the tab after the last click: FERB
 /// refuses its pass once with the reason, and when the second check doesn't look either, the condition is can't tell, never false: done but
 /// unconfirmed, with today's unconfirmed line (ORCH-738 adds what wasn't confirmed, T-1348) and the worker's answer.
-// decision: ORCH-694, PRM-360
+// decision: ORCH-694, PRM-360, ORCH-773
 #[test]
 fn a_pass_without_a_fresh_look_is_cant_tell_not_false() {
     let name = "one_step_task";
@@ -435,9 +435,10 @@ fn a_pass_without_a_fresh_look_is_cant_tell_not_false() {
         .as_str()
         .unwrap()
         .starts_with("This check made no look of its own at tab t21 on www.trips.example"));
+    // ORCH-773: code's own downgrade names what wasn't confirmed: the site it never looked at
     assert_eq!(
         out["answer"],
-        format!("{CLAIM_ANSWER}\n\nI couldn't confirm part of this."),
+        format!("{CLAIM_ANSWER}\n\nI couldn't confirm part of this (the details from www.trips.example)."),
         "{out}"
     );
     assert_eq!(spans_of(&w, "verify.refused").len(), 2);

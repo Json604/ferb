@@ -102,6 +102,26 @@ struct AIStepView: View {
         }
         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
         .background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 18))
+        // RUN-492: the owner's own agy, shown only where it is installed (its row usable) or in use
+        if model.ai?.usable("agy") == true || model.ai?.inUse("agy") == true {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Antigravity").font(.system(size: 16, weight: .semibold))
+                        Text("Uses your own agy sign-in").font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    RolesBadge(ai: model.ai, runtime: "agy")
+                }
+                RefusalLine(ai: model.ai, runtime: "agy")
+                if model.ai?.inUse("agy") != true {
+                    Button("Use Antigravity") { Task { await model.useAntigravity() } }
+                }
+                ModelRow(model: model, runtime: "agy")
+            }
+            .padding(18).frame(maxWidth: .infinity, alignment: .leading)
+            .background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 18))
+        }
         // every API key the Keychain holds gets its own card, like ChatGPT's and Claude's (owner 2026-11-08: "when i
         // chagen from anthropic or anu api key i cannot swithc bacj to it"): Use, Replace, Remove, its model
         ForEach(model.ai?.savedKeys ?? []) { saved in APIKeyCard(model: model, provider: saved) }

@@ -92,8 +92,9 @@ A task (kind "task"):
   an ask needing no work on the Mac, such as who you are, general knowledge or what you looked up; "" when a reminder,
   memory or schedule entry of this turn answers it) or answer_step (the step whose checked answer answers it;
   "worker" when there is no plan); conditions: indexes of the success conditions its answer must meet, each
-  condition in exactly one part, none for a direct part. Each answer step answers one part and every step leads to some part's answer step; each answer is posted
-  in its own row once checked, so never add a step that sums up or combines them. One ask: parts is [], and a plan ends
+  condition in exactly one part, none for a direct part. Each answer step answers exactly one part (two parts never
+  share a step, even when one search could serve both) and every step leads to some part's answer step; each answer is
+  posted in its own row once checked, so never add a step that sums up or combines them. One ask: parts is [], and a plan ends
   in one step whose checked answer is the answer. With parts, text is the plan line for what is left; a direct
   answer goes only in its part (it shows as its own row), never in text.
 

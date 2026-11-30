@@ -205,8 +205,16 @@ fn tables_match_python() {
         &fx["api_providers"],
         &mut failures,
     );
+    // decision: RUN-492 — agy is the one runtime added since Python (a named difference): the rest is Python's table
+    let added: Vec<&str> = catalog::CATALOG
+        .iter()
+        .filter(|r| r.sign_in == catalog::SignIn::Agy)
+        .map(|r| r.name)
+        .collect();
+    assert_eq!(added, ["agy"]);
     let table: Vec<Value> = catalog::CATALOG
         .iter()
+        .filter(|r| r.sign_in != catalog::SignIn::Agy)
         .map(|r| {
             json!([
                 r.name,
@@ -215,6 +223,7 @@ fn tables_match_python() {
                     catalog::SignIn::Codex => "codex",
                     catalog::SignIn::Claude => "claude",
                     catalog::SignIn::Key => "key",
+                    catalog::SignIn::Agy => unreachable!("left out above"),
                 },
                 r.billing
             ])

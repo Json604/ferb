@@ -265,6 +265,12 @@
       "prompt": "verifier.md",
       "old": "  worker\" or this check); never a success claim.\n`progress`, whenever",
       "new": "  worker\" or this check); never a success claim. When what FERB would need doesn't exist, the reason says so first,\n  in the owner's terms.\n`progress`, whenever"
+    },
+    {
+      "decision": "PRM-394",
+      "prompt": "roles/step.md",
+      "old": "other steps run separately. A saved earlier step is history: inspect the current\nstate before any consequential action.",
+      "new": "other steps run separately. The owner's request is the context, and your step's\ngoal is your whole job: what the request asks beyond it is another step's, so never research or answer it here. A saved\nearlier step is history: inspect the current state before any consequential action."
     }
   ]
 }

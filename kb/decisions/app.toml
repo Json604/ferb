@@ -5001,3 +5001,13 @@ supersedes = ["APP-1151"]
 why = "Two grey lines stacked under a draft said the same thing twice; the live line already says FERB is still at it."
 paths = ["apps/mac/FERBNotch/Sources/NotchCore/ConversationArchive.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift"]
 live = ["LIVE-1234"]
+
+[APP-1154]
+title = "Settings → Thinking shows an Antigravity card where agy is installed"
+by = "agent"
+date = 2026-11-30
+status = "active"
+rule = "For RUN-492. Where the daemon finds agy (its runtimes.status row usable) or it is in use, Thinking shows \"Antigravity\" with \"Uses your own agy sign-in\", its roles, its refusal line, \"Use Antigravity\" (checked with one tiny call first, as ChatGPT's) and its model row; elsewhere nothing. The runtime's name reads \"Antigravity\" in the app."
+why = "The owner, on the agy adapter: \"merge it when its done and i'll try\"."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/SetupView.swift"]
+live = ["LIVE-1239"]

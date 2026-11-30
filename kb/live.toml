@@ -5425,3 +5425,21 @@ request = "On the phone, send \"give me my WiFi password\" (saved in LIVE-1236).
 pass = "The phone's prompt reads \"Shows a saved secret from your Mac\"; after it the value shows 30 s in the ring with Copy and Hide and then hides; a cancelled prompt shows nothing; the copy leaves the clipboard after 30 s."
 decisions = ["GATE-634"]
 sitting = "after the APK is installed, about 3 minutes"
+
+[LIVE-1238]
+title = "A two-question research task answers each question once, and names what it couldn't confirm"
+area = "orchestration"
+surface = "FERB.app with this build, the notch chat"
+request = "Ask FERB something with two separate questions that need looking up, like the Norway one (\"is X really like Y, and what's the film where Z?\"). Watch the plan line and the result."
+pass = "The plan line comes without a re-plan pause; each question is answered in its own row and only there (the film isn't answered twice); where something wasn't confirmed, its row or bracket says what (\"not all of it confirmed: the details from <site>\"), never the bare words alone."
+decisions = ["ORCH-773", "PRM-394"]
+sitting = "after this build is installed, about 5 minutes"
+
+[LIVE-1239]
+title = "Choose Antigravity in Settings and FERB thinks with your agy"
+area = "runtimes"
+surface = "FERB.app with this build, Settings → Thinking; agy installed and signed in on this Mac"
+request = "Open Settings → Thinking, find the Antigravity card, press Use Antigravity. Then ask FERB a plain question in chat and a small task (\"what's on the front page of hacker news\"). Switch back to ChatGPT after."
+pass = "The card shows only because agy is installed; Use Antigravity checks it with one tiny call and says FERB uses it; the reply and the task work, through FERB's own tools only; the first reply after a break comes within a few seconds of the others; switching back works."
+decisions = ["RUN-498", "APP-1154", "RUN-492"]
+sitting = "after this build is installed, about 5 minutes"

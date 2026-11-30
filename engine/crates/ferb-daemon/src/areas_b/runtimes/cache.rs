@@ -31,13 +31,24 @@ pub struct Uncached {
 }
 
 /// RUN-489's named list: every call that gets no fixed key, with its reason. The guard accepts nothing else.
-pub const UNCACHED: [Uncached; 1] = [Uncached {
-    runtime: "google",
-    calls: "every call",
-    why: "Gemini's API takes no cache key and FERB sends no cache marks: the provider reuses a repeated prefix by \
-          itself (implicit caching, reported as cachedContentTokenCount), so only the stable-first order applies. \
-          Explicit caching (a cachedContents resource) is billed per hour stored: the owner's decision, not taken.",
-}];
+pub const UNCACHED: [Uncached; 2] = [
+    Uncached {
+        runtime: "google",
+        calls: "every call",
+        why: "Gemini's API takes no cache key and FERB sends no cache marks: the provider reuses a repeated prefix by \
+              itself (implicit caching, reported as cachedContentTokenCount), so only the stable-first order applies. \
+              Explicit caching (a cachedContents resource) is billed per hour stored: the owner's decision, not taken.",
+    },
+    // decision: RUN-492, RUN-489
+    Uncached {
+        runtime: "agy",
+        calls: "every agy call",
+        why: "agy's ACP takes no cache key and sends Google's requests itself: Gemini reuses a repeated prefix by \
+              itself (agy reports cachedReadTokens), so only the stable-first order applies (agy's agent, FERB's \
+              instructions, the stable parts, then what changes). Reusing one agy session per role would carry \
+              every earlier call's turns into the next (measured on agy 1.5.19, 2026-11-30).",
+    },
+];
 
 /// What the call answers with (its schema), as far as the cache key cares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -506,6 +517,7 @@ pub fn cache_of(b: &Build) -> Result<Cache, Miss> {
         ))),
         "claude" | "anthropic" => Ok(Cache::Marks),
         "google" => Err(Miss::Listed(&UNCACHED[0])),
+        "agy" => Err(Miss::Listed(&UNCACHED[1])),
         other => Err(Miss::Unkeyed(format!("{other}: no cache mechanism named"))),
     }
 }

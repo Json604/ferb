@@ -17517,3 +17517,75 @@ loops_supervised passes; fmt and lint clean.
 
 **Unverified.** Live: after the next install, the doctor's device-profile line should read "up to date" about a minute
 after the start.
+
+## 2026-11-30 · 318 · agy over ACP: built-in tools off, FERB's bridge only, a program started ahead (RUN-492, RUN-498, APP-1154, T-1352)
+
+**Why.** RUN-492 (owner, 2026-11-29): agy as a runtime over ACP, on the user's own agy sign-in, built-in tools off,
+FERB's tools only through its gateway; its slow start "would also come under this codex method" (ORCH-764's spare).
+The owner, 2026-11-30: "good on agy, merge it when its done and i'll try."
+
+**Measured live by the porting agent (agy 1.5.19, the owner's sign-in read-only).** --gemini-dir keeps every file of
+agy's in the run's folder. _meta.disableBuiltInTools is refused by the default agent ("not supported by the default
+agent yet"); a custom agent with excludeDefaultComponents: true drops every built-in tool, may use only MCP servers it
+declares, and offers a declared eager tool as mcp_ferb_<tool>. A session's MCP server starts at its session/new.
+FERB's tool calls come as tool_call/tool_call_update after session/request_permission. The turn ends with stopReason
+and usage (input leaves out cachedRead; output holds thoughts). A turn agy couldn't build ends end_turn with its error
+as text and no usage. session/cancel answers in 7 ms. No cache key over ACP. initialize about 50 ms; the first
+session/new 2.7-3.4 s, a second one 20-72 ms; first text 3.6-5.3 s after the prompt.
+
+**What (ferb-runtimes agy/).** Each run is `agy acp --agent ferb` in its own folder: FERB's agent (no default
+components, only FERB's bridge, the run's tools eager), FERB's instructions as systemPrompt.append, the context stable
+parts first. The reader's gate: a tool not FERB's, a permission for one, or any other request of agy's is the run's
+violation and the program is killed. FERB's own tools are allowed at agy's prompt (the gateway asks its own
+questions). Text deltas, tool started/completed, worker messages split at tool calls, one usage per turn, the answer
+after the last tool. Cancel: session/cancel, input closed, reaped, folder removed. Version floor once per binary per
+daemon (the shared Caches). A spare: process, initialize and a warm-up session with no MCP server; taken only for the
+identical program, 5 idle minutes, closed at the stop. Catalog: agy ("Antigravity"), SignIn::Agy, gemini-4-neon,
+subscription. RUN-489's uncached list names agy.
+
+**Wired (coordinator).** ferbd's factory has an "agy" arm as Codex's (the bridge shim, output schema, limit, redaction,
+effort, a spare for the front door); `Programs::agy_binary` finds the user's agy (~/.local/bin, Homebrew, /usr/local)
+and the sign-in facts read it, so runtimes.status shows agy usable only where it is installed; takes_spares names agy's
+front door; the stop closes agy's spares with Codex's (Caches::close_all); the start's sweep removes agy's stale run
+folders too. FERB.app: Settings → Thinking shows an "Antigravity" card ("Uses your own agy sign-in", roles, refusal
+line, Use Antigravity checked with one tiny call, its model row) only where agy is installed or in use; the runtime's
+name reads "Antigravity" in the chat's switch offers (APP-1154).
+
+**Named difference from Python (ENG-6).** agy is a runtime Python never had: b_support::agy_added adds it to the
+runtimes' list in an error's words and as runtimes.status's last row (on the stand-ins, not installed); the checks
+scenario counts two named differences.
+
+**Evidence.** tests/agy.rs 16 (scripted ACP agent, paused clock), 23 of 24 failing with their part removed (agent's
+count). ferb-runtimes, ferb-orchestrator, ferb-daemon (b_runtimes 12 of 12) pass; ferbd builds; FERB.app builds.
+
+**Unverified.** agy's built-in tools gone in the final agent: inferred from about 750-token requests, not from a
+listing. Whether agy strips its own toolSummary before FERB's bridge. FERB's real bridge and gateway under agy (a
+stand-in bridge only). Images. A failed bridge start (tools_seen lists FERB's declared tools, so the worker's
+tools-not-loaded rerun can't see it). Signed-out, quota and refusal answers live. The spare's time saved on FERB.
+agy's own title request per conversation: an extra model request on every FERB call, no switch found to turn it off.
+The agent's live probes went over its call ceiling: 12 turn requests plus 5 title requests by agy's own count, against
+12. The owner's live check is LIVE-1239.
+
+## 2026-11-30 · 319 · Code's downgrade says what it couldn't confirm; a step does only its step (ORCH-773, PRM-394)
+
+**Why.** The owner on the Norway task (2026-11-30): "didnt we added a fix to show th ereason in bracket wtih what
+couldnt be confrimed???" and "it answered the movie quesiton i both teh steps why were it so long too????" Its trace:
+the check passed every line, then code's no-look rule turned two lines into can't tell for sources the check never
+read (indianexpress.com, www.ssb.no), with no unconfirmed text, so the parts read a bare "(not all of it confirmed)".
+The system step's worker sees the whole request and researched the movie too (2m16s, 27 tool calls); the architect's
+first plan put both questions in one step, and code's repair cost 20 s.
+
+**What.** flow/attempt.rs: when no_place_look or no_file_look downgrades a pass and the check named nothing
+unconfirmed, code fills it: "the details from <site>" (the site, never FERB's tab name) or "the changes to <files>".
+A single answer ends "I couldn't confirm part of this (…)" (tree.rs); a plan part's row carries it as its note (card.rs,
+words::unconfirmed_what), which the apps show as "Couldn't confirm: …", and parts.rs's summary reads "(not all of it
+confirmed: …)". roles/step.md: the request is context, the step's goal the whole job; what the request asks beyond it
+is another step's. architect.md: each answer step answers exactly one part, two parts never sharing a step.
+
+**Named change (ENG-6).** fixtures/catalog/prompt_changes.json names PRM-394's step.md change; action_routes'
+no-fresh-look test now expects "(the details from www.trips.example)".
+
+**Evidence.** ferb-supervisor (control_scenarios 14, action_routes), ferb-orchestrator, ferbd's fixed_part pass.
+
+**Unverified.** Whether the step prompt stops a real worker from answering another step's question, and whether the
+architect's first plan now splits parts without a repair: a model's behaviour, LIVE-1238.

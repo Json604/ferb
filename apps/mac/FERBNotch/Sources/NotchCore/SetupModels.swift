@@ -423,7 +423,7 @@ public struct AISnapshot: Equatable {
 
     public static func label(_ runtime: String) -> String {
         ["codex": "ChatGPT (Codex)", "claude": "Claude", "anthropic": "your Anthropic API key",
-         "openai": "your OpenAI API key", "google": "your Google API key"][runtime] ?? runtime
+         "openai": "your OpenAI API key", "google": "your Google API key", "agy": "Antigravity"][runtime] ?? runtime
     }
 }
 

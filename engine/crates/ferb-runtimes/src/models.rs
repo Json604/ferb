@@ -132,6 +132,16 @@ pub fn known_models(name: &str, home: &Path) -> Vec<String> {
             out.dedup();
             out
         }
+        // decision: RUN-492 — the models agy 1.5.19 offered (its session's model option); the account's own list comes
+        // with each session
+        "agy" => {
+            let mut out: Vec<String> = crate::agy::MODELS
+                .iter()
+                .map(|(m, _, _)| m.to_string())
+                .collect();
+            out.sort();
+            out
+        }
         "claude" => {
             let mut out: Vec<String> = crate::api::anthropic::LIMITS
                 .iter()
@@ -275,6 +285,13 @@ pub fn effort_levels(
                         defaults.insert(model.clone(), d.to_string());
                     }
                 }
+            }
+            "agy" => {
+                levels.insert(
+                    model.clone(),
+                    crate::agy::EFFORTS.iter().map(|s| s.to_string()).collect(),
+                );
+                defaults.insert(model.clone(), crate::agy::DEFAULT_EFFORT.to_string());
             }
             "google" => {
                 if let Some((l, d)) = google_levels(model) {

@@ -1,6 +1,7 @@
 //! FERB's model runtimes and the models' tool bridge (ferb/runtimes, ferb/cli/mcp.py): the pinned Codex app-server,
-//! the bundled Claude Code driven over its stream-json protocol without the Python SDK (ENG-2), FERB's own tool
-//! loop over the Anthropic, OpenAI and Gemini APIs, the runtime table, and the MCP stdio server the model programs
+//! the bundled Claude Code driven over its stream-json protocol without the Python SDK (ENG-2), the user's own agy
+//! (Google's Antigravity CLI) over ACP (RUN-492, no Python counterpart), FERB's own tool loop over the Anthropic,
+//! OpenAI and Gemini APIs, the runtime table, and the MCP stdio server the model programs
 //! call FERB's tools through (AGENTS.md rule 12: every tool call goes through FERB's gateway).
 //!
 //! Checked against fixtures the Python adapters wrote while driving scripted fake programs and servers
@@ -13,6 +14,7 @@
 //! Mac-side (it starts programs and owns Unix sockets): the crate is empty on other targets.
 #![cfg(unix)]
 
+pub mod agy;
 pub mod answer_rules;
 pub mod api;
 pub mod catalog;

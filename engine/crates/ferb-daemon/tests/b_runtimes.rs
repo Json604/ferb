@@ -842,11 +842,14 @@ async fn keys() {
     eprintln!("keys: {same} lines");
 }
 
-// decision: DMN-595, ORCH-641, RUN-466, ORCH-675
+// decision: DMN-595, ORCH-641, RUN-466, ORCH-675, RUN-492
 #[tokio::test(flavor = "multi_thread")]
 async fn checks() {
     let (same, named, lookups) = play("checks").await;
-    assert_eq!(named, 1, "the one named difference: a stream that raises");
+    assert_eq!(
+        named, 2,
+        "the named differences: a stream that raises, and agy in the runtimes (RUN-492)"
+    );
     assert_eq!(
         lookups, 6,
         "three planner calls' lookups, built and granted, about.diagnostics added"
@@ -1419,7 +1422,7 @@ fn only_the_front_doors_codex_run_takes_spares_and_it_can_be_made_ready_ahead() 
                 .unwrap();
             assert_eq!(
                 runtimes::takes_spares(&b),
-                rt.name == "codex" && call.name == "front door",
+                ["codex", "agy"].contains(&rt.name) && call.name == "front door",
                 "{} on {}",
                 call.name,
                 rt.name

@@ -125,7 +125,11 @@ pub trait Factory: Send + Sync {
 /// front door's run on Codex (the orchestrator's supervisor-mode run with no answer form, ORCH-735), the one each of
 /// the owner's messages waits on. Every other call starts its program fresh.
 pub fn takes_spares(b: &Build) -> bool {
-    b.name == "codex" && b.role == "orchestrator" && b.mode == "supervisor" && b.schema.is_null()
+    // ORCH-764 for Codex; agy too (the owner, 2026-11-29: agy's slow start "would also come under this codex method")
+    ["codex", "agy"].contains(&b.name.as_str())
+        && b.role == "orchestrator"
+        && b.mode == "supervisor"
+        && b.schema.is_null()
 }
 
 /// The programs FERB runs for its runtimes (the Mac's part).
@@ -134,6 +138,10 @@ pub trait Programs: Send + Sync {
     fn codex_binary(&self) -> Result<PathBuf, FerbError>;
     /// claude_login.py `cli_binary()`: the pinned Claude Code, or Unsupported.
     fn claude_cli(&self) -> Result<PathBuf, FerbError>;
+    /// RUN-492: the user's own agy, where its installer puts it; None when it isn't installed (and on a test's stand-in).
+    fn agy_binary(&self) -> Option<PathBuf> {
+        None
+    }
     /// codex_exec.py `bundled_catalog(home)`: the catalog shipped with the pinned Codex, dumped once per version.
     fn bundled_catalog(&self);
     /// codex_exec.py `prepare(home, binary)`: the version checked and FERB's locked model catalog written.
@@ -302,6 +310,10 @@ struct Facts<'a>(&'a Runtimes);
 impl SignInFacts for Facts<'_> {
     fn codex_binary(&self) -> bool {
         self.0.deps.programs.codex_binary().is_ok()
+    }
+    /// RUN-492: the user's own agy, as the daemon's programs find it.
+    fn agy_binary(&self) -> bool {
+        self.0.deps.programs.agy_binary().is_some()
     }
     fn has_api_key(&self, provider: &str) -> bool {
         self.0.keys().has_api_key(provider)
@@ -681,6 +693,9 @@ impl Runtimes {
                 }
             }
             catalog::SignIn::Key => {}
+            // decision: RUN-492 — agy's sign-in is its own (the user's login Keychain), never read by FERB: a run on a
+            // signed-out agy is refused by agy itself ("Authentication required", ferb-runtimes agy::run::failure)
+            catalog::SignIn::Agy => {}
         }
         let built = self.deps.factory.build(&b)?;
         Ok((b, built))
@@ -1689,7 +1704,11 @@ impl Runtimes {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0.0, |d| d.as_secs_f64());
         let swept = tokio::task::spawn_blocking(move || {
-            ferb_runtimes::codex::sweep_stale_runs(&std::env::temp_dir(), now)
+            let root = std::env::temp_dir();
+            let mut swept = ferb_runtimes::codex::sweep_stale_runs(&root, now);
+            // RUN-492: agy's run folders too
+            swept.extend(ferb_runtimes::agy::sweep_stale_runs(&root, now));
+            swept
         })
         .await
         .map_err(join_fault)?;

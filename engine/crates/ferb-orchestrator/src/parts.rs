@@ -531,7 +531,11 @@ pub fn composed(card: &Card, lines: &[String], artifacts: &[String], chars: usiz
             && !truthy(row.get("direct"))
             && (truthy(row.get("note")) || !truthy(row.get("verified")))
         {
-            said.push_str(&format!(" ({PARTLY_UNCONFIRMED})"));
+            // ORCH-738: what wasn't confirmed, when the row names it
+            match row.get("note").map(s).filter(|n| !strip(n).is_empty()) {
+                Some(what) => said.push_str(&format!(" ({PARTLY_UNCONFIRMED}: {})", strip(&what))),
+                None => said.push_str(&format!(" ({PARTLY_UNCONFIRMED})")),
+            }
         }
         if state == GAPPED {
             said.push_str(&format!(" ({PARTLY_NOT_DONE})"));

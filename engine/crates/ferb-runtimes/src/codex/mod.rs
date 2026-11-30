@@ -154,13 +154,23 @@ pub struct Host {
 
 /// codex_exec.py `_checked` (versions checked once per binary) and `_locked` (the locked catalog, rewritten only
 /// when Codex's own catalog changed), and the app-servers started ahead of a message ([`spare::Spares`]). One per
-/// daemon, shared by every runtime it builds (Python's were module globals: once per process).
+/// daemon, shared by every runtime it builds (Python's were module globals: once per process). agy's runs share it
+/// too (RUN-492): its version check per binary and its own programs started ahead ([`crate::agy::spare::Spares`]).
 #[derive(Default)]
 pub struct Caches {
     pub checked: Mutex<HashSet<PathBuf>>,
     #[allow(clippy::type_complexity)]
     pub locked: Mutex<BTreeMap<PathBuf, (Vec<String>, Option<PathBuf>)>>,
     pub spares: Arc<spare::Spares>,
+    pub agy_spares: Arc<crate::agy::spare::Spares>,
+}
+
+impl Caches {
+    /// The daemon's stop: every program started ahead (Codex's and agy's) ended, none started again.
+    pub async fn close_all(&self) {
+        self.spares.close_all().await;
+        self.agy_spares.close_all().await;
+    }
 }
 
 impl Host {
@@ -952,6 +962,12 @@ pub fn native_bin(machine: &str) -> PathBuf {
 /// follows a link; leaves anything not this user's, not owner-only, written to within STALE_RUN_S, or whose lock a
 /// live run holds.
 pub fn sweep_stale_runs(root: &Path, now: f64) -> Vec<String> {
+    sweep_prefixed(root, RUN_PREFIX, now)
+}
+
+/// [`sweep_stale_runs`] for the run folders whose names start with `prefix` (Codex's, or agy's
+/// [`crate::agy::RUN_PREFIX`]).
+pub fn sweep_prefixed(root: &Path, prefix: &str, now: f64) -> Vec<String> {
     use std::os::unix::fs::MetadataExt;
     let mut names: Vec<PathBuf> = match fs::read_dir(root) {
         Ok(rd) => rd
@@ -960,7 +976,7 @@ pub fn sweep_stale_runs(root: &Path, now: f64) -> Vec<String> {
             .filter(|p| {
                 p.file_name()
                     .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.starts_with(RUN_PREFIX))
+                    .is_some_and(|n| n.starts_with(prefix))
             })
             .collect(),
         Err(_) => return Vec::new(),

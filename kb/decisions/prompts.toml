@@ -1029,3 +1029,13 @@ rule = "For ORCH-771. concierge.md's several-calls paragraph adds: \"When a mess
 why = "The front door wrote nothing after an accepted hand-off, question or login save, so a plain question beside one went unanswered until the task's end."
 paths = ["engine/runtime/orchestrator/prompts/concierge.md", "engine/crates/ferb-gateway/src/catalog_additions.json"]
 live = ["LIVE-1229"]
+
+[PRM-394]
+title = "A plan step's worker does only its step; two parts never share an answer step"
+by = "agent"
+date = 2026-11-30
+status = "active"
+rule = "roles/step.md adds: the owner's request is the context and the step's goal is the whole job; what the request asks beyond it is another step's, never researched or answered there. architect.md's parts rule says each answer step answers exactly one part, two parts never sharing a step even when one search could serve both."
+why = "Owner 2026-11-30 on the Norway task: the movie was answered in both steps, and it was slow. The system step researched the movie too (2m16s, 27 calls); the architect's first plan put both parts in one step and code's repair cost 20 s."
+paths = ["engine/runtime/orchestrator/prompts/roles/step.md", "engine/runtime/orchestrator/prompts/architect.md"]
+live = ["LIVE-1238"]

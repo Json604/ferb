@@ -927,3 +927,13 @@ status = "active"
 rule = "For ORCH-764, RUN-494. When FERB.app's composer goes from empty (or only spaces) to text by the owner's own edit, the app calls runtimes.prepare (FERB.app's own, app_only; a phone's class plain), at most once every 30 s, never waited on. The daemon answers at once and runs prepare_front_door behind the call: a spare Codex program for the front door if none is alive; no model call; nothing on another runtime or when signed out."
 why = "ORCH-764 (owner): a spare starts \"when he starts typing with none ready\"; prepare_front_door existed with no caller, so a first message after five idle minutes waited on a fresh program's start and account check (about 1.2 s, RUN-494's lab)."
 paths = ["engine/crates/ferb-daemon/src/areas_b/runtimes/mod.rs::prepare", "engine/crates/ferb-rpc/src/auth.rs::RUNTIME_ADDITIONS", "apps/mac/FERBNotch/Sources/FERBNotch/DaemonConnection.swift::ownerTyped", "apps/mac/FERBNotch/Sources/FERBNotch/ChatInput.swift"]
+
+[RUN-498]
+title = "agy over ACP: FERB's agent without built-in tools, FERB's tools allowed, a spare as Codex's"
+by = "agent"
+date = 2026-11-30
+status = "active"
+rule = "For RUN-492, ORCH-764. Each run is `agy acp --agent ferb --gemini-dir <run folder>`: FERB's agent file (excludeDefaultComponents, only FERB's bridge, the run's tools eager) and FERB's instructions as systemPrompt.append; the user's ~/.gemini is neither read nor written. FERB's own tools are allowed at agy's permission prompt (the gateway asks its own questions); any other tool, permission or request stops the run. Version 1.5.19 or newer; default model gemini-4-neon; a spare for the front door as Codex's; no cache key over ACP (RUN-489's uncached list names it)."
+why = "The owner chose agy (RUN-492) and said its slow start \"would also come under this codex method\" (2026-11-29); measured live: the default agent refuses to drop its tools, a custom agent does."
+paths = ["engine/crates/ferb-runtimes/src/agy", "engine/crates/ferbd/src/compose/runtimes.rs", "engine/crates/ferb-daemon/src/areas_b/runtimes/mod.rs"]
+live = ["LIVE-1239"]

@@ -838,14 +838,6 @@ status = "open"
 why = "Route-reuse dry run 2026-11-28: app vs website mattered in 2 of 268 tasks, so that line was dropped; the profile varied more (Coursera 7/7 in one profile, 0/4 in others; Gmail under 13 profile names), unchecked as a cause. Owner: \"lets not do this currenlty, lets put it to discuss later\"."
 ask = "Should FERB show a task which browser profile a site worked in before, and how (when, what it says, how stale)?"
 
-[T-1352]
-title = "agy runtime: ACP adapter, the owner's sign-in, built-in tools off, a spare program, cache per role"
-area = "runtimes"
-kind = "build"
-status = "open"
-why = "RUN-492. Research 2026-11-29 (agent): ACP takes images and per-session MCP; sign-in in the login Keychain; 6.3-7.7 s to a conversation; after the Codex spare program (same mechanism)."
-decisions = ["RUN-492"]
-
 [T-1355]
 title = "Tell the owner when an owner-only setting changes outside FERB (config.toml edited)"
 area = "daemon"
