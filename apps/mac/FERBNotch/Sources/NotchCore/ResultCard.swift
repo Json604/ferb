@@ -63,14 +63,19 @@ public struct ResultCard: Codable, Equatable {
     // schedules (T-1066): the owner's schedules as FERB's records hold them, drawn by the daemon's code
     public var count: Int?
     public var schedules: [ScheduleListRow]?
+    // secret (GATE-634): a saved secret the owner asked to see: where it is kept (a login's place, or "named") and, for
+    // a login, the place in his terms; its `name`. Never a value: the card reads it itself after his Touch ID.
+    public var place: String?
+    public var shownPlace: String?
 
     public static let types: Set<String> = ["reminder", "event", "note", "payment", "send", "link", "file", "page",
-                                            "schedules"]
+                                            "schedules", "secret"]
 
     private enum CodingKeys: String, CodingKey {
         case type, line, title, due, repeatRule, nextRun, scheduleID, until, kind, id, what, when, watch, started
         case timerID, repeatOf, itemID, text, state, amount, merchant, site, savedCard, recipient, app, account, host
         case path, name, page, importedFrom, changed, wasRepeat, wasRequest, request, count, schedules
+        case place, shownPlace
     }
 
     /// Read tolerantly (APP-801): only `type` is required; a key saved before it existed reads as a new card's value
@@ -94,6 +99,7 @@ public struct ResultCard: Codable, Equatable {
         wasRepeat = try words(.wasRepeat); wasRequest = try words(.wasRequest); request = try words(.request)
         count = try c.decodeIfPresent(Int.self, forKey: .count)
         schedules = try c.lossyList(ScheduleListRow.self, .schedules)
+        place = try words(.place); shownPlace = try words(.shownPlace)
     }
 
     public init?(_ value: Any?) {
@@ -116,6 +122,7 @@ public struct ResultCard: Codable, Equatable {
         wasRepeat = words("was_repeat"); wasRequest = words("was_request"); request = words("request")
         count = value["count"] as? Int
         schedules = (value["schedules"] as? [Any]).map { $0.compactMap { ScheduleListRow($0) } }
+        place = words("place"); shownPlace = words("shown_place")
         importedFrom = ((value["filter"] as? [String: Any])?["imported_from"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         // A card with nothing to show isn't one.
         switch type {
@@ -127,6 +134,7 @@ public struct ResultCard: Codable, Equatable {
         case "event": if what == nil { return nil }
         case "page": if page == nil { return nil }
         case "schedules": if schedules == nil { return nil }
+        case "secret": if place == nil || name == nil { return nil }
         default: break
         }
     }

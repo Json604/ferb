@@ -458,10 +458,12 @@ fn measured() -> (usize, usize, usize) {
 /// step 5); the rest of the fixed part is 6,116 and an ordinary turn 14,956. Measured 2026-11-29 before PRM-391 and
 /// GATE-629: fixed 13,132, without the tools 6,376, a turn 15,527; after (concierge.md's approved lines, 220 tokens,
 /// and chat.save_login's description, 246): 13,598, 6,596, 15,993; the guards are those plus about 5%. The
-/// capabilities list stays out of the instructions (about.read section=capabilities).
-const FIXED_GUARD: usize = 14_300;
+/// capabilities list stays out of the instructions (about.read section=capabilities). 2026-11-30, GATE-634's
+/// chat.save_secret and chat.show_secret and concierge.md's line for them: fixed 14,349, a turn 16,744; guards again
+/// plus about 5%.
+const FIXED_GUARD: usize = 15_100;
 const OWN_GUARD: usize = 6_900;
-const TURN_GUARD: usize = 16_800;
+const TURN_GUARD: usize = 17_600;
 
 // decision: ORCH-726
 // decision: PRM-391

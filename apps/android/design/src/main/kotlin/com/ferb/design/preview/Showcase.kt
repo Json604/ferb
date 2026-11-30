@@ -407,6 +407,22 @@ fun ShowImportCards(moment: SkyMoment) = OnSky(moment, Modifier.width(412.dp)) {
     }
 }
 
+/** A saved secret's card (FERB.app's SecretCardView): kept back, shown with its ring, copied, a login's, couldn't show. */
+@Composable
+fun ShowSecretCards(moment: SkyMoment) = OnSky(moment, Modifier.width(412.dp)) {
+    val now = 1_767_340_800_000L
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        com.ferb.design.components.SecretCard("WiFi password", null, com.ferb.design.components.SecretPhase.Kept, now)
+        com.ferb.design.components.SecretCard("WiFi password", null,
+            com.ferb.design.components.SecretPhase.Shown("orange-kettle-42", now + 22_000), now)
+        com.ferb.design.components.SecretCard("WiFi password", null,
+            com.ferb.design.components.SecretPhase.Shown("orange-kettle-42", now + 22_000), now, copied = true)
+        com.ferb.design.components.SecretCard("Login", "github.com", com.ferb.design.components.SecretPhase.Kept, now)
+        com.ferb.design.components.SecretCard("WiFi password", null,
+            com.ferb.design.components.SecretPhase.Failed("your phone's lock was cancelled."), now)
+    }
+}
+
 /** The showcases by name, as the gallery lists them and the screenshot tests take them. */
 val SHOWCASES: List<Pair<String, @Composable () -> Unit>> = listOf(
     "tokens" to { ShowTokens() },
@@ -429,4 +445,5 @@ val SHOWCASES: List<Pair<String, @Composable () -> Unit>> = listOf(
     "moons" to { ShowMoons() },
     "import-card" to { ShowImportCards(labMoment(12.5)) },
     "import-card-night" to { ShowImportCards(labMoment(22.5)) },
+    "secret-card" to { ShowSecretCards(labMoment(12.5)) },
 )

@@ -3037,14 +3037,37 @@ impl Inner {
         let login_lines: Vec<String> = logins
             .iter()
             .map(|ask| {
-                let place =
-                    ferb_gateway::hidden_words::secret_place(&ask.place, ask.shown.as_deref());
+                // GATE-634: a secret saved under the owner's own name says his name for it, not a place
+                let named = ask.place == crate::flow::NAMED_PLACE;
+                let place = if named {
+                    ask.name.clone()
+                } else {
+                    ferb_gateway::hidden_words::secret_place(&ask.place, ask.shown.as_deref())
+                };
                 match self.deps.daemon.save_login(ask) {
+                    Ok(()) if named => crate::lines::named_box(&ask.name),
                     Ok(()) => crate::lines::login_box(&place),
                     Err(why) => crate::lines::login_box_failed(&place, &why),
                 }
             })
             .collect();
+        // decision: GATE-634 — a saved secret the owner asked to see: its card, which unlocks in FERB.app or on his
+        // phone; the value never passes through here
+        let shown = std::mem::take(&mut turn.lock().unwrap().show_secrets);
+        for ask in &shown {
+            let place = if ask.place == crate::flow::NAMED_PLACE {
+                None
+            } else {
+                Some(ferb_gateway::hidden_words::secret_place(
+                    &ask.place,
+                    ask.shown.as_deref(),
+                ))
+            };
+            cards.push(
+                json!({"type": "secret", "place": ask.place, "name": ask.name,
+                              "shown_place": place}),
+            );
+        }
         // code's lines: what was saved, what changed, the reminders set, the login's box, then each refusal (the
         // reminders' not set and already set, the memory not saved, the quote check's)
         let mut refused: Vec<(String, String)> = timers.not_set;

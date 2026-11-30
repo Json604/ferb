@@ -73,6 +73,21 @@ extension NotchModel {
         sendGuide()
     }
 
+    /// Why a saved secret couldn't be shown, in the owner's words.
+    struct SecretRefusal: Error { let message: String }
+
+    /// GATE-634: one saved secret's value for its card, after the owner's Touch ID (`secrets.show`, FERB.app's own
+    /// call). Never logged or kept: the card holds it while it shows.
+    func showSecret(place: String, name: String) async -> Result<String, SecretRefusal> {
+        do {
+            let reply = try await rpc.call("secrets.show", params: ["place": place, "name": name])
+            guard let value = reply["value"] as? String else { return .failure(SecretRefusal(message: "FERB didn't send it.")) }
+            return .success(value)
+        } catch {
+            return .failure(SecretRefusal(message: error.localizedDescription))
+        }
+    }
+
     /// At most this often FERB.app tells the daemon the owner started typing (RUN-497).
     static let typingWordEvery: TimeInterval = 30
 

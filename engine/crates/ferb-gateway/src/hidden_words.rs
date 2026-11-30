@@ -249,6 +249,26 @@ pub fn save_detail(target: &str, remember: &str, app: Option<&str>) -> String {
     )
 }
 
+/// GATE-634: the question when the owner asked FERB to save a secret under his own `name` for it, tied to no site.
+pub fn named_save_question(name: &str) -> String {
+    format!(
+        "Type your {name} here (hidden; Enter cancels). FERB saves it in your Mac's Keychain as “{name}”, tied to no \
+         site, and fills it only where you say it's for."
+    )
+}
+
+/// GATE-634: the card's summary for a secret saved under the owner's own name.
+pub fn named_save_summary(name: &str) -> String {
+    format!("{name}: type it to save")
+}
+
+/// GATE-634: the card's detail for a secret saved under the owner's own name.
+pub fn named_save_detail() -> String {
+    "FERB saves it in your Mac's Keychain under your name for it. You can see it again after Touch ID or your Mac's \
+     password. It never reaches the service FERB thinks with."
+        .to_string()
+}
+
 /// `secret_place(target, app)`: where a hidden value goes, in the owner's terms.
 pub fn secret_place(target: &str, app: Option<&str>) -> String {
     if let Some(bundle) = target.strip_prefix("app:") {

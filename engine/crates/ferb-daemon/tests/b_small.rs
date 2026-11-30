@@ -23,6 +23,7 @@ const MINE: &[&str] = &[
     "about.guide",
     "secrets.saved",
     "secrets.delete",
+    "secrets.show",
     "seen.list",
     "seen.image",
     "sense.pause",
@@ -966,6 +967,7 @@ async fn banners_wait_while_the_mac_is_away() {
 /// secrets.mask and a delete mask it again; a password can't be shown.
 // decision: GATE-602
 // decision: GATE-601
+// decision: GATE-634
 #[tokio::test(flavor = "multi_thread")]
 async fn the_owner_shows_one_identifier_and_takes_it_back() {
     #[derive(Default)]
@@ -1086,15 +1088,59 @@ async fn the_owner_shows_one_identifier_and_takes_it_back() {
         !r.text(text).contains("ABCPE1234F"),
         "a deleted identifier is masked again"
     );
-    let kinds: Vec<String> = home
-        .journal_rows()
+    // GATE-634: the owner's own look at one saved secret (FERB.app's card after Touch ID): a named one and a login,
+    // never a card's fields, never a name that isn't saved; journaled by place and name, never the value
+    secrets
+        .remember_named("WiFi password", &Secret::from("orange-kettle-canary"))
+        .unwrap();
+    secrets
+        .remember(
+            "card",
+            "https://bank.example",
+            &Secret::from("4111111111111111"),
+            &[],
+            Some("card_number"),
+        )
+        .unwrap();
+    let wifi = call(
+        "secrets.show",
+        json!({"place": "named", "name": "WiFi password"}),
+    )
+    .await;
+    assert_eq!(
+        wifi["result"],
+        json!({"place": "named", "name": "WiFi password", "value": "orange-kettle-canary"}),
+        "{wifi}"
+    );
+    let login = call(
+        "secrets.show",
+        json!({"place": "https://bank.example", "name": "password"}),
+    )
+    .await;
+    assert_eq!(login["result"]["value"], "invented-pw", "{login}");
+    for (place, name) in [
+        ("https://bank.example", "card"),
+        ("named", "bank PIN"),
+        ("", "WiFi password"),
+    ] {
+        let refused = call("secrets.show", json!({"place": place, "name": name})).await;
+        assert!(refused.get("error").is_some(), "{place} {name}: {refused}");
+    }
+    let rows = home.journal_rows();
+    let kinds: Vec<String> = rows
         .iter()
         .filter_map(|row| row[0].as_str().map(str::to_owned))
         .collect();
     assert!(
         kinds.contains(&"secret.unmasked".to_string())
-            && kinds.contains(&"secret.masked".to_string()),
+            && kinds.contains(&"secret.masked".to_string())
+            && kinds.contains(&"secret.shown".to_string()),
         "{kinds:?}"
+    );
+    let all = json!(rows).to_string();
+    assert!(
+        !all.contains("orange-kettle") && !all.contains("invented-pw"),
+        "a value in the journal: {all}"
     );
 }
 

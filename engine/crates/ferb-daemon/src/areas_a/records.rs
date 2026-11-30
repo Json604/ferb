@@ -126,11 +126,23 @@ pub fn permissions_in_force(st: &State, allow_until: Option<&Time>) -> Result<Va
 
 /// PRM-392 (owner, 2026-11-29): how a login is saved, beside the lists, so a model reading them knows FERB saves one
 /// only for a site or an app (task 980a5052 said yes to a password saved under a name alone). The one place this
-/// fact is worded: change it here when how FERB saves a login changes (named secrets).
+/// fact is worded: change it here when how FERB saves a login changes. GATE-634: named secrets and showing one back.
 pub const SAVED_LOGINS_HOW: &str = "A login is saved for one site's address or one app: FERB asks for it in a hidden \
 box at that site's or app's login field and saves it there; from chat, the owner says \"save my login for <site or \
-app>\" and FERB asks for it in a hidden box (chat.save_login). A password isn't saved on its own under a name; FERB.app \
-only deletes saved ones (Settings \u{2192} Data \u{2192} Saved secrets and cards).";
+app>\" and FERB asks for it in a hidden box (chat.save_login). Any other secret (his WiFi password, a PIN, security \
+answers) is saved under his own name for it, tied to no site (chat.save_secret, listed under the place \"named\"); \
+nothing fills it by itself. He sees a saved login or secret again in a card he unlocks with Touch ID or his Mac's \
+password, or his phone's lock (chat.show_secret); you never see the value. A saved card's details are never shown. \
+FERB.app also deletes saved ones (Settings \u{2192} Data \u{2192} Saved secrets and cards).";
+
+/// GATE-634 (owner 2026-11-29: "if someone asks how secure is macos keychain, shuodl we have that wording or just let
+/// the ai answer??? ... ferch it from the mac offcial site"; then the "Limits" line removed): how safe the Keychain is,
+/// from Apple's own guide, for a model asked about it, never its own claim either way.
+pub const KEYCHAIN_FACT: &str = "FERB keeps your passwords in your Mac's login Keychain, the same place Safari and Mail \
+keep theirs. Apple: each item is encrypted with AES-256-GCM, and the key for the secret itself goes through the Mac's \
+Secure Enclave every time it's read. macOS's securityd decides which app may read an item, and items are shared only \
+between apps from the same developer. The model FERB thinks with never sees them. Source: Apple Platform Security, \
+support.apple.com/guide/security/keychain-data-protection-secb0694df1a/web";
 
 /// `_saved_logins`: the logins FERB can fill, by name and site only (never a value or a username). `owner`: the owner's
 /// saved entries' inventory, or the error reading it; `mine`: FERB's own secrets (name, account hint, sites); `how`:
@@ -147,5 +159,5 @@ pub fn saved_logins(
         .map(|(name, account, sites)| json!({"name": name, "account": account, "sites": sites}))
         .collect();
     // decision: PRM-392
-    json!({"owner_saved": owner, "ferb_own": mine, "how": SAVED_LOGINS_HOW})
+    json!({"owner_saved": owner, "ferb_own": mine, "how": SAVED_LOGINS_HOW, "keychain": KEYCHAIN_FACT})
 }

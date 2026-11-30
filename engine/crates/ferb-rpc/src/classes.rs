@@ -328,6 +328,7 @@ pub const PHONE_METHODS: &[PhoneMethod] = &[
     // ---- saved secrets and identities: names and handles only, values never travel
     private("secrets.saved", "the saved-secrets list, names only (PHN-404)"),
     sensitive("secrets.delete", "deletes a saved secret"),
+    sensitive("secrets.show", "shows a saved secret to the owner after the phone's lock"),
     sensitive("secrets.unmask", "lets the AI see a saved identifier (PHN-402)"),
     sensitive("secrets.mask", "changes what the redactor masks"),
     plain("identity.check", "whether FERB's own accounts are set"),

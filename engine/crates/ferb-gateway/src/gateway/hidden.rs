@@ -337,8 +337,10 @@ impl Gateway {
         remember: &str,
         shown: Option<&str>,
     ) -> Result<Option<bool>, HiddenError> {
+        // GATE-634: a secret saved under the owner's own name, tied to no site (`NAMED`)
+        let named = target == ferb_identity::owner_secrets::NAMED;
         refuse_whole_browser(self.d.places.as_ref(), target)?;
-        if ferb_identity::owner_secrets::login_place(target) != target {
+        if !named && ferb_identity::owner_secrets::login_place(target) != target {
             return Err(HiddenError::Refused(
                 "a login is saved for an https:// origin or app:<bundle id>".into(),
             ));
@@ -351,8 +353,10 @@ impl Gateway {
         if self.unattended(request_id) {
             return Ok(None);
         }
-        // L36 §5: which account, shown to the owner, never a secret
-        let account = {
+        // L36 §5: which account, shown to the owner, never a secret (a named secret has none)
+        let account = if named {
+            Ok((None, None))
+        } else {
             let holds = self.d.username_holds.as_deref();
             let holding: ferb_identity::owner_secrets::Holding<'_> =
                 holds.map(|f| f as &dyn Fn(&str) -> bool);
@@ -367,17 +371,23 @@ impl Gateway {
         let (r_remember, r_username, r_shown) =
             (self.value(remember), v(username.as_deref()), v(shown));
         let r_target = self.value(target);
-        let question = self.built(
-            &save_question(&r_target, &r_remember, r_username.as_deref()),
-            false,
-        );
-        let summary = self.built(
-            &save_summary(&r_target, r_shown.as_deref(), r_username.as_deref()),
-            false,
-        );
-        let detail = self.built(
-            &save_detail(&r_target, &r_remember, r_shown.as_deref()),
-            false,
+        let (question, summary, detail) = if named {
+            (
+                named_save_question(&r_remember),
+                named_save_summary(&r_remember),
+                named_save_detail(),
+            )
+        } else {
+            (
+                save_question(&r_target, &r_remember, r_username.as_deref()),
+                save_summary(&r_target, r_shown.as_deref(), r_username.as_deref()),
+                save_detail(&r_target, &r_remember, r_shown.as_deref()),
+            )
+        };
+        let (question, summary, detail) = (
+            self.built(&question, false),
+            self.built(&summary, false),
+            self.built(&detail, false),
         );
         // no task asks: the card says what it is itself (task_id "", so no task line is drawn under it)
         let id = self.hidden_question(
@@ -412,11 +422,15 @@ impl Gateway {
             seal.used = false;
             return Ok(None);
         };
-        let identifier =
-            !target.starts_with("app:") && ferb_sanitize::identifier_kind(value.expose()).is_some();
+        // a named secret stays under his name, whatever it looks like: nothing fills it by itself (GATE-634)
+        let identifier = !named
+            && !target.starts_with("app:")
+            && ferb_sanitize::identifier_kind(value.expose()).is_some();
         let (target, name) = (target.to_string(), remember.to_string());
         tokio::task::spawn_blocking(move || {
-            if identifier {
+            if named {
+                store.remember_named(&name, &value)
+            } else if identifier {
                 store.remember_identifier(&name, &value)
             } else {
                 store.remember(&name, &target, &value, &[], None)

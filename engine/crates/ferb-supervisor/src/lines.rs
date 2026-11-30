@@ -80,6 +80,23 @@ pub fn login_box(place: &str) -> String {
     )
 }
 
+/// GATE-634: the private box is open for a secret saved under the owner's own `name` for it.
+pub fn named_box(name: &str) -> String {
+    format!(
+        "Type your {name} in the private box below. It goes only to your Mac's Keychain, never into this chat."
+    )
+}
+
+/// GATE-634: the line posted once a secret is saved under the owner's own name.
+pub fn named_saved(name: &str) -> String {
+    format!("Saved “{name}” in your Mac's Keychain. FERB fills it in only where you say it's for.")
+}
+
+/// GATE-634: the line posted when the owner typed it but it couldn't be saved (`why`: the store's words).
+pub fn named_not_saved(name: &str, why: &str) -> String {
+    format!("Your {name} wasn't saved: {why}.")
+}
+
 /// GATE-629: the box couldn't be opened (`why`: the daemon's words).
 pub fn login_box_failed(place: &str, why: &str) -> String {
     format!("I couldn't open the private box for {place}: {why}.")

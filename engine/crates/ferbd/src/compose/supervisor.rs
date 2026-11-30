@@ -1828,23 +1828,27 @@ impl Daemon for SupDaemon {
             let shown_place =
                 ferb_gateway::hidden_words::secret_place(&ask.place, ask.shown.as_deref());
             use ferb_gateway::gateway::HiddenError;
+            use ferb_supervisor::lines;
+            // GATE-634: a secret saved under the owner's own name is told by his name for it
+            let named = ask.place == ferb_supervisor::flow::NAMED_PLACE;
+            let not_saved = |why: &str| {
+                if named {
+                    lines::named_not_saved(&ask.name, why)
+                } else {
+                    lines::login_not_saved(&shown_place, why)
+                }
+            };
             let (state, line) = match saved {
+                Some(Ok(Some(_))) if named => ("saved", Some(lines::named_saved(&ask.name))),
                 Some(Ok(Some(any_site))) => (
                     "saved",
-                    Some(ferb_supervisor::lines::login_saved(&shown_place, &ask.name, any_site)),
+                    Some(lines::login_saved(&shown_place, &ask.name, any_site)),
                 ),
                 Some(Ok(None)) => ("declined", None),
-                Some(Err(HiddenError::Refused(why))) => (
-                    "refused",
-                    Some(ferb_supervisor::lines::login_not_saved(&shown_place, &why)),
-                ),
-                Some(Err(HiddenError::Failed(_))) | None => (
-                    "failed",
-                    Some(ferb_supervisor::lines::login_not_saved(
-                        &shown_place,
-                        "the Keychain couldn't be reached",
-                    )),
-                ),
+                Some(Err(HiddenError::Refused(why))) => ("refused", Some(not_saved(&why))),
+                Some(Err(HiddenError::Failed(_))) | None => {
+                    ("failed", Some(not_saved("the Keychain couldn't be reached")))
+                }
                 Some(Err(HiddenError::Cancelled)) => ("cancelled", None),
             };
             journal.note(
@@ -1868,6 +1872,15 @@ impl Daemon for SupDaemon {
             }
         });
         Ok(())
+    }
+    /// GATE-634: whether `name` is saved for `place`, from the saved names (the store's inventory: never a value).
+    fn secret_saved(&self, place: &str, name: &str) -> Result<bool, String> {
+        let unreadable = || "FERB's saved secrets can't be read right now".to_string();
+        let store = self.tools.owner_secrets().ok_or_else(unreadable)?;
+        let entries = store.inventory().map_err(|_| unreadable())?;
+        Ok(entries.iter().any(|e| {
+            e["place"] == place && e["name"] == name && e["unusable"] != Value::Bool(true)
+        }))
     }
     fn approval(&self, id: &str) -> Option<Approval> {
         self.gateway.approval(id)
@@ -2579,5 +2592,18 @@ mod ask_tests {
             || panic!("journaled"),
         );
         quiet.ask();
+    }
+}
+
+#[cfg(test)]
+mod named_tests {
+    /// GATE-634: the supervisor's place for a secret saved under the owner's own name is the store's record.
+    // decision: GATE-634
+    #[test]
+    fn the_named_place_is_the_stores_record() {
+        assert_eq!(
+            ferb_supervisor::flow::NAMED_PLACE,
+            ferb_identity::owner_secrets::NAMED
+        );
     }
 }

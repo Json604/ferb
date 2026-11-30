@@ -22,18 +22,21 @@ pub const PLANNER_SCOPES: [&str; 2] = ["task:read", "trail:read"];
 
 /// The front door's own tools (kb/plans/front-door.md, step 5): its hand-off, control, question and side-entry calls,
 /// each taking the matching part of the planner's answer form and checked by the supervisor's own checks
-/// (`Inner::front_call`); `chat.save_login` (GATE-629) opens FERB's hidden input to save a login when the message's
-/// turn ends. Offered beside the lookups only to the front door's grant; sorted.
+/// (`Inner::front_call`); `chat.save_login` (GATE-629) and `chat.save_secret` (GATE-634) open FERB's hidden input to
+/// save a login or a secret under the owner's own name when the message's turn ends; `chat.show_secret` (GATE-634)
+/// posts a card that shows a saved secret to the owner once he unlocks it. Offered beside the lookups only to the front door's grant; sorted.
 ///
-/// decision: ORCH-735, ORCH-736, GATE-629
-pub const FRONT_TOOLS: [&str; 7] = [
+/// decision: ORCH-735, ORCH-736, GATE-629, GATE-634
+pub const FRONT_TOOLS: [&str; 9] = [
     "chat.ask",
     "chat.control_task",
     "chat.dispatch_task",
     "chat.remember",
     "chat.save_login",
+    "chat.save_secret",
     "chat.schedule",
     "chat.set_reminder",
+    "chat.show_secret",
 ];
 /// The front door's write scope, beside [`PLANNER_SCOPES`]: its grant may call [`FRONT_TOOLS`].
 pub const FRONT_SCOPES: [&str; 1] = ["chat:act"];

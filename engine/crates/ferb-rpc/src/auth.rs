@@ -259,6 +259,9 @@ pub const METHODS: &[Method] = &[
     // IDENTIFIER_ADDITIONS names them.
     m("secrets.mask", &[Role::Cli], true),
     m("secrets.saved", &[Role::Cli], true),
+    // GATE-634: the owner's own look at a saved secret (FERB.app's card, a phone's after its lock). Not Python's:
+    // SECRET_SHOW_ADDITIONS.
+    m("secrets.show", &[Role::Cli], true),
     m("secrets.unmask", &[Role::Cli], true),
     m("seen.image", &[Role::Cli], true),
     m("seen.list", &[Role::Cli], true),
@@ -305,6 +308,10 @@ pub const STAGE2_ADDITIONS: [&str; 6] = [
     "chat.entries.page",
     "chat.entries.watch",
 ];
+
+/// GATE-634: the owner's own look at one saved secret, after Touch ID or his Mac's password in FERB.app, or his
+/// phone's lock. FERB.app's own (`app_only`); a phone reaches it by class (sensitive). Not Python's.
+pub const SECRET_SHOW_ADDITIONS: [&str; 1] = ["secrets.show"];
 
 /// RUN-497: the owner started typing in FERB's chat: the front door's runtime made ready ahead (a spare Codex program,
 /// ORCH-764). FERB.app's own (`app_only`); a phone reaches it by class. Not Python's.
