@@ -865,3 +865,81 @@ fn front_window_wiring() {
         )
     );
 }
+
+/// T-1358: an app that updated itself in place (its bundle's own files changed, which the installs watcher never
+/// reports) is read again from its Info.plist into the device profile: its version and scripting change, what was
+/// learned about it (accessibility support) stays; an unchanged app and one gone from its path are left as they were;
+/// clients are told once with the bundle ids.
+#[test]
+fn an_app_updated_in_place_is_read_again_into_the_device_profile() {
+    use ferb_device::profile::{DeviceProfile, ProfileStore};
+    let home = Home::new("[device]\nid = \"dev-1\"\n");
+    let app = |id: &str, version: &str, path: &str| {
+        let mut a = AppInfo::new(id, id, version, path, false);
+        a.ax_support = "good".into();
+        a
+    };
+    let profile = DeviceProfile {
+        device_id: "dev-1".into(),
+        os: "macOS".into(),
+        os_version: "27.2".into(),
+        scanned_at: "2026-11-27T13:46:00+05:30".into(),
+        apps: vec![
+            app(
+                "com.google.Chrome",
+                "157.0.8103.79",
+                "/Applications/Google Chrome.app",
+            ),
+            app("com.apple.Notes", "4.11", "/System/Applications/Notes.app"),
+            app("com.example.Gone", "1.0", "/Applications/Gone.app"),
+        ],
+        browsers: vec![],
+    };
+    let store = ProfileStore::new(&home.host.home);
+    store.save(&profile, "test").unwrap();
+    let read = |p: &std::path::Path| -> Option<AppInfo> {
+        match p.to_str()? {
+            "/Applications/Google Chrome.app" => Some(AppInfo::new(
+                "com.google.Chrome",
+                "Google Chrome",
+                "158.0.8127.37",
+                "/Applications/Google Chrome.app",
+                true,
+            )),
+            "/System/Applications/Notes.app" => Some(AppInfo::new(
+                "com.apple.Notes",
+                "com.apple.Notes",
+                "4.11",
+                "/System/Applications/Notes.app",
+                false,
+            )),
+            _ => None,
+        }
+    };
+    let changed = ferb_daemon::areas_b::desktop::refresh_app_versions(&home.host, &read).unwrap();
+    assert_eq!(changed, vec!["com.google.Chrome".to_string()]);
+    let now = store.load("dev-1").unwrap().unwrap();
+    let chrome = now.app("com.google.Chrome").unwrap();
+    assert_eq!(
+        (chrome.version.as_str(), chrome.scriptable),
+        ("158.0.8127.37", true)
+    );
+    assert_eq!(chrome.ax_support, "good", "what was learned about it stays");
+    assert_eq!(now.app("com.apple.Notes").unwrap().version, "4.11");
+    assert!(
+        now.app("com.example.Gone").is_some(),
+        "one gone from its path is the watcher's"
+    );
+    let told: Vec<Value> = home
+        .events()
+        .into_iter()
+        .filter(|e| e.to_string().contains("device.changed"))
+        .collect();
+    assert_eq!(told.len(), 1, "{told:?}");
+    // nothing changed the second time: nothing saved, nobody told
+    assert!(
+        ferb_daemon::areas_b::desktop::refresh_app_versions(&home.host, &read)
+            .unwrap()
+            .is_empty()
+    );
+}

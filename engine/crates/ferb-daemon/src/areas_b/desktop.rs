@@ -734,6 +734,53 @@ pub fn app_changed(
     Ok(())
 }
 
+/// T-1358: the apps already in the device profile whose version (or scripting) changed on disk, read again from each
+/// app's own Info.plist (`read`): an app that updated itself in place (Chrome, a launcher) changes files inside its
+/// bundle, which the installs watcher never reports. Their entries are replaced and clients told (`device.changed`);
+/// an app gone from its path is left to the watcher. The bundle ids changed; nothing when there is no profile.
+pub fn refresh_app_versions(
+    host: &Host,
+    read: &dyn Fn(&Path) -> Option<AppInfo>,
+) -> Result<Vec<String>, HandlerError> {
+    let Some(did) = host
+        .get("device", "id")?
+        .filter(ferb_py::value::truthy)
+        .map(|v| ferb_py::value::py_str(&v))
+    else {
+        return Ok(Vec::new());
+    };
+    let store = ProfileStore::new(&host.home);
+    let fault = |e: std::io::Error| refusal(e.to_string());
+    let Some(mut profile) = store.load(&did).map_err(fault)? else {
+        return Ok(Vec::new());
+    };
+    let mut changed = Vec::new();
+    for app in profile.apps.iter_mut() {
+        let Some(now) = read(Path::new(&app.path)) else {
+            continue;
+        };
+        if now.bundle_id == app.bundle_id
+            && (now.version != app.version || now.scriptable != app.scriptable)
+        {
+            changed.push(app.bundle_id.clone());
+            // what was learned about the app (its accessibility support) stays
+            app.version = now.version;
+            app.scriptable = now.scriptable;
+            app.name = now.name;
+        }
+    }
+    if !changed.is_empty() {
+        store
+            .save(&profile, &format!("apps updated: {}", changed.join(", ")))
+            .map_err(fault)?;
+        host.publish(
+            "device.changed",
+            json!({"change": "updated", "bundle_ids": changed}),
+        );
+    }
+    Ok(changed)
+}
+
 /// desktop.py `_app_window` (D26, D29): the gateway's first look at a Mac app a worker started on: one background
 /// picture of its window, or None (no Mac driver, or nothing to take under mac.snapshot's image rules).
 pub async fn app_window(

@@ -17411,3 +17411,24 @@ table is Python's plus the named additions (counts +1). The table had to stay so
 typing, not after clearing within 30 s, not for a space alone, again past 30 s. Engine fmt and lint clean.
 
 **Unverified.** No live measurement of the first reply after a break with the word sent; the phones don't send it.
+
+## 2026-11-30 · 317 · Apps that update themselves in place are read again into the device profile (T-1358)
+
+**Why.** `ferb doctor` said "0 added, 0 removed, 2 changed since last scan" (Chrome 157 → 158, Epic Games Launcher). The
+installs watcher reports only an app bundle appearing or disappearing at the top of an app folder. An updater that
+rewrites files inside the bundle is never seen, so the profile (which learned cards read for app versions) kept the old
+version until setup ran again.
+
+**What.** `desktop::refresh_app_versions(host, read)`: for each app already in the profile, its Info.plist is read
+again (`ferb_device::scan::read_app`). A changed version or scripting replaces those fields (and the name), keeping what
+was learned (accessibility support). The profile is saved with "apps updated: …" in its history and `device.changed`
+told once. An app gone from its path is left to the watcher. The composition runs it a minute after the start and every
+6 hours (`app_versions`, through `spawn_loop`), on the real Mac only: a file read per app, no model call. The watcher is
+unchanged, so no new perception events.
+
+**Evidence.** b_desktop `an_app_updated_in_place_is_read_again_into_the_device_profile`: Chrome's version and scripting
+updated, its ax_support kept, an unchanged app and a gone one left, one `device.changed`, nothing saved a second time.
+loops_supervised passes; fmt and lint clean.
+
+**Unverified.** Live: after the next install, the doctor's device-profile line should read "up to date" about a minute
+after the start.

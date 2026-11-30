@@ -132,6 +132,29 @@ pub fn start(d: &Arc<Daemon>) {
         });
     }
 
+    // T-1358: apps that updated themselves in place, read again into the device profile a minute after the start and
+    // every 6 hours (the installs watcher sees only bundles added or removed); code only, a file read per app
+    if d.opts.native {
+        let host = d.b.deps.host.clone();
+        d.spawn_loop("app_versions", move |_| {
+            let host = host.clone();
+            async move {
+                tokio::time::sleep(Duration::from_secs(60)).await;
+                loop {
+                    let h = host.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        ferb_daemon::areas_b::desktop::refresh_app_versions(
+                            &h,
+                            &ferb_device::scan::read_app,
+                        )
+                    })
+                    .await;
+                    tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+                }
+            }
+        });
+    }
+
     // the memory: the search re-index, the embedder, the hourly pass (distill, cards, playbooks, the profile)
     if d.opts.memory_loops {
         super::memory_loops::start(d);
