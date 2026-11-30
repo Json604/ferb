@@ -72,10 +72,13 @@ fn file_text(cfg: &Config) -> Option<String> {
         .then(|| std::fs::read_to_string(&cfg.path).unwrap())
 }
 
+/// The home's files as Python left them. DMN-623 (T-1355; a named difference from Python): FERB also keeps what it
+/// last wrote to config.toml beside it (`WRITTEN_FILE`), which Python never had; it is left out of the comparison.
 fn names(home: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(home)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n != ferb_core::config::WRITTEN_FILE)
         .collect();
     names.sort();
     names
