@@ -75,6 +75,9 @@ const GROUP_A: [&str; 26] = [
     "chat.history.days",
 ];
 
+#[path = "../../ferb-daemon/tests/b_support/agy.rs"]
+mod agy;
+
 // decision: APP-926, APP-941
 /// A recorded answer with the named differences applied (and insomnia mode's settings, T-1274): the owner-facing words that spoke of AI
 /// (`named_diffs::APP_926`), and Jev's days, which FERB no longer lists as a setting (in `settings.get`'s values and in
@@ -83,6 +86,8 @@ fn as_named(line: String) -> String {
     let line = named_diffs::APP_926
         .iter()
         .fold(line, |s, (python, rust)| s.replace(python, rust));
+    // decision: RUN-492 — agy, a runtime Python never had, in the runtimes' list and status
+    let line = agy::agy_added(&line).unwrap_or(line);
     if !line.contains("retention.decision_days") {
         return line;
     }
@@ -469,6 +474,11 @@ fn b_fix(request: &str, python: &str) -> Option<String> {
             logins.insert(
                 "how".into(),
                 json!(ferb_daemon::areas_a::records::SAVED_LOGINS_HOW),
+            );
+            // decision: GATE-634: and where FERB keeps them, the Keychain's own protection
+            logins.insert(
+                "keychain".into(),
+                json!(ferb_daemon::areas_a::records::KEYCHAIN_FACT),
             );
         }
         return Some(ferb_py::json::dumps(&line));

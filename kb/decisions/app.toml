@@ -4180,7 +4180,8 @@ paths = ["apps/mac/FERBNotch/Sources/FERBNotch/MenuBarIcon.swift"]
 title = "A fresh chat page after a 4-hour break, never at a clock hour; earlier pages easy to reach"
 by = "owner"
 date = 2026-11-18
-status = "active"
+status = "superseded"
+superseded_by = "APP-1155"
 words = "i agree with you here and 4 sounds good. jsut make sure going back to previosu chats is easy and the chats days connects are easy to see too"
 words_source = "Owner 2026-11-18, to the proposal of a fresh page after a long break (4 hours suggested) in place of midnight or 4 am, which he called biased towards him."
 rule = "The chat's page changes only when the owner comes back after 4 hours without his own activity, on the Mac and the phones alike; never while he works, at any hour. FERB's own posts in the break do not keep the old page. Going back to earlier pages is easy, and how the pages follow each other and which day each belongs to is easy to see."
@@ -5011,3 +5012,14 @@ rule = "For RUN-492. Where the daemon finds agy (its runtimes.status row usable)
 why = "The owner, on the agy adapter: \"merge it when its done and i'll try\"."
 paths = ["apps/mac/FERBNotch/Sources/FERBNotch/SetupView.swift"]
 live = ["LIVE-1239"]
+
+[APP-1155]
+title = "The 4-hour chat page is dropped: the chat keeps its calendar days"
+by = "owner"
+date = 2026-11-30
+status = "active"
+supersedes = ["APP-967"]
+words = "- T-1269: chat pages follow your 4-hour breaks. - dropped"
+words_source = "Owner 2026-11-30, on a list of open work; on 2026-11-19 he had said of it \"im no too confident in it as of now\", which was never recorded."
+rule = "APP-967's fresh chat page after a 4-hour break is not built. FERB.app and the phones keep filing the chat by calendar day as they do now (ChatBody.swift, PHN-697); T-1269 is closed."
+untestable = "A decision not to build something: today's calendar-day pages are unchanged."

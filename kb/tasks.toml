@@ -610,14 +610,6 @@ why = "PHN-649: the coordinating agent set 120 s (statement_age_s) as the bound 
 decisions = ["PHN-649"]
 ask = "When you open FERB on the phone, your fingerprint unlocks it at once and the Mac is told when the phone reaches it. If the phone takes longer than 2 minutes to reach your Mac, FERB asks for your fingerprint once more. Is 2 minutes right, or should it be shorter or longer?"
 
-[T-1269]
-title = "The chat's pages follow the owner's breaks (4 hours), decided once on the Mac"
-area = "app"
-kind = "build"
-status = "open"
-why = "APP-967. FERB.app files the chat by calendar day and jumps at midnight (ChatBody.swift:22-27); the phones hold the day (PHN-697). The engine decides a message's page once, when written (store, chat.history paging); the home page's last-time line; history shows pages under their dates."
-decisions = ["APP-967", "PHN-697"]
-
 [T-1272]
 title = "Later, to be planned first: control a terminal or join a running agent session from the phone"
 area = "phone"

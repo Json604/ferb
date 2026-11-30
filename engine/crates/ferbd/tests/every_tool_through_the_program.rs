@@ -146,6 +146,9 @@ fn calls() -> Vec<(&'static str, Value, Expect, &'static str)> {
         ("chat.remember", json!({"forget": [{"item_id": "m-1", "quote": "forget that"}]}), Reaches(NO_TURN), "read"),
         // GATE-629: the owner's own login save, the same way in
         ("chat.save_login", json!({"destination": "github.example", "name": "test"}), Reaches(NO_TURN), "read"),
+        // GATE-634: a secret saved under the owner's own name, and one shown back to him
+        ("chat.save_secret", json!({"name": "home wifi"}), Reaches(NO_TURN), "read"),
+        ("chat.show_secret", json!({"name": "home wifi", "site": ""}), Reaches(NO_TURN), "read"),
         ("chat.schedule", json!({"show_schedules": true}), Reaches(NO_TURN), "read"),
         ("chat.set_reminder", json!({"reminder_cancels": [{"id": "r-1", "quote": "cancel it"}]}), Reaches(NO_TURN), "read"),
         ("memory.read", json!({}), Works, "read"),

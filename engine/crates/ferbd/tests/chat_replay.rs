@@ -20,7 +20,7 @@ mod entry_rules;
 // the deliberate prompt changes since the recording (ENG-6, engine/fixtures/catalog/prompt_changes.json)
 #[path = "../../ferb-supervisor/tests/common/prompt_changes.rs"]
 mod prompt_changes;
-// the deliberate differences RUN-465 and ORCH-650 (tests/common/named_diffs.rs of ferb-supervisor)
+// the deliberate differences RUN-465, ORCH-650 and ORCH-773 (tests/common/named_diffs.rs of ferb-supervisor)
 #[path = "../../ferb-supervisor/tests/common/named_diffs.rs"]
 mod named_diffs;
 
@@ -513,7 +513,7 @@ fn orch_764_golden(golden: Value) -> Value {
             fixture("supervisor/more_scenarios.json"),
         )
     });
-    named_diffs::orch_764_with(golden, &[chat, more])
+    named_diffs::orch_773(named_diffs::orch_764_with(golden, &[chat, more]))
 }
 
 /// The golden entries of every recorded scenario (`engine/fixtures/chat-entries/scenarios.json`, ferb-supervisor's
@@ -1853,7 +1853,7 @@ fn run_scenario(
 // decision: ENG-13
 #[test]
 fn the_recorded_chat_scenarios_through_the_program() {
-    let chat = named_diffs::orch_764(fixture("daemon/chat_scenarios.json"));
+    let chat = named_diffs::orch_773(named_diffs::orch_764(fixture("daemon/chat_scenarios.json")));
     let (_folder, run_root) = RunRoot::new(recorded_root_len(&chat));
     let answers = fixture("catalog/answer_schemas.json");
     let schemas: Map<String, Value> = answers["schemas"]
@@ -2059,15 +2059,16 @@ impl More {
         // refuses at admission, replays as one FERB publishes
         // and APP-926's (named_diffs::app_926): owner-facing words that spoke of AI, and ORCH-768's
         // (named_diffs::orch_764): a failed answer's first line says why
-        let more: Value = named_diffs::orch_764(named_diffs::app_926(
+        let more: Value = named_diffs::orch_773(named_diffs::orch_764(named_diffs::app_926(
             serde_json::from_str(
                 &serde_json::to_string(&fixture("supervisor/more_scenarios.json"))
                     .unwrap()
                     .replace("browser.download_finished", "timer.fired"),
             )
             .unwrap(),
-        ));
-        let chat = named_diffs::orch_764(fixture("daemon/chat_scenarios.json"));
+        )));
+        let chat =
+            named_diffs::orch_773(named_diffs::orch_764(fixture("daemon/chat_scenarios.json")));
         let (_folder, run_root) = RunRoot::new(recorded_root_len(&chat));
         let answers = fixture("catalog/answer_schemas.json");
         let schemas: Map<String, Value> = answers["schemas"]
@@ -2256,7 +2257,7 @@ struct Stage2 {
 }
 
 fn stage2() -> Stage2 {
-    let chat = named_diffs::orch_764(fixture("daemon/chat_scenarios.json"));
+    let chat = named_diffs::orch_773(named_diffs::orch_764(fixture("daemon/chat_scenarios.json")));
     let (folder, run_root) = RunRoot::new(recorded_root_len(&chat));
     let sc = scenario(&chat, "plain_reply");
     let root = PathBuf::from(&run_root.root);
