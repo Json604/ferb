@@ -45,7 +45,7 @@ fn dumps_f(v: Option<f64>) -> Value {
         .map_or(Value::Null, Value::Number)
 }
 
-// decision: RUN-404, RUN-405, RUN-417, RUN-422, RUN-423, RUN-428, RUN-429, RUN-436, RUN-437, RUN-438, RUN-460, RUN-461, RUN-462, RUN-463
+// decision: RUN-404, RUN-405, RUN-417, RUN-422, RUN-423, RUN-428, RUN-429, RUN-436, RUN-437, RUN-438, RUN-500, RUN-461, RUN-462, RUN-463
 #[test]
 fn tables_match_python() {
     let fx = fixture("tables.json");
@@ -166,7 +166,19 @@ fn tables_match_python() {
             row[4].as_bool().unwrap(),
             opt_str(&row[5]),
         );
-        check(&format!("effort {row}"), json!(got), &row[6], &mut failures);
+        // decision: RUN-500 (owner, 2026-11-30; a named difference from Python): the front door (supervisor mode,
+        // planner) takes only its own role's effort, else low; Python gave it the connection's when the role had none
+        let want = if row[3] == "supervisor"
+            && row[4] == true
+            && catalog::role_effort(&c, row[1].as_str().unwrap(), "orchestrator")
+                == catalog::configured_effort(&c, row[1].as_str().unwrap())
+            && !catalog::configured_effort(&c, row[1].as_str().unwrap()).is_empty()
+        {
+            json!(catalog::ONE_TURN_EFFORT)
+        } else {
+            row[6].clone()
+        };
+        check(&format!("effort {row}"), json!(got), &want, &mut failures);
         n += 1;
     }
     for row in fx["effort_problem"].as_array().unwrap() {

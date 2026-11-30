@@ -706,8 +706,17 @@ impl Runtimes {
     /// and a run token; its tool names are no setting of the program) and asked to `prepare`. No model call. For the
     /// owner starting to type in FERB's chat when none is ready (`runtimes.prepare`, RUN-497).
     pub fn prepare_front_door(&self) -> Result<(), RuntimeError> {
+        // decision: RUN-500 — the front door's own tools: agy declares each one in its program's agent file, so a
+        // program started ahead with none never matched the run that followed (a 3.4 s start every time)
+        use ferb_orchestrator::lookups::{FRONT_DIRECT, FRONT_TOOLS, PLANNER_TOOLS};
+        let tools: Vec<String> = PLANNER_TOOLS
+            .iter()
+            .chain(FRONT_TOOLS.iter())
+            .chain(FRONT_DIRECT.iter())
+            .map(|n| n.to_string())
+            .collect();
         let (_, built) =
-            self.make_runtime("orchestrator", "supervisor", &[], &Value::Null, None)?;
+            self.make_runtime("orchestrator", "supervisor", &tools, &Value::Null, None)?;
         built.adapter.prepare(true);
         Ok(())
     }

@@ -17764,3 +17764,33 @@ the API routes get FERB's schemas as before.
 ferbd's host tests pass.
 
 **Unverified.** Whether Gemini accepts every other schema of FERB's tools: the refusal named only this one. LIVE-1239.
+
+## 2026-11-30 · 327 · Codex's and agy's front door: no refused calls, its own effort, agy warmed with its tools (RUN-500)
+
+**Why.** The owner: "codex took 14secodns ... i think theres somethign wrong in both agy adn codex implemetation,
+cause claude is fast af". An outside review (carbon) listed causes; the coordinator checked them. On his records, two
+of three Codex turns had their first call refused and rewritten: "stop" sent {"control": {"action": "stop"}} without
+task_id (4 model requests, 14.6 s); "add 500 for snacks" named its result "Result d0327…" (the 327-token hand-off
+written twice, 15.4 s).
+
+**What.** front_door::part_of folds a flat task_id and action into control (the tool's schema lists them); turn.rs
+reads "Result <id>" and "Result id: <id>" as the id. catalog::run_effort: the front door takes only its own role's
+effort, else low (his [efforts] agy = "medium" had made agy think at medium on every reply). prepare_front_door builds
+the program started ahead with the front door's tools (PLANNER_TOOLS, FRONT_TOOLS, FRONT_DIRECT): agy's spare is keyed
+on its agent file, which lists them, so a warm-up with none never matched (a 3.4 s start every cold reply). agy's
+session timing step is new_session ("session" is a word the trace redactor hides).
+
+**Tried and taken out.** Ending the front door's run on an accepted stop, reminder, memory or schedule call (one model
+round less): the recorded "a reminder and a memory in one message" and "stop all tasks" make their calls one after
+another, so the second was lost. Next: a stop takes effect when it is accepted instead.
+
+**Not done.** Narrowing Codex's RUST_LOG=trace: the catalog guard reads Codex's request log line, and which module
+writes it isn't recorded; a wrong guess would turn the guard off. Needs one Codex run against a stand-in server.
+
+**Named difference (ENG-6).** tables.rs: Python's front door took the connection's effort when its role had none.
+
+**Evidence.** ferb-runtimes, ferb-gateway front_door_tools, ferb-supervisor front_door (a_control_given_flat_is_the_
+control), front_door_input, prompts, ferb-daemon b_runtimes.
+
+**Unverified.** The time saved, live (estimate on his records: "stop" on Codex 14.6 s to about 4-5 s; "add 500" 15.4 s
+to about 8-9 s; agy about 7 s less thinking per request and 3.4 s less on a cold reply).

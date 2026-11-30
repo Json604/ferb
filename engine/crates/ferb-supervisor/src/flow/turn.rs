@@ -1189,6 +1189,15 @@ impl Inner {
             }
             // ORCH-777: a hand-off may name FERB's reply by its tag (the entry), as well as a result
             let handed = |v: &mut String| {
+                // RUN-500: a result named as its line shows it ("Result <id>", "Result id: <id>") is that id
+                let bare = ferb_orchestrator::py::strip(v);
+                let bare = bare
+                    .strip_prefix("Result id:")
+                    .or_else(|| bare.strip_prefix("Result "))
+                    .map(|b| ferb_orchestrator::py::strip(b).to_string());
+                if let Some(b) = bare.filter(|b| !b.is_empty()) {
+                    *v = b;
+                }
                 if let Some(id) = self
                     .tagged_in(turn, v, Named::Result)
                     .or_else(|| self.tagged_in(turn, v, Named::Entry))

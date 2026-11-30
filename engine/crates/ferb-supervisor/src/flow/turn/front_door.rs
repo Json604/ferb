@@ -113,6 +113,8 @@ pub fn arguments_of(tool: &str) -> Option<&'static [&'static str]> {
         ],
         CONTROL => &[
             "control",
+            "task_id",
+            "action",
             "answer_question",
             "conversation_changes",
             "answers_question",
@@ -259,6 +261,13 @@ pub fn part_of(tool: &str, arguments: &Value) -> Result<SupervisorOutcome, Strin
     }
     // decision: ORCH-777 — the rare fields a call left out get their "not given" value before the form's check
     let mut given = given;
+    // decision: RUN-500 — a control given flat (task_id and action beside the rest, as a model may send it) is the
+    // control; the call's own control object wins
+    if tool == CONTROL && !given.contains_key("control") {
+        if let (Some(task), Some(action)) = (given.remove("task_id"), given.remove("action")) {
+            given.insert("control".into(), json!({"task_id": task, "action": action}));
+        }
+    }
     with_defaults(tool, &mut given);
     let given = given;
     let said = |key: &str| -> Result<String, String> {

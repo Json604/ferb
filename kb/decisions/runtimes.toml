@@ -542,7 +542,8 @@ paths = ["ferb/runtimes/codex_stream.py::events", "ferb/runtimes/codex_exec.py::
 title = "The planner runs at low effort unless the owner picks one; Claude Code's planner too"
 by = "owner"
 date = 2026-11-10
-status = "active"
+status = "superseded"
+superseded_by = "RUN-500"
 words = "Low by default, changeable (Recommended)"
 words_source = "Owner 2026-11-10, the option chosen when asked what effort the planner should use once effort is a setting"
 rule = "The planner stays on low effort unless the owner picks a level for it under Advanced (or for its connection). Claude Code's planner, which ran at Claude Code's default because no effort was sent, is set to low too. The owner's setting, when made, always wins."
@@ -947,3 +948,15 @@ rule = "For RUN-492. Gemini refuses a function declaration whose enum holds an e
 why = "The owner's first agy message failed: INVALID_ARGUMENT, schedule_changes ... timing.repeat.enum[0]: cannot be empty."
 paths = ["engine/crates/ferb-runtimes/src/mcp_bridge.rs", "engine/crates/ferb-runtimes/src/agy/mod.rs", "engine/crates/ferbd/src/host.rs"]
 live = ["LIVE-1239"]
+
+[RUN-500]
+title = "The front door's effort is its own or low; its refused calls fixed; agy warmed with its tools"
+by = "owner"
+date = 2026-11-30
+status = "active"
+supersedes = ["RUN-460"]
+words = "ok lets do its fixes"
+words_source = "Owner 2026-11-30, on the agent's check of an outside review of Codex's and agy's speed; the agent had named the effort change as needing his yes."
+rule = "The front door (the planner role) runs at the effort set for that role under Advanced, else low; a connection's effort applies to its workers and checker, not the front door. A control given flat (task_id, action) is the control; a result named \"Result <id>\" is that id. The front door's program started ahead declares its tools (agy keys on them). agy's timing step is new_session."
+paths = ["engine/crates/ferb-runtimes/src/catalog.rs", "engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/crates/ferb-daemon/src/areas_b/runtimes/mod.rs"]
+live = ["LIVE-1239", "LIVE-1241"]

@@ -2287,3 +2287,27 @@ fn a_reply_that_isnt_words_is_refused() {
     .unwrap_err();
     assert!(err.contains("not: reply"), "{err}");
 }
+
+// decision: RUN-500 (live 2026-11-30: Codex sent {"control": {"action": "stop"}} and, another time, task_id and action
+// flat; each refusal cost a whole model request): a control given flat is the control
+#[test]
+fn a_control_given_flat_is_the_control() {
+    use ferb_supervisor::flow::turn::front_door::part_of;
+    let part = part_of(
+        "chat.control_task",
+        &json!({"task_id": "t-1", "action": "stop"}),
+    )
+    .unwrap();
+    let control = part.control.expect("the control");
+    assert_eq!(
+        (control.task_id.as_str(), control.action.as_str()),
+        ("t-1", "stop")
+    );
+    // the call's own control object wins over flat fields
+    let part = part_of(
+        "chat.control_task",
+        &json!({"control": {"task_id": "t-2", "action": "pause"}}),
+    )
+    .unwrap();
+    assert_eq!(part.control.unwrap().task_id, "t-2");
+}

@@ -188,7 +188,16 @@ fn each_front_tool_takes_the_matching_part_of_the_answer_form() {
         if let Some(schema) = schema {
             // decision: ORCH-777 — the tool may leave a form field optional (code fills it) and describe it; every
             // field, type and enum is still the form's, and nothing it requires is outside the form's required list
-            let (tool, form) = (lenient(&a.row["input_schema"]), lenient(&schema));
+            // RUN-500: control_task's flat task_id and action are the tool's own (folded into control by the front door)
+            let mut own = a.row["input_schema"].clone();
+            if let Some(props) = own.get_mut("properties").and_then(Value::as_object_mut) {
+                for extra in ["task_id", "action"] {
+                    if schema["properties"].get(extra).is_none() {
+                        props.shift_remove(extra);
+                    }
+                }
+            }
+            let (tool, form) = (lenient(&own), lenient(&schema));
             assert_eq!(
                 ferb_py::json::dumps(&tool),
                 ferb_py::json::dumps(&form),

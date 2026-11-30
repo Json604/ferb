@@ -701,6 +701,20 @@
      "why": {
       "type": "string",
       "description": "Optional short explanation of what this action does toward the owner's request."
+     },
+     "task_id": {
+      "type": "string",
+      "description": "The task to control, as the live tasks list names it (with action, in place of control)."
+     },
+     "action": {
+      "type": "string",
+      "enum": [
+       "stop",
+       "retry",
+       "continue",
+       "pause"
+      ],
+      "description": "What to do with task_id (with task_id, in place of control)."
      }
     },
     "title": "Input",

@@ -180,7 +180,8 @@ pub fn run_effort(
 ) -> Option<String> {
     if mode == "supervisor" {
         if planner {
-            let set = role_effort(cfg, name, "orchestrator");
+            // decision: RUN-500 — only the front door's own setting (Advanced); a connection's effort is its workers'
+            let set = role_row(cfg, name, "orchestrator", "effort").unwrap_or_default();
             return Some(if set.is_empty() {
                 ONE_TURN_EFFORT.into()
             } else {

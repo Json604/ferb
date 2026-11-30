@@ -97,7 +97,7 @@ pub enum Job {
 }
 
 /// The one decision of a call's [`Job`] (RUN-490's guard reads it for every call kind).
-// decision: RUN-460, ORCH-528, RUN-493 — the owner's chat turn is the planner's job, whichever form its run has
+// decision: RUN-500, ORCH-528, RUN-493 — the owner's chat turn is the planner's job, whichever form its run has
 pub fn job(role: &str, mode: &str, schema: &Value) -> Job {
     let base = role.split(':').next().unwrap_or_default();
     if mode == "worker" {

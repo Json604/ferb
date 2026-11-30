@@ -715,7 +715,7 @@ pub async fn start(
             return Err(RuntimeError::protocol("agy didn't open a session"));
         };
         run.lock().session = Some(id.to_string());
-        steps.mark("session");
+        steps.mark("new_session"); // RUN-500: "session" is a word the trace redactor hides
         let offered = offered(&Value::Object(session.clone()));
         let Some(model_id) = pick_model(&offered, &rt.model, rt.effort.as_deref()) else {
             return Err(RuntimeError::Protocol {

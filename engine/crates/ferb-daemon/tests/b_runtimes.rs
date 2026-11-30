@@ -1254,7 +1254,7 @@ fn every_model_call_on_every_runtime_has_a_fixed_cache_key_or_a_named_reason() {
 /// table states by hand is the one the build decides; and the call's site runs it through the shared path the table
 /// names. It failed before the fix on the front door (effort "low" and the 900 s limit with the owner's planner effort
 /// set), and would have on the task architect before RUN-490.
-// decision: RUN-460, RUN-462, ORCH-528, RUN-490, RUN-493
+// decision: RUN-500, RUN-462, ORCH-528, RUN-490, RUN-493
 #[test]
 fn every_model_call_gets_its_kinds_effort_and_limit_and_runs_through_a_shared_path() {
     use runtimes::cache::{self, Job, Path as Via};
