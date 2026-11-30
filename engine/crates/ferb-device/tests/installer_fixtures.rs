@@ -270,11 +270,10 @@ fn every_installer_scenario_matches_python() {
                 "{context}: clock"
             );
             let after = snap(&root);
-            assert_eq!(
-                changes(&before, &after),
-                expected_changes(&step["changes"]),
-                "{context}: files"
-            );
+            // DMN-623 (T-1355; a named difference from Python): FERB's copy of what it last wrote to config.toml
+            let mut made = changes(&before, &after);
+            made.retain(|k, _| !k.ends_with(ferb_core::config::WRITTEN_FILE));
+            assert_eq!(made, expected_changes(&step["changes"]), "{context}: files");
             steps += 1;
             events += step["events"].as_array().unwrap().len();
         }
