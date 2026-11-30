@@ -877,14 +877,6 @@ kind = "bug"
 status = "open"
 why = "2026-11-30 doctor: \"2 changed since last scan\" (Chrome 157→158, Epic Games Launcher). The app watcher rescans an app added or removed (desktop.rs app_changed), not a version change; learned cards keep the old version (app_versions). Rescan an app whose bundle changed."
 
-[T-1359]
-title = "Named secrets on the phones: the secret card, shown after the phone's own lock"
-area = "phone"
-kind = "build"
-status = "open"
-why = "GATE-634 part 2: the phones draw the secret card (design SecretCard.kt, its showcase) and call secrets.show with the phone's signed proof (sensitive class); the value shown 30 s in the ring, never stored, on a screen kept out of screenshots."
-decisions = ["GATE-634", "PHN-112", "PHN-110"]
-
 [T-1360]
 title = "Fill a named secret only where the owner names it for a place in his request (the visa answers)"
 area = "gateway"

@@ -17455,3 +17455,26 @@ guards were raised to that plus about 5%.
 
 **Unverified.** LocalAuthentication's prompt, the ring's drain and the clipboard clear were not run (no window, no
 Touch ID in tests). No model has called the new tools. Phones and filling are not built.
+
+## 2026-11-30 · 315 · Named secrets part 2: the phones show a saved secret after their own lock (branch named-secrets)
+
+**What (T-1359, GATE-634).**
+- Phone library: the secret card in the fold (`place`, `shown_place`, CARD_TYPES), passed below the answer;
+  `show_secret` signs `secrets.show` (the sensitive class, PHN-112/133); FFI mirror and wrapper.
+- Android: Why.SECRET ("Shows a saved secret from your Mac", new words for the owner's review), PhoneApi.showSecret,
+  FerbViewModel.showSecret (the value only to the card's callback; a refusal's own words on the card; offline and the
+  rest as the app's usual note), ResultShown.Secret, SecretRow (Show → the prompt → 30 s in the ring, Copy marks the clip
+  sensitive and clears it after 30 s if unchanged, Hide).
+- iPhone: the same, with SecretCardView in FerbDesign and UIPasteboard's own expiry (local only, 30 s).
+  Localizable.xcstrings regenerated (the one new line).
+- Engine: a secret card stands for code's line ("Your WiFi password is in the card below: it shows after Touch ID or your
+  Mac's password, or your phone's lock."), so a turn with only a card still draws it on the Mac and older apps read the
+  line.
+
+**Evidence (checkout, stand-ins).** Android FeaturesTest `a_saved_secret_comes_back_only_to_its_card_after_the_phones_own_prompt`
+(one SECRET prompt on the strong key, the signed call, the value never in UiState, the refusal's words, the card
+mapping): all 561 Android tests pass. iPhone FeaturesTests `testASavedSecretComesBackOnlyToItsCardAfterThePhonesOwnPrompt`:
+`build.sh test` succeeded. ferb-mobile tests pass; front_door's card test includes the line. fmt and portable pass.
+
+**Unverified.** No phone ran it: the prompts, the ring and the clipboard on a device are LIVE checks after the owner's
+OK. iPhone not drawn in a screenshot test.

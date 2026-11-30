@@ -233,6 +233,28 @@ final class FeaturesTests: XCTestCase {
         await eventually("marked") { phone.calls.contains("mark:c1") }
     }
 
+    /// A saved secret shown back (kb GATE-634): one prompt for the secret (the Face ID key where the phone has one), the
+    /// Mac's signed `secrets.show` for that one entry, the value only to the card's callback and never into the app's
+    /// state; a refusal says the Mac's words.
+    // decision: GATE-634, PHN-112, PHN-133
+    func testASavedSecretComesBackOnlyToItsCardAfterThePhonesOwnPrompt() async throws {
+        session.unlocked()
+        phone.secrets["named/WiFi password"] = "orange-kettle-42"
+        let vm = rig.model()
+        var value: String?
+        var why: String?
+        await vm.showSecret(place: "named", name: "WiFi password", shown: { value = $0 }, failed: { why = $0 }).value
+        XCTAssertEqual(value, "orange-kettle-42")
+        XCTAssertNil(why)
+        XCTAssertEqual(prompts.whys, [.secret])
+        XCTAssertEqual(prompts.signers.map(\.kind), [.strong])
+        XCTAssertTrue(phone.calls.contains("showSecret:named/WiFi password"), "\(phone.calls)")
+        XCTAssertFalse(String(describing: vm.ui).contains("orange-kettle"), "never in the app's state")
+        await vm.showSecret(place: "named", name: "bank PIN", shown: { value = $0 }, failed: { why = $0 }).value
+        XCTAssertEqual(why, "nothing is saved under that name for that place")
+        XCTAssertEqual(Why.secret.subtitleKey, "prompt_secret_subtitle")
+    }
+
     // decision: PHN-113, PHN-121, PHN-129, PHN-11, PHN-516, PHN-521
     func testAKeyPlaceAsksForFaceIdForItsPathAndItsFileGoesWhenTheOwnerIsBack() async throws {
         session.unlocked()

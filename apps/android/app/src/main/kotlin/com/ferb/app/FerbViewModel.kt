@@ -2262,6 +2262,26 @@ class FerbViewModel(
         return { p.signer(kind, why) }
     }
 
+    /**
+     * A saved secret shown back to the owner (kb GATE-634): one prompt (the fingerprint-only key where the phone has
+     * one), then the Mac's signed `secrets.show`. The value goes only to [shown], which the card holds while it shows;
+     * it is never kept in the app's state. [failed]: the Mac's words when it refused ("" when he cancelled, or when the
+     * app's own note says why).
+     */
+    fun showSecret(place: String, name: String, shown: (String) -> Unit, failed: (String) -> Unit) = busy("secret:$place/$name", tap = true) {
+        val signer = freshSigner(Why.SECRET) ?: return@busy
+        when (val r = unlocker.run { api.showSecret(place, name, signer()) }) {
+            is Outcome.Ok -> shown(r.value)
+            is Outcome.Failed -> when (val e = r.error) {
+                // the Mac's own words on the card ("nothing is saved under that name for that place")
+                is FerbException.Refused, is FerbException.NotFound -> failed(e.detail ?: "")
+                is FerbException.NotSigned -> failed("")
+                // offline, pair again, …: the app's own note, the card kept as it was
+                else -> { failed(""); failed(e) }
+            }
+        }
+    }
+
     fun setSwitch(key: String, on: Boolean) = setSetting(key, if (on) "true" else "false")
 
     fun setDays(key: String, text: String) {

@@ -843,7 +843,9 @@ private fun AnswerRow(vm: FerbViewModel, row: ChatRow.Answer, host: Host) {
                 }
             }
         }
-        if (a.below.isNotEmpty()) Column(Modifier.padding(end = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { for (c in a.below) ResultCard(c) }
+        if (a.below.isNotEmpty()) Column(Modifier.padding(end = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (c in a.below) if (c is com.ferb.design.components.ResultShown.Secret) SecretRow(vm, c) else ResultCard(c)
+        }
         if (a.sites.isNotEmpty()) SitesChip(a.sites, onOpen = { h -> com.ferb.app.model.Present.siteLink(h)?.let { runCatching { uri.openUri(it) } } },
             onAll = { vm.show(Sheet.Sites(row.key)) })
         // FERB.app's page buttons (Memory, Settings → Phone) open pages the phone doesn't have: not drawn, never a
@@ -1147,3 +1149,61 @@ private fun ScreenUseCard(vm: FerbViewModel, ui: UiState) {
 
 /** A relay's address as the row shows it: its host. */
 fun host(url: String): String = url.substringAfter("://").substringBefore('/').substringBefore('?')
+
+/**
+ * A saved secret the owner asked to see (kb GATE-634; FERB.app's SecretCardLive): Show asks the phone's own prompt, then
+ * the Mac's signed `secrets.show`; the value shows 30 s in the draining ring with Copy and Hide, held only here and
+ * dropped when it hides or the card leaves the screen. Copy marks the clip sensitive and takes it off after 30 s if it is
+ * still there.
+ */
+@Composable
+internal fun SecretRow(vm: FerbViewModel, card: com.ferb.design.components.ResultShown.Secret) {
+    var phase by remember { mutableStateOf<com.ferb.design.components.SecretPhase>(com.ferb.design.components.SecretPhase.Kept) }
+    var copied by remember { mutableStateOf(false) }
+    var now by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val shown = phase as? com.ferb.design.components.SecretPhase.Shown
+    LaunchedEffect(shown) {
+        val until = shown?.untilMs ?: return@LaunchedEffect
+        while (System.currentTimeMillis() < until) {
+            now = System.currentTimeMillis()
+            kotlinx.coroutines.delay(250)
+        }
+        phase = com.ferb.design.components.SecretPhase.Kept
+        copied = false
+    }
+    com.ferb.design.components.SecretCard(
+        card.name, card.shownPlace, phase, now, copied,
+        onShow = {
+            vm.showSecret(card.place, card.name,
+                shown = { value ->
+                    copied = false
+                    now = System.currentTimeMillis()
+                    phase = com.ferb.design.components.SecretPhase.Shown(value, now + com.ferb.design.components.SECRET_SHOW_MS)
+                },
+                failed = { why -> if (why.isNotEmpty()) phase = com.ferb.design.components.SecretPhase.Failed(why) })
+        },
+        onCopy = {
+            (phase as? com.ferb.design.components.SecretPhase.Shown)?.let { copySecret(context, it.value) }
+            copied = true
+        },
+        onHide = {
+            phase = com.ferb.design.components.SecretPhase.Kept
+            copied = false
+        },
+    )
+}
+
+/** A shown secret on the clipboard: marked sensitive (kept out of the clipboard's preview) and taken off after 30 s if it is still there. */
+private fun copySecret(context: android.content.Context, value: String) {
+    val board = context.getSystemService(android.content.ClipboardManager::class.java) ?: return
+    val clip = android.content.ClipData.newPlainText("FERB", value)
+    clip.description.extras = android.os.PersistableBundle().apply {
+        putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+    }
+    board.setPrimaryClip(clip)
+    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+        val still = board.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() == value
+        if (still) board.clearPrimaryClip()
+    }, 30_000)
+}

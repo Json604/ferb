@@ -349,6 +349,19 @@ final class FakePhone: PhoneApi {
         }
         return .ok(settingsValues.map { SettingValue(key: $0.0, valueJson: $0.1) })
     }
+    /// The saved secrets `showSecret` gives back, by "place/name" (kb GATE-634).
+    var secrets: [String: String] = [:]
+    func showSecret(place: String, name: String, signer: Signer) async -> Outcome<String> {
+        calls.append("showSecret:\(place)/\(name)")
+        guard let sig = signer.sign(payload: "secrets.show") else {
+            return .failed(.NotSigned(detail: "Nothing was sent.", linkCode: nil))
+        }
+        signed.append(sig)
+        guard let value = secrets["\(place)/\(name)"] else {
+            return .failed(.Refused(detail: "nothing is saved under that name for that place", linkCode: nil))
+        }
+        return .ok(value)
+    }
     func setSetting(key: String, valueJson: String, signer: Signer) async -> Outcome<String> {
         calls.append("set:\(key)=\(valueJson)")
         guard let sig = signer.sign(payload: "settings.set") else { return .failed(.NotSigned(detail: "Nothing was sent.", linkCode: nil)) }

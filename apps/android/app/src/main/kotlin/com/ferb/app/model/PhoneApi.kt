@@ -180,6 +180,8 @@ interface PhoneApi {
 
     suspend fun settings(): Outcome<List<SettingValue>>
     suspend fun setSetting(key: String, valueJson: String, signer: Signer): Outcome<String>
+    /** One saved secret's value for its card (`secrets.show`, kb GATE-634): signed by [signer]; held only while it shows. */
+    suspend fun showSecret(place: String, name: String, signer: Signer): Outcome<String>
     suspend fun tasks(limit: Int, before: String?): Outcome<TaskPage>
     /** Puts one of FERB's alerts away on every device (`attention.ack`, kb APP-1106, PHN-791). */
     suspend fun dismissAlert(id: String): Outcome<Unit>
@@ -315,6 +317,7 @@ class LibraryPhone(private val phone: FerbPhone) : PhoneApi {
         phone.call { m -> m.watchStepThumbnail(taskId, worker, everyMs.toULong(), sink).let { p -> Live { runCatching { p.stop() } } } }
     override suspend fun settings() = phone.call { it.settings() }
     override suspend fun setSetting(key: String, valueJson: String, signer: Signer) = phone.call { it.setSetting(key, valueJson, signer) }
+    override suspend fun showSecret(place: String, name: String, signer: Signer) = phone.call { it.showSecret(place, name, signer) }
     override suspend fun tasks(limit: Int, before: String?) = phone.call { it.tasks(limit.toUInt(), before) }
     override suspend fun dismissAlert(id: String) = phone.call { it.dismissAlert(id) }
     override suspend fun macInfo() = phone.call { it.macInfo() }

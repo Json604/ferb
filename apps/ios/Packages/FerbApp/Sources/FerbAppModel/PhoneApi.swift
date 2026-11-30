@@ -106,6 +106,8 @@ public protocol PhoneApi: AnyObject {
 
     func settings() async -> Outcome<[SettingValue]>
     func setSetting(key: String, valueJson: String, signer: Signer) async -> Outcome<String>
+    /// One saved secret's value for its card (`secrets.show`, kb GATE-634): signed by `signer`; held only while it shows.
+    func showSecret(place: String, name: String, signer: Signer) async -> Outcome<String>
     func tasks(limit: Int, before: String?) async -> Outcome<TaskPage>
     /// Puts one of FERB's alerts away on every device (`attention.ack`, kb APP-1106, PHN-791).
     func dismissAlert(id: String) async -> Outcome<Void>
@@ -276,6 +278,9 @@ public final class LibraryPhone: PhoneApi {
     public func settings() async -> Outcome<[SettingValue]> { await phone.call { try $0.settings() } }
     public func setSetting(key: String, valueJson: String, signer: Signer) async -> Outcome<String> {
         await phone.call { try $0.setSetting(key: key, valueJson: valueJson, signer: signer) }
+    }
+    public func showSecret(place: String, name: String, signer: Signer) async -> Outcome<String> {
+        await phone.call { try $0.showSecret(place: place, name: name, signer: signer) }
     }
     public func tasks(limit: Int, before: String?) async -> Outcome<TaskPage> { await phone.call { try $0.tasks(limit: UInt32(limit), before: before) } }
     public func dismissAlert(id: String) async -> Outcome<Void> { await phone.call { try $0.dismissAlert(id: id) } }

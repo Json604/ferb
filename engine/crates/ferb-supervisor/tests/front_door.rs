@@ -1776,7 +1776,9 @@ fn a_saved_secret_the_owner_asks_for_comes_back_as_a_card_he_unlocks() {
     let cards = of_type(&first, "reply").last().unwrap()["cards"].clone();
     assert_eq!(
         cards,
-        json!([{"type": "secret", "place": "named", "name": "WiFi password", "shown_place": null}]),
+        json!([{"type": "secret", "place": "named", "name": "WiFi password", "shown_place": null,
+                "line": "Your WiFi password is in the card below: it shows after Touch ID or your Mac's password, or \
+                         your phone's lock."}]),
         "{cards}"
     );
     // a login by its site

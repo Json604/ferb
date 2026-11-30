@@ -97,6 +97,13 @@ pub fn named_not_saved(name: &str, why: &str) -> String {
     format!("Your {name} wasn't saved: {why}.")
 }
 
+/// GATE-634: the line a secret card stands for (FERB.app and the phones draw the card in its place).
+pub fn secret_card(name: &str) -> String {
+    format!(
+        "Your {name} is in the card below: it shows after Touch ID or your Mac's password, or your phone's lock."
+    )
+}
+
 /// GATE-629: the box couldn't be opened (`why`: the daemon's words).
 pub fn login_box_failed(place: &str, why: &str) -> String {
     format!("I couldn't open the private box for {place}: {why}.")

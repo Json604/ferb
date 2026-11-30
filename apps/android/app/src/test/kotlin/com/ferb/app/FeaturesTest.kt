@@ -451,6 +451,41 @@ class FeaturesTest {
         assertFalse(vm.mustSecure.value)
     }
 
+    /**
+     * A saved secret shown back (kb GATE-634): one prompt for the secret (the fingerprint-only key where the phone has
+     * one), the Mac's signed `secrets.show` for that one entry, and the value only to the card's callback, never into the
+     * app's state; a refusal says why; a cancelled prompt sends nothing.
+     */
+    // decision: GATE-634, PHN-112, PHN-133
+    @Test
+    fun a_saved_secret_comes_back_only_to_its_card_after_the_phones_own_prompt() {
+        session.unlocked()
+        phone.secrets["named" to "WiFi password"] = "orange-kettle-42"
+        val vm = vm()
+        var value: String? = null
+        var why: String? = null
+        vm.showSecret("named", "WiFi password", { value = it }, { why = it })
+        idle()
+        assertEquals("orange-kettle-42", value)
+        assertNull(why)
+        assertEquals(listOf(Why.SECRET), whys)
+        assertEquals(listOf(KeyKind.STRONG), signers.map { it.kind })
+        assertTrue(phone.calls.last() == "showSecret:named/WiFi password")
+        assertFalse("never in the app's state: ${vm.ui.value}", vm.ui.value.toString().contains("orange-kettle"))
+        // not saved: refused with the Mac's words
+        vm.showSecret("named", "bank PIN", { value = it }, { why = it })
+        idle()
+        assertEquals("nothing is saved under that name for that place", why)
+        // the card's mapping: place and name, never a value
+        val card = com.ferb.app.model.Present.card(com.ferb.mobile.ResultCard(kindOf = "secret", line = null, title = null, due = null,
+            repeatRule = null, nextRun = null, scheduleId = null, until = null, kind = null, id = null, what = null, `when` = null,
+            watch = null, started = null, timerId = null, repeatOf = null, itemId = null, text = null, state = null, amount = null,
+            merchant = null, site = null, savedCard = null, recipient = null, app = null, account = null, host = null, path = null,
+            name = "WiFi password", page = null, importedFrom = null, changed = false, wasRepeat = null, wasRequest = null,
+            request = null, count = null, schedules = null, place = "named", shownPlace = null), java.time.ZoneId.of("UTC"), null)
+        assertEquals(com.ferb.design.components.ResultShown.Secret("WiFi password", "named", null), card)
+    }
+
     // decision: PHN-656
     @Test
     fun a_settings_change_with_a_fingerprint_key_the_mac_doesnt_know_registers_it_first() {

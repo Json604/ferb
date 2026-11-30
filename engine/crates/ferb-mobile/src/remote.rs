@@ -919,6 +919,27 @@ impl Mobile {
         Ok(v["value"].to_string())
     }
 
+    // ---- a saved secret shown back (GATE-634) -----------------------------------------------------------------------
+
+    /// One saved secret's value for its card (`secrets.show`, the sensitive class: signed by the phone's lock key over
+    /// this exact call, PHN-112, PHN-133), after the phone's own prompt. The caller holds it only while the card shows
+    /// it (30 s) and stores it nowhere; a saved card's details are never sent.
+    pub fn show_secret(
+        &self,
+        place: &str,
+        name: &str,
+        signer: Arc<dyn Signer>,
+    ) -> MobileResult<String> {
+        let t = self.shared.transport_online()?;
+        let v = Shared::call_signed(
+            &t,
+            "secrets.show",
+            json!({"place": place, "name": name}),
+            Some(&signer),
+        )?;
+        Ok(text(&v["value"]))
+    }
+
     // ---- the Mac's tasks --------------------------------------------------------------------------------------------
 
     /// The Mac's root tasks, newest first (`tasks.list`; needs the unlock): every task, not only the ones this
