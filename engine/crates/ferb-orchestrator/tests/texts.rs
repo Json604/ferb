@@ -631,6 +631,16 @@ fn deliberate(section: &str, f: &str, case: &Value) -> bool {
 /// so the comparison is Python's lines joined with a space, the one named substitution. A case naming several tabs is
 /// grouped by profile instead: its exact text is checked in `several_leftover_tabs_are_one_grouped_message`.
 fn one_message(section: &str, f: &str, case: &Value) -> Option<Value> {
+    if (section, f) == ("plans", "part_problems") {
+        // decision: ORCH-775 (owner, 2026-11-30; a named difference from Python): a step answering several parts is no
+        // longer refused (code joins them into one row), so Python's "step … answers several parts" line is gone and
+        // every other problem stays as recorded
+        let kept: Vec<String> = strs(&expected(case))
+            .into_iter()
+            .filter(|l| !l.contains("answers several parts"))
+            .collect();
+        return Some(json!(kept));
+    }
     if (section, f) != ("leftovers", "leftover_lines") {
         return None;
     }
@@ -831,4 +841,46 @@ fn texts_match_python() {
             .join("\n")
     );
     eprintln!("texts: {total} cases, none differ");
+}
+
+// decision: ORCH-775
+#[test]
+fn parts_one_step_answers_together_become_one_row() {
+    use ferb_orchestrator::models::{Part, PyInt};
+    let part = |id: &str, quote: &str, label: &str, step: Option<&str>, c: &[i64]| Part {
+        id: id.into(),
+        quote: quote.into(),
+        label: label.into(),
+        direct: None,
+        answer_step: step.map(Into::into),
+        conditions: c.iter().map(|n| PyInt(n.to_string())).collect(),
+    };
+    let joined = plans::join_shared_steps(vec![
+        part(
+            "p1",
+            "add 1931 for random",
+            "Add expense",
+            Some("update"),
+            &[0],
+        ),
+        part("p2", "what's the weather", "Weather", Some("weather"), &[1]),
+        part("p3", "copy the list", "Copy list", Some("update"), &[2]),
+    ]);
+    assert_eq!(joined.len(), 2);
+    assert_eq!(joined[0].id, "p1");
+    assert_eq!(joined[0].label, "Add expense and Copy list");
+    assert_eq!(joined[0].quote, "add 1931 for random / copy the list");
+    assert_eq!(joined[0].conditions.len(), 2);
+    assert_eq!(joined[1].id, "p2");
+    // the shared step itself is no longer a problem
+    assert!(plans::part_problems(
+        &[
+            part("p1", "a", "A", Some("s"), &[0]),
+            part("p2", "b", "B", Some("s"), &[1])
+        ],
+        None,
+        2
+    )
+    .iter()
+    .all(|e| !e.contains("several parts")));
 }

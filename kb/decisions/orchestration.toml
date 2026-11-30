@@ -222,7 +222,8 @@ legacy = "notes/orchestration.md decision 18"
 title = "Answers in steps: one row per ask, each posted once"
 by = "owner"
 date = 2026-10-30
-status = "active"
+status = "superseded"
+superseded_by = "ORCH-775"
 words_source = "notes/orchestration.md owner decision 19: the owner approved a mock (2026-10-30); the decision text is an agent's paraphrase"
 rule = "A part is one of the owner's asks, not a plan step. The planner declares parts in the owner's order, each answered directly or by one answer step; code validates them (one answer source each, answer steps distinct and not wait/ask, each success condition in exactly one part, no summing-up step). Tool-free parts answer in the first reply. Each other part posts once, when its answer step's check accepts, recorded durably, never twice, also across restarts. No final summarizing call: code adds only its fixed lines and \"N of M done\"."
 why = "The reverted dc11e6ba sent a duplicate in every one of its 5 tasks: parts were plan steps, usually the last one, plus two summary layers."
@@ -3116,3 +3117,25 @@ words = "keep it."
 words_source = "Owner 2026-11-30, shown his 17 read-only tasks since 20 Nov: the checker took 28 s of 188 s and about a quarter of the cost; 9 got a check mark, 8 a bracket; 7 reran the worker."
 rule = "Every task keeps its checker, read-only ones included (PRM-348 stands). kb/plans/front-door.md step 9 is closed without being built."
 untestable = "A decision not to build: the checker already runs on every task."
+
+[ORCH-775]
+title = "Answers in steps, one row per ask; asks one step answers together share its row"
+by = "owner"
+date = 2026-11-30
+status = "active"
+supersedes = ["ORCH-319"]
+words = "Accept, show both on that row (Recommended)"
+words_source = "Owner 2026-11-30, choosing this over re-planning when a planned step answers two of his asks (19 s that day, 8 re-plans in 4 days)."
+rule = "As ORCH-319, except answer steps need not be distinct: parts a plan answers with the same step are joined by code into one part and one row (their quotes, labels and conditions together), never sent back for a new plan. The rest stands: parts in his order, one answer source each, no wait/ask answer step, each condition in one part, posted once, no summing-up call."
+live = ["LIVE-1240"]
+
+[ORCH-776]
+title = "The front door does quick actions itself, in its turn, with no task"
+by = "owner"
+date = 2026-11-30
+status = "active"
+words = "all possible, lets invoke adn agent to find htem"
+words_source = "Owner 2026-11-30, asked which quick tools the front door should get, after \"does front door not have the tools for thigns that are quikc adn short?? i think it shoudl have\"."
+rule = "The front door calls FERB's quick tools directly (lookups FRONT_DIRECT: clipboard, running apps, one window's text or picture, the browsers' tabs and profiles, what FERB learned). Its grant is quick: a call that would ask him or wait is refused back with a hand-off to a task. A run that already did one never falls back to the planner. Files, opening apps and links, and media follow in T-1361."
+paths = ["engine/crates/ferb-orchestrator/src/lookups.rs", "engine/crates/ferb-supervisor/src/flow/turn.rs", "engine/crates/ferb-gateway/src/gateway.rs"]
+live = ["LIVE-1241"]

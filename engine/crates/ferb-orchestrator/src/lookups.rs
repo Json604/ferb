@@ -40,3 +40,24 @@ pub const FRONT_TOOLS: [&str; 9] = [
 ];
 /// The front door's write scope, beside [`PLANNER_SCOPES`]: its grant may call [`FRONT_TOOLS`].
 pub const FRONT_SCOPES: [&str; 1] = ["chat:act"];
+
+/// The quick actions and reads the front door does itself, in its own turn, with no task (owner 2026-11-30, "all
+/// possible"): copying to the clipboard, the running apps, one window's text or picture, the browsers' tabs and
+/// profiles, what FERB learned about him. None of them can ask him anything; a call that would ask or wait is refused
+/// back with a hand-off to a task (the gateway's quick grants). Sorted.
+///
+/// decision: ORCH-776
+pub const FRONT_DIRECT: [&str; 7] = [
+    "browser.profiles",
+    "browser.tabs",
+    "mac.apps",
+    "mac.clipboard",
+    "mac.screenshot",
+    "mac.snapshot",
+    "memory.learned",
+];
+/// Those of [`FRONT_DIRECT`] that change something: one done in a run that then fails is never done again by the
+/// planner's fallback (ORCH-740 is for a run that did nothing).
+pub const FRONT_ACTING: [&str; 1] = ["mac.clipboard"];
+/// [`FRONT_DIRECT`]'s scopes, beside [`FRONT_SCOPES`] on the front door's grant only.
+pub const FRONT_DIRECT_SCOPES: [&str; 4] = ["browser:read", "mac:act", "mac:read", "screen"];

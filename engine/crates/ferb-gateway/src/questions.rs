@@ -289,6 +289,9 @@ pub struct Asker<'a> {
 pub struct Approvals {
     items: Vec<Approval>,
     pub unattended: BTreeSet<String>,
+    /// ORCH-776: the front door's own grants (its `{request}.lookups` task): a quick action there never asks or waits
+    /// for the owner; it is refused with a hand-off to a task instead, which can.
+    pub quick: BTreeSet<String>,
     ids: Option<Box<IdFn>>,
     /// A hidden input's answer (SECRET_KINDS) from [`Approvals::resolve_sealed`] until its call takes it: a zeroizing
     /// [`Secret`], never the question's plain `answer` (rule 7).
@@ -313,6 +316,7 @@ impl Approvals {
         Approvals {
             items: Vec::new(),
             unattended: BTreeSet::new(),
+            quick: BTreeSet::new(),
             ids: Some(Box::new(ids)),
             sealed: HashMap::new(),
         }

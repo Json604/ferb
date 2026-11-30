@@ -14,12 +14,12 @@
 //! Seam: `ensure_privacy_defaults` needs the protection lists (ferb/policy/protection.py) and the excluded paths
 //! (ferb/sense/exclusions.py); those ports pass them in as [`PrivacyDefaults`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::{json, Value};
 use toml_edit::{ImDocument, Item, Table};
@@ -111,6 +111,52 @@ fn check_owner_only(path: &Path) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+/// DMN-623 (T-1355): what FERB itself last wrote to config.toml, kept beside it (owner-only), so a change made by
+/// anything else is told to the owner. A program that rewrites both files goes unseen; one that edits config.toml
+/// is told once.
+pub const WRITTEN_FILE: &str = ".config-written.toml";
+
+type OutsideHook = Box<dyn Fn(&Path, &[String]) + Send + Sync>;
+static OUTSIDE: OnceLock<OutsideHook> = OnceLock::new();
+
+/// DMN-623: called with FERB's home and the keys ("section.key") a change made outside FERB touched, once per change;
+/// the daemon's start installs it (the first one of a process stays).
+pub fn on_outside_change(hook: impl Fn(&Path, &[String]) + Send + Sync + 'static) {
+    let _ = OUTSIDE.set(Box::new(hook));
+}
+
+/// The keys ("section.key", or a top-level key on its own) whose values differ between two config texts: added,
+/// removed or changed. Comments and layout are not values. Text that doesn't parse counts as empty.
+pub fn changed_keys(before: &str, after: &str) -> Vec<String> {
+    fn flat(text: &str) -> BTreeMap<String, Value> {
+        let mut out = BTreeMap::new();
+        let values = Document::parse(text)
+            .and_then(|d| d.values())
+            .unwrap_or_default();
+        for (section, v) in values {
+            match v {
+                Value::Object(table) => {
+                    for (k, x) in table {
+                        out.insert(format!("{section}.{k}"), x);
+                    }
+                }
+                other => {
+                    out.insert(section, other);
+                }
+            }
+        }
+        out
+    }
+    let (a, b) = (flat(before), flat(after));
+    let mut keys: BTreeSet<String> = a
+        .iter()
+        .filter(|(k, v)| b.get(*k) != Some(*v))
+        .map(|(k, _)| k.clone())
+        .collect();
+    keys.extend(b.keys().filter(|k| !a.contains_key(*k)).cloned());
+    keys.into_iter().collect()
 }
 
 /// config.py:72: write `text` to `path` (inside `home`) atomically and owner-only: a 0600 temp file in the same
@@ -624,17 +670,43 @@ impl Config {
         check_owner_only(&self.path)?;
         self.parses.fetch_add(1, Ordering::Relaxed);
         // Python reads the file in text mode: every \r\n and lone \r arrives as \n, and is saved that way
-        Document::parse(
+        let doc = Document::parse(
             &std::fs::read_to_string(&self.path)?
                 .replace("\r\n", "\n")
                 .replace('\r', "\n"),
-        )
+        )?;
+        self.compare_written(doc.text());
+        Ok(doc)
+    }
+
+    /// DMN-623 (T-1355): the file as read against what FERB last wrote. Values changed by something else are told
+    /// once (the copy then follows the file); a first read with no copy (an older build's install) only records one.
+    fn compare_written(&self, now: &str) {
+        let written = self.home.join(WRITTEN_FILE);
+        match std::fs::read_to_string(&written) {
+            Ok(before) if before == now => {}
+            Ok(before) => {
+                let keys = changed_keys(&before, now);
+                let _ = write_private(&self.home, &written, now);
+                if !keys.is_empty() {
+                    if let Some(hook) = OUTSIDE.get() {
+                        hook(&self.home, &keys);
+                    }
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let _ = write_private(&self.home, &written, now);
+            }
+            Err(_) => {}
+        }
     }
 
     /// config.py:134.
     pub fn save(&self, doc: &Document) -> Result<()> {
         let values = doc.values()?;
         write_private(&self.home, &self.path, doc.text())?;
+        // DMN-623: what FERB wrote, so a later change by anything else is told
+        let _ = write_private(&self.home, &self.home.join(WRITTEN_FILE), doc.text());
         *self.cached.lock().expect("config cache") =
             self.stamp()?.map(|stamp| (stamp, Arc::new(values)));
         Ok(())

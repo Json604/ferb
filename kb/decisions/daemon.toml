@@ -1271,3 +1271,12 @@ rule = "A security.alert bus event {kind, facts} (and phone.removed) becomes one
 why = "The owner's idea with the audit, approved: a refusal that only reaches a log tells the owner nothing while someone keeps trying. Not built: config.toml edited outside FERB (T-1355)."
 paths = ["engine/crates/ferbd/src/compose/consumers.rs", "engine/crates/ferb-daemon/src/phone/mod.rs"]
 live = ["LIVE-1233"]
+
+[DMN-624]
+title = "A sender identity on every message for FERB.app and FERB's helpers, at no cost to the owner's use"
+by = "owner"
+date = 2026-11-30
+status = "active"
+words = "choose the best for security but not somethign taht causes bad UX to user"
+words_source = "Owner 2026-11-30, on T-1356's plan (agent's), after being told which choices he would notice."
+rule = "For DMN-622, GATE-630. FERB.app and the secrets helper reach the daemon over XPC with the peer's code signature checked on every message; the phone-link helper over a channel the daemon hands it at launch. After the update FERB.app-only calls go only that way, unless re-registering the service would make him approve FERB again: then that Mac keeps the socket and FERB says so. The power helper keeps DMN-622's binding, no new approval. FERB.app tells him if the service it reached isn't FERB's."

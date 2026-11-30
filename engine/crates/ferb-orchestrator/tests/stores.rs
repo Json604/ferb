@@ -2,7 +2,7 @@
 //! seeds a migrated store with the rows Python's setup wrote, runs the same steps through the Rust port, and compares
 //! every step's return (or the error it raised) and every row of the tables the steps wrote.
 //!
-//! decision: ENG-3, ORCH-322, ORCH-323, ORCH-319, ORCH-332, ORCH-505, ORCH-664, ORCH-613, ORCH-629
+//! decision: ENG-3, ORCH-322, ORCH-323, ORCH-775, ORCH-332, ORCH-505, ORCH-664, ORCH-613, ORCH-629
 
 #![cfg(feature = "store")]
 

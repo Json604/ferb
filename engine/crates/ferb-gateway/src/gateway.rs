@@ -802,6 +802,33 @@ impl Gateway {
             .insert(root.to_string(), folders);
     }
 
+    /// decision: ORCH-776 — the front door's grant (its own task id): its quick actions never ask the owner or wait for
+    /// him; such a call is refused with a hand-off to a task. Set for the run, cleared at its end.
+    pub fn set_quick(&self, task_id: &str, on: bool) {
+        let mut i = lock(&self.inner);
+        if on {
+            i.approvals.quick.insert(task_id.to_string());
+        } else {
+            i.approvals.quick.remove(task_id);
+        }
+    }
+
+    fn is_quick(&self, task_id: &str) -> bool {
+        lock(&self.inner).approvals.quick.contains(task_id)
+    }
+
+    /// The refusal a quick action gets where a task would ask or wait (ORCH-776).
+    fn quick_refused(&self, c: &Call, line: &str) -> R<Reply> {
+        self.refuse_call(
+            c,
+            obj(
+                json!({"error": fill(crate::words::QUICK_NEEDS_TASK, &[("line", line)]),
+                       "next": crate::words::QUICK_NEXT}),
+            ),
+            None,
+        )
+    }
+
     /// A request nobody is at chat for (a scheduled run).
     pub fn set_unattended(&self, request_id: &str, on: bool) {
         let mut i = lock(&self.inner);
@@ -1584,6 +1611,10 @@ impl Gateway {
         let mut covered = covered?;
         // decision: HAND-645 — "Do it when I'm back": the step waits for the owner's unlock, then runs
         if covered.refused.is_none() && needs.iter().any(|n| n.rule == confirm::LOCKED_SCREEN) {
+            // decision: ORCH-776 — never on the front door's turn: a task waits for the unlock
+            if self.is_quick(&c.grant.task_id) {
+                return self.quick_refused(&c, "This waits for your Mac to be unlocked.");
+            }
             self.wait_unlocked(&c.cancel).await?;
         }
         let out = self.after_authorize(&mut c, &mut covered).await;
@@ -2375,6 +2406,15 @@ impl Gateway {
     async fn needs(&self, c: &mut Call) -> R<Result<Vec<Need>, Reply>> {
         // decision: GATE-618 — no screen input from FERB while "until I'm back" holds to ask whether the owner is back
         if c.tool.facts().on_screen {
+            // decision: ORCH-776 — the front door never waits: a quick action is handed to a task instead
+            if self.is_quick(&c.grant.task_id)
+                && self.until_back().is_some_and(|g| g.hold.is_some())
+            {
+                return Ok(Err(self.quick_refused(
+                    c,
+                    "FERB keeps off your screen until you're back.",
+                )?));
+            }
             self.wait_screen_hold(&c.cancel).await?;
         }
         let mut needs: Vec<Need> = self.lift_needs(c);
@@ -4947,8 +4987,15 @@ impl Gateway {
             .approvals
             .unattended
             .contains(&rec.request_id);
-        if unattended {
-            let declined = obj(json!({"declined": true, "unattended": true}));
+        // decision: ORCH-776 — the front door's quick action never asks: it is handed to a task, which can
+        let quick = self.is_quick(&grant.task_id);
+        if unattended || quick {
+            // a scheduled run's record as it always was; the front door's says quick
+            let declined = if quick {
+                obj(json!({"declined": true, "quick": true}))
+            } else {
+                obj(json!({"declined": true, "unattended": true}))
+            };
             self.finish_call(
                 &mut q_span,
                 OWNER_ASK,
@@ -4958,10 +5005,18 @@ impl Gateway {
                 None,
                 Some(&ask_origins(&declined)),
             )?;
-            return Ok(Answer {
-                error: fill(UNATTENDED, &[("line", &text)]),
-                next: NEEDS_OWNER_NEXT.into(),
-                ..Answer::default()
+            return Ok(if quick {
+                Answer {
+                    error: fill(crate::words::QUICK_NEEDS_TASK, &[("line", &text)]),
+                    next: crate::words::QUICK_NEXT.into(),
+                    ..Answer::default()
+                }
+            } else {
+                Answer {
+                    error: fill(UNATTENDED, &[("line", &text)]),
+                    next: NEEDS_OWNER_NEXT.into(),
+                    ..Answer::default()
+                }
             });
         }
         if cancel

@@ -433,6 +433,8 @@ pub trait Daemon: Send + Sync {
     }
     /// `state.approvals.unattended.add(request_id)`: nobody is at chat for this request (a scheduled run).
     fn set_unattended(&self, _request_id: &str) {}
+    /// ORCH-776: the front door's grant task is quick (its actions never ask or wait), or no longer.
+    fn set_quick(&self, _task_id: &str, _on: bool) {}
     /// `standing.scopes(tree_id)` held in force for a resumed tree, and `_withdraw_lapsed` (a schedule's grant).
     fn withdraw_lapsed(&self, _tree_id: &str) {}
     /// `spans.asked_origins(tree_id)` (a resumed tree's request).

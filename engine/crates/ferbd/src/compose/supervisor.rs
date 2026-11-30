@@ -1712,6 +1712,9 @@ impl Daemon for SupDaemon {
         lock(&self.unattended).insert(request_id.to_string());
         self.gateway.set_unattended(request_id, true);
     }
+    fn set_quick(&self, task_id: &str, on: bool) {
+        self.gateway.set_quick(task_id, on);
+    }
     fn reopen_noes(&self, tree_id: &str, request_id: &str, source: &str) {
         let _ = self.gateway.reopen_noes(tree_id, request_id, source);
     }

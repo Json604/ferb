@@ -4,7 +4,7 @@
 //! ferb/orchestrator/schemas.py, plans.py, conversations.py, probes.py and ferb/clock/when.py; the engine with
 //! pydantic's coercions and error text is `crate::pydantic`. Fixture: `engine/fixtures/orchestrator/models.json`.
 //!
-//! decision: ORCH-630, ORCH-582, ORCH-545, ORCH-604, ORCH-319, ORCH-322
+//! decision: ORCH-630, ORCH-582, ORCH-545, ORCH-604, ORCH-775, ORCH-322
 
 use ferb_context::pyvalue::{Dict, List, Py};
 use indexmap::IndexMap;

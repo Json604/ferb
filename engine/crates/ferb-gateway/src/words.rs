@@ -115,6 +115,10 @@ currency ₹). FERB then asks the owner to pay that amount.";
 pub const TERMINAL_SECRET: &str = "{field} holds a secret (one of FERB's keys or a credential's format), so FERB \
 neither shows it in a question nor puts it into a terminal; a secret goes in only through mac.secret, the owner's \
 hidden input (D31)";
+/// ORCH-776: a front-door quick action that would ask the owner or wait for him (model-facing).
+pub const QUICK_NEEDS_TASK: &str = "{line} A quick action can't ask the owner or wait; not done.";
+pub const QUICK_NEXT: &str =
+    "Hand this to a task with chat.dispatch_task: a task can ask the owner and wait, then do it.";
 pub const NEEDS_OWNER_NEXT: &str =
     "This step needs the owner; don't do it another way. Report that it is waiting for the owner.";
 pub const REASON_CHARS: usize = 200;

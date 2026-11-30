@@ -1094,8 +1094,9 @@ impl Inner {
         if self.deps.daemon.front_door() {
             match self.front_decide(turn, emit, cancel).await {
                 // decision: ORCH-740 — a front-door run that failed in its runtime with nothing accepted (a runtime
-                // that refuses the front tools, a provider error) falls back to the planner for this turn, journaled
-                Err(Failure::Worker(e)) => {
+                // that refuses the front tools, a provider error) falls back to the planner for this turn, journaled;
+                // ORCH-776: not once it did one of its quick actions (the planner would do it again)
+                Err(Failure::Worker(e)) if !self.front_acted(&rid) => {
                     self.journal(
                         "front_door.fallback",
                         json!({"request_id": rid, "error": e.to_string()}),
@@ -1262,11 +1263,11 @@ impl Inner {
                 ));
                 let said = self.said_in_chat(turn);
                 for part in &task.parts {
-                    // decision: MEM-430
-                    if !said
-                        .iter()
-                        .any(|w| ferb_learning::text::quoted(w, &part.quote, false))
-                    {
+                    // decision: MEM-430 (and ORCH-775: a joined part's quotes, each his own words)
+                    if !part.quote.split(" / ").all(|q| {
+                        said.iter()
+                            .any(|w| ferb_learning::text::quoted(w, q, false))
+                    }) {
                         problems.push(format!(
                             "part {}: its quote must be the owner's own words from this message or their recent \
                              messages in this chat: {}",
@@ -1275,6 +1276,9 @@ impl Inner {
                         ));
                     }
                 }
+                // decision: ORCH-775 — asks one step answers together share its row, once their quotes are checked
+                task.parts =
+                    ferb_orchestrator::plans::join_shared_steps(std::mem::take(&mut task.parts));
             }
         }
         // ORCH-313: what every run uses is checked as a task's is
@@ -2065,6 +2069,7 @@ impl Inner {
                 .iter()
                 .cloned()
                 .chain(FRONT_TOOLS.iter().map(|n| n.to_string()))
+                .chain(self.front_direct(&rid))
                 .collect();
             self.deps.daemon.make_runtime(
                 "orchestrator",
@@ -2372,6 +2377,12 @@ impl Inner {
         let mut scopes: BTreeSet<String> = PLANNER_SCOPES.iter().map(|s| s.to_string()).collect();
         if front {
             scopes.extend(FRONT_SCOPES.iter().map(|s| s.to_string()));
+            // decision: ORCH-776 — its quick actions' scopes; the grant's own tool list keeps every other tool out
+            scopes.extend(FRONT_DIRECT_SCOPES.iter().map(|s| s.to_string()));
+        }
+        if front {
+            // decision: ORCH-776 — its quick actions never ask or wait for the owner (a task does)
+            self.deps.daemon.set_quick(&task_id, true);
         }
         let token = self.deps.daemon.issue_token(
             &task_id,
@@ -2398,6 +2409,27 @@ impl Inner {
         self.live().lent.get(task_id).cloned()
     }
 
+    /// decision: ORCH-776 — whether the front door's run for this request did one of its quick actions that change
+    /// something (its grant's recorded calls).
+    pub(crate) fn front_acted(&self, rid: &str) -> bool {
+        !self
+            .tool_outputs_of(&format!("{rid}{LOOKUPS}"), &FRONT_ACTING)
+            .is_empty()
+    }
+
+    /// decision: ORCH-776 — the front door's quick actions that are installed (none in a temporary chat's turn for
+    /// what FERB learned about him, ORCH-699).
+    pub(crate) fn front_direct(&self, rid: &str) -> Vec<String> {
+        let names = self.deps.daemon.tool_names();
+        let fresh = self.fresh_for(rid).is_some();
+        FRONT_DIRECT
+            .iter()
+            .filter(|n| names.iter().any(|x| x == *n))
+            .filter(|n| !fresh || **n != "memory.learned")
+            .map(|n| n.to_string())
+            .collect()
+    }
+
     /// supervisor.py:3708 `_lookups_end`.
     fn lookups_end(&self, rid: &str, holder: &str) {
         if holder.is_empty() {
@@ -2406,6 +2438,7 @@ impl Inner {
         self.deps.daemon.revoke_worker(holder);
         self.deps.daemon.forget_calls(holder);
         let task_id = format!("{rid}{LOOKUPS}");
+        self.deps.daemon.set_quick(&task_id, false);
         self.task_remove(&task_id);
         self.live().lent.remove(&task_id);
     }
@@ -2414,7 +2447,13 @@ impl Inner {
     /// the same grant, and their outputs are FERB's own words, never a source.
     fn lookups_read(&self, turn: &Arc<Mutex<Turn>>) {
         let rid = turn.lock().unwrap().request_id.clone();
-        let rows = self.tool_outputs_of(&format!("{rid}{LOOKUPS}"), &PLANNER_TOOLS);
+        // ORCH-776: what the front door's quick reads saw is a source too (a window's text, the tabs)
+        let read: Vec<&str> = PLANNER_TOOLS
+            .iter()
+            .chain(FRONT_DIRECT.iter())
+            .copied()
+            .collect();
+        let rows = self.tool_outputs_of(&format!("{rid}{LOOKUPS}"), &read);
         let mut t = turn.lock().unwrap();
         for (_, made, _) in &rows {
             t.turn_origins.extend(made.iter().cloned());

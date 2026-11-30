@@ -1,7 +1,7 @@
 //! ferb/orchestrator/plans.py: the plan vocabulary's mechanical checks (D30/P15, ORCH-305, ORCH-319, ORCH-580,
 //! ORCH-581, ORCH-625). Task choices belong to the planner; these are repair facts only.
 //!
-//! decision: ORCH-305, ORCH-319, ORCH-322, ORCH-580, ORCH-581, ORCH-625, ORCH-626
+//! decision: ORCH-305, ORCH-775, ORCH-322, ORCH-580, ORCH-581, ORCH-625, ORCH-626
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fs;
@@ -594,6 +594,36 @@ fn lookup<'a>(map: &[(&'a str, &'a Step)], key: &str) -> Option<&'a Step> {
     map.iter().find(|(k, _)| *k == key).map(|(_, s)| *s)
 }
 
+/// decision: ORCH-775 — the parts a plan answers with the same step become one part, in the place of the first: its
+/// id, the labels joined with " and ", the quotes with " / ", the conditions together. Run once each part's quote
+/// was checked against the owner's words; parts with their own step, and direct ones, are unchanged.
+pub fn join_shared_steps(parts: Vec<Part>) -> Vec<Part> {
+    let mut out: Vec<Part> = Vec::new();
+    for p in parts {
+        let shared = p.answer_step.as_ref().and_then(|step| {
+            out.iter_mut()
+                .find(|q| q.answer_step.as_ref() == Some(step))
+        });
+        match shared {
+            Some(first) => {
+                if !strip(&p.label).is_empty() {
+                    first.label = format!("{} and {}", first.label, p.label);
+                }
+                if !strip(&p.quote).is_empty() {
+                    first.quote = format!("{} / {}", first.quote, p.quote);
+                }
+                for c in p.conditions {
+                    if !first.conditions.contains(&c) {
+                        first.conditions.push(c);
+                    }
+                }
+            }
+            None => out.push(p),
+        }
+    }
+    out
+}
+
 /// plans.py:400 `part_problems`.
 pub fn part_problems(parts: &[Part], plan: Option<&Plan>, conditions: usize) -> Vec<String> {
     let mut errors: Vec<String> = Vec::new();
@@ -675,14 +705,9 @@ pub fn part_problems(parts: &[Part], plan: Option<&Plan>, conditions: usize) -> 
             }
         }
     }
-    for (step_id, named) in &answering {
-        if named.len() > 1 {
-            errors.push(format!(
-                "step {step_id} answers several parts ({}): each part has its own answer step.",
-                named.join(", ")
-            ));
-        }
-    }
+    // decision: ORCH-775 — a step may answer several parts: code joins them into one row (join_shared_steps), never
+    // a new plan
+    let _ = &answering;
     let mut sorted_owners = owners.clone();
     sorted_owners.sort_by(|a, b| a.0.cmp_int(&b.0));
     for (index, named) in &sorted_owners {

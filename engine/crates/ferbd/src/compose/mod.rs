@@ -541,6 +541,13 @@ impl Daemon {
         };
         let events = Events::new(redactor.clone());
         alerts::install(&events);
+        // decision: DMN-623 (T-1355) — config.toml's values changed by something other than FERB: told once, the keys
+        // only (the first daemon of a process keeps the hook)
+        ferb_core::config::on_outside_change(|_home, keys| {
+            let mut facts = serde_json::Map::new();
+            facts.insert("keys".into(), serde_json::json!(keys));
+            alerts::raise(None, "config_changed", facts);
+        });
         // the consumers Python runs before the bus (compose.py `_wire_events`: plans, the day's activity, conversations)
         let first = consumers::wire_first(&events);
         // the bus as a consumer of every event (compose.py:237): `logs.subscribe` reads it; a topic the bus doesn't

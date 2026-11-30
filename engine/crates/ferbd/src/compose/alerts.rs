@@ -9,7 +9,9 @@
 //!   `helper_refused_ferb`: the helper didn't recognise FERB's own daemon (A1; an install problem);
 //! - `native_host_refused`: a program that isn't FERB's signed native host spoke as the extension's (A6);
 //! - `app_only_refused`: another program asked for one of FERB.app's own calls that act with the owner's authority
-//!   (A4, A7), told once an hour per call.
+//!   (A4, A7), told once an hour per call;
+//! - `config_changed`: config.toml's values changed by something other than FERB (DMN-623, T-1355), told once per
+//!   change with the keys, never the values.
 //!
 //! The words are FERB's own, about FERB, plain (the owner's wording rules); they wait for his OK (listed in the
 //! journal entry of the change).
@@ -102,6 +104,25 @@ pub fn line(topic: &str, data: &Map<String, Value>, now_s: u64) -> Option<(Strin
             "A program on this Mac that isn't FERB.app tried to {}. FERB refused it.",
             refused_what(s("method"))?
         ),
+        "config_changed" => {
+            let keys: Vec<&str> = data
+                .get("keys")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            if keys.is_empty() {
+                return None;
+            }
+            let shown = if keys.len() > 5 {
+                format!("{} and {} more", keys[..5].join(", "), keys.len() - 5)
+            } else {
+                keys.join(", ")
+            };
+            format!(
+                "FERB's settings file was changed by something other than FERB ({shown}). If that wasn't you, check \
+                 those settings."
+            )
+        }
         _ => return None,
     };
     // a refused call and a helper that can't be used repeat on every try: told once an hour (the helper's every minute

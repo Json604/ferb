@@ -40,7 +40,7 @@ final class AnswersInStepsTests: XCTestCase {
         XCTAssertEqual(try savedArchive(model).turns.first?.card, card)
     }
 
-    // decision: APP-755, ORCH-319
+    // decision: APP-755, ORCH-775
     func testAPartAnsweredAtOnceShowsOnceAsItsRowLiveAndAfterARestore() throws {
         // task 4be19c0f: the planner's plan line carried the Tokyo answer, the event's `direct` carried it, and the card
         // row too: three times. Now only the row says it, live and in a restored chat.

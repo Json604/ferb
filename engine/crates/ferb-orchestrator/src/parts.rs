@@ -2,7 +2,7 @@
 //! answer posted once, durably (`chat.part` journal rows), never twice, also across a restart. No model writes here:
 //! code records and counts.
 //!
-//! decision: ORCH-319, ORCH-332, ORCH-535, ORCH-543, ORCH-613
+//! decision: ORCH-775, ORCH-332, ORCH-535, ORCH-543, ORCH-613
 
 use std::collections::HashMap;
 use std::rc::Rc;

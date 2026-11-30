@@ -944,6 +944,7 @@ impl Inner {
             .iter()
             .cloned()
             .chain(FRONT_TOOLS.iter().map(|n| n.to_string()))
+            .chain(self.front_direct(&rid))
             .collect();
         turn.lock().unwrap().front = Some(FrontRun {
             parts: Vec::new(),

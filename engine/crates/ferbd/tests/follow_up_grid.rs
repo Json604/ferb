@@ -1062,11 +1062,12 @@ fn a_follow_up_in_every_state_does_what_its_decision_says() {
 /// ORCH-308 ("resume continues in place with the owner's discussion as the update"), with a slow cancel: the owner
 /// pauses, and while the paused attempt's model run is still ending (a real run can take seconds) he says to carry on.
 /// FERB answers that it carries on; the task must then resume and end, not stay paused. Found by the grid under load
-/// on 2026-11-25 (journal 233): the correction is delivered to the ending run (`task.steering_delivered`) and the task
-/// stays paused for good, in about one run of three here; four runs, so a by-hand run nearly always shows it. T-1329.
+/// on 2026-11-25 (journal 233): the correction was delivered to the ending run (`task.steering_delivered`) and the task
+/// stayed paused for good, once in its first three runs. Not traced to a line; not seen in 84 runs by hand since
+/// (40 on 2026-11-30, alone and beside the whole grid), so it runs in every push gate, under the full suite's load
+/// where it showed, and a failure names the stuck run's journal. T-1329.
 // decision: ORCH-308, TEST-515
 #[test]
-#[ignore = "T-1329: a correction while a pause settles can leave the task paused; run by hand until it is fixed"]
 fn a_correction_while_a_pause_settles_resumes_the_task() {
     let stuck: Vec<String> = (0..4)
         .filter_map(|n| {

@@ -17615,3 +17615,73 @@ tests/unconfirmed_line.rs covers the fallbacks and the cut.
 
 **Unverified.** How the note fallback reads on real tasks: a condition's own text, capital letter and all ("(Keep the
 radio playing until the song ends)"). LIVE-1238.
+
+## 2026-11-30 · 321 · The paused-correction race runs in every push gate (T-1329)
+
+**Why.** The owner said to do T-1329. follow_up_grid's ignored `a_correction_while_a_pause_settles_resumes_the_task`
+showed the race once on 2026-11-25 (journal 233) and not in 36 runs by hand since.
+
+**What.** Read the path (control.rs continue → apply_steering → worker deliver; owner_wait's hold resumes when the
+steering count passes the pause's): no line found that loses the correction. Ran the probe 40 more times today, alone
+and beside the whole grid under load: every run resumed. The probe is no longer ignored, so it runs in every push gate
+under the full suite's load, where it showed, and a failure names the stuck run's journal. T-1329 stays open.
+
+**Unverified.** The race's cause; whether 28 Nov's lock fix (ENG-24) closed it.
+
+## 2026-11-30 · 322 · The front door: straight to the worker, shared steps on one row, quick actions of its own; config.toml changes told (PRM-395, ORCH-775, ORCH-776, DMN-623, T-1355)
+
+**Why.** The owner, on a two-step request that took 44 s of planning and then a worker hunting for a budget: "i
+fuckign hate thsi front door version - PLEASE FIX THIS". Measured on his 46 front-door tasks (27-30 Nov): handed
+straight to a worker, work started in 10.0 s (median, 15 tasks), faster than the planner's 12.1 s (21-26 Nov); with the
+architect 22.6 s (20); with the architect and a re-plan 43.9 s (9). He chose both fixes and "all possible" quick tools.
+
+**What.**
+- PRM-395 (supersedes PRM-388): concierge.md and chat.dispatch_task: simple when one worker can do it in one run,
+  several steps in order included; complex only for parallel work, waiting or repeating, a batch of files, or a
+  conversation FERB carries on.
+- ORCH-775 (supersedes ORCH-319): plans::join_shared_steps joins the parts a plan answers with one step into one part
+  and row (labels with " and ", quotes with " / ", conditions together), run in turn.rs once each quote is checked; the
+  quote check takes a joined part's pieces; part_problems no longer refuses a shared step. architect.md (PRM-394):
+  separate questions get their own step, actions done together may share one.
+- ORCH-776, round 1: lookups FRONT_DIRECT (mac.clipboard, mac.apps, mac.snapshot, mac.screenshot, browser.tabs,
+  browser.profiles, memory.learned) offered to the front door's runtime and grant with their scopes; what its reads saw
+  joins the turn's sources (lookups_read). The gateway's quick grants (`set_quick` on the `{request}.lookups` task):
+  a confirmation, the "until I'm back" hold or the locked-screen wait is refused with a hand-off to a task
+  (QUICK_NEEDS_TASK, QUICK_NEXT), never waited on. A run that did one of FRONT_ACTING never falls back to the planner
+  (ORCH-740). concierge.md (PRM-396): do quick actions yourself and say what you did. Round 2 is T-1361.
+- T-1355 (DMN-623): Config::save keeps `.config-written.toml` (owner-only) beside config.toml; every load compares the
+  file with it; values changed by anything else are told once through `on_outside_change` (ferbd raises the
+  `config_changed` alert with the keys, never the values); comments-only edits and an older install's first read only
+  record. New owner-facing words: "FERB's settings file was changed by something other than FERB (<keys>). If that
+  wasn't you, check those settings."
+
+**Named difference (ENG-6).** texts.rs: Python's part_problems line "step … answers several parts" is gone (ORCH-775).
+
+**Evidence.** ferb-orchestrator texts (with join_shared_steps' test), ferb-core config_outside (3 tests), ferbd builds.
+
+**Unverified.** Live: whether the front door now marks more tasks simple, uses the quick tools and stops asking
+needless questions (LIVE-1240, LIVE-1241). A restarted turn (a newer message while the run acted) isn't told what its
+quick action already did; harmless for the clipboard, needed before round 2's file tools. A program that rewrites both
+config.toml and FERB's copy goes unseen.
+
+## 2026-11-30 · 323 · The identity tests' launch stall is not their fresh copies: one shared helper file made it worse; nothing kept (T-1357)
+
+**Why.** T-1357: a push gate's identity tests (ferb-platform-macos tests/identity.rs) passed the guard's 300 s with
+stand-in helpers stalled at start; the task's note suggested launching fewer fresh signed copies.
+
+**What (agent).** Measured, then tried one shared file: every temporary home's helper a hard link to one signed,
+read-only fake (other code at the helper's path stayed its own file); one caller file per identifier in
+helper_caller.rs. Not kept: it stalled more often and added failures. The tests are as they were; the patch is kept
+outside the repo.
+
+**Evidence (checkout, stand-ins).** identity: 288 copies → 1 and 288 links; 87 helper launches from 54 files → 5;
+codesign signs 3 → 2; the launcher's 85 verifies unchanged. Wall time when it didn't stall: 1.5-2.1 s → 0.5-0.7 s.
+Stalls on the same Mac: per-home copies 1 in 35 runs; one shared file 6 in 50 with 5 failures ("the secret operation
+failed and the helper gave no reason"). Every stall: 2 to 6 helpers with consecutive pids started together by
+different test threads, state S with P_CONTINUED set, main thread at `_dyld_start + 0`. Simultaneous plain first
+launches of a new program: 0 of 60 stalled. Between 11:12 and 11:24 launches stalled across the Mac (codesign, env,
+`ps -ax`), while the agent's test runs and a 200-launch probe ran, until the laptop shut down; whether related is
+unknown.
+
+**Unverified.** The stall's cause (inferred: several suspended starts at once from one process); whether Apple's
+launch requirement ends it; whether the daemon ever starts the helper twice at once. T-1357 stays open.

@@ -5443,3 +5443,21 @@ request = "Open Settings → Thinking, find the Antigravity card, press Use Anti
 pass = "The card shows only because agy is installed; Use Antigravity checks it with one tiny call and says FERB uses it; the reply and the task work, through FERB's own tools only; the first reply after a break comes within a few seconds of the others; switching back works."
 decisions = ["RUN-498", "APP-1154", "RUN-492"]
 sitting = "after this build is installed, about 5 minutes"
+
+[LIVE-1240]
+title = "A quick two-step request starts at once and shows as one row"
+area = "orchestration"
+surface = "FERB.app with this build, the notch chat"
+request = "Ask for something one worker does in a couple of steps, like \"add 500 for snacks to that list and copy it to my clipboard\" after FERB showed a list, or \"find X and save it to a file\"."
+pass = "No planning pause: the work starts within about 10 s of your message; FERB doesn't ask a needless question first; if FERB shows rows, a step that does two of your asks shows them together on one row."
+decisions = ["PRM-395", "ORCH-775"]
+sitting = "after this build is installed, about 3 minutes"
+
+[LIVE-1241]
+title = "A quick action finishes in FERB's reply, with no task"
+area = "orchestration"
+surface = "FERB.app with this build, the notch chat"
+request = "After FERB shows a list, ask \"add 500 for snacks and copy the list to my clipboard\". Also try \"what apps do I have open?\" and \"which tabs are open in Chrome?\"."
+pass = "Each is answered in FERB's own reply within a few seconds, with no task card or planning line; the clipboard holds just the list; FERB says in a few words what it did."
+decisions = ["ORCH-776", "PRM-396"]
+sitting = "after this build is installed, about 3 minutes"
