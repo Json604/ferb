@@ -192,6 +192,8 @@ pub fn named_rows(
     let mut rust = rust.to_vec();
     for (a, b) in python.iter_mut().zip(rust.iter_mut()) {
         paused_run(table, cols, a, b);
+        downgrade_words_stored(cols, a, b);
+        bracket_origins(cols, a, b);
         if table == "spans" {
             if let Some(c) = cols.iter().position(|c| c == "input_json") {
                 if let Value::String(t) = &a[c] {
@@ -206,6 +208,76 @@ pub fn named_rows(
         }
     }
     (python, rust)
+}
+
+/// ORCH-773 (not Python's): code's own downgrade of a check (a changed file not opened, a place not looked at) stores
+/// its words for the bracket as the verdict's and the outcome's `unconfirmed_short`, a field Python never had. A Rust
+/// cell holding one that starts with code's words, where the recorded cell has none, is compared without it.
+// decision: ORCH-773
+fn downgrade_words_stored(cols: &[String], python: &[Value], rust: &mut [Value]) {
+    const OPENINGS: [&str; 2] = ["the changes to ", "the details from "];
+    for c in 0..cols.len().min(python.len()).min(rust.len()) {
+        let (Value::String(p), Value::String(r)) = (&python[c], &rust[c]) else {
+            continue;
+        };
+        if p.contains("unconfirmed_short") || !r.contains("unconfirmed_short") {
+            continue;
+        }
+        let mut out = r.clone();
+        // as written, and JSON-escaped once and twice
+        for q in ["\"", "\\\"", "\\\\\\\""] {
+            for opening in OPENINGS {
+                let key = format!(", {q}unconfirmed_short{q}: {q}{opening}");
+                while let Some(at) = out.find(&key) {
+                    let from = at + key.len();
+                    let Some(end) = out[from..].find(q) else {
+                        break;
+                    };
+                    out.replace_range(at..from + end + q.len(), "");
+                }
+            }
+        }
+        rust[c] = Value::String(out);
+    }
+}
+
+/// ORCH-773 (not Python's): an answer's unconfirmed line always says what in its bracket, so the words there carry
+/// their own origins in the answer's provenance. A journal row whose answer has the bracket is compared with Python's
+/// provenance values kept exactly (every value Python recorded, with the same classes) and the bracket's words added.
+// decision: ORCH-773
+fn bracket_origins(cols: &[String], python: &mut [Value], rust: &mut [Value]) {
+    let Some(c) = cols.iter().position(|c| c == "data_json") else {
+        return;
+    };
+    let (Some(Value::String(p)), Some(Value::String(r))) = (python.get(c), rust.get(c)) else {
+        return;
+    };
+    if !r.contains("I couldn't confirm part of this (") {
+        return;
+    }
+    let (Ok(mut pv), Ok(rv)) = (
+        serde_json::from_str::<Value>(p),
+        serde_json::from_str::<Value>(r),
+    ) else {
+        return;
+    };
+    if pv.get("text") != rv.get("text") {
+        return;
+    }
+    let values = |v: &Value| {
+        v.pointer("/provenance/values")
+            .and_then(Value::as_object)
+            .cloned()
+    };
+    let (Some(pvals), Some(rvals)) = (values(&pv), values(&rv)) else {
+        return;
+    };
+    if !pvals.iter().all(|(k, v)| rvals.get(k) == Some(v)) {
+        return;
+    }
+    pv["provenance"]["values"] = Value::Object(rvals);
+    python[c] = Value::String(ferb_py::json::dumps(&pv));
+    rust[c] = Value::String(ferb_py::json::dumps(&rv));
 }
 
 /// ORCH-756 (not Python's): a model run's span records which tools its listing gave in full and which by line
@@ -399,6 +471,77 @@ pub fn app_926(value: serde_json::Value) -> serde_json::Value {
 /// as written and JSON-escaped (once and twice). Nothing else in a recording changes.
 pub fn orch_764(value: Value) -> Value {
     orch_764_with(value, &[])
+}
+
+// decision: ORCH-773
+/// ORCH-773 (agent, for the owner's ORCH-738): an answer with something unconfirmed always says what in the line's
+/// bracket, where Python's line ended "I couldn't confirm part of this." bare: what the check named, else (as in
+/// these recordings) code's downgrade's own words or the answer's unconfirmed note, the condition the check couldn't
+/// confirm. The recordings' four such answers, each (Python's, the Rust engine's), replaced in every string of the
+/// recording, as written and JSON-escaped (once and twice). Nothing else changes.
+pub fn orch_773(value: Value) -> Value {
+    const OPENING: &str = "\n\nI couldn't confirm part of this";
+    const PAIRS: [(&str, &str); 4] = [
+        ("Wrote pack.md.", "the changes to pack.md"),
+        (
+            "Conversation handed back to you.",
+            "Arrange the invented seed swap with Robin",
+        ),
+        (
+            "The song ended.",
+            "Keep the invented radio playing until the song ends",
+        ),
+        (
+            "The status file says done.",
+            "Watch the invented status file until it says done",
+        ),
+    ];
+    let pairs: Vec<(String, String)> = PAIRS
+        .iter()
+        .map(|(answer, what)| {
+            (
+                format!("{answer}{OPENING}."),
+                format!("{answer}{OPENING} ({what})."),
+            )
+        })
+        .collect();
+    replaced_everywhere(value, &pairs)
+}
+
+/// Each (old, new) replaced in every string of `v`, as written and JSON-escaped (once and twice, ASCII and UTF-8).
+fn replaced_everywhere(v: Value, pairs: &[(String, String)]) -> Value {
+    fn escaped(t: &str, ascii: bool) -> String {
+        let q = if ascii {
+            ferb_py::json::dumps(&Value::String(t.to_string()))
+        } else {
+            ferb_py::json::dumps_utf8(&Value::String(t.to_string()))
+        };
+        q[1..q.len() - 1].to_string()
+    }
+    match v {
+        Value::String(s) => Value::String(pairs.iter().fold(s, |s, (old, new)| {
+            let mut s = s.replace(old.as_str(), new);
+            for ascii in [true, false] {
+                let (o1, n1) = (escaped(old, ascii), escaped(new, ascii));
+                s = s
+                    .replace(&escaped(&o1, ascii), &escaped(&n1, ascii))
+                    .replace(&o1, &n1);
+            }
+            s
+        })),
+        Value::Array(items) => Value::Array(
+            items
+                .into_iter()
+                .map(|x| replaced_everywhere(x, pairs))
+                .collect(),
+        ),
+        Value::Object(m) => Value::Object(
+            m.into_iter()
+                .map(|(k, x)| (k, replaced_everywhere(x, pairs)))
+                .collect(),
+        ),
+        other => other,
+    }
 }
 
 // decision: ORCH-770

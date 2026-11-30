@@ -17589,3 +17589,29 @@ no-fresh-look test now expects "(the details from www.trips.example)".
 
 **Unverified.** Whether the step prompt stops a real worker from answering another step's question, and whether the
 architect's first plan now splits parts without a repair: a model's behaviour, LIVE-1238.
+
+## 2026-11-30 · 320 · The couldn't-confirm line always has its bracket (ORCH-773)
+
+**Why.** The owner, on journal 319's report that the bracket had been missing in one case: "i siad jsut show it when
+theres hte not confirm line, how hard is it to do that??" Journal 319 filled the bracket only for code's own
+downgrades; a check that named nothing, or named something over the bracket's limits, still left the line bare.
+
+**What.** words.rs: `unconfirmed_line(short, note)` always has a bracket and `unconfirmed_what(short, note)` is never
+empty: the check's words, else the answer's unconfirmed note, else REPORT_UNCONFIRMED; longer text is cut at a word with
+"…" (15 words, 120 characters), never dropped. tree.rs and card.rs pass the answer's note; when the line shows is
+unchanged (something unconfirmed; a gap keeps only its "Not done:" line, ORCH-652). A part's row with something
+unconfirmed always carries the note, and its answer no longer repeats the line, so a row says it once ("Couldn't
+confirm: …"). parts.rs: a row stored before this with no note reads "(not all of it confirmed: every detail of this
+part against what I saw)". Code's file downgrade names the files by name, not path. The playground's sample row has
+a bracket.
+
+**Named differences (ENG-6).** named_diffs::orch_773: the recordings' four answers that ended bare get their bracket
+(two from code's file downgrade, "the changes to pack.md"; three from the answer's note, the condition the check
+couldn't confirm); downgrade_words_stored: the downgrade's words stored as `unconfirmed_short`, a field Python never
+had; bracket_origins: those answers' provenance keeps every value Python recorded, with the bracket's words added.
+
+**Evidence.** ferb-supervisor (all its test files, replay and replay_more included) and ferb-orchestrator pass;
+tests/unconfirmed_line.rs covers the fallbacks and the cut.
+
+**Unverified.** How the note fallback reads on real tasks: a condition's own text, capital letter and all ("(Keep the
+radio playing until the song ends)"). LIVE-1238.

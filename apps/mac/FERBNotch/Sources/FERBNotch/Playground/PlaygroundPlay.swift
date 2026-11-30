@@ -503,7 +503,7 @@ enum PlayScript {
                 p.finish(["type": "outcome", "status": "done_with_gaps", "verified": false,
                           "answer": "Read email list: I read all 12 entries.\nWrite summary: Saved the summary. (parts not done)\n"
                               + "Tokyo date: Saturday, 7 November.\nKeyboard reviews: Two reviews of the Arc 75 "
-                              + "(not all of it confirmed)\nOrder the keyboard: Ordered the Arc 75 Lite for $69.00.\n"
+                              + "(not all of it confirmed: the second review's rating)\nOrder the keyboard: Ordered the Arc 75 Lite for $69.00.\n"
                               + "Typing practice slot: Couldn't do: the calendar step it needed couldn't be done.\n4 of 6 done",
                           "card": card,
                           "cards": [["type": "file", "path": p.workspace.artifact.path, "name": "summary.txt"],

@@ -2790,7 +2790,17 @@ impl Inner {
         }
         // ORCH-738: code's own downgrade names what wasn't confirmed, for the line's bracket
         if downgraded && verdict.unconfirmed_short.trim().is_empty() {
-            verdict.unconfirmed_short = format!("the changes to {shown}");
+            // the files' names, short enough for the bracket (the evidence keeps where they are)
+            let names = unread
+                .iter()
+                .map(|p| {
+                    std::path::Path::new(p.as_str())
+                        .file_name()
+                        .map_or_else(|| p.to_string(), |n| n.to_string_lossy().into_owned())
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            verdict.unconfirmed_short = format!("the changes to {names}");
         }
     }
 

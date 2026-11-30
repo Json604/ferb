@@ -28,6 +28,8 @@ pub const WHY_CORRECTION: &str = "done after your correction";
 pub const WHY_FOLLOW_UP: &str = "changed after your follow-up";
 pub const NOT_FINISHED: &str = "not finished";
 pub const PARTLY_UNCONFIRMED: &str = "not all of it confirmed";
+/// ORCH-773: the bracket's words for a part whose row names nothing (rows stored before every row carried its note).
+pub const PART_UNCONFIRMED_WHAT: &str = "every detail of this part against what I saw";
 pub const RESULTS: &str = "Results: ";
 
 /// The wall clock in UTC, as `datetime.now(timezone.utc)` (injected: tests freeze it).
@@ -531,11 +533,16 @@ pub fn composed(card: &Card, lines: &[String], artifacts: &[String], chars: usiz
             && !truthy(row.get("direct"))
             && (truthy(row.get("note")) || !truthy(row.get("verified")))
         {
-            // ORCH-738: what wasn't confirmed, when the row names it
-            match row.get("note").map(s).filter(|n| !strip(n).is_empty()) {
-                Some(what) => said.push_str(&format!(" ({PARTLY_UNCONFIRMED}: {})", strip(&what))),
-                None => said.push_str(&format!(" ({PARTLY_UNCONFIRMED})")),
-            }
+            // ORCH-738, ORCH-773: what wasn't confirmed, always (a row stored before ORCH-773 may carry no note)
+            let what = row
+                .get("note")
+                .map(s)
+                .filter(|n| !strip(n).is_empty())
+                .map_or_else(
+                    || PART_UNCONFIRMED_WHAT.to_string(),
+                    |n| strip(&n).to_string(),
+                );
+            said.push_str(&format!(" ({PARTLY_UNCONFIRMED}: {what})"));
         }
         if state == GAPPED {
             said.push_str(&format!(" ({PARTLY_NOT_DONE})"));

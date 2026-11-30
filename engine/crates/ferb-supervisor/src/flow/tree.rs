@@ -3416,13 +3416,16 @@ impl Inner {
                 "done_unverified".into()
             };
             let text = crate::lines::with_gap_lines(&text, &gaps);
-            // decision: ORCH-738 — the fixed opening, then what the check (or code's downgrade) named, in a short
-            // bracket; an unconfirmed answer whose check named something says it even with no note of its own
+            // decision: ORCH-738, ORCH-773 — an answer with something unconfirmed (its note, or what the check named)
+            // ends with the fixed opening and, always, in a short bracket what; a gap has its own "Not done:" line
             let short = src.lock().unconfirmed_short.clone();
             answer = if note.is_empty() && (verified || short.trim().is_empty()) {
                 text
             } else {
-                format!("{text}\n\n{}", crate::words::unconfirmed_line(&short))
+                format!(
+                    "{text}\n\n{}",
+                    crate::words::unconfirmed_line(&short, &note)
+                )
             };
             summary = answer.clone();
         } else if out.status == OutcomeStatus::NeedsUser {

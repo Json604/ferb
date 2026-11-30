@@ -3098,11 +3098,11 @@ evidence = "ferb-supervisor tests/front_door.rs (real supervisor, stand-in model
 paths = ["engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/crates/ferb-supervisor/src/flow/turn.rs", "engine/crates/ferb-supervisor/src/flow/control.rs", "engine/crates/ferb-supervisor/src/flow/mod.rs", "engine/crates/ferb-orchestrator/src/reply_stream.rs"]
 
 [ORCH-773]
-title = "Code's own downgrade of a check names what wasn't confirmed, in the bracket and the part's note"
+title = "The couldn't-confirm line always says what wasn't confirmed, in its bracket and the part's note"
 by = "agent"
 date = 2026-11-30
 status = "active"
-rule = "For ORCH-738. When code turns a check's pass into can't tell (no look of its own at the place, or a changed file not opened) and the check named nothing unconfirmed, code fills it: \"the details from <site>\" or \"the changes to <files>\". A single answer ends \"I couldn't confirm part of this (…)\"; a plan part's row carries it as its note (the apps' \"Couldn't confirm: …\") and its summary reads \"(not all of it confirmed: …)\"."
-why = "Owner 2026-11-30: \"didnt we added a fix to show th ereason in bracket wtih what couldnt be confrimed???\" The Norway task's parts read a bare \"(not all of it confirmed)\": the check passed every line and code downgraded two for sources it never read."
-paths = ["engine/crates/ferb-supervisor/src/flow/attempt.rs", "engine/crates/ferb-supervisor/src/flow/card.rs", "engine/crates/ferb-orchestrator/src/parts.rs"]
+rule = "For ORCH-738. The unconfirmed line always has its bracket: the check's unconfirmed_short, else the answer's unconfirmed note, else a fixed fallback; cut at a word with … past 15 words or 120 characters, never dropped. Code's own downgrade names \"the details from <site>\" or \"the changes to <file names>\". A plan part's row with something unconfirmed carries it as its note (\"Couldn't confirm: …\"); the parts' summary reads \"(not all of it confirmed: …)\". A gap keeps only its \"Not done:\" line."
+why = "Owner 2026-11-30: \"didnt we added a fix to show th ereason in bracket wtih what couldnt be confrimed???\" and \"i siad jsut show it when theres hte not confirm line, how hard is it to do that??\" The Norway task's parts read a bare \"(not all of it confirmed)\"."
+paths = ["engine/crates/ferb-supervisor/src/words.rs", "engine/crates/ferb-supervisor/src/flow/attempt.rs", "engine/crates/ferb-supervisor/src/flow/card.rs", "engine/crates/ferb-orchestrator/src/parts.rs"]
 live = ["LIVE-1238"]

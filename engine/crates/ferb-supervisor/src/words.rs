@@ -382,34 +382,35 @@ pub const COULDNT_DO: &str = "Couldn't do:";
 /// instructions.
 pub const LIVE_FACTS: &str =
     "Facts about this FERB now (they change between checks, so they come last):";
-pub const UNCONFIRMED_LINE: &str = "I couldn't confirm part of this.";
-/// ORCH-738: the opening words code keeps when the check named what it couldn't confirm.
+/// ORCH-738: the opening words of the line every answer with something unconfirmed ends with.
 pub const UNCONFIRMED_OPENING: &str = "I couldn't confirm part of this";
-/// ORCH-738: the most words of the check's `unconfirmed_short` shown in the bracket (its description asks for at
-/// most 12); a longer one, or one that is empty once cleaned, leaves the line as UNCONFIRMED_LINE.
+/// ORCH-738: the most words shown in the bracket (the check's description asks for at most 12); longer text is cut at
+/// a word and ends with "…".
 pub const UNCONFIRMED_SHORT_WORDS: usize = 15;
 /// ORCH-738: ... and the most characters.
 pub const UNCONFIRMED_SHORT_CHARS: usize = 120;
 
-/// decision: ORCH-738 — the line a done answer with something unconfirmed ends with: the fixed opening words, then in
-/// a short bracket what the check named as unconfirmed (`unconfirmed_short`), on one line, without brackets of its
-/// own; UNCONFIRMED_LINE when the check named nothing usable.
-pub fn unconfirmed_line(short: &str) -> String {
-    match unconfirmed_flat(short) {
-        Some(flat) => format!("{UNCONFIRMED_OPENING} ({flat})."),
-        None => UNCONFIRMED_LINE.to_string(),
-    }
+/// decision: ORCH-738, ORCH-773 — the line an answer with something unconfirmed ends with: the fixed opening words and,
+/// always, a short bracket saying what (unconfirmed_what).
+pub fn unconfirmed_line(short: &str, note: &str) -> String {
+    format!("{UNCONFIRMED_OPENING} ({}).", unconfirmed_what(short, note))
 }
 
-/// ORCH-738: what wasn't confirmed, cleaned as the line's bracket holds it, for a part's note ("Couldn't confirm: …");
-/// empty when it is unusable.
-pub fn unconfirmed_what(short: &str) -> String {
-    unconfirmed_flat(short).unwrap_or_default()
+/// decision: ORCH-773 — what wasn't confirmed, never empty: what the check named (`unconfirmed_short`), else the
+/// answer's own unconfirmed note (the conditions not confirmed, "the check couldn't run", ...), else
+/// REPORT_UNCONFIRMED; on one line, without brackets of its own, cut at a word to the bracket's limits. A part's row
+/// carries it as its note ("Couldn't confirm: …" in the apps, the bracket in the parts' summary).
+pub fn unconfirmed_what(short: &str, note: &str) -> String {
+    [short, note, REPORT_UNCONFIRMED]
+        .iter()
+        .find_map(|t| bracket_text(t))
+        .unwrap_or_else(|| REPORT_UNCONFIRMED.to_string())
 }
 
-/// The check's `unconfirmed_short` on one line, without brackets, within its word and character limits.
-fn unconfirmed_flat(short: &str) -> Option<String> {
-    let cleaned: String = short
+/// `text` on one line, without brackets, within the bracket's word and character limits (cut at a word, "…" when
+/// cut); None when nothing is left once cleaned.
+fn bracket_text(text: &str) -> Option<String> {
+    let cleaned: String = text
         .chars()
         .map(|c| match c {
             '(' | ')' | '[' | ']' | '{' | '}' => ' ',
@@ -418,15 +419,32 @@ fn unconfirmed_flat(short: &str) -> Option<String> {
         })
         .collect();
     let words: Vec<&str> = cleaned.split_whitespace().collect();
-    let flat = words.join(" ");
-    let flat = flat.trim_end_matches(['.', ',', ';', ':']).trim();
-    if flat.is_empty()
-        || words.len() > UNCONFIRMED_SHORT_WORDS
-        || flat.chars().count() > UNCONFIRMED_SHORT_CHARS
-    {
+    let mut kept: Vec<&str> = Vec::new();
+    let mut chars = 0;
+    for w in &words {
+        let add = w.chars().count() + usize::from(!kept.is_empty());
+        if kept.len() == UNCONFIRMED_SHORT_WORDS || chars + add > UNCONFIRMED_SHORT_CHARS - 1 {
+            break;
+        }
+        kept.push(w);
+        chars += add;
+    }
+    if kept.is_empty() {
+        // one word longer than the bracket: its first characters
+        let first = words.first()?;
+        let cut: String = first.chars().take(UNCONFIRMED_SHORT_CHARS - 1).collect();
+        return Some(format!("{cut}…"));
+    }
+    let cut = kept.len() < words.len();
+    let flat = kept.join(" ");
+    let flat = flat
+        .trim_end_matches(['.', ',', ';', ':'])
+        .trim()
+        .to_string();
+    if flat.is_empty() {
         return None;
     }
-    Some(flat.to_string())
+    Some(if cut { format!("{flat}…") } else { flat })
 }
 /// ORCH-653: the question before a step with an outside effect after a step delivered with gaps, its options, and
 /// what a No leaves in the step's place.

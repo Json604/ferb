@@ -75,7 +75,10 @@ const FULL: [&str; 28] = [
 
 #[test]
 fn the_recorded_chat_scenarios() {
-    let chat = common::named_diffs::orch_764(read("engine/fixtures/daemon/chat_scenarios.json"));
+    // ORCH-773's named difference (named_diffs::orch_773): an unconfirmed answer's line always says what
+    let chat = common::named_diffs::orch_773(common::named_diffs::orch_764(read(
+        "engine/fixtures/daemon/chat_scenarios.json",
+    )));
     let (_folder, run) = RunRoot::new(recorded_root_len(&chat));
     let run = Arc::new(run);
     let catalog = read("engine/fixtures/catalog/tools.json");
