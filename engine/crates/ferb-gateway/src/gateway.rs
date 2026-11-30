@@ -3506,6 +3506,22 @@ impl Gateway {
         Ok(self.find(root, &key, &reopened)?.is_some_and(|r| r.granted))
     }
 
+    /// GATE-634: whether a secret saved under the owner's own `name` may fill a page on `host`: his words for this task
+    /// (the request and his answers) hold that name, its words in order, and name the site (as the sink rule reads a
+    /// named site). Read again at the fill, against the exact page that asks.
+    pub(crate) fn named_cleared(&self, root: &str, host: &str, name: &str) -> R<bool> {
+        let host = dest::normalize("host", host);
+        if host.is_empty() {
+            return Ok(false);
+        }
+        let words = self
+            .task(root)
+            .map(|r| self.request(&r.request_id).words)
+            .unwrap_or_default();
+        let text = format!("{words}\n{}", self.owner_answers(root)?.join("\n"));
+        Ok(words_in(&text, name) && self.host_named(&host, root)?)
+    }
+
     /// GATE-587, GATE-588: the form sink's rule extended to the owner's files. After outside content was read, a call
     /// that hands one of the owner's files to a site the owner neither named nor approved asks the form's question
     /// for that site (one key per site per task, so a Yes carries to the form's submit): an upload into a page (a
@@ -7845,4 +7861,17 @@ fn py_lines(text: &str) -> Vec<String> {
         out.push(cur);
     }
     out
+}
+
+/// GATE-634: whether `name`'s words (runs of letters and numbers, case aside) stand in `owner_words` in order and
+/// unbroken: the owner wrote that name. A quote check, never a reading of what he meant.
+pub(crate) fn words_in(owner_words: &str, name: &str) -> bool {
+    fn words(text: &str) -> Vec<String> {
+        text.split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    }
+    let (said, want) = (words(owner_words), words(name));
+    !want.is_empty() && said.windows(want.len()).any(|w| w == want.as_slice())
 }

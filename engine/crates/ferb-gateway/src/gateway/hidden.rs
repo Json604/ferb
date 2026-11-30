@@ -149,11 +149,38 @@ impl Gateway {
         let kind = ask.kind.clone();
         if let Some(handle) = handle {
             let (name, place) = (handle.clone(), target.to_string());
-            let (found, any_site) = tokio::task::spawn_blocking(move || {
-                store.reveal_entry(&handle, &place, kind.as_deref())
+            let st = store.clone();
+            let looked = tokio::task::spawn_blocking(move || {
+                let found = st.reveal_entry(&handle, &place, kind.as_deref());
+                let named = found.is_err()
+                    && !place.starts_with("app:")
+                    && st.named_saved(&handle).unwrap_or(false);
+                (found, named)
             })
             .await
-            .map_err(|e| HiddenError::Failed(format!("the store's thread ended: {e}")))??;
+            .map_err(|e| HiddenError::Failed(format!("the store's thread ended: {e}")))?;
+            let (found, any_site) = match looked {
+                (Ok(found), _) => found,
+                // GATE-634: a secret saved under the owner's own name fills only where his words for this task name it
+                // and the page's site; never by itself
+                (Err(_), true) => {
+                    let host = super::page_of(target).0;
+                    if !self.named_cleared(&self.root_of(&ctx.task_id), &host, &name)? {
+                        return Err(HiddenError::Refused(format!(
+                            "“{name}” is a secret the owner saved under his own name: FERB fills it only on a site his \
+                             words for this task name, together with that name. Ask him."
+                        )));
+                    }
+                    let (st, nm) = (store.clone(), name.clone());
+                    let value = tokio::task::spawn_blocking(move || st.reveal_named(&nm))
+                        .await
+                        .map_err(|e| {
+                            HiddenError::Failed(format!("the store's thread ended: {e}"))
+                        })??;
+                    (value, false)
+                }
+                (Err(e), false) => return Err(e.into()),
+            };
             // GATE-605: an identifier kept for any site is the owner's private data with no site of its own; it goes
             // into the exact page that asks only where the sink rule lets it (the call's question was asked first)
             if any_site {

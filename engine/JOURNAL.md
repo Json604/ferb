@@ -17478,3 +17478,21 @@ mapping): all 561 Android tests pass. iPhone FeaturesTests `testASavedSecretCome
 
 **Unverified.** No phone ran it: the prompts, the ring and the clipboard on a device are LIVE checks after the owner's
 OK. iPhone not drawn in a screenshot test.
+
+## 2026-11-30 · 316 · Named secrets part 3: one fills only where the owner's words name it and the site (branch named-secrets)
+
+**What (T-1360, GATE-634).** The gateway's sealed fill by name (`ask_secret` with a handle): when the page's own record
+and the identifiers kept for any site hold no such name but a secret is saved under the owner's own name
+(`OwnerSecrets::named_saved`), it fills only when `named_cleared` holds. Two conditions: the owner's words for this
+task (the request and his answers) carry that name, its words in order (a quote check, `words_in`), and they name the
+page's site (`host_named`, the sink rule's reading). Otherwise the model reads: "“X” is a secret the owner saved under
+his own name: FERB fills it only on a site his words for this task name, together with that name. Ask him." An app's
+place never takes one. The visa case is better served by saving each answer for its site ("save my first-pet answer for
+ceac.state.gov", GATE-629), which fills there already.
+
+**Evidence.** outside_destinations `a_named_secret_fills_only_where_the_owners_words_name_it_and_the_site`: fills when
+his words name both; refused with only the site named, and with only the secret named. With the guard turned off the test
+fails ("filled without his naming it"). ferb-gateway and ferb-identity suites, fmt and lint pass.
+
+**Unverified.** No worker has filled one live; whether workers pass the exact saved name as the handle is a model's
+behaviour, read in the trials.

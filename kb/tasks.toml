@@ -876,11 +876,3 @@ area = "engine"
 kind = "bug"
 status = "open"
 why = "2026-11-30 doctor: \"2 changed since last scan\" (Chrome 157→158, Epic Games Launcher). The app watcher rescans an app added or removed (desktop.rs app_changed), not a version change; learned cards keep the old version (app_versions). Rescan an app whose bundle changed."
-
-[T-1360]
-title = "Fill a named secret only where the owner names it for a place in his request (the visa answers)"
-area = "gateway"
-kind = "build"
-status = "open"
-why = "GATE-634 part 3: a worker may fill a secret saved under the owner's own name only at a place his words in this request name with it (code's quote check), never by itself; the visa page's 2 of 3 questions."
-decisions = ["GATE-634"]

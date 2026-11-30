@@ -884,6 +884,21 @@ impl OwnerSecrets {
         }
     }
 
+    /// GATE-634: whether a secret is saved under the owner's own `name` (the names' file only, never the Keychain).
+    pub fn named_saved(&self, name: &str) -> Result<bool> {
+        let data = self.load()?;
+        Ok(object(&data, "records")
+            .get(NAMED)
+            .and_then(Value::as_object)
+            .is_some_and(|r| text(object(r, "entries"), name).is_some()))
+    }
+
+    /// GATE-634: a secret saved under the owner's own name, for a fill the gateway cleared (his words for the task name
+    /// it and the page's site); never called by itself.
+    pub fn reveal_named(&self, name: &str) -> Result<Secret> {
+        self.reveal_to_owner(NAMED, name)
+    }
+
     /// GATE-603: save `value` as the personal identifier `handle`, filled on any site; a new value under a name ends
     /// that name's grant (GATE-602: the owner let one value show, not a name). The caller decides that the value
     /// is an identifier by its own shape (ferb-sanitize `identifier_kind`), never by a page's label.
