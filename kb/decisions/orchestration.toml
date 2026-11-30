@@ -3106,3 +3106,13 @@ rule = "For ORCH-738. The unconfirmed line always has its bracket: the check's u
 why = "Owner 2026-11-30: \"didnt we added a fix to show th ereason in bracket wtih what couldnt be confrimed???\" and \"i siad jsut show it when theres hte not confirm line, how hard is it to do that??\" The Norway task's parts read a bare \"(not all of it confirmed)\"."
 paths = ["engine/crates/ferb-supervisor/src/words.rs", "engine/crates/ferb-supervisor/src/flow/attempt.rs", "engine/crates/ferb-supervisor/src/flow/card.rs", "engine/crates/ferb-orchestrator/src/parts.rs"]
 live = ["LIVE-1238"]
+
+[ORCH-774]
+title = "The checker stays on read-only tasks: the front-door plan's step 9 is not done"
+by = "owner"
+date = 2026-11-30
+status = "active"
+words = "keep it."
+words_source = "Owner 2026-11-30, shown his 17 read-only tasks since 20 Nov: the checker took 28 s of 188 s and about a quarter of the cost; 9 got a check mark, 8 a bracket; 7 reran the worker."
+rule = "Every task keeps its checker, read-only ones included (PRM-348 stands). kb/plans/front-door.md step 9 is closed without being built."
+untestable = "A decision not to build: the checker already runs on every task."

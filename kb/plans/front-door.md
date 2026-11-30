@@ -394,7 +394,7 @@ task's worker starts with no plan step. Number: a simple task's worker starts wi
 **8. The library and the Librarian.** ORCH-719's T-1337 as designed, plus the table of contents and the Librarian
 as decided (code's list, the daily call, the monthly line; the running summary and its fold removed). Test: the index's size on an invented five-year store; byte-stable within a day.
 
-**9. Only on his word:** the checker skipped on read-only tasks (changes PRM-348).
+**9. Not done (owner, 2026-11-30, ORCH-774: "keep it."):** the checker stays on read-only tasks (PRM-348).
 
 ## Older decisions each step changes
 
@@ -437,6 +437,6 @@ stated rate.
 
 ## Waiting on the owner
 
-1. **The checker skipped on read-only tasks** (step 9): only if he says so.
+Nothing: step 9 was decided on 2026-11-30 (ORCH-774, the checker stays).
 
 For his information: his weekly Codex allowance was at 73% during the probes (17 small calls used of it).
