@@ -392,6 +392,14 @@ private struct TurnView: View {
                     .font(.system(size: 10.5, weight: .medium)).foregroundStyle(Palette.secondary)
             }
             RequestView(turn: turn, model: model, show: { model.showIdentifier($0, turnID: turn.id) })
+            // under the owner's bubble, on the chat's whole width (not FERB's capped side), so it stays at the right
+            // edge at every chat width
+            if let lead = turn.mergedInto {
+                let turns = model.shownArchive.turns
+                let leadIndex = turns.firstIndex { $0.requestID == lead }
+                MergedLabel(lead: leadIndex.map { turns[$0] },
+                            leadIsAbove: (leadIndex ?? 0) < (turns.firstIndex { $0.id == turn.id } ?? 0))
+            }
             ferbSide.frame(maxWidth: ChatSide.width, alignment: .leading)
         }
     }
@@ -399,12 +407,6 @@ private struct TurnView: View {
     /// FERB's side of the turn, at most a message's width (ChatSide).
     private var ferbSide: some View {
         VStack(alignment: .leading, spacing: 7) {
-            if let lead = turn.mergedInto {
-                let turns = model.shownArchive.turns
-                let leadIndex = turns.firstIndex { $0.requestID == lead }
-                MergedLabel(lead: leadIndex.map { turns[$0] },
-                            leadIsAbove: (leadIndex ?? 0) < (turns.firstIndex { $0.id == turn.id } ?? 0))
-            }
             // APP-1156: while FERB works out its reply, the dots alone
             if turn.showsTyping { TypingDots() }
             FirstReplyView(turn: turn, model: model)
