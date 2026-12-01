@@ -62,6 +62,11 @@ android {
                 // the real phone library under Robolectric (MainThreadRuleTest, kb PHN-682): its bindings pick
                 // Android's cleaner there, which on the JVM is the JDK's own
                 test.jvmArgs("--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED")
+                // the phone library loads once per JVM but its bindings once per Robolectric sandbox: a class run
+                // after another sandbox's got callbacks into the wrong copy ("Invalid handle"), and every later test
+                // failed with it. Each test class gets its own JVM (a fresh library); several run side by side.
+                test.forkEvery = 1
+                test.maxParallelForks = 4
             }
         }
     }
