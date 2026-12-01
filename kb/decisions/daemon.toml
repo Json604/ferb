@@ -1280,3 +1280,14 @@ status = "active"
 words = "choose the best for security but not somethign taht causes bad UX to user"
 words_source = "Owner 2026-11-30, on T-1356's plan (agent's), after being told which choices he would notice."
 rule = "For DMN-622, GATE-630. FERB.app and the secrets helper reach the daemon over XPC with the peer's code signature checked on every message; the phone-link helper over a channel the daemon hands it at launch. After the update FERB.app-only calls go only that way, unless re-registering the service would make him approve FERB again: then that Mac keeps the socket and FERB says so. The power helper keeps DMN-622's binding, no new approval. FERB.app tells him if the service it reached isn't FERB's."
+
+[DMN-625]
+title = "The secrets helper moves to XPC now; a Keychain prompt per saved secret is accepted"
+by = "owner"
+date = 2026-12-01
+status = "active"
+words = "ok for the wording and why do we need a new secrets helper??? see i dont have any problem for if yourre worried about my saved passwords - as i keep sayign that im not usign ferb natively rn and onyl test it so nothign matter, only its data matter for tracing back to compare builds and no more."
+words_source = "Owner 2026-12-01, asked whether to rebuild the pinned helper for DMN-624 now (REL-404: each Mac may ask again for every saved secret) or after LIVE-1231; he also approved the two XPC notices' wording."
+rule = "For DMN-624, REL-404. The secrets helper is rebuilt and pinned again now to reach the daemon over XPC with the daemon's signature checked on every message; a one-time Keychain prompt per saved secret on his Mac is accepted. FERB.app's two XPC notices land as shown to him."
+paths = ["engine/runtime/identity/secret_helper.swift"]
+live = ["LIVE-1231"]

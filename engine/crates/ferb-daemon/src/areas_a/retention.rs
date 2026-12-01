@@ -59,6 +59,17 @@ pub trait Purges: Send + Sync {
     fn downloads_over_cap(&self) -> Result<Option<OverCap>, String>;
     /// `downloads.delete(ids)`: (files, bytes) deleted, only inside the folder.
     fn downloads_delete(&self, ids: &[String]) -> (i64, i64);
+    /// `recovery.purge_snapshots(before, kept.db, snapshot_deleter, gone)` (retention.py `_purge_snapshots`): the local
+    /// snapshots older FERB builds took (HAND-726: none is taken now), older than `before`, deleted and their records
+    /// dropped; each `(name, deleted)` sent on `gone` as its record goes. Returns how many records went. Default: none
+    /// (no recovery table to read).
+    fn snapshots<'a>(
+        &'a self,
+        _before: &'a str,
+        _gone: tokio::sync::mpsc::UnboundedSender<(String, bool)>,
+    ) -> ferb_core::interfaces::BoxFuture<'a, Result<i64, String>> {
+        Box::pin(async { Ok(0) })
+    }
 }
 
 /// `_gb` (ferb/act/browser/downloads.py:125).
@@ -171,7 +182,8 @@ fn delete(st: &State, table: &str, key: &str, ids: &[Sql]) -> Result<i64, String
 /// by running each pass as its own job): old trees (each once its episode exists), loose spans, Jev decisions,
 /// operational records, STORE-419's rows (perception batches, notices' records, learned-node change rows, fired loop
 /// wake-ups; after Python), activity rows; then evidence, recovery copies, the downloads cap, typed text, resource
-/// samples and shell logs. `retention.purged` is journaled when something went or roots wait.
+/// samples and shell logs; last, FERB's own old snapshots (`_purge_snapshots`, slow: seconds each). `retention.purged`
+/// is journaled when something went or roots wait.
 pub async fn purge_pass(st: &Rc<State>, purges: &dyn Purges) -> Result<Map<String, Value>, String> {
     let plan = purge_plan(st)?;
     let mut c = Counts::default();
@@ -208,9 +220,48 @@ pub async fn purge_pass(st: &Rc<State>, purges: &dyn Purges) -> Result<Map<Strin
         tokio::task::yield_now().await;
     }
     purge_trail(st, purges, &plan, &mut c);
-    let out = purge_rest(st, purges, &plan, &c);
+    let mut out = purge_rest(st, purges, &plan, &c);
     let _ = st.db().checkpoint();
+    out.insert(
+        "snapshots".into(),
+        json!(purge_snapshots(st, purges, &plan).await),
+    );
     Ok(out)
+}
+
+/// `_purge_snapshots`: the snapshots older FERB builds took, older than `recovery_days`, deleted with their records;
+/// each journaled `retention.snapshot_purged` as it goes, so a pass ended part way keeps what it did. A failure is a
+/// `retention.failed` row.
+async fn purge_snapshots(st: &State, purges: &dyn Purges, plan: &PurgePlan) -> i64 {
+    let days = plan.days("recovery_days");
+    let before = back(&plan.now, days);
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(String, bool)>();
+    let gone = |name: String, deleted: bool| {
+        let _ = st.journal(
+            "retention.snapshot_purged",
+            json!({"snapshot": name, "deleted": deleted, "recovery_days": days}),
+            None,
+        );
+    };
+    let run = purges.snapshots(&before, tx);
+    tokio::pin!(run);
+    let done = loop {
+        tokio::select! {
+            r = &mut run => break r,
+            Some((name, deleted)) = rx.recv() => gone(name, deleted),
+        }
+    };
+    while let Ok((name, deleted)) = rx.try_recv() {
+        gone(name, deleted);
+    }
+    done.unwrap_or_else(|e| {
+        let _ = st.journal(
+            "retention.failed",
+            json!({"snapshots": true, "error": e}),
+            None,
+        );
+        0
+    })
 }
 
 /// `_purge_root`: a tree's spans go only once its episode exists (built now if missing). Isolated.

@@ -5,7 +5,7 @@
 //! temporary folder, replays the steps through the Rust port (racers at the same named points: crate::hooks) and must
 //! get the same results, trees and rows after the same normalization. Temporary folders only; the Trash is a folder in
 //! the case, injected where the Python tests inject it.
-//! decisions: GATE-539, HAND-432, HAND-206, HAND-216, HAND-408, HAND-517, GATE-203
+//! decisions: GATE-539, HAND-432, HAND-517, GATE-203, HAND-726
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
@@ -19,7 +19,7 @@ use ferb_core::interfaces::{BoxFuture, Clock, IdSource};
 use ferb_core::types::{Dict, Identity, PathCheck, ToolContext, ToolResult};
 use ferb_fs::files::{self, FsEnv, Out, Raised, TrashLocator};
 use ferb_fs::look::{self, LookError, Renderer};
-use ferb_fs::recovery::{self, RestoreError, Snapshots};
+use ferb_fs::recovery::{self, RestoreError};
 use ferb_fs::{hooks, sys, usage};
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -369,16 +369,6 @@ impl Renderer for FakeRenderer {
     }
 }
 
-fn redact_fake(v: &Value) -> Value {
-    match v {
-        Value::String(s) => json!(s.replace("4111 1111 1111 1111", "[card]")),
-        Value::Object(m) => {
-            Value::Object(m.iter().map(|(k, x)| (k.clone(), redact_fake(x))).collect())
-        }
-        other => other.clone(),
-    }
-}
-
 // ---------- racers and the owner's file operations ----------
 
 fn run_ops(ops: &[Value], root: &str) {
@@ -427,7 +417,6 @@ struct Case {
     db: Arc<Mutex<Connection>>,
     clock: Arc<FakeClock>,
     ids: Arc<Seq>,
-    snapshots: Option<Snapshots>,
     rt: tokio::runtime::Runtime,
     rules: Arc<Vec<(String, Vec<String>, String)>>,
     _keep: tempfile::TempDir,
@@ -551,7 +540,6 @@ impl Case {
             db,
             clock: Arc::new(FakeClock(Mutex::new(base_time))),
             ids: Arc::new(Seq(Mutex::new(0))),
-            snapshots: None,
             rt: tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(2)
                 .enable_all()
@@ -570,6 +558,31 @@ impl Case {
             }
             Value::Array(a) => Value::Array(a.iter().map(|x| self.arg(x)).collect()),
             other => other.clone(),
+        }
+    }
+
+    /// The recovery table as Python's rows (a named difference's starting point: `replayed`).
+    fn seed(&self, rows: &[Value]) {
+        let conn = self.db.lock().unwrap();
+        for r in rows {
+            let r = r.as_object().unwrap();
+            let cols: Vec<&str> = r.keys().map(String::as_str).collect();
+            let sql = format!(
+                "INSERT INTO recovery ({}) VALUES ({})",
+                cols.join(", "),
+                vec!["?"; cols.len()].join(", ")
+            );
+            let vals: Vec<rusqlite::types::Value> = r
+                .values()
+                .map(|v| match v {
+                    Value::Null => rusqlite::types::Value::Null,
+                    Value::Number(n) => rusqlite::types::Value::Integer(n.as_i64().unwrap()),
+                    Value::String(s) => rusqlite::types::Value::Text(s.clone()),
+                    other => panic!("{other}"),
+                })
+                .collect();
+            conn.execute(&sql, rusqlite::params_from_iter(vals))
+                .unwrap();
         }
     }
 
@@ -793,55 +806,6 @@ impl Case {
                 }
             }
             "short" => json!(recovery::short(&st("path").unwrap(), &self.home)),
-            "snapshots" => {
-                let names: Vec<String> = args["takes"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|n| n.as_str().unwrap().to_string())
-                    .collect();
-                let on = !names.is_empty();
-                let queue = Arc::new(Mutex::new(names));
-                let take: recovery::Take = Arc::new(move || {
-                    let n = queue.lock().unwrap().remove(0);
-                    if n == "RAISE" {
-                        Err("TimeoutError".into())
-                    } else {
-                        Ok(Some(n))
-                    }
-                });
-                self.snapshots = Some(Snapshots::new(
-                    on.then_some(take),
-                    self.db.clone(),
-                    self.clock.clone(),
-                    self.ids.clone(),
-                    Arc::new(redact_fake),
-                ));
-                Value::Null
-            }
-            "request" => {
-                let snaps = self.snapshots.as_ref().unwrap();
-                let task = st("task_id");
-                let changes = args
-                    .get("changes")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                let reason = st("reason").unwrap();
-                Value::Object(
-                    self.rt
-                        .block_on(snaps.request(task.as_deref(), &reason, changes)),
-                )
-            }
-            "snapshot_tool" => {
-                let snaps = self.snapshots.as_ref().unwrap();
-                let a: recovery::SnapshotArgs = serde_json::from_value(args.clone()).unwrap();
-                result_json(
-                    &self
-                        .rt
-                        .block_on(recovery::recovery_snapshot(&a, "t1", snaps)),
-                )
-            }
-            "last_failure" => json!(self.snapshots.as_ref().unwrap().last_failure()),
             "purge_snapshots" => {
                 let answers: HashMap<String, Value> = args
                     .get("delete")
@@ -885,6 +849,46 @@ fn clear_flags(root: &str) {
     }
 }
 
+/// The steps that took a snapshot or read the taker's state: gone with snapshot-taking (HAND-726).
+const TAKING: [&str; 4] = ["snapshots", "request", "snapshot_tool", "last_failure"];
+
+/// decision: HAND-726 (a named difference from Python; the owner, 2026-12-01): FERB takes no snapshot any more, so the
+/// `snapshots` case's steps up to its first `purge_snapshots` (taking snapshots, the agent's tool, the failure state and
+/// the clock between them) are not replayed. The recovery table starts as Python's rows after them, and retention's
+/// purge of those already-taken snapshots is replayed and compared as recorded. Every other case: all its steps, no
+/// seed. The steps keep their recorded numbers.
+fn replayed(case: &Value) -> (Vec<(usize, &Value)>, Vec<Value>) {
+    let steps: Vec<(usize, &Value)> = case["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .collect();
+    let Some(first) = steps
+        .iter()
+        .position(|(_, s)| s.get("fn").and_then(Value::as_str) == Some("purge_snapshots"))
+        .filter(|_| {
+            steps
+                .iter()
+                .any(|(_, s)| TAKING.contains(&s.get("fn").and_then(Value::as_str).unwrap_or("")))
+        })
+    else {
+        return (steps, Vec::new());
+    };
+    for (_, s) in &steps[..first] {
+        let f = s.get("fn").and_then(Value::as_str);
+        assert!(
+            f.is_some_and(|f| TAKING.contains(&f)) || s.get("advance").is_some(),
+            "only snapshot-taking steps are left out: {s}"
+        );
+    }
+    let seed = steps[first - 1].1["rows"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    (steps[first..].to_vec(), seed)
+}
+
 /// One case: every step's result, tree and rows as Python's. Returns the differences.
 fn play(case: &Value, old_ns: i128, new_ns: i64) -> Vec<String> {
     let mut c = Case::new(case);
@@ -893,6 +897,8 @@ fn play(case: &Value, old_ns: i128, new_ns: i64) -> Vec<String> {
         case["tree"].as_array().map(Vec::as_slice).unwrap_or(&[]),
         old_ns,
     );
+    let (steps, seed) = replayed(case);
+    c.seed(&seed);
     let mut diffs = Vec::new();
     let root = c.root.clone();
     let mut last = normalize(&Value::Array(snapshot(&root)), &root, "", new_ns);
@@ -902,7 +908,7 @@ fn play(case: &Value, old_ns: i128, new_ns: i64) -> Vec<String> {
             case["name"], case["tree_before"]
         ));
     }
-    for (i, s) in case["steps"].as_array().unwrap().iter().enumerate() {
+    for (i, s) in steps {
         set_hooks(s.get("hooks"), &root);
         let off: Vec<&str> = s
             .get("off")
@@ -967,6 +973,10 @@ fn run_case(name: &str) {
     );
 }
 
+/// decision: HAND-726: cases whose every step took a snapshot or read the taker's state (`snapshots_off`: snapshots
+/// turned off), so nothing of them is left to replay.
+const RETIRED: [&str; 1] = ["snapshots_off"];
+
 macro_rules! cases {
     ($($test:ident => $name:literal),+ $(,)?) => {
         $(#[test] fn $test() { run_case($name); })+
@@ -974,7 +984,7 @@ macro_rules! cases {
         #[test]
         fn every_case_is_replayed() {
             let f = fixture();
-            let named: HashSet<&str> = [$($name),+].into_iter().collect();
+            let named: HashSet<&str> = [$($name),+].into_iter().chain(RETIRED).collect();
             for c in f["cases"].as_array().unwrap() {
                 assert!(named.contains(c["name"].as_str().unwrap()), "no test replays {}", c["name"]);
             }
@@ -1005,22 +1015,7 @@ cases! {
     recovery_sweep => "recovery_sweep",
     copy_into => "copy_into",
     snapshots => "snapshots",
-    snapshots_off => "snapshots_off",
     no_clones => "no_clones",
-}
-
-/// local_snapshot's reading of tmutil's answer (HAND-408: only the strict form is FERB's own name).
-#[test]
-fn tmutil_answers_read_as_python_read_them() {
-    let f = fixture();
-    for c in f["tmutil"].as_array().unwrap() {
-        let got = recovery::snapshot_from_output(
-            c["code"].as_i64().unwrap() as i32,
-            c["stdout"].as_str().unwrap(),
-            c["stderr"].as_str().unwrap(),
-        );
-        assert_eq!(json!(got), c["name"], "{c}");
-    }
 }
 
 #[test]
@@ -1358,8 +1353,4 @@ fn tool_facts_match_the_frozen_catalog() {
     }
     assert_eq!(tools[look::NAME]["description"], json!(look::DESCRIPTION));
     assert_eq!(tools[usage::NAME]["description"], json!(usage::DESCRIPTION));
-    assert_eq!(
-        tools[recovery::SNAPSHOT_TOOL]["description"],
-        json!(recovery::SNAPSHOT_DESCRIPTION)
-    );
 }

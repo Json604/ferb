@@ -45,9 +45,10 @@ sealed interface ChatRow {
     /** A short line on the sky: a notice, the Mac's note under a message, a live activity line. */
     /**
      * A line of FERB's under its words. [small]: FERB.app's 10-point status words, notices and the draft line under a
-     * reply, smaller than the words and grey; [amber]: "Delivered, with parts not done" (kb PHN-773).
+     * reply, smaller than the words and grey; [amber]: "Delivered, with parts not done" (kb PHN-773); [live]: the turn's
+     * live line, one line of its words with no time (kb APP-1156).
      */
-    data class Line(override val key: String, val text: String, val quotes: List<String> = emptyList(), val since: Long? = null,
+    data class Line(override val key: String, val text: String, val quotes: List<String> = emptyList(), val live: Boolean = false,
                     val small: Boolean = false, val amber: Boolean = false) : ChatRow
 
     /**
@@ -102,11 +103,8 @@ sealed interface ChatRow {
     /** Typed result cards and the files a task made. */
     data class Cards(override val key: String, val cards: List<CardLine>) : ChatRow
 
-    /**
-     * FERB is writing: the typing dots, with the fixed "FERB is thinking…" beside them ([thinking]) only until the Mac's
-     * live words come; those show as the live line under the dots (FERB.app's waiting words, kb PHN-852).
-     */
-    data class Typing(override val key: String, val thinking: Boolean = true) : ChatRow
+    /** FERB is writing: the typing dots, with the fixed "FERB is thinking…" beside them (kb PHN-628); no words under them (kb APP-1156). */
+    data class Typing(override val key: String) : ChatRow
 
     /**
      * An open question, drawn where the chat reaches it; tapping opens its sheet. [title] and [reason] are the words
@@ -394,11 +392,11 @@ object ChatModel {
             t.answer?.let { a -> answer("$e:card", a, true, t.hidden, out, t.taskId, null) }
         }
         t.parts.forEachIndexed { i, p -> if (p.isNotBlank()) out.add(rich("$e:parts:$i", p)) }
-        // FERB.app's typing dots; "FERB is thinking…" beside them only until the Mac's words come (kb APP-1150, PHN-852)
-        val line = live?.line
-        if (live != null && live.typing && live.streamingReply.isNullOrBlank()) {
-            out.add(ChatRow.Typing("$e:typing", thinking = line?.planning != true))
-        }
+        // FERB.app's typing dots while FERB works out its reply, with no words under them: a planning line (a lookup's,
+        // an older Mac's waiting words) is not drawn while they show; a connection line is (kb APP-1156)
+        val typing = live != null && live.typing && live.streamingReply.isNullOrBlank()
+        val line = live?.line?.takeUnless { typing && it.planning }
+        if (typing) out.add(ChatRow.Typing("$e:typing"))
         // a question FERB asked stays here unless it was itself shown below
         t.question?.let { q -> if (!questionBelow) out.add(rich("$e:asked", q)) }
         if (t.answeredBelow) {
@@ -419,10 +417,10 @@ object ChatModel {
         live?.replyNotice?.let { out.add(ChatRow.Line("$e:reply-notice", it, small = true)) }
         t.notice?.let { out.add(ChatRow.Line("$e:notice", it, small = true)) }
         if (t.notice == null) t.statusWords?.let { out.add(ChatRow.Line("$e:status", it, small = true, amber = t.status == GAPS)) }
-        // the turn's live line with its time (FERB.app's LiveLineView, "… · 2s"), last, under what FERB said so far: a
-        // connection line, or the Mac's waiting words under the dots, a hand-off's planning line under its ack, a
-        // lookup's line under a reply still being written (kb APP-1150, PHN-852)
-        line?.let { l -> out.add(ChatRow.Line("$e:line", l.text, since = Present.time(l.startedAt)?.toEpochMilli())) }
+        // the turn's live line, its words only (FERB.app's LiveLineView; no seconds count, kb APP-1156), last, under what
+        // FERB said so far (kb APP-1153): a connection line, a hand-off's planning line under its ack, a lookup's line
+        // under a reply still being written
+        line?.let { l -> out.add(ChatRow.Line("$e:line", l.text, live = true)) }
     }
 
     private fun answer(key: String, a: AnswerView, card: Boolean, hidden: List<String>, out: MutableList<ChatRow>, taskId: String?, status: String?,

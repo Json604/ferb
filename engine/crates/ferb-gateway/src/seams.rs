@@ -1,5 +1,5 @@
 //! What belongs to other parts of FERB and reaches the gateway through a named trait (a seam). Each default is what
-//! Python does when the dependency isn't wired (`Observer`'s no-ops, no hooks, no snapshots), never a silent pass of
+//! Python does when the dependency isn't wired (`Observer`'s no-ops, no hooks), never a silent pass of
 //! a safety check: the safety stores (confirmations, destinations, spans, the protection lists, recovery copies, the
 //! ledger) have no default and must be given.
 
@@ -260,12 +260,6 @@ pub trait Recovery: Send + Sync {
         reason: &str,
         task_id: &str,
     ) -> Result<String, String>;
-}
-
-/// S1: a local snapshot before a permanent delete or a shell command (`recovery.Snapshots`); None in the daemon
-/// when snapshots are off.
-pub trait Snapshots: Send + Sync {
-    fn request<'a>(&'a self, task_id: &'a str, why: &'a str) -> BoxFuture<'a, Map<String, Value>>;
 }
 
 /// S4 (c): a folder's count before a permanent delete (`ferb/act/fs/usage.py` `usage(path, closed, True)`):

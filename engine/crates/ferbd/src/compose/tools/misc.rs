@@ -181,54 +181,6 @@ pub fn first(p: &Parts) -> Vec<Arc<dyn Tool>> {
     ]
 }
 
-/// `add_recovery`: recovery.snapshot over S1's `Snapshots` (`recovery.Snapshots(local_snapshot if take_snapshots
-/// else None, ...)`): a local APFS snapshot with `tmutil localsnapshot` when the Mac's parts are on; a daemon started
-/// without them (a test) has snapshots off and says so, as Python's `snapshots=False`.
-pub fn recovery_snapshot(p: &Parts) -> Arc<dyn Tool> {
-    let take: Option<ferb_fs::recovery::Take> =
-        p.mac().is_some_and(|m| m.images.native).then(|| {
-            Arc::new(|| {
-                Ok(ferb_fs::recovery::tmutil::local_snapshot(
-                    ferb_fs::recovery::SNAPSHOT_TIMEOUT_S,
-                ))
-            }) as ferb_fs::recovery::Take
-        });
-    let conn =
-        rusqlite::Connection::open(p.home().join("ferb.db")).expect("the store was opened already");
-    let r = p.redactor();
-    let snapshots = Arc::new(ferb_fs::recovery::Snapshots::new(
-        take,
-        Arc::new(std::sync::Mutex::new(conn)),
-        p.clock(),
-        p.ids(),
-        Arc::new(move |v: &Value| r.value(v)),
-    ));
-    let _ = p.set_snapshots(snapshots.clone());
-    Arc::new(Catalogued {
-        name: ferb_fs::recovery::SNAPSHOT_TOOL,
-        // recovery.py:845: `ActionSpec(Kind.SNAPSHOT, Target())` (reversible, no ledger row; its progress line says it
-        // saves a recovery point). The composition once described it as a read (audit of 2026-11-16).
-        describe: Arc::new(|_a: &Args| ActionSpec::new(ferb_policy::rules::Kind::SNAPSHOT)),
-        run: Arc::new(move |a: &Args, ctx: &ToolContext| {
-            let snapshots = snapshots.clone();
-            let before = a
-                .get("before")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            let task = ctx.task_id.clone();
-            Box::pin(async move {
-                let args = ferb_fs::recovery::SnapshotArgs { before };
-                Ok(
-                    ferb_fs::recovery::recovery_snapshot(&args, &task, &snapshots)
-                        .await
-                        .into(),
-                )
-            })
-        }),
-    })
-}
-
 /// fs.disk_usage: sizes from metadata only. It declares its path as a `metadata` read (ferb_fs::usage::file_paths),
 /// so the gateway runs the protection lists on it instead of refusing an fs tool that names no files (HAND-597).
 pub struct DiskUsage {

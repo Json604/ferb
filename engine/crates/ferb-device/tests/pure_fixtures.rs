@@ -538,19 +538,9 @@ fn doctors_checks_word_each_case_as_python() {
             checks["local_reports"][i]
         );
     }
-    let snaps = [
-        Value::Null,
-        json!({"snapshots": false}),
-        json!({"snapshot_failure": {"off": true}}),
-        json!({"snapshot_failure": {"at": "2026-11-12T08:05:00+05:30", "why": "tmutil failed"}}),
-        json!({"snapshot_failure": {"at": "not a time", "why": "x"}}),
-        json!({"snapshot_failure": {"why": "y"}}),
-        json!({"snapshots": true}),
-    ];
-    for (i, c) in snaps.iter().enumerate() {
-        let c = (!c.is_null()).then_some(c);
-        assert_eq!(S::snapshot_check(c).json(), checks["snapshots"][i], "{c:?}");
-    }
+    // decision: HAND-726 (a named difference from Python): FERB takes no local snapshot, so the doctor's snapshots
+    // check (checks["snapshots"], seven recorded cases) is gone
+    assert_eq!(checks["snapshots"].as_array().map(Vec::len), Some(7));
     for h in checks["hearing"].as_array().unwrap() {
         let mut got = Vec::new();
         let input = (!h["in"].is_null()).then_some(&h["in"]);

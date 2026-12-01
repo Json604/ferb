@@ -192,6 +192,8 @@ class Signing(TempCase):
         self.assertIn("com.apple.security.automation.apple-events", agent)
         self.assertIn("com.apple.security.cs.disable-library-validation", agent)   # ad-hoc code has no Team ID
         self.assertIn("com.apple.security.device.audio-input", ent(self.tmp, app))
+        # decision: APP-1157 — the responsible app holds Automation too, or macOS refuses with no prompt
+        self.assertIn("com.apple.security.automation.apple-events", ent(self.tmp, app))
         self.assertIn("com.apple.security.personal-information.location", ent(self.tmp, app))   # SENSE-420
         self.assertIn("com.apple.security.device.camera", ent(self.tmp, app))                    # APP-983: Show me
         self.assertNotIn("com.apple.security.device.camera", agent)                             # the daemon holds none

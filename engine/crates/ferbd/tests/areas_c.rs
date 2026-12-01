@@ -112,7 +112,7 @@ fn localize(text: &str, home: &Path) -> String {
 
 /// The named differences of `doctor.check`: the Rust build carries o200k_base (the recorder's Python lacked its
 /// file), and the sandbox is really checked here (the recorder stubbed `Sandbox.available` to say "available"; the
-/// real check says "ok", in Python as in Rust).
+/// real check says "ok", in Python as in Rust), and no snapshots in the containment (HAND-726).
 fn tokenizer(want: &str) -> String {
     want.replace(
         "\"tokenizer\": \"utf8_byte_ceiling_tokenizer_unavailable\"",
@@ -126,6 +126,11 @@ fn tokenizer(want: &str) -> String {
     .replace(
         "\"claude\": \"0.2.174 (Claude Code 2.1.310)\"",
         "\"claude\": \"\"",
+    )
+    // decision: HAND-726: FERB takes no local snapshot, so the containment says nothing of snapshots
+    .replace(
+        ", \"snapshots\": false, \"snapshot_failure\": {\"off\": true}",
+        "",
     )
 }
 

@@ -189,6 +189,41 @@ fn a_request_on_a_pipe_is_refused() {
     assert!(refused_caller(&reply), "{reply}");
 }
 
+/// DMN-624: started with `--xpc`, the helper takes its stdin as a nonce only (never as a request, whoever wrote it) and
+/// reaches nothing but a daemon it can hold to the daemon's signature: this ad-hoc copy has no team and no FERB.app
+/// beside it, so it connects to nothing, performs nothing and says which step stopped it.
+// decision: DMN-624
+#[test]
+fn over_xpc_the_helper_takes_no_request_from_its_stdin_and_reaches_only_ferb_s_daemon() {
+    let request = br#"{"operation": "seal", "key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "value": "invented", "command": "c", "origin": "o"}"#;
+    let mut child = Command::new(&helper().1)
+        .arg("--xpc")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(request).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let reply: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(reply["error"], "secret operation failed", "{reply}");
+    assert!(reply.get("nonce").is_none() && reply.get("ct").is_none());
+    // the request's bytes were taken as a nonce: it stopped where the daemon's signature is needed
+    assert_eq!(reply["at"], "xpc:requirement", "{reply}");
+    // more than a nonce's length is no nonce
+    let mut child = Command::new(&helper().1)
+        .arg("--xpc")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(&[b'0'; 200]).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let reply: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(reply["at"], "xpc:nonce", "{reply}");
+}
+
 /// A fake FERB.app whose seal names its helper's code hash, as an ad-hoc build's does.
 fn bundle(root: &Path, helper_bytes: &Path) -> PathBuf {
     let app = root.join("FERB.app");

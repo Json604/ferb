@@ -331,11 +331,11 @@ class TemporaryChatTest {
                 "state":"working","open":true,"request_id":"temporary-r1","created_at":"2026-01-02T10:06:00+00:00",
                 "updated_at":"2026-01-02T10:06:00+00:00","day":"2026-01-02","body":{"text":"look this up","attachments":[],"hidden":[]},
                 "deleted":false}}""")
-            sink.frame("""{"type":"live","request_id":"temporary-r1","frame":{"type":"progress","planning":true,"text":"Reading the page"}}""")
+            sink.frame("""{"type":"live","request_id":"temporary-r1","frame":{"type":"progress","connection":"back","text":"Reconnected to the service"}}""")
             val rows = vm.ui.value.temporary!!.rows
             assertTrue("his turn: $rows", rows.any { it is ChatRow.Owner && it.text == "look this up" })
-            // a planning line shows as the live line (kb PHN-852)
-            assertTrue("the plan line streamed in: $rows", rows.any { it is ChatRow.Line && it.text == "Reading the page" })
+            // a connection line shows as the live line under the dots (kb APP-1156)
+            assertTrue("the live line streamed in: $rows", rows.any { it is ChatRow.Line && it.text == "Reconnected to the service" })
             assertEquals("never read again per change", reads, mac.calls.count { it == "chat.temporary.get" })
             assertTrue(phone.calls.contains("last-temporary"))
         } finally {

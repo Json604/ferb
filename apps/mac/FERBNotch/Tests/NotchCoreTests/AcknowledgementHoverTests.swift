@@ -6,7 +6,7 @@ import XCTest
 
 @MainActor
 final class AcknowledgementHoverTests: XCTestCase {
-    // decision: APP-579, APP-571
+    // decision: APP-1156, APP-571
     func testFreshPlanIsImmediateWithoutExpandingAndDoesNotReplay() {
         let model = NotchModel(preferences: scratchDefaults())
         model.session.draft = "Check my task"

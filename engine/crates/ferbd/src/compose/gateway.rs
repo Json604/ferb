@@ -565,8 +565,6 @@ pub struct GatewayParts {
     pub hooks: Arc<dyn ferb_gateway::seams::CallHooks>,
     /// The task a running shell process belongs to (`shells.live_owner`), for the proxy's destination check.
     pub proc_task: ProcTask,
-    /// S1's snapshots before a shell command or a permanent delete (HAND-206).
-    pub snapshots: Option<Arc<dyn ferb_gateway::seams::Snapshots>>,
     /// L39's change record: whether a task tree made a file (`changes.made_in_tree`).
     pub changes: Arc<ferb_fs::changes::Changes>,
     /// The questions' ids (Python: `"ap-" + secrets.token_hex(6)`), shared with the supervisor's own questions.
@@ -583,19 +581,6 @@ pub fn random_question_id() -> String {
     let mut b = [0u8; 6];
     let _ = getrandom_fill(&mut b);
     format!("ap-{}", hex6(&b))
-}
-
-/// S1's `Snapshots` as the gateway asks it (`snapshots.request(task, why, changes=True)`).
-pub struct GatewaySnapshots(pub Arc<ferb_fs::recovery::Snapshots>);
-
-impl ferb_gateway::seams::Snapshots for GatewaySnapshots {
-    fn request<'a>(
-        &'a self,
-        task_id: &'a str,
-        why: &'a str,
-    ) -> ferb_core::interfaces::BoxFuture<'a, serde_json::Map<String, serde_json::Value>> {
-        Box::pin(async move { self.0.request(Some(task_id), why, true).await })
-    }
 }
 
 /// The task a running shell process belongs to.
@@ -629,7 +614,6 @@ pub fn build(registry: Registry, p: GatewayParts) -> Arc<Gateway> {
         },
         device_id: p.device_id,
         recovery,
-        snapshots: p.snapshots,
         usage: Arc::new(RealUsage),
         apps: Arc::new(MacApps {
             native: p.native,

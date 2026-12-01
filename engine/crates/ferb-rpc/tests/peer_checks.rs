@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use common::{new_server, ok, with_native, Raw};
 use ferb_rpc::server::{PeerFacts, LINK_CHANGED_HANDS, NOT_FERB_HOST};
 use ferb_rpc::wire::{self, Params};
-use ferb_rpc::{AuditToken, Server, Session};
+use ferb_rpc::{AuditToken, Server, Session, SocketRoles, Vouched};
 use serde_json::json;
 
 const APP: AuditToken = [1; 32];
@@ -169,5 +169,113 @@ async fn the_owner_s_authority_calls_are_refused_to_other_programs_and_told() {
         *told.lock().unwrap(),
         ferb_rpc::auth::OWNER_AUTHORITY_APP_ONLY.to_vec()
     );
+    server.close().await;
+}
+
+/// After the move to XPC (DMN-624) FERB.app's calls come only over XPC, whose every message the system held to
+/// FERB.app's signature: answered there with no lookup, and refused on the socket even to a peer the socket check
+/// would pass (and told, as another program's are). A Mac that kept the socket answers there as before.
+// decision: DMN-624
+#[tokio::test]
+async fn after_the_move_ferb_app_s_calls_are_answered_only_over_xpc() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, _) = new_server(dir.path());
+    scripted(&server, vec![Some(APP)]);
+    server.set_is_app(|token| token == Some(APP));
+    server.register_unary("tasks.preview", |s: Session, _p: Params| async move {
+        ok(json!({"pid": s.pid}))
+    });
+    let told: Arc<Mutex<Vec<String>>> = Arc::default();
+    {
+        let told = told.clone();
+        server.on_app_only_refused(move |method| told.lock().unwrap().push(method.to_owned()));
+    }
+    server.start().await.unwrap();
+    let runtime = tokio::runtime::Handle::current();
+
+    // a Mac that kept the socket: DMN-622's check answers FERB.app there
+    let mut socket = Raw::cli(server.path()).await;
+    assert!(socket.call("tasks.preview", json!({})).await.is_ok());
+
+    server.set_socket_roles(SocketRoles {
+        app_only: false,
+        link: true,
+    });
+    let mut socket = Raw::cli(server.path()).await;
+    assert_eq!(
+        socket.call("tasks.preview", json!({})).await.unwrap_err(),
+        (
+            wire::APP_ONLY_REFUSED,
+            "tasks.preview is for FERB.app only".to_owned()
+        )
+    );
+    assert_eq!(*told.lock().unwrap(), vec!["tasks.preview".to_owned()]);
+
+    let (served, ours) = std::os::unix::net::UnixStream::pair().unwrap();
+    server.serve(&runtime, served, Vouched::App { pid: Some(4242) });
+    let mut xpc = Raw::from_std(ours);
+    xpc.call("auth.hello", json!({"role": "cli"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        xpc.call("tasks.preview", json!({})).await.unwrap(),
+        common::object(json!({"pid": 4242}))
+    );
+    server.close().await;
+}
+
+/// The link helper's handed channel (DMN-624): every connection it asks for is the helper's (roles link and phone),
+/// with no lookup of who is on it; once the daemon hands channels the socket takes the link's roles from nobody, even a
+/// peer the old check would pass. A FERB.app connection over XPC is never the link.
+// decision: DMN-624
+#[tokio::test]
+async fn the_link_helper_s_connections_come_only_through_its_handed_channel() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, _) = new_server(dir.path());
+    scripted(&server, vec![Some(APP)]);
+    server.set_is_link(|token| token == Some(APP));
+    server.register_unary("link.devices", |_s: Session, _p: Params| async {
+        ok(json!({}))
+    });
+    server.set_socket_roles(SocketRoles {
+        app_only: true,
+        link: false,
+    });
+    server.start().await.unwrap();
+    let runtime = tokio::runtime::Handle::current();
+
+    let mut socket = Raw::connect(server.path()).await;
+    assert!(socket
+        .call("auth.hello", json!({"role": "link"}))
+        .await
+        .is_err());
+
+    let (handout, theirs) = ferb_rpc::link_channel::Handout::new().unwrap();
+    let channel = std::os::unix::net::UnixStream::from(theirs);
+    {
+        let server = server.clone();
+        let runtime = runtime.clone();
+        std::thread::spawn(move || handout.run(&server, &runtime));
+    }
+    for _ in 0..2 {
+        let channel = channel.try_clone().unwrap();
+        let stream = tokio::task::spawn_blocking(move || ferb_rpc::link_channel::request(&channel))
+            .await
+            .unwrap()
+            .unwrap();
+        let mut link = Raw::from_std(stream);
+        link.call("auth.hello", json!({"role": "link"}))
+            .await
+            .unwrap();
+        assert!(link.call("link.devices", json!({})).await.is_ok());
+    }
+
+    let (served, ours) = std::os::unix::net::UnixStream::pair().unwrap();
+    server.serve(&runtime, served, Vouched::App { pid: None });
+    let mut app = Raw::from_std(ours);
+    assert!(app
+        .call("auth.hello", json!({"role": "link"}))
+        .await
+        .is_err());
     server.close().await;
 }

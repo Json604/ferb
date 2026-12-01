@@ -340,9 +340,9 @@ final class ParityTests: XCTestCase {
         }, "work-and-sites", height: 1000)
     }
 
-    /// FERB.app's card: amber while it asks, the steps a waiting row waits on under it, the connection line's time.
-    // decision: PHN-736, PHN-737
-    func testACardAsksInAmberShowsItsWaitingRowsStepsAndTheLineTicks() throws {
+    /// FERB.app's card: amber while it asks, the steps a waiting row waits on under it, the connection line (no time).
+    // decision: PHN-736, PHN-737, APP-1156
+    func testACardAsksInAmberShowsItsWaitingRowsStepsAndTheConnectionLine() throws {
         let card: [String: Any] = ["request_id": "r1", "task_id": "t-1", "total": 1,
                                    "plan": [["id": "s1", "label": "Read the notes", "step_task_id": "t-1.s1"],
                                             ["id": "s2", "label": "Write the email", "step_task_id": "t-1.s2", "depends_on": ["s1"]]],
@@ -361,24 +361,24 @@ final class ParityTests: XCTestCase {
         XCTAssertEqual(t.parts.first?.sub.map(\.title), ["Read the notes"])
         // the running step shows its own picture (FERB.app's feederLines)
         XCTAssertEqual(t.subWatch, [["t-1.s1"]])
-        let since = rows.compactMap { if case .line(let k, _, _, let s) = $0, k.hasSuffix(":line") { return s } else { return nil } }.first
-        XCTAssertEqual(since, Date(timeIntervalSince1970: 1_767_344_400))
+        let live = rows.compactMap { if case .line(let k, let t, _, let l) = $0, k.hasSuffix(":line") { return l ? t : nil } else { return nil } }
+        XCTAssertEqual(live, ["Reconnected to the service"])
     }
 
-    /// FERB's live words from the Mac (its waiting words, a lookup's line) show as the live line under the typing dots,
-    /// with its time as FERB.app writes it; the fixed words only until they come; under a hand-off's ack its planning
-    /// line shows under the ack; a connection line is drawn the same way.
-    // decision: PHN-852, APP-1153
-    func testTheMacsLiveWordsShowAsALineUnderTheDots() throws {
+    /// While FERB works out its reply the turn shows only the typing dots: a line from the Mac from before FERB's first
+    /// words (an older Mac's waiting words, a lookup's line) is not drawn under them; under a hand-off's ack its planning
+    /// line shows; a connection line shows under the dots; no live line carries a time (kb APP-1156).
+    // decision: APP-1156, APP-1153
+    func testTheDotsAloneWhileFerbWorksOutItsReply() throws {
         var v = try view([entry("m1", "message", "r1", ["text": "can you store a password for me?", "attachments": [String](),
                                                          "hidden": [String]()], task: nil, state: "working")])
         let lv = try XCTUnwrap(v.live.first)
         XCTAssertTrue(lv.typing)
-        /// Each row as a short mark: "dots" or "dots+thinking", "line:<text>", "first", else "-".
+        /// Each row as a short mark: "dots", "line:<text>", "first", else "-".
         func marks(_ rows: [ChatRow]) -> [String] {
             rows.map {
                 switch $0 {
-                case .typing(_, let thinking): return thinking ? "dots+thinking" : "dots"
+                case .typing: return "dots"
                 case .line(let k, let t, _, _) where k.hasSuffix(":line"): return "line:" + t
                 case .rich(let k, _, _, _, _) where k.hasSuffix(":first"): return "first"
                 case .rich(let k, _, _, _, _) where k.hasSuffix(":answer"): return "answer"
@@ -387,14 +387,11 @@ final class ParityTests: XCTestCase {
                 }
             }.filter { $0 != "-" }
         }
-        XCTAssertEqual(marks(ChatModel.rows(v)), ["dots+thinking"], "no words yet: the fixed ones")
+        XCTAssertEqual(marks(ChatModel.rows(v)), ["dots"])
         var words = lv
         words.line = LiveLine(text: "Weighing…", startedAt: "2026-01-02T09:00:00+00:00", planning: true)
         v.live = [words]
-        var rows = ChatModel.rows(v)
-        XCTAssertEqual(marks(rows), ["dots", "line:Weighing…"], "the dots alone, the words as the line under them")
-        let since = rows.compactMap { if case .line(let k, _, _, let s) = $0, k.hasSuffix(":line") { return s } else { return nil } }.first
-        XCTAssertEqual(since, Date(timeIntervalSince1970: 1_767_344_400))
+        XCTAssertEqual(marks(ChatModel.rows(v)), ["dots"], "the dots alone, no words under them")
         var handOff = lv
         handOff.typing = false
         handOff.streamingPlan = "I’ll open it."
@@ -404,8 +401,7 @@ final class ParityTests: XCTestCase {
         var connection = lv
         connection.line = LiveLine(text: "Reconnected to the service", startedAt: "2026-01-02T09:00:00+00:00")
         v.live = [connection]
-        rows = ChatModel.rows(v)
-        XCTAssertEqual(marks(rows), ["dots+thinking", "line:Reconnected to the service"])
+        XCTAssertEqual(marks(ChatModel.rows(v)), ["dots", "line:Reconnected to the service"])
         // a lookup's line while FERB's first words are still a draft: last, right under the draft, never above it; the
         // draft's own line waits until it goes, one grey line at a time (kb APP-1153)
         var draft = lv
@@ -417,8 +413,34 @@ final class ParityTests: XCTestCase {
         draft.line = nil
         v.live = [draft]
         XCTAssertEqual(marks(ChatModel.rows(v)), ["answer", "draft"])
-        // the live line's time as FERB.app's LiveLineView writes it
-        XCTAssertEqual([0, 2, 59, 185, 3720].map(lineElapsedText), ["0s", "2s", "59s", "3m 05s", "1h 02m"])
+    }
+
+    /// A turn while FERB works out its reply (a waiting line came from the Mac, 12 s in) and a hand-off's ack with its
+    /// planning line, drawn as the chat draws them.
+    // decision: APP-1156
+    func testGoldenATurnWhileFerbWorksOutItsReplyAndAHandOffsPlanningLine() throws {
+        let rig = Rig()
+        defer { rig.tearDown() }
+        let m = rig.model()
+        var v = try view([entry("m1", "message", "r1", ["text": "can you store a password for me?", "attachments": [String](),
+                                                         "hidden": [String]()], task: nil, state: "working")])
+        let lv = try XCTUnwrap(v.live.first)
+        // 12 s before the shot's clock (`cardClock`, 2026-01-02 08:00:00 UTC)
+        let started = "2026-01-02T07:59:48+00:00"
+        var words = lv
+        words.line = LiveLine(text: "Weighing…", startedAt: started, planning: true)
+        v.live = [words]
+        let waiting = ChatModel.rows(v)
+        var handOff = lv
+        handOff.typing = false
+        handOff.streamingPlan = "I’ll open FERB’s secure password box so you can save it."
+        handOff.line = LiveLine(text: "Choosing tools…", startedAt: started, planning: true)
+        v.live = [handOff]
+        let planning = ChatModel.rows(v)
+        shot(VStack(alignment: .leading, spacing: 40) {
+            VStack(spacing: 12) { ForEach(waiting) { ChatRowView(model: m, row: $0, today: chatDayOf(m.ui), olderLoading: false) } }
+            VStack(spacing: 12) { ForEach(planning) { ChatRowView(model: m, row: $0, today: chatDayOf(m.ui), olderLoading: false) } }
+        }, "waiting-and-planning-line", height: 520)
     }
 
     /// Two rows waiting on the same running step: its picture shows under the first only (FERB.app's feederLines,

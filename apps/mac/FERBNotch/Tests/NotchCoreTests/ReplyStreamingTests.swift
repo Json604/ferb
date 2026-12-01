@@ -33,7 +33,7 @@ final class ReplyStreamingTests: XCTestCase {
         XCTAssertEqual(model.session.draft, "My next request")
     }
 
-    // decision: APP-579
+    // decision: APP-1156
     func testAuthoritativePlanClearsDraftShowsPlanLineAndRejectsLateDraftDeltas() {
         let model = makeModel()
         let id = begin("Find my notes", in: model)

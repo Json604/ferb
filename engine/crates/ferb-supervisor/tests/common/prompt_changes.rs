@@ -238,6 +238,31 @@ pub fn tool_shift(recorded_tools: &[String]) -> i64 {
             .map(|(_, _, row, _)| ferb_py::json::dumps(row).len() as i64 + 2)
             .sum::<i64>()
         + tool_changes_shift(recorded_tools)
+        - removed_shift(recorded_tools)
+}
+
+/// How many fewer bytes a listing holds without the tools the Rust engine removed (decision: HAND-726,
+/// recovery.snapshot): each recorded one's frozen row as `json.dumps` writes it, and the ", " before it.
+pub fn removed_shift(recorded_tools: &[String]) -> i64 {
+    let rows = ferb_gateway::catalog::catalog().raw()["tools"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    recorded_tools
+        .iter()
+        .filter(|t| ferb_gateway::catalog::is_removed(t))
+        .filter_map(|t| {
+            rows.iter()
+                .find(|r| r["name"] == t.as_str() || r["mcp_name"] == t.as_str())
+        })
+        .map(|r| {
+            let mut row = serde_json::Map::new();
+            for k in ["name", "description", "input_schema"] {
+                row.insert(k.into(), r[k].clone());
+            }
+            ferb_py::json::dumps(&Value::Object(row)).len() as i64 + 2
+        })
+        .sum()
 }
 
 /// Python's planner lookups as the recordings offered them (supervisor.py `PLANNER_TOOLS`, frozen with them).
@@ -309,8 +334,9 @@ pub fn tool_changes_shift(recorded_tools: &[String]) -> i64 {
 }
 
 /// The worker's line naming its FERB tools (`Your FERB tools (MCP server `ferb`): a, b, c.`) with the Rust engine's
-/// own tools named after the tool each follows, wherever that one is named (decision: DMN-595). Returns the text and
-/// how many bytes were added.
+/// own tools named after the tool each follows, wherever that one is named (decision: DMN-595), and the tools it
+/// removed left out (decision: HAND-726, recovery.snapshot). Returns the text and how many bytes were added (less
+/// those taken out).
 pub fn with_tool_names(text: &str) -> (String, i64) {
     const LINE: &str = "Your FERB tools (MCP server `ferb`): ";
     let mut out = String::new();
@@ -322,6 +348,14 @@ pub fn with_tool_names(text: &str) -> (String, i64) {
         let tail = &rest[start..];
         let end = tail.find('.').unwrap_or(tail.len());
         let mut names: Vec<String> = tail[..end].split(", ").map(str::to_string).collect();
+        // decision: HAND-726: a tool the Rust engine removed is named nowhere
+        for n in names
+            .iter()
+            .filter(|n| ferb_gateway::catalog::is_removed(n))
+        {
+            added -= n.len() as i64 + 2;
+        }
+        names.retain(|n| !ferb_gateway::catalog::is_removed(n));
         // the tools the line names, by their catalog names (HAND-623: which grant this listing came from)
         let rows = ferb_gateway::catalog::catalog().raw()["tools"]
             .as_array()

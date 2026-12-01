@@ -130,12 +130,58 @@ fn rpc_error(method: &str, e: &Value) -> LinkError {
     }
 }
 
+/// The channel the daemon handed this helper at launch (DMN-624, `ferb_rpc::link_channel`): when there is one, every
+/// connection to the daemon is asked for there, never made to the socket by its path.
+static CHANNEL: std::sync::OnceLock<std::os::unix::net::UnixStream> = std::sync::OnceLock::new();
+
+/// Takes the inherited descriptor `fd` as the channel to the daemon, once (`ferb-link run --channel 3`). False when it
+/// isn't a socket or a channel was already taken.
+pub fn use_channel(fd: std::os::fd::RawFd) -> bool {
+    use std::os::fd::FromRawFd;
+    // SAFETY: fstat only reads the descriptor's type into a zeroed struct.
+    let socket = unsafe {
+        let mut st: libc::stat = std::mem::zeroed();
+        libc::fstat(fd, &mut st) == 0 && (st.st_mode & libc::S_IFMT) == libc::S_IFSOCK
+    };
+    if !socket {
+        return false;
+    }
+    // SAFETY: `fd` is an open socket the daemon gave this process at launch, taken here once; close-on-exec keeps it
+    // from any program started later.
+    let stream = unsafe {
+        libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+        std::os::unix::net::UnixStream::from_raw_fd(fd)
+    };
+    CHANNEL.set(stream).is_ok()
+}
+
 impl Daemon {
-    async fn open(&self, hello: Value) -> LinkResult<Conn> {
-        let stream = timeout(Duration::from_secs(3), UnixStream::connect(&self.socket))
+    async fn stream(&self) -> LinkResult<UnixStream> {
+        let Some(channel) = CHANNEL.get() else {
+            return timeout(Duration::from_secs(3), UnixStream::connect(&self.socket))
+                .await
+                .map_err(|_| down("no answer in 3 s"))?
+                .map_err(down);
+        };
+        let channel = channel.try_clone().map_err(down)?;
+        let asked = tokio::task::spawn_blocking(move || {
+            static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            let _turn = ONE_AT_A_TIME
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            ferb_rpc::link_channel::request(&channel)
+        });
+        let stream = timeout(Duration::from_secs(3), asked)
             .await
             .map_err(|_| down("no answer in 3 s"))?
+            .map_err(down)?
             .map_err(down)?;
+        stream.set_nonblocking(true).map_err(down)?;
+        UnixStream::from_std(stream).map_err(down)
+    }
+
+    async fn open(&self, hello: Value) -> LinkResult<Conn> {
+        let stream = self.stream().await?;
         let (rx, tx) = stream.into_split();
         let mut c = Conn {
             rx: BufReader::new(rx),

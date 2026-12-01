@@ -66,7 +66,7 @@ fn flag(p: &Params, key: &str, default: bool) -> bool {
 }
 
 /// `_doctor_check` (rpc.py:420): permissions and the self-test as this process sees them, the runtimes, the
-/// containment (sandbox, proxy, snapshots), hearing, the clipboard's access, the tokenizer, the store and the days
+/// containment (sandbox, proxy), hearing, the clipboard's access, the tokenizer, the store and the days
 /// whose learning failed, and this program's facts.
 pub async fn doctor_check(
     d: Deps,
@@ -91,13 +91,11 @@ pub async fn doctor_check(
         "runtimes".into(),
         Value::Object(d.runtimes.runtime_status().await?),
     );
-    let mut containment = {
+    // HAND-726: FERB takes no local snapshot, so the containment says nothing of snapshots
+    let containment = {
         let c = d.containment.clone();
         blocking(move || c(true)).await?
     };
-    let (snapshots, failure) = (d.snapshots)();
-    containment.insert("snapshots".into(), json!(snapshots));
-    containment.insert("snapshot_failure".into(), failure);
     out.insert("containment".into(), Value::Object(containment));
     out.insert("hearing".into(), (d.hearing)(hearing_probe).await);
     let mac = d.mac.clone();

@@ -1195,49 +1195,6 @@ pub fn local_reports_check(c: Option<&Value>) -> Option<Check> {
     ))
 }
 
-/// setup.py:712. `local` turns a recorded time into this Mac's local time.
-pub fn snapshot_check(c: Option<&Value>) -> Check {
-    let Some(c) = c.filter(|c| ferb_py::value::truthy(c)) else {
-        return Check::new(
-            "snapshots",
-            "warn",
-            "the daemon didn't report them",
-            "run `ferb setup --update`",
-        );
-    };
-    let failure = c
-        .get("snapshot_failure")
-        .filter(|f| ferb_py::value::truthy(f))
-        .cloned()
-        .unwrap_or(json!({}));
-    if c.get("snapshots") == Some(&Value::Bool(false)) || truthy(failure.get("off")) {
-        return Check::new(
-            "snapshots",
-            "warn",
-            "snapshots are turned off: shell commands and permanent deletes run without a recovery snapshot",
-            "",
-        );
-    }
-    if failure.as_object().is_some_and(|m| !m.is_empty()) {
-        let when = failure
-            .get("at")
-            .map(ferb_py::value::py_str)
-            .and_then(|at| local_time(&at, "%Y-%m-%d %H:%M"))
-            .map(|t| format!(" at {t}"))
-            .unwrap_or_default();
-        return Check::new(
-            "snapshots",
-            "warn",
-            format!(
-                "the last snapshot attempt failed{when} ({}); shell commands since then ran without a recovery snapshot",
-                get_str(&failure, "why")
-            ),
-            "check that Time Machine local snapshots work (`tmutil localsnapshot`)",
-        );
-    }
-    Check::new("snapshots", "ok", "a local snapshot comes before shell work and permanent deletes (one per 15 minutes, reused)", "")
-}
-
 /// `datetime.fromisoformat(at).astimezone().strftime(fmt)` in this process's time zone (TZ; a naive time is
 /// taken as local already); None when `at` isn't a time Python reads.
 pub fn local_time(at: &str, fmt: &str) -> Option<String> {
@@ -1663,7 +1620,7 @@ fn doctor_report(
     if let Some(l) = local_reports_check(c) {
         checks.push(l);
     }
-    checks.push(snapshot_check(c));
+    // HAND-726: FERB takes no local snapshot, so the doctor has no snapshots check
     add_hearing_check(&mut |ch| checks.push(ch), report.get("hearing"));
     if let Some(cl) = clipboard_check(report.get("clipboard").and_then(Value::as_str)) {
         checks.push(cl);

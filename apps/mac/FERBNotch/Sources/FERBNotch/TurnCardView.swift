@@ -64,8 +64,8 @@ struct PlanLineBlock: View {
     }
 }
 
-/// FERB has the message and is reading it: three dots, from the acknowledgement until its first words. FERB's waiting
-/// words show under them as the turn's live line (APP-1150, LiveLineView).
+/// FERB has the message and is reading it: three dots, from the acknowledgement until its first words, with no words
+/// under them (APP-1156).
 struct TypingDots: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

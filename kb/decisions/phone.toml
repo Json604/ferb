@@ -4530,11 +4530,12 @@ why = "On his phone the misplaced row cut its label and the short arc read as a 
 title = "The phones show the waiting words as a line under the typing dots; it ends when the reply streams"
 by = "agent"
 date = 2026-11-29
-status = "active"
+status = "superseded"
+superseded_by = "APP-1156"
 rule = "For APP-1150, ORCH-765, ORCH-766 (the phone shows things like the Mac). ferb-mobile's LiveLine carries planning (the FFI field defaults false); a reply_delta or plan_delta with text ends a planning line (a connection line stays). Android and iPhone draw the typing dots and, last in the turn (APP-1151), its live line with its time as FERB.app's LiveLineView writes it (\"Weighing… · 2s\", \"3m 05s\"): the Mac's words or a connection line. \"FERB is thinking…\" stays beside the dots only until words come. Under a hand-off's ack there are no dots. No new phone strings."
 why = "The same frames read the same way on every device; the owner chose the words as a line under the dots on the Mac (APP-1150). The phones' live line said .timer's \"0:42\" where the Mac's says \"42s\"; it now says the Mac's (the work row keeps .timer's, as FERB.app's does)."
 evidence = "ferb-mobile tests/live.rs the_first_streamed_words_end_the_waiting_line; Android ShownTest the_macs_live_words_show_as_a_line_under_the_dots and the golden chat-thinking-words.png; iPhone ParityTests testTheMacsLiveWordsShowAsALineUnderTheDots."
-paths = ["engine/crates/ferb-mobile/src/live.rs", "engine/crates/ferb-mobile-ffi/src/records.rs", "apps/android/app/src/main/kotlin/com/ferb/app/model/Chat.kt", "apps/android/app/src/main/kotlin/com/ferb/app/ui/Main.kt", "apps/android/design/src/main/kotlin/com/ferb/design/components/Work.kt::lineElapsed", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/Chat.swift", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Tabs.swift", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/Parity.swift::lineElapsedText"]
+paths = ["engine/crates/ferb-mobile/src/live.rs", "engine/crates/ferb-mobile-ffi/src/records.rs", "apps/android/app/src/main/kotlin/com/ferb/app/model/Chat.kt", "apps/android/app/src/main/kotlin/com/ferb/app/ui/Main.kt", "apps/android/design/src/main/kotlin/com/ferb/design/components/Work.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/Chat.swift", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Tabs.swift", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/Parity.swift"]
 live = ["LIVE-1227"]
 
 [PHN-853]

@@ -110,55 +110,50 @@ class ChatStateShotsTest {
         shoot("chat-sending-thinking.png")
     }
 
-    /** FERB.app's waiting words from the Mac: the dots alone, the words as the live line under them with their time. */
-    // decision: PHN-852
+    /**
+     * While FERB works out its reply, the dots alone (kb APP-1156); a hand-off's ack with its planning line under it, its
+     * words only, no time. The rows in the order ChatModel gives them (ShownTest `the_dots_alone_while_ferb_works_out_its_reply`).
+     */
+    // decision: APP-1156
     @Test
-    fun ferb_thinking_with_the_macs_words_under_the_dots() {
-        val clock = 1_767_340_800_000L
+    fun ferb_thinking_and_a_handoffs_planning_line_without_a_time() {
         val rows = listOf(
             ChatRow.Owner("c", "can you store a password for me?", emptyList(), null),
-            ChatRow.Typing("c:typing", thinking = false),
-            ChatRow.Line("c:line", "Weighing…", since = clock - 2_000),
+            ChatRow.Typing("c:typing"),
+            ChatRow.Owner("h", "can you store a password for me?", emptyList(), null),
+            ChatRow.Ferb("h:first", "I’ll open FERB’s secure password box so you can save it."),
+            ChatRow.Line("h:line", "Choosing tools…", live = true),
         )
         compose.mainClock.autoAdvance = false // the typing dots move for as long as FERB thinks: never idle by themselves
-        compose.setContent {
-            androidx.compose.runtime.CompositionLocalProvider(com.ferb.design.components.LocalCardClock provides clock) {
-                Frame(base.copy(conversation = "c1", rows = rows))
-            }
-        }
-        shoot("chat-thinking-words.png")
+        compose.setContent { Frame(base.copy(conversation = "c1", rows = rows)) }
+        shoot("chat-thinking-and-planning-line.png")
     }
 
     /**
      * A lookup's line while FERB's first words are still a draft: under the bubble, never above it, and the draft's own
-     * line waits while it shows (kb APP-1153). The
-     * rows in the order ChatModel gives them (ShownTest `the_macs_live_words_show_as_a_line_under_the_dots` checks that
-     * order through the real library); built here so this golden doesn't load the library in a second sandbox.
+     * line waits while it shows (kb APP-1153); its words only, no time (kb APP-1156). The rows in the order ChatModel
+     * gives them (ShownTest `the_dots_alone_while_ferb_works_out_its_reply` checks that order through the real library);
+     * built here so this golden doesn't load the library in a second sandbox.
      */
-    // decision: PHN-852, APP-1153
+    // decision: APP-1156, APP-1153
     @Test
     fun a_lookup_line_under_a_reply_still_being_written() {
-        val clock = 1_767_340_800_000L
         val rows = listOf(
             ChatRow.Owner("m1", "what did I ask you yesterday?", emptyList(), null),
             ChatRow.Ferb("m1:answer", "Let me look at yesterday’s chat."),
-            ChatRow.Line("m1:line", "Reading earlier chats…", since = clock - 2_000),
+            ChatRow.Line("m1:line", "Reading earlier chats…", live = true),
         )
         compose.mainClock.autoAdvance = false
-        compose.setContent {
-            androidx.compose.runtime.CompositionLocalProvider(com.ferb.design.components.LocalCardClock provides clock) {
-                Frame(base.copy(conversation = "c1", rows = rows))
-            }
-        }
+        compose.setContent { Frame(base.copy(conversation = "c1", rows = rows)) }
         shoot("chat-draft-then-lookup.png")
     }
 
     /**
      * An alert's toast takes room of its own at the chat's end (kb APP-1152; owner 2026-11-30, "go with your rec" on
-     * "move the line up so a 6-second alert never hides it"): at the end, FERB's waiting line sits above the toast, not
-     * under it; when it goes, the line is back at the foot. Bounds as drawn, no golden.
+     * "move the line up so a 6-second alert never hides it"): at the end, FERB's typing row (the dots, kb APP-1156)
+     * sits above the toast, not under it; when it goes, the row is back at the foot. Bounds as drawn, no golden.
      */
-    // decision: APP-1152, PHN-852
+    // decision: APP-1152, APP-1156
     @Test
     fun an_alerts_toast_never_covers_the_waiting_line_at_the_chats_end() {
         val clock = 1_767_340_800_000L
@@ -167,7 +162,7 @@ class ChatStateShotsTest {
                 ChatRow.Ferb("m$i:answer", "Answer number $i: a couple of lines so the chat fills the screen well past its height."))
         } + listOf(
             ChatRow.Owner("w1", "And which of them open on Sunday?", emptyList(), null),
-            ChatRow.Line("w1:line", "Weighing…", since = clock - 2_000),
+            ChatRow.Typing("w1:typing"),
         )
         val alert = com.ferb.mobile.StatusAlert("alert:update", "Updated to 0.28.1", null)
         var ui by androidx.compose.runtime.mutableStateOf(base.copy(conversation = "c1", rows = rows, alerts = listOf(alert)))
@@ -178,14 +173,14 @@ class ChatStateShotsTest {
             }
         }
         repeat(60) { compose.mainClock.advanceTimeByFrame() }
-        val line = compose.onNodeWithText("Weighing", substring = true).getBoundsInRoot()
+        val line = compose.onNodeWithText("FERB is thinking", substring = true).getBoundsInRoot()
         val toast = compose.onNodeWithTag("alert-toast").getBoundsInRoot()
         org.junit.Assert.assertTrue("the line ($line) above the toast ($toast)", line.bottom <= toast.top)
         // the toast gone: the line comes back down to the chat's foot
         ui = ui.copy(alerts = emptyList())
         androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         repeat(90) { compose.mainClock.advanceTimeByFrame() }
-        val after = compose.onNodeWithText("Weighing", substring = true).getBoundsInRoot()
+        val after = compose.onNodeWithText("FERB is thinking", substring = true).getBoundsInRoot()
         org.junit.Assert.assertTrue("back down by the room ($line, then $after)", after.top - line.top >= (toast.bottom - toast.top) - 1.dp)
     }
 

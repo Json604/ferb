@@ -522,10 +522,10 @@ struct ChatRowView: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
         case .ferb(_, let text):
             FerbBubble(text).frame(maxWidth: .infinity, alignment: .leading)
-        case .line(_, let text, let quotes, let since):
+        case .line(_, let text, let quotes, let live):
             VStack(alignment: .leading, spacing: 4) {
-                // the live line (a connection line, FERB's waiting words) ticks its time as FERB.app's LiveLineView ("… · 2s")
-                if let since { TickingText(text, since: since, size: 14.5, color: ink.low) } else { Text(text).type(14.5, .medium, ink.low) }
+                // the turn's live line: one line of its words, as FERB.app's LiveLineView, no time (kb APP-1156)
+                if live { Text(text).type(14.5, .medium, ink.low).lineLimit(1) } else { Text(text).type(14.5, .medium, ink.low) }
                 ForEach(quotes, id: \.self) { Text($0).type(14, .regular, ink.low) }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
@@ -581,12 +581,12 @@ struct ChatRowView: View {
                     }
                 }
             }
-        case .typing(_, let thinking):
-            // FERB has his message and is on it: never a silent screen (kb PHN-628); the fixed words only until the Mac's
-            // live words come, which show as the line under the dots (kb PHN-852)
+        case .typing:
+            // FERB has his message and is on it: never a silent screen (kb PHN-628); no words under the dots (kb APP-1156)
             HStack(spacing: 10) {
-                TypingDots()
-                if thinking { Text(L.s("chat_thinking")).type(14, .medium, ink.low) }
+                // the dots' own width (they fill the row's width when alone), so the words sit beside them
+                TypingDots().fixedSize()
+                Text(L.s("chat_thinking")).type(14, .medium, ink.low)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         case .day(_, let day):

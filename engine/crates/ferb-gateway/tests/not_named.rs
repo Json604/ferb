@@ -235,7 +235,6 @@ fn task(words: &str, payload: impl Fn(&std::path::Path) -> String) -> Run {
             ids: ids.clone(),
             root: home.join("recovery").to_str().unwrap().to_string(),
         }),
-        snapshots: None,
         usage: Arc::new(NoUsage),
         apps: Arc::new(NoApps),
         describe: Arc::new(Words),

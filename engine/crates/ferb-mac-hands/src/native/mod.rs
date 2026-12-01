@@ -14,6 +14,7 @@ pub mod events;
 pub mod paint;
 pub mod pasteboard;
 pub mod permissions;
+pub mod small;
 pub mod vision;
 pub mod windows;
 

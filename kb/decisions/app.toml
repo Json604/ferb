@@ -905,7 +905,8 @@ legacy = "ui/AGENTS.md Launch-week chat rules"
 title = "Ack, plan line, then one live line"
 by = "owner"
 date = 2026-10-14
-status = "active"
+status = "superseded"
+superseded_by = "APP-1156"
 words_source = "ui/AGENTS.md 'Launch-week chat rules' (owner, 2026-10-13/14): an agent's write-up of the owner's direction; no verbatim quote"
 rule = "The daemon's ack shows at once under the owner's message, then the plan line (in the chat, not the activity feed), then one live line from progress with the elapsed time; the live line goes at the answer or when the stream ends."
 paths = ["ui/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift"]
@@ -4958,7 +4959,8 @@ paths = ["apps/mac/FERBNotch/Sources/FERBNotch/TurnCardView.swift", "apps/mac/FE
 title = "The waiting words show as the live line under the typing dots, not in their bubble"
 by = "owner"
 date = 2026-11-29
-status = "active"
+status = "superseded"
+superseded_by = "APP-1156"
 words = "yk what, i like these wording as a line and not in the bubble box - teh variant B you provided ig, that looks better"
 words_source = "Owner 2026-11-29, seeing APP-1149's bubble installed (\"••• Weighing… 2s\"), choosing option B (sheet-B.png): the dots in their own bubble, the words under them as a grey line with the seconds."
 rule = "Supersedes APP-1149. From the ack until FERB's first words the turn shows the typing dots in their own small bubble and under them the engine's live words (ORCH-765, ORCH-766) as the turn's grey live line (APP-579) with the seconds since the turn started (\"Weighing… · 2s\"); under a hand-off's ack its planning line (ORCH-747) the same way; with no words yet, the dots alone. A word fades into the next, without the fade under Reduce Motion. The line ends when a reply or plan line streams. A connection line is drawn as before."
@@ -5023,3 +5025,24 @@ words = "- T-1269: chat pages follow your 4-hour breaks. - dropped"
 words_source = "Owner 2026-11-30, on a list of open work; on 2026-11-19 he had said of it \"im no too confident in it as of now\", which was never recorded."
 rule = "APP-967's fresh chat page after a 4-hour break is not built. FERB.app and the phones keep filing the chat by calendar day as they do now (ChatBody.swift, PHN-697); T-1269 is closed."
 untestable = "A decision not to build something: today's calendar-day pages are unchanged."
+
+[APP-1156]
+title = "No waiting words and no timers: the typing dots while FERB works out its reply"
+by = "owner"
+date = 2026-12-01
+status = "active"
+supersedes = ["ORCH-765", "APP-1150", "APP-579", "PHN-852"]
+words = "ok, so we have to remove hte claude code style words adn the timing, that mkaes it feel way slower - we are just gonna not show that."
+words_source = "Owner 2026-12-01, after trying the Codex and agy speed fixes."
+rule = "While FERB works out a reply, the turn shows only the typing dots: no rotating waiting words. No live line shows a seconds count, on the Mac or the phones. The rest of APP-579 stands: the ack under his message, then the plan line, then the task's live progress line (its text only); it goes at the answer or when the stream ends."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch", "apps/android/app/src/main/kotlin/com/ferb/app/ui", "apps/ios/Packages/FerbApp/Sources/FerbAppUI"]
+
+[APP-1157]
+title = "Automation is asked by macOS at an app's first use: FERB.app carries the entitlement and the reason"
+by = "owner"
+date = 2026-12-01
+status = "active"
+words = "for automation, if it succesfully can be askjed at the time app is goin to be used only then make it like that, else at teh setup its ok too"
+words_source = "Owner 2026-12-01, after a task's Finder script was refused with no prompt."
+rule = "For APP-508. macOS holds the service's Automation requests to FERB.app, so FERB.app is signed with the Apple Events entitlement and carries the reason macOS shows (\"FERB controls the apps you ask it to use for a task.\"), as the service does; macOS then asks at each app's first use. Only if that prompt doesn't come on the installed build does setup ask for the common apps instead."
+paths = ["scripts/signing.sh", "apps/mac/FERBNotch/Info.plist"]

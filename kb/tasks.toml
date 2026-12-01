@@ -814,14 +814,6 @@ status = "open"
 why = "Route-reuse dry run 2026-11-28: app vs website mattered in 2 of 268 tasks, so that line was dropped; the profile varied more (Coursera 7/7 in one profile, 0/4 in others; Gmail under 13 profile names), unchecked as a cause. Owner: \"lets not do this currenlty, lets put it to discuss later\"."
 ask = "Should FERB show a task which browser profile a site worked in before, and how (when, what it says, how stale)?"
 
-[T-1356]
-title = "A per-message sender identity from the kernel for FERB.app and FERB's helpers (XPC)"
-area = "daemon"
-kind = "build"
-status = "open"
-why = "DMN-622 and GATE-630 hold a peer to the program that last used the socket; one stamping FERB's executable UUID and winning its exec race still passes. The agent's plan (2026-11-30) is approved as DMN-624: XPC for FERB.app and the secrets helper, a handed channel for the link helper."
-decisions = ["DMN-622", "GATE-630", "DMN-624"]
-
 [T-1357]
 title = "The identity tests' many fresh helper launches can stall macOS's program launches"
 area = "engine"
@@ -829,11 +821,3 @@ kind = "bug"
 status = "open"
 why = "Identity tests stall: 2-6 helpers started together by different test threads sit at _dyld_start. Fewer fresh copies made it worse (journal 323: one shared file, 6 stalls in 50 against 1 in 35). Cause unknown; Apple's launch requirement untried; the daemon starting two at once unchecked."
 decisions = ["GATE-631"]
-
-[T-1361]
-title = "Front door round 2: files, opening apps and links, media, and small new quick tools"
-area = "orchestration"
-kind = "build"
-status = "open"
-why = "ORCH-776 (owner: all possible). First F1 (the sink rule sees what the front door was shown) and F3 (what it opens is handed over, borrowed tabs released); then fs.*, mac.open, browser.open, browser.media; then new tools: media keys, volume, Do Not Disturb, clipboard read, Finder reveal."
-decisions = ["ORCH-776"]

@@ -778,6 +778,7 @@ dependencies = [
 name = "ferb-platform-macos"
 version = "0.28.0"
 dependencies = [
+ "block2",
  "ferb-core",
  "ferb-identity",
  "ferb-rpc",

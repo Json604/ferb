@@ -227,6 +227,9 @@ pub struct Runner {
     enabled: watch::Sender<bool>,
     /// The phone area, given the rows' key before each start of the helper (A3); set by [`attach`].
     phones: std::sync::OnceLock<Phones>,
+    /// The server the helper's connections are served by, through the channel it is handed at each start (DMN-624);
+    /// set by [`hand_channel`]. Unset: the helper connects to the socket by its path, as before.
+    serving: std::sync::OnceLock<(ferb_rpc::Server, tokio::runtime::Handle)>,
 }
 
 /// The phone feature's switch, as Settings → Phone sets it (`[phone] enabled`).
@@ -260,6 +263,7 @@ impl Runner {
             args,
             enabled: watch::channel(on).0,
             phones: std::sync::OnceLock::new(),
+            serving: std::sync::OnceLock::new(),
         })
     }
 
@@ -327,9 +331,40 @@ impl Runner {
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::piped())
             .kill_on_drop(true);
+        // DMN-624: the helper's own channel to the daemon, placed at descriptor 3 in the child alone
+        let handout = match self.serving.get() {
+            Some(_) => {
+                let (handout, theirs) = ferb_rpc::link_channel::Handout::new()
+                    .map_err(|e| format!("the link's channel: {e}"))?;
+                cmd.arg(ferb_rpc::link_channel::ARG)
+                    .arg(ferb_rpc::link_channel::CHILD_FD.to_string());
+                let raw = std::os::fd::AsRawFd::as_raw_fd(&theirs);
+                // SAFETY: runs in the forked child before exec and calls only dup2 and fcntl, which are
+                // async-signal-safe; the descriptor stays open in the parent until the spawn returned.
+                unsafe {
+                    cmd.pre_exec(move || {
+                        let fd = ferb_rpc::link_channel::CHILD_FD;
+                        if libc::dup2(raw, fd) < 0 || libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
+                            return Err(std::io::Error::last_os_error());
+                        }
+                        Ok(())
+                    });
+                }
+                Some((handout, theirs))
+            }
+            None => None,
+        };
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("starting ferb-link: {e}"))?;
+        if let (Some((handout, theirs)), Some((server, runtime))) = (handout, self.serving.get()) {
+            drop(theirs); // only the helper holds its end now: its exit ends the channel
+            let (server, runtime) = (server.clone(), runtime.clone());
+            std::thread::Builder::new()
+                .name("ferb-link-channel".into())
+                .spawn(move || handout.run(&server, &runtime))
+                .map_err(|e| format!("the link's channel: {e}"))?;
+        }
         let mut stdin = child.stdin.take().ok_or("the helper's input")?;
         let mut line = zeroize::Zeroizing::new(json!({"keys": keys}).to_string().into_bytes());
         line.push(b'\n');
@@ -415,6 +450,12 @@ impl LinkControl for Runner {
         self.keys
             .store(&ferb_identity::Secret::new(Value::Object(map).to_string()))
     }
+}
+
+/// The helper's connections come through a channel it is handed at each start (DMN-624), served by `server` on
+/// `runtime`; the server's socket then takes the link's roles from nobody (`ferb_rpc::transport::cutover`).
+pub fn hand_channel(runner: &Runner, server: &ferb_rpc::Server, runtime: tokio::runtime::Handle) {
+    let _ = runner.serving.set((server.clone(), runtime));
 }
 
 /// Puts the runner in place as the phone area's control of the link.

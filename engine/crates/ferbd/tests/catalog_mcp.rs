@@ -5,7 +5,9 @@
 //! The one named difference: the Rust engine's own tools (`ferb_gateway::catalog::additions`, each with its
 //! decision; DMN-595 `about.diagnostics`) are taken out before comparing with Python's catalog, and each is checked to
 //! be listed right after the tool it follows. The deliberate changes to Python's tools (`catalog::changes`, HAND-551)
-//! are taken out of a listing before its bytes are compared.
+//! are taken out of a listing before its bytes are compared. The tools the Rust engine removed (`catalog::removals`;
+//! HAND-726 recovery.snapshot) are registered nowhere, and put back as their frozen rows before a listing's bytes
+//! are compared.
 
 mod support;
 
@@ -99,10 +101,16 @@ fn the_registry_is_the_frozen_catalog() {
         .collect();
     let mut seen = names.clone();
     seen.sort();
-    let mut all = want.clone();
+    // decision: HAND-726: the removed tools are the only ones of the 97 not registered
+    let mut all: Vec<String> = want
+        .iter()
+        .filter(|n| !ferb_gateway::catalog::is_removed(n))
+        .cloned()
+        .collect();
     all.sort();
-    assert_eq!(seen, all, "the 97 tools");
+    assert_eq!(seen, all, "the 97 tools but the removed");
     assert_eq!(want.len(), 97);
+    assert_eq!(all.len(), 97 - ferb_gateway::catalog::removals().len());
     // every one with a real adapter: none answers "not available in this build"
     assert_eq!(
         run.control(json!({"do": "refusing"})),
@@ -118,17 +126,29 @@ fn the_registry_is_the_frozen_catalog() {
             "observe_only": g["observe_only"], "tools": g["tools"], "max_calls": g["max_calls"]}),
         );
         let got = python_s(&got, &g["tools"], name);
-        let got_names: Vec<&str> = got
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|t| t["name"].as_str().unwrap())
-            .collect();
         let want_names: Vec<&str> = l["names"]
             .as_array()
             .unwrap()
             .iter()
             .map(|n| n.as_str().unwrap())
+            .collect();
+        // decision: HAND-726: a removed tool is listed nowhere; Python's listing has its frozen row back in place
+        assert!(
+            got.as_array()
+                .unwrap()
+                .iter()
+                .all(|t| !ferb_gateway::catalog::is_removed(t["name"].as_str().unwrap())),
+            "{name}"
+        );
+        let got = Value::Array(ferb_gateway::catalog::with_removed(
+            got.as_array().unwrap(),
+            &want_names,
+        ));
+        let got_names: Vec<&str> = got
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap())
             .collect();
         assert_eq!(got_names, want_names, "{name}: names");
         // decision: HAND-551: the deliberate changes to Python's tools (tool_changes.json) taken out

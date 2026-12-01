@@ -758,8 +758,8 @@ private fun ChatRowContent(vm: FerbViewModel, today: Long, olderLoading: Boolean
         }
         is ChatRow.Ferb -> FerbBubble(row.text)
         is ChatRow.Line -> Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            // the live line (a connection line, FERB's waiting words) ticks its time as FERB.app's LiveLineView ("… · 2s")
-            if (row.since != null) com.ferb.design.components.TickingText(row.text, row.since, 14.5f, ink.low)
+            // the turn's live line: one line of its words, as FERB.app's LiveLineView, no time (kb APP-1156)
+            if (row.live) PhoneText(row.text, 14.5f, FerbType.Medium, ink.low, maxLines = 1)
             // FERB.app's status words and notices under a reply: 10 points under its 12 (the phone's 16 scaled the same),
             // grey, "Delivered, with parts not done" amber, on FERB's dark surface so either reads on any sky (kb PHN-773)
             else if (row.small) PhoneText(row.text, 13.5f, FerbType.Medium, if (row.amber) com.ferb.design.Ink.amber else com.ferb.design.Ink.onDark,
@@ -787,11 +787,10 @@ private fun ChatRowContent(vm: FerbViewModel, today: Long, olderLoading: Boolean
                 else CardRow(c.title, c.detail, leading = { if (c.file) FileIcon(c.title, 26.dp) else RowIcon(FerbIcons.doc) })
             }
         }
-        // FERB has his message and is on it: never a silent screen (kb PHN-628); the fixed words only until the Mac's
-        // live words come, which show as the line under the dots (kb PHN-852)
+        // FERB has his message and is on it: never a silent screen (kb PHN-628); no words under the dots (kb APP-1156)
         is ChatRow.Typing -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             TypingDots()
-            if (row.thinking) PhoneText(stringResource(R.string.chat_thinking), 14f, FerbType.Medium, ink.low)
+            PhoneText(stringResource(R.string.chat_thinking), 14f, FerbType.Medium, ink.low)
         }
         is ChatRow.Day -> DayDivider(dayLabel(row.day, today))
         // FERB.app's inline question leads with its title (else "FERB needs your answer") and the question under it;

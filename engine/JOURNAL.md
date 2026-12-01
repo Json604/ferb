@@ -17794,3 +17794,192 @@ control), front_door_input, prompts, ferb-daemon b_runtimes.
 
 **Unverified.** The time saved, live (estimate on his records: "stop" on Codex 14.6 s to about 4-5 s; "add 500" 15.4 s
 to about 8-9 s; agy about 7 s less thinking per request and 3.4 s less on a cold reply).
+
+## 2026-12-01 · 328 · No waiting words from the engine (APP-1156)
+
+**Why.** The owner: "ok, so we have to remove hte claude code style words adn the timing, that mkaes it feel way slower -
+we are just gonna not show that." APP-1156 supersedes ORCH-765, APP-1150, APP-579's elapsed time and PHN-852.
+
+**What.** ferb-supervisor flow/turn/waiting.rs: the turn's tick no longer sends a rotating planning line; a lookup's own
+line (what FERB is reading, ORCH-766) still goes out while it runs. The citations moved to APP-1156.
+
+**Evidence.** tests/waiting_words.rs: no word goes out, a lookup still shows its line, every lookup shows its own, the
+planner's turn shows none.
+
+**Unverified.** Live (LIVE-1243).
+
+## 2026-12-01 · 329 · The typing dots alone and no seconds on the live line, on the Mac and both phones (T-1362, APP-1156)
+
+**What.** FERB.app: ConversationTurn.shownLiveLine is the live line the chat draws; a `planning` line (an older
+daemon's waiting words, a lookup's line) is not drawn while the typing dots show; a connection line still shows under
+them, a hand-off's planning line under its ack, a lookup's line under a reply still being written. LiveLineView draws
+the words only (no TimelineView, no " · 12s"); LiveProgress.elapsedText is gone. Android and iPhone: ChatModel drops a
+planning line while the dots show; ChatRow.Line/.line carry `live` instead of `since`; Typing loses `thinking` ("FERB
+is thinking…" always beside the dots, PHN-628); lineElapsed/lineElapsedText and TickingText are gone. iPhone: the dots
+take their own width so "FERB is thinking…" sits beside them (it was pushed to the row's right edge).
+
+**Evidence.** FERB.app's WaitingLine, ChatFlow, ReplyStreaming and AcknowledgementHover tests (33), among them a line
+started an hour ago drawn the same size as one started now; Android :app:testDebugUnitTest and :design:test (529) with
+chat-draft-then-lookup re-recorded, chat-thinking-and-planning-line new, chat-thinking-words removed; iPhone
+FerbApp-Package (a timed folder-upload test failed under load, passes alone); golden parity/waiting-and-planning-line.
+
+**Unverified.** Live. The phones keep "FERB is thinking…" beside the dots; a hand-off's planning lines (ORCH-747) still
+change; the work row's timer (APP-901, PHN-725) is unchanged. PHN-736 still names the connection line's time.
+
+## 2026-12-01 · 330 · Front door round 2: the sink rule sees its context, its turn lets go, files, opening and media (ORCH-778, ORCH-780)
+
+**What.**
+- F1 (flow/host.rs): the front door's run records the context blocks it was shown also as `context.exposure` spans of
+  its grant task (`<request>.lookups`), so the gateway's sink rule reads them before it opens a link. The planner's and
+  the architect's runs keep their records on the turn only.
+- F3 (flow/turn.rs `front_released`): as the front door's turn ends (each way it ends), its grant task's tabs are kept
+  open and `on_task_end` lets go of the rest (a borrowed tab, a recording, an app it launched as a task's end does),
+  spawned off the reply.
+- Its own tools (ferb-orchestrator lookups.rs): FRONT_DIRECT 20 (fs read, list, look, disk usage, write, edit, copy,
+  move, trash; mac.open, browser.open, browser.use_tab, browser.media added), FRONT_ACTING 9, scopes add fs:read,
+  fs:write, browser:act, mac:act. concierge.md's quick-action line names them.
+- ORCH-780 (planner.rs `done_before_block`, store.rs `acted_of`): a later run for the same message (a rerun, the
+  architect writing its hand-off) is given one block listing the front door's finished acting calls with their stored
+  (redacted) arguments, carrying their origins, and told not to do them again.
+
+**Size.** An ordinary front-door turn is 22,199 tokens, from 19,088 (TURN_GUARD 22,700); the added tool definitions are
+in the cached part.
+
+**Evidence.** front_door: the_front_doors_context_is_its_grants_and_its_turn_lets_go_of_what_it_borrowed,
+the_architect_after_a_quick_action_is_told_it_was_done; a_question_is_kept_… compares the task's request by the
+answering message (the grant's exposure spans shift the test's ids by one).
+
+**Unverified.** Live; the sink rule reading the grant's exposures is checked by the gateway's existing rule tests, not
+by a front-door link test.
+
+## 2026-12-01 · 331 · The front door's stop takes effect as its call is accepted (ORCH-779)
+
+**Why.** RUN-500's soft run-end was withdrawn (it lost a second, sequential call); the owner approved the safer form:
+the stop itself no longer waits for the model to finish writing.
+
+**What.** flow/control.rs `stop_now`: an accepted stop of a registered task of this chat (not one the architect is still
+writing, ORCH-762, nor one waiting to restart, ORCH-684) names this turn's reply as the one that tells it (ORCH-579),
+stops the tree, and keeps an `EarlyStop` (its tree, members, finished, was_running) on the turn. `route`'s stop reads
+those instead of looking again, so the reply is word for word what it was. A further stop in the message stops at once
+as the app's Stop (one waiting to restart still at the turn's end). A cancelled turn clears the claim unless the task's
+end already took it. The model's partial-refusal note says a stop has already taken effect.
+
+**Evidence.** front_door: a_front_door_stop_takes_effect_while_its_run_goes_on_and_its_reply_still_tells_it (a probe
+after the call, before the run ends, sees the cancellation; the reply equals the old path's); shown failing with
+stop_now switched off. The other stop tests pass unchanged.
+
+**Unverified.** Live (LIVE-1245). A cancelled turn whose task's end already named its reply leaves the stop told by the
+card's stopped state only.
+
+## 2026-12-01 · 332 · FERB.app holds the Automation entitlement too (APP-1157)
+
+**Why.** A task's Finder script got "denied" with no prompt. FERB.app had neither the Apple Events entitlement nor
+NSAppleEventsUsageDescription; the service (com.ferb.daemon) had both. macOS attributes the service's Apple Events to
+its responsible app (AssociatedBundleIdentifiers = com.ferb.FERB), and under the hardened runtime refuses without a
+prompt when that app lacks the entitlement (Apple developer forums 751802; a research agent's finding, checked against
+signing.sh and codesign on the installed app).
+
+**What.** scripts/signing.sh: the app's entitlements add com.apple.security.automation.apple-events;
+apps/mac/FERBNotch/Info.plist: NSAppleEventsUsageDescription "FERB controls the apps you ask it to use for a task."
+(the service's wording).
+
+**Evidence.** scripts/tests test_packaging (70 pass).
+
+**Unverified.** That the prompt now comes at an app's first use on the installed devid build (LIVE-1244); a stored
+"Don't Allow" for Finder would still refuse until reset.
+
+## 2026-12-01 · 333 · FERB takes no local snapshot (HAND-726)
+
+**Why.** The owner, after deleting FERB's local snapshots took his disk from 96% to 62% used: "lets remove the snapshot
+things - but carefully without breakong anything else". HAND-726 supersedes HAND-206, HAND-216 and HAND-408.
+
+**What.** Gone: the gateway's S1 snapshot before shell commands and permanent deletes (`snapshot_before`, Deps.snapshots,
+seams::Snapshots, words::snapshot_facts); the agent's recovery.snapshot tool (ferb-fs Snapshots, Take, the tool,
+tmutil::local_snapshot, RETRY_AFTER_FAILURE_S; ferbd GatewaySnapshots and its registration); the doctor's snapshots
+check and containment fields. Catalog: `catalog::removals()` drops the entry; tests compare with Python's listing with
+the frozen row put back (fixtures untouched). Kept: per-file copies, trash records and restore (an old snapshot record
+still lists and says how to open it), Kind::SNAPSHOT and its progress line (old traces), `ferb restore`'s row.
+
+**Safety.** No confirmation read a snapshot: S1 ran after the questions were decided, its facts only went into the
+result (checked by the coordinator in gateway.rs and ferb-policy confirm.rs). A permanent delete still asks.
+
+**Fixed against Python (a drift the port left).** Retention never deleted the snapshots older builds took: Python's
+`_purge_snapshots` had no Rust caller. ferb-daemon retention's `Purges::snapshots` and ferbd's loops now delete them
+(tmutil, only with the Mac's parts on), journaling retention.snapshot_purged.
+
+**Evidence.** ferb-gateway scenarios a_shell_command_and_a_permanent_delete_take_no_snapshot; ferbd every_tool (no shell
+result names a snapshot, no removed tool registered); ferb-daemon retention_aged
+the_hourly_pass_deletes_the_snapshots_older_builds_took; ferb-fs tools (purge steps still compared), ferb-device,
+ferb-supervisor, catalog_mcp, chat and front-door replays.
+
+**Unverified.** The real tmutil delete; ferbd's Purges::snapshots on its own. architect.md, supervisor.md and
+verifier.md still say "(recovery snapshots, backup copies)" when telling the checker FERB's own safety records aren't
+the task's changes: left as they are (a prompt change under PRM-310; still true of older builds' records).
+
+## 2026-12-01 · 334 · FERB.app and the phone link reach the daemon by sender identity (T-1356, DMN-624)
+
+**What.** ferb-platform-macos xpc.rs: a Mach service com.ferb.daemon.rpc (declared in the agent's plist); every peer is
+held per message to `identifier "com.ferb.FERB" and anchor apple generic and certificate leaf[subject.OU] = team`
+(xpc_connection_set_peer_code_signing_requirement), else FERB.app's designated requirement; each connection is bridged
+to a socket pair served by the unchanged RPC server as Vouched::App. The socket answers FERB.app-only calls only when
+the listener isn't running (transport.rs: NotDeclared or Failed keeps the socket, journaled daemon.socket_kept).
+ferb-rpc link_channel.rs: ferb-link gets fd 3 at spawn and asks it for each connection (SCM_RIGHTS); the socket refuses
+the link and phone roles. FERB.app: DaemonXPC.swift holds every message to com.ferb.daemon's requirement; it uses XPC
+only when launchd knows the name and the daemon's socket answers (a stopped job is never started by a message, DMN-619);
+a refused service shows "The background service FERB reached on this Mac isn't FERB's own…"; setup re-registers an
+enabled service once (XPCCutover), else keeps the socket and says "FERB kept its earlier connection…" (wording approved
+by the owner, DMN-625). The power helper is unchanged.
+
+**Evidence.** xpc.rs (anonymous listener: a peer meeting the requirement gets the bytes, a wrong signer is refused per
+message), ferb-rpc transport and peer_checks, ferbd link_helper, phone_wired, every_method_answers, lifecycle,
+native_host; XPCCutoverTests (8, a real XPC pipe and a refused service); test_packaging_rust.
+
+**Unverified.** All of it under launchd on a signed, installed build (LIVE-1247): whether re-registering an enabled
+service asks for approval; the channel under sandbox-exec; macOS 14 gives FERB.app no refusal notice.
+
+## 2026-12-01 · 335 · The secrets helper reaches the daemon over XPC (DMN-624, DMN-625)
+
+**What.** A second Mach service com.ferb.daemon.secrets (secrets_xpc.rs). Each helper message is held to
+`com.ferb.secrets` and the team (or its sealed cdhash); the helper holds each daemon message to `com.ferb.daemon` and
+the team (or the sibling's designated requirement). A 32-byte one-time nonce on stdin pairs the connection with the pid
+the daemon spawned and pin-checked; anything else ends the connection (security.xpc_refused). The stdin path stays for
+`ferb present`, a checkout, an older registration or an ended listener (transport.rs secrets_by_stdin). The helper is
+re-pinned (REL-404): HEAD's source rebuilt the old pin byte for byte; the new pin is the added code only.
+
+**Evidence.** ferb-platform-macos (22 unit, 24 integration: requirement strings, pairing, per-message refusal, fallback,
+the pinned helper in --xpc mode), ferb-rpc, scripts/tests (70), swift test (1,021).
+
+**Unverified.** Under launchd; whether the rebuilt team-signed helper makes the Keychain ask again (LIVE-1231; the owner
+accepts it, DMN-625).
+
+## 2026-12-01 · 336 · Five small Mac tools (ORCH-776, HAND-727, HAND-728)
+
+**What.** ferb-mac-hands small.rs (logic, stand-ins) and native/small.rs: mac.media (a system-defined media key event
+at the HID tap, FERB's mark, nothing focused), mac.volume (CoreAudio on the default output; no Apple Event),
+mac.clipboard_read (plain text only, redacted at capture, paged; a concealed or transient copy is never read; only when
+clipboard access is already allowed, SENSE-404; origin external:clipboard and private, ORCH-518), mac.focus (runs "FERB
+Focus On"/"FERB Focus Off" with /usr/bin/shortcuts, else returns the one-time steps), mac.reveal (Finder forward with
+the item selected; kind bring_forward, site Finder). Wired in ferbd compose/tools/small_mac.rs; rows in
+catalog_additions.json and tool_lines.json; all five on the front door (FRONT_DIRECT 25, FRONT_ACTING 13).
+
+**Evidence.** ferb-mac-hands small_tools (6), ferb-gateway catalog the_small_mac_tools_check_their_arguments, ferbd
+small_mac units, every_tool_through_the_program; a read-only by-hand test on this Mac read the volume, clipboard access
+and the shortcut list, changing nothing.
+
+**Unverified.** LIVE-1246: real key events, volume, the shortcuts, the reveal (an Automation question?), whether media
+shows macOS's on-screen display or opens Music.
+
+## 2026-12-01 · 337 · A local trace dashboard (tools/ferb-dash)
+
+**Why.** The owner asked to see everything FERB captures for each message, and every task across his old and new
+databases, to compare builds.
+
+**What.** tools/ferb-dash/dash.py (stdlib, one file): 127.0.0.1 only, a random token on every request, other Host headers
+refused, GET only, nothing fetched from the web. Every database read-only (the live store mode=ro; copies immutable, or
+mode=ro&readonly_shm=1 when their WAL holds data; PRAGMA query_only). Views: messages (timings, ttft, generation, cache,
+thinking, cost, ending; filters), one message's waterfall of every span with its input and output, tasks across all
+sources de-duplicated, a summary per day and runtime, the sources.
+
+**Evidence.** test_dash.py (6: lists, the tree, combined tasks, token and Host refusal); a read-only run on his five
+databases (780 messages, 1,062 tasks; 2-7 ms lists, 195 ms for a 1,357-span message), before and after listings of the
+archives unchanged.

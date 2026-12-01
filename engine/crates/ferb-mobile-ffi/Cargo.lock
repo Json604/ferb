@@ -997,6 +997,7 @@ dependencies = [
  "ferb-rpc",
  "iroh",
  "iroh-relay",
+ "libc",
  "p256",
  "qrcode",
  "rand 0.9.5",

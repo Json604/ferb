@@ -326,6 +326,46 @@ impl Inner {
         self.with_spans(|s| s.tool_outputs(task_id, 0, false).unwrap_or_default())
     }
 
+    /// ORCH-780: the finished, unrefused calls to one of `tools` under `task_id`, in order: (tool, its recorded
+    /// arguments as stored (redacted), the call's origins).
+    pub fn acted_of(
+        &self,
+        task_id: &str,
+        tools: &[&str],
+    ) -> Vec<(String, String, BTreeSet<String>)> {
+        if tools.is_empty() {
+            return Vec::new();
+        }
+        let (tree, p) = ferb_store::spans::tree_where(task_id);
+        let marks = vec!["?"; tools.len()].join(",");
+        let mut params: Vec<Sql> = p.into_iter().map(Sql::Text).collect();
+        params.extend(tools.iter().map(|t| Sql::Text((*t).into())));
+        let db = self.db();
+        ferb_orchestrator::sql::rows(
+            db.conn(),
+            &format!(
+                "SELECT json_extract(input_json, '$.tool') AS tool, \
+                 COALESCE(json_extract(input_json, '$.args'), '{{}}') AS args, COALESCE(origin, '') AS origin \
+                 FROM spans WHERE kind = 'tool.call' AND {tree} AND ended_at IS NOT NULL AND error IS NULL AND \
+                 json_extract(input_json, '$.tool') IN ({marks}) ORDER BY rowid"
+            ),
+            &params,
+        )
+        .unwrap_or_default()
+        .iter()
+        .map(|r| {
+            let text = |k: &str| r.get(k).map(ferb_py::value::py_str).unwrap_or_default();
+            (
+                text("tool"),
+                text("args"),
+                ferb_sanitize::origin::split(Some(&text("origin")))
+                    .into_iter()
+                    .collect(),
+            )
+        })
+        .collect()
+    }
+
     /// [`Self::tool_outputs`] of the calls to one of `tools` only (each `tool.call` span's input `tool`, the name the
     /// gateway recorded): a request's lookups, never the front door's own calls, whose outputs are FERB's words.
     pub fn tool_outputs_of(

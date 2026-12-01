@@ -323,6 +323,7 @@ fn every_planner_call() {
                 latest: latest_got,
                 windows: Vec::new(),
                 previous_run: previous,
+                done_before: None,
                 questions: Some(questions),
                 repair: repair.as_ref().map(|r| (repair_md.as_str(), r.as_slice())),
                 last_call: None,

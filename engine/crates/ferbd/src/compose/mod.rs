@@ -77,7 +77,7 @@ pub struct Options {
     /// the FERB.app peer check. Off: none is read or started (Python's `watchers=False`, test stand-ins).
     pub native: bool,
     /// The Mac hands' own native parts (the pasteboard, Vision's text recognition for tool images, app sound capture,
-    /// local snapshots). The real daemon: on. A test daemon: off unless it asks (a real-machine check).
+    /// deleting FERB's old local snapshots). The real daemon: on. A test daemon: off unless it asks (a real-machine check).
     pub mac: bool,
     /// The retention pass and the start's sweep of stale run folders (`retention`).
     pub retention: bool,
@@ -448,6 +448,44 @@ impl Daemon {
             clock.clone(),
         );
         let _ = areas::HELPER_FAILED.set(repeats.clone());
+        // DMN-624 (T-1356): the secrets helper reaches the daemon over XPC, every message held to its signature, when
+        // launchd gave the daemon the helper's name; set before any helper is built, so every one of them uses it.
+        // Else (an older registration, a checkout's daemon, a listener that didn't run) by its stdin, as before.
+        if matches!(opts.keychain, Keychain::Real) && opts.app_check.is_none() {
+            let (j, j2) = (journal.clone(), journal.clone());
+            let (name, channel) = ferb_platform_macos::rpc::listen_for_secrets(
+                &home,
+                move |pid, why| {
+                    crate::log::line(&format!(
+                        "an XPC message to the secrets service was refused ({}, pid {})",
+                        why.as_str(),
+                        pid.map_or("unknown".into(), |p| p.to_string())
+                    ));
+                    j.note(
+                        "security.xpc_refused",
+                        json!({"pid": pid, "service": "secrets", "why": why.as_str()}),
+                    );
+                },
+                move |why| {
+                    // the listener ended: every helper from now on is run by its stdin (SignedHelper::over_xpc)
+                    crate::log::line(&format!("the secrets helper's XPC listener ended ({why})"));
+                    j2.note(
+                        "secret.helper_stdin",
+                        json!({"why": format!("the secrets helper's XPC listener ended ({why})")}),
+                    );
+                },
+            );
+            if let Some(channel) = channel {
+                let _ = areas::SECRETS_CHANNEL.set(channel);
+            }
+            match ferb_rpc::transport::secrets_by_stdin(&name) {
+                None => crate::log::line("the secrets helper reaches the daemon over XPC"),
+                Some(why) => {
+                    crate::log::line(&format!("the secrets helper is run by its stdin: {why}"));
+                    journal.note("secret.helper_stdin", json!({"why": why}));
+                }
+            }
+        }
         // decision: GATE-630 — FERB's Keychain items an older helper made are saved again as the current helper's (so
         // no older signed helper, which answers any program, is trusted by them), once per start: nothing to do after
         // the first, never a prompt. Waited for before anything else asks the helper (the link's start saves its item
@@ -716,10 +754,6 @@ impl Daemon {
                     }),
                     native: opts.native,
                     hooks: tools::mac::hooks(&tool_parts),
-                    snapshots: tool_parts.snapshots().map(|s| {
-                        Arc::new(gateway::GatewaySnapshots(s))
-                            as Arc<dyn ferb_gateway::seams::Snapshots>
-                    }),
                     proc_task: {
                         let e = opts.egress.clone();
                         Box::new(move |proc: &str| e.owner_of(proc))
@@ -1225,6 +1259,51 @@ impl Daemon {
         }
         tool_parts.set_insomnia(ins);
 
+        // DMN-624 (T-1356): FERB.app reaches the daemon over XPC, every message held to its signature, when launchd gave
+        // the daemon its XPC name; the phone link's helper through the channel it is handed at launch. What the socket
+        // still answers follows, set before it opens.
+        let xpc = if opts.app_check.is_none() {
+            let (j, j2, roles) = (journal.clone(), journal.clone(), server.clone());
+            ferb_platform_macos::rpc::listen_for_app(
+                &server,
+                tokio::runtime::Handle::current(),
+                &home,
+                move |pid| {
+                    crate::log::line(&format!(
+                        "an XPC message from a program that isn't FERB.app (pid {}) was refused",
+                        pid.map_or("unknown".into(), |p| p.to_string())
+                    ));
+                    j.note("security.xpc_refused", json!({"pid": pid}));
+                },
+                move |why| {
+                    // the listener ended: FERB.app's calls fall back to the socket with DMN-622's check
+                    let mut kept = roles.socket_roles();
+                    kept.app_only = true;
+                    roles.set_socket_roles(kept);
+                    crate::log::line(&format!("FERB.app's XPC listener ended ({why})"));
+                    j2.note(
+                        "daemon.socket_kept",
+                        json!({"why": format!("FERB's XPC listener ended ({why})")}),
+                    );
+                },
+            )
+        } else {
+            ferb_rpc::transport::XpcName::NotDeclared
+        };
+        let cut = ferb_rpc::transport::cutover(&xpc, true);
+        server.set_socket_roles(cut.roles.clone());
+        match &cut.kept {
+            None => {
+                crate::log::line("FERB.app's calls come over XPC; the socket answers none of them")
+            }
+            Some(why) => {
+                crate::log::line(&format!("FERB.app's calls stay on the socket: {why}"));
+                if opts.app_check.is_none() {
+                    journal.note("daemon.socket_kept", json!({"why": why}));
+                }
+            }
+        }
+
         // DMN-510: serve before the slow part; every call but `ping` waits for the start to finish
         server.set_starting();
         server
@@ -1251,6 +1330,7 @@ impl Daemon {
             opts.link.args.clone(),
         );
         link::attach(&phones, &link_runner);
+        link::hand_channel(&link_runner, &server, tokio::runtime::Handle::current());
 
         let daemon = Arc::new(Daemon {
             opts,

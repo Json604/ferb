@@ -159,3 +159,29 @@ fn put_back_by_hand() {
         ));
     }
 }
+
+/// T-1361: the small tools' reads on this Mac, nothing changed: the sound output's volume and mute, the clipboard's
+/// access state (never its contents) and whether the owner's two Do Not Disturb shortcuts exist (no names printed).
+/// No key is posted, no volume set, no shortcut run, nothing revealed.
+// decision: ORCH-776
+// decision: HAND-727
+#[test]
+#[ignore = "reads this Mac's sound output and shortcuts: run by hand"]
+fn the_small_tools_read_this_mac_without_changing_it() {
+    use ferb_mac_hands::small::{Shortcuts, Volume, FOCUS_SHORTCUTS};
+    let out = native::small::CoreAudioVolume
+        .read()
+        .expect("the sound output");
+    println!(
+        "output: named {}, volume {:?}, muted {:?}",
+        out.device.is_some(),
+        out.level.map(|l| (l * 100.0).round()),
+        out.muted
+    );
+    println!("clipboard access: {}", native::small::clipboard_access());
+    let names = native::small::ShortcutsCli.list().expect("shortcuts list");
+    for (_, n) in FOCUS_SHORTCUTS {
+        println!("{n}: {}", names.iter().any(|x| x == n));
+    }
+    println!("{} shortcuts in all", names.len());
+}

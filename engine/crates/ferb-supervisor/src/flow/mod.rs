@@ -845,6 +845,17 @@ pub struct Deps {
     pub temporary_files: std::path::PathBuf,
 }
 
+/// ORCH-779: a stop the front door's accepted call already applied: the task, its tree and members then, whether its
+/// work had finished, and whether the stop found it running.
+#[derive(Clone)]
+pub struct EarlyStop {
+    pub task_id: String,
+    pub tree: Arc<Tree>,
+    pub ids: std::collections::BTreeSet<String>,
+    pub finished: bool,
+    pub was_running: bool,
+}
+
 /// One planning turn (supervisor.py:511 `_Turn`), shared while it runs (`_turns`).
 #[derive(Default)]
 pub struct Turn {
@@ -915,6 +926,9 @@ pub struct Turn {
     pub front: Option<turn::front_door::FrontRun>,
     /// ORCH-743: the front door's hand-off goal while the planner writes its task (its tail says so); None otherwise.
     pub handoff: Option<String>,
+    /// ORCH-779: the front door's stop already applied as its call was accepted; the turn's reply still tells it, from
+    /// what was true when it stopped.
+    pub early_stop: Option<EarlyStop>,
     /// GATE-629: the logins the front door's run accepted to save, opened as the turn's side entries are applied.
     pub save_logins: Vec<SaveLogin>,
     /// GATE-634: the saved secrets the front door's run accepted to show the owner, posted as cards with the turn's

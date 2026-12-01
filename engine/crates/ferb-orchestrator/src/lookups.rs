@@ -43,21 +43,63 @@ pub const FRONT_SCOPES: [&str; 1] = ["chat:act"];
 
 /// The quick actions and reads the front door does itself, in its own turn, with no task (owner 2026-11-30, "all
 /// possible"): copying to the clipboard, the running apps, one window's text or picture, the browsers' tabs and
-/// profiles, what FERB learned about him. None of them can ask him anything; a call that would ask or wait is refused
+/// profiles, what FERB learned about him; and (ORCH-778, round 2) reading, writing, moving and trashing files, opening
+/// an app, a file or a link, a browser tab's media; (T-1361) media keys, the volume, Do Not Disturb, reading the
+/// clipboard and showing a file in Finder. None of them can ask him anything; a call that would ask or wait is refused
 /// back with a hand-off to a task (the gateway's quick grants). Sorted.
 ///
 /// decision: ORCH-776
-pub const FRONT_DIRECT: [&str; 7] = [
+pub const FRONT_DIRECT: [&str; 25] = [
+    "browser.media",
+    "browser.open",
     "browser.profiles",
     "browser.tabs",
+    "browser.use_tab",
+    "fs.copy",
+    "fs.disk_usage",
+    "fs.edit",
+    "fs.list",
+    "fs.look",
+    "fs.move",
+    "fs.read",
+    "fs.trash",
+    "fs.write",
     "mac.apps",
     "mac.clipboard",
+    "mac.clipboard_read",
+    "mac.focus",
+    "mac.media",
+    "mac.open",
+    "mac.reveal",
     "mac.screenshot",
     "mac.snapshot",
+    "mac.volume",
     "memory.learned",
 ];
 /// Those of [`FRONT_DIRECT`] that change something: one done in a run that then fails is never done again by the
 /// planner's fallback (ORCH-740 is for a run that did nothing).
-pub const FRONT_ACTING: [&str; 1] = ["mac.clipboard"];
+pub const FRONT_ACTING: [&str; 13] = [
+    "browser.media",
+    "browser.open",
+    "fs.copy",
+    "fs.edit",
+    "fs.move",
+    "fs.trash",
+    "fs.write",
+    "mac.clipboard",
+    "mac.focus",
+    "mac.media",
+    "mac.open",
+    "mac.reveal",
+    "mac.volume",
+];
 /// [`FRONT_DIRECT`]'s scopes, beside [`FRONT_SCOPES`] on the front door's grant only.
-pub const FRONT_DIRECT_SCOPES: [&str; 4] = ["browser:read", "mac:act", "mac:read", "screen"];
+pub const FRONT_DIRECT_SCOPES: [&str; 7] = [
+    "browser:act",
+    "browser:read",
+    "fs:read",
+    "fs:write",
+    "mac:act",
+    "mac:read",
+    "screen",
+];

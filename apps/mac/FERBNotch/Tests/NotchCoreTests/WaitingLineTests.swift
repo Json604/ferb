@@ -4,12 +4,12 @@ import XCTest
 @testable import FERBNotch
 @testable import NotchCore
 
-/// Owner 2026-11-29 (option B): "i like these wording as a line and not in the bubble box". From the acknowledgement
-/// until FERB's first words the turn shows the typing dots in their own small bubble and under them the engine's live
-/// words (ORCH-765: the waiting words every 2.5 s, a lookup's line) as the grey live line with the seconds ("Weighing… ·
-/// 2s"); under a hand-off's ack its planning line (ORCH-747) the same way. The line ends when FERB's own words start
-/// streaming (the leftover line). With FERB_WAITING_SHOTS naming a folder each state is drawn there as a PNG for the
-/// owner's review (never his screen).
+/// Owner 2026-12-01 (APP-1156): "we have to remove hte claude code style words adn the timing, that mkaes it feel way
+/// slower - we are just gonna not show that." While FERB works out its reply the turn shows only the typing dots: a
+/// waiting line that still comes (an older daemon's waiting words, a lookup's line) is not drawn under them, and no live
+/// line shows a seconds count. Under a hand-off's ack its planning line (ORCH-747) shows, its words only; a connection
+/// line is drawn as before, without its time. With FERB_WAITING_SHOTS naming a folder each state is drawn there as a PNG
+/// for the owner's review (never his screen).
 @MainActor
 final class WaitingLineTests: XCTestCase {
     private func makeModel() -> NotchModel {
@@ -40,65 +40,62 @@ final class WaitingLineTests: XCTestCase {
 
     private func turn(_ model: NotchModel) -> ConversationTurn { model.conversation.turns[0] }
 
-    // decision: APP-1150, ORCH-765
-    func testTheWordsShowAsALineUnderTheDotsUntilFerbsFirstWords() {
+    // decision: APP-1156
+    func testTheDotsAloneWhileFerbWorksOutItsReplyEvenWhenAWaitingLineComes() {
         let model = makeModel()
         let id = begin("can you store a password for me?", in: model)
         let start = Date()
         model.receiveChatEvent(event("ack", ["message": "can you store a password for me?"]), localID: id)
         XCTAssertTrue(turn(model).showsTyping, "the dots from the acknowledgement")
-        XCTAssertNil(turn(model).liveLine, "no words yet: the dots alone")
+        XCTAssertNil(turn(model).shownLiveLine)
 
+        // what an older daemon still sends: its waiting words, then a lookup's line
         model.receiveChatEvent(line("Thinking…", since: start), localID: id)
-        XCTAssertTrue(turn(model).showsTyping, "the dots stay, in their own bubble")
-        XCTAssertEqual(turn(model).liveLine?.text, "Thinking…", "the words as the live line under them")
-        XCTAssertEqual(turn(model).liveLine?.planning, true)
+        XCTAssertTrue(turn(model).showsTyping, "the dots stay")
+        XCTAssertNil(turn(model).shownLiveLine, "no words under the dots")
         model.receiveChatEvent(line("Checking FERB’s settings…", since: start), localID: id)
-        XCTAssertEqual(turn(model).liveLine?.text, "Checking FERB’s settings…", "a lookup's line in their place")
-        XCTAssertEqual(turn(model).liveLine?.startedAt.timeIntervalSince1970 ?? 0, start.timeIntervalSince1970,
-                       accuracy: 0.01, "one start time: the seconds count on")
+        XCTAssertNil(turn(model).shownLiveLine, "nor a lookup's line")
 
-        // the leftover line: FERB's first words end it
-        model.receiveChatEvent(event("reply_delta", ["text": ""]), localID: id)
-        XCTAssertNotNil(turn(model).liveLine, "an empty piece is no words")
+        // FERB's first words end the line it sent while waiting: it never shows under them
         model.receiveChatEvent(event("reply_delta", ["text": "Yes. FERB can save passwords"]), localID: id)
-        XCTAssertNil(turn(model).liveLine, "the reply streams: the waiting line is over")
         XCTAssertFalse(turn(model).showsTyping)
+        XCTAssertNil(turn(model).liveLine, "the reply streams: the waiting line is over")
+        XCTAssertNil(turn(model).shownLiveLine)
+        XCTAssertTrue(turn(model).showsDraftLine, "the draft says it is one")
     }
 
-    // decision: APP-1150, ORCH-747
+    // decision: APP-1156, ORCH-747
     func testUnderAHandOffsAckThePlanningLineShowsAndAConnectionLineStaysAsItWas() {
         let model = makeModel()
         let id = begin("can you store a password for me?", in: model)
         let start = Date()
         model.receiveChatEvent(event("ack"), localID: id)
-        model.receiveChatEvent(line("Thinking…", since: start), localID: id)
         model.receiveChatEvent(event("plan_delta", ["text": "I’ll open FERB’s secure password box."]), localID: id)
-        XCTAssertNil(turn(model).liveLine, "the ack streams: the waiting line is over")
         model.receiveChatEvent(event("plan_end", ["accepted": true, "text": "I’ll open FERB’s secure password box."]),
                                localID: id)
-        model.receiveChatEvent(line("Planning steps…", since: start), localID: id)
+        model.receiveChatEvent(line("Choosing tools…", since: start), localID: id)
         XCTAssertFalse(turn(model).showsTyping, "the ack shows, no dots")
-        XCTAssertEqual(turn(model).liveLine?.planning, true, "the planning line, drawn as the line under the ack")
+        XCTAssertEqual(turn(model).shownLiveLine?.text, "Choosing tools…", "the planning line under the ack")
 
-        // a connection line is not FERB's waiting words: the reply's words leave it as before
+        // a connection line shows under the dots too, and the reply's words leave it as before
         let other = makeModel()
         let o = begin("hello", in: other)
         other.receiveChatEvent(event("ack"), localID: o)
         other.receiveChatEvent(event("progress", ["text": "Reconnected", "connection": "back",
                                                   "started_at": Self.iso(start)]), localID: o)
-        XCTAssertEqual(other.conversation.turns[0].liveLine?.planning, false)
+        XCTAssertTrue(other.conversation.turns[0].showsTyping)
+        XCTAssertEqual(other.conversation.turns[0].shownLiveLine?.text, "Reconnected")
         other.receiveChatEvent(event("reply_delta", ["text": "Hi"]), localID: o)
-        XCTAssertEqual(other.conversation.turns[0].liveLine?.text, "Reconnected")
+        XCTAssertEqual(other.conversation.turns[0].shownLiveLine?.text, "Reconnected")
     }
 
     // MARK: - Drawn offscreen
 
-    /// The words are a line, not a bubble: as tall as a connection line and lower than the dots' bubble, as wide as
-    /// their words; a planning line's words fade into the next, without the fade under Reduce Motion, and a
-    /// connection line changes as before.
-    // decision: APP-1150
-    func testTheWordsDrawAsTheLiveLineNotInABubble() {
+    /// The live line is its words only: one started an hour ago draws exactly as one started now (no seconds count),
+    /// as tall as a connection line and lower than the dots' bubble; a planning line's words fade into the next,
+    /// without the fade under Reduce Motion, and a connection line changes as before.
+    // decision: APP-1156
+    func testTheLiveLineDrawsNoTime() {
         func size(_ view: some View) -> CGSize {
             let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
             host.frame = CGRect(origin: .zero, size: host.fittingSize)
@@ -106,23 +103,25 @@ final class WaitingLineTests: XCTestCase {
             return host.fittingSize
         }
         let dots = size(TypingDots())
-        let words = size(LiveLineView(progress: LiveProgress(text: "Weighing…", startedAt: Date(), planning: true)))
-        let longer = size(LiveLineView(progress: LiveProgress(text: "Checking FERB’s settings…", startedAt: Date(),
-                                                              planning: true)))
-        let connection = size(LiveLineView(progress: LiveProgress(text: "Reconnected", startedAt: Date())))
-        XCTAssertLessThan(words.height, dots.height - 4, "a line under the dots' bubble, not a bubble of its own")
-        XCTAssertLessThan(abs(words.height - connection.height), 1, "the live line's look")
-        XCTAssertGreaterThan(longer.width, words.width, "the line fits its words")
-        XCTAssertLessThan(abs(words.height - longer.height), 1, "one line")
+        let now = size(LiveLineView(progress: LiveProgress(text: "Choosing tools…", startedAt: Date(), planning: true)))
+        let hour = size(LiveLineView(progress: LiveProgress(text: "Choosing tools…",
+                                                            startedAt: Date().addingTimeInterval(-3720), planning: true)))
+        let connection = size(LiveLineView(progress: LiveProgress(text: "Reconnected",
+                                                                  startedAt: Date().addingTimeInterval(-3720))))
+        let connectionNow = size(LiveLineView(progress: LiveProgress(text: "Reconnected", startedAt: Date())))
+        XCTAssertEqual(now, hour, "no count grows with the time")
+        XCTAssertEqual(connection, connectionNow, "nor on a connection line")
+        XCTAssertLessThan(now.height, dots.height - 4, "a line, not a bubble")
+        XCTAssertLessThan(abs(now.height - connection.height), 1, "the live line's look")
         XCTAssertNotNil(LiveLineView.wordChange(planning: true, reduceMotion: false), "a word fades into the next")
         XCTAssertNil(LiveLineView.wordChange(planning: true, reduceMotion: true),
                      "under Reduce Motion it changes without the fade")
         XCTAssertNil(LiveLineView.wordChange(planning: false, reduceMotion: false), "a connection line as before")
     }
 
-    /// The open notch's chat in each state of a turn, for the owner's review: sent (0 s), the words changing, a
-    /// lookup, the reply writing, and a hand-off's planning line.
-    // decision: APP-1150
+    /// The open notch's chat in each state of a turn, for the owner's review: sent, a waiting line arriving (the dots
+    /// alone), a lookup, the reply writing, and a hand-off's planning line.
+    // decision: APP-1156
     func testTheChatDrawsEachStateOfTheWait() async throws {
         let model = makeModel()
         let probe = TranscriptScrollProbeTests()
@@ -132,30 +131,23 @@ final class WaitingLineTests: XCTestCase {
         func state(_ name: String, _ change: () -> Void) async throws {
             change()
             for _ in 0..<4 { await probe.settle(host) }
-            try await Task.sleep(nanoseconds: 350_000_000)          // the words' 0.25 s fade
+            try await Task.sleep(nanoseconds: 350_000_000)          // a fade's 0.25 s
             await probe.settle(host)
             try shot(host, name)
         }
-        let now = Date()
-        try await state("mac-1-sent-0s.png") { model.receiveChatEvent(line("Thinking…", since: now), localID: id) }
-        try await state("mac-2-rotating-2s.png") {
-            model.receiveChatEvent(line("Weighing…", since: Date().addingTimeInterval(-2.2)), localID: id)
+        try await state("mac-1-sent.png") {}
+        try await state("mac-2-waiting-line-came-12s.png") {
+            model.receiveChatEvent(line("Weighing…", since: Date().addingTimeInterval(-12)), localID: id)
         }
-        try await state("mac-3-rotating-5s.png") {
-            model.receiveChatEvent(line("Figuring…", since: Date().addingTimeInterval(-5)), localID: id)
-        }
-        try await state("mac-4-lookup-9s.png") {
-            model.receiveChatEvent(line("Checking FERB’s settings…", since: Date().addingTimeInterval(-9)), localID: id)
-        }
-        try await state("mac-5-rotating-again-11s.png") {
-            model.receiveChatEvent(line("Pondering…", since: Date().addingTimeInterval(-11)), localID: id)
+        try await state("mac-3-lookup-came-14s.png") {
+            model.receiveChatEvent(line("Checking FERB’s settings…", since: Date().addingTimeInterval(-14)), localID: id)
         }
         XCTAssertTrue(turn(model).showsTyping)
-        XCTAssertEqual(turn(model).liveLine?.text, "Pondering…")
-        try await state("mac-6-writing-14s.png") {
+        XCTAssertNil(turn(model).shownLiveLine)
+        try await state("mac-4-writing.png") {
             model.receiveChatEvent(event("reply_delta", ["text": "Yes. FERB can save passwords"]), localID: id)
         }
-        XCTAssertNil(turn(model).liveLine, "no leftover line under the reply")
+        XCTAssertNil(turn(model).shownLiveLine, "no leftover line under the reply")
 
         let handOff = makeModel()
         let h = begin("can you store a password for me?", in: handOff)
@@ -164,13 +156,13 @@ final class WaitingLineTests: XCTestCase {
         let ack = "I’ll open FERB’s secure password box so you can save it."
         handOff.receiveChatEvent(event("plan_delta", ["text": ack]), localID: h)
         handOff.receiveChatEvent(event("plan_end", ["accepted": true, "text": ack]), localID: h)
-        handOff.receiveChatEvent(line("Planning steps…", since: Date().addingTimeInterval(-9)), localID: h)
+        handOff.receiveChatEvent(line("Choosing tools…", since: Date().addingTimeInterval(-12)), localID: h)
         for _ in 0..<4 { await probe.settle(handHost) }
         try await Task.sleep(nanoseconds: 350_000_000)
         await probe.settle(handHost)
-        try shot(handHost, "mac-7-handoff-planning.png")
+        try shot(handHost, "mac-5-handoff-planning-12s.png")
         XCTAssertFalse(handOff.conversation.turns[0].showsTyping)
-        XCTAssertEqual(handOff.conversation.turns[0].liveLine?.text, "Planning steps…")
+        XCTAssertEqual(handOff.conversation.turns[0].shownLiveLine?.text, "Choosing tools…")
         withExtendedLifetime((window, handWindow)) {}
     }
 

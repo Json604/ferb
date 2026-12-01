@@ -837,7 +837,6 @@ fn build(sc: &Value, root: &Root) -> Run {
             ids: ids.clone(),
             root: home.join("recovery").to_str().unwrap().to_string(),
         }),
-        snapshots: None,
         usage: Arc::new(RealUsage),
         apps: Arc::new(NoApps),
         describe: Arc::new(Words),
@@ -2192,6 +2191,91 @@ fn a_call_queued_behind_another_steps_question_waits_on_the_owner_and_ends_with_
     });
 }
 
+/// HAND-726 (the owner, 2026-12-01: "lets remove the snapshot things"): FERB takes no local disk snapshot before a
+/// shell command or a permanent delete. Both run through the gateway (the command unasked, the delete asked and
+/// answered Yes, as before),
+/// no `recovery.snapshot` span is opened, no recovery record is written, and nothing in a reply, an event or the
+/// journal speaks of a snapshot.
+// decision: HAND-726
+#[test]
+fn a_shell_command_and_a_permanent_delete_take_no_snapshot() {
+    let schema = |fields: &[&str]| {
+        let mut props = Map::new();
+        for f in fields {
+            props.insert(
+                (*f).into(),
+                json!({"default": "", "title": f[..1].to_uppercase() + &f[1..], "type": "string"}),
+            );
+        }
+        json!({"properties": props, "title": "Input", "type": "object"})
+    };
+    let sc = json!({
+        "name": "shell_and_delete",
+        "tools": [
+            {"name": "shell.run", "kind": "run_shell", "scopes": ["shell"],
+             "extra_fields": {"command": "str", "cwd": "str"}},
+            {"name": "probe.rm", "kind": "delete_permanent", "path_from": "path", "extra_fields": {"path": "str"}}
+        ],
+        "tool_schemas": {"shell.run": schema(&["command", "cwd"]), "probe.rm": schema(&["path"])},
+        "requests": [{"id": "req-1", "words": "list my workspace, then delete the old folder for good"}],
+        "tasks": [{"id": "task-1", "scopes": ["shell", "probe"]}]
+    });
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let root = root();
+    let mut r = build(&sc, &root);
+    setup(&mut r, &sc);
+    let steps = [
+        json!({"do": "call", "tool": "shell.run", "grant": "task-1", "answers": [],
+               "arguments": {"command": "ls", "cwd": "$HOME/workspace"}}),
+        json!({"do": "call", "tool": "probe.rm", "grant": "task-1", "answers": [{"choice": "Yes"}],
+               "arguments": {"path": "old"}}),
+    ];
+    for step in &steps {
+        let got = rt.block_on(r.step(step));
+        assert!(got["reply"].is_object(), "{got}");
+        assert_eq!(got["reply"]["is_error"], json!(false), "{got}");
+        // the permanent delete is still asked, as any hard-to-undo action is (no snapshot ever relaxed it)
+        if step["tool"] == "probe.rm" {
+            assert_eq!(got["asked"][0]["summary"], "Delete this for good?", "{got}");
+        }
+        assert!(
+            !got.to_string().to_lowercase().contains("snapshot"),
+            "{got}"
+        );
+    }
+    assert_eq!(*r.tool("shell.run").calls.lock().unwrap(), 1);
+    assert_eq!(*r.tool("probe.rm").calls.lock().unwrap(), 1);
+    let db = r.db.lock().unwrap();
+    let spans: Vec<String> = db
+        .conn()
+        .prepare("SELECT kind || ' ' || input_json || ' ' || coalesce(output_json, '') FROM spans")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert!(spans.iter().any(|n| n.contains("shell.run")), "{spans:?}");
+    assert!(spans.iter().any(|n| n.contains("probe.rm")), "{spans:?}");
+    assert!(
+        !spans.iter().any(|n| n.to_lowercase().contains("snapshot")),
+        "{spans:?}"
+    );
+    let records: i64 = db
+        .conn()
+        .query_row(
+            "SELECT count(*) FROM recovery WHERE kind = 'snapshot'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(records, 0);
+    let journal = json!(r.journal.lock().unwrap().clone()).to_string();
+    assert!(!journal.to_lowercase().contains("snapshot"), "{journal}");
+}
+
 /// Fixed against Python (journal 23, `ferb/act/fs/files.py:51`): a file's 19-digit `mtime_ns` passing the Luhn
 /// check was redacted as a card number in every tool result (and turned from a number into the text "[redacted]").
 /// The file tools' numbers are their own measurements (`ToolOutput::measured`), so the result's redaction keeps
@@ -2392,7 +2476,6 @@ fn the_daemon_recordings_file_calls_get_the_same_replies() {
                 ids: ids.clone(),
                 root: dir.path().join("recovery").to_str().unwrap().into(),
             }),
-            snapshots: None,
             usage: Arc::new(RealUsage),
             apps: Arc::new(NoApps),
             describe: Arc::new(Words),
@@ -2537,7 +2620,6 @@ fn bare_gateway(events: Arc<Mutex<Vec<(String, Value)>>>) -> (Gateway, tempfile:
             ids: ids.clone(),
             root: dir.path().join("recovery").to_str().unwrap().into(),
         }),
-        snapshots: None,
         usage: Arc::new(RealUsage),
         apps: Arc::new(NoApps),
         describe: Arc::new(Words),

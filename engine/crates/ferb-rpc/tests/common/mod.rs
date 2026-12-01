@@ -173,6 +173,17 @@ impl Raw {
         }
     }
 
+    /// A connection that didn't come through the socket (one end of a pair the server serves, T-1356).
+    pub fn from_std(stream: std::os::unix::net::UnixStream) -> Raw {
+        stream.set_nonblocking(true).unwrap();
+        let (reader, writer) = UnixStream::from_std(stream).unwrap().into_split();
+        Raw {
+            reader: BufReader::new(reader),
+            writer,
+            next_id: 0,
+        }
+    }
+
     pub async fn send(&mut self, bytes: &[u8]) -> std::io::Result<()> {
         self.writer.write_all(bytes).await
     }

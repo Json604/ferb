@@ -492,30 +492,6 @@ pub fn lift_how(access: &str) -> &'static str {
     }
 }
 
-/// `snapshot_facts(out)`: what a result says about the snapshot taken before it (HAND-408).
-pub fn snapshot_facts(out: &Map<String, Value>) -> Map<String, Value> {
-    let mut m = Map::new();
-    if let Some(e) = out.get("error") {
-        m.insert("snapshot_error".into(), e.clone());
-        return m;
-    }
-    let mut r = Map::new();
-    r.insert(
-        "snapshot".into(),
-        out.get("snapshot").cloned().unwrap_or(Value::Null),
-    );
-    r.insert(
-        "record".into(),
-        out.get("record").cloned().unwrap_or(Value::Null),
-    );
-    r.insert("reused".into(), Value::Bool(truthy(out.get("reused"))));
-    if truthy(out.get("snapshot_date")) {
-        r.insert("snapshot_date".into(), out["snapshot_date"].clone());
-    }
-    m.insert("recovery_snapshot".into(), Value::Object(r));
-    m
-}
-
 /// `host_of(url)`: the URL's host, lowercased; "" when it has none or doesn't parse.
 pub fn host_of(url: Option<&str>) -> String {
     ferb_py::url::hostname(url.unwrap_or(""))

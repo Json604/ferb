@@ -376,7 +376,7 @@ impl Inner {
     async fn turn(&self, session_id: &str, lead: &str, emit: &Emit) -> Flow<()> {
         // RUN-474: a message is thought again once, on the service the owner picked when the plan lacked the model
         let mut switched = false;
-        // decision: ORCH-765 — the waiting words while the turn thinks, one start time for all of them (a replay of a
+        // decision: APP-1156 — the waiting words while the turn thinks, one start time for all of them (a replay of a
         // Python recording keeps its frames)
         let waiting =
             self.deps.daemon.bounded_planner().then(|| {
@@ -1671,7 +1671,7 @@ impl Inner {
                                 .unwrap()
                                 .get_or_insert_with(|| clock.monotonic());
                         }
-                        // decision: ORCH-765 — the planner's first words end the waiting words
+                        // decision: APP-1156 — the planner's first words end the waiting words
                         if let (true, Some(w)) = (text_frame(&v), &waiting) {
                             w.said();
                         }
@@ -2274,6 +2274,14 @@ impl Inner {
         } else {
             None
         };
+        let done_before = if preview {
+            None
+        } else {
+            crate::planner::done_before_block(&self.acted_of(
+                &format!("{}{LOOKUPS}", t.request_id),
+                &ferb_orchestrator::lookups::FRONT_ACTING,
+            ))
+        };
         let replying = crate::planner::replying_block(&t.entries, &t.tags);
         let wrap = |text: &str| self.wrap(text);
         let (sourced, first, last) = crate::planner::planner_sourced(PlannerTurn {
@@ -2293,6 +2301,7 @@ impl Inner {
             latest: latest_blocks,
             windows,
             previous_run,
+            done_before,
             questions,
             repair: repair.map(|r| (repair_prompt.as_str(), r)),
             last_call: (!last_call.is_empty()).then_some((last_call, found.as_slice())),
@@ -2421,6 +2430,18 @@ impl Inner {
             .filter(|n| !fresh || **n != "memory.learned")
             .map(|n| n.to_string())
             .collect()
+    }
+
+    /// decision: ORCH-778 — the front door's quick actions end with its turn as a task's do, kept as he would want
+    /// them: what it opened for him stays open (its tabs kept), what it borrowed (his tab, a recording) is let go of.
+    /// Off the turn: the turn's reply doesn't wait for it.
+    pub(crate) fn front_released(&self, rid: &str) {
+        let task_id = format!("{rid}{LOOKUPS}");
+        let daemon = self.deps.daemon.clone();
+        daemon.keep_tabs_open(&task_id);
+        tokio::spawn(async move {
+            let _ = daemon.on_task_end(&task_id, "").await;
+        });
     }
 
     /// supervisor.py:3708 `_lookups_end`.

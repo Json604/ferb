@@ -523,12 +523,33 @@ fn a_question_is_kept_and_the_message_that_answers_it_joins_it() {
     assert!(got.iter().all(|(_, r)| r.is_ok()), "{got:?}");
     let (a, b) = (effects(&old), effects(&w));
     assert_eq!(a["questions"], b["questions"], "asked as a question");
+    // the same question answered by the next message (its request id is that world's own: the front door's run
+    // records its context as its grant's, ORCH-778, so the ids that follow differ)
+    let without_by = |v: &Value| {
+        let mut v = v.clone();
+        for e in v.as_array_mut().unwrap() {
+            e.as_object_mut().unwrap().remove("by");
+        }
+        v
+    };
     assert_eq!(
-        a["answered"], b["answered"],
+        without_by(&a["answered"]),
+        without_by(&b["answered"]),
         "the answer joined the question"
     );
     assert_eq!(b["answered"].as_array().unwrap().len(), 1);
-    assert_eq!(a["tasks"], b["tasks"], "the joined request's task");
+    assert_ne!(b["answered"][0]["by"], b["answered"][0]["request_id"]);
+    // each world's task belongs to the message that answered the question (its own id there)
+    let tasks_of = |w: &Value| {
+        let by = w["answered"][0]["by"].clone();
+        let mut t = w["tasks"].clone();
+        for row in t.as_array_mut().unwrap() {
+            assert_eq!(row[1], by, "the task is the answering message's");
+            row[1] = json!("BY");
+        }
+        t
+    };
+    assert_eq!(tasks_of(&a), tasks_of(&b), "the joined request's task");
     assert_eq!(a["pending"], b["pending"], "the question is cleared");
     let frames = frames(&report);
     assert_eq!(
@@ -699,6 +720,80 @@ fn an_accepted_calls_reply_is_never_stored_as_a_lookup() {
     assert!(
         lookups.iter().all(|l| !l.contains("Accepted")),
         "{lookups:?}"
+    );
+}
+
+// decision: ORCH-778 (F1: the front door's shown context is its grant's exposures, which the sink rule reads; F3: its
+// turn keeps the tabs it opened and lets the rest of what it borrowed go)
+#[test]
+fn the_front_doors_context_is_its_grants_and_its_turn_lets_go_of_what_it_borrowed() {
+    let (w, _) = run("one_step_task", true, None);
+    let grant = rows(
+        &w,
+        "SELECT DISTINCT task_id FROM spans WHERE kind = 'context.exposure' AND task_id LIKE '%.lookups'",
+    );
+    assert_eq!(
+        grant.len(),
+        1,
+        "the front door's run records what it was shown: {grant:?}"
+    );
+    let grant = grant[0][0].as_str().unwrap().to_string();
+    // the turn's end, off the reply: give it a moment
+    for _ in 0..100 {
+        if w.daemon.ended.lock().unwrap().contains(&grant) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(
+        w.daemon.kept_tabs.lock().unwrap().contains(&grant),
+        "its tabs stay open"
+    );
+    assert!(
+        w.daemon.ended.lock().unwrap().contains(&grant),
+        "the rest is let go"
+    );
+}
+
+// decision: ORCH-780 (a run started for the same message after the front door's quick actions, here the task
+// architect writing its hand-off, is told what they already did, so nothing is done twice)
+#[test]
+fn the_architect_after_a_quick_action_is_told_it_was_done() {
+    let mut w = world_with("one_step_task", move |calls| {
+        let at = calls.iter().position(|c| c["key"] == "supervisor").unwrap();
+        let recorded = calls[at].clone();
+        let (conv, text) = convert(&recorded_answer(&recorded));
+        let mut front = recorded.clone();
+        let mut events = vec![json!({"kind": "record_call", "name": "mac.clipboard",
+            "arguments": {"action": "write", "text": "INVENTED list"}, "output": {"ok": true}, "origin": "owner"})];
+        events.extend(script(&conv, &text).as_array().unwrap().iter().cloned());
+        front["events"] = Value::Array(events);
+        calls[at] = front;
+        calls.insert(at + 1, recorded);
+    });
+    w.daemon.bounded.store(true, Ordering::SeqCst);
+    w.daemon.front.store(true, Ordering::SeqCst);
+    {
+        let mut q = w.daemon.supervise.lock().unwrap();
+        let rec = q[0].clone();
+        q.insert(1, rec);
+    }
+    run_with(&mut w, "one_step_task", |_| {});
+    // the front door's run (before its quick action) isn't told; the architect's, after it, is
+    let inputs: Vec<String> = rows(
+        &w,
+        "SELECT input_json FROM spans WHERE kind = 'model.turn' ORDER BY rowid",
+    )
+    .into_iter()
+    .map(|r| r[0].as_str().unwrap_or("").to_string())
+    .collect();
+    assert_eq!(inputs.len(), 2, "the front door's run and the architect's");
+    assert!(!inputs[0].contains("Already done for this message"));
+    assert!(
+        inputs[1].contains("Already done for this message")
+            && inputs[1].contains("mac.clipboard")
+            && inputs[1].contains("INVENTED list"),
+        "the architect was told"
     );
 }
 
@@ -1257,6 +1352,62 @@ fn a_front_door_run_that_ends_silently_after_an_accepted_call_ends_normally() {
     assert!(
         stopped.iter().any(|r| r[0] == json!("cancelled")),
         "the stop took effect: {stopped:?}"
+    );
+}
+
+// decision: ORCH-779 (a stop takes effect the moment its call is accepted, not when the run ends)
+#[test]
+fn a_front_door_stop_takes_effect_while_its_run_goes_on_and_its_reply_still_tells_it() {
+    let (old, _) = run("stop_by_chat", true, None);
+    let calls: Vec<Value> = support_control::scenario("stop_by_chat").1["model_calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["key"] == "supervisor")
+        .cloned()
+        .collect();
+    let scripts: Vec<Value> = calls
+        .iter()
+        .map(|c| {
+            let answer = recorded_answer(c);
+            let (conv, text) = convert(&answer);
+            if answer["control"].is_object() {
+                let mut stop = conv
+                    .iter()
+                    .find(|(n, _)| n == "chat.control_task")
+                    .unwrap()
+                    .1
+                    .clone();
+                stop["control"]["task_id"] = json!("@TREE@");
+                // the stop's call, then the run goes on (it writes its reply) before it ends
+                let mut events = vec![
+                    json!({"kind": "front_call", "name": "chat.control_task", "arguments": stop}),
+                    json!({"kind": "advance", "seconds": 0.0}),
+                    json!({"kind": "probe_cancelled"}),
+                ];
+                events.extend(script(&[], &text).as_array().unwrap().iter().cloned());
+                Value::Array(events)
+            } else {
+                script(&conv, &text)
+            }
+        })
+        .collect();
+    let (w, _) = run("stop_by_chat", true, Some(scripts));
+    let probes = w.daemon.cancel_probes.lock().unwrap().clone();
+    assert_eq!(probes.len(), 1, "{probes:?}");
+    assert!(
+        probes[0] >= 1,
+        "the task was stopped before the run ended: {probes:?}"
+    );
+    let (a, b) = (effects(&old), effects(&w));
+    assert_eq!(
+        a["replies"], b["replies"],
+        "the reply tells the stop as before"
+    );
+    let stopped = rows(&w, "SELECT status FROM tasks WHERE parent_id IS NULL");
+    assert!(
+        stopped.iter().any(|r| r[0] == json!("cancelled")),
+        "{stopped:?}"
     );
 }
 

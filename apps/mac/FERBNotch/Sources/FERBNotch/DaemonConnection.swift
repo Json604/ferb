@@ -34,6 +34,10 @@ extension NotchModel {
                 } catch {
                     self.connectionStatus = error.localizedDescription
                     self.daemonLink.failed(unreachable: Self.unreachable(error))
+                    // DMN-624: the service FERB.app reached over XPC isn't FERB's own; nothing was sent to it
+                    if case DaemonRPCError.notFERBService = error {
+                        self.showOwnAlert(id: "xpc-not-ferb", text: XPCCutover.notFERBNotice)
+                    }
                 }
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
             }
@@ -529,7 +533,8 @@ extension NotchModel {
             // `connection`: offline, reconnected); ordinary steps ("opening …") stay out of it (owner, 2026-10-24:
             // only the "N active tasks" row) and remain in the task's Inspect view.
             // ORCH-625: a line from before the task exists (`planning`: FERB looking at the plan's files) shows too
-            // ORCH-765: FERB's waiting words and a lookup's line come as `planning` lines too (APP-1150: the line under the dots)
+            // a lookup's line (ORCH-766) and a hand-off's planning line (ORCH-747) come as `planning` lines too; under
+            // the typing dots none is drawn (APP-1156, ConversationTurn.shownLiveLine)
             if event["connection"] != nil || event["planning"] as? Bool == true {
                 conversation.showProgress(id: localID, text: event["text"] as? String ?? "",
                     startedAt: LiveProgress.time(event["started_at"]) ?? LiveProgress.time(event["at"]) ?? Date(),

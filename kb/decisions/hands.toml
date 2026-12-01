@@ -87,7 +87,8 @@ legacy = "notes/hands.md decision 4, hidden folders"
 title = "A fresh APFS snapshot before each terminal command"
 by = "owner"
 date = 2026-10-30
-status = "active"
+status = "superseded"
+superseded_by = "HAND-726"
 words_source = "notes/hands.md owner decision 4 (B): an agent's paraphrase; no verbatim quote recorded"
 rule = "A fresh APFS local snapshot is taken before each terminal command, skipped only if no command ran since the last one. FERB says so when a snapshot couldn't be taken (e.g. a nearly full disk). Snapshots last about 24 hours and don't cover external drives."
 paths = ["ferb/act/fs/recovery.py::Snapshots"]
@@ -191,7 +192,8 @@ legacy = "notes/hands.md Rulings (step 5a): visible folders"
 title = "After a failed snapshot the next attempt waits 60 s"
 by = "agent"
 date = 2026-10-30
-status = "active"
+status = "superseded"
+superseded_by = "HAND-726"
 rule = "After a failed snapshot the next attempt waits 60 s (RETRY_AFTER_FAILURE_S); each result in between still states that no snapshot was taken."
 why = "A hanging tmutil must not add its timeout to every command."
 paths = ["ferb/act/fs/recovery.py::RETRY_AFTER_FAILURE_S"]
@@ -609,7 +611,8 @@ evidence = "Fix batch the owner approved: \"i approve all fixes\" (2026-11-04)"
 title = "FERB's own snapshot names are stored whole"
 by = "agent"
 date = 2026-11-04
-status = "active"
+status = "superseded"
+superseded_by = "HAND-726"
 rule = "A tmutil snapshot name of the strict form com.apple.TimeMachine.YYYY-MM-DD-HHMMSS.local (composed by local_snapshot from tmutil's date digits alone) is stored in its recovery record as is; anything else tmutil said is redacted as before. The result also gives its date as \"YYYY-MM-DD HH:MM:SS\", which no redaction pass mistakes for a card. The redactor itself is unchanged."
 why = "Audit 2026-11-04 (H4): 4 of 25 snapshot names had date digits passing Luhn and were stored as [redacted], so ferb restore couldn't name them and retention dropped the record and left the snapshot."
 paths = ["ferb/act/fs/recovery.py::Snapshots"]
@@ -2819,3 +2822,34 @@ rule = "Beside the uid and the extension origin, a native host's hello is admitt
 why = "Audit A6: the host was identified by its parent's bundle id and the origin it named, and its manifest and launcher are user-writable: any same-user program could speak as the extension's relay."
 paths = ["engine/crates/ferb-rpc/src/link_peer.rs::NATIVE_HOST", "engine/crates/ferb-platform-macos/src/rpc.rs::attach"]
 live = ["LIVE-1232"]
+
+[HAND-726]
+title = "FERB takes no APFS snapshots: per-file copies stay the way back"
+by = "owner"
+date = 2026-12-01
+status = "active"
+supersedes = ["HAND-206", "HAND-216", "HAND-408"]
+words = "i think i have to remove this ferb snapshot thign cause people at low staorge would be exhausted with this. so you can run more bathes together, also lets remove the snapshot things - but carefully without breakong anything else"
+words_source = "Owner 2026-12-01, after deleting FERB's local snapshots took his disk from 96% to 62% used."
+rule = "FERB never takes an APFS local snapshot (tmutil localsnapshot): not before a terminal command, a permanent delete, nor as a tool. The copies FERB keeps of a file before it changes, moves or deletes it stay, as does retention's removal of snapshots older builds took. Nothing that asked before asks less."
+paths = ["engine/crates/ferb-gateway/src/gateway.rs", "engine/crates/ferb-fs/src/recovery.rs"]
+
+[HAND-727]
+title = "Do Not Disturb through two Shortcuts the owner makes once, run in the background"
+by = "owner"
+date = 2026-12-01
+status = "active"
+words = "A one-time Shortcut (Recommended)"
+words_source = "Owner 2026-12-01, answering which way FERB turns Focus on and off (macOS has no background API): the option he chose."
+rule = "FERB turns Do Not Disturb on and off by running two Shortcuts the owner makes once (fixed names), in the background with no window and no question. When they aren't there, FERB tells him the short one-time steps."
+paths = ["engine/crates/ferb-mac-hands/src"]
+
+[HAND-728]
+title = "Showing a file in Finder brings Finder forward with it selected, without a question"
+by = "owner"
+date = 2026-12-01
+status = "active"
+words = "Bring Finder forward (Recommended)"
+words_source = "Owner 2026-12-01, answering whether a Finder reveal comes forward or opens behind: the option he chose, which said no question because it is his own request and nothing is typed or clicked."
+rule = "A reveal in Finder brings Finder to the front with the file or folder selected and asks nothing; the trace records that an app came forward. Path checks apply as for reading the path."
+paths = ["engine/crates/ferb-mac-hands/src"]

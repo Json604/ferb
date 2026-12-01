@@ -17,8 +17,22 @@ extension DaemonRPCTransport {
 }
 
 public final class DaemonRPC: DaemonRPCTransport, @unchecked Sendable {
+    /// What the daemon's XPC service must meet on every message (DMN-624): read once from this app's own signature (its
+    /// Developer ID team) or its agent app's designated requirement; nil outside a packaged FERB.app (a development
+    /// build, the tests, the playground), which then always uses the socket.
+    public static let xpcRequirement: String? = {
+        let bundle = Bundle.main.bundleURL
+        guard bundle.pathExtension == "app" else { return nil }
+        return DaemonXPC.daemonRequirement(
+            team: DaemonXPC.ownTeam(),
+            designated: DaemonXPC.designatedRequirement(of: bundle.appendingPathComponent("Contents/Helpers/FERB.app")))
+    }()
+
     public let socketPath: String
-    public init(socketPath: String = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ferb/run/ferb.sock").path) {
+    /// FERB's own socket in the account's home: only a connection meant for it may go over XPC instead (DMN-624), never
+    /// one a test or the playground points elsewhere.
+    public static let homeSocket = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ferb/run/ferb.sock").path
+    public init(socketPath: String = DaemonRPC.homeSocket) {
         self.socketPath = socketPath
     }
 
@@ -110,7 +124,9 @@ private final class StreamCancellation: @unchecked Sendable {
 public enum DaemonRPCError: LocalizedError {
     /// `remote`: FERB's own words and its error code (server.py: -32004 a refusal, -32005 a FERB.app-only method called
     /// by another program, -32001 not allowed, -32601 no such method), so the app decides by the code (step 8e).
-    case unavailable, disconnected, invalidResponse, pathTooLong, internalFault, remote(String, code: Int = -32004)
+    /// `notFERBService`: the service FERB.app reached over XPC isn't FERB's own signed daemon (DMN-624).
+    case unavailable, disconnected, invalidResponse, pathTooLong, internalFault, remote(String, code: Int = -32004),
+         notFERBService
     public var errorDescription: String? {
         switch self {
         case .unavailable: return "FERB isn't running. Choose Restart FERB in FERB's menu bar."
@@ -119,6 +135,7 @@ public enum DaemonRPCError: LocalizedError {
         case .pathTooLong: return "The FERB socket path is too long."
         case .internalFault: return "FERB hit an internal error."
         case .remote(let message, _): return message
+        case .notFERBService: return XPCCutover.notFERBNotice
         }
     }
 
@@ -138,29 +155,67 @@ private final class UnixRPCConnection: @unchecked Sendable {
     /// How long a reply is waited for (seconds): the daemon's `CLIENT_WAIT_S` (server.py).
     static let replyWait = 10
 
+    /// DMN-624: over XPC, every message held to the daemon's signature, when the daemon's running definition declares
+    /// the XPC name and the daemon is up (its socket answers: an XPC message to a stopped job would have launchd start
+    /// it, and FERB's own stops keep it stopped, DMN-619); else the socket, as before (a Mac that kept it).
     init(path: String, wait: Int = replyWait) throws {
+        if path == DaemonRPC.homeSocket,
+           DaemonXPC.usesXPC(nameDeclared: DaemonXPC.nameDeclared(), requirement: DaemonRPC.xpcRequirement),
+           let requirement = DaemonRPC.xpcRequirement, Self.listening(path) {
+            let pipe = try DaemonXPC.Pipe.open(requirement: requirement)
+            descriptor = pipe.descriptor
+            do {
+                Self.limit(descriptor, wait: wait)
+                _ = try call("auth.hello", params: ["role": "cli"])
+            } catch {
+                Darwin.close(descriptor); descriptor = -1
+                throw pipe.refused ? DaemonRPCError.notFERBService : error
+            }
+            return
+        }
+        guard path.utf8CString.count <= MemoryLayout.size(ofValue: sockaddr_un().sun_path) else {
+            throw DaemonRPCError.pathTooLong
+        }
         descriptor = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard descriptor >= 0 else { throw DaemonRPCError.unavailable }
         do {
-            var noSignal: Int32 = 1
-            setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
-            var timeout = timeval(tv_sec: wait, tv_usec: 0)
-            setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
-            setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
-            var address = sockaddr_un()
-            address.sun_family = sa_family_t(AF_UNIX)
-            let bytes = Array(path.utf8CString).map { UInt8(bitPattern: $0) }
-            guard bytes.count <= MemoryLayout.size(ofValue: address.sun_path) else { throw DaemonRPCError.pathTooLong }
-            withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes) }
-            address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
-            let result = withUnsafePointer(to: &address) { pointer in
-                pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                    Darwin.connect(descriptor, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
-                }
-            }
-            guard result == 0 else { throw DaemonRPCError.unavailable }
+            Self.limit(descriptor, wait: wait)
+            guard Self.connect(descriptor, path) else { throw DaemonRPCError.unavailable }
             _ = try call("auth.hello", params: ["role": "cli"])
         } catch { Darwin.close(descriptor); descriptor = -1; throw error }
+    }
+
+    private static func limit(_ descriptor: Int32, wait: Int) {
+        var noSignal: Int32 = 1
+        setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
+        var timeout = timeval(tv_sec: wait, tv_usec: 0)
+        setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+    }
+
+    /// The daemon is up: its socket takes a connection (closed at once, nothing sent).
+    private static func listening(_ path: String) -> Bool {
+        let probe = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        guard probe >= 0 else { return false }
+        defer { Darwin.close(probe) }
+        var noSignal: Int32 = 1
+        setsockopt(probe, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
+        return connect(probe, path)
+    }
+
+    private static func connect(_ descriptor: Int32, _ path: String) -> Bool {
+        var address = sockaddr_un()
+            address.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(path.utf8CString).map { UInt8(bitPattern: $0) }
+        guard bytes.count <= MemoryLayout.size(ofValue: address.sun_path) else { return false }
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes) }
+        address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+        let result = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(descriptor, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        return result == 0
     }
 
     func close() {

@@ -190,3 +190,107 @@ async fn the_hourly_pass_ages_out_store_419_s_rows_at_their_windows() {
     let lines = purged().await;
     assert_eq!(lines.last().unwrap()["aged"], json!({"plan_events": 1}));
 }
+
+/// The stores of `NoStores`, and the snapshots older builds took: two past the cutoff go, one deleted, one whose name
+/// isn't FERB's own form only dropped from the records.
+struct OldSnapshots(std::sync::Mutex<Option<String>>);
+
+impl Purges for OldSnapshots {
+    fn compose_episode(
+        &self,
+        db: &ferb_store::Db,
+        task_id: &str,
+    ) -> Result<Value, (String, String)> {
+        NoStores.compose_episode(db, task_id)
+    }
+    fn trail_accessibility(&self, days: i64) -> Result<i64, String> {
+        NoStores.trail_accessibility(days)
+    }
+    fn trail(&self, days: i64) -> Result<(Vec<String>, i64), String> {
+        NoStores.trail(days)
+    }
+    fn evidence(&self, before: &str) -> i64 {
+        NoStores.evidence(before)
+    }
+    fn recovery(&self, before: &str, trash_backstop: &str) -> i64 {
+        NoStores.recovery(before, trash_backstop)
+    }
+    fn resources(&self, today: chrono::NaiveDate, days: i64) -> Result<i64, String> {
+        NoStores.resources(today, days)
+    }
+    fn shell_logs(&self, before_ts: f64) -> Result<i64, String> {
+        NoStores.shell_logs(before_ts)
+    }
+    fn perception_text(&self) {}
+    fn downloads_over_cap(&self) -> Result<Option<OverCap>, String> {
+        Ok(None)
+    }
+    fn downloads_delete(&self, ids: &[String]) -> (i64, i64) {
+        NoStores.downloads_delete(ids)
+    }
+    fn snapshots<'a>(
+        &'a self,
+        before: &'a str,
+        gone: tokio::sync::mpsc::UnboundedSender<(String, bool)>,
+    ) -> ferb_core::interfaces::BoxFuture<'a, Result<i64, String>> {
+        *self.0.lock().unwrap() = Some(before.to_string());
+        Box::pin(async move {
+            for (name, deleted) in [
+                ("com.apple.TimeMachine.2026-03-04-050607.local", true),
+                ("an older name", false),
+            ] {
+                gone.send((name.to_string(), deleted)).unwrap();
+                tokio::task::yield_now().await;
+            }
+            Ok(2)
+        })
+    }
+}
+
+/// HAND-726: FERB takes no local snapshot any more, but the ones older builds took are still deleted by the hourly
+/// pass once older than `recovery_days` (retention.py `_purge_snapshots`, which the port had left out), each
+/// journaled `retention.snapshot_purged` as it goes.
+// decision: HAND-726
+#[tokio::test]
+async fn the_hourly_pass_deletes_the_snapshots_older_builds_took() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = Daemon::start(tmp.path(), "01", "id", FakeClock::new(None), Seq::new("id")).await;
+    let now = d.clock.now();
+    let purges = std::sync::Arc::new(OldSnapshots(std::sync::Mutex::new(None)));
+    let p = purges.clone();
+    let out = d
+        .on(move |st| Box::pin(async move { purge_pass(&st, p.as_ref()).await.unwrap() }))
+        .await;
+    assert_eq!(out["snapshots"], json!(2));
+    let rows: Vec<Value> = d
+        .on(|st| {
+            Box::pin(async move {
+                let conn = st.db().conn();
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT data_json FROM journal WHERE kind = 'retention.snapshot_purged' ORDER BY seq",
+                    )
+                    .unwrap();
+                let rows: Vec<Value> = stmt
+                    .query_map([], |r| r.get::<_, String>(0))
+                    .unwrap()
+                    .map(|t| serde_json::from_str(&t.unwrap()).unwrap())
+                    .collect();
+                rows
+            })
+        })
+        .await;
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(
+        rows[0]["snapshot"],
+        "com.apple.TimeMachine.2026-03-04-050607.local"
+    );
+    assert_eq!(rows[0]["deleted"], true);
+    assert_eq!(rows[1]["deleted"], false);
+    let days = rows[0]["recovery_days"].as_i64().unwrap();
+    assert!(days >= 1);
+    assert_eq!(
+        purges.0.lock().unwrap().clone().unwrap(),
+        ferb_clock::py::iso(&(now - Duration::days(days)))
+    );
+}

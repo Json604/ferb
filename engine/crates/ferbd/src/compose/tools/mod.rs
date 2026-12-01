@@ -15,6 +15,7 @@ pub mod mac;
 pub mod misc;
 pub mod project;
 pub mod shell;
+pub mod small_mac;
 pub mod waits;
 pub mod wrap;
 
@@ -121,7 +122,6 @@ struct Inner {
     mac: OnceLock<mac::Mac>,
     /// T-1274: insomnia mode, once the composition built it (the Mac hands' cover and expected apps read it).
     insomnia: OnceLock<ferb_daemon::insomnia::Insomnia>,
-    snapshots: OnceLock<Arc<ferb_fs::recovery::Snapshots>>,
     /// L39's change record (`self.changes`): the gateway's hooks write it before a file call, the checker reads it.
     changes: Arc<ferb_fs::changes::Changes>,
     /// What a waiting worker tells the supervisor (`_wait_status`, `supervisor.corrections`), once it is built.
@@ -326,7 +326,6 @@ impl Parts {
             shutting_down: std::sync::atomic::AtomicBool::new(false),
             mac: OnceLock::new(),
             insomnia: OnceLock::new(),
-            snapshots: OnceLock::new(),
             changes: Arc::new(ferb_fs::changes::Changes::new(
                 &opts.home.join("changes").to_string_lossy(),
                 Some(crate::compose::gateway::change_reads_closed(opts, config)),
@@ -518,13 +517,6 @@ impl Parts {
     pub fn task(&self, task_id: &str) -> Option<ferb_gateway::gateway::TaskRecord> {
         crate::basics::lock(&self.0.tasks).get(task_id).cloned()
     }
-    /// S1's snapshots (`recovery.snapshot`, the gateway's before shell commands and permanent deletes).
-    pub fn set_snapshots(&self, s: Arc<ferb_fs::recovery::Snapshots>) -> bool {
-        self.0.snapshots.set(s).is_ok()
-    }
-    pub fn snapshots(&self) -> Option<Arc<ferb_fs::recovery::Snapshots>> {
-        self.0.snapshots.get().cloned()
-    }
     /// The Mac's parts (driver, hearing, recordings, the image sanitizer).
     /// L39's change record.
     pub fn changes(&self) -> Arc<ferb_fs::changes::Changes> {
@@ -678,10 +670,9 @@ pub fn registry(p: &Parts) -> Registry {
     for t in misc::first(p) {
         add(t);
     }
-    // add_recording, add_recovery
+    // add_recording; add_recovery's recovery.snapshot is gone (HAND-726: FERB takes no local snapshot)
     add(mac::recording_tool(p, "recording.stop"));
     add(mac::recording_tool(p, "recording.inspect"));
-    add(misc::recovery_snapshot(p));
     // _build_browsers: the owner's browsers
     if let Some(b) = p.browsers() {
         for t in b.owner_tools() {
@@ -696,7 +687,20 @@ pub fn registry(p: &Parts) -> Registry {
     }
     // _build_mac_and_shell: Mac tools, hearing, the shell
     for t in mac::mac_tools(p) {
+        let after = t.name().to_string();
         add(t);
+        // T-1361 (ORCH-776, HAND-727, HAND-728): the small Mac tools, Rust additions (catalog_additions.json): the
+        // clipboard's read after mac.snapshot, the four that act after mac.clipboard
+        if after == "mac.snapshot" {
+            for name in ferb_mac_hands::small::READ_TOOLS {
+                add(small_mac::tool(p, name));
+            }
+        }
+        if after == "mac.clipboard" {
+            for name in ferb_mac_hands::small::ACT_TOOLS {
+                add(small_mac::tool(p, name));
+            }
+        }
     }
     add(mac::listen_tool(p));
     for t in shell::tools(p) {

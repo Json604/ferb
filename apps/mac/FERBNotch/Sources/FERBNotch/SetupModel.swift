@@ -278,7 +278,8 @@ final class SetupModel: ObservableObject {
         if registersAfresh && (background.registration.listed || background.status.listed) {
             try? await background.unregister()
         }
-        let why = await registerAndWait(background)
+        var why = await registerAndWait(background)
+        if why == nil { why = await moveToXPC(background) }
         serviceRunning = false
         if let why {
             serviceError = why
@@ -287,6 +288,55 @@ final class SetupModel: ObservableObject {
             serviceAction = .none
             completion(true)
         }
+    }
+
+    /// The build FERB.app last registered its service again for, to move FERB.app's calls to XPC (DMN-624): once per
+    /// build, never a loop.
+    static let xpcRegisteredAgainKey = "FERBXPCRegisteredAgainBuild"
+    /// The build whose kept-socket notice the owner was told.
+    static let xpcKeptToldKey = "FERBXPCKeptToldBuild"
+    /// Where FERB.app's own definition of its service is (ferb-device install.rs BUNDLE_SERVICE).
+    var bundledDefinition: URL = Bundle.main.bundleURL.appendingPathComponent(
+        "Contents/Library/LaunchAgents/\(ServicePlan.plistName)")
+    /// This build's number (its Info.plist), the key of the once-per-build records.
+    var thisBuild: String = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
+    /// Whether launchd has the daemon's XPC name now (tests replace it).
+    var xpcNameDeclared: () -> Bool = { DaemonXPC.nameDeclared() }
+
+    /// DMN-624: after the service runs, FERB.app's calls move to XPC. A registration an older FERB made runs its older
+    /// definition (no XPC name) until it is registered again; that is done once per build, only when macOS lists it on
+    /// (an agent registered again is on at once, asking the owner nothing). Otherwise this Mac keeps the socket and the
+    /// owner is told once (XPCCutover.keptNotice). Nil, or what the owner reads when the registration failed.
+    func moveToXPC(_ background: BackgroundServiceManaging) async -> String? {
+        let tried = restartStore?.string(forKey: Self.xpcRegisteredAgainKey) == thisBuild
+        let step = XPCCutover.step(bundleDeclares: XPCCutover.bundleDeclares(definition: try? Data(
+                                       contentsOf: bundledDefinition)),
+                                   jobDeclares: xpcNameDeclared(), registersAfresh: registersAfresh,
+                                   status: background.status, triedForThisBuild: tried)
+        switch step {
+        case .nothing:
+            return nil
+        case .keepSocket(let reason):
+            NSLog("FERB service: FERB.app's calls stay on the socket (%@)", "\(reason)")
+            tellKept()
+            return nil
+        case .registerAgain:
+            restartStore?.set(thisBuild, forKey: Self.xpcRegisteredAgainKey)
+            NSLog("FERB service: registering it again so FERB.app's calls move to XPC")
+            try? await background.unregister()
+            let why = await registerAndWait(background)
+            if why == nil && !xpcNameDeclared() {
+                NSLog("FERB service: registered again, and launchd still runs the older definition")
+                tellKept()
+            }
+            return why
+        }
+    }
+
+    private func tellKept() {
+        guard restartStore?.string(forKey: Self.xpcKeptToldKey) != thisBuild else { return }
+        restartStore?.set(thisBuild, forKey: Self.xpcKeptToldKey)
+        tell?("xpc-kept-socket", XPCCutover.keptNotice)
     }
 
     /// `register()` (already registered counts as done), then a wait until FERB answers: nil then, else what the owner

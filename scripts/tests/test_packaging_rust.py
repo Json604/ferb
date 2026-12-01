@@ -47,6 +47,13 @@ class RustBuild(TempCase):
         self.assertEqual(service["ThrottleInterval"], 5)
         self.assertIs(service["RunAtLoad"], True)
 
+    # decision: DMN-624
+    def test_the_service_definition_names_ferb_apps_xpc_service(self) -> None:
+        """FERB.app reaches the daemon over XPC by the name the definition declares (ferb-platform-macos xpc.rs
+        APP_SERVICE, FERB.app's DaemonRPC)."""
+        service = plistlib.loads((ROOT / "apps/mac/FERBAgent/com.ferb.daemon.plist").read_bytes())
+        self.assertEqual(service["MachServices"], {"com.ferb.daemon.rpc": True})
+
     # decision: ENG-7
     def test_the_rust_builds_pins_come_from_the_rust_sources_and_name_todays_programs(self) -> None:
         """The Rust build reads its version and pins from the Rust code that enforces them, never from Python files,

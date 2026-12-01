@@ -89,7 +89,13 @@ fn every_refused_argument_reads_as_pydantic_wrote_it() {
     let f = fixture();
     let mut cases = 0;
     let mut fixed = 0;
+    let mut removed = 0;
     for (name, t) in f["tools"].as_object().unwrap() {
+        // decision: HAND-726: a tool the Rust engine removed (recovery.snapshot) has no arguments left to check
+        if catalog::is_removed(name) {
+            removed += t["cases"].as_array().unwrap().len();
+            continue;
+        }
         let tool = Frozen(name.clone());
         // decision: HAND-551: a tool's deliberate changes (mac.act's two new actions) applied to its recorded texts
         let changed = catalog::changes().iter().any(|c| c.tool == *name);
@@ -136,7 +142,7 @@ fn every_refused_argument_reads_as_pydantic_wrote_it() {
             }
         }
     }
-    assert_eq!(cases, 627);
+    assert_eq!((cases, removed), (621, 6));
     assert_eq!(fixed, 5);
 }
 

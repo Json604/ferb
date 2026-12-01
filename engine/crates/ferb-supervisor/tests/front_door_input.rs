@@ -461,12 +461,14 @@ fn measured() -> (usize, usize, usize) {
 /// capabilities list stays out of the instructions (about.read section=capabilities). 2026-11-30, GATE-634's
 /// chat.save_secret and chat.show_secret and concierge.md's line for them: fixed 14,349, a turn 16,744; guards again
 /// plus about 5%.
-// ORCH-776, ORCH-777 (2026-11-30): 16,693 with the seven quick tools and the described optional fields
-const FIXED_GUARD: usize = 17_500;
+// ORCH-776, ORCH-777 (2026-11-30): 16,693 with the seven quick tools and the described optional fields; ORCH-778
+// (2026-12-01): 19,804 with round two's thirteen
+const FIXED_GUARD: usize = 20_800;
 // 2026-11-30: 6,904 with concierge.md's quick-action, hand-off and ask lines (PRM-395..397)
 const OWN_GUARD: usize = 7_300;
-// ORCH-776, ORCH-777 (2026-11-30): 19,088 with the seven quick tools and the described optional fields
-const TURN_GUARD: usize = 19_500;
+// ORCH-776, ORCH-777 (2026-11-30): 19,088 with the seven quick tools and the described optional fields; ORCH-778
+// (2026-12-01): 22,199 with round two's thirteen (files, opening apps and links, a tab's media)
+const TURN_GUARD: usize = 22_700;
 
 // decision: ORCH-726
 // decision: PRM-391

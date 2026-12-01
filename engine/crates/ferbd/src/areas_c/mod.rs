@@ -208,8 +208,6 @@ pub struct Deps {
     /// `reports.RELAY_URLS`: the developer's report relay's addresses, in order, when config names none (REL-448;
     /// none in a daemon started for a test: nothing reaches the deployed relay, as conftest's `no_report_relay`).
     pub relay_defaults: Vec<String>,
-    /// The snapshot facts for `doctor.check`: (snapshots on, the last failure).
-    pub snapshots: Arc<dyn Fn() -> (bool, Value) + Send + Sync>,
     /// The tools' parts (the supervisor, once built: a delegated conversation's changes).
     pub tools: crate::compose::tools::Parts,
     /// The phone area, once built (after this group): a phone's `tasks.preview` asks its gate (PHN-454).

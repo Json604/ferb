@@ -31,6 +31,12 @@
 //!   build folder still runs `<home>/bin/ferb-secrets` with setup's pin file.
 //! - The request goes on one end of a socket pair, not a pipe: the helper asks the kernel who is on the other end
 //!   and answers only FERB's own signed programs (A1, `engine/runtime/identity/secret_helper.swift`).
+//! - Over XPC (DMN-624, T-1356): a daemon that launchd gave the secrets helper's Mach service, and that runs FERB.app's
+//!   own helper, starts it with `--xpc` and puts only a one-time nonce on its stdin; the request and the reply go over
+//!   XPC, every message held to the helper's signature on the daemon's side and to the daemon's on the helper's, and
+//!   only the process the daemon started may claim its request (`secrets_xpc`). Every other run (`ferb`'s `present`,
+//!   a checkout's daemon, a Mac whose service still runs an older definition, a listener that ended) is the stdin path
+//!   above, unchanged ([`SignedHelper::over_xpc`]).
 
 use std::{
     ffi::{CString, OsString},
@@ -88,6 +94,8 @@ pub const PASSED_ENV: [&str; 5] = [
 pub struct SignedHelper {
     /// The FERB.app this program runs from, whose own helper it runs (A2); `None`: a checkout's, from FERB's home.
     bundle: Option<PathBuf>,
+    /// The daemon's XPC end for the helper (DMN-624); `None`: the helper is run by its stdin.
+    channel: Option<Arc<crate::secrets_xpc::Channel>>,
 }
 
 impl SignedHelper {
@@ -95,14 +103,31 @@ impl SignedHelper {
     pub fn for_this_process(home: &Path) -> SignedHelper {
         match mode_of_this_process(home) {
             Mode::Bundled(app) => SignedHelper::bundled(app),
-            _ => SignedHelper { bundle: None },
+            _ => SignedHelper::default(),
         }
+    }
+
+    /// The helper reaches this daemon over `channel` (DMN-624) while it serves, when this is FERB.app's own helper.
+    pub fn with_channel(
+        mut self,
+        channel: Option<Arc<crate::secrets_xpc::Channel>>,
+    ) -> SignedHelper {
+        self.channel = channel;
+        self
+    }
+
+    /// Which way a run goes (DMN-624): over XPC only for FERB.app's own helper (it finds the daemon's signature beside
+    /// it) with a channel whose listener still runs; else by its stdin.
+    pub fn over_xpc(&self) -> Option<&Arc<crate::secrets_xpc::Channel>> {
+        self.bundle.as_ref()?;
+        self.channel.as_ref().filter(|c| c.serving())
     }
 
     /// The helper inside the FERB.app at `app`, pinned by this program's own signature (tests name their own bundle).
     pub fn bundled(app: impl Into<PathBuf>) -> SignedHelper {
         SignedHelper {
             bundle: Some(app.into()),
+            channel: None,
         }
     }
 
@@ -143,8 +168,16 @@ pub fn sealed_cdhash(app: &Path, nested: &str) -> Option<String> {
 /// The helper of the FERB home `home`, verified and run as the Mac does: this program's own FERB.app's helper when it
 /// runs from one.
 pub fn helper(home: impl Into<PathBuf>) -> Helper {
+    helper_over(home, None)
+}
+
+/// [`helper`], reaching the daemon over `channel` when the daemon listens for it (DMN-624; `SignedHelper::over_xpc`).
+pub fn helper_over(
+    home: impl Into<PathBuf>,
+    channel: Option<Arc<crate::secrets_xpc::Channel>>,
+) -> Helper {
     let home = home.into();
-    let launcher = SignedHelper::for_this_process(&home);
+    let launcher = SignedHelper::for_this_process(&home).with_channel(channel);
     Helper::new(home, Arc::new(launcher))
 }
 
@@ -210,7 +243,10 @@ impl Launcher for SignedHelper {
                 .and_then(|file| fs::read_to_string(file).ok())
                 .ok_or_else(|| refused(UNAVAILABLE))?,
         };
-        run(program, &pin, body)
+        match self.over_xpc() {
+            Some(channel) => run_over_xpc(program, &pin, body, channel),
+            None => run(program, &pin, body),
+        }
     }
 }
 
@@ -278,6 +314,38 @@ fn run(binary: &Path, pin: &str, body: &[u8]) -> io::Result<(bool, Zeroizing<Vec
     drop(writer);
     let status = child.wait()?;
     Ok((!status, reply?))
+}
+
+/// DMN-624: the helper started with `--xpc`, held to the pin before it runs as on the stdin path; its stdin carries only
+/// the run's nonce, and the request and reply go over XPC to the process this daemon started (`secrets_xpc`). When no
+/// reply came over XPC (the helper couldn't reach the daemon, or was refused), what it wrote on stdout (its error, never a
+/// value: it writes a value only over XPC) is the reply, as a failure.
+fn run_over_xpc(
+    binary: &Path,
+    pin: &str,
+    body: &[u8],
+    channel: &crate::secrets_xpc::Channel,
+) -> io::Result<(bool, Zeroizing<Vec<u8>>)> {
+    let requirement = SecurityFramework
+        .requirement(py::strip(pin))
+        .ok_or_else(|| refused(NOT_PINNED))?;
+    let mut child = Suspended::spawn_with(binary, &[crate::secrets_xpc::XPC_ARG])?;
+    if !running_code_satisfies(child.pid, &requirement) {
+        return Err(refused(NOT_PINNED)); // killed and reaped as it drops, never resumed, its request never opened
+    }
+    let ticket = channel.expect(child.pid, body);
+    let stdin = child.stdin.take().expect("stdin is a socket");
+    let mut writer = fs::File::from(stdin);
+    let _ = writer.write_all(ticket.nonce().as_bytes());
+    drop(writer); // the helper reads its stdin to its end
+    child.resume()?;
+    let mut stdout = fs::File::from(child.stdout.take().expect("stdout is piped"));
+    let printed = read_all(&mut stdout);
+    let ok = child.wait()?;
+    match ticket.reply() {
+        Some(reply) => Ok((!ok, reply)),
+        None => Ok((true, printed?)),
+    }
 }
 
 /// A child started suspended: it has run no instruction until `resume`. Killed and reaped if it is
@@ -349,7 +417,16 @@ fn spawned(code: libc::c_int) -> io::Result<()> {
 
 impl Suspended {
     fn spawn(binary: &Path) -> io::Result<Suspended> {
+        Suspended::spawn_with(binary, &[])
+    }
+
+    /// Started with `args` after its path (never a value: those go on its stdin or over XPC).
+    fn spawn_with(binary: &Path, args: &[&str]) -> io::Result<Suspended> {
         let path = CString::new(binary.as_os_str().as_bytes())?;
+        let args: Vec<CString> = args
+            .iter()
+            .map(|a| CString::new(*a))
+            .collect::<std::result::Result<_, _>>()?;
         let env: Vec<CString> = PASSED_ENV
             .iter()
             .filter_map(|name| {
@@ -359,7 +436,9 @@ impl Suspended {
                 CString::new(entry).ok()
             })
             .collect();
-        let argv = [path.as_ptr().cast_mut(), ptr::null_mut()];
+        let mut argv: Vec<*mut libc::c_char> = vec![path.as_ptr().cast_mut()];
+        argv.extend(args.iter().map(|a| a.as_ptr().cast_mut()));
+        argv.push(ptr::null_mut());
         let mut envp: Vec<*mut libc::c_char> = env.iter().map(|e| e.as_ptr().cast_mut()).collect();
         envp.push(ptr::null_mut());
         let (stdin_read, stdin_write) = socket_pair()?;
@@ -553,5 +632,53 @@ mod tests {
     fn a_reply_buffer_grows_without_losing_bytes() {
         let data: Vec<u8> = (0..20_000u32).map(|i| (i % 251) as u8).collect();
         assert_eq!(*read_all(&mut &data[..]).unwrap(), data);
+    }
+
+    extern "C" {
+        fn xpc_connection_create(
+            name: *const libc::c_char,
+            queue: *mut std::ffi::c_void,
+        ) -> crate::xpc::XpcObject;
+    }
+
+    /// The fallback rule (DMN-624): FERB.app's own helper goes over XPC while the daemon's listener serves; a
+    /// checkout's helper, a helper with no channel (`ferb`'s `present`, a Mac whose service kept the older definition)
+    /// and one whose listener ended go by stdin, as before.
+    // decision: DMN-624
+    #[test]
+    fn the_helper_goes_over_xpc_only_from_ferb_app_while_the_listener_serves() {
+        // SAFETY: null name and queue: an anonymous listener on XPC's default queue, owned by the test.
+        let listener = unsafe { xpc_connection_create(ptr::null(), ptr::null_mut()) };
+        let (ended, end) = std::sync::mpsc::channel();
+        let ended = std::sync::Mutex::new(ended);
+        let channel = crate::secrets_xpc::Channel::start(
+            listener,
+            "cdhash H\"00\"",
+            |_, _| {},
+            move |_| {
+                let _ = ended.lock().unwrap().send(());
+            },
+        )
+        .unwrap();
+        let app = Path::new("/Applications/FERB.app");
+        assert!(SignedHelper::bundled(app)
+            .with_channel(Some(channel.clone()))
+            .over_xpc()
+            .is_some());
+        assert!(SignedHelper::bundled(app).over_xpc().is_none());
+        assert!(SignedHelper::default()
+            .with_channel(Some(channel.clone()))
+            .over_xpc()
+            .is_none());
+        // the listener ends: every run from then on is by stdin
+        // SAFETY: the test's own listener, cancelled once.
+        unsafe { crate::xpc::xpc_connection_cancel(listener) };
+        end.recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the listener's end");
+        assert!(!channel.serving());
+        assert!(SignedHelper::bundled(app)
+            .with_channel(Some(channel))
+            .over_xpc()
+            .is_none());
     }
 }

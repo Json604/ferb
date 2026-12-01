@@ -14,6 +14,8 @@
 //!   code-signature calls behind `app_peer::Security` and the peer's pid and audit token behind
 //!   `Server::set_peer_lookup`. The Mac's answers to both are in `ferb-platform-macos`.
 //!
+//! - `link_channel` (DMN-624): the channel the daemon hands the phone link's helper at launch, through which it asks
+//!   for each of its connections instead of connecting to the socket.
 //! - `phone_gate`, `link_peer` (stage 3): a phone session's entry, given only to the phone link's signed helper,
 //!   and the daemon's gate it asks about each call.
 //!
@@ -28,6 +30,8 @@ pub mod classes;
 #[cfg(unix)]
 pub mod framing;
 #[cfg(unix)]
+pub mod link_channel;
+#[cfg(unix)]
 pub mod link_peer;
 #[cfg(unix)]
 pub mod peer;
@@ -35,6 +39,8 @@ pub mod peer;
 pub mod phone_gate;
 #[cfg(unix)]
 pub mod server;
+#[cfg(unix)]
+pub mod transport;
 pub mod wire;
 
 #[cfg(unix)]
@@ -46,7 +52,7 @@ pub use auth::{
 #[cfg(unix)]
 pub use server::{
     caller_left, caller_left_flag, ping, BoxFuture, CallerLeft, EventStream, Failure, HandlerError,
-    HandlerResult, NativeChannel, NativeConnection, PeerFacts, Server, Session, StartError, Stream,
-    Unary,
+    HandlerResult, NativeChannel, NativeConnection, PeerFacts, Server, Session, SocketRoles,
+    StartError, Stream, Unary, Vouched,
 };
 pub use wire::{Id, Params, Request};

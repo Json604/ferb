@@ -703,19 +703,31 @@ impl Inner {
             );
             part = kept;
             answer = Err(format!(
-                "Accepted, and already taken (don't send these again): {}. They take effect as this message ends.\n\
+                "Accepted, and already taken (don't send these again): {}. A stop has already taken effect; the rest take effect as this message ends.\n\
                  Refused (send only these again, corrected, or leave them out):\n{}",
                 taken.join(", "),
                 refused.join("\n")
             ));
         }
+        // decision: ORCH-779 — an accepted stop takes effect now: the first through `route`'s state, told by this
+        // turn's reply; a further one as the app's Stop (its end tells it), unless it waits to restart (the turn's end)
+        let first_stop = part
+            .control
+            .as_ref()
+            .filter(|c| c.action == "stop" && extra_stop.is_none())
+            .map(|c| c.task_id.clone());
+        let stop_extra_now = extra_stop
+            .as_ref()
+            .is_some_and(|id| !self.restart_pending(id));
         let mut t = turn.lock().unwrap();
         let Some(front) = t.front.as_mut() else {
             return Err("No chat message is being answered for this call.".into());
         };
-        if let Some(task_id) = extra_stop {
+        if let Some(task_id) = extra_stop.clone() {
             part.control = None;
-            front.stops.push(task_id);
+            if !stop_extra_now {
+                front.stops.push(task_id);
+            }
         }
         // ORCH-743: a complex hand-off's goal, which the planner then writes as its task (a simple one carries its task)
         if tool == DISPATCH && part.task.is_none() {
@@ -726,6 +738,13 @@ impl Inner {
             front.reply = reply_of(arguments);
         }
         front.parts.push((tool.to_string(), part));
+        drop(t);
+        if let Some(task_id) = first_stop {
+            self.stop_now(&turn, &task_id);
+        }
+        if let Some(task_id) = extra_stop.filter(|_| stop_extra_now) {
+            self.stop_tree(&task_id);
+        }
         answer
     }
 
@@ -1008,7 +1027,7 @@ impl Inner {
         );
         // decision: ORCH-732 — the time to the owner's first word, as the planner's call records it
         let first_text: Arc<Mutex<Option<f64>>> = Arc::default();
-        // decision: ORCH-765 — the turn's waiting words: a lookup's line in their place, and FERB's first words end them
+        // decision: APP-1156 — the turn's waiting words: a lookup's line in their place, and FERB's first words end them
         let waiting = turn.lock().unwrap().waiting.clone();
         let plain = {
             let emit = emit.clone();
@@ -1092,7 +1111,7 @@ impl Inner {
                             }
                         }
                     }
-                    // decision: ORCH-765 — a lookup's end: the waiting words go on
+                    // decision: APP-1156 — a lookup's end: the waiting words go on
                     Some("completed") if PLANNER_TOOLS.contains(&name) => {
                         if let Some(w) = &waiting {
                             w.looked();
@@ -1249,6 +1268,8 @@ impl Inner {
             );
             self.lookups_read(turn);
             self.lookups_end(&rid, &looker);
+            self.front_released(&rid);
+            self.early_stop_untold(turn);
             if let Failure::Worker(we @ ferb_worker::Error::Service(s)) = &f {
                 if matches!(s.kind, ferb_worker::errors::ServiceKind::Image)
                     && !turn.lock().unwrap().planner_images().is_empty()
@@ -1345,6 +1366,7 @@ impl Inner {
             None,
         );
         self.lookups_end(&rid, &looker);
+        self.front_released(&rid);
         let Some(out) = decided else {
             // nothing accepted and nothing said: today's empty answer
             return Err(Failure::Worker(ferb_worker::Error::value(

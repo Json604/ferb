@@ -405,7 +405,7 @@ private struct TurnView: View {
                 MergedLabel(lead: leadIndex.map { turns[$0] },
                             leadIsAbove: (leadIndex ?? 0) < (turns.firstIndex { $0.id == turn.id } ?? 0))
             }
-            // APP-1150: the dots in their own bubble; FERB's waiting words are the live line under them
+            // APP-1156: while FERB works out its reply, the dots alone
             if turn.showsTyping { TypingDots() }
             FirstReplyView(turn: turn, model: model)
             if let cards = turn.receiptCards {
@@ -436,10 +436,10 @@ private struct TurnView: View {
             } else {
                 AnswerView(turn: turn, answerEntry: turn.answerEntryID, hidden: hidden, model: model)
             }
-            // The turn's one live line (APP-579), last on FERB's side, under what FERB said so far: a connection line,
-            // or FERB's waiting words under the dots, a hand-off's planning line under its ack, a lookup's line under a
-            // reply still being written (APP-1150, APP-1151)
-            if let live = turn.liveLine { LiveLineView(progress: live) }
+            // The turn's one live line, last on FERB's side, under what FERB said so far (APP-1153): a connection line,
+            // a hand-off's planning line under its ack, a lookup's line under a reply still being written; never a
+            // line under the dots but a connection's (APP-1156)
+            if let live = turn.shownLiveLine { LiveLineView(progress: live) }
         }
     }
 }
@@ -669,12 +669,10 @@ private struct GuessRow: View {
     }
 }
 
-/// The turn's one live line and its elapsed time, replaced in place and removed when the answer arrives (L8, fix wave
-/// 7): a connection line (offline, reconnected), or a `planning` line (APP-1150, owner 2026-11-29: "i like these
-/// wording as a line and not in the bubble box"): from the ack until FERB's first words, FERB's waiting words
-/// (ORCH-765) or a lookup's line (ORCH-766) under the typing dots, and a hand-off's planning line under its ack
-/// (ORCH-747), in the engine's words: "Weighing… · 2s". A planning line's words fade from one to the next; under Reduce
-/// Motion they change without the fade.
+/// The turn's one live line, its words only (APP-1156: no seconds count), replaced in place and removed when the answer
+/// arrives (L8, fix wave 7): a connection line (offline, reconnected), or a `planning` line in the engine's words: a
+/// hand-off's planning line under its ack (ORCH-747), a lookup's line under a reply still being written (ORCH-766). A
+/// planning line's words fade from one to the next; under Reduce Motion they change without the fade.
 struct LiveLineView: View {
     let progress: LiveProgress
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -682,21 +680,18 @@ struct LiveLineView: View {
     var body: some View {
         let change = Self.wordChange(planning: progress.planning, reduceMotion: reduceMotion)
         ZStack(alignment: .leading) {
-            // Ticks on whole elapsed seconds; a start time ahead of this Mac's clock ticks from now.
-            TimelineView(.periodic(from: min(progress.startedAt, Date()), by: 1)) { context in
-                Text(progress.text + " · " + progress.elapsedText(at: context.date))
-                    .lineLimit(1).truncationMode(.tail)
-                    .font(.system(size: 11)).foregroundStyle(Palette.secondary)
-            }
-            .id(progress.text)
-            .transition(change == nil ? .identity : .opacity)
+            Text(progress.text)
+                .lineLimit(1).truncationMode(.tail)
+                .font(.system(size: 11)).foregroundStyle(Palette.secondary)
+                .id(progress.text)
+                .transition(change == nil ? .identity : .opacity)
         }
         .animation(change, value: progress.text)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(progress.planning ? progress.text : "Connection: " + progress.text)
     }
 
-    /// How one line's words give way to the next: a short fade for FERB's waiting words; none under Reduce Motion, nor
+    /// How one line's words give way to the next: a short fade for a planning line's; none under Reduce Motion, nor
     /// for a connection line (drawn as before).
     static func wordChange(planning: Bool, reduceMotion: Bool) -> Animation? {
         planning && !reduceMotion ? .easeInOut(duration: 0.25) : nil

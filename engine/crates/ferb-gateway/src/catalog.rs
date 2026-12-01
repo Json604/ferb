@@ -7,6 +7,10 @@
 //! entries after the tool each names; [`Catalog::raw`] stays Python's file as frozen, and [`additions`] names them for
 //! the tests that compare the two (decision: DMN-595, `about.diagnostics`).
 //!
+//! The tools of Python's catalog the Rust engine no longer offers ([`removals`], each with the decision that removed it;
+//! HAND-726 `recovery.snapshot`) are left out of the entries; [`with_removed`] puts their frozen rows back into a
+//! listing for the tests that compare it with Python's.
+//!
 //! What the gateway adds to a tool's own schema (`gateway.py:717-733`): `effect` for a tool that acts, `destination`
 //! for a generic input with no field of that name, and `why`, in that order, at the end of `properties`.
 
@@ -160,6 +164,60 @@ fn changed(e: &mut Entry) {
     }
 }
 
+/// One tool of Python's catalog the Rust engine no longer offers.
+#[derive(Debug, Clone, Copy)]
+pub struct Removal {
+    /// The decision that removed it.
+    pub decision: &'static str,
+    pub name: &'static str,
+}
+
+/// HAND-726 (the owner, 2026-12-01): FERB takes no local disk snapshot any more (they pinned disk space), so the
+/// agent's `recovery.snapshot` is gone with the gateway's snapshot before shell commands and permanent deletes.
+const REMOVALS: &[Removal] = &[Removal {
+    decision: "HAND-726",
+    name: "recovery.snapshot",
+}];
+
+/// The tools of Python's catalog the Rust engine no longer offers, each with its decision.
+pub fn removals() -> &'static [Removal] {
+    REMOVALS
+}
+
+/// Whether `name` (as listed, or as an MCP name with `_`) is a tool of Python's catalog the Rust engine removed.
+pub fn is_removed(name: &str) -> bool {
+    REMOVALS
+        .iter()
+        .any(|r| r.name == name || r.name.replace('.', "_") == name)
+}
+
+/// A listing of today's tools (`tools_for`'s rows) as Python listed it, for the tests that compare the two: each
+/// removed tool the recorded listing names (`recorded`, in its order) put back at its place as its frozen row (name,
+/// description, input schema as listed); the other rows in their order.
+pub fn with_removed(listing: &[Value], recorded: &[&str]) -> Vec<Value> {
+    let rows = catalog().raw()["tools"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let mut rest = listing.iter();
+    let mut out = Vec::new();
+    for name in recorded {
+        if is_removed(name) {
+            if let Some(t) = rows.iter().find(|t| t["name"] == *name) {
+                let mut row = Map::new();
+                for k in ["name", "description", "input_schema"] {
+                    row.insert(k.into(), t[k].clone());
+                }
+                out.push(Value::Object(row));
+            }
+        } else if let Some(v) = rest.next() {
+            out.push(v.clone());
+        }
+    }
+    out.extend(rest.cloned());
+    out
+}
+
 /// One tool the Rust engine adds to Python's catalog.
 #[derive(Debug, Clone)]
 pub struct Addition {
@@ -246,6 +304,7 @@ impl Catalog {
             .expect("tools is a list")
             .iter()
             .map(entry_of)
+            .filter(|e| !is_removed(&e.name))
             .collect();
         entries.iter_mut().for_each(changed);
         let extra: Value = serde_json::from_str(ADDITIONS_JSON).expect("the additions are JSON");

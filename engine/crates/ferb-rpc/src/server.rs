@@ -231,10 +231,49 @@ pub struct PeerFacts {
 }
 
 /// Who a connection's other end is, for the checks that ask again on every call (A4): a second handle on the socket
-/// (the platform's lookup reads the kernel's facts through it) and the token the connection had when it was accepted.
+/// (the platform's lookup reads the kernel's facts through it), the token the connection had when it was accepted, and
+/// what its transport vouches for (T-1356).
 struct Peer {
     probe: Option<OwnedFd>,
     first: Option<AuditToken>,
+    vouched: Vouched,
+}
+
+/// What a connection's transport vouches for about the process on its other end, beyond what a socket says (DMN-624,
+/// T-1356). The Unix socket at the server's path vouches for nothing: its peer is looked up and checked (DMN-622).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Vouched {
+    /// A connection accepted on the server's socket: the peer checks decide.
+    #[default]
+    Socket,
+    /// The bytes of an XPC connection whose peer the system holds to FERB.app's code-signing requirement on every
+    /// message (`xpc_connection_set_peer_code_signing_requirement`): every byte on it came from FERB.app, and a message
+    /// from anything else ends it. `pid` is FERB.app's process as XPC names it.
+    App { pid: Option<i32> },
+    /// A connection the daemon handed to the phone link's helper it started itself, through the channel that helper
+    /// inherited at launch (`link_channel`): nobody else holds it.
+    Link,
+}
+
+/// Which callers the server's own Unix socket still answers (DMN-624). The default is everything (a test server, a
+/// checkout's daemon, a Mac that kept the socket).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SocketRoles {
+    /// FERB.app-only methods are answered on the socket (to a peer that passes DMN-622's check). False once FERB.app
+    /// reaches the daemon over XPC: every FERB.app-only call on the socket is refused.
+    pub app_only: bool,
+    /// The phone link's roles (`link`, `phone`) are taken on the socket. False once the daemon hands its helper a
+    /// channel at launch.
+    pub link: bool,
+}
+
+impl Default for SocketRoles {
+    fn default() -> Self {
+        SocketRoles {
+            app_only: true,
+            link: true,
+        }
+    }
 }
 type OnInternal = dyn Fn(&str, &HandlerError) + Send + Sync;
 type OnSlow = dyn Fn(&str, f64) + Send + Sync;
@@ -340,6 +379,8 @@ struct Inner {
     is_native_host: RwLock<Arc<IsApp>>,
     phone_gate: RwLock<Gate>,
     peer_lookup: RwLock<Arc<PeerLookup>>,
+    /// What the Unix socket still answers (DMN-624).
+    socket_roles: RwLock<SocketRoles>,
     on_internal: RwLock<Arc<OnInternal>>,
     on_slow: RwLock<Arc<OnSlow>>,
     on_native_refused: RwLock<Arc<OnNativeRefused>>,
@@ -391,6 +432,7 @@ impl Server {
                 phone_gate: RwLock::new(None),
                 // No lookup in place: no pid and no audit token, so nobody is FERB.app either.
                 peer_lookup: RwLock::new(Arc::new(|_| PeerFacts::default())),
+                socket_roles: RwLock::new(SocketRoles::default()),
                 on_internal: RwLock::new(Arc::new(|_, _| {})),
                 on_slow: RwLock::new(Arc::new(|_, _| {})),
                 on_native_refused: RwLock::new(Arc::new(|_, _| {})),
@@ -533,6 +575,48 @@ impl Server {
             .peer_lookup
             .write()
             .unwrap_or_else(PoisonError::into_inner) = Arc::new(lookup);
+    }
+
+    /// What the server's Unix socket still answers (DMN-624): FERB.app-only methods and the phone link's roles move off
+    /// it when FERB.app reaches the daemon over XPC and the link helper over its handed channel.
+    pub fn set_socket_roles(&self, roles: SocketRoles) {
+        *self
+            .inner
+            .socket_roles
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = roles;
+    }
+
+    pub fn socket_roles(&self) -> SocketRoles {
+        self.inner
+            .socket_roles
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Serves one connection that did not come through the socket: the bytes of an XPC connection from FERB.app, or a
+    /// connection handed to the link helper (`vouched` says which), exactly as a socket connection is served (the same
+    /// hello, roles, frames and handlers). Spawned on `runtime`; the connection ends with the server's close.
+    pub fn serve(
+        &self,
+        runtime: &tokio::runtime::Handle,
+        stream: std::os::unix::net::UnixStream,
+        vouched: Vouched,
+    ) {
+        let inner = Arc::clone(&self.inner);
+        runtime.spawn(async move {
+            if stream.set_nonblocking(true).is_err() {
+                return;
+            }
+            let Ok(stream) = UnixStream::from_std(stream) else {
+                return;
+            };
+            if inner.phase.borrow().closing {
+                return;
+            }
+            connection(inner, stream, vouched).await;
+        });
     }
 
     /// Told a handler's fault (its method and the error; the reply names only its type), for the daemon to
@@ -681,7 +765,7 @@ async fn accept(inner: Arc<Inner>, listener: UnixListener) {
             _ = closing(&mut phase) => break,
             accepted = listener.accept() => match accepted {
                 Ok((stream, _)) => {
-                    connections.spawn(connection(Arc::clone(&inner), stream));
+                    connections.spawn(connection(Arc::clone(&inner), stream, Vouched::Socket));
                 }
                 // out of descriptors and the like: don't spin
                 Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
@@ -715,15 +799,21 @@ fn tell(hook: impl FnOnce()) {
 }
 
 // server.py:222-257
-async fn connection(inner: Arc<Inner>, stream: UnixStream) {
+async fn connection(inner: Arc<Inner>, stream: UnixStream, vouched: Vouched) {
     let Ok(uid) = peer::peer_uid(&stream) else {
         return;
     };
-    let PeerFacts { pid, token } = read(&inner.peer_lookup)(stream.as_fd());
+    let PeerFacts { pid, token } = match vouched {
+        Vouched::Socket => read(&inner.peer_lookup)(stream.as_fd()),
+        // the other end of the pair is this daemon's own pump: the transport names the peer, not the socket
+        Vouched::App { pid } => PeerFacts { pid, token: None },
+        Vouched::Link => PeerFacts::default(),
+    };
     // A4: a second handle on the socket, so who is on it can be asked again at each check
     let peer = Peer {
         probe: stream.as_fd().try_clone_to_owned().ok(),
         first: token,
+        vouched,
     };
     let (reading, writing) = stream.into_split();
     let mut reader = FrameReader::new(reading, inner.phase.subscribe());
@@ -1135,7 +1225,20 @@ fn same_peer(inner: &Inner, peer: &Peer) -> Result<Option<AuditToken>, ()> {
 /// as it is then (A4; `same_peer`). A check that fails in any way is a no. The signature check is cached per token by
 /// the platform's check (`AppPeers`), so asking again costs two socket options and a process lookup.
 async fn is_app(inner: &Inner, peer: &Peer, session: &mut Session) -> bool {
-    let verdict = if session.role == Role::Cli {
+    let socket_answers = inner
+        .socket_roles
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .app_only;
+    let verdict = if session.role != Role::Cli {
+        false
+    } else if let Vouched::App { .. } = peer.vouched {
+        // DMN-624: the system checked FERB.app's signature on every message of this connection
+        true
+    } else if peer.vouched != Vouched::Socket || !socket_answers {
+        // after the move to XPC FERB.app never asks on the socket: whoever does isn't FERB.app
+        false
+    } else {
         match same_peer(inner, peer) {
             Ok(token) => {
                 let check = read(&inner.is_app);
@@ -1145,8 +1248,6 @@ async fn is_app(inner: &Inner, peer: &Peer, session: &mut Session) -> bool {
             }
             Err(()) => false,
         }
-    } else {
-        false
     };
     session.app = Some(verdict);
     verdict
@@ -1154,6 +1255,9 @@ async fn is_app(inner: &Inner, peer: &Peer, session: &mut Session) -> bool {
 
 /// Whether a native-host connection's process is FERB's own signed native host (A6), as it connected and still is.
 async fn is_native_host(inner: &Inner, peer: &Peer) -> bool {
+    if peer.vouched != Vouched::Socket {
+        return false;
+    }
     let Ok(token) = same_peer(inner, peer) else {
         return false;
     };
@@ -1174,6 +1278,20 @@ fn phone_gate(inner: &Inner) -> Gate {
 /// Whether this connection's process is the phone link's helper (stage 3, PHN-441), as it connected and still is (A4:
 /// asked at the hello and again on every call of a link or phone session). A check that fails is a no.
 async fn is_link_peer(inner: &Inner, peer: &Peer) -> bool {
+    match peer.vouched {
+        Vouched::Link => return true,
+        Vouched::App { .. } => return false,
+        Vouched::Socket => {}
+    }
+    if !inner
+        .socket_roles
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .link
+    {
+        // DMN-624: the helper has its own handed channel; nothing on the socket is the phone link
+        return false;
+    }
     let Ok(token) = same_peer(inner, peer) else {
         return false;
     };

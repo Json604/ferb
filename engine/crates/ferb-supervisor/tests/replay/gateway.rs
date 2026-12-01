@@ -489,7 +489,6 @@ pub fn build(p: Parts) -> Gateway {
             ids: p.ids.clone(),
             root: format!("{}/recovery", p.home),
         }),
-        snapshots: None,
         usage: Arc::new(RealUsage),
         apps: Arc::new(NoApps),
         describe: Arc::new(Words),

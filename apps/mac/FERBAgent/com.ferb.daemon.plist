@@ -9,7 +9,11 @@
      the owner's home, so the daemon makes FERB's home its working folder and sends its output to FERB's logs itself
      (ferb/daemon/main.py service_streams). launchd starts it again after any exit but 0 (KeepAlive SuccessfulExit false),
      and the daemon exits 0 only for FERB's own stops (its update, a stop naming it in ~/.ferb/service.stopping; DMN-619):
-     a crash, a kill or any other stop brings it back within ThrottleInterval. -->
+     a crash, a kill or any other stop brings it back within ThrottleInterval. MachServices (DMN-624, T-1356): FERB.app
+     reaches the daemon over XPC by this name, every message held to FERB.app's signature (ferb-platform-macos xpc.rs); a
+     registration an older FERB made runs its older definition until FERB.app registers it again (FERB.app's XPCCutover).
+     com.ferb.daemon.secrets: FERB's secrets helper reaches the daemon by this name, each message held to the helper's
+     signature (ferb-platform-macos secrets_xpc.rs); without it the helper is run by its stdin, as before. -->
 <plist version="1.0"><dict>
 <key>Label</key><string>com.ferb.daemon</string>
 <key>BundleProgram</key><string>Contents/Helpers/FERB.app/Contents/MacOS/FERB</string>
@@ -21,4 +25,5 @@
 <key>ProcessType</key><string>Interactive</string>
 <key>LimitLoadToSessionType</key><string>Aqua</string>
 <key>AssociatedBundleIdentifiers</key><array><string>com.ferb.FERB</string></array>
+<key>MachServices</key><dict><key>com.ferb.daemon.rpc</key><true/><key>com.ferb.daemon.secrets</key><true/></dict>
 </dict></plist>

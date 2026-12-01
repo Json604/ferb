@@ -9,10 +9,18 @@
 // made is saved again the first time it is read, and `migrate` does that for all of FERB's items, so an older signed
 // helper (which checks no caller) is no longer trusted by any of them. Signed with a designated requirement that
 // names this helper's embedded Info.plist (FERBCallerChecked), which no older helper has (scripts/signing.sh).
+//
+// DMN-624 (T-1356): started with `--xpc`, the helper reaches FERB's daemon over XPC instead. Its stdin then carries only
+// the run's one-time nonce; it connects to the daemon's Mach service with the daemon held to the daemon's signature on
+// every message (`daemonRequirement`), presents the nonce, gets the request and sends its reply on that connection. The
+// daemon holds every message to this helper's signature and gives the request only to the process it started for it
+// (ferb-platform-macos secrets_xpc.rs). Without `--xpc` (`ferb`'s `present`, a daemon launchd gave no such name) the
+// stdin path above is unchanged.
 import Foundation
 import Security
 import CryptoKit
 import Darwin
+import XPC
 
 let services = ["ferb", "ferb.owner-secrets"]
 let marker = Data("ferb:caller-checked".utf8)
@@ -190,6 +198,82 @@ func perform(_ request: [String: Any], _ who: Caller) throws -> [String: Any] {
 // Only stdin, stdout and stderr: anything else FERB's daemon left open is closed before this helper does anything
 // (its spawn can't close them for it: POSIX_SPAWN_CLOEXEC_DEFAULT leaves stdin's socket without a peer token).
 for fd in 3..<max(3, Int32(getdtablesize())) { close(fd) }
+
+/// The daemon's Mach service for this helper (apps/mac/FERBAgent/com.ferb.daemon.plist `MachServices`).
+let daemonService = "com.ferb.daemon.secrets"
+
+/// What the daemon must meet on every message (DMN-624): FERB's daemon identifier and this helper's own Developer ID
+/// team; without a team (a development build), the designated requirement of the daemon beside this helper inside
+/// FERB.app (Contents/Helpers/FERB.app) as its signature states it. Nil: nothing to hold it to, so no connection.
+func daemonRequirement() -> String? {
+    if let anchor = ownAnchor() { return "identifier \"com.ferb.daemon\" and \(anchor)" }
+    var me: SecCode?
+    var mine: SecStaticCode?
+    var path: CFURL?
+    guard SecCodeCopySelf([], &me) == errSecSuccess, let me,
+          SecCodeCopyStaticCode(me, [], &mine) == errSecSuccess, let mine,
+          SecCodeCopyPath(mine, [], &path) == errSecSuccess, let path else { return nil }
+    let daemon = (path as URL).deletingLastPathComponent().appendingPathComponent("FERB.app")
+    var code: SecStaticCode?
+    var requirement: SecRequirement?
+    var text: CFString?
+    guard SecStaticCodeCreateWithPath(daemon as CFURL, [], &code) == errSecSuccess, let code,
+          SecCodeCopyDesignatedRequirement(code, [], &requirement) == errSecSuccess, let requirement,
+          SecRequirementCopyString(requirement, [], &text) == errSecSuccess, let text else { return nil }
+    let designated = (text as String).trimmingCharacters(in: .whitespaces)
+    let prefix = "designated => "
+    let held = designated.hasPrefix(prefix) ? String(designated.dropFirst(prefix.count)) : designated
+    return held.isEmpty ? nil : held
+}
+
+/// One request over XPC from FERB's daemon (DMN-624): the nonce from stdin, the request for it, the reply on the same
+/// connection. A value is only ever sent over XPC; stdout gets only a failure, naming the step (`at`).
+func overXPC() -> Never {
+    func fail(_ at: String) -> Never {
+        FileHandle.standardOutput.write(Data("{\"error\":\"secret operation failed\",\"at\":\"\(at)\"}".utf8))
+        exit(1)
+    }
+    let given = FileHandle.standardInput.readDataToEndOfFile()
+    guard !given.isEmpty, given.count <= 128, let nonce = String(data: given, encoding: .utf8) else { fail("xpc:nonce") }
+    guard let requirement = daemonRequirement() else { fail("xpc:requirement") }
+    let connection = xpc_connection_create_mach_service(daemonService, nil, 0)
+    guard xpc_connection_set_peer_code_signing_requirement(connection, requirement) == 0 else {
+        fail("xpc:requirement")
+    }
+    xpc_connection_set_event_handler(connection) { _ in }
+    xpc_connection_resume(connection)
+    func send(_ bytes: Data?) -> xpc_object_t {
+        let message = xpc_dictionary_create(nil, nil, 0)
+        xpc_dictionary_set_string(message, "n", nonce)
+        if let bytes {
+            bytes.withUnsafeBytes { xpc_dictionary_set_data(message, "b", $0.baseAddress!, bytes.count) }
+        }
+        return xpc_connection_send_message_with_reply_sync(connection, message)
+    }
+    let asked = send(nil)
+    var length = 0
+    guard xpc_get_type(asked) == XPC_TYPE_DICTIONARY, let raw = xpc_dictionary_get_data(asked, "b", &length),
+          length > 0 else { fail("xpc:request") }
+    let input = Data(bytes: raw, count: length)
+    var output: Data
+    var failed = false
+    do {
+        guard let request = try JSONSerialization.jsonObject(with: input) as? [String: Any] else {
+            throw NSError(domain: "input", code: 0)
+        }
+        output = try JSONSerialization.data(withJSONObject: try perform(request, .daemon))
+    } catch {
+        output = Data("{\"error\":\"secret operation failed\"}".utf8)
+        failed = true
+    }
+    let acknowledged = send(output)
+    guard xpc_get_type(acknowledged) == XPC_TYPE_DICTIONARY, xpc_dictionary_get_bool(acknowledged, "ok") else {
+        fail("xpc:reply")
+    }
+    exit(failed ? 1 : 0)
+}
+
+if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--xpc" { overXPC() }
 
 do {
     guard let who = caller() else {

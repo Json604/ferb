@@ -41,6 +41,8 @@ tracing = { version = "0.1", default-features = false, features = ["std"] }
 # The engine's method table and every method's phone class (role.rs reads `ferb_rpc::classes`, S2/S4): one authority
 # for the link, the daemon and the apps. A portable crate (engine/gate.sh portable checks it for iOS and Android).
 ferb-rpc = { path = "../ferb-rpc" }
+# the channel the daemon hands it at launch (DMN-624): the inherited descriptor checked and kept from later programs
+libc = "0.2"
 
 # (No Security framework: since S4 the helper never reads the Keychain, its keys come from FERB's daemon, and it has no
 # socket of its own whose callers it would check: kb PHN-143, PHN-441.)

@@ -20,7 +20,7 @@ public struct ConversationTurn: Identifiable, Codable, Equatable {
     public var isProvisional: Bool { status == "working" && backendTaskID == nil && !answer.isEmpty }
     /// "Draft · still responding" under a reply still coming, except while the turn's live line shows under it: one
     /// grey line at a time, and that line already says FERB is at it (APP-1153).
-    public var showsDraftLine: Bool { isProvisional && liveLine == nil }
+    public var showsDraftLine: Bool { isProvisional && shownLiveLine == nil }
     /// The daemon's `request_id` for this message. Every contract event names it, so it ties events to this turn.
     public var requestID: String?
     /// The words an older daemon's `ack` carried (a canned phrase), kept as saved and never drawn (ORCH-570,
@@ -34,6 +34,13 @@ public struct ConversationTurn: Identifiable, Codable, Equatable {
     public var verified: Bool?
     /// The one live step line under the plan line (`progress`, L8). Live state only: never saved.
     public var liveLine: LiveProgress? = nil
+    /// The live line the chat draws. While FERB works out its reply the turn shows only the typing dots (APP-1156), so
+    /// a line from before FERB's first words (`planning`: a lookup's line, the waiting words an older daemon still
+    /// sends) is not drawn under them; a connection line is, and so is a hand-off's planning line under its ack.
+    public var shownLiveLine: LiveProgress? {
+        guard let liveLine, !(liveLine.planning && showsTyping) else { return nil }
+        return liveLine
+    }
     /// The question FERB asked (a `needs_user` answer), kept where it was shown once the final answer arrives.
     public var question: String?
     /// The notch inferred this turn's status itself (`interrupted`: its stream ended or its task stopped running with
@@ -376,24 +383,16 @@ public struct RowPlace: Equatable {
 public struct LiveProgress: Equatable {
     public let text: String
     public let startedAt: Date
-    /// A line from before the task exists (`progress {planning: true}`): FERB's waiting words (ORCH-765), a lookup's
-    /// line, the walk of a plan's files (ORCH-625) or a hand-off's planning line (ORCH-747). Drawn as the live line
-    /// under the typing dots, its words fading (APP-1150), and ended by FERB's first words; any other line (a
-    /// connection's) is drawn as before.
+    /// A line from before the task exists (`progress {planning: true}`): a lookup's line (ORCH-766), the walk of a
+    /// plan's files (ORCH-625), a hand-off's planning line (ORCH-747), or the waiting words an older daemon sends. Never
+    /// drawn under the typing dots (APP-1156, `ConversationTurn.shownLiveLine`) and ended by FERB's first words; any
+    /// other line (a connection's) is drawn as before.
     public let planning: Bool
 
     public init(text: String, startedAt: Date, planning: Bool = false) {
         self.text = text
         self.startedAt = startedAt
         self.planning = planning
-    }
-
-    /// Elapsed time since `startedAt`: "12s", "3m 05s", "1h 02m". Clock skew never shows negative time.
-    public func elapsedText(at now: Date) -> String {
-        let seconds = max(0, Int(now.timeIntervalSince(startedAt)))
-        if seconds < 60 { return "\(seconds)s" }
-        if seconds < 3600 { return String(format: "%dm %02ds", seconds / 60, seconds % 60) }
-        return String(format: "%dh %02dm", seconds / 3600, seconds % 3600 / 60)
     }
 
     /// Reads the daemon's ISO 8601 timestamps (`at`, `started_at`): offset required, fractional seconds optional.
@@ -975,8 +974,8 @@ public struct ConversationArchive: Codable, Equatable {
         endWaitingLine(at: index)
     }
 
-    /// APP-1150: FERB's own words started, so the line it showed while it worked them out (a waiting word, a lookup's
-    /// line) is over; a connection line stays as before.
+    /// FERB's own words started, so a line from while it worked them out (a lookup's line, an older daemon's waiting
+    /// word) is over and never shows under them (APP-1156); a connection line stays as before.
     private mutating func endWaitingLine(at index: Int) {
         if turns[index].liveLine?.planning == true { turns[index].liveLine = nil }
     }

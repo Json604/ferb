@@ -516,16 +516,28 @@ impl Inner {
             }
         }
         let records: Vec<Map<String, Value>> = records.into_iter().flatten().collect();
-        match tree {
-            None => {
-                let Some(turn) = self.turn_of(&task.request_id) else {
-                    return;
-                };
-                let mut t = turn.lock().unwrap_or_else(|e| e.into_inner());
-                t.exposures.extend(records);
-                t.assembly = Some(assembly.clone());
-            }
-            Some(tree_id) => {
+        // decision: ORCH-778 — a turn's run (the front door's) is shown its context as a task is: the records are also
+        // its grant's task's exposures, so the gateway's sink rule reads what it was shown before it opens a link
+        let (tree_id, turn_too) = match tree {
+            None => (
+                format!("{}{}", task.request_id, crate::words::LOOKUPS),
+                true,
+            ),
+            Some(tree_id) => (tree_id, false),
+        };
+        let mut front = false;
+        if turn_too {
+            let Some(turn) = self.turn_of(&task.request_id) else {
+                return;
+            };
+            let mut t = turn.lock().unwrap_or_else(|e| e.into_inner());
+            t.exposures.extend(records.iter().cloned());
+            t.assembly = Some(assembly.clone());
+            front = t.front.is_some();
+        }
+        // only the front door's run has quick actions; the planner's and the architect's keep their records on the turn
+        if !turn_too || front {
+            {
                 for record in records {
                     let refs: Vec<String> = record
                         .get("source_refs")

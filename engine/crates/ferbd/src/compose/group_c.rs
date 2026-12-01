@@ -270,19 +270,6 @@ pub fn deps(p: Parts<'_>) -> Deps {
             .iter()
             .map(|u| u.to_string())
             .collect(),
-        // S1's snapshots (the tools' `Snapshots`, also the gateway's before shell work): on, and the last failure
-        snapshots: {
-            let s = p.tools.snapshots();
-            Arc::new(move || match &s {
-                Some(s) => (
-                    s.take.is_some(),
-                    s.last_failure()
-                        .map(serde_json::Value::Object)
-                        .unwrap_or(serde_json::Value::Null),
-                ),
-                None => (false, json!({"off": true})),
-            })
-        },
         tools: p.tools.clone(),
         phones: Arc::new(std::sync::OnceLock::new()),
     }

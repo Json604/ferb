@@ -5367,9 +5367,9 @@ sitting = "after this build is installed, about 3 minutes"
 title = "After the update FERB still reaches its saved keys and the paired phone without pairing again"
 area = "gateway"
 surface = "FERB.app with this build installed over 0.28.0 (Developer ID), the phone paired before, the phone feature on"
-request = "Install the build and open FERB.app; watch for Keychain dialogs. Open FERB on the phone and send a message. On the Mac, Settings → Phone, and Settings → Data → Stored data → journal: look for phone.rows_sealed and secret.helper_migrated."
-pass = "No Keychain dialog appears (if one does: how many, for which item; Always Allow); the phone connects and its message runs with no new pairing; the journal has phone.rows_sealed once and secret.helper_migrated with left 0; ~/.ferb/bin has no ferb-secrets any more."
-decisions = ["GATE-630", "GATE-631", "PHN-853"]
+request = "Install the build and open FERB.app; watch for Keychain dialogs. Open FERB on the phone and send a message. On the Mac, Settings → Phone, and Settings → Data → Stored data → journal: look for phone.rows_sealed and secret.helper_migrated. DMN-624 (the secrets helper over XPC): send FERB a message that runs on an API key, and in FERB's log (ferb logs) look for the start's line about the secrets helper; in the journal look for secret.helper_stdin and security.xpc_refused."
+pass = "No Keychain dialog, or at most one per saved secret once (note how many; Always Allow); the phone connects and its message runs with no new pairing; the journal has phone.rows_sealed once and secret.helper_migrated with left 0; ~/.ferb/bin has no ferb-secrets. DMN-624: the log says the secrets helper reaches the daemon over XPC and the message runs; no secret.helper_stdin or security.xpc_refused (a Mac that kept the older service definition: secret.helper_stdin once per start)."
+decisions = ["GATE-630", "GATE-631", "PHN-853", "DMN-624", "DMN-625"]
 sitting = "right after installing, about 5 minutes"
 
 [LIVE-1232]
@@ -5470,3 +5470,48 @@ request = "Ask FERB to open a link from one of your emails (one with a code or n
 pass = "The card shows the question, then \"The task's reason: …\" right under it, then what opening shows; the \"FERB treats … as yours\" line appears only when you hover the (i) on the Mac or tap it on the phone; the card doesn't fold away while you hover."
 decisions = ["GATE-635"]
 sitting = "after this build is installed, about 3 minutes"
+
+[LIVE-1243]
+title = "The typing dots alone while FERB works out a reply, and no seconds anywhere"
+area = "app"
+surface = "FERB.app with this build and the phone app"
+request = "Send a few messages that need a look first (\"what's in my clipboard?\", \"which tabs are open?\") and one that starts a task."
+pass = "While FERB works out its reply you see only the typing dots (the phones: the dots with \"FERB is thinking…\"): no rotating words. No line shows a count of seconds. The task's own progress line still shows under its plan."
+decisions = ["APP-1156"]
+sitting = "after this build is installed, about 3 minutes"
+
+[LIVE-1244]
+title = "macOS asks before FERB controls an app the first time"
+area = "hands"
+surface = "FERB.app with this build, Finder"
+request = "Ask FERB to do something in Finder with a script, e.g. \"make a folder called INVENTED test on my Desktop using Finder\"."
+pass = "macOS shows \"FERB wants access to control Finder\" with FERB's reason the first time; after Allow the task goes on. If Finder was already set to off, FERB asks you to turn it on in Settings (no silent refusal on a fresh pair)."
+decisions = ["APP-1157"]
+sitting = "after this build is installed, about 2 minutes"
+
+[LIVE-1245]
+title = "A stop in chat stops the task at once, and the reply says so"
+area = "orchestration"
+surface = "FERB.app with this build, Codex or agy as the front door"
+request = "Start a task that takes a minute (\"look up the weather in five cities\"), then type \"stop that\"."
+pass = "The task's card shows it stopped while FERB is still writing its reply (it doesn't wait for the reply to finish); the reply says it stopped, once."
+decisions = ["ORCH-779"]
+sitting = "after this build is installed, about 2 minutes"
+
+[LIVE-1246]
+title = "The small Mac tools from chat: media, volume, clipboard, Do Not Disturb, Finder"
+area = "hands"
+surface = "FERB.app with this build, Music or a YouTube tab playing, the two FERB Focus shortcuts made"
+request = "Say \"pause the music\", then \"next song\"; \"set the volume to 30\", then back; \"mute\" and \"unmute\"; \"turn on do not disturb\", then off; copy a text with an invented code in it and ask \"what did I copy?\"; \"show my Downloads folder in Finder\"."
+pass = "Each happens from chat in a few seconds without your cursor, front app or Space changing (Finder alone comes forward for the reveal); Shortcuts never opens; no Automation question; the copied code shows masked in the reply and the trace. Without the shortcuts, FERB tells you the one-time steps."
+decisions = ["ORCH-776", "HAND-727", "HAND-728"]
+sitting = "after this build is installed, about 4 minutes"
+
+[LIVE-1247]
+title = "FERB.app and the phone reach the service over the checked channel after the update"
+area = "daemon"
+surface = "FERB.app with this build installed over the current one, the phone paired"
+request = "Install and open FERB.app; note any approval prompt or Background Items banner. In Terminal: launchctl print gui/$UID/com.ferb.daemon. Chat, change a setting, Stop and let it work again; use the phone. Turn FERB off in Settings and watch 30 s."
+pass = "No Login Items approval is asked (a banner is fine; note it); launchctl lists the com.ferb.daemon.rpc endpoint; chat, settings, stop and the phone work as before; FERB stays off for the 30 s. If the Mac kept the older connection, FERB says so once and everything works."
+decisions = ["DMN-624"]
+sitting = "right after installing, about 5 minutes"

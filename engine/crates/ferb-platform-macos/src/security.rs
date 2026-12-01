@@ -351,6 +351,37 @@ fn guest(key: CFTypeRef, value: &Owned) -> Option<Owned> {
     (status == 0).then_some(code)
 }
 
+#[link(name = "Security", kind = "framework")]
+extern "C" {
+    fn SecRequirementCopyString(
+        requirement: CFTypeRef,
+        flags: u32,
+        text: *mut CFTypeRef,
+    ) -> OSStatus;
+}
+
+/// The designated requirement of the code at `bundle` (an app bundle or a bare program) as text, the way
+/// `codesign -d -r-` prints it (T-1356: an XPC peer requirement for a build with no Developer ID team).
+pub fn designated_text(bundle: &Path) -> Option<String> {
+    let requirement = SecurityFramework.designated(bundle)?;
+    let mut text: CFTypeRef = ptr::null();
+    // SAFETY: a live SecRequirement and a valid place for one pointer; on success an owned CFString.
+    let status = unsafe { SecRequirementCopyString(requirement.0 .0, NO_FLAGS, &mut text) };
+    let text = Owned::new(text)?;
+    if status != 0 {
+        return None;
+    }
+    let mut buf = vec![0 as c_char; 8192];
+    // SAFETY: `text` is a live CFString; `buf` is `buf.len()` writable bytes.
+    let ok = unsafe { CFStringGetCString(text.0, buf.as_mut_ptr(), buf.len() as isize, UTF8) };
+    if ok == 0 {
+        return None;
+    }
+    // SAFETY: CFStringGetCString wrote a NUL-terminated string into `buf`.
+    let text = unsafe { std::ffi::CStr::from_ptr(buf.as_ptr()) };
+    text.to_str().ok().map(str::to_owned)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

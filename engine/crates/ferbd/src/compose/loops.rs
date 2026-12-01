@@ -361,9 +361,49 @@ impl areas_a::retention::Purges for Purges {
             .and_then(|b| b.downloads.delete(ids).ok())
             .unwrap_or((0, 0))
     }
+
+    /// retention.py `_purge_snapshots` over `recovery.purge_snapshots`: the local snapshots older FERB builds took
+    /// (HAND-726: FERB takes none now) are deleted with `tmutil` only when the Mac's own parts are on (Python's
+    /// `snapshot_deleter`, None in a test daemon: the records go, no snapshot is touched).
+    fn snapshots<'a>(
+        &'a self,
+        before: &'a str,
+        gone: tokio::sync::mpsc::UnboundedSender<(String, bool)>,
+    ) -> BoxFuture<'a, Result<i64, String>> {
+        let delete = self.deleter();
+        Box::pin(async move {
+            let conn =
+                rusqlite::Connection::open(self.home.join("ferb.db")).map_err(|e| e.to_string())?;
+            let _ = conn.busy_timeout(Duration::from_secs(5));
+            let db = Mutex::new(conn);
+            ferb_fs::recovery::purge_snapshots(before, &db, delete, |name, deleted| {
+                let _ = gone.send((name.to_string(), deleted));
+            })
+            .await
+            .map(|n| n as i64)
+            .map_err(|e| e.to_string())
+        })
+    }
 }
 
 impl Purges {
+    /// What deletes one of FERB's old snapshots: `tmutil` when the Mac's own parts are on, else none.
+    fn deleter(&self) -> Option<ferb_fs::recovery::Delete> {
+        #[cfg(target_os = "macos")]
+        if self.tools.mac().is_some_and(|m| m.images.native) {
+            return Some(Arc::new(|name: String| {
+                Box::pin(async move {
+                    Ok(ferb_fs::recovery::tmutil::delete_local_snapshot(
+                        &name,
+                        ferb_fs::recovery::SNAPSHOT_DELETE_TIMEOUT_S,
+                    )
+                    .await)
+                }) as BoxFuture<'static, Result<bool, String>>
+            }));
+        }
+        None
+    }
+
     fn with_trail<T, E: std::fmt::Display>(
         &self,
         f: impl FnOnce(&ferb_sense::trail::Trail<'_>) -> Result<T, E>,

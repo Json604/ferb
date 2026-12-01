@@ -392,6 +392,63 @@ impl Inner {
         ids
     }
 
+    /// decision: ORCH-779 — the front door's stop takes effect the moment its call is accepted, not
+    /// when its run ends. Only where the turn's reply then goes the ordinary way (`route`'s stop): a registered task of
+    /// this chat, not one still being written (ORCH-762) or waiting to restart (ORCH-684), which stop at the turn's
+    /// end as before. This reply is named as the one that tells the stop (ORCH-579), as `route` does before stopping.
+    pub(crate) fn stop_now(&self, turn: &Arc<Mutex<Turn>>, task_id: &str) {
+        if self.planning_now(task_id) || self.restart_pending(task_id) {
+            return;
+        }
+        let (rid, session) = {
+            let t = turn.lock().unwrap();
+            if t.early_stop.is_some() {
+                return;
+            }
+            (t.request_id.clone(), t.session.clone())
+        };
+        let Some(tree) = self.live().tree_of.get(task_id).cloned() else {
+            return;
+        };
+        let known = self.control_chat(task_id, &session).is_some_and(|c| {
+            self.continuity(|s| s.load(task_id, &c))
+                .ok()
+                .flatten()
+                .is_some()
+        });
+        if !known {
+            return;
+        }
+        let ids = self.member_ids(&tree);
+        let finished = {
+            let mut st = tree.lock();
+            let finished = (st.work_done || !st.accepting_updates) && st.stop.is_empty();
+            st.stop_told_in = rid;
+            st.stop_keeps_words = false;
+            finished
+        };
+        let was_running = self.stop_tree(task_id);
+        turn.lock().unwrap().early_stop = Some(crate::flow::EarlyStop {
+            task_id: task_id.to_string(),
+            tree,
+            ids,
+            finished,
+            was_running,
+        });
+    }
+
+    /// The turn ended without telling its early stop (its run was cancelled, so `route` never runs): the task's own
+    /// end tells it, unless that end already named this reply (it then stays said by its card's stopped state alone).
+    pub(crate) fn early_stop_untold(&self, turn: &Arc<Mutex<Turn>>) {
+        let Some(e) = turn.lock().unwrap().early_stop.take() else {
+            return;
+        };
+        let mut st = e.tree.lock();
+        if !st.stop_told_claimed {
+            st.stop_told_in.clear();
+        }
+    }
+
     /// supervisor.py:1760 `stop_tree`: the owner's stop of this task, recorded as stopped by the owner. A task whose
     /// work has already finished isn't stopped: its finished work is never recorded as cancelled.
     pub fn stop_tree(&self, tree_id: &str) -> bool {
@@ -978,15 +1035,31 @@ impl Inner {
             }
         }
         if control.action == "stop" || control.action == "retry" {
-            let tree = self.live().tree_of.get(&control.task_id).cloned();
-            let ids = tree
-                .as_ref()
-                .map(|t| self.member_ids(t))
-                .unwrap_or_default();
-            let finished = tree.as_ref().is_some_and(|t| {
-                let st = t.lock();
-                (st.work_done || !st.accepting_updates) && st.stop.is_empty()
-            });
+            // decision: ORCH-779 — a stop the front door already applied is told from what was true when it stopped
+            let early = turn
+                .lock()
+                .unwrap()
+                .early_stop
+                .take()
+                .filter(|e| control.action == "stop" && e.task_id == control.task_id);
+            let tree = match &early {
+                Some(e) => Some(e.tree.clone()),
+                None => self.live().tree_of.get(&control.task_id).cloned(),
+            };
+            let ids = match &early {
+                Some(e) => e.ids.clone(),
+                None => tree
+                    .as_ref()
+                    .map(|t| self.member_ids(t))
+                    .unwrap_or_default(),
+            };
+            let finished = match &early {
+                Some(e) => e.finished,
+                None => tree.as_ref().is_some_and(|t| {
+                    let st = t.lock();
+                    (st.work_done || !st.accepting_updates) && st.stop.is_empty()
+                }),
+            };
             let rid = turn.lock().unwrap().request_id.clone();
             if control.action == "stop" {
                 if let Some(t) = &tree {
@@ -1012,7 +1085,10 @@ impl Inner {
                     .restarts
                     .insert(control.task_id.clone(), (rid.clone(), None));
             }
-            let was_running = self.stop_tree(&control.task_id);
+            let was_running = match &early {
+                Some(e) => e.was_running,
+                None => self.stop_tree(&control.task_id),
+            };
             let mut settled = self.settled(&control.task_id, &ids, Some(10.0)).await;
             if control.action == "stop" {
                 if !settled {

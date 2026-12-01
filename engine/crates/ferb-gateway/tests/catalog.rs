@@ -5,7 +5,9 @@
 //! listing is Python's byte for byte with them taken out, and each addition is listed right after the tool it follows
 //! wherever that tool is listed. The deliberate changes to Python's tools (`catalog::changes`, each with its decision;
 //! HAND-551 mac.act's element actions) are the other: taken out of a listing before its bytes are compared, applied to
-//! a recorded row.
+//! a recorded row. The tools the Rust engine removed (`catalog::removals`, each with its decision; HAND-726
+//! recovery.snapshot) are the third: never listed, and put back at their place as their frozen rows before a listing's
+//! bytes are compared.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -112,14 +114,22 @@ fn every_listing_is_python_s_byte_for_byte() {
             .into_iter()
             .filter(|t| !catalog::is_addition(t["name"].as_str().unwrap()))
             .collect();
-        let names: Vec<&str> = listed.iter().map(|t| t["name"].as_str().unwrap()).collect();
-        let want: Vec<&str> = l["names"]
+        let recorded: Vec<&str> = l["names"]
             .as_array()
             .unwrap()
             .iter()
             .map(|n| n.as_str().unwrap())
             .collect();
-        assert_eq!(names, want, "{label}");
+        // decision: HAND-726: a removed tool is never listed; Python's listing is today's with its frozen row put back
+        assert!(
+            listed
+                .iter()
+                .all(|t| !catalog::is_removed(t["name"].as_str().unwrap())),
+            "{label}"
+        );
+        let listed = catalog::with_removed(&listed, &recorded);
+        let names: Vec<&str> = listed.iter().map(|t| t["name"].as_str().unwrap()).collect();
+        assert_eq!(names, recorded, "{label}");
         // decision: HAND-551: the listing with the deliberate changes taken out is Python's
         let text = catalog::revert_changes(&ferb_py::json::dumps(&Value::Array(listed)));
         assert_eq!(
@@ -141,6 +151,11 @@ fn every_tool_row_is_python_s() {
     let r = registry();
     for t in raw["tools"].as_array().unwrap() {
         let name = t["name"].as_str().unwrap();
+        // decision: HAND-726: a removed tool has no entry left to compare
+        if catalog::is_removed(name) {
+            assert!(r.get(name).is_none() && catalog::catalog().entry(name).is_none());
+            continue;
+        }
         let tool = r.get(name).unwrap();
         let schema = ferb_gateway::listing::listed_schema(tool.as_ref());
         // key order is contract: compare the bytes json.dumps writes; the deliberate changes (HAND-551) applied to
@@ -176,6 +191,7 @@ fn the_rust_additions_are_listed_as_written() {
     assert_eq!(
         catalog::catalog().entries.len(),
         catalog::catalog().raw()["tools"].as_array().unwrap().len() + catalog::additions().len()
+            - catalog::removals().len()
     );
     let a = catalog::additions();
     assert_eq!(
@@ -198,7 +214,13 @@ fn the_rust_additions_are_listed_as_written() {
             ("ORCH-736", "chat.schedule"),
             ("ORCH-736", "chat.set_reminder"),
             ("GATE-634", "chat.show_secret"),
-            ("ORCH-756", "tools.find")
+            ("ORCH-756", "tools.find"),
+            // decision: ORCH-776 (T-1361), HAND-727, HAND-728: the small Mac tools
+            ("ORCH-776", "mac.clipboard_read"),
+            ("ORCH-776", "mac.media"),
+            ("ORCH-776", "mac.volume"),
+            ("HAND-727", "mac.focus"),
+            ("HAND-728", "mac.reveal")
         ]
     );
     for a in a {
@@ -637,4 +659,92 @@ fn the_core_holds_the_owners_numbers() {
     let listing = tool_core::listing(full.clone(), None);
     assert_eq!(listing.len(), full.len() - 1);
     assert!(listing.iter().all(|t| t["name"] != FIND));
+}
+
+/// HAND-726 (the owner, 2026-12-01): FERB takes no disk snapshot, so the agent's recovery.snapshot is out of the
+/// catalog: no entry, no line, listed to no grant; Python's catalog still holds its frozen row.
+// decision: HAND-726
+#[test]
+fn the_snapshot_tool_is_removed() {
+    let c = catalog::catalog();
+    assert_eq!(
+        catalog::removals()
+            .iter()
+            .map(|r| (r.decision, r.name))
+            .collect::<Vec<_>>(),
+        [("HAND-726", "recovery.snapshot")]
+    );
+    assert!(c.entry("recovery.snapshot").is_none());
+    assert_eq!(c.line("recovery.snapshot"), "");
+    assert!(catalog::is_removed("recovery_snapshot"));
+    assert!(c.raw()["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|t| t["name"] == "recovery.snapshot"));
+}
+
+/// T-1361: the small Mac tools' argument checks, as the gateway runs them from their rows (pydantic's lax mode):
+/// well-formed calls pass with their defaults filled in, and each out-of-range or unknown argument is refused before
+/// the tool runs.
+// decision: ORCH-776
+// decision: HAND-727
+// decision: HAND-728
+#[test]
+fn the_small_mac_tools_check_their_arguments() {
+    use ferb_gateway::pydantic::Model;
+    use serde_json::json;
+    let c = catalog::catalog();
+    let check = |name: &str, args: Value| {
+        let e = c.entry(name).unwrap();
+        Model::of(&e.schema).validate(&args)
+    };
+    assert_eq!(
+        Value::Object(check("mac.clipboard_read", json!({})).unwrap()),
+        json!({"offset": 0, "max_chars": 12000})
+    );
+    assert!(check("mac.media", json!({"action": "next"})).is_ok());
+    assert_eq!(
+        Value::Object(check("mac.volume", json!({})).unwrap()),
+        json!({"level": null, "muted": null})
+    );
+    assert!(check("mac.volume", json!({"level": 0, "muted": true})).is_ok());
+    assert!(check("mac.volume", json!({"level": 100})).is_ok());
+    assert!(check("mac.focus", json!({"on": false})).is_ok());
+    assert!(check("mac.reveal", json!({"path": "~/Documents/a.txt"})).is_ok());
+    for (name, bad) in [
+        ("mac.clipboard_read", json!({"max_chars": 0})),
+        ("mac.clipboard_read", json!({"max_chars": 100_001})),
+        ("mac.clipboard_read", json!({"offset": -1})),
+        ("mac.media", json!({})),
+        ("mac.media", json!({"action": "stop"})),
+        ("mac.volume", json!({"level": 101})),
+        ("mac.volume", json!({"level": -1})),
+        ("mac.volume", json!({"level": 2.5})),
+        ("mac.volume", json!({"volume": 30})),
+        ("mac.focus", json!({})),
+        ("mac.focus", json!({"on": "maybe"})),
+        ("mac.reveal", json!({"path": ""})),
+        ("mac.reveal", json!({})),
+    ] {
+        assert!(check(name, bad.clone()).is_err(), "{name} {bad}");
+    }
+    // the four that act are offered `effect`; the clipboard's read observes
+    let r = registry();
+    for name in ["mac.media", "mac.volume", "mac.focus", "mac.reveal"] {
+        let t = r.get(name).unwrap();
+        assert!(ferb_gateway::listing::acts(t.as_ref()), "{name}");
+        assert_eq!(
+            t.scopes(),
+            BTreeSet::from(["mac:act".to_string()]),
+            "{name}"
+        );
+    }
+    let read = r.get("mac.clipboard_read").unwrap();
+    assert!(read.facts().observation && !ferb_gateway::listing::acts(read.as_ref()));
+    assert_eq!(read.scopes(), BTreeSet::from(["mac:read".to_string()]));
+    assert!(
+        r.get("mac.reveal").unwrap().facts().on_screen,
+        "Finder comes forward"
+    );
 }

@@ -247,7 +247,10 @@ ferb_entitlements() {
     # the phone link's helper (kb PHN-441): network only, no permission of macOS's; inert without App Sandbox, they say
     # what the program does and nothing more
     link) keys=(com.apple.security.network.client com.apple.security.network.server) ;;
-    app) keys=(com.apple.security.device.audio-input                  # dictation / push-to-talk microphone
+    # APP-1157: macOS holds the service's Automation requests to FERB.app (its responsible app); without the
+    # entitlement it refuses them with no prompt
+    app) keys=(com.apple.security.automation.apple-events            # Automation: the prompt at an app's first use
+               com.apple.security.device.audio-input                  # dictation / push-to-talk microphone
                com.apple.security.device.camera                       # APP-983: Show me, the Mac's camera to his phone
                com.apple.security.personal-information.location) ;;  # SENSE-420: the city, and the exact spot on a Yes
   esac

@@ -385,6 +385,36 @@ pub fn latest_unless_shown(latest: Vec<Sourced>, conversation: &[Sourced]) -> Ve
     }
 }
 
+/// decision: ORCH-780 — what this message's front door already did with its own quick actions (each acting call
+/// that finished, as recorded), so a run started again for the same message (a rerun, the planner after it, the task it
+/// hands to) doesn't do it twice. None when nothing was done. Its origins are the calls' own: an argument may have come
+/// from what FERB read.
+pub fn done_before_block(acted: &[(String, String, BTreeSet<String>)]) -> Option<Sourced> {
+    if acted.is_empty() {
+        return None;
+    }
+    let mut origins = set(&[origin::FERB]);
+    let lines: Vec<String> = acted
+        .iter()
+        .map(|(tool, args, made)| {
+            origins.extend(made.iter().cloned());
+            let args: String = args.chars().take(300).collect();
+            format!("- {tool} {args}")
+        })
+        .collect();
+    Some(sourced(
+        protected(
+            format!(
+                "Already done for this message (FERB's records of its own quick actions): don't do these again; \
+                 count them as done when you answer.\n{}",
+                lines.join("\n")
+            ),
+            "quick actions done",
+        ),
+        origins,
+    ))
+}
+
 /// supervisor.py:1746 `_previous_run_block`: a scheduled run's previous run (`entry`, `ran_at`, `status`), or that
 /// none is recorded.
 pub fn previous_run_block(previous: Option<(&JournalRow, &Time, &str)>, zone: &Zone) -> Sourced {
@@ -546,6 +576,8 @@ pub struct PlannerTurn<'a> {
     pub windows: Vec<Sourced>,
     /// A scheduled run's previous-run block (or a scheduled session's "no earlier run").
     pub previous_run: Option<Sourced>,
+    /// ORCH-780: the quick actions this message's earlier front-door run already did (a rerun, the planner after it).
+    pub done_before: Option<Sourced>,
     pub questions: Option<Sourced>,
     /// The repair problems told back (`repair.md` + the JSON list), with the repair prompt's text.
     pub repair: Option<(&'a str, &'a [String])>,
@@ -646,6 +678,7 @@ pub fn planner_sourced(t: PlannerTurn<'_>) -> (Vec<Sourced>, usize, usize) {
     situation.extend(t.previous_run);
     let mut state = Vec::new();
     state.extend(t.tasks);
+    state.extend(t.done_before);
     if !t.preview {
         state.extend(t.questions);
     }

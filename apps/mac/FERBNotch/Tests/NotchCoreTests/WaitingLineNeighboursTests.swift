@@ -4,12 +4,12 @@ import XCTest
 @testable import FERBNotch
 @testable import NotchCore
 
-/// APP-1150 beside everything that can sit near the waiting line (owner 2026-11-29, approving option B: "just make sure
-/// they dont clash with another wording placemntes adn ahve wierd looking UIs"): the way back to the latest message
-/// (APP-1148), an alert's toast (APP-1109), "Answered below" and a reply quote (APP-580, APP-1146), a connection line,
-/// the longest lookup line in the narrowest chat, two turns waiting at once, a hand-off's ack with its plain answer
-/// (ORCH-772) and a reply that streamed before a lookup, a question card and the work row. Each is drawn from the real
-/// chat body (the notch, and the window where it differs) into FERB_CLASH_SHOTS when that names a folder.
+/// A turn FERB is working out (APP-1156: the typing dots alone, even when an older daemon still sends its waiting
+/// words) beside everything that can sit near it: the way back to the latest message (APP-1148), an alert's toast
+/// (APP-1152), "Answered below" and a reply quote (APP-580, APP-1146), a connection line, the longest lookup line in the
+/// narrowest chat, two turns waiting at once, a hand-off's ack with its plain answer (ORCH-772) and a reply that
+/// streamed before a lookup, a question card and the work row. Each is drawn from the real chat body (the notch, and the
+/// window where it differs) into FERB_CLASH_SHOTS when that names a folder.
 @MainActor
 final class WaitingLineNeighboursTests: XCTestCase {
     private let probe = TranscriptScrollProbeTests()
@@ -48,8 +48,8 @@ final class WaitingLineNeighboursTests: XCTestCase {
         model.conversation.turns.first { $0.id == id }!
     }
 
-    // decision: APP-1150, APP-1148
-    func testTheWayBackToTheLatestFloatsOverTheChatNotTheLine() async throws {
+    // decision: APP-1156, APP-1148
+    func testTheWayBackToTheLatestFloatsOverTheChatNotTheDots() async throws {
         for inWindow in [false, true] {
             let model = makeModel()
             model.conversation = try TranscriptScrollProbeTests.archive(day: Date(), entries: 40)
@@ -64,7 +64,8 @@ final class WaitingLineNeighboursTests: XCTestCase {
             try await settle(host)
             XCTAssertNotNil(control(in: host), "scrolled up while FERB waits: the way back shows")
             try shot(host, "clash-1-pill-\(inWindow ? "window" : "notch").png")
-            XCTAssertEqual(turn(id, model).liveLine?.text, "Weighing…")
+            XCTAssertTrue(turn(id, model).showsTyping)
+            XCTAssertNil(turn(id, model).shownLiveLine, "the dots alone")
             withExtendedLifetime(window) {}
         }
     }
@@ -72,7 +73,7 @@ final class WaitingLineNeighboursTests: XCTestCase {
     /// An alert's toast takes room of its own at the chat's end (owner 2026-11-30, "go with your rec" on "move the line
     /// up so a 6-second alert never hides it"): at the end the chat rises by the toast's height, the waiting line above
     /// it, and comes back down as it goes; scrolled up, nothing in view moves. In the notch and in the window.
-    // decision: APP-1152, APP-1150
+    // decision: APP-1152, APP-1156
     func testAnAlertToastAtTheFootWhileFerbWaits() async throws {
         for inWindow in [false, true] {
             let model = makeModel()
@@ -97,7 +98,7 @@ final class WaitingLineNeighboursTests: XCTestCase {
             XCTAssertGreaterThan(room, 30, "the end keeps the toast's height")
             XCTAssertEqual(shown.top - before.top, room, accuracy: 1, "at the end the chat rises by it")
             XCTAssertTrue(shown.end, "and stays at its end")
-            XCTAssertEqual(turn(id, model).liveLine?.text, "Weighing…")
+            XCTAssertTrue(turn(id, model).showsTyping, "the dots, above the toast")
             try shot(host, "clash-2-toast-\(inWindow ? "window" : "notch").png")
 
             model.dismissAlert("update-0.28.1")
@@ -122,7 +123,7 @@ final class WaitingLineNeighboursTests: XCTestCase {
         }
     }
 
-    // decision: APP-1150, APP-580, APP-1146
+    // decision: APP-1156, APP-580, APP-1146
     func testAfterAnsweredBelowAndUnderAQuotedMessage() async throws {
         let model = makeModel()
         answered("which iPhone should I get?", "Go for an iPhone 7, ideally 128 GB.", entry: "a0", in: model)
@@ -142,14 +143,14 @@ final class WaitingLineNeighboursTests: XCTestCase {
         withExtendedLifetime(window) {}
     }
 
-    // decision: APP-1150
+    // decision: APP-1156
     func testAConnectionLineTakesTheOneLiveLine() async throws {
         let model = makeModel()
         let id = waiting("can you store a password for me?", "Weighing…", in: model)
         model.conversation.showProgress(id: id, text: "Lost the connection to the service I think with (Codex); "
                                         + "it's retrying, and I'll answer when it's back.",
                                         startedAt: Date().addingTimeInterval(-6))
-        XCTAssertEqual(turn(id, model).liveLine?.planning, false, "one live line: the connection's replaces the words")
+        XCTAssertEqual(turn(id, model).shownLiveLine?.planning, false, "a connection line shows under the dots")
         let (host, window) = drawn(model, inWindow: false)
         try await settle(host)
         try shot(host, "clash-4-connection-under-dots.png")
@@ -165,19 +166,21 @@ final class WaitingLineNeighboursTests: XCTestCase {
         withExtendedLifetime((window, handWindow)) {}
     }
 
-    /// The longest lookup line with an hour's count fits on one line in the narrowest chat (the window at its minimum
-    /// width, less the chat's sides); drawn there and in the notch.
-    // decision: APP-1150, ORCH-766
+    /// The longest lookup line, under a reply still being written, fits on one line in the narrowest chat (the window
+    /// at its minimum width, less the chat's sides); drawn there and in the notch.
+    // decision: APP-1156, ORCH-766
     func testTheLongestLookupLineInTheNarrowestChat() async throws {
         let longest = LiveProgress(text: "Checking your recent activity…", startedAt: Date().addingTimeInterval(-3720),
                                    planning: true)
-        XCTAssertEqual(longest.elapsedText(at: Date()), "1h 02m")
         let alone = NSHostingView(rootView: LiveLineView(progress: longest).fixedSize())
         let narrowest = ChatWindowFrames.minimumSize.width - (ChatWindowFrames.standardSize.width - ChatSide.width)
         XCTAssertLessThan(alone.fittingSize.width, narrowest, "one line, no cut, at \(narrowest) pt")
         for (inWindow, size) in [(false, CGSize.zero), (true, ChatWindowFrames.minimumSize)] {
             let model = makeModel()
-            waiting("what did I do yesterday afternoon?", longest.text, since: 3720, in: model)
+            let id = waiting("what did I do yesterday afternoon?", nil, in: model)
+            model.conversation.append(id: id, delta: "Let me look at yesterday afternoon.")
+            model.conversation.showProgress(id: id, text: longest.text, startedAt: longest.startedAt, planning: true)
+            XCTAssertEqual(turn(id, model).shownLiveLine?.text, longest.text)
             let (host, window) = drawn(model, inWindow: inWindow, size: size)
             try await settle(host)
             try shot(host, "clash-5-longest-\(inWindow ? "window-360" : "notch").png")
@@ -185,19 +188,20 @@ final class WaitingLineNeighboursTests: XCTestCase {
         }
     }
 
-    // decision: APP-1150
+    // decision: APP-1156
     func testTwoTurnsWaitingAtOnce() async throws {
         let model = makeModel()
         let first = waiting("what's on my calendar tomorrow?", "Weighing…", since: 5, in: model)
         let second = waiting("and did Sam reply?", "Thinking…", since: 1, in: model)
         XCTAssertTrue(turn(first, model).showsTyping && turn(second, model).showsTyping)
+        XCTAssertNil(turn(first, model).shownLiveLine ?? turn(second, model).shownLiveLine, "the dots alone, each")
         let (host, window) = drawn(model, inWindow: false)
         try await settle(host)
         try shot(host, "clash-6-two-waiting.png")
         withExtendedLifetime(window) {}
     }
 
-    // decision: APP-1150, APP-1153, ORCH-747, ORCH-772
+    // decision: APP-1156, APP-1153, ORCH-747, ORCH-772
     func testAHandOffsAckWithItsAnswerAndAReplyThatStreamedBeforeALookup() async throws {
         // a mixed message: the plain answer, a blank line, the ack, in one bubble; the planning line under it
         let mixed = makeModel()
@@ -240,8 +244,8 @@ final class WaitingLineNeighboursTests: XCTestCase {
         withExtendedLifetime((mixedWindow, draftWindow)) {}
     }
 
-    // decision: APP-1150
-    func testAQuestionCardAndTheWorkRowBesideTheLine() async throws {
+    // decision: APP-1156
+    func testAQuestionCardAndTheWorkRowBesideTheDots() async throws {
         let model = makeModel()
         model.conversation = try TranscriptScrollProbeTests.archive(day: Date(), entries: 12)
         // sent as the composer sends it, so its work shows in the work row ("1 active task")
@@ -258,7 +262,8 @@ final class WaitingLineNeighboursTests: XCTestCase {
         let (host, window) = drawn(model, inWindow: false)
         try await settle(host)
         XCTAssertTrue(model.showsWorkRow, "the work row under the chat")
-        XCTAssertEqual(turn(id, model).liveLine?.text, "Figuring…")
+        XCTAssertTrue(turn(id, model).showsTyping)
+        XCTAssertNil(turn(id, model).shownLiveLine, "the dots alone")
         try shot(host, "clash-8-work-row.png")
 
         model.pendingApprovals = [try XCTUnwrap(DaemonApproval([

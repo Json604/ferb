@@ -16,4 +16,6 @@ pub mod identity;
 pub mod peer;
 pub mod power;
 pub mod rpc;
+pub mod secrets_xpc;
 pub mod security;
+pub mod xpc;

@@ -75,7 +75,6 @@ fn calls() -> Vec<(&'static str, Value, Expect, &'static str)> {
         ("owner.ask", json!({"question": "Which one?", "options": ["A", "B"]}), NotCalled("answered by the gateway through the owner's chat: a test daemon has no owner to answer it"), "read"),
         ("recording.stop", json!({"id": "rec-none"}), Reaches("unknown recording id"), "write_file"),
         ("recording.inspect", json!({"path": "missing.mp4"}), Reaches("does not exist"), "read"),
-        ("recovery.snapshot", json!({"before": "a test's change"}), Reaches("snapshots are turned off"), "snapshot"),
         ("browser.open", json!({"url": "https://example.com/"}), Reaches("no browser profile is paired"), "open_tab"),
         ("browser.navigate", json!({"tab": "t1", "url": "https://example.com/"}), Reaches(no_tab), "navigate"),
         ("browser.snapshot", json!({"tab": "t1"}), Reaches(no_tab), "read"),
@@ -113,6 +112,12 @@ fn calls() -> Vec<(&'static str, Value, Expect, &'static str)> {
         ("mac.pointer", json!({"app": "com.example.none", "shot": "s1", "x": 1, "y": 1, "action": "click"}), NotCalled(READS_THE_MAC), "mac_input"),
         ("mac.record", json!({"app": "com.example.none", "shot": "s1", "path": "rec.mp4"}), NotCalled(READS_THE_MAC), "write_file"),
         ("mac.clipboard", json!({"text": "invented"}), Reaches("without the Mac's own parts"), "mac_input"),
+        // decision: ORCH-776 (T-1361), HAND-727, HAND-728: the small Mac tools refuse in a daemon without the Mac's parts
+        ("mac.clipboard_read", json!({}), Reaches("without the Mac's own parts"), "read"),
+        ("mac.media", json!({"action": "play_pause"}), Reaches("without the Mac's own parts"), "media"),
+        ("mac.volume", json!({"level": 30}), Reaches("without the Mac's own parts"), "volume"),
+        ("mac.focus", json!({"on": true}), Reaches("without the Mac's own parts"), "do_not_disturb"),
+        ("mac.reveal", json!({"path": "a.txt"}), Reaches("without the Mac's own parts"), "bring_forward"),
         ("audio.listen", json!({"seconds": 1, "app": "com.example.none"}), NotCalled(READS_THE_MAC), "read"),
         ("shell.run", json!({"command": "echo made-by-the-test"}), Works, "run_shell"),
         ("shell.start", json!({"command": "sleep 30"}), Works, "run_shell"),
@@ -221,6 +226,13 @@ fn declared_files() -> Vec<(&'static str, Value, Value, &'static str)> {
             json!([["/tmp/fx-none/a.txt", "write"]]),
             "applescript",
         ),
+        // decision: HAND-728: the item mac.reveal shows in Finder, read
+        (
+            "mac.reveal",
+            json!({"path": "/tmp/fx-none/a.txt"}),
+            json!([["/tmp/fx-none/a.txt", "read"]]),
+            "bring_forward",
+        ),
         // wait.py:243: each watched file, read
         (
             "wait.for",
@@ -251,6 +263,8 @@ fn catalog_tools() -> Vec<(String, Value)> {
         .unwrap()
         .iter()
         .map(|t| (t["name"].as_str().unwrap().to_string(), t["facts"].clone()))
+        // decision: HAND-726: a tool the Rust engine removed (recovery.snapshot) is checked unregistered instead
+        .filter(|(n, _)| !ferb_gateway::catalog::is_removed(n))
         .collect();
     for a in ferb_gateway::catalog::additions() {
         all.push((a.name.clone(), a.row["facts"].clone()));
@@ -426,7 +440,7 @@ fn audit(before: impl Fn(&Run)) -> Vec<String> {
 
     // 3: each call through the gateway
     let mut shell_id = String::new();
-    for (name, args, expect, _) in calls() {
+    for (name, args, expect, kind) in calls() {
         if let NotCalled(_) = expect {
             continue;
         }
@@ -463,6 +477,17 @@ fn audit(before: impl Fn(&Run)) -> Vec<String> {
         }
         if name == "shell.start" {
             shell_id = got["content"]["id"].as_str().unwrap_or("").to_string();
+        }
+        // decision: HAND-726: no snapshot before a shell command (nor anything said of one)
+        if kind == "run_shell" && got.to_string().to_lowercase().contains("snapshot") {
+            problems.push(format!("{name}: speaks of a snapshot: {got}"));
+        }
+    }
+    // decision: HAND-726: the removed tools are registered nowhere
+    for r in ferb_gateway::catalog::removals() {
+        let d = run.control(json!({"do": "declare", "name": r.name, "args": {}}));
+        if d["registered"] == true {
+            problems.push(format!("{}: still registered ({})", r.name, r.decision));
         }
     }
     problems

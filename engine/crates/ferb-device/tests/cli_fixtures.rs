@@ -401,9 +401,20 @@ fn notch_moved(fx: Value) -> Value {
     serde_json::from_str(&text).unwrap()
 }
 
+/// HAND-726 (a named difference from Python; the owner, 2026-12-01): FERB takes no local snapshot, so `ferb doctor`
+/// prints no snapshots line (Python's "! snapshots: snapshots are turned off: ..." in these recordings). Every other
+/// printed byte is compared as recorded.
+// decision: HAND-726
+fn no_snapshot_line(recorded: &str) -> String {
+    recorded
+        .split_inclusive('\n')
+        .filter(|l| !l.starts_with("! snapshots: ") && !l.starts_with("\u{2713} snapshots: "))
+        .collect()
+}
+
 #[test]
 fn every_cli_scenario_matches_python() {
-    // snapshot_check and restore read local times: the fixtures were made in UTC
+    // restore reads local times: the fixtures were made in UTC
     std::env::set_var("TZ", "UTC");
     let fx = notch_moved(fixture("cli.json"));
     let pure = fixture("pure.json");
@@ -483,7 +494,7 @@ fn every_cli_scenario_matches_python() {
             }
             if let Some(want) = step.get("out") {
                 let printed = String::from_utf8(world.out.0.borrow().clone()).unwrap();
-                assert_eq!(printed, s(want), "{context}: printed");
+                assert_eq!(printed, no_snapshot_line(&s(want)), "{context}: printed");
             }
             let left: Vec<Value> = world.script.borrow().events.iter().cloned().collect();
             assert!(

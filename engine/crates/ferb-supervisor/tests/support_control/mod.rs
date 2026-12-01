@@ -501,6 +501,11 @@ pub struct TestDaemon {
     /// Front door step 8: what each `tagged` event of a script got (the 32-hex id a conversation tag names, as a lookup
     /// under the run's grant asks for it).
     pub tagged_results: Mutex<Vec<Option<String>>>,
+    /// Each task whose end let its resources go (`on_task_end`) and each kept its tabs (`keep_tabs_open`), in order.
+    pub ended: Mutex<Vec<String>>,
+    pub kept_tabs: Mutex<Vec<String>>,
+    /// A script's `probe_cancelled` steps: the daemon's cancellations counted at each (ORCH-779).
+    pub cancel_probes: Mutex<Vec<usize>>,
     /// A test's memory port (None: none here, as the recordings had): each item `remember` was given, saved.
     pub memory_port: Mutex<Option<Vec<Value>>>,
     /// GATE-629: a test's login saves (None: none here, as the recordings had, so the default refusal): each hidden
@@ -1174,7 +1179,8 @@ impl Daemon for TestDaemon {
         let rec = pop(&self.contexts, "a context");
         s(&rec["disturbance"])
     }
-    fn on_task_end<'a>(&'a self, _t: &'a str, _s: &'a str) -> BoxFuture<'a, Vec<Value>> {
+    fn on_task_end<'a>(&'a self, t: &'a str, _s: &'a str) -> BoxFuture<'a, Vec<Value>> {
+        self.ended.lock().unwrap().push(t.to_string());
         Box::pin(async { Vec::new() })
     }
     fn changes(&self, _task_id: &str, _tree_id: &str) -> Option<Result<Vec<Change>, String>> {
@@ -1189,7 +1195,9 @@ impl Daemon for TestDaemon {
     fn task_tabs(&self, _task_id: &str) -> Vec<Value> {
         Vec::new()
     }
-    fn keep_tabs_open(&self, _task_id: &str) {}
+    fn keep_tabs_open(&self, task_id: &str) {
+        self.kept_tabs.lock().unwrap().push(task_id.to_string());
+    }
     fn code_checkable(&self, condition: &Condition, task_id: &str) -> bool {
         let seed = self.literal.lock().unwrap().clone();
         if let Some(seed) = seed {
@@ -1732,8 +1740,16 @@ impl EventSource for ScriptEvents {
             self.at += 1;
             // a test's own script: the model takes this long before its next event (the injected clock moves on)
             // a test's own script: a lookup's record as the gateway writes it (`record_call`), the run going on
-            while ev["kind"] == "advance" || ev["kind"] == "record_call" || ev["kind"] == "tagged" {
-                if ev["kind"] == "tagged" {
+            while ev["kind"] == "advance"
+                || ev["kind"] == "record_call"
+                || ev["kind"] == "tagged"
+                || ev["kind"] == "probe_cancelled"
+            {
+                if ev["kind"] == "probe_cancelled" {
+                    // a test's own script: how many cancellations reached the daemon by now, the run going on
+                    let n = self.daemon.cancelled.lock().unwrap().len();
+                    self.daemon.cancel_probes.lock().unwrap().push(n);
+                } else if ev["kind"] == "tagged" {
                     // a test's own script: a lookup names an entry by its tag (front door step 8)
                     let sup = self
                         .daemon
@@ -2317,6 +2333,9 @@ pub fn world_with(name: &str, edit: impl FnOnce(&mut Vec<Value>)) -> World {
         front: AtomicBool::new(false),
         front_results: Mutex::default(),
         tagged_results: Mutex::default(),
+        cancel_probes: Mutex::default(),
+        ended: Mutex::default(),
+        kept_tabs: Mutex::default(),
         memory_port: Mutex::default(),
         logins: Mutex::default(),
         code_look: Mutex::default(),

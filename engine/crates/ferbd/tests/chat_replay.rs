@@ -94,6 +94,8 @@ fn with_additions(tools: &Value, sorted: bool) -> Value {
     if names.len() != list.len() {
         return tools.clone();
     }
+    // decision: HAND-726: a tool the Rust engine removed (recovery.snapshot) is offered nowhere
+    names.retain(|n| !ferb_gateway::catalog::is_removed(n));
     for a in ferb_gateway::catalog::additions() {
         // ORCH-663: one offered only by name (task.trace) is in the planner's lookups alone
         if !sorted && a.row["facts"]["named_only"].as_bool().unwrap_or(false) {

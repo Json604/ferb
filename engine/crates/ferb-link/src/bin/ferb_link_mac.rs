@@ -1,6 +1,6 @@
 //! The `ferb-link` program (FERB.app's `Contents/Helpers/ferb-link`, signed `com.ferb.link`; kb PHN-441).
 //!
-//!   ferb-link run --daemon SOCKET --state DIR [--shared-relay URL]... [--no-portmap]
+//!   ferb-link run --daemon SOCKET --state DIR [--channel FD] [--shared-relay URL]... [--no-portmap]
 //!                                       FERB's helper, started by FERB's daemon (keys on standard input)
 //!   ferb-link phone --state FILE [--shared-relay URL]... [--name NAME]    a phone simulator on this Mac (lab tool)
 //!   ferb-link relay-test URL [TOKEN]                                      what "Test" in the relay setting says
@@ -118,6 +118,16 @@ async fn run(args: &Args) -> Result<(), LinkError> {
         args.one("--daemon")
             .ok_or_else(|| LinkError::new("bad_request", "ferb-link run needs --daemon SOCKET"))?,
     );
+    // DMN-624: the daemon hands this helper its own channel at launch; with one, the socket is never used
+    if let Some(fd) = args.one(ferb_rpc::link_channel::ARG) {
+        let taken = fd.parse().ok().is_some_and(ferb_link::daemon::use_channel);
+        if !taken {
+            return Err(LinkError::new(
+                "bad_request",
+                "the channel FERB handed over isn't usable",
+            ));
+        }
+    }
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut first = tokio::time::timeout(std::time::Duration::from_secs(30), lines.next_line())
         .await

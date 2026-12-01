@@ -1,6 +1,7 @@
 //! FERB's file tools (ferb/act/fs): the operations behind `fs.list`, `fs.read`, `fs.write`, `fs.edit`, `fs.copy`,
-//! `fs.move`, `fs.trash`, `fs.look`, `fs.disk_usage` and `recovery.snapshot`, S1 recovery (copies, Trash records,
-//! restore, retention, snapshots) and the before-and-after change record a step's check reads (L39). Each tool is one
+//! `fs.move`, `fs.trash`, `fs.look` and `fs.disk_usage`, S1 recovery (copies, Trash records, restore, retention, and
+//! the deletion of local snapshots older FERB builds took) and the before-and-after change record a step's check reads
+//! (L39). Each tool is one
 //! function with typed arguments returning the `ToolResult` the Python tool returned; registering them with the gateway
 //! is another part.
 //!
@@ -10,8 +11,7 @@
 //! - the Trash macOS names for a volume: [`files::TrashLocator`] (NSFileManager, in ferb-platform-macos);
 //! - whether FERB has Full Disk Access: [`files::FsEnv::full_disk_access`];
 //! - picture and PDF decoding for `fs.look`, PDF text for the change record: [`look::Renderer`], [`changes::PdfText`];
-//! - `tmutil` for snapshots: [`recovery::Snapshotter`];
-//! - the redactor for snapshot words: a closure.
+//! - deleting an old snapshot: [`recovery::Delete`] (`recovery::tmutil::delete_local_snapshot` on the Mac).
 //!
 //! macOS-only calls are in [`sys::mac`] (`cfg(target_os = "macos")`); elsewhere they fail as Python's fallbacks did.
 

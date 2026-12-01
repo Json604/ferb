@@ -54,10 +54,17 @@ impl ferb_identity::helper::Launcher for NoHelper {
 pub static HELPER_FAILED: std::sync::OnceLock<ferb_daemon::shared::Repeats> =
     std::sync::OnceLock::new();
 
+/// DMN-624: the secrets helper's XPC end, set once by the daemon's start when launchd gave it the helper's name; every
+/// helper this program builds after that reaches the daemon over it (unset: by its stdin, as before).
+pub static SECRETS_CHANNEL: std::sync::OnceLock<Arc<ferb_platform_macos::secrets_xpc::Channel>> =
+    std::sync::OnceLock::new();
+
 /// The signed helper of `home`, or none, as the options say.
 pub fn helper(opts: &Options, home: &Path) -> ferb_identity::Helper {
     let built = match opts.keychain {
-        Keychain::Real => ferb_platform_macos::identity::helper(home),
+        Keychain::Real => {
+            ferb_platform_macos::identity::helper_over(home, SECRETS_CHANNEL.get().cloned())
+        }
         Keychain::Refused => crate::off::off(
             "keychain.refused",
             ferb_identity::Helper::new(home, Arc::new(NoHelper)),

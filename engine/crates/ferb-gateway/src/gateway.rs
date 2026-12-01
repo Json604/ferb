@@ -48,7 +48,7 @@ use crate::questions::{card_flags, card_parts, Approval, Approvals, Asker, Resol
 use crate::reply::{self, Reply};
 use crate::seams::{
     CallHooks, Describe, DuplicateUnresolved, Ledger, NoObserver, Observer, QuestionRouter,
-    Recovery, Snapshots, Usage,
+    Recovery, Usage,
 };
 use crate::tool::{Args, Registry, Tool, ToolError, ToolOutput};
 use crate::words::*;
@@ -300,7 +300,6 @@ pub struct Deps {
     pub roots: FsRoots,
     pub device_id: String,
     pub recovery: Arc<dyn Recovery>,
-    pub snapshots: Option<Arc<dyn Snapshots>>,
     pub usage: Arc<dyn Usage>,
     pub apps: Arc<dyn confirm::Apps + Send + Sync>,
     pub describe: Arc<dyn Describe>,
@@ -333,8 +332,9 @@ pub struct Deps {
 type Joined = (i64, BTreeSet<String>, Text);
 /// A field's refusals by (place, key).
 type RefusalAt = ((String, String), Refusal);
-/// What S1 does before a call: (snapshot facts, the copy's record, the change record's counts).
-type Before = (Map<String, Value>, Option<String>, Map<String, Value>);
+/// What S1 does before a call: (the copy's record, the change record's counts). FERB takes no disk snapshot before a
+/// shell command or a permanent delete any more (HAND-726, the owner, 2026-12-01).
+type Before = (Option<String>, Map<String, Value>);
 
 /// Which records' links count for the link rule (GATE-589 B1), by the tool that read them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -6679,17 +6679,8 @@ impl Gateway {
         if let Some(p) = &c.spec.target.path {
             (self.d.on_path)(c.real.as_deref().unwrap_or(p), &c.grant.task_id);
         }
-        // S1: the snapshot and the file's copy come first
+        // S1: the file's copy comes first
         let before: R<Result<Before, String>> = async {
-            let mut snap = Map::new();
-            if c.spec.kind == Kind::DELETE_PERMANENT
-                || c.spec.kind == Kind::RUN_SHELL
-                || c.fact_targets
-                    .iter()
-                    .any(|(k, _)| k == Kind::DELETE_PERMANENT)
-            {
-                snap = self.snapshot_before(c, &span.id).await?;
-            }
             let kept = match self.keep_copy(c).await? {
                 Ok(k) => k,
                 Err(why) => return Ok(Err(why)),
@@ -6704,10 +6695,10 @@ impl Gateway {
                     &root,
                 ))
                 .await?;
-            Ok(Ok((snap, kept, watched)))
+            Ok(Ok((kept, watched)))
         }
         .await;
-        let (snap, kept, watched) = match before {
+        let (kept, watched) = match before {
             Err(CallError::Cancelled) => {
                 self.mark(&intent, "failed", &["cancelled before it ran".into()]);
                 let e = "cancelled before it ran";
@@ -6749,7 +6740,6 @@ impl Gateway {
         if let Some(k) = &kept {
             kept_out.insert("recoverable".into(), Value::String(k.clone()));
         }
-        kept_out.extend(snap.clone());
         let kept_out = (!kept_out.is_empty()).then_some(kept_out);
         let mut guarded = c.spec.clone();
         guarded.effect_kind = None;
@@ -6882,7 +6872,6 @@ impl Gateway {
         if !REVERSIBLE.contains(&c.spec.kind.as_str()) {
             raw.insert("after".into(), after_block(&raw));
         }
-        raw.extend(snap.clone());
         merge_told(&mut raw, self.hooks().told(&screen));
         let explained = raw.contains_key("window_shown");
         let back = self.came_forward(c, &screen, explained).await;
@@ -7213,51 +7202,6 @@ impl Gateway {
             obj(json!({"task_id": c.grant.task_id, "site": site, "shown": [shown]})),
         );
         back
-    }
-
-    /// `_snapshot_before` (S1): a local snapshot before a permanent delete or a shell command, on its own span.
-    async fn snapshot_before(&self, c: &Call, before: &str) -> R<Map<String, Value>> {
-        let Some(snapshots) = self.d.snapshots.clone() else {
-            return Ok(Map::new());
-        };
-        let mut span = self.start_span(
-            "recovery.snapshot",
-            &json!({"before": c.name, "before_span": before}),
-            &c.grant.task_id,
-            Some(&c.rec.span_id),
-        )?;
-        let out = c
-            .cancel
-            .guard(snapshots.request(&c.grant.task_id, &format!("before {}", c.name)))
-            .await;
-        let out = match out {
-            Ok(o) => o,
-            Err(e) => {
-                self.spans(|s| {
-                    s.finish(
-                        &mut span,
-                        Finish {
-                            error: Some("cancelled"),
-                            ..Finish::default()
-                        },
-                    )
-                })?;
-                return Err(e);
-            }
-        };
-        let err = out.get("error").map(ferb_py::value::py_str);
-        let output = (!out.contains_key("error")).then(|| Value::Object(out.clone()));
-        self.spans(|s| {
-            s.finish(
-                &mut span,
-                Finish {
-                    output: output.as_ref(),
-                    error: err.as_deref(),
-                    ..Finish::default()
-                },
-            )
-        })?;
-        Ok(snapshot_facts(&out))
     }
 
     /// `_keep_copy` (S1): before a call changes an existing file, a copy of the file it really writes. `Err(why)`:

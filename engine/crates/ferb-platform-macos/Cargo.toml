@@ -16,6 +16,8 @@ serde_json.workspace = true
 ferb-identity = { path = "../ferb-identity" }
 ferb-rpc = { path = "../ferb-rpc" }
 libc.workspace = true
+block2 = "0.6.2"
+tokio.workspace = true
 plist.workspace = true
 zeroize.workspace = true
 

@@ -196,7 +196,7 @@ status = "active"
 rule = "Where a ported crate holds a tool's describe, file_paths, locks or other gateway hooks, ferbd's composition calls them; it writes its own only where Python's tool had none in a crate. A wrapper forwards every hook of the Tool trait. Restored on 2026-11-16: wait.for's describe (a wait with a script is a shell command) and file_paths (each watched file, read), recovery.snapshot's kind snapshot, and the wrapper's background_pid and put_back."
 why = "The composition described every wait.for as a read and declared no files, so a script wait skipped the shell's rules and a watched file the protection lists, though ferb-clock had both ported; recovery.snapshot was a read where Python's is a snapshot."
 evidence = "every_tool_through_the_program.rs fails with each fix reverted: recovery.snapshot kind read; wait.for declares null for a watched file and a script; a script wait's kind read (Python's run_shell). wrap.rs's unit test covers the forwarding."
-paths = ["engine/crates/ferbd/src/compose/tools/waits.rs::WaitForTool", "engine/crates/ferbd/src/compose/tools/misc.rs::recovery_snapshot", "engine/crates/ferbd/src/compose/tools/wrap.rs"]
+paths = ["engine/crates/ferbd/src/compose/tools/waits.rs::WaitForTool", "engine/crates/ferbd/src/compose/tools/wrap.rs"]
 
 [ENG-21]
 title = "The start sweeps stale Codex run folders, as Python's did"

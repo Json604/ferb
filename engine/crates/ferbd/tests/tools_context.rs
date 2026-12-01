@@ -510,19 +510,6 @@ fn fs_look_through_the_binary() {
             .contains("as a picture or a PDF"),
         "{text}"
     );
-    // recovery.snapshot: snapshots are off in a daemon without the Mac's parts, and it says so
-    let snap = shim.call(
-        "recovery.snapshot",
-        json!({"before": "a test's bulk change"}),
-    );
-    assert_eq!(snap["is_error"], true, "{snap}");
-    assert!(
-        snap["content"]["error"]
-            .as_str()
-            .unwrap()
-            .contains("turned off"),
-        "{snap}"
-    );
 }
 
 #[test]

@@ -47,10 +47,6 @@ fn lines(frames: &[Value]) -> Vec<String> {
         .collect()
 }
 
-fn word(i: usize) -> String {
-    WAITING_LINES[i].to_string()
-}
-
 fn lookup(name: &str) -> String {
     LOOKUP_LINES
         .iter()
@@ -76,10 +72,9 @@ fn ends(text: &str) -> Vec<Value> {
     ]
 }
 
-// decision: ORCH-765, ORCH-766, ORCH-767
+// decision: APP-1156, ORCH-766, ORCH-767 (no rotating words: the dots alone; a lookup still shows its own line)
 #[test]
-fn the_words_change_every_two_and_a_half_seconds_a_lookup_shows_its_line_and_the_first_words_end_them(
-) {
+fn no_waiting_words_go_out_and_a_lookup_still_shows_its_line() {
     let mut events = vec![
         advance(2.5),
         advance(2.5),
@@ -99,18 +94,7 @@ fn the_words_change_every_two_and_a_half_seconds_a_lookup_shows_its_line_and_the
     events.extend(ends("Yes. FERB can save passwords."));
     let (_, report) = run(true, Value::Array(events));
     let frames = frames(&report);
-    assert_eq!(
-        lines(&frames),
-        vec![
-            word(0),
-            word(1),
-            word(2),
-            lookup("about.read"),
-            word(3),
-            word(4)
-        ],
-        "{frames:#?}"
-    );
+    assert_eq!(lines(&frames), vec![lookup("about.read")], "{frames:#?}");
     // one start time on every frame: the turn's, so the seconds count on
     let starts: Vec<&Value> = frames
         .iter()
@@ -141,9 +125,9 @@ fn the_words_change_every_two_and_a_half_seconds_a_lookup_shows_its_line_and_the
     );
 }
 
-// decision: ORCH-766, ORCH-767 (two lookups at once: the words wait until both ended; the word list starts again after its last)
+// decision: APP-1156, ORCH-766 (two lookups at once: each shows its line; no word between or after them)
 #[test]
-fn the_words_wait_for_every_lookup_and_cycle_past_the_last() {
+fn every_lookup_shows_its_line_and_no_word_follows() {
     let mut events = Vec::new();
     for _ in 0..WAITING_LINES.len() {
         events.push(advance(2.5));
@@ -159,17 +143,12 @@ fn the_words_wait_for_every_lookup_and_cycle_past_the_last() {
     events.extend(ends("You bake on Sundays."));
     let (_, report) = run(true, Value::Array(events));
     let got = lines(&frames(&report));
-    let mut want: Vec<String> = (0..WAITING_LINES.len()).map(word).collect();
-    want.push(word(0));
-    want.push(lookup("memory.read"));
-    want.push(lookup("chat.history"));
-    want.push(word(1));
-    assert_eq!(got, want);
+    assert_eq!(got, vec![lookup("memory.read"), lookup("chat.history")]);
 }
 
-// decision: ORCH-765, ORCH-767 (the planner's turn, the front door off or fallen back: the same words until its first words)
+// decision: APP-1156, ORCH-767 (the planner's turn, the front door off: no words either)
 #[test]
-fn the_planners_turn_shows_the_same_words_until_its_first_words() {
+fn the_planners_turn_shows_no_words() {
     let said = json!({"kind": "reply", "answers_question": false, "task": null, "control": null,
                       "side_entries": null, "text": "Here it is."})
     .to_string();
@@ -183,11 +162,7 @@ fn the_planners_turn_shows_the_same_words_until_its_first_words() {
     ]);
     let (_, report) = run(false, events);
     let frames = frames(&report);
-    assert_eq!(
-        lines(&frames),
-        vec![word(0), word(1), word(2)],
-        "{frames:#?}"
-    );
+    assert!(lines(&frames).is_empty(), "{frames:#?}");
     let first_text = frames
         .iter()
         .position(|f| f["type"] == "reply_delta")

@@ -1,4 +1,5 @@
-//! ORCH-765: the words a chat turn shows from the ack until FERB's first words. While FERB works out its answer (the
+//! ORCH-765 (superseded by APP-1156: the rotating words no longer go out; the lookups' lines below still do): the words
+//! a chat turn showed from the ack until FERB's first words. While FERB works out its answer (the
 //! front door's run, or the planner's when the front door fell back to it, ORCH-740) the turn's stream carries a
 //! `progress {planning: true, text, started_at}` frame at once and then one every 2.5 s, cycling
 //! [`crate::words::WAITING_LINES`] in order: the same frame a lookup's line and a hand-off's planning line already are,
@@ -57,8 +58,6 @@ pub struct Waiting {
 
 #[derive(Default)]
 struct State {
-    /// The next word's place in [`WAITING_LINES`].
-    next: usize,
     /// Lookups running now: their line shows, the words wait.
     lookups: usize,
     /// FERB's own words started this run: no more waiting words.
@@ -88,12 +87,9 @@ impl Waiting {
     fn tick(&self, state: &mut State, now: Time) {
         let us = (WAITING_LINE_S * 1_000_000.0) as i64;
         state.due = Some(ferb_clock::py::plus_us(&now, us).unwrap_or(now));
-        if state.said || state.lookups > 0 {
-            return;
-        }
-        let text = WAITING_LINES[state.next % WAITING_LINES.len()];
-        state.next += 1;
-        let _ = self.emit.send(self.frame(text));
+        // decision: APP-1156 (owner, 2026-12-01) — no rotating waiting words: the turn shows the typing dots alone while
+        // FERB works out its reply; a lookup's own line (what FERB is reading) still shows while it runs
+        let _ = (state, WAITING_LINES.len());
     }
 
     /// The words, the first at once, then one each time one is due. Never ends: the turn's thinking it is raced

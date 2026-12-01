@@ -426,14 +426,6 @@ public func elapsedText(_ seconds: Int) -> String {
     return h > 0 ? String(format: "%d:%02d:%02d", h, m, r) : String(format: "%d:%02d", m, r)
 }
 
-/// FERB.app's live line's time (LiveProgress.elapsedText): "12s", "3m 05s", "1h 02m".
-public func lineElapsedText(_ seconds: Int) -> String {
-    let s = max(0, seconds)
-    if s < 60 { return "\(s)s" }
-    if s < 3600 { return String(format: "%dm %02ds", s / 60, s % 60) }
-    return String(format: "%dh %02dm", s / 3600, s % 3600 / 60)
-}
-
 /// The work row (FERB.app's WorkRowView): the running mark (a paused glyph when nothing runs), its words and time, the round pictures of the
 /// first two tasks with their amber ring and dot, "+N", and "View tasks".
 public struct ActiveWorkRow: View {
@@ -840,23 +832,6 @@ public struct RichBlocksView: View {
                     }
                 }
             }
-        }
-    }
-}
-
-/// `text` and the time since `since` as FERB.app's LiveLineView writes it ("Weighing… · 2s", `lineElapsedText`), again
-/// each second in this text alone.
-public struct TickingText: View {
-    let text: String
-    let since: Date
-    let size: CGFloat
-    let color: Color
-    @Environment(\.cardClock) private var clock
-    public init(_ text: String, since: Date, size: CGFloat, color: Color) { self.text = text; self.since = since; self.size = size; self.color = color }
-    public var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            Text(text + " · " + lineElapsedText(Int((clock ?? ctx.date).timeIntervalSince(since))))
-                .type(size, .medium, color).monospacedDigit().lineLimit(1)
         }
     }
 }

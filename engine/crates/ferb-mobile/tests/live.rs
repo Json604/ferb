@@ -425,9 +425,10 @@ fn a_waiting_row_shows_the_steps_it_waits_on() {
     assert_eq!(f[1].line.kind, "upcoming");
 }
 
-/// ORCH-765's waiting words and a lookup's line are planning lines, drawn in the typing dots' row; FERB's first
-/// streamed words (a reply or a hand-off's ack) end them, as FERB.app's `endWaitingLine` does; a connection line stays.
-// decision: PHN-852
+/// A lookup's line (or an older daemon's waiting words) is a planning line, never drawn under the typing dots
+/// (APP-1156); FERB's first streamed words (a reply or a hand-off's ack) end it, as FERB.app's `endWaitingLine` does; a
+/// connection line stays.
+// decision: APP-1156
 #[test]
 fn the_first_streamed_words_end_the_waiting_line() {
     let mut live = LiveState::new();

@@ -6,7 +6,7 @@ import XCTest
 /// (`ack`, `plan`, `progress`, `reply`, `outcome`, each with `request_id` and `at`).
 @MainActor
 final class ChatFlowTests: XCTestCase {
-    // decision: APP-579
+    // decision: APP-1156
     func testAckRendersAtOnceBeforeAnyOtherEvent() throws {
         let model = makeModel()
         let id = begin("Find my notes from yesterday", in: model)
@@ -56,7 +56,7 @@ final class ChatFlowTests: XCTestCase {
         XCTAssertEqual(NotchModel.title(of: saved), NotchModel.unknownTaskTitle)
     }
 
-    // decision: APP-579
+    // decision: APP-1156
     func testProgressUpdatesOneLiveLineInPlaceAndClearsOnOutcome() throws {
         let model = makeModel()
         let id = begin("Summarise the GitHub issue", in: model)
@@ -74,7 +74,6 @@ final class ChatFlowTests: XCTestCase {
         let first = try XCTUnwrap(model.conversation.turns.first?.liveLine)
         XCTAssertEqual(first.text, "reading github.com")
         XCTAssertEqual(first.startedAt.timeIntervalSince1970, utc(2026, 10, 13, 17, 44, 29.123456).timeIntervalSince1970, accuracy: 0.001)
-        XCTAssertEqual(first.elapsedText(at: first.startedAt.addingTimeInterval(12)), "12s")
 
         model.receiveChatEvent(Contract.progress("req-a", task: "task-a", text: "writing summary.md",
                                                  startedAt: "2026-10-13T23:15:02+05:30", connection: "back"), localID: id)
@@ -102,17 +101,6 @@ final class ChatFlowTests: XCTestCase {
         // A step reported after the answer never brings the line back.
         model.conversation.showProgress(id: id, text: "late step", startedAt: Date())
         XCTAssertNil(model.conversation.turns[0].liveLine)
-    }
-
-    // decision: APP-579
-    func testLiveLineElapsedTimeReadsInSecondsMinutesAndHours() {
-        let start = Date(timeIntervalSince1970: 1_000)
-        let line = LiveProgress(text: "reading github.com", startedAt: start)
-        XCTAssertEqual(line.elapsedText(at: start), "0s")
-        XCTAssertEqual(line.elapsedText(at: start + 12), "12s")
-        XCTAssertEqual(line.elapsedText(at: start + 65), "1m 05s")
-        XCTAssertEqual(line.elapsedText(at: start + 3_720), "1h 02m")
-        XCTAssertEqual(line.elapsedText(at: start - 5), "0s")
     }
 
     // decision: APP-580
@@ -226,7 +214,7 @@ final class ChatFlowTests: XCTestCase {
         ])
     }
 
-    // decision: APP-579
+    // decision: APP-1156
     func testLiveLineLeavesWhenTheStreamEndsWithoutAnAnswer() async throws {
         let rpc = ScriptedChatRPC(events: [
             Contract.ack("req-a", "On it."),
