@@ -39,3 +39,4 @@ src/compose/link.rs | .spawn() | the phone link's helper process, owned by the s
 src/compose/link.rs | tokio::spawn(async move { | copies one helper run's standard error to FERB's log, ending with that run
 src/compose/link.rs | thread "ferb-link-channel" | serves one helper run's handed channel (DMN-624), ending with that run
 src/compose/insomnia.rs | rt.spawn(async move { | one insomnia notice for the owner (a warning, an end, a sleep macOS forced), per notice
+src/compose/ready.rs | handle.spawn | samples one program kept ready for the front door each minute (memory, CPU; ORCH-781), ending when that program ends
