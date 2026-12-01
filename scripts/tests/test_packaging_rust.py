@@ -47,12 +47,12 @@ class RustBuild(TempCase):
         self.assertEqual(service["ThrottleInterval"], 5)
         self.assertIs(service["RunAtLoad"], True)
 
-    # decision: DMN-624
+    # decision: DMN-624, DMN-625
     def test_the_service_definition_names_ferb_apps_xpc_service(self) -> None:
         """FERB.app reaches the daemon over XPC by the name the definition declares (ferb-platform-macos xpc.rs
-        APP_SERVICE, FERB.app's DaemonRPC)."""
+        APP_SERVICE, FERB.app's DaemonRPC), and the secrets helper by its own (secrets_xpc.rs, DMN-625)."""
         service = plistlib.loads((ROOT / "apps/mac/FERBAgent/com.ferb.daemon.plist").read_bytes())
-        self.assertEqual(service["MachServices"], {"com.ferb.daemon.rpc": True})
+        self.assertEqual(service["MachServices"], {"com.ferb.daemon.rpc": True, "com.ferb.daemon.secrets": True})
 
     # decision: ENG-7
     def test_the_rust_builds_pins_come_from_the_rust_sources_and_name_todays_programs(self) -> None:

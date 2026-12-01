@@ -155,6 +155,8 @@ public enum AppSettings {
         "FERBLastLaunchedBuild": "the build that last launched, for update notes (bookkeeping)",
         "FERBLastLaunchedVersion": "the version that last launched, for update notes (APP-750, bookkeeping)",
         "FERBUpdateLastResult": "the last update's result (bookkeeping)",
+        "FERBXPCKeptToldBuild": "the build whose kept-socket notice the owner was told (DMN-624, bookkeeping)",
+        "FERBXPCRegisteredAgainBuild": "the build FERB.app last registered its service again for, to move to XPC (DMN-624; once per build, bookkeeping)",
         "loginItem.defaultApplied": "whether open-at-login's default was applied once (bookkeeping)",
         "loginItem.refusal": "macOS refused open at login (state; the setting itself lives in macOS's Login Items)",
         "feedback.magneticEnabled": "a removed setting (APP-527), only cleared on upgrade",
