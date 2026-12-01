@@ -190,6 +190,15 @@ impl Inner {
                 self.record_episode_after_restart(&tid);
             }
         }
+        // decision: ORCH-783 — tasks an older build left waiting on the owner with nothing to answer end now, once
+        let ended = self.end_stuck_waits(&resuming);
+        if !ended.is_empty() {
+            self.journal(
+                "tasks.waits_ended_after_restart",
+                json!({"task_ids": ended}),
+                None,
+            );
+        }
         self.temporary_forget();
         // decision: ORCH-717 — a restart ended the temporary chat: the files it was sent go too
         self.temporary_files_clear();

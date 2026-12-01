@@ -77,39 +77,137 @@ fun QuestionBox(vm: FerbViewModel, approvalId: String, title: String?, reason: S
     if (isReview && reviewNow?.parts?.isEmpty() == true) return
     val busy = "answer:$approvalId" in LocalBusy.current
     val ink = CardInk.ferb
+    val lines = q?.lines.orEmpty()
     Column(
         modifier.fillMaxWidth().padding(end = 28.dp).background(ink.card, RoundedCornerShape(Phone.cardCorner))
             .padding(horizontal = 16.dp, vertical = 14.dp).testTag("question:$approvalId"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val live = q
-        if (live == null || live.held) {
-            Words(ink, header = reason, question = title ?: stringResource(R.string.question_needs_answer), detail = null)
+        if (q == null || lines.isEmpty()) {
+            Head(ink, listOfNotNull(reason?.let { QuestionLine("header", it) },
+                QuestionLine("question", title ?: stringResource(R.string.question_needs_answer))))
             return@Column
         }
-        val m = live.shown
-        // FERB's review of what it learned (kb MEM-460, MEM-486): its list stands where the detail line would
-        val review = m?.review == true
-        Words(
-            ink,
-            header = m?.header?.ifEmpty { null } ?: stringResource(if (live.hidden) R.string.question_private_title else R.string.question_needs_answer),
-            question = m?.question ?: live.title ?: live.reason,
-            detail = if (review) null
-                else if (m != null) listOfNotNull(m.pictureProblem, m.detail).joinToString("\n\n").ifEmpty { null } else live.reason.takeIf { live.title != null },
-            fromTask = m?.fromTask == true,
-            why = m?.why,
-            basis = m?.basis,
-        )
-        if (review) ReviewIn(vm, ink)
-        (m?.exact ?: live.exact)?.let { ExactBox(it, ink) }
-        if (m != null && m.evidence.isNotEmpty()) Evidence(m.evidence, ink)
-        when {
-            live.onlyOnMac -> PhoneText(listOfNotNull(live.needs?.problem, stringResource(R.string.question_on_mac)).joinToString("\n\n"), 14.5f, color = ink.secondary)
-            live.hidden -> Hidden(vm, live, busy, ink)
-            else -> Answers(vm, live, busy, ink)
+        // kb PHN-855: FERB.app's card, line for line and in its order (ferb-mobile `question::lines`); the phone adds only
+        // its own lines (the fingerprint line, "until I'm back", the private line, only on the Mac)
+        val head = lines.takeWhile { it.role in HEAD_ROLES }
+        Head(ink, head)
+        var typed by remember(q.approvalId) { mutableStateOf("") }
+        val secret = remember(q.approvalId) { TextFieldState() }
+        val digits = remember(q.approvalId) { CharArray(MAX_CODE) }
+        val count = remember(q.approvalId) { mutableIntStateOf(0) }
+        DisposableEffect(q.approvalId) { onDispose { secret.clearText(); digits.fill('\u0000'); count.intValue = 0 } }
+        if (q.hidden && !q.onlyOnMac) {
+            DisposableEffect(q.approvalId) {
+                vm.hiddenShown(q.approvalId, true)
+                onDispose { vm.hiddenShown(q.approvalId, false) }
+            }
+        }
+        for (part in parts(lines.drop(head.size))) {
+            when (part) {
+                is Part.Line -> when (part.line.role) {
+                    "review" -> ReviewIn(vm, ink)
+                    "exact" -> ExactBox(part.line.text, ink)
+                    "evidence" -> Evidence(part.line.text.split("\n"), ink)
+                    "note" -> if (!q.onlyOnMac) PhoneText(part.line.text, 13f, color = ink.secondary)
+                    "field" -> when {
+                        q.onlyOnMac -> OnlyOnMac(q, ink)
+                        q.hidden && q.isCode -> {
+                            PhoneText(part.line.text, 13.5f, color = ink.secondary)
+                            SecretCodeBoxes(count.intValue, length = maxOf(6, minOf(MAX_CODE, count.intValue + 1)))
+                            SecretKeypad(Modifier.background(ink.fill, RoundedCornerShape(14.dp)), bottomInset = 0.dp, onKey = { k ->
+                                if (k == "⌫") { if (count.intValue > 0) { count.intValue--; digits[count.intValue] = '\u0000' } }
+                                else if (count.intValue < MAX_CODE) { digits[count.intValue] = k[0]; count.intValue++ }
+                            })
+                        }
+                        q.hidden -> SecretField(secret, part.line.text, ink)
+                        else -> DarkField(typed, { typed = it }, part.line.text, ink)
+                    }
+                    else -> PhoneText(part.line.text, 14.5f, color = ink.secondary)
+                }
+                is Part.Options -> if (q.onlyOnMac) { if (lines.none { it.role == "field" }) OnlyOnMac(q, ink) } else Answers(vm, q, busy, ink)
+                is Part.Buttons -> if (!q.onlyOnMac) {
+                    if (q.hidden) {
+                        PrivateLine(ink)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Pill(part.decline ?: stringResource(R.string.private_decline), kind = PillKind.GREY, fill = false, height = 44.dp,
+                                onClick = if (busy) null else ({ secret.clearText(); vm.answer(q.approvalId, AnswerInput.Words("")) }))
+                            val empty = if (q.isCode) count.intValue == 0 else secret.text.isEmpty()
+                            Pill(part.send, Modifier.weight(1f), height = 44.dp, onClick = if (busy || empty) null else ({
+                                if (q.isCode) {
+                                    // the digits go into the library's SecretInput one by one and this array is zeroed at once (kb PHN-536)
+                                    val n = count.intValue
+                                    count.intValue = 0
+                                    vm.answerHidden(q.approvalId, digits, n)
+                                } else {
+                                    // read character by character (no String of it here), the field cleared, the copy zeroed by the
+                                    // view model once its units are in the library's SecretInput (kb PHN-536)
+                                    val t = secret.text
+                                    val chars = CharArray(t.length) { t[it] }
+                                    secret.clearText()
+                                    vm.answerHidden(q.approvalId, chars, chars.size)
+                                }
+                                Unit
+                            }))
+                        }
+                    } else {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            part.decline?.let { d ->
+                                Pill(d, kind = PillKind.GREY, fill = false, height = 44.dp,
+                                    onClick = if (busy) null else ({ vm.answer(q.approvalId, AnswerInput.Words("")); Unit }))
+                            }
+                            // his words: the answer, or words for the task beside a safety check's buttons (`chat.correct`, GATE-510)
+                            Pill(part.send, Modifier.weight(1f), height = 44.dp, onClick = if (busy || typed.isBlank()) null else ({
+                                val words = typed.trim()
+                                vm.answer(q.approvalId, if (q.shown?.answerBox == "correction") AnswerInput.Correct(words) else AnswerInput.Words(words))
+                                typed = ""
+                                Unit
+                            }))
+                        }
+                    }
+                }
+            }
         }
         if (busy) PhoneText("Sending your answer…", 13f, color = ink.secondary)
     }
+}
+
+private typealias QuestionLine = com.ferb.mobile.QuestionLine
+
+/**
+ * The lines drawn beside the asking mark, as FERB.app's card has them (ApprovalView.swift): the header, the task's title,
+ * the tag, the question, the task's reason right under it (T-1346, owner 2026-11-27: "the AI's reason is the best adn
+ * easy to undersatnd"), the payment page's line, then why FERB asks.
+ */
+private val HEAD_ROLES = setOf("header", "context", "from_task", "question", "basis", "why", "picture", "detail")
+
+/** The lines under the head, the buttons standing together: the options as one part, the decline and send as one. */
+private sealed interface Part {
+    data class Line(val line: QuestionLine) : Part
+    data class Options(val labels: List<String>) : Part
+    data class Buttons(val decline: String?, val send: String) : Part
+}
+
+private fun parts(lines: List<QuestionLine>): List<Part> {
+    val out = mutableListOf<Part>()
+    var decline: String? = null
+    for (l in lines) {
+        when (l.role) {
+            "option" -> {
+                val last = out.lastOrNull()
+                if (last is Part.Options) out[out.size - 1] = Part.Options(last.labels + l.text) else out += Part.Options(listOf(l.text))
+            }
+            "decline" -> decline = l.text
+            "send" -> { out += Part.Buttons(decline, l.text); decline = null }
+            else -> out += Part.Line(l)
+        }
+    }
+    return out
+}
+
+@Composable
+private fun OnlyOnMac(q: Question, ink: CardInk) {
+    PhoneText(listOfNotNull(q.needs?.problem, stringResource(R.string.question_on_mac)).joinToString("\n\n"), 14.5f, color = ink.secondary)
 }
 
 /** The review's list in its question's box: read from the Mac when the box first shows, answered in place (MEM-486). */
@@ -123,41 +221,42 @@ private fun ReviewIn(vm: FerbViewModel, ink: CardInk) {
 }
 
 /**
- * The box's words, as FERB.app's card has them (ApprovalView.swift): the header, the question, the task's reason right
- * under it (T-1346, owner 2026-11-27: "the AI's reason is the best adn easy to undersatnd"), then why FERB asks. Code's
- * line on whose value it is ([basis]) sits behind a small info icon by the question; a tap shows it under the question
- * and another hides it (FERB.app shows it on hover).
+ * The head's lines beside the asking mark. Code's line on whose value it is (`basis`) sits behind a small info icon by
+ * the question; a tap shows it under the question and another hides it (FERB.app shows it on hover).
  */
 @Composable
-private fun Words(ink: CardInk, header: String?, question: String, detail: String?, fromTask: Boolean = false,
-                  why: String? = null, basis: String? = null) {
+private fun Head(ink: CardInk, lines: List<QuestionLine>) {
+    val basis = lines.firstOrNull { it.role == "basis" }?.text
     var basisShown by remember(basis) { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Mark(MarkKind.ASKING)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                header?.let { PhoneText(it, 13f, FerbType.Medium, ink.secondary) }
-                // D33, GATE-225: a task's question, tagged by structure
-                if (fromTask) {
-                    PhoneText("from the task", 11.5f, FerbType.Medium, ink.secondary,
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Mark(MarkKind.ASKING)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            for (l in lines) {
+                when (l.role) {
+                    "header" -> PhoneText(l.text, 13f, FerbType.Medium, ink.secondary)
+                    "context" -> PhoneText(l.text, 13f, color = ink.secondary, maxLines = 2)
+                    // D33, GATE-225: a task's question, tagged by structure
+                    "from_task" -> PhoneText(l.text, 11.5f, FerbType.Medium, ink.secondary,
                         Modifier.background(ink.fill, RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 1.dp))
-                }
-                if (basis == null) {
-                    PhoneText(question, 16.5f, FerbType.Semibold, ink.primary, Modifier.semantics { contentDescription = question })
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PhoneText(question, 16.5f, FerbType.Semibold, ink.primary, Modifier.weight(1f).semantics { contentDescription = question })
-                        val more = stringResource(R.string.question_more)
-                        FerbIcon(FerbIcons.info, 15f, ink.secondary,
-                            Modifier.padding(top = 2.dp).pressable({ basisShown = !basisShown }, label = more), description = more)
+                    "question" -> if (basis == null) {
+                        PhoneText(l.text, 16.5f, FerbType.Semibold, ink.primary, Modifier.semantics { contentDescription = l.text })
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PhoneText(l.text, 16.5f, FerbType.Semibold, ink.primary, Modifier.weight(1f).semantics { contentDescription = l.text })
+                            val more = stringResource(R.string.question_more)
+                            FerbIcon(FerbIcons.info, 15f, ink.secondary,
+                                Modifier.padding(top = 2.dp).pressable({ basisShown = !basisShown }, label = more), description = more)
+                        }
                     }
-                    if (basisShown) {
-                        PhoneText(basis, 13.5f, color = ink.secondary,
+                    "basis" -> if (basisShown) {
+                        PhoneText(l.text, 13.5f, color = ink.secondary,
                             modifier = Modifier.fillMaxWidth().background(ink.fill, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 8.dp))
                     }
+                    "why" -> PhoneText(l.text, 14.5f, color = ink.primary)
+                    // the payment page (GATE-579): the phone shows why it couldn't be captured
+                    "picture" -> if (l.text.isNotEmpty()) PhoneText(l.text, 14.5f, color = ink.secondary)
+                    else -> PhoneText(l.text, 14.5f, color = ink.secondary)
                 }
-                why?.let { PhoneText(it, 14.5f, color = ink.primary) }
-                detail?.let { PhoneText(it, 14.5f, color = ink.secondary) }
             }
         }
     }
@@ -180,10 +279,13 @@ private fun Evidence(lines: List<String>, ink: CardInk) {
     if (open) for (line in lines) PhoneText(line, 13.5f, color = ink.secondary, modifier = Modifier.padding(start = 12.dp))
 }
 
-/** The answers in place: the Mac's buttons, its "until I'm back", its note, and the typed answer's box. */
+/**
+ * The Mac's buttons, as the phone lays them out: the gateway's No and Yes side by side (the fingerprint line over them
+ * where the Yes takes it), any further option under them, then "until I'm back" (PHN-610); other choices one under
+ * another, the first dark.
+ */
 @Composable
 private fun Answers(vm: FerbViewModel, q: Question, busy: Boolean, ink: CardInk) {
-    val m = q.shown
     val choices = q.choices
     val act = { input: AnswerInput -> if (busy) null else ({ vm.answer(q.approvalId, input); Unit }) }
     if (q.yesNo) {
@@ -207,21 +309,9 @@ private fun Answers(vm: FerbViewModel, q: Question, busy: Boolean, ink: CardInk)
     } else {
         choices.forEachIndexed { i, c -> Pill(c.label, kind = if (i == 0) PillKind.BLACK else PillKind.GREY, height = 44.dp, onClick = act(c.input)) }
     }
-    m?.note?.let { PhoneText(it, 13f, color = ink.secondary) }
-    // FERB.app's box: his own words (a question without choices, or a task's question beside its choices)
-    if (choices.isEmpty() || m?.answerBox == "answer") {
-        var words by remember(q.approvalId) { mutableStateOf("") }
-        DarkField(words, { words = it }, m?.field ?: stringResource(R.string.question_answer_hint), ink)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (choices.isEmpty()) {
-                Pill(m?.decline ?: stringResource(R.string.question_skip), kind = PillKind.GREY, fill = false, height = 44.dp, onClick = act(AnswerInput.Words("")))
-            }
-            Pill(m?.send ?: stringResource(R.string.question_send), Modifier.weight(1f), height = 44.dp,
-                onClick = if (busy || words.isBlank()) null else ({ vm.answer(q.approvalId, AnswerInput.Words(words.trim())); words = "" }))
-        }
-    }
 }
 
+/** FERB.app's typed box: his own words, up to four lines. */
 @Composable
 private fun DarkField(value: String, onChange: (String) -> Unit, hint: String, ink: CardInk) {
     Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(ink.fill, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -234,41 +324,11 @@ private fun DarkField(value: String, onChange: (String) -> Unit, hint: String, i
 /**
  * A hidden input in the box (PHN-109, PHN-110, PHN-502): the value goes straight to the Mac on the sealed path and is
  * kept nowhere (plain remember, never saved state; cleared when sent and when the box goes); the screen stays out of
- * screenshots while the field shows ([FerbViewModel.hiddenShown]). A code takes the lab's own keypad, so the system
- * keyboard never sees it; a password or other secret the system keyboard in its password mode.
+ * screenshots while the field shows ([FerbViewModel.hiddenShown]). A password or other secret takes the system keyboard
+ * in its password mode; a code the lab's own keypad (above), so the system keyboard never sees it.
  */
 @Composable
-private fun Hidden(vm: FerbViewModel, q: Question, busy: Boolean, ink: CardInk) {
-    val m = q.shown
-    DisposableEffect(q.approvalId) {
-        vm.hiddenShown(q.approvalId, true)
-        onDispose { vm.hiddenShown(q.approvalId, false) }
-    }
-    val decline = m?.decline ?: stringResource(R.string.private_decline)
-    val sendWord = m?.send ?: stringResource(R.string.private_send)
-    if (q.isCode) {
-        val digits = remember(q.approvalId) { CharArray(MAX_CODE) }
-        var count by remember(q.approvalId) { mutableIntStateOf(0) }
-        DisposableEffect(q.approvalId) { onDispose { digits.fill('\u0000'); count = 0 } }
-        SecretCodeBoxes(count, length = maxOf(6, minOf(MAX_CODE, count + 1)))
-        SecretKeypad(Modifier.background(ink.fill, RoundedCornerShape(14.dp)), bottomInset = 0.dp, onKey = { k ->
-            if (k == "⌫") { if (count > 0) { count--; digits[count] = '\u0000' } } else if (count < MAX_CODE) { digits[count] = k[0]; count++ }
-        })
-        PrivateLine(ink)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Pill(decline, kind = PillKind.GREY, fill = false, height = 44.dp, onClick = if (busy) null else ({ vm.answer(q.approvalId, AnswerInput.Words("")) }))
-            Pill(sendWord, Modifier.weight(1f), height = 44.dp, onClick = if (busy || count == 0) null else ({
-                // the digits go into the library's SecretInput one by one and this array is zeroed at once (kb PHN-536)
-                val n = count
-                count = 0
-                vm.answerHidden(q.approvalId, digits, n)
-                Unit
-            }))
-        }
-        return
-    }
-    val field = remember(q.approvalId) { TextFieldState() }
-    DisposableEffect(q.approvalId) { onDispose { field.clearText() } }
+private fun SecretField(field: TextFieldState, hint: String, ink: CardInk) {
     Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(ink.fill, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp)) {
         BasicSecureTextField(
             field, Modifier.fillMaxWidth().semantics { contentDescription = "Private answer" },
@@ -276,21 +336,7 @@ private fun Hidden(vm: FerbViewModel, q: Question, busy: Boolean, ink: CardInk) 
             keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
             cursorBrush = SolidColor(ink.primary),
         )
-        if (field.text.isEmpty()) PhoneText(m?.field ?: stringResource(R.string.private_field), 16f, color = ink.faint)
-    }
-    PrivateLine(ink)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Pill(decline, kind = PillKind.GREY, fill = false, height = 44.dp,
-            onClick = if (busy) null else ({ field.clearText(); vm.answer(q.approvalId, AnswerInput.Words("")) }))
-        Pill(sendWord, Modifier.weight(1f), height = 44.dp, onClick = if (busy || field.text.isEmpty()) null else ({
-            // read character by character (no String of it here), the field cleared, the copy zeroed by the view model
-            // once its units are in the library's SecretInput (kb PHN-536)
-            val t = field.text
-            val chars = CharArray(t.length) { t[it] }
-            field.clearText()
-            vm.answerHidden(q.approvalId, chars, chars.size)
-            Unit
-        }))
+        if (field.text.isEmpty()) PhoneText(hint, 16f, color = ink.faint)
     }
 }
 

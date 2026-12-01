@@ -160,18 +160,20 @@ final class ParityTests: XCTestCase {
         XCTAssertGreaterThan(checked, 20)
     }
 
-    // decision: PHN-725
+    // decision: PHN-725, APP-1156
     func testAOneLinePartTaskRunsInTheWorkRowWithWhatItDoesNow() throws {
         let v = try view([message("m1", "r1", "search online and then tell"),
                           entry("p1", "plan", "r1", ["text": "I’ll research it.", "plan_line": "I’ll research it.", "lines": [String](),
                                                      "name": "Research automation detection"], task: "t-1")])
         let r = try XCTUnwrap(RunningModel.of(v))
-        XCTAssertEqual(r.words.lead, "1 active task")
+        XCTAssertEqual(r.words.text, "1 active task")
         XCTAssertTrue(r.running)
         XCTAssertEqual(r.tasks.first?.title, "Research automation detection")
         XCTAssertEqual(r.tasks.first?.line, "Starting task…")
         XCTAssertEqual(r.tasks.first?.taskId, "t-1")
-        XCTAssertNotNil(r.since)
+        // FERB.app's WorkRowWords, with no time
+        XCTAssertEqual(WorkWords.of(active: 2, paused: 1, kept: 1).text, "2 active tasks · 1 paused · 1 kept going")
+        XCTAssertEqual(WorkWords.of(active: 0, paused: 1, kept: 1).text, "1 paused task · 1 kept going")
     }
 
     // decision: PHN-726
@@ -319,14 +321,14 @@ final class ParityTests: XCTestCase {
 
     // decision: PHN-723, PHN-725
     func testGoldenTheSitesRowTheWorkRowAndAShortView() throws {
-        let r = RunningUi(words: .of(active: 3, paused: 0, kept: 0), running: true, since: Date(timeIntervalSince1970: 1_767_340_800 - 42),
+        let r = RunningUi(words: .of(active: 3, paused: 0, kept: 0), running: true,
                           tasks: [RunTask(entry: "m1", taskId: "t-1", title: "Research automation detection", line: "Searching for extension detection", waiting: false, paused: false),
                                   RunTask(entry: "m2", taskId: "t-2", title: "Compare desk prices", line: "Reading the Flexispot page", waiting: false, paused: false),
                                   RunTask(entry: "m3", taskId: "t-3", title: "Book the dentist", line: "Starting task…", waiting: false, paused: false)])
         let pic = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 24)).image { c in UIColor.systemBlue.setFill(); c.fill(CGRect(x: 0, y: 0, width: 40, height: 24)) }
         shot(VStack(spacing: 24) {
             SitesChip(sites: hosts, onOpen: { _ in }, onAll: {})
-            ActiveWorkRow(words: r.words, running: true, since: r.since,
+            ActiveWorkRow(words: r.words, running: true,
                           tasks: r.tasks.enumerated().map { i, t in WorkTask(id: t.entry, title: t.title, line: t.line, picture: i < 2 ? pic : nil) },
                           onPicture: { _ in }, onMore: {}, onViewTasks: {})
             TaskShortView(task: WorkTask(id: "t-1", title: "Research automation detection", line: "Searching for extension detection"),
@@ -481,7 +483,7 @@ final class ParityTests: XCTestCase {
         // the Mac's live status says what runs elsewhere (kb PHN-792)
         let r = try XCTUnwrap(RunningModel.of(v, status: running([StatusTask(taskId: "t-9", name: "Morning news", goal: "Read the news",
                                                                               startedAt: nil, held: false)])))
-        XCTAssertEqual(r.words.lead, "1 active task")
+        XCTAssertEqual(r.words.text, "1 active task")
         XCTAssertEqual(r.tasks.map(\.title), ["Morning news"])
     }
 
@@ -509,10 +511,10 @@ final class ParityTests: XCTestCase {
         // one the Mac runs that this chat doesn't show counts; the Tasks tab's list only says it is paused
         let elsewhere = [StatusTask(taskId: "t-2", name: "Morning news", goal: "Read the news", startedAt: nil, held: false)]
         let r = try XCTUnwrap(RunningModel.of(done, status: running(elsewhere), mac: stale))
-        XCTAssertEqual(r.words.lead, "1 active task")
+        XCTAssertEqual(r.words.text, "1 active task")
         XCTAssertEqual(r.tasks.map(\.taskId), ["t-2"])
         let paused = try XCTUnwrap(RunningModel.of(done, status: running(elsewhere), mac: [macRow("t-2", "paused")]))
-        XCTAssertEqual(paused.words.lead, "1 paused task")
+        XCTAssertEqual(paused.words.text, "1 paused task")
     }
 
     private func states() -> some View {
@@ -633,6 +635,23 @@ final class ParityTests: XCTestCase {
         shot(QuestionBox(model: m, approvalId: q.approvalId, title: q.title, reason: nil).environment(\.questions, [q]), "question-link")
         shot(QuestionBox(model: m, approvalId: q.approvalId, title: q.title, reason: nil, basisShownAtFirst: true).environment(\.questions, [q]),
              "question-link-open")
+    }
+
+    /// kb PHN-855 (owner 2026-12-01, the password card: "Why tf you cant keep these devices aligned???"): the private
+    /// input and a check as they reach the phone live (the stored entry with the Mac's status, engine/fixtures/
+    /// question-cards): the Mac's header, the task's title, the question, the task's reason, the page's ask, the field,
+    /// the Mac's buttons; the phone adds only its private line.
+    // decision: PHN-855
+    func testGoldenThePrivateInputAndACheckReadAsTheMacsCard() throws {
+        let rig = Rig()
+        defer { rig.tearDown() }
+        let m = rig.model()
+        for name in ["secret", "code", "sink"] {
+            let q = QuestionCards.question(QuestionCards.named(name))
+            XCTAssertFalse(q.lines.isEmpty, name)
+            shot(QuestionBox(model: m, approvalId: q.approvalId, title: q.title, reason: nil).environment(\.questions, [q]),
+                 "question-card-\(name)", height: name == "code" ? 1000 : 874)
+        }
     }
 
     private func answerEntry(_ id: String, _ request: String, _ of: String, _ text: String, lines: [String], note: String?, status: String) -> [String: Any] {

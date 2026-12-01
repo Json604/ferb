@@ -439,9 +439,15 @@ def build_index(src, c):
         first_text = None
         decided_kind = None
         model_ms = 0
+        ready, start_steps = None, None
         for s in trns:
             o = turn_out.get(s["id"], {})
             tm = obj(o.get("timing"))
+            call = obj(tm.get("call"))
+            # ORCH-781: the front door's run took a program started ahead, or why not (the first turn that says)
+            if ready is None and isinstance(call.get("ready_program"), dict):
+                ready = call["ready_program"]
+                start_steps = obj(call.get("start_steps_ms")) or None
             if first_text is None and num(tm.get("first_text_ms")) is not None:
                 first_text = tm["first_text_ms"]
             model_ms += num(obj(tm.get("steps_ms")).get("model_call")) or 0
@@ -459,6 +465,7 @@ def build_index(src, c):
             "ended": ended_of(decided_kind, r["_jk"], err, n_tasks.get(rid, 0)), "tasks": n_tasks.get(rid, 0),
             "error": err, "span_ids": [s["id"] for s in sp],
             "prepare_ms": num(prep_out.get(preps[0]["id"], {}).get("total_ms")) if preps else None,
+            "ready": ready, "start_steps": start_steps,
         }
     order = sorted(out, key=lambda k: out[k]["ts"], reverse=True)
     return {"requests": out, "order": order, "tasks": tasks}
@@ -648,6 +655,98 @@ class App:
         res = {"groups": out, "resources": self.resources(q.get("src")),
                "took_ms": round((time.perf_counter() - t0) * 1000)}
         return res
+
+    def ready_view(self, q):
+        """ORCH-781: the front door's ready programs, for the owner's own measurement: each front-door message (a
+        ready program used or a fresh start and why, its age and trigger, the start's steps, first text, tokens),
+        each Codex warm-up (timing, tokens), and each program that waited (memory and CPU each minute, its end)."""
+        t0 = time.perf_counter()
+        msgs = []
+        for r in self.all_requests(q.get("src")):
+            f = r.get("ready")
+            if not isinstance(f, dict):
+                continue
+            steps = r.get("start_steps") or {}
+            msgs.append({
+                "rid": r["rid"], "src": r["src"], "at": r["at"], "text": (r["text"] or "")[:160],
+                "runtime": r["runtimes"][0] if r["runtimes"] else None, "taken": bool(f.get("taken")),
+                "reason": f.get("reason") or ("taken" if f.get("taken") else "none"), "why": f.get("why"),
+                "age_ms": num(f.get("age_ms")), "trigger": f.get("trigger"), "id": f.get("id"),
+                "start_steps": steps, "start_ms": sum(num(v) or 0 for v in steps.values()) if steps else None,
+                "first_text_ms": r["first_text_ms"], "ttft_ms": r["ttft_ms"], "total_ms": r["total_ms"],
+                "tokens": r["tokens"],
+            })
+        groups = {}
+        for m in msgs:
+            for key in ((m["runtime"] or "?", m["taken"]), ("*", m["taken"])):
+                groups.setdefault(key, []).append(m)
+        compare = []
+        for (rt, taken), ms in sorted(groups.items(), key=lambda kv: (kv[0][0] != "*", kv[0][0], not kv[0][1])):
+            compare.append({
+                "runtime": rt, "taken": taken, "count": len(ms),
+                "first_med": median(m["first_text_ms"] for m in ms),
+                "first_p90": pct((m["first_text_ms"] for m in ms), 90),
+                "start_med": median(m["start_ms"] for m in ms), "total_med": median(m["total_ms"] for m in ms),
+                "cached": sum((m["tokens"] or {}).get("cached", 0) for m in ms),
+                "in": sum((m["tokens"] or {}).get("in", 0) for m in ms),
+            })
+        reasons = {}
+        for m in msgs:
+            reasons[m["reason"]] = reasons.get(m["reason"], 0) + 1
+        warm, programs = [], []
+        for s in self.chosen(q.get("src")):
+            try:
+                c = s.connect()
+            except SourceError:
+                continue
+            try:
+                if not s.has(c, "spans", "kind", "input_json", "output_json", "parent_id"):
+                    continue
+                for sid, st, en, inp, out in c.execute(
+                        "SELECT id, started_at, ended_at, input_json, output_json FROM spans "
+                        "WHERE kind = 'model.usage' AND json_extract(input_json, '$.warm_up') = 1 "
+                        "ORDER BY started_at DESC LIMIT 2000"):
+                    o, i = obj(loads(out)), obj(loads(inp))
+                    warm.append({"src": s.id, "at": st, "runtime": i.get("runtime"), "id": o.get("ready_id"),
+                                 "status": o.get("status"), "instructions": o.get("instructions"),
+                                 "thread_ms": num(o.get("thread_ms")), "first_text_ms": num(o.get("first_text_ms")),
+                                 "total_ms": num(o.get("total_ms")), "in": num(o.get("input_tokens")),
+                                 "cached": num(o.get("cached_input_tokens")), "out": num(o.get("output_tokens")),
+                                 "error": o.get("error")})
+                samples = {}
+                for pid, n, mres, ares, mfp, cpu in c.execute(
+                        "SELECT parent_id, count(*), max(json_extract(output_json, '$.resident_bytes')), "
+                        "avg(json_extract(output_json, '$.resident_bytes')), "
+                        "max(json_extract(output_json, '$.footprint_bytes')), "
+                        "sum(json_extract(output_json, '$.cpu_s')) FROM spans "
+                        "WHERE kind = 'runtime.ready.sample' GROUP BY parent_id"):
+                    samples[pid] = {"samples": n, "max_resident": mres, "avg_resident": ares, "max_footprint": mfp,
+                                    "cpu_s": cpu}
+                for sid, st, en, inp, out in c.execute(
+                        "SELECT id, started_at, ended_at, input_json, output_json FROM spans "
+                        "WHERE kind = 'runtime.ready' ORDER BY started_at DESC LIMIT 2000"):
+                    i, o = obj(loads(inp)), obj(loads(out))
+                    sm = samples.get(sid, {})
+                    age = num(o.get("age_ms"))
+                    programs.append({"src": s.id, "at": st, "ended_at": en, "runtime": i.get("runtime"),
+                                     "id": i.get("id"), "trigger": i.get("trigger"), "model": i.get("model"),
+                                     "effort": i.get("effort"), "why": o.get("why") if en else "(waiting or lost)",
+                                     "age_ms": age, **sm,
+                                     "cpu_per_min": round(sm["cpu_s"] * 60000 / age, 3)
+                                     if sm.get("cpu_s") is not None and age else None})
+            except sqlite3.Error:
+                continue
+            finally:
+                c.close()
+        ends = {}
+        for p in programs:
+            ends[p["why"]] = ends.get(p["why"], 0) + 1
+        page = max(1, int(q.get("page") or 1))
+        return {"compare": compare, "reasons": reasons, "messages": msgs[(page - 1) * PAGE:page * PAGE],
+                "total": len(msgs), "page": page, "pages": max(1, -(-len(msgs) // PAGE)),
+                "warm_ups": warm[:200], "warm_total": len(warm), "programs": programs[:200],
+                "program_total": len(programs), "ends": ends,
+                "took_ms": round((time.perf_counter() - t0) * 1000)}
 
     def resources(self, sid):
         days = {}
@@ -996,6 +1095,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "/api/task": lambda: app.task_detail(query),
             "/api/span": lambda: app.span_detail(query),
             "/api/summary": lambda: app.summary_view(query),
+            "/api/ready": lambda: app.ready_view(query),
         }
         try:
             if u.path == "/":
@@ -1129,7 +1229,7 @@ a{color:var(--accent)}
 .mono{font-family:var(--mono);font-size:12px}
 </style></head>
 <body>
-<header><b>FERB records</b><nav id="nav"><a href="#/requests">Requests</a><a href="#/tasks">Tasks</a><a href="#/summary">Summary</a><a href="#/sources">Sources</a></nav><span class="ro">read-only · local</span></header>
+<header><b>FERB records</b><nav id="nav"><a href="#/requests">Requests</a><a href="#/tasks">Tasks</a><a href="#/summary">Summary</a><a href="#/ready">Ready programs</a><a href="#/sources">Sources</a></nav><span class="ro">read-only · local</span></header>
 <main id="main"><div class="empty">Loading…</div></main>
 <script>
 "use strict";
@@ -1552,6 +1652,40 @@ async function viewSummary(q) {
     h('h3', {}, 'By runtime'), byRt, h('h3', {}, 'By day'), byDay, h('h3', {}, 'Daemon resources by day (resource_samples)'), res);
 }
 
+// ---------------------------------------------------------------- ready programs (ORCH-781)
+async function viewReady(q) {
+  setNav('ready');
+  const d = await api('ready', q);
+  const yes = t => t ? h('span', {class: 'ok'}, 'ready program') : h('span', {class: 'muted'}, 'fresh start');
+  const cmp = h('table', {}, h('thead', {}, h('tr', {}, ['runtime', 'program', 'messages', 'first text median', 'first text p90', 'start median', 'total median', 'in', 'cached'].map(x => h('th', {}, x)))),
+    h('tbody', {}, d.compare.map(x => h('tr', {style: x.runtime === '*' ? 'font-weight:600' : ''}, h('td', {}, x.runtime === '*' ? 'all' : x.runtime), h('td', {}, yes(x.taken)),
+      h('td', {class: 'n'}, x.count), h('td', {class: 'n'}, fmtMs(x.first_med)), h('td', {class: 'n'}, fmtMs(x.first_p90)), h('td', {class: 'n'}, fmtMs(x.start_med)),
+      h('td', {class: 'n'}, fmtMs(x.total_med)), h('td', {class: 'n'}, fmtTok(x.in)), h('td', {class: 'n'}, fmtTok(x.cached))))));
+  const chips = obj => h('div', {class: 'chips'}, Object.entries(obj).map(([k, v]) => h('div', {class: 'chip'}, h('span', {}, k), v)));
+  const msgs = h('table', {}, h('thead', {}, h('tr', {}, ['time', 'message', 'runtime', 'program', 'why not', 'its age', 'started by', 'start', 'start steps', 'first text', 'ttft', 'in', 'cached', 'out'].map(x => h('th', {}, x)))),
+    h('tbody', {}, d.messages.map(m => h('tr', {class: 'click', onclick: () => go('/request/' + m.src + '/' + m.rid)},
+      h('td', {class: 'n'}, fmtTime(m.at)), h('td', {class: 'msg'}, h('div', {class: 'clip'}, m.text)), h('td', {}, m.runtime || '—'), h('td', {}, yes(m.taken)),
+      h('td', {}, m.taken ? '' : (m.why || m.reason)), h('td', {class: 'n'}, fmtMs(m.age_ms)), h('td', {}, m.trigger || '—'), h('td', {class: 'n'}, fmtMs(m.start_ms)),
+      h('td', {class: 'mono'}, Object.entries(m.start_steps || {}).map(([k, v]) => k + ' ' + Math.round(v)).join(' · ')),
+      h('td', {class: 'n'}, fmtMs(m.first_text_ms)), h('td', {class: 'n'}, fmtMs(m.ttft_ms)),
+      h('td', {class: 'n'}, fmtTok((m.tokens || {}).in)), h('td', {class: 'n'}, fmtTok((m.tokens || {}).cached)), h('td', {class: 'n'}, fmtTok((m.tokens || {}).out))))));
+  const warm = d.warm_ups.length ? h('table', {}, h('thead', {}, h('tr', {}, ['time', 'program', 'status', 'instructions', 'thread', 'first text', 'total', 'in', 'cached', 'out'].map(x => h('th', {}, x)))),
+    h('tbody', {}, d.warm_ups.map(w => h('tr', {}, h('td', {class: 'n'}, fmtTime(w.at)), h('td', {}, w.id || '—'), h('td', {class: w.status === 'completed' ? 'ok' : 'err'}, w.status, w.error ? ' · ' + w.error : ''),
+      h('td', {}, w.instructions || '—'), h('td', {class: 'n'}, fmtMs(w.thread_ms)), h('td', {class: 'n'}, fmtMs(w.first_text_ms)), h('td', {class: 'n'}, fmtMs(w.total_ms)),
+      h('td', {class: 'n'}, fmtTok(w.in)), h('td', {class: 'n'}, fmtTok(w.cached)), h('td', {class: 'n'}, fmtTok(w.out)))))) : h('div', {class: 'muted'}, 'No warm-ups recorded.');
+  const progs = d.programs.length ? h('table', {}, h('thead', {}, h('tr', {}, ['started', 'program', 'runtime', 'model', 'started by', 'waited', 'ended because', 'samples', 'max memory (resident)', 'avg memory', 'CPU while waiting', 'CPU per min'].map(x => h('th', {}, x)))),
+    h('tbody', {}, d.programs.map(p => h('tr', {}, h('td', {class: 'n'}, fmtTime(p.at)), h('td', {}, p.id), h('td', {}, p.runtime), h('td', {}, [p.model, p.effort].filter(Boolean).join(' · ')),
+      h('td', {}, p.trigger), h('td', {class: 'n'}, fmtMs(p.age_ms)), h('td', {}, p.why), h('td', {class: 'n'}, p.samples ?? 0), h('td', {class: 'n'}, fmtBytes(p.max_resident)),
+      h('td', {class: 'n'}, fmtBytes(p.avg_resident == null ? null : Math.round(p.avg_resident))), h('td', {class: 'n'}, p.cpu_s == null ? '—' : p.cpu_s.toFixed(2) + ' s'),
+      h('td', {class: 'n'}, p.cpu_per_min == null ? '—' : p.cpu_per_min.toFixed(2) + ' s'))))) : h('div', {class: 'muted'}, 'No ready programs recorded.');
+  put(h('div', {class: 'bar'}, await srcSelect(q.src, v => go('/ready', {src: v})), h('span', {class: 'muted'}, d.took_ms + ' ms · front-door messages only')),
+    h('h3', {}, 'Ready program against fresh start'), cmp,
+    h('h3', {}, 'Why a message started fresh'), chips(d.reasons),
+    h('h3', {}, `Front-door messages (${d.total})`), msgs, pager({page: d.page, pages: d.pages, total: d.total, took_ms: d.took_ms}, q, '/ready'),
+    h('h3', {}, `Codex warm-ups (${d.warm_total}) — model calls, never counted as messages`), warm,
+    h('h3', {}, `Programs started ahead (${d.program_total})`), chips(d.ends), progs);
+}
+
 // ---------------------------------------------------------------- sources
 async function viewSources() {
   setNav('sources');
@@ -1574,6 +1708,7 @@ async function render() {
     else if (parts[0] === 'task' && parts.length >= 3) await viewTask(parts[1], parts.slice(2).join('/'));
     else if (parts[0] === 'tasks') await viewTasks(q);
     else if (parts[0] === 'summary') await viewSummary(q);
+    else if (parts[0] === 'ready') await viewReady(q);
     else if (parts[0] === 'sources') await viewSources();
     else await viewRequests(q);
   } catch (e) { fail(e); }

@@ -18,11 +18,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,10 +32,9 @@ import com.ferb.design.FerbIcon
 import com.ferb.design.FerbIcons
 import com.ferb.design.FerbType
 import com.ferb.design.Ink
-import kotlinx.coroutines.delay
 
 // The work row above the message box (kb PHN-725; FERB.app ChatBody.swift WorkRowView, TaskActivityBubble.swift):
-// "1 active task · 0:42 · 1 paused", the round live pictures of the first two tasks with their amber ring and dot,
+// "1 active task · 1 paused" (no time, APP-1156), the round live pictures of the first two tasks with their amber ring and dot,
 // "+N" for the rest, and "View tasks". A picture opens the task's short view: the larger picture, its title, what it
 // is doing now, and the way to watch it full screen or stop it.
 
@@ -55,47 +49,34 @@ data class WorkTask(
     val picture: ImageBitmap? = null,
 )
 
-/** The row's words either side of its time (FERB.app's WorkRowWords): "1 active task" … "1 paused · 1 kept going". */
-data class WorkWords(val lead: String, val trail: String) {
+/** The row's words (FERB.app's WorkRowWords): "1 active task" … "1 active task · 1 paused · 1 kept going"; no time. */
+data class WorkWords(val text: String) {
     companion object {
         fun of(active: Int, paused: Int, kept: Int): WorkWords {
             fun tasks(n: Int) = if (n == 1) "task" else "tasks"
-            val rest = buildList {
+            return WorkWords(buildList {
+                if (active > 0) add("$active active ${tasks(active)}")
                 if (paused > 0) add(if (active > 0) "$paused paused" else "$paused paused ${tasks(paused)}")
                 if (kept > 0) add("$kept kept going")
-            }
-            return if (active > 0) WorkWords("$active active ${tasks(active)}", rest.joinToString(" · "))
-            else WorkWords(rest.joinToString(" · "), "")
+            }.joinToString(" · "))
         }
     }
 }
 
-/** SwiftUI's `.timer` text: "0:42", "12:05", "1:02:03". */
-fun elapsed(seconds: Long): String {
-    val s = maxOf(0L, seconds)
-    val h = s / 3600
-    val m = (s % 3600) / 60
-    val r = s % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, r) else "%d:%02d".format(m, r)
-}
-
 /**
- * The work row (FERB.app's WorkRowView): the running mark (a paused glyph when nothing runs), its words, the time since
- * the longest-running active task started ([since], epoch ms; ticking once a second in this text alone), the round
- * pictures and "View tasks". [now] fixes the clock (screenshots).
+ * The work row (FERB.app's WorkRowView): the running mark (a paused glyph when nothing runs), its words (no time,
+ * APP-1156), the round pictures and "View tasks".
  */
 @Composable
 fun ActiveWorkRow(
     words: WorkWords,
     running: Boolean,
-    since: Long?,
     tasks: List<WorkTask>,
     onPicture: (WorkTask) -> Unit,
     onMore: () -> Unit,
     onViewTasks: () -> Unit,
     modifier: Modifier = Modifier,
     viewTasks: String = "View tasks",
-    now: Long? = null,
 ) {
     val ink = LocalSkyInk.current
     Row(
@@ -107,10 +88,7 @@ fun ActiveWorkRow(
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (running) RunningArc(16.dp, ink.top) else PausedGlyph(15.dp)
             Box(Modifier.weight(1f, fill = false)) {
-                Ticking(since.takeIf { running }, now) { time ->
-                    val words = listOfNotNull(words.lead, time, words.trail.ifEmpty { null }).joinToString(" · ")
-                    PhoneText(words, 14f, FerbType.Medium, ink.low, maxLines = 1)
-                }
+                PhoneText(words.text, 14f, FerbType.Medium, ink.low, maxLines = 1)
             }
             for (t in tasks.take(2)) RoundPicture(t, 30.dp, Modifier.pressable({ onPicture(t) }, label = "Live preview of ${t.title}"))
             if (tasks.size > 2) {
@@ -122,24 +100,6 @@ fun ActiveWorkRow(
             PhoneText(viewTasks, 14f, FerbType.Semibold, ink.top, maxLines = 1)
         }
     }
-}
-
-/**
- * The time since [since] (epoch ms) as [format] says it (`.timer`'s words unless told), again each second in this text
- * alone; null: no time.
- */
-@Composable
-private fun Ticking(since: Long?, fixed: Long?, format: (Long) -> String = ::elapsed, content: @Composable (String?) -> Unit) {
-    if (since == null) { content(null); return }
-    val clock = fixed ?: LocalCardClock.current
-    var now by remember { mutableLongStateOf(clock ?: System.currentTimeMillis()) }
-    if (clock == null) LaunchedEffect(since) {
-        while (true) {
-            now = System.currentTimeMillis()
-            delay(1000 - now % 1000)
-        }
-    }
-    content(format((now - since) / 1000))
 }
 
 /** A paused task's mark where a running one has its spinner (FERB.app's PausedGlyph). */

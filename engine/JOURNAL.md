@@ -17983,3 +17983,178 @@ sources de-duplicated, a summary per day and runtime, the sources.
 **Evidence.** test_dash.py (6: lists, the tree, combined tasks, token and Host refusal); a read-only run on his five
 databases (780 messages, 1,062 tasks; 2-7 ms lists, 195 ms for a 1,357-span message), before and after listings of the
 archives unchanged.
+
+## 2026-12-01 · 338 · The front door's program is ready on typing, opening FERB or an AI change; Claude Code too; Codex's warm-up trial (ORCH-781, T-1363)
+
+**Why.** The owner (ORCH-781, superseding ORCH-764): a program started ahead "as soon as i start typying, change AI,
+open ferb", kept 15 minutes, and a trial of Codex's message sent on program start that he measures himself. Each message
+stays a fresh conversation.
+
+**What.**
+- ferb-runtimes `ready.rs`: the shared parts: IDLE_S 900 (Codex's, agy's and Claude Code's spares; was 300), the
+  triggers (typing, opened, ai_changed, after_message), the end reasons (taken, idle, settings_changed,
+  sign_in_changed, crashed, still_starting, warming_up, ferb_quit), the message's fact, and `ReadyLog` (the daemon's,
+  through `codex::Caches::ready`). `Adapter::prepare(with_token, trigger)`; `ProcControl::pid`.
+- Claude Code spare (`claude/spare.rs`, RUN-501): today's program with no `--mcp-config` (its relay registration made
+  under the run id it lends the run), `initialize` answered. The taking run writes its token file as today, then
+  `mcp_set_servers` with FERB's tool server exactly as `--mcp-config` names it (`Client::set_mcp_servers`: errors or a
+  server not added fail it), then the message. Why it avoids ORCH-744: no tool server exists before the run's token.
+  Taken only alive, under 15 minutes, with the call's command line, environment (but its relay address) and tool
+  server, and FERB's Claude sign-in marker unchanged; else ended and a fresh start. A spare still starting races a
+  fresh start (`begin`, first ready wins). A spare that fails at the take falls back to a fresh start, no failure
+  shown. `options` split into `options_with` (a stand-in relay address for the key) and `mcp_servers`.
+- Codex (RUN-502): the warm-up trial in `codex/spare.rs`: after `initialize`, thread/start (today's ephemeral
+  isolation, `baseInstructions` the front door's instructions as its last Codex run had them, `Caches::front_system`;
+  empty before any) and turn/start ("Reply with one word: ready", effort low); its answers and notifications are
+  dropped by the spare; taken only after its turn ended; a message earlier starts fresh (reason warming_up) and ends
+  the spare; the run's request ids continue after the warm-up's (`Ready::last_id`). `[runtimes] codex_warm_up = false`
+  turns it off (default on; `Build::warm_up`). Rate: one model call per Codex front-door spare started, so about one
+  per front-door message plus one per typing/opening/AI change with none ready (at most every 30 s from the app).
+- One front-door spare per pool (Codex, agy, Claude): a fill or take with other settings ends the kept one
+  (settings_changed). `Caches::end_except` ends the other runtimes' (Factory::retire).
+- Triggers (RUN-503): `runtimes.prepare` takes `trigger` ("typing" default, "opened"; anything else is typing);
+  FERB.app's `ownerOpened()` (the owner opening the notch himself) sends "opened", typing sends "typing", one call per
+  30 s for both (`readyFrontDoor`); `runtimes.use` and `runtimes.model` call `front_door_changed` (retire, then
+  prepare "ai_changed"; skipped by a factory whose `readies_ahead` is false: the Python recordings' scripted one);
+  after each message ("after_message", Codex/agy/Claude refill). FERB.app's launch alone starts nothing (the owner
+  opening it does). `takes_spares` adds Claude.
+- Logging (RUN-503): ferbd `compose/ready.rs` writes `runtime.ready` spans (runtime, id, trigger, model, effort, pid;
+  end: why, age_ms, samples), `runtime.ready.sample` each minute under it (process tree's resident size via
+  `MacReadings::resident`, footprint, CPU since the last sample, processes), and the warm-up as `model.usage`
+  (`warm_up: true`, role front_door_warm_up) under the program's span, never under a model.turn. The message's
+  `timing.call.ready_program` (ferb-worker) carries taken/why/reason/id/age/trigger beside `start_steps_ms`.
+  tools/ferb-dash: a "Ready programs" view (ready against fresh by runtime, why fresh, each front-door message, the
+  warm-ups, each program with memory and CPU and its end).
+- ferb-rpc classes.rs and fixtures/phone/classes.json: runtimes.prepare's description ("as the owner types or opens
+  FERB; no model call but Codex's warm-up trial").
+
+**Owner-facing words.** None added (the dashboard's labels are the owner's own tool, not FERB.app).
+
+**Evidence.** A sandboxed lab on the pinned Claude Code 2.1.310 (no network but 127.0.0.1, no Keychain, a fake
+upstream; no model call): `initialize` 110-372 ms; `mcp_set_servers` answered `{"added": ["ferb"], "errors": {}}` in
+53-80 ms; the tool server started only at that request; the model request carried `mcp__ferb__ping`, and its body
+equalled a `--mcp-config` start's (metadata aside), twice each way. Tests: ferb-runtimes claude_spare (7: own tools and
+token, one program per message, model/effort/tools/sign-in refused and ended, crashed and refused-server fall back,
+a spare still starting never holds the message, idle and stop, no spares), codex_spare (14: the warm-up and its own
+thread and ids, a message during the warm-up, the other-settings rule rewritten), agy (17), ferb-daemon b_runtimes (14:
+opened trigger, AI change retires and readies), ferbd compose::ready (spans, samples on the paused clock, warm-up
+span), test_dash.py (7), swift TypingWordTests (2, run sandboxed and offline on copied SwiftPM checkouts). Shown failing
+with each part removed: the tool server given at the take, the race with a fresh start, the sign-in check (Claude);
+the warm-up and its refusal of an early message (Codex); the AI change's readying (daemon); the dashboard's message
+fact. Not shown failing with its part removed: the store's samples (ferbd compose::ready).
+
+**Unverified.** Live (LIVE-1248). FERB's real bridge (`ferb mcp`) given by `mcp_set_servers` under the real daemon;
+that the real Codex 0.166 runs a warm-up thread whose MCP server fails (no token yet) without failing the thread, and
+that a later thread in the same app-server starts its own MCP server with the run's token (believed per thread, not
+run); the memory/CPU sampler on real processes (unit test with a fake tree only); FERB.app's "opened" moment in the
+real app (Swift test only); `ferb stats` places the warm-up's usage under "other".
+
+## 2026-12-01 · 339 · A task waits on the owner only with a question he can answer; "Picking up …"; no work-row timer (ORCH-783, ORCH-782, APP-1158)
+
+**Why.** Live 2026-11-27 (task 7d8e3e00, read by the coordinator in the owner's store): the worker's in-place question
+(ap-d51153e1d69c) was refused at 10:23:20 as the owner redirected; at 10:23:21 the task ended `needs_user` ("I need
+your answer to finish this task. …") with nothing open, and stayed "waiting on you" four days; two 2026-11-23 tasks
+ended the same without asking anything. On 2026-12-01 the front door, shown it with no date or question, continued it
+with no word in chat, and the work row counted "97:03:13". The owner approved (a)-(d): "yes to all".
+
+**Root cause.** owner_wait.rs `ask_in_place` turned a refused question (reply `denied`) into `Err(false)`, the attempt
+(attempt.rs, the `ask` branch and keep-or-go-on's `Unanswered`) returned an outcome `needs_user`, and tree.rs `final_`
+mapped every `NeedsUser` outcome to status `needs_user`, falling back to the worker's summary as "the question" when
+none was asked.
+
+**What.**
+- (a) tree.rs `final_` (the one end every route takes; a card task never ends needs_user): `needs_user` only with a
+  question not refused (`open_question`); refused: `cancelled`, "Not done, as you asked." (DECLINED_LINE, as the
+  owner's No ends a task); no question: the not-finished path (`failed`). `wait_for_owner` records `question_refused`
+  on the tree for every wait (denied sets, answer or reply clears), carried up through a plan step's output
+  (`question_refused`, only when set). `ask_in_place` never waits silently on an empty question. Unattended runs keep
+  ending `needs_user` with the question in their answer (ORCH-680). No new status.
+- The start pass, flow/stuck_waits.rs, from `recover_after_restart`: root rows `needs_user` (not resuming, not the
+  temporary chat): latest plan.question/loop.question refused per question.answered or approval.resolved: cancelled;
+  none asked and not a scheduled run: failed ("I couldn't finish this task." + the worker's summary); else left.
+  Writes the task and plan rows and task_results (shown), journals task.wait_ended {task_id, status, why,
+  approval_id}, task.outcome {after_restart}, tasks.waits_ended_after_restart; `chat_entries_after_restart` feeds each
+  task.result to the chat's entries after their own start-up pass. Idempotent: what it ended is no longer needs_user.
+- (b) control.rs `resume_ended`, on a continue: "Picking up “<title>” from <day>." / "Picking up “<title>”." (words.rs
+  PICKING_UP, PICKING_UP_TODAY; title `names::shown_name`, day `lines::day` of the task's created_at), recorded as the
+  turn's reply and said first in the plan event, as `then_start` says a stop.
+- (d) planner.rs `task_state`: a waiting task's row carries `waiting_since` (its end, "%a %d %b %H:%M" in the owner's
+  zone, as a card's asked_at) and `question` (its end's); a paused/waiting running tree's row `waiting_since` (latest
+  task.paused / plan.question / loop.question). Named difference for the Python replays: tests/common/named_diffs.rs
+  `without_waiting_text`.
+- (c) the work row's elapsed time removed on the Mac, Android and iPhone (APP-1158 refines APP-1156): see the apps'
+  diff; pictures in the scratchpad's workrow/ folder.
+
+**Evidence.** ferb-supervisor tests/waiting_ends.rs (7): a refused question ends cancelled; an unattended question
+still waits; at start a refused-question row ends cancelled once (second start does nothing); a no-question row ends
+failed; a waiting row with an unrefused question stays; a continue says the sentence with "27 Nov" and the planner
+read waiting_since/question; today's without a date. With the fix switched off, the five that assert an end or the
+sentence fail (the refused one reproduces the 27 Nov text exactly); the two "stays" tests pass either way.
+ferb-supervisor's whole suite before the replay named difference: 334 passed, 3 failed (control_fixtures, the_recorded_chat_scenarios, answer_in_chat: only the new waiting_since and its budget bytes); with tests/common/named_diffs.rs `without_waiting_text` (ORCH-782, the field taken out and the context estimate less its bytes) those three binaries pass (14, 2, 39) and waiting_ends 7/7. Apps (a subagent's run): Mac swift test --filter on the five work-row classes 34/34; Android :app:testDebugUnitTest :design:test 415 + 114, 0 failed; iPhone build.sh test 266 + 8 + 77 + 18 + 4, 0 failed; goldens re-recorded: android parity work-row.png, work-row-pictures.png, iOS parity work-and-sites.png. gate.sh fmt and the workspace clippy (-D warnings) pass.
+
+**Unverified.** Live (LIVE-1250, LIVE-1251). The 23 Nov tasks' own route to needs_user is not known (no access to the
+store): the start pass and `final_` end them by their records, not by fixing that route. The chat feed of the start
+pass's ends was not run through ferbd's composed daemon. The no-question branch of `final_` has no live-route test
+(no recorded scenario ends needs_user with no question; the checker's ask always carries one). ferbd's chat_replay and front_door_replay were not run (they share named_diffs.rs). The Mac's full swift test
+was not rerun: the one full run hung in the existing TranscriptScrollProbeTests (its own window) and had two existing
+failures (IntroControllerTests, TimerPillTests) not checked against the base. kb check's three remaining problems are
+the new files being untracked (stuck_waits.rs, waiting_ends.rs); they clear once staged.
+
+## 2026-12-01 · 340 · A question reads the same on the Mac and both phones, checked by one shared fixture (PHN-855)
+
+**Why.** The owner (2026-12-01), on a password card: the Mac showed the task's title, the task's reason and the page's
+ask ("The page asks: “Password”. FERB types it …", the gateway's `detail`, hidden_words.rs secret_detail); both phones
+showed only the header, the question, the field and their own private line. Cause: the phones drew a question from its
+stored entry (ferb-core QuestionBody keeps kind, capability, title, reason, summary, options, labels, exact, part), which
+has no `why`, `detail`, `basis`, `note`, field or button words, and Questions.merged took only the needs from chat.status.
+Their parity tests fed the full approval as the entry body, so they passed. (The brief named SecretCard.kt/.swift: those
+are GATE-634's saved-secret card, not the private-input question; the question is QuestionBox on both phones.)
+
+**What.** One list of lines per card, in FERB.app's order: header, the task's title (questionContext), from-the-task,
+question, basis, why, picture, review | detail, exact, evidence, each option, note, field, decline, send.
+- FERB.app: NotchCore QuestionLines.swift `DaemonApproval.cardLines(context:inRow:)`; ApprovalView draws its card from it
+  (CardPart groups the options and the decline/send); every view piece is the one it drew before.
+- ferb-mobile `question::lines` and the FFI's `question_lines` and `question_context` (the running task's heading from
+  chat.status as NotchModel.heading makes it, else the turn's title as TaskList.title(of:), else "Task " + 8 chars).
+- Both phones: Questions.waiting takes the card's words (`shown`, title, exact) from chat.status when it gives them;
+  `Questions.withContext` adds the task's title and makes the card's lines once per change of the chat or status (only
+  the task's first turn crosses to the library; on Android inside the chat's `make`, off the main thread for a long
+  chat); `Question.lines` (a question an app built itself gets its words from its own fields); QuestionBox draws the lines in order and adds only its own (fingerprint, until I'm back, the private
+  line, only-on-the-Mac); the Mac's typed box beside a safety check's buttons is now on the phones too (Send there is
+  `chat.correct`); a code shows the field's words ("Code") over the boxes; button words prefer the card's `buttons`.
+  No new owner-facing strings: every line is the library's (the Mac's English).
+- The shared check: engine/fixtures/question-cards/cards.json (hand-written, invented data in the gateway's current
+  words): 12 kinds (private input, login code, admin password, a task's typed question and its choices, the sink rule, a
+  link with basis, a payment with its picture's problem, Terminal with a note, a retry, a check-in, app-use evidence),
+  each with the approval, the running task and the lines. Read by FERB.app QuestionCardLinesTests, ferb-mobile
+  tests/question_cards.rs, Android ParityShotsTest every_kind_of_question_has_the_macs_lines_in_the_macs_order and
+  the_question_box_shows_every_line (helper QuestionCards.kt) and iPhone QuestionCardLinesTests; ferb-core
+  tests/question_cards_stored.rs keeps its `stored` list equal to QuestionBody's fields. The phones' tests read the
+  question as live: the stored entry plus chat.status. New goldens: question-card-{secret,code,sink}.png on both phones.
+
+**Android test isolation (found, not fixed).** Adding any new Robolectric test class to :app made MainThreadRuleTest
+time out ("the statement reaches the Mac"), its Mobile's callbacks then failing with UniffiHandleMap "Invalid handle",
+which broke every later FixtureMac test (46 failures); the suite at HEAD and the suite with the same tests inside
+ParityShotsTest pass. Read as: the real library's callback registration is per JVM while Robolectric loads the bindings
+per sandbox, so the test order decides which sandbox's handles the callbacks reach. Unverified beyond that; the tests
+went into ParityShotsTest. Also: Compose's TextFieldState BasicTextField for the typed box led to the same failure in a
+subset, so the typed box stays the value/onChange field it was.
+
+**Shown failing before the fix.** With Questions.waiting as it was (status words not taken), Android's test failed on
+`secret`: got header, context, question, field, decline, send; missing why and detail (the owner's card); the iPhone's
+failed on 11 of 12 kinds (only the check-in passed).
+
+**Fixed against the old phones.** A task's question with choices drew its question twice (the reason as a detail line);
+the typed box was missing beside a safety check's buttons.
+
+**Evidence.** Mac swift test 1,031 (11 skipped, 0 failures); ferb-mobile cargo test (all pass), clippy -D warnings
+clean for ferb-mobile and ferb-mobile-ffi, fmt; ferb-core question_cards_stored; iPhone apps/ios/tools/build.sh test
+succeeded (snapshots re-recorded on "FERB iOS main"); Android :design and :app testDebugUnitTest pass (goldens
+re-recorded; 14 unrelated goldens the recorder rewrote were put back and still verify). kb gen, lock, check ok.
+ferb-mobile-ffi tests: all pass but tests/link.rs's two real-link tests, which can't bind their Unix socket under this
+worktree's long path (SUN_LEN; AGENTS.md's short-path note), not run elsewhere.
+
+**Unverified.** Live on the owner's phones. In a card row the Mac draws a question without header and task's title
+(tested on the Mac), while the phones draw a card row's question as a full box after the turn: not compared. The
+payment page's picture itself (GATE-579) is not drawn on the phones (only its problem line). The memory review's case
+(MEM-460) is not in the fixture. The SecureField and TextField render as UIKit's placeholder block in iPhone snapshots.

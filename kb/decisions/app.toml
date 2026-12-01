@@ -5046,3 +5046,13 @@ words = "for automation, if it succesfully can be askjed at the time app is goin
 words_source = "Owner 2026-12-01, after a task's Finder script was refused with no prompt."
 rule = "For APP-508. macOS holds the service's Automation requests to FERB.app, so FERB.app is signed with the Apple Events entitlement and carries the reason macOS shows (\"FERB controls the apps you ask it to use for a task.\"), as the service does; macOS then asks at each app's first use. Only if that prompt doesn't come on the installed build does setup ask for the common apps instead."
 paths = ["scripts/signing.sh", "apps/mac/FERBNotch/Info.plist"]
+
+[APP-1158]
+title = "A continued task says \"Picking up “<title>” from <day>.\"; the work row shows no timer"
+by = "owner"
+date = 2026-12-01
+status = "active"
+words = "yes to all"
+words_source = "Owner 2026-12-01, to the coordinator's proposals (a) end tasks with nothing to answer, (b) this wording, (c) no work-row timer, (d) waiting facts."
+rule = "Refines APP-1156 (no timers). When code carries on a task that had ended (a continue), it says so in chat, once, as code's own line said first with the task's plan: \"Picking up “<title>” from <day>.\", and for a task from today \"Picking up “<title>”.\"; the title is the task's short name as its card shows it, the day the task was made as FERB's other dated lines write it (lines::day: yesterday, a weekday within the week, else \"27 Nov\"). The work row above the message box shows no elapsed time on the Mac, Android or iPhone; its counts and the rest of it stay."
+paths = ["engine/crates/ferb-supervisor/src/flow/control.rs::picking_up", "engine/crates/ferb-supervisor/src/words.rs", "apps/mac/FERBNotch/Sources/FERBNotch", "apps/android/app/src/main/kotlin/com/ferb/app", "apps/ios/Packages/FerbApp/Sources"]

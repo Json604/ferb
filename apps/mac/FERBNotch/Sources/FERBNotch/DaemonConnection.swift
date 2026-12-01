@@ -92,19 +92,25 @@ extension NotchModel {
         }
     }
 
-    /// At most this often FERB.app tells the daemon the owner started typing (RUN-497).
+    /// At most this often FERB.app tells the daemon the owner started typing or opened FERB (RUN-497, ORCH-781).
     static let typingWordEvery: TimeInterval = 30
 
     /// RUN-497: the owner started typing in FERB's chat (the composer went from empty to text, `before` its words just
-    /// before this edit): the daemon readies the front door's runtime ahead of the message (`runtimes.prepare`, a
-    /// spare Codex program, ORCH-764), at most once every `typingWordEvery`. Never waited on; an older daemon that
-    /// doesn't know the call ignores it.
+    /// before this edit): the daemon readies the front door's runtime ahead of the message (`readyFrontDoor`).
     func ownerTyped(from before: String, at now: Date = Date()) {
         guard before.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              now.timeIntervalSince(typingWordAt ?? .distantPast) >= Self.typingWordEvery else { return }
+              !session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        readyFrontDoor("typing", at: now)
+    }
+
+    /// RUN-497, ORCH-781: the daemon readies the front door's runtime ahead of the message (`runtimes.prepare`: a
+    /// program started ahead on Codex, Claude Code or agy), naming what asked ("typing", or "opened" when the owner
+    /// opened FERB), at most once every `typingWordEvery` for both. Never waited on; an older daemon that doesn't know
+    /// the call ignores it.
+    func readyFrontDoor(_ trigger: String, at now: Date = Date()) {
+        guard now.timeIntervalSince(typingWordAt ?? .distantPast) >= Self.typingWordEvery else { return }
         typingWordAt = now
-        Task { [rpc] in _ = try? await rpc.call("runtimes.prepare", params: [:]) }
+        Task { [rpc] in _ = try? await rpc.call("runtimes.prepare", params: ["trigger": trigger]) }
     }
 
     /// Hands the daemon FERB.app's guide as it stands now (APP-4, APP-728).
@@ -178,10 +184,6 @@ extension NotchModel {
                 guard let id = row["task_id"] as? String, !id.isEmpty else { return nil }
                 return (id, Self.heading(row))
             }, uniquingKeysWith: { _, last in last }))
-            for row in running {
-                if let id = row["task_id"] as? String, isRunning(task: id),
-                   let started = LiveProgress.time(row["started_at"]), runningSince[id] != started { runningSince[id] = started }
-            }
             // A multi-part task's rows as they stand (ORCH-319): live rows after a reconnect, or for a task this
             // chat has no turn for.
             // Each in its own chat's conversation.

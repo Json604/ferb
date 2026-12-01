@@ -3,47 +3,43 @@ import XCTest
 @testable import NotchCore
 
 /// The owner paused his only task and the row under the chat still turned its spinner and counted "1 active task ·
-/// 10:22" (owner, 2026-11-12: "this paused task shoudl also relfect in these line, loader adn time").
+/// 10:22" (owner, 2026-11-12: "this paused task shoudl also relfect in these line, loader adn time"). Since APP-1156
+/// the row shows no time at all.
 @MainActor
 final class PausedWorkRowTests: XCTestCase {
-    // decision: APP-901
-    func testTheRowsWordsCountPausedTasksApartFromTheTimer() {
-        func words(_ active: Int, _ paused: Int, _ kept: Int) -> [String] {
-            let made = WorkRowWords(active: active, paused: paused, kept: kept)
-            return [made.lead, made.trail]
+    // decision: APP-901, APP-1156
+    func testTheRowsWordsCountPausedTasksApartWithNoTime() {
+        func words(_ active: Int, _ paused: Int, _ kept: Int) -> String {
+            WorkRowWords(active: active, paused: paused, kept: kept).text
         }
-        XCTAssertEqual(words(1, 0, 0), ["1 active task", ""])
-        XCTAssertEqual(words(0, 1, 0), ["1 paused task", ""])
-        XCTAssertEqual(words(0, 2, 0), ["2 paused tasks", ""])
-        XCTAssertEqual(words(1, 1, 0), ["1 active task", "1 paused"])
-        XCTAssertEqual(words(2, 1, 1), ["2 active tasks", "1 paused · 1 kept going"])
-        XCTAssertEqual(words(0, 1, 1), ["1 paused task · 1 kept going", ""])
-        XCTAssertEqual(WorkRowWords(active: 1, paused: 1, kept: 0).text, "1 active task · 1 paused")
+        XCTAssertEqual(words(1, 0, 0), "1 active task")
+        XCTAssertEqual(words(0, 1, 0), "1 paused task")
+        XCTAssertEqual(words(0, 2, 0), "2 paused tasks")
+        XCTAssertEqual(words(1, 1, 0), "1 active task · 1 paused")
+        XCTAssertEqual(words(2, 1, 1), "2 active tasks · 1 paused · 1 kept going")
+        XCTAssertEqual(words(0, 1, 1), "1 paused task · 1 kept going")
+        XCTAssertEqual(words(0, 0, 2), "2 kept going")
     }
 
     // decision: APP-901
-    func testAPausedTaskHasNoSpinnerAndNoTimeUntilItCarriesOn() {
+    func testAPausedTaskHasNoSpinnerUntilItCarriesOn() {
         let model = NotchModel(rpc: PausedTasksRPC(paused: []), preferences: scratchDefaults())
         model.receiveBusEvent(["topic": "task.created", "data": ["task_id": "read", "goal": "Read the page"]])
         model.receiveBusEvent(["topic": "task.created", "data": ["task_id": "sort", "goal": "Sort the photos"]])
-        model.runningSince = ["read": Date(timeIntervalSinceNow: -600), "sort": Date(timeIntervalSinceNow: -60)]
         XCTAssertEqual(model.workRowText, "2 active tasks")
-        XCTAssertEqual(model.workSince, model.runningSince["read"])
 
-        // Mixed: the time is the running task's only.
+        // Mixed: the paused one is counted apart.
         model.receiveBusEvent(["topic": "task.paused", "data": ["task_id": "read"]])
         XCTAssertEqual(model.taskItems.first { $0.id == "read" }?.status, "paused")
         XCTAssertEqual(model.activeTaskCount, 1)
         XCTAssertEqual(model.pausedTaskCount, 1)
         XCTAssertTrue(model.hasRunningWork)
-        XCTAssertEqual(model.workSince, model.runningSince["sort"])
         XCTAssertEqual(model.workRowWords, WorkRowWords(active: 1, paused: 1, kept: 0))
 
-        // All paused: the row stays, with no spinner and no time; the picture stays too.
+        // All paused: the row stays, with no spinner; the picture stays too.
         model.receiveBusEvent(["topic": "task.paused", "data": ["task_id": "sort"]])
         XCTAssertFalse(model.hasRunningWork)
         XCTAssertTrue(model.showsWorkRow)
-        XCTAssertNil(model.workSince)
         XCTAssertEqual(model.workRowText, "2 paused tasks")
         XCTAssertTrue(model.taskItems.allSatisfy { $0.isUnderway && $0.isOngoing })
 
@@ -56,7 +52,6 @@ final class PausedWorkRowTests: XCTestCase {
         // Carrying on counts it again; an ended task is no longer paused.
         model.receiveBusEvent(["topic": "task.resumed", "data": ["task_id": "sort"]])
         XCTAssertEqual(model.workRowText, "1 active task · 1 paused")
-        XCTAssertEqual(model.workSince, model.runningSince["sort"])
         model.receiveBusEvent(["topic": "task.result", "data": ["task_id": "read", "status": "cancelled",
                                                                 "answer": "Stopped, as you asked."]])
         XCTAssertFalse(model.pausedTasks.contains("read"))

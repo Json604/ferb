@@ -393,6 +393,13 @@ impl Inner {
                 .await
         };
         self.mark_waiting(tree, task, step_id, wait, false);
+        // decision: ORCH-783 — whether the owner refused this question (No, or the card dismissed): a step that ends
+        // waiting on him after it has no question he can answer; an answer or a reply clears it
+        match reply.kind.as_str() {
+            "denied" => tree.lock().question_refused = true,
+            "answer" | "steer" => tree.lock().question_refused = false,
+            _ => {}
+        }
         reply
     }
 
@@ -1272,6 +1279,11 @@ impl Inner {
         task: &Task,
         question: &str,
     ) -> Result<String, bool> {
+        if ferb_orchestrator::py::strip(question).is_empty() {
+            // decision: ORCH-783 — nothing to ask: no silent wait; the step ends, and with no question the task ends
+            // instead of waiting on the owner (final_)
+            return Err(false);
+        }
         let made = self.task_made(&tree.id);
         let wait = Arc::new(Wait::new(&tree.id, question, &[], &made, TASK_ASK));
         let reply = self

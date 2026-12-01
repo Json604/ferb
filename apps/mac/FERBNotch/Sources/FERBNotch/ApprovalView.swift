@@ -19,96 +19,14 @@ struct ApprovalView: View {
     /// This question's own answer is on its way: only its own controls wait (another open question stays answerable).
     private var sending: Bool { model.isSending(approval) }
 
+    /// The card's lines (kb PHN-855): what it shows and in which order, the same lines both phones draw.
+    private var parts: [CardPart] {
+        CardPart.of(approval.cardLines(context: inRow ? nil : model.questionContext(approval), inRow: inRow))
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: inRow ? 6 : 9) {
-            if !inRow {
-                // GATE-566: the header the daemon sends by the question's structure
-                Label(approval.title ?? (approval.isSecret ? "Private input needed" : "FERB needs your answer"),
-                      systemImage: approval.isSecret ? "lock" : "questionmark.bubble")
-                    .font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.secondary)
-                if let context = model.questionContext(approval) {
-                    Text(context).font(.system(size: 11)).foregroundStyle(Palette.secondary).lineLimit(2)
-                        .help("Task " + (approval.taskID ?? ""))
-                }
-            }
-            if approval.fromTask {                   // D33, GATE-225: a task's question, tagged by structure
-                Text("from the task").font(.system(size: 10, weight: .medium)).foregroundStyle(Palette.secondary)
-                    .padding(.horizontal, 6).padding(.vertical, 1.5)
-                    .background(.white.opacity(0.07), in: Capsule())
-                    .accessibilityLabel("Question from the task")
-            }
-            if approval.plainText {                  // FERB's own question: verbatim, never Markdown (D31)
-                // GATE-513 (refining GATE-225): one question in plain words, why FERB asks under it, and the exact
-                // thing approved in its own code box. A long question or exact part (a command, rule 6) stays fully
-                // shown in a capped-height block that scrolls, never behind a click.
-                withBasis { ApprovalText(text: approval.visibleReason, size: 12.5, bold: true) }
-                taskReason
-                if approval.hasPicture || approval.pictureProblem != nil {   // GATE-579: the payment page, once
-                    PaymentPictureView(model: model, pictures: model.paymentPictures, approval: approval)
-                }
-                if approval.capability == MemoryReview.capability {
-                    // MEM-460: FERB's review of what an import brought in: its list, answered item by item here
-                    MemoryReviewList(model: model.memoryReview)
-                } else if let detail = approval.detail {
-                    ApprovalText(text: detail, size: 11.5, secondary: true)
-                }
-                if let exact = approval.exact { ExactBox(text: exact) }
-            } else {
-                withBasis {
-                    MarkdownContent(approval.visibleReason).equatable()
-                        .font(.system(size: 12, weight: inRow ? .medium : .regular))
-                }
-                taskReason
-                if let detail = approval.detail {
-                    // ORCH-623: what a plan's question is about (the checked answers of the steps before it), whole,
-                    // under it, as the answers themselves read
-                    MarkdownContent(detail).equatable().font(.system(size: 11.5)).foregroundStyle(Palette.secondary)
-                }
-            }
-            if !approval.evidence.isEmpty {
-                DisclosureGroup("App-use evidence") {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(Array(approval.evidence.enumerated()), id: \.offset) { _, line in
-                            NativeMessageText(line, size: 11, secondary: true)
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }.font(.system(size: 11)).foregroundStyle(Palette.secondary)
-            }
-            if !approval.isSecret && inRow && !approval.options.isEmpty {
-                // The row's choices side by side, the first one a little brighter (the mock's `.opts`).
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) { optionButtons }
-                    VStack(alignment: .leading, spacing: 6) { optionButtons }
-                }
-                .padding(.top, 1)
-            } else if !approval.isSecret {
-                ForEach(Array(approval.options.indices), id: \.self) { index in
-                    Button(approval.optionLabel(index)) { model.chooseApproval(approval, index: index) }
-                        .buttonStyle(FerbButtonStyle()).disabled(sending)
-                }
-            }
-            if sending && !takesTypedAnswer {           // the buttons wait for this answer: say so (its Send says it)
-                Text("Sending your answer…").font(.system(size: 10)).foregroundStyle(Palette.secondary)
-            }
-            if !approval.isSecret, let note = approval.note {   // GATE-566: what the 30-minute answer covers
-                Text(note).font(.system(size: 10)).foregroundStyle(Palette.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if approval.isSecret {
-                SecureField(approval.fieldLabel ?? (approval.kind == "owner_login_code" ? "Code" : "Type it here"),
-                            text: $answer)
-                    .ferbField()
-                    .focused($inputFocused)
-                    .privacySensitive()
-                    .onSubmit(send)
-                    .accessibilityLabel(approval.kind == "owner_login_code" ? "Private verification code" : "Private password or secret")
-            } else if takesTypedAnswer {
-                TextField(box == .correction ? "Or tell FERB what to do instead…" : "Or type your answer…", text: $answer)
-                    .ferbField()
-                    .focused($inputFocused).onSubmit(send)
-                    .accessibilityLabel(box == .correction ? "Tell the task something else instead" : "Your answer")
-            }
-            if takesTypedAnswer { answerButtons }
+            ForEach(parts) { part in draw(part) }
         }
         .modifier(QuestionChrome(inRow: inRow) { model.focusQuestion(approval.id) })
         // Its field takes keyboard focus only when the owner asks; a question arriving never moves focus. Once
@@ -127,13 +45,109 @@ struct ApprovalView: View {
         }
     }
 
-    /// The task's reason, its own words, as one small line right under the question (GATE-225; owner 2026-11-27, T-1346:
-    /// "the AI's reason is the best adn easy to undersatnd", so it comes first, in the card's text colour). Chat text
-    /// draws through FERB's own text view (APP-788); the lead marks it as the task's words (GATE-566).
-    @ViewBuilder private var taskReason: some View {
-        if let why = approval.why {
-            NativeMessageText((approval.capability == "ferb.retry" ? "The task's note: " : "The task's reason: ") + why,
-                              size: 11.5)
+    /// One part of the card, drawn as it always was (the lines only decide which and in what order).
+    @ViewBuilder private func draw(_ part: CardPart) -> some View {
+        switch part {
+        case .line(let line, _):
+            draw(line)
+        case .options:
+            if inRow {
+                // The row's choices side by side, the first one a little brighter (the mock's `.opts`).
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { optionButtons }
+                    VStack(alignment: .leading, spacing: 6) { optionButtons }
+                }
+                .padding(.top, 1)
+            } else {
+                ForEach(Array(approval.options.indices), id: \.self) { index in
+                    Button(approval.optionLabel(index)) { model.chooseApproval(approval, index: index) }
+                        .buttonStyle(FerbButtonStyle()).disabled(sending)
+                }
+            }
+            if sending && !takesTypedAnswer {           // the buttons wait for this answer: say so (its Send says it)
+                Text("Sending your answer…").font(.system(size: 10)).foregroundStyle(Palette.secondary)
+            }
+        case .buttons(let decline, let send, _):
+            answerButtons(decline: decline, send: send)
+        }
+    }
+
+    @ViewBuilder private func draw(_ line: QuestionLine) -> some View {
+        switch line.role {
+        case .header:
+            // GATE-566: the header the daemon sends by the question's structure
+            Label(line.text, systemImage: approval.isSecret ? "lock" : "questionmark.bubble")
+                .font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.secondary)
+        case .context:
+            Text(line.text).font(.system(size: 11)).foregroundStyle(Palette.secondary).lineLimit(2)
+                .help("Task " + (approval.taskID ?? ""))
+        case .fromTask:                              // D33, GATE-225: a task's question, tagged by structure
+            Text(line.text).font(.system(size: 10, weight: .medium)).foregroundStyle(Palette.secondary)
+                .padding(.horizontal, 6).padding(.vertical, 1.5)
+                .background(.white.opacity(0.07), in: Capsule())
+                .accessibilityLabel("Question from the task")
+        case .question:
+            if approval.plainText {                  // FERB's own question: verbatim, never Markdown (D31)
+                // GATE-513 (refining GATE-225): one question in plain words, why FERB asks under it, and the exact
+                // thing approved in its own code box. A long question or exact part (a command, rule 6) stays fully
+                // shown in a capped-height block that scrolls, never behind a click.
+                withBasis { ApprovalText(text: line.text, size: 12.5, bold: true) }
+            } else {
+                withBasis {
+                    MarkdownContent(line.text).equatable()
+                        .font(.system(size: 12, weight: inRow ? .medium : .regular))
+                }
+            }
+        case .basis:
+            EmptyView()                              // behind the info icon beside the question (withBasis)
+        case .why:
+            // The task's reason, its own words, as one small line right under the question (GATE-225; owner
+            // 2026-11-27, T-1346: "the AI's reason is the best adn easy to undersatnd", so it comes first, in the
+            // card's text colour). Chat text draws through FERB's own text view (APP-788); the lead marks it as the
+            // task's words (GATE-566).
+            NativeMessageText(line.text, size: 11.5)
+        case .picture:                               // GATE-579: the payment page, once
+            PaymentPictureView(model: model, pictures: model.paymentPictures, approval: approval)
+        case .review:
+            // MEM-460: FERB's review of what an import brought in: its list, answered item by item here
+            MemoryReviewList(model: model.memoryReview)
+        case .detail:
+            if approval.plainText {
+                ApprovalText(text: line.text, size: 11.5, secondary: true)
+            } else {
+                // ORCH-623: what a plan's question is about (the checked answers of the steps before it), whole,
+                // under it, as the answers themselves read
+                MarkdownContent(line.text).equatable().font(.system(size: 11.5)).foregroundStyle(Palette.secondary)
+            }
+        case .exact:
+            ExactBox(text: line.text)
+        case .evidence:
+            DisclosureGroup("App-use evidence") {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(approval.evidence.enumerated()), id: \.offset) { _, line in
+                        NativeMessageText(line, size: 11, secondary: true)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.font(.system(size: 11)).foregroundStyle(Palette.secondary)
+        case .note:                                  // GATE-566: what the 30-minute answer covers
+            Text(line.text).font(.system(size: 10)).foregroundStyle(Palette.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        case .field:
+            if approval.isSecret {
+                SecureField(line.text, text: $answer)
+                    .ferbField()
+                    .focused($inputFocused)
+                    .privacySensitive()
+                    .onSubmit(send)
+                    .accessibilityLabel(approval.kind == "owner_login_code" ? "Private verification code" : "Private password or secret")
+            } else {
+                TextField(line.text, text: $answer)
+                    .ferbField()
+                    .focused($inputFocused).onSubmit(send)
+                    .accessibilityLabel(box == .correction ? "Tell the task something else instead" : "Your answer")
+            }
+        case .option, .decline, .send:
+            EmptyView()                              // drawn in their groups (CardPart)
         }
     }
 
@@ -156,17 +170,16 @@ struct ApprovalView: View {
         }
     }
 
-    private var answerButtons: some View {
+    private func answerButtons(decline: String?, send label: String) -> some View {
         HStack {
-            if approval.isSecret || approval.options.isEmpty {     // with choices, the choices already answer it
-                Button(approval.isSecret ? approval.declineLabel ?? "Don't fill in" : "Skip") {
+            if let decline {                                       // with choices, the choices already answer it
+                Button(decline) {
                     answer = ""
                     model.declineApproval(approval)
                 }.buttonStyle(FerbButtonStyle(quiet: true))
             }
             Spacer()
-            Button(sending ? "Sending…" : approval.isSecret ? approval.sendLabel ?? "Fill in" : "Send",
-                   action: send)
+            Button(sending ? "Sending…" : label, action: send)
                 .buttonStyle(FerbButtonStyle(primary: true)).disabled(answer.isEmpty || sending)
         }.disabled(sending)
     }
@@ -184,6 +197,40 @@ struct ApprovalView: View {
         answer = ""
         if box == .correction { model.correctApproval(approval, text: value) }
         else { model.answerApproval(approval, text: value) }
+    }
+}
+
+/// The card's lines as ApprovalView lays them out: each line by itself, except the buttons, which stand together (the
+/// options as one group; the decline and send beside each other under the field).
+enum CardPart: Identifiable {
+    case line(QuestionLine, Int)
+    case options([String], Int)
+    case buttons(decline: String?, send: String, Int)
+
+    var id: Int {
+        switch self {
+        case .line(_, let i), .options(_, let i), .buttons(_, _, let i): return i
+        }
+    }
+
+    static func of(_ lines: [QuestionLine]) -> [CardPart] {
+        var out: [CardPart] = []
+        var decline: String?
+        for (i, line) in lines.enumerated() {
+            switch line.role {
+            case .option:
+                if case .options(let labels, let at)? = out.last { out[out.count - 1] = .options(labels + [line.text], at) }
+                else { out.append(.options([line.text], i)) }
+            case .decline:
+                decline = line.text
+            case .send:
+                out.append(.buttons(decline: decline, send: line.text, i))
+                decline = nil
+            default:
+                out.append(.line(line, i))
+            }
+        }
+        return out
     }
 }
 

@@ -2995,7 +2995,8 @@ paths = ["engine/crates/ferb-orchestrator/src/hand_off.rs", "engine/crates/ferb-
 title = "A Codex program made ahead of a message if it really works; 5 idle minutes; version checked once"
 by = "owner"
 date = 2026-11-29
-status = "active"
+status = "superseded"
+superseded_by = "ORCH-781"
 supersedes = ["ORCH-744"]
 words = "it was parked because it was not happenign, if you wanna try that then sure you can if you can make it actually work"
 words_source = "Owner 2026-11-29, shown a fresh Codex program's account check (about 1.2 s a message); same day: \"i agree with version check fix too\"; 2026-11-26: \"5 minutes is the program uptime\"."
@@ -3180,3 +3181,33 @@ status = "active"
 rule = "Any later run for the same message (a rerun, the task architect writing its hand-off) gets one block listing the front door's finished acting calls with their recorded arguments, carrying those calls' origins, and is told not to do them again."
 why = "With file moves and writes among its quick actions, a second run must not repeat them."
 paths = ["engine/crates/ferb-supervisor/src/planner.rs::done_before_block"]
+
+[ORCH-781]
+title = "Front door program starts on typing, opening FERB or an AI change; 15 idle min; Codex warm-up trial"
+by = "owner"
+date = 2026-12-01
+status = "active"
+supersedes = ["ORCH-764"]
+words = "i think we should keep the start the program when as soon as i start typying, change AI, open ferb or whatever BUT also try the codex message sent on program start in a trial phase, let me measure myslef ok?? lets not complicate anythign"
+words_source = "Owner 2026-12-01, after the real-CLI timing tests; same day: \"lets keep a new progrm runnign at alwasy for some time, lets say your 15min\"."
+rule = "Supersedes ORCH-764. The front door's runtime (Claude Code, Codex or agy) has a program started ahead, with no model call, when the owner starts typing, opens FERB, or changes the front door's AI, and again after each message; it ends after 15 minutes unused. Each message still gets a fresh conversation (nothing carried between messages). Trial: Codex's program started ahead also sends one warm-up message, measured by the owner; it can be turned off. Workers and checkers start fresh as now."
+paths = ["engine/crates/ferb-runtimes/src/claude", "engine/crates/ferb-runtimes/src/codex/spare.rs", "engine/crates/ferb-daemon/src/areas_b/runtimes/mod.rs"]
+live = ["LIVE-1248"]
+
+[ORCH-783]
+title = "A task waits on the owner only while it has a question he can answer; otherwise it ends"
+by = "agent"
+date = 2026-12-01
+status = "active"
+rule = "The owner's (a) (APP-1158). tree.rs final_: an attempt ending needs_user stays needs_user only with a question he did not refuse. wait_for_owner records a refusal (denied: No or a dismissed card; an answer or reply clears it), carried up through a plan step's output. Refused: cancelled, \"Not done, as you asked.\". No question: failed, the not-finished path. An unattended run still waits with its question in its answer (ORCH-680). At each start a pass gives older needs_user rows the same end (refused per question.answered or approval.resolved; none asked, not scheduled), journaled."
+why = "Live 2026-11-27, task 7d8e3e00: its question refused at 10:23:20, it ended needs_user a second later with nothing open and sat waiting four days; two 2026-11-23 tasks ended needs_user never asking. Continue and ORCH-507 stand for real waits."
+paths = ["engine/crates/ferb-supervisor/src/flow/tree.rs::final_", "engine/crates/ferb-supervisor/src/flow/owner_wait.rs::wait_for_owner", "engine/crates/ferb-supervisor/src/flow/stuck_waits.rs"]
+
+[ORCH-782]
+title = "The front door's task facts say since when a task waits or is paused, and what it asked"
+by = "agent"
+date = 2026-12-01
+status = "active"
+rule = "For the owner's (d) of 2026-12-01 (agreed the same day; internal, never shown to the owner). In the planner's and front door's tasks block, a task of this chat waiting on the owner carries waiting_since (its end, in the owner's zone as a card's asked_at, \"%a %d %b %H:%M\") and question (what its end asked); a running task that is paused or waits on the owner carries waiting_since from its latest task.paused, plan.question or loop.question row. Absent when unknown."
+why = "On 2026-12-01 the front door saw a four-day-old waiting task with no date and no question and continued it; with these facts it can judge whether old work is still what the owner wants."
+paths = ["engine/crates/ferb-supervisor/src/planner.rs::task_state", "engine/crates/ferb-supervisor/src/flow/turn.rs"]

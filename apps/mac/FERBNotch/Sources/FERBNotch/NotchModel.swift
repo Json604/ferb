@@ -269,11 +269,6 @@ final class NotchModel: ObservableObject {
     /// The running tasks changed (`old`: what they were).
     private func runningChanged(from old: [String: String]) {
         taskListCache.invalidate()
-        // When each running task started, for the work row's timer (a friend's feedback 2026-10-27): kept for
-        // tasks still running; one first seen here starts now unless the daemon's status says otherwise.
-        var since = runningSince.filter { isRunning(task: $0.key) }
-        for id in runningTasks.keys where since[id] == nil { since[id] = Date() }
-        if since != runningSince { runningSince = since }
         // a task that ended is no longer paused
         let ended = pausedTasks.filter { old[$0] != nil && !isRunning(task: $0) }
         if !ended.isEmpty { pausedTasks.subtract(ended) }
@@ -304,7 +299,6 @@ final class NotchModel: ObservableObject {
     @Published var taskActivities: [String: [TaskActivity]] = [:] {
         didSet { taskListCache.invalidate() }
     }
-    @Published var runningSince: [String: Date] = [:]
     /// Running loops (L31), keyed by root task id: standing work, shown with its counts until the loop or its task ends.
     @Published var standingWork: [String: StandingWork] = [:] {
         didSet { if standingWork != oldValue { taskListCache.invalidate() } }
@@ -703,9 +697,12 @@ final class NotchModel: ObservableObject {
     }
 
     /// The owner opened FERB himself (his click, shortcut or drag, or History): the daemon's first open of the day shows
-    /// what waits for him to check (MEM-485). FERB opening the notch by itself (a question, an answer, the intro) is not
-    /// his open.
-    func ownerOpened() { memoryReview.opened() }
+    /// what waits for him to check (MEM-485), and readies the front door's runtime for his message (ORCH-781). FERB
+    /// opening the notch by itself (a question, an answer, the intro) is not his open.
+    func ownerOpened() {
+        memoryReview.opened()
+        readyFrontDoor("opened")
+    }
 
     /// The day's note's Review (MEM-485): the review list, the Memory page's To check.
     func openReview() { onOpenMemory?(nil) }

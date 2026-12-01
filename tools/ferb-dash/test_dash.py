@@ -65,13 +65,32 @@ def make_live(path):
           "system_prompt": "invented prompt"},
          {"text": "On it.", "decided": J({"kind": "task", "text": "On it."}),
           "timing": {"steps_ms": {"ferb_before": 5, "model_call": 3990, "ferb_after": 5}, "total_ms": 4000,
-                     "call": {"steps_ms": {"prepare": 10, "start": 80, "stream": 3900, "close": 0}},
+                     "call": {"steps_ms": {"prepare": 10, "start": 80, "stream": 3900, "close": 0},
+                              "start_steps_ms": {"options": 1, "spare": 60, "query": 2},
+                              "ready_program": {"taken": True, "reason": "taken", "id": "claude-1",
+                                                "age_ms": 42000, "trigger": "typing"}},
                      "first_text_ms": 2500}})
     span(c, "use1", "model.usage", "04.200", "04.200", {"runtime": "claude"},
          {"model": "invented-model", "input_tokens": 1000, "cached_input_tokens": 600, "cache_write_tokens": 300,
           "output_tokens": 50, "reasoning_tokens": 0, "cost_usd": 0.01, "blocks": ["thinking", "text"],
           "timing": {"ttft_ms": 1800, "generate_ms": 900, "total_ms": 2700}}, parent="turn")
     span(c, "close1", "model.close", "04.300", "04.400", {"runtime": "claude"}, {"close_ms": 100}, parent="turn")
+    # ORCH-781: the program started ahead that this message took, sampled while it waited, and a Codex warm-up
+    span(c, "rp1", "runtime.ready", "00.000", "00.300",
+         {"runtime": "claude", "id": "claude-1", "trigger": "typing", "model": "sonnet", "effort": "low", "pid": 7},
+         {"why": "taken", "age_ms": 120000, "samples": 2})
+    for n, cpu in (("rs1", None), ("rs2", 1.25)):
+        span(c, n, "runtime.ready.sample", "00.100", "00.100", {"runtime": "claude", "id": "claude-1"},
+             {"resident_bytes": 337000000, "footprint_bytes": 300000000, "cpu_s": cpu, "cpu_s_total": 3.0,
+              "processes": 2}, parent="rp1")
+    span(c, "rp2", "runtime.ready", "00.000", "00.200",
+         {"runtime": "codex", "id": "codex-1", "trigger": "opened", "model": "invented", "effort": "low"},
+         {"why": "idle", "age_ms": 900000, "samples": 0})
+    span(c, "warm1", "model.usage", "00.050", "00.090",
+         {"runtime": "codex", "role": "front_door_warm_up", "warm_up": True},
+         {"status": "completed", "instructions": "front_door", "total_ms": 1400, "first_text_ms": 1100,
+          "thread_ms": 30, "input_tokens": 3100, "cached_input_tokens": 2900, "output_tokens": 2,
+          "warm_up": True, "ready_id": "codex-1"}, parent="rp2")
     span(c, "look1", "tool.call", "01.000", "01.200", {"tool": "chat.dispatch_task", "args": {}}, {"result": "ok"},
          parent="turn", task=rid + ".lookups")
     span(c, "reply", "planner.reply", "04.400", "04.500", {"role": "supervisor", "request_id": rid, "kind": "task"},
@@ -241,6 +260,33 @@ class DashTest(unittest.TestCase):
         self.assertEqual(t["task"]["outcome_json"], {"summary": "tidied"})
         self.assertEqual({s["id"] for s in t["spans"]}, {"troot", "wk", "wtool"})
         self.assertEqual(self.api("summary?src=all")["groups"][0]["day"], "*")
+
+    def test_ready_programs(self):
+        d = self.api("ready?src=live")
+        self.assertEqual(d["total"], 1)
+        m = d["messages"][0]
+        self.assertEqual((m["rid"], m["runtime"], m["taken"], m["trigger"], m["age_ms"]),
+                         ("req1", "claude", True, "typing", 42000))
+        self.assertEqual(m["start_ms"], 63)
+        self.assertEqual(m["first_text_ms"], 2500)
+        self.assertEqual(m["tokens"]["cached"], 600)
+        self.assertEqual(d["reasons"], {"taken": 1})
+        self.assertEqual([(g["runtime"], g["taken"], g["count"]) for g in d["compare"]],
+                         [("*", True, 1), ("claude", True, 1)])
+        self.assertEqual(len(d["warm_ups"]), 1)
+        w = d["warm_ups"][0]
+        self.assertEqual((w["status"], w["in"], w["cached"], w["total_ms"], w["id"]),
+                         ("completed", 3100, 2900, 1400, "codex-1"))
+        by = {p["id"]: p for p in d["programs"]}
+        self.assertEqual(set(by), {"claude-1", "codex-1"})
+        self.assertEqual((by["claude-1"]["why"], by["claude-1"]["samples"], by["claude-1"]["max_resident"]),
+                         ("taken", 2, 337000000))
+        self.assertAlmostEqual(by["claude-1"]["cpu_s"], 1.25)
+        self.assertEqual(by["codex-1"]["why"], "idle")
+        self.assertEqual(d["ends"], {"taken": 1, "idle": 1})
+        # a warm-up is never one of the owner's messages
+        self.assertEqual(self.api("requests?src=live")["total"], 1)
+        self.assertEqual(self.api("request?src=live&rid=req1")["turns"][0]["decided"]["kind"], "task")
 
     def test_refusals(self):
         self.assertEqual(self.get("/api/requests")[0], 403)

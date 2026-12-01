@@ -1,4 +1,4 @@
-//! RUN-494 (the owner's ORCH-764): a Codex app-server started ahead of the front door's next message. A spare is
+//! RUN-494 (the owner's ORCH-781): a Codex app-server started ahead of the front door's next message. A spare is
 //! taken only for exactly the call's settings, while FERB's sign-in is the one it copied and before the idle limit;
 //! the run that takes it is today's run (the same token file, written at the take and read by the MCP server only
 //! when the thread starts; the same thread, turn, timing and clean-up); one is started again after each such start;
@@ -36,6 +36,8 @@ enum Init {
     Answer,
     /// Answered, then a request of its own to FERB (kept by a spare for the run that takes it).
     AnswerAndAsk,
+    /// Answered; a warm-up turn (ORCH-781's trial) never completes.
+    HoldWarmUp,
 }
 
 /// One fake program: what it was given, what it read, and what it saw when its thread started.
@@ -164,6 +166,28 @@ impl App {
                 self.note_token();
                 self.out(json!({"id": id, "result": thread(&json!("th"), true)}))
                     .await;
+            }
+            "turn/start" if msg["params"]["input"][0]["text"] == codex::spare::WARM_UP_TEXT => {
+                // ORCH-781's warm-up turn: its own thread, a one-word answer, its usage
+                let tid = msg["params"]["threadId"].clone();
+                self.out(
+                    json!({"id": id, "result": {"turn": {"id": "tw", "status": "inProgress"}}}),
+                )
+                .await;
+                if self.init == Init::HoldWarmUp {
+                    return;
+                }
+                for v in [
+                    json!({"method": "item/agentMessage/delta", "params": {"threadId": tid, "turnId": "tw",
+                        "itemId": "w", "delta": "ready"}}),
+                    json!({"method": "thread/tokenUsage/updated", "params": {"threadId": tid, "turnId": "tw",
+                        "tokenUsage": {"last": {"inputTokens": 3100, "cachedInputTokens": 2900,
+                        "outputTokens": 2, "reasoningOutputTokens": 0}}}}),
+                    json!({"method": "turn/completed", "params": {"threadId": tid,
+                        "turn": {"id": "tw", "status": "completed", "error": null}}}),
+                ] {
+                    self.out(v).await;
+                }
             }
             "turn/start" => {
                 let tid = msg["params"]["threadId"].clone();
@@ -470,7 +494,7 @@ async fn finish(started: &mut Started) -> Vec<Value> {
 // the tests
 // ---------------------------------------------------------------------------------------------------------------
 
-// decision: RUN-494, ORCH-764 — the pinned version is checked once per binary for every runtime of a daemon
+// decision: RUN-494, ORCH-781 — the pinned version is checked once per binary for every runtime of a daemon
 // (Python's module global); a runtime with its own caches checked it again on every run
 #[tokio::test(start_paused = true)]
 async fn the_version_is_checked_once_for_every_runtime_sharing_the_daemons_caches() {
@@ -497,7 +521,7 @@ async fn the_version_is_checked_once_for_every_runtime_sharing_the_daemons_cache
 #[tokio::test(start_paused = true)]
 async fn a_message_takes_the_spare_and_its_mcp_server_reads_the_token_written_at_the_take() {
     let m = mac();
-    m.front().prepare(true);
+    m.front().prepare(true, "typing");
     let spare = ready(&m, 1).await;
     // waiting: initialized, no thread, no token yet
     assert!(!spare.token_file().unwrap().exists());
@@ -563,7 +587,7 @@ async fn a_message_takes_the_spare_and_its_mcp_server_reads_the_token_written_at
 async fn what_the_spare_said_while_it_waited_reaches_the_run() {
     let m = mac();
     *m.fake.init.lock().unwrap() = Some(Init::AnswerAndAsk);
-    m.front().prepare(true);
+    m.front().prepare(true, "typing");
     let spare = ready(&m, 1).await;
     tokio::time::sleep(Duration::from_millis(20)).await;
     let failed = m.front().start(&task(), &request(), "tok").await;
@@ -585,7 +609,7 @@ async fn what_the_spare_said_while_it_waited_reaches_the_run() {
 #[tokio::test(start_paused = true)]
 async fn two_taken_spares_carry_no_history_between_messages() {
     let m = mac();
-    m.front().prepare(true);
+    m.front().prepare(true, "typing");
     let first = ready(&m, 1).await;
     let mut s = m.front().start(&task(), &request(), "t1").await.unwrap();
     finish(&mut s).await;
@@ -623,14 +647,27 @@ async fn two_taken_spares_carry_no_history_between_messages() {
 #[tokio::test(start_paused = true)]
 async fn a_spare_whose_sign_in_changed_is_not_taken() {
     let m = mac();
-    m.front().prepare(true);
+    m.front().prepare(true, "typing");
     let spare = ready(&m, 1).await;
     let folder = spare.token_file().unwrap().parent().unwrap().to_path_buf();
     sign_in(&m.home, "two");
     let mut s = m.front().start(&task(), &request(), "tok").await.unwrap();
+    let fact = &s.handle.state["spare"];
     assert_eq!(
-        s.handle.state["spare"],
-        json!({"taken": false, "why": "FERB's sign-in changed"})
+        (
+            &fact["taken"],
+            &fact["why"],
+            &fact["reason"],
+            &fact["id"],
+            &fact["trigger"]
+        ),
+        (
+            &json!(false),
+            &json!("FERB's sign-in changed"),
+            &json!("sign_in_changed"),
+            &json!("codex-1"),
+            &json!("typing")
+        )
     );
     let fresh = m.fake.apps()[1].clone();
     assert_eq!(
@@ -659,21 +696,36 @@ async fn a_spare_whose_sign_in_changed_is_not_taken() {
     assert_eq!(spare.methods(), ["initialize", "initialized"]);
 }
 
-// decision: RUN-494 — a spare is never taken by a call with other settings (here: another effort, another
-// environment): that call starts its program as today, and the spare stays for its own settings
+// decision: RUN-494, ORCH-781 — a spare is never taken by a call with other settings (here: another effort, another
+// environment, no run token): that call starts its program as today, and the spare (one front door, one kept) is ended
+// unused, its settings changed
 #[tokio::test(start_paused = true)]
 async fn a_call_with_other_settings_finds_none() {
     let m = mac();
-    m.front().prepare(true);
+    m.front().prepare(true, "typing");
     let spare = ready(&m, 1).await;
     let mut other = m.front();
     other.effort = Some("high".into());
     let mut s = other.start(&task(), &request(), "tok").await.unwrap();
+    let fact = s.handle.state["spare"].clone();
     assert_eq!(
-        s.handle.state["spare"],
-        json!({"taken": false, "why": "none ready"})
+        (&fact["taken"], &fact["why"], &fact["reason"], &fact["id"]),
+        (
+            &json!(false),
+            &json!("the call's settings changed"),
+            &json!("settings_changed"),
+            &json!("codex-1")
+        )
     );
     finish(&mut s).await;
+    let first = spare.clone();
+    until("the other settings' spare ended", move || {
+        first.ended().is_some()
+    })
+    .await;
+    assert_eq!(spare.methods(), ["initialize", "initialized"], "never used");
+    // the one that call left is for its settings: another environment, then no run token, take none of them
+    let _left = ready(&m, 3).await;
     let mut other = m.front();
     other
         .host
@@ -682,23 +734,17 @@ async fn a_call_with_other_settings_finds_none() {
     let mut s = other.start(&task(), &request(), "tok").await.unwrap();
     assert_eq!(s.handle.state["spare"]["taken"], json!(false));
     finish(&mut s).await;
-    // a call without a run token (its program has no MCP server) neither
     let mut s = m.front().start(&task(), &request(), "").await.unwrap();
     assert_eq!(s.handle.state["spare"]["taken"], json!(false));
     finish(&mut s).await;
-    assert!(spare.ended().is_none());
-    assert_eq!(spare.methods(), ["initialize", "initialized"]);
-    let mut s = m.front().start(&task(), &request(), "tok").await.unwrap();
-    assert_eq!(s.handle.state["spare"]["taken"], json!(true));
-    finish(&mut s).await;
 }
 
-// decision: RUN-494, ORCH-764 — the owner's idle limit: a spare unused that long is ended (its input closed, so its
+// decision: RUN-494, ORCH-781 — the owner's idle limit: a spare unused that long is ended (its input closed, so its
 // program ends; its folder removed), and the next message starts its program as today
 #[tokio::test(start_paused = true)]
 async fn an_idle_spare_ends_after_the_limit() {
     let m = mac_with(Spares::with_idle(Duration::from_millis(150)));
-    m.front().prepare(true);
+    m.front().prepare(true, "typing");
     let spare = ready(&m, 1).await;
     let folder = spare.token_file().unwrap().parent().unwrap().to_path_buf();
     until("the idle spare ended", || spare.ended() == Some(0)).await;
@@ -717,8 +763,8 @@ async fn a_start_that_found_none_leaves_one_and_never_two() {
     finish(&mut s).await;
     let _spare = ready(&m, 2).await;
     assert_eq!(m.spares().kept(), 1);
-    m.front().prepare(true);
-    m.front().prepare(true);
+    m.front().prepare(true, "typing");
+    m.front().prepare(true, "typing");
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(m.fake.apps().len(), 2, "prepare with one kept starts none");
     assert_eq!(m.spares().kept(), 1);
@@ -728,11 +774,11 @@ async fn a_start_that_found_none_leaves_one_and_never_two() {
 #[tokio::test(start_paused = true)]
 async fn a_call_without_spares_neither_takes_nor_leaves_one() {
     let m = mac();
-    m.front().prepare(true);
+    m.front().prepare(true, "typing");
     let spare = ready(&m, 1).await;
     let mut rt = m.front();
     rt.spare = false;
-    rt.prepare(true);
+    rt.prepare(true, "typing");
     let mut s = rt.start(&task(), &request(), "tok").await.unwrap();
     assert!(s.handle.state.get("spare").is_none());
     finish(&mut s).await;
@@ -747,7 +793,7 @@ async fn a_call_without_spares_neither_takes_nor_leaves_one() {
 async fn a_taken_run_is_cleaned_up_as_todays() {
     let m = mac();
     // stopped
-    m.front().prepare(true);
+    m.front().prepare(true, "typing");
     let spare = ready(&m, 1).await;
     let s = m.front().start(&task(), &request(), "tok").await.unwrap();
     let folder = spare.token_file().unwrap().parent().unwrap().to_path_buf();
@@ -775,13 +821,13 @@ async fn a_taken_run_is_cleaned_up_as_todays() {
 #[tokio::test(start_paused = true)]
 async fn the_daemons_stop_leaves_no_spare_program() {
     let m = mac();
-    m.front().prepare(true);
+    m.front().prepare(true, "typing");
     let spare = ready(&m, 1).await;
     m.spares().close_all().await;
     assert_eq!(spare.ended(), Some(0), "ended on its closed input");
     assert!(m.folders().is_empty(), "left: {:?}", m.folders());
     assert_eq!(m.spares().kept(), 0);
-    m.front().prepare(true);
+    m.front().prepare(true, "typing");
     let mut s = m.front().start(&task(), &request(), "tok").await.unwrap();
     finish(&mut s).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -793,13 +839,183 @@ async fn the_daemons_stop_leaves_no_spare_program() {
 #[tokio::test(start_paused = true)]
 async fn a_spare_whose_program_ended_is_not_taken() {
     let m = mac();
-    m.front().prepare(true);
+    m.front().prepare(true, "typing");
     let spare = ready(&m, 1).await;
     spare.end(1);
     let mut s = m.front().start(&task(), &request(), "tok").await.unwrap();
+    let fact = &s.handle.state["spare"];
     assert_eq!(
-        s.handle.state["spare"],
-        json!({"taken": false, "why": "its program ended"})
+        (&fact["taken"], &fact["why"], &fact["reason"]),
+        (
+            &json!(false),
+            &json!("its program ended"),
+            &json!("crashed")
+        )
     );
     finish(&mut s).await;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// ORCH-781's warm-up trial
+// ---------------------------------------------------------------------------------------------------------------
+
+#[derive(Default)]
+struct Told(Mutex<Vec<Value>>);
+
+impl ferb_runtimes::ready::ReadyLog for Told {
+    fn started(&self, p: &ferb_runtimes::ready::Started) {
+        self.0
+            .lock()
+            .unwrap()
+            .push(json!(["started", p.id, p.trigger]));
+    }
+    fn ended(&self, _runtime: &str, id: &str, why: &str, _age_ms: i64) {
+        self.0.lock().unwrap().push(json!(["ended", id, why]));
+    }
+    fn warm_up(&self, _runtime: &str, id: &str, facts: Value) {
+        self.0.lock().unwrap().push(json!(["warm_up", id, facts]));
+    }
+}
+
+fn told(m: &Mac) -> Arc<Told> {
+    let t = Arc::new(Told::default());
+    m.caches.ready.set(t.clone());
+    t
+}
+
+fn warm_ups(t: &Told) -> Vec<Value> {
+    t.0.lock()
+        .unwrap()
+        .iter()
+        .filter(|e| e[0] == "warm_up")
+        .map(|e| e[2].clone())
+        .collect()
+}
+
+// decision: ORCH-781 — the trial: a Codex spare sends one warm-up turn on its own ephemeral thread (effort low, the
+// front door's last instructions once a run had them) and is taken only after it; the message's run is today's on a
+// thread of its own, its requests numbered after the warm-up's, and nothing of the warm-up reaches it. The warm-up's
+// timing and tokens are told
+#[tokio::test(start_paused = true)]
+async fn a_codex_spare_warms_up_once_and_the_message_runs_on_its_own_thread() {
+    let m = mac();
+    let t = told(&m);
+    let front = || {
+        let mut rt = m.front();
+        rt.warm_up = true;
+        rt
+    };
+    front().prepare(true, "opened");
+    until("a spare started", || m.fake.apps().len() == 1).await;
+    let spare = m.fake.apps()[0].clone();
+    let t2 = t.clone();
+    until("its warm-up was told", move || warm_ups(&t2).len() == 1).await;
+    assert_eq!(
+        spare.methods(),
+        ["initialize", "initialized", "thread/start", "turn/start"]
+    );
+    let lines = spare.lines.lock().unwrap().clone();
+    let (thread, turn) = (&lines[2], &lines[3]);
+    assert_eq!(thread["id"], json!(2));
+    assert_eq!(thread["params"]["ephemeral"], json!(true));
+    assert_eq!(
+        thread["params"]["baseInstructions"],
+        json!(""),
+        "no front-door run yet"
+    );
+    assert_eq!(turn["params"]["effort"], json!("low"));
+    assert_eq!(
+        turn["params"]["input"][0]["text"],
+        json!(codex::spare::WARM_UP_TEXT)
+    );
+    let w = &warm_ups(&t)[0];
+    assert_eq!(
+        (
+            &w["status"],
+            &w["instructions"],
+            &w["usage"]["input_tokens"],
+            &w["usage"]["cached_input_tokens"]
+        ),
+        (
+            &json!("completed"),
+            &json!("none"),
+            &json!(3100),
+            &json!(2900)
+        )
+    );
+    assert!(w["first_text_ms"].is_i64() && w["total_ms"].is_i64(), "{w}");
+    assert!(
+        spare.token_file().is_some_and(|f| !f.exists()),
+        "no token while it warmed up"
+    );
+    // the message takes it: a thread of its own, its requests after the warm-up's three
+    let mut s = front()
+        .start(&task(), &request(), "tok-1")
+        .await
+        .expect("started");
+    assert_eq!(s.handle.state["spare"]["taken"], json!(true));
+    assert_eq!(s.handle.state["spare"]["trigger"], json!("opened"));
+    let lines = spare.lines.lock().unwrap().clone();
+    assert_eq!(lines[4]["method"], json!("thread/resume"));
+    assert_eq!(lines[4]["id"], json!(4));
+    assert_eq!(lines[5]["id"], json!(5));
+    assert_eq!(*spare.token_at_thread.lock().unwrap(), ["<none>", "tok-1"]);
+    let events = finish(&mut s).await;
+    assert_eq!(events.last().unwrap()["data"]["text"], json!("Sure."));
+    assert!(
+        !ferb_py::json::dumps(&json!(events)).contains("ready"),
+        "nothing of the warm-up reached the run: {events:?}"
+    );
+    // the next spare's warm-up carries the front door's instructions as the run had them
+    until("the next spare started", || m.fake.apps().len() == 2).await;
+    let t2 = t.clone();
+    until("its warm-up was told", move || warm_ups(&t2).len() == 2).await;
+    let next = m.fake.apps()[1].clone();
+    let lines = next.lines.lock().unwrap().clone();
+    assert_eq!(lines[2]["params"]["baseInstructions"], json!("FERB"));
+    assert_eq!(warm_ups(&t)[1]["instructions"], json!("front_door"));
+    let all = t.0.lock().unwrap().clone();
+    assert!(
+        all.contains(&json!(["ended", "codex-1", "taken"])),
+        "{all:?}"
+    );
+    assert!(
+        all.contains(&json!(["started", "codex-2", "after_message"])),
+        "{all:?}"
+    );
+}
+
+// decision: ORCH-781 — no message waits on a warm-up: one that comes while the warm-up turn runs starts its program as
+// today, and the warming spare is ended (its warm-up told as cut)
+#[tokio::test(start_paused = true)]
+async fn a_message_during_the_warm_up_starts_fresh_and_ends_the_spare() {
+    let m = mac();
+    let t = told(&m);
+    *m.fake.init.lock().unwrap() = Some(Init::HoldWarmUp);
+    let mut rt = m.front();
+    rt.warm_up = true;
+    rt.prepare(true, "typing");
+    until("a spare started", || m.fake.apps().len() == 1).await;
+    let spare = m.fake.apps()[0].clone();
+    let s2 = spare.clone();
+    until("its warm-up turn started", move || s2.methods().len() == 4).await;
+    let mut s = tokio::time::timeout(Duration::from_secs(1), rt.start(&task(), &request(), "tok"))
+        .await
+        .expect("the message didn't wait on the warm-up")
+        .unwrap();
+    let fact = s.handle.state["spare"].clone();
+    assert_eq!(
+        (&fact["taken"], &fact["reason"]),
+        (&json!(false), &json!("warming_up"))
+    );
+    let events = finish(&mut s).await;
+    assert_eq!(events.last().unwrap()["data"]["text"], json!("Sure."));
+    let s3 = spare.clone();
+    until("the warming spare ended", move || s3.ended().is_some()).await;
+    assert_eq!(warm_ups(&t)[0]["status"], json!("cut"));
+    assert!(t
+        .0
+        .lock()
+        .unwrap()
+        .contains(&json!(["ended", "codex-1", "warming_up"])));
 }

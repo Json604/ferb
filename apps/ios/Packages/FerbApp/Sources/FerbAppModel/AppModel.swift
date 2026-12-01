@@ -1025,7 +1025,8 @@ public final class AppModel {
     }
 
     private func applyNow(_ view: TranscriptView?, _ status: PhoneStatus?, _ made: Made) {
-        let questions = Questions.merged(view.map { Questions.open($0.questions) } ?? [], status)
+        // with the task's title FERB.app shows under each card's header (kb PHN-855)
+        let questions = Questions.withContext(Questions.merged(view.map { Questions.open($0.questions) } ?? [], status), status, view?.items ?? [])
         let chatWork = made.chatWork
         if prefs.lastOpen == 0 && prefs.seen.isEmpty { prefs.seen = Set(chatWork.earlier.compactMap(\.entry)) }
         let seen = prefs.seen

@@ -317,7 +317,7 @@ pub const PHONE_METHODS: &[PhoneMethod] = &[
     sensitive("keys.store", "stores a provider key"),
     sensitive("keys.delete", "deletes a provider key"),
     plain("runtimes.status", "which runtimes are ready"),
-    plain("runtimes.prepare", "readies FERB to answer as the owner types; no model call"),
+    plain("runtimes.prepare", "readies FERB to answer as the owner types or opens FERB; no model call but Codex's warm-up trial (ORCH-781)"),
     plain("runtimes.check", "checks a runtime"),
     plain("runtimes.models", "the models offered"),
     sensitive("runtimes.check_calls", "spends a provider's calls"),

@@ -29,6 +29,7 @@ pub mod models;
 pub mod prices;
 pub mod process;
 pub mod pyjson;
+pub mod ready;
 pub mod run;
 pub mod tooltrace;
 pub mod trial;

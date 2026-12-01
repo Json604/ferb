@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.lifecycle.SavedStateHandle
@@ -168,7 +169,7 @@ class ParityShotsTest {
         shoot("cards-records.png")
     }
 
-    private fun running(parts: Int = 1) = RunningUi(WorkWords.of(parts, 0, 0), true, clock - 42_000,
+    private fun running(parts: Int = 1) = RunningUi(WorkWords.of(parts, 0, 0), true,
         (1..parts).map { RunTask("m$it", "t-$it", if (it == 1) "Research automation detection" else "Compare desk prices", "Searching for extension detection", false, false) })
 
     // decision: PHN-725
@@ -414,6 +415,65 @@ class ParityShotsTest {
         compose.onNodeWithContentDescription(more).performClick()
         shoot("question-link-open.png")
         compose.onNodeWithText(basis).assertExists()
+    }
+
+    /**
+     * kb PHN-855 (owner 2026-12-01, the password card: "Why tf you cant keep these devices aligned???"): the private input
+     * and a check as they reach the phone live (the stored entry with the Mac's status, engine/fixtures/question-cards):
+     * the Mac's header, the task's title, the question, the task's reason, the page's ask, the field, the Mac's buttons;
+     * the phone adds only its private line.
+     */
+    private fun card(name: String) {
+        val q = QuestionCards.question(QuestionCards.cases.first { it["name"] == name })
+        compose.setContent { Frame(base.copy(rows = listOf(ChatRow.Owner("m", "Check my course assignments", emptyList(), null)), questions = listOf(q))) }
+        shoot("question-card-$name.png")
+    }
+
+    // decision: PHN-855
+    @Test fun the_private_input_reads_as_the_macs_card() = card("secret")
+    // decision: PHN-855
+    @Test fun a_login_code_from_the_status_reads_as_the_macs_card() = card("code")
+    // decision: PHN-855
+    @Test fun a_check_from_the_status_reads_as_the_macs_card() = card("sink")
+
+    /**
+     * engine/fixtures/question-cards (kb PHN-855, [QuestionCards]): every kind of question FERB.app draws has the lines
+     * its card shows at the end of the chat, read the way the phone reads a question live (the stored entry with the
+     * Mac's status); FERB.app's, the iPhone's and ferb-mobile's tests read the same file, so a line the Mac shows and
+     * this phone leaves out fails here.
+     */
+    // decision: PHN-855, PHN-739
+    @Test
+    fun every_kind_of_question_has_the_macs_lines_in_the_macs_order() {
+        org.junit.Assert.assertTrue(QuestionCards.cases.size >= 12)
+        for (c in QuestionCards.cases) {
+            val q = QuestionCards.question(c)
+            org.junit.Assert.assertEquals(c["name"] as String, QuestionCards.expected(c), q.lines.map { it.role to it.text })
+        }
+    }
+
+    /** The box draws every line: each line's words are on screen (a line behind a tap or a disclosure by its own). */
+    // decision: PHN-855
+    @Test
+    fun the_question_box_shows_every_line() {
+        var q by androidx.compose.runtime.mutableStateOf(QuestionCards.question(QuestionCards.cases.first()))
+        compose.setContent {
+            CompositionLocalProvider(com.ferb.app.ui.LocalQuestions provides listOf(q)) { com.ferb.app.ui.QuestionBox(vm, q.approvalId, null, null) }
+        }
+        for (c in QuestionCards.cases) {
+            q = QuestionCards.question(c)
+            compose.waitForIdle()
+            for ((role, text) in QuestionCards.expected(c)) {
+                val shown = when (role) {
+                    "basis" -> continue                       // behind the info icon (the link question's test taps it)
+                    "evidence" -> "▸ App-use evidence"
+                    "picture" -> text.ifEmpty { continue }
+                    else -> text
+                }
+                org.junit.Assert.assertTrue("${c["name"]}: $role \"$shown\"",
+                    compose.onAllNodesWithText(shown, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+            }
+        }
     }
 
     /** A tap on FERB's own question's notification (a clarify) opens the chat with the cursor in the box. */

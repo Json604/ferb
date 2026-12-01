@@ -613,15 +613,10 @@ pub async fn start(
             },
             None => take.await,
         };
-        fact = Some(match took {
-            super::spare::Take::Taken(t) => {
-                let v = json!({"taken": true, "age_ms": t.age_ms});
-                taken = Some(t);
-                v
-            }
-            super::spare::Take::Refused(why) => json!({"taken": false, "why": why}),
-            super::spare::Take::None => json!({"taken": false, "why": "none ready"}),
-        });
+        fact = Some(took.fact());
+        if let super::spare::Take::Taken(t) = took {
+            taken = Some(t);
+        }
     }
     let (folder, ready) = match taken {
         Some(mut t) => (
@@ -765,7 +760,7 @@ pub async fn start(
     }
     if rt.spare {
         // after each such start, one started ahead for the next call like it
-        super::spare::refill(rt, token_used);
+        super::spare::refill(rt, token_used, crate::ready::trigger::AFTER_MESSAGE);
     }
     let mut state = Map::new();
     state.insert("acp".into(), json!(true));
@@ -1132,7 +1127,7 @@ impl crate::run::Adapter for AgyRuntime {
     }
 
     /// A program started ahead for this call's settings (only a call that takes spares).
-    fn prepare(&self, with_token: bool) {
-        super::spare::prepare(self, with_token);
+    fn prepare(&self, with_token: bool, trigger: &str) {
+        super::spare::prepare(self, with_token, trigger);
     }
 }

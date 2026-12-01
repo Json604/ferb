@@ -26,6 +26,30 @@ public struct Question: Equatable, Sendable {
     public var shown: QuestionShown? = nil
     /// A temporary chat's task asks it (the Mac's status says so): shown only in the temporary chat, never kept.
     public var temporary: Bool = false
+    /// The task's title FERB.app puts under the card's header (`questionContext`, kb PHN-855): `Questions.withContext`.
+    public var context: String? = nil
+    /// `lines` as `Questions.withContext` made them, once per change of the chat or the status (not per drawing).
+    var madeLines: [QuestionLine]? = nil
+
+    /// The card's lines, as FERB.app draws it at the end of the chat (ferb-mobile `question::lines`, kb PHN-855): the
+    /// box draws these, in this order, and adds only the phone's own lines. Empty while the words aren't known.
+    public var lines: [QuestionLine] { madeLines ?? makeLines() }
+
+    /// `lines` made now, from the library (a question that didn't come through `Questions.withContext`).
+    func makeLines() -> [QuestionLine] {
+        guard !held, !clarify else { return [] }
+        return questionLines(shown: shown ?? ownShown, context: context)
+    }
+
+    /// The card's words from the question's own fields, for a question an app made itself (none from the library).
+    private var ownShown: QuestionShown {
+        var v: [String: Any] = ["kind": kind, "reason": reason, "options": options, "labels": labels]
+        if let capability { v["capability"] = capability }
+        if let title, title != reason { v["summary"] = title }
+        if let exact { v["exact"] = exact }
+        let text = (try? JSONSerialization.data(withJSONObject: v)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        return questionShown(bodyJson: text)
+    }
 
     public init(approvalId: String, taskId: String?, title: String?, reason: String, exact: String?, kind: String, capability: String?,
                 options: [String], labels: [String], hidden: Bool, needs: QuestionNeeds? = nil, held: Bool = false, shown: QuestionShown? = nil) {
@@ -90,7 +114,9 @@ public struct Question: Equatable, Sendable {
         return options.indices.map { Choice(label: label($0), input: .approve(granted: true, choice: Int64($0 + 1)), yes: $0 == 0) }
     }
 
+    /// The button's words: FERB.app's (the card's `buttons`), else the option's label, else the option.
     private func label(_ i: Int) -> String {
+        if let b = shown?.buttons, i < b.count, !b[i].isEmpty { return b[i] }
         let l = i < labels.count ? labels[i].trimmingCharacters(in: .whitespacesAndNewlines) : ""
         return l.isEmpty ? options[i] : l
     }
@@ -132,6 +158,19 @@ public enum Questions {
         items.filter { $0.open && $0.approvalId != nil }.map(parse)
     }
 
+    /// Each question with the task's title FERB.app shows under its header (kb PHN-855): the running task's heading
+    /// from the Mac's status, else its turn's title in `items`, else "Task" and the id's start (`questionContext`).
+    public static func withContext(_ questions: [Question], _ status: PhoneStatus?, _ items: [Item]) -> [Question] {
+        questions.map { q in
+            var q = q
+            // only the first turn of its task crosses to the library: the title FERB.app takes from it (not the whole chat)
+            let turn = items.first { if case .turn(let t) = $0 { return q.taskId != nil && t.taskId == q.taskId } else { return false } }
+            q.context = questionContext(taskId: q.taskId, running: status?.running ?? [], items: turn.map { [$0] } ?? [])
+            q.madeLines = q.makeLines()
+            return q
+        }
+    }
+
     /// A question as the Mac's status gives it (the app is locked, or the chat hasn't brought it yet).
     public static func fromStatus(_ s: StatusQuestion) -> Question {
         let words = s.held ? nil : s.words
@@ -150,6 +189,9 @@ public enum Questions {
     }
 
     /// Every question that waits on the owner, the planner's too (kb PHN-760, PHN-761): what the notifications follow.
+    /// The card's words come from the Mac's status when it gives them (the approval as FERB.app reads it): the stored
+    /// entry keeps only the question's own fields, without the task's reason, why FERB asks or the field's words
+    /// (ferb-core QuestionBody; kb PHN-855, the owner's password card of 2026-12-01).
     public static func waiting(_ transcript: [Question], _ status: PhoneStatus?) -> [Question] {
         var byId: [String: StatusQuestion] = [:]
         for q in status?.questions ?? [] { byId[q.approvalId] = q }
@@ -158,6 +200,11 @@ public enum Questions {
             var q = q
             q.needs = s.needs
             q.temporary = s.temporary
+            if !s.held, let words = s.words {
+                q.shown = words
+                q.title = words.question
+                q.exact = words.exact
+            }
             return q
         }
         let ids = Set(known.map(\.approvalId))

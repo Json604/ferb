@@ -428,7 +428,7 @@ private fun WorkRowFor(vm: FerbViewModel, r: com.ferb.app.model.RunningUi) {
         onDispose { vm.workRowShown(emptyList()) }
     }
     ActiveWorkRow(
-        r.words, r.running, r.since,
+        r.words, r.running,
         shown.map { t -> WorkTask(t.entry, t.title, t.line, t.waiting, t.paused, t.taskId?.let { pictures[it] }) },
         onPicture = { w -> vm.showTask(r.tasks.firstOrNull { it.entry == w.key }?.taskId) },
         onMore = { vm.choose(PhoneTab.TASKS) },

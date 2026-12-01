@@ -5515,3 +5515,30 @@ request = "Install and open FERB.app; note any approval prompt or Background Ite
 pass = "No Login Items approval is asked (a banner is fine; note it); launchctl lists the com.ferb.daemon.rpc endpoint; chat, settings, stop and the phone work as before; FERB stays off for the 30 s. If the Mac kept the older connection, FERB says so once and everything works."
 decisions = ["DMN-624"]
 sitting = "right after installing, about 5 minutes"
+
+[LIVE-1248]
+title = "Over a few days the front door answers from a ready program; the Codex warm-up trial is measured"
+area = "orchestration"
+surface = "FERB.app with T-1363's build, used as usual for a few days; the trace dashboard"
+request = "Use FERB as usual on Claude and on Codex (with the warm-up trial on, then off). Start typing, open FERB, switch AI, leave it 15+ minutes; then compare in the dashboard: time to the first word with a ready program against a fresh one, the warm-up's effect on Codex, memory and CPU of the waiting program."
+pass = "Most messages are answered by a ready program and come faster than fresh ones; no message waits on or fails because of a ready program; no reply uses anything from an earlier message's run; a waiting program ends after 15 unused minutes; the owner decides from his numbers whether the Codex warm-up stays."
+decisions = ["ORCH-781"]
+sitting = "a few days of normal use, then about 15 minutes with the dashboard"
+
+[LIVE-1250]
+title = "A refused question ends the task; nothing is left waiting on you"
+area = "orchestration"
+surface = "FERB.app with this build (the first start after installing runs the one-time pass)"
+request = "Before: note any task under Waiting for you. After installing, open Tasks. Then ask for something FERB must ask you about (a task that needs a choice from you); when its question card comes, tap No (or dismiss it) and type a different request."
+pass = "After the install, the old BITS task and the two from 23 Nov no longer show as waiting: each shows ended with its reason (\"Not done, as you asked.\" or \"I couldn't finish this task. …\"). After the No, the task ends at once with \"Not done, as you asked.\" and never appears under Waiting for you; the new request runs on its own."
+decisions = ["ORCH-783"]
+sitting = "after this build is installed, about 3 minutes"
+
+[LIVE-1251]
+title = "Continuing an older task says which one and from when; no timer in the work row"
+area = "app"
+surface = "FERB.app and both phones with this build"
+request = "Let a scheduled run end waiting on your answer, then the next day answer it in chat. Today, start a task, stop it, then say \"carry on with it\". Watch the work row while a task runs, on the Mac and each phone."
+pass = "The reply opens with \"Picking up “<the task's title>” from <yesterday or the day>.\", or \"Picking up “<title>”.\" for today's task, then its card. The work row shows \"1 active task\" (and paused or kept-going counts) with no elapsed time on the Mac, Android and iPhone."
+decisions = ["APP-1158"]
+sitting = "over two days, about 5 minutes"

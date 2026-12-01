@@ -6,6 +6,7 @@
 //! tool-list proxy after every turn.
 
 pub mod proxy;
+pub mod spare;
 pub mod steps;
 pub mod tally;
 pub mod transport;
@@ -267,6 +268,13 @@ pub struct ClaudeRuntime {
     pub trial: Option<Arc<crate::trial::Trial>>,
     /// FERB's capability names the run was given (a plain-mode tool event names its call's, RUN-480).
     pub tool_names: Vec<String>,
+    /// ORCH-781: this call (the front door's) takes a Claude Code started ahead ([`spare`]) when one is ready, and
+    /// leaves one started for the next message; false (the default) starts every run's program fresh.
+    pub spare: bool,
+    /// The daemon's Claude Code spares (one pool per daemon, [`crate::codex::Caches::claude_spares`]).
+    pub spares: Arc<spare::Spares>,
+    /// Where ready programs are told ([`crate::codex::Caches::ready`]).
+    pub ready: Arc<crate::ready::Log>,
 }
 
 impl ClaudeRuntime {
@@ -333,6 +341,9 @@ impl ClaudeRuntime {
             compact_at: None,
             trial: None,
             tool_names: tool_names.to_vec(),
+            spare: false,
+            spares: Arc::default(),
+            ready: Arc::default(),
         }
     }
 
@@ -347,7 +358,7 @@ impl ClaudeRuntime {
     }
 
     /// The run's base URL on the relay; a worker's requests compacted there when the runtime has a policy (RUN-470).
-    fn relay_url(&self, run_id: &str) -> String {
+    pub(crate) fn relay_url(&self, run_id: &str) -> String {
         let url = self.proxy.base_url(run_id);
         if let (Mode::Worker, Some(p)) = (self.mode, self.compaction) {
             self.proxy.compact(run_id, p);
@@ -369,6 +380,46 @@ impl ClaudeRuntime {
         stated_form: bool,
         tail: bool,
     ) -> Result<(String, Options), RuntimeError> {
+        self.options_with(self.relay_url(run_id), token_file, stated_form, tail)
+    }
+
+    /// FERB's tool server as Claude Code is given it (`--mcp-config`'s servers, or a spare's `mcp_set_servers`): a
+    /// worker run's, or a run with a token; None for a supervisor run without one.
+    pub(crate) fn mcp_servers(
+        &self,
+        token_file: Option<&Path>,
+    ) -> Result<Option<Value>, RuntimeError> {
+        if self.mode != Mode::Worker && token_file.is_none() {
+            return Ok(None);
+        }
+        let shim = match &self.shim_cmd {
+            Some(s) if !s.is_empty() => s,
+            _ => {
+                return Err(crate::codex::value_error(
+                    "worker mode needs the ferb mcp shim",
+                ))
+            }
+        };
+        let Some(token_file) = token_file else {
+            return Err(crate::codex::value_error(
+                "worker mode needs a run token file",
+            ));
+        };
+        Ok(Some(
+            json!({"ferb": {"type": "stdio", "command": shim[0], "args": &shim[1..],
+            "env": {"FERB_RUN_TOKEN_FILE": token_file.to_string_lossy(),
+                "FERB_HOME": self.ferb_home.to_string_lossy()}}}),
+        ))
+    }
+
+    /// [`Self::options`] with the relay address given (ORCH-781: a spare's key names a stand-in for it).
+    pub(crate) fn options_with(
+        &self,
+        base_url: String,
+        token_file: Option<&Path>,
+        stated_form: bool,
+        tail: bool,
+    ) -> Result<(String, Options), RuntimeError> {
         let Some(own) = claude_home(&self.ferb_home) else {
             return Err(RuntimeError::unsupported(
                 "Claude isn't signed in for FERB: sign in to Claude in Settings → Thinking",
@@ -381,7 +432,7 @@ impl ClaudeRuntime {
         };
         let mut env = BTreeMap::new();
         for (k, v) in [
-            ("ANTHROPIC_BASE_URL", self.relay_url(run_id)),
+            ("ANTHROPIC_BASE_URL", base_url),
             ("DISABLE_TELEMETRY", "1".into()),
             ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1".into()),
             ("DISABLE_ERROR_REPORTING", "1".into()),
@@ -418,27 +469,7 @@ impl ClaudeRuntime {
                 auto_compact_window(at).to_string(),
             );
         }
-        let mut mcp = None;
-        if self.mode == Mode::Worker || token_file.is_some() {
-            let shim = match &self.shim_cmd {
-                Some(s) if !s.is_empty() => s,
-                _ => {
-                    return Err(crate::codex::value_error(
-                        "worker mode needs the ferb mcp shim",
-                    ))
-                }
-            };
-            let Some(token_file) = token_file else {
-                return Err(crate::codex::value_error(
-                    "worker mode needs a run token file",
-                ));
-            };
-            mcp = Some(
-                json!({"ferb": {"type": "stdio", "command": shim[0], "args": &shim[1..],
-                "env": {"FERB_RUN_TOKEN_FILE": token_file.to_string_lossy(),
-                    "FERB_HOME": self.ferb_home.to_string_lossy()}}}),
-            );
-        }
+        let mcp = self.mcp_servers(token_file)?;
         let allowed: Vec<String> = self
             .allowed
             .iter()
@@ -516,18 +547,179 @@ pub fn write_token_file(temp_root: &Path, run_token: &str) -> std::io::Result<Pa
     Ok(path)
 }
 
-/// T-1349: what a start that never finished registered, undone when its future is dropped.
+/// T-1349: what a start that never finished registered, undone when its future is dropped (ORCH-781: a spare's run id
+/// as well as the fresh one).
 struct Abandoned {
     proxy: Option<Arc<dyn ToolProxy>>,
-    run_id: String,
+    run_ids: Arc<Mutex<Vec<String>>>,
     token: Option<PathBuf>,
 }
 
 impl Drop for Abandoned {
     fn drop(&mut self) {
         if let Some(proxy) = self.proxy.take() {
-            proxy.forget(&self.run_id);
+            for id in self
+                .run_ids
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+            {
+                proxy.forget(id);
+            }
             remove_token(self.token.as_ref());
+        }
+    }
+}
+
+/// ORCH-781: how long a taken spare has to start FERB's tool server and list its tools (initialize's own limit).
+const SET_SERVERS_S: f64 = 60.0;
+
+/// The program a run starts with: a spare's (its run id and client) or a fresh one, and the run's fact about the
+/// spare (None when the call takes none).
+struct Begun {
+    run_id: String,
+    client: Client,
+    fact: Option<Value>,
+    spare: bool,
+}
+
+/// ORCH-781: a front-door run's program: the spare kept for its settings when it is ready (given FERB's tool server
+/// with the run's own token), raced against a fresh start while it is still starting, else a fresh start as today. A
+/// spare that fails at the take is ended and the run starts fresh; nothing of that is shown as a failure.
+async fn begin(
+    rt: &ClaudeRuntime,
+    fresh_id: &str,
+    token_file: Option<&Path>,
+    stated: bool,
+    tail: bool,
+    ids: &Arc<Mutex<Vec<String>>>,
+) -> Result<Begun, RuntimeError> {
+    let fresh = || rt.connect(fresh_id, token_file, stated, tail);
+    if !rt.spare || rt.mode != Mode::Supervisor || token_file.is_none() || stated {
+        return Ok(Begun {
+            run_id: fresh_id.into(),
+            client: fresh().await?,
+            fact: None,
+            spare: false,
+        });
+    }
+    let servers = rt.mcp_servers(token_file)?.unwrap_or(Value::Null);
+    let took = rt.spares.take(rt, tail).await;
+    let (mut spare, client) = match took {
+        spare::Take::None => {
+            return Ok(Begun {
+                run_id: fresh_id.into(),
+                client: fresh().await?,
+                fact: Some(crate::ready::fact(
+                    false,
+                    "none ready",
+                    crate::ready::why::NONE,
+                    None,
+                )),
+                spare: false,
+            })
+        }
+        spare::Take::Refused(words, code, which) => {
+            let which = which.as_ref().map(|(id, age, t)| (id.as_str(), *age, *t));
+            return Ok(Begun {
+                run_id: fresh_id.into(),
+                client: fresh().await?,
+                fact: Some(crate::ready::fact(false, words, code, which)),
+                spare: false,
+            });
+        }
+        spare::Take::Ready(spare, client) => (spare, Some(client)),
+        spare::Take::Starting(spare) => (spare, None),
+    };
+    ids.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(spare.run_id.clone());
+    let which = spare.which();
+    let as_fact = |taken: bool, words: &str, code: &str| {
+        let w = which.as_ref().map(|(id, age, t)| (id.as_str(), *age, *t));
+        Some(crate::ready::fact(taken, words, code, w))
+    };
+    let client = match client {
+        Some(c) => Some(c),
+        None => {
+            // still starting: whichever of it and a fresh start is ready first
+            enum Race {
+                Spare(Option<Client>),
+                Fresh(Result<Client, RuntimeError>),
+            }
+            let mut fresh_start = Box::pin(fresh());
+            let race = {
+                let starting = spare.starting().expect("a spare still starting");
+                tokio::select! {
+                    biased;
+                    got = starting => Race::Spare(got.ok().and_then(Result::ok)),
+                    c = &mut fresh_start => Race::Fresh(c),
+                }
+            };
+            if matches!(race, Race::Spare(_)) {
+                spare.start_read();
+            }
+            match race {
+                Race::Spare(Some(c)) => {
+                    // the fresh start goes (its program with its dropped client), its relay registration too
+                    drop(fresh_start);
+                    rt.proxy.forget(fresh_id);
+                    Some(c)
+                }
+                Race::Spare(None) => {
+                    let c = fresh_start.await?;
+                    tokio::spawn(spare::end(*spare, crate::ready::why::CRASHED));
+                    return Ok(Begun {
+                        run_id: fresh_id.into(),
+                        client: c,
+                        fact: as_fact(
+                            false,
+                            "its program didn't start",
+                            crate::ready::why::CRASHED,
+                        ),
+                        spare: false,
+                    });
+                }
+                Race::Fresh(c) => {
+                    let c = c?;
+                    tokio::spawn(spare::end(*spare, crate::ready::why::STARTING));
+                    return Ok(Begun {
+                        run_id: fresh_id.into(),
+                        client: c,
+                        fact: as_fact(false, "it was still starting", crate::ready::why::STARTING),
+                        spare: false,
+                    });
+                }
+            }
+        }
+    };
+    let Some(client) = client else {
+        unreachable!("a ready or started spare's client")
+    };
+    // the run's own tool server, with the token file the run just wrote: started by Claude Code now, not ahead
+    match client.set_mcp_servers(servers, SET_SERVERS_S).await {
+        Ok(()) => {
+            spare.taken();
+            Ok(Begun {
+                run_id: spare.run_id.clone(),
+                client,
+                fact: as_fact(true, "", crate::ready::why::TAKEN),
+                spare: true,
+            })
+        }
+        Err(_) => {
+            tokio::spawn(async move { client.disconnect().await });
+            tokio::spawn(spare::end(*spare, crate::ready::why::CRASHED));
+            Ok(Begun {
+                run_id: fresh_id.into(),
+                client: fresh().await?,
+                fact: as_fact(
+                    false,
+                    "its program failed when the message came",
+                    crate::ready::why::CRASHED,
+                ),
+                spare: false,
+            })
         }
     }
 }
@@ -713,7 +905,7 @@ pub async fn start(
     request: &ModelRequest,
     run_token: &str,
 ) -> Result<Started, RuntimeError> {
-    let run_id = format!("run-{}", (rt.host.token_hex)(6));
+    let fresh_id = format!("run-{}", (rt.host.token_hex)(6));
     let deadline = rt
         .limit_s
         .map(|s| Instant::now() + Duration::from_secs_f64(s.max(0.0)));
@@ -726,9 +918,10 @@ pub async fn start(
     };
     // T-1349: a start dropped part way leaves no run token or relay registration behind (its program goes with the
     // dropped `Client`)
+    let ids = Arc::new(Mutex::new(vec![fresh_id.clone()]));
     let mut abandoned = Abandoned {
         proxy: Some(rt.proxy.clone()),
-        run_id: run_id.clone(),
+        run_ids: ids.clone(),
         token: token_file.clone(),
     };
     let typed = match &rt.shape {
@@ -738,27 +931,33 @@ pub async fn start(
     }
     .to_string();
     let mut client: Option<Arc<Client>> = None;
+    let mut run_id = fresh_id.clone();
+    let mut fact = None;
+    let tail = tail_after_marker(request);
     let body = async {
-        let (cli, options) = rt.options(
-            &run_id,
+        // the call's settings are checked before anything starts, as today (a spare or a fresh start then)
+        rt.options_with(
+            String::new(),
             token_file.as_deref(),
             typed == "stated",
-            tail_after_marker(request),
+            tail,
         )?;
         steps.mark("options");
         let inner = async {
-            let c = Arc::new(
-                Client::connect(
-                    rt.host.spawner.as_ref(),
-                    &cli,
-                    &rt.host.environ,
-                    &options,
-                    rt.host.urandom4.clone(),
-                )
-                .await?,
-            );
+            let begun = begin(
+                rt,
+                &fresh_id,
+                token_file.as_deref(),
+                typed == "stated",
+                tail,
+                &ids,
+            )
+            .await?;
+            let c = Arc::new(begun.client);
             client = Some(c.clone());
-            steps.mark("connect");
+            run_id = begun.run_id;
+            fact = begun.fact;
+            steps.mark(if begun.spare { "spare" } else { "connect" });
             timer.begin();
             c.query(vec![first_frame(&rt.request_as_sent(request, &typed))])
                 .await?;
@@ -779,15 +978,24 @@ pub async fn start(
         if let Some(c) = &client {
             c.disconnect().await;
         }
-        rt.proxy.forget(&run_id);
+        for id in ids.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+            rt.proxy.forget(id);
+        }
         remove_token(token_file.as_ref());
         return Err(e);
+    }
+    if rt.spare {
+        // ORCH-781: after each front-door start, one started ahead for the next message
+        spare::refill(rt, crate::ready::trigger::AFTER_MESSAGE);
     }
     let mut state = Map::new();
     state.insert("start_steps".into(), Value::Object(steps.steps.clone()));
     state.insert("typed".into(), json!(typed));
     if let Some(t) = &token_file {
         state.insert("token_file".into(), json!(t.to_string_lossy()));
+    }
+    if let Some(f) = fact {
+        state.insert("spare".into(), f);
     }
     let run = Arc::new(ClaudeRun {
         rt: rt.clone(),
@@ -1544,5 +1752,13 @@ impl crate::run::Adapter for ClaudeRuntime {
         run_token: &'a str,
     ) -> ferb_core::interfaces::BoxFuture<'a, Result<Started, RuntimeError>> {
         Box::pin(start(self, task, request, run_token))
+    }
+
+    /// ORCH-781: a Claude Code started ahead for the front door's next message (only a call that takes spares, with a
+    /// run token). No model call.
+    fn prepare(&self, with_token: bool, trigger: &str) {
+        if with_token {
+            spare::refill(self, crate::ready::trigger::known(trigger));
+        }
     }
 }

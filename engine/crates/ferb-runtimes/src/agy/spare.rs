@@ -15,7 +15,9 @@
 //! command line, environment and agent are exactly the call's (its own folder's paths aside, which the call then
 //! uses), and it waited less than the idle limit; otherwise it is ended and the call starts its program as today.
 //! After each such start one is started again for its settings ([`refill`]), at most one per settings; an idle one
-//! ends after [`SPARE_IDLE_S`], and the daemon's stop ends every one ([`Spares::close_all`]). Ending one closes its
+//! ends after [`SPARE_IDLE_S`] (ORCH-781's 15 minutes; one kept at a time, a call with other settings ends it), and the
+//! daemon's stop ends every one ([`Spares::close_all`]). Each start and end is told to the daemon's
+//! [`crate::ready::Log`]. Ending one closes its
 //! input (agy ends on it), kills it if it hasn't ended soon after, and removes its folder.
 
 use std::collections::{BTreeMap, HashMap};
@@ -36,9 +38,10 @@ use super::{initialize_params, initialize_problem, AgyRuntime, Mode, RUN_PREFIX}
 use crate::codex::stream::{Line, Lines, Read, Write};
 use crate::error::RuntimeError;
 use crate::process::{ProcControl, Spawn};
+use crate::ready::{self, why};
 
-/// The owner's idle limit for a program kept running (2026-11-26: "5 minutes is the program uptime").
-pub const SPARE_IDLE_S: u64 = 300;
+/// The owner's idle limit for a program kept running (ORCH-781: 15 minutes; it was ORCH-764's 5).
+pub const SPARE_IDLE_S: u64 = ready::IDLE_S;
 const END_WAIT: Duration = Duration::from_secs(2);
 
 /// The spares of one daemon (shared by every runtime it builds through [`crate::codex::Caches`]).
@@ -80,7 +83,22 @@ struct Spare {
     id: u64,
     program: Program,
     born: Instant,
+    trigger: &'static str,
     parts: Parts,
+}
+
+/// Who a spare's end is told to.
+struct Tell {
+    log: Arc<ready::Log>,
+    id: String,
+    born: Instant,
+}
+
+impl Tell {
+    fn ended(&self, why: &str) {
+        self.log
+            .ended("agy", &self.id, why, self.born.elapsed().as_millis() as i64);
+    }
 }
 
 /// What a spare holds; whatever is still here when it is dropped is ended.
@@ -91,6 +109,7 @@ struct Parts {
     take: Option<oneshot::Sender<()>>,
     expiry: Option<JoinHandle<()>>,
     drain: Option<JoinHandle<()>>,
+    tell: Option<Tell>,
 }
 
 impl Drop for Parts {
@@ -126,11 +145,13 @@ pub(super) struct Ready {
     pub(super) drain: Option<JoinHandle<()>>,
 }
 
-/// A taken spare: its folder, its program and how long it waited.
+/// A taken spare: its folder, its program, its id, how long it waited and what started it.
 pub(super) struct Taken {
     pub(super) folder: Option<Folder>,
     pub(super) ready: Option<Ready>,
+    pub(super) id: String,
     pub(super) age_ms: i64,
+    pub(super) trigger: &'static str,
 }
 
 impl Drop for Taken {
@@ -149,8 +170,29 @@ impl Drop for Taken {
 
 pub(super) enum Take {
     None,
-    Refused(&'static str),
+    /// Not usable (it was ended): why in words and as a code, and which one.
+    Refused(
+        &'static str,
+        &'static str,
+        Option<(String, i64, &'static str)>,
+    ),
     Taken(Box<Taken>),
+}
+
+impl Take {
+    /// The run's fact (its state's `spare`).
+    pub(super) fn fact(&self) -> Value {
+        match self {
+            Take::None => ready::fact(false, "none ready", why::NONE, None),
+            Take::Refused(words, code, which) => ready::fact(
+                false,
+                words,
+                code,
+                which.as_ref().map(|(id, age, t)| (id.as_str(), *age, *t)),
+            ),
+            Take::Taken(t) => ready::fact(true, "", why::TAKEN, Some((&t.id, t.age_ms, t.trigger))),
+        }
+    }
 }
 
 impl Spare {
@@ -160,6 +202,14 @@ impl Spare {
             .as_ref()
             .is_some_and(|c| c.returncode().is_none())
             && self.parts.life.as_ref().is_some_and(|l| !l.is_finished())
+    }
+
+    fn which(&self) -> Option<(String, i64, &'static str)> {
+        Some((
+            ready::id_of("agy", self.id),
+            self.born.elapsed().as_millis() as i64,
+            self.trigger,
+        ))
     }
 }
 
@@ -286,7 +336,9 @@ fn spawn_spare(rt: &AgyRuntime, token_used: bool) -> Result<Spare, RuntimeError>
         id: 0,
         program: p,
         born: Instant::now(),
+        trigger: ready::trigger::TYPING,
         parts: Parts {
+            tell: None,
             drain: drain(child.stderr.take()),
             folder: Some(folder),
             control: Some(child.control),
@@ -297,8 +349,12 @@ fn spawn_spare(rt: &AgyRuntime, token_used: bool) -> Result<Spare, RuntimeError>
     })
 }
 
-/// Ends a spare: its input closed (agy ends on it), killed if it hasn't ended soon after, its folder removed.
-async fn end(mut parts: Parts) {
+/// Ends a spare, telling why: its input closed (agy ends on it), killed if it hasn't ended soon after, its folder
+/// removed.
+async fn end(mut parts: Parts, why: &'static str) {
+    if let Some(t) = parts.tell.take() {
+        t.ended(why);
+    }
     if let Some(e) = parts.expiry.take() {
         e.abort();
     }
@@ -341,12 +397,27 @@ impl Spares {
         self.lock().by_key.len()
     }
 
+    /// Every one kept for settings other than `key`, out of the pool.
+    fn others(&self, key: &str) -> Vec<Spare> {
+        let mut inner = self.lock();
+        let gone: Vec<String> = inner
+            .by_key
+            .keys()
+            .filter(|k| k.as_str() != key)
+            .cloned()
+            .collect();
+        gone.iter().filter_map(|k| inner.by_key.remove(k)).collect()
+    }
+
     /// Starts one for this call's settings unless a live one is kept for them already (or the daemon is stopping);
-    /// whether it started one.
-    pub fn fill(self: &Arc<Self>, rt: &AgyRuntime, token_used: bool) -> bool {
+    /// whether it started one. One kept for other settings is ended (ORCH-781: one front door).
+    pub fn fill(self: &Arc<Self>, rt: &AgyRuntime, token_used: bool, trigger: &str) -> bool {
         let Some(key) = key_of(rt, token_used) else {
             return false;
         };
+        for s in self.others(&key) {
+            tokio::spawn(end(s.parts, why::SETTINGS));
+        }
         // ENG-24: the kept one is looked at (its program asked) with the lock let go
         let kept = {
             let mut inner = self.lock();
@@ -367,17 +438,33 @@ impl Spares {
                     }
                 };
                 if let Some(s) = back {
-                    tokio::spawn(end(s.parts));
+                    tokio::spawn(end(s.parts, why::SETTINGS));
                 }
                 return false;
             }
-            tokio::spawn(end(s.parts));
+            tokio::spawn(end(s.parts, why::CRASHED));
         }
         let Ok(mut spare) = spawn_spare(rt, token_used) else {
             return false;
         };
         let id = self.ids.fetch_add(1, Ordering::SeqCst) + 1;
         spare.id = id;
+        spare.trigger = ready::trigger::known(trigger);
+        let log = rt.host.caches.ready.clone();
+        let name = ready::id_of("agy", id);
+        log.started(&ready::Started {
+            runtime: "agy".into(),
+            id: name.clone(),
+            trigger: spare.trigger.into(),
+            pid: spare.parts.control.as_ref().and_then(|c| c.pid()),
+            model: rt.model.clone(),
+            effort: rt.effort.clone().unwrap_or_default(),
+        });
+        spare.parts.tell = Some(Tell {
+            log,
+            id: name,
+            born: spare.born,
+        });
         let weak: Weak<Spares> = Arc::downgrade(self);
         let (k, idle) = (key.clone(), self.idle);
         spare.parts.expiry = Some(tokio::spawn(async move {
@@ -397,7 +484,8 @@ impl Spares {
         };
         match left {
             Some(s) => {
-                tokio::spawn(end(s.parts));
+                let closed = self.lock().closed;
+                tokio::spawn(end(s.parts, if closed { why::QUIT } else { why::SETTINGS }));
                 false
             }
             None => true,
@@ -415,7 +503,7 @@ impl Spares {
         if let Some(mut s) = spare {
             // this task is the expiry: let it go, not abort itself
             drop(s.parts.expiry.take());
-            end(s.parts).await;
+            end(s.parts, why::IDLE).await;
         }
     }
 
@@ -424,15 +512,29 @@ impl Spares {
         let Some(key) = key_of(rt, token_used) else {
             return Take::None;
         };
-        let Some(mut spare) = self.lock().by_key.remove(&key) else {
-            return Take::None;
+        let (mine, others) = {
+            let mine = self.lock().by_key.remove(&key);
+            (mine, self.others(&key))
+        };
+        let mut refused = None;
+        for s in others {
+            refused = Some(Take::Refused(
+                "the call's settings changed",
+                why::SETTINGS,
+                s.which(),
+            ));
+            tokio::spawn(end(s.parts, why::SETTINGS));
+        }
+        let Some(mut spare) = mine else {
+            return refused.unwrap_or(Take::None);
         };
         if let Some(e) = spare.parts.expiry.take() {
             e.abort();
         }
-        if let Some(why) = self.refusal(&spare, rt, token_used) {
-            tokio::spawn(end(spare.parts));
-            return Take::Refused(why);
+        let which = spare.which();
+        if let Some((words, code)) = self.refusal(&spare, rt, token_used) {
+            tokio::spawn(end(spare.parts, code));
+            return Take::Refused(words, code, which);
         }
         if let Some(t) = spare.parts.take.take() {
             let _ = t.send(());
@@ -442,12 +544,16 @@ impl Spares {
             None => None,
         };
         let Some(pipes) = pipes else {
-            tokio::spawn(end(spare.parts));
-            return Take::Refused("its program didn't start");
+            tokio::spawn(end(spare.parts, why::CRASHED));
+            return Take::Refused("its program didn't start", why::CRASHED, which);
         };
         let Some(control) = spare.parts.control.take() else {
-            return Take::Refused("its program didn't start");
+            return Take::Refused("its program didn't start", why::CRASHED, which);
         };
+        if let Some(t) = spare.parts.tell.take() {
+            t.ended(why::TAKEN);
+        }
+        let (id, age_ms, trigger) = which.unwrap_or_default();
         Take::Taken(Box::new(Taken {
             folder: spare.parts.folder.take(),
             ready: Some(Ready {
@@ -456,22 +562,42 @@ impl Spares {
                 stdout: pipes.stdout,
                 drain: spare.parts.drain.take(),
             }),
-            age_ms: spare.born.elapsed().as_millis() as i64,
+            id,
+            age_ms,
+            trigger,
         }))
     }
 
-    fn refusal(&self, spare: &Spare, rt: &AgyRuntime, token_used: bool) -> Option<&'static str> {
+    fn refusal(
+        &self,
+        spare: &Spare,
+        rt: &AgyRuntime,
+        token_used: bool,
+    ) -> Option<(&'static str, &'static str)> {
         if !spare.alive() {
-            return Some("its program ended");
+            return Some(("its program ended", why::CRASHED));
         }
         if spare.born.elapsed() >= self.idle {
-            return Some("it waited past the idle limit");
+            return Some(("it waited past the idle limit", why::IDLE));
         }
-        let folder = spare.parts.folder.as_ref()?;
+        let Some(folder) = spare.parts.folder.as_ref() else {
+            return Some(("its program didn't start", why::CRASHED));
+        };
         let token = token_used.then(|| folder.token_file());
         match program(rt, &folder.gemini, token.as_deref()) {
             Some(p) if p == spare.program => None,
-            _ => Some("the call's settings changed"),
+            _ => Some(("the call's settings changed", why::SETTINGS)),
+        }
+    }
+
+    /// ORCH-781: every one kept ended because the front door's settings changed (another runtime was chosen).
+    pub async fn end_all(&self, why: &'static str) {
+        let all: Vec<Spare> = {
+            let mut inner = self.lock();
+            inner.by_key.drain().map(|(_, s)| s).collect()
+        };
+        for s in all {
+            end(s.parts, why).await;
         }
     }
 
@@ -483,24 +609,28 @@ impl Spares {
             inner.by_key.drain().map(|(_, s)| s).collect()
         };
         for s in all {
-            end(s.parts).await;
+            end(s.parts, why::QUIT).await;
         }
     }
 }
 
 /// After a start of a call that takes spares, one is started for the next call like it (in its own task).
-pub(super) fn refill(rt: &AgyRuntime, token_used: bool) {
+pub(super) fn refill(rt: &AgyRuntime, token_used: bool, trigger: &'static str) {
     if !rt.spare || tokio::runtime::Handle::try_current().is_err() {
         return;
     }
     let pool = rt.host.caches.agy_spares.clone();
     let rt = rt.clone();
     tokio::spawn(async move {
-        pool.fill(&rt, token_used);
+        pool.fill(&rt, token_used, trigger);
     });
 }
 
 /// The shared runtime interface's `prepare` for agy: a spare for this call's settings, if it takes spares.
-pub(super) fn prepare(rt: &AgyRuntime, with_token: bool) {
-    refill(rt, rt.mode == Mode::Worker || with_token);
+pub(super) fn prepare(rt: &AgyRuntime, with_token: bool, trigger: &str) {
+    refill(
+        rt,
+        rt.mode == Mode::Worker || with_token,
+        ready::trigger::known(trigger),
+    );
 }

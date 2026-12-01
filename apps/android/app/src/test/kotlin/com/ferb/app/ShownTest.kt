@@ -191,7 +191,7 @@ class ShownTest {
         assertTrue("$checked plain texts", checked > 20)
     }
 
-    // decision: PHN-725, PHN-730
+    // decision: PHN-725, PHN-730, APP-1156
     @Test
     fun a_one_part_task_runs_in_the_work_row_with_what_it_does_now() {
         val view = Parity.view(message("m1", "r1", "search online and then tell"),
@@ -202,16 +202,18 @@ class ShownTest {
         val live = view.copy(live = listOf(LiveView(turn.entry, "r1", "running", false, null, null, null, null, null, emptyList(), emptyList(), emptyList(),
             current = "Searching for extension detection")))
         val r = RunningModel.of(live)!!
-        assertEquals("1 active task", r.words.lead)
+        assertEquals("1 active task", r.words.text)
         assertTrue(r.running)
         assertEquals("Research automation detection", r.tasks.single().title)
         assertEquals("Searching for extension detection", r.tasks.single().line)
         assertEquals("t-1", r.tasks.single().taskId)
-        assertTrue("its time counts from the plan", r.since != null)
         // before its first step line: FERB.app's "Starting task…"
         assertEquals("Starting task…", RunningModel.of(view)!!.tasks.single().line)
         val paused = RunningModel.of(view.copy(live = listOf(live.live.single().copy(state = "paused"))))!!
-        assertEquals("1 paused task", paused.words.lead); assertFalse(paused.running)
+        assertEquals("1 paused task", paused.words.text); assertFalse(paused.running)
+        // FERB.app's WorkRowWords, with no time (APP-1156)
+        assertEquals("2 active tasks · 1 paused · 1 kept going", com.ferb.design.components.WorkWords.of(2, 1, 1).text)
+        assertEquals("1 paused task · 1 kept going", com.ferb.design.components.WorkWords.of(0, 1, 1).text)
     }
 
     // decision: PHN-726
@@ -383,7 +385,7 @@ class ShownTest {
         // the Mac's live status says what runs elsewhere (kb PHN-792)
         val running = listOf(com.ferb.mobile.StatusTask("t-9", "Morning news", "Read the news", null, false))
         val r = com.ferb.app.model.RunningModel.of(v, running(running))!!
-        assertEquals("1 active task", r.words.lead)
+        assertEquals("1 active task", r.words.text)
         assertEquals("Morning news", r.tasks.single().title)
     }
 
@@ -408,11 +410,11 @@ class ShownTest {
         // one the Mac runs that this chat doesn't show counts; the Tasks tab's list only says it is paused
         val elsewhere = listOf(com.ferb.mobile.StatusTask("t-2", "Morning news", "Read the news", null, false))
         val r = com.ferb.app.model.RunningModel.of(done, running(elsewhere), stale)!!
-        assertEquals("1 active task", r.words.lead)
+        assertEquals("1 active task", r.words.text)
         assertEquals("t-2", r.tasks.single().taskId)
         val paused = com.ferb.app.model.RunningModel.of(done, running(elsewhere),
             listOf(com.ferb.mobile.TaskRow("t-2", "Morning news", "Read the news", "paused", null, null, "", null, null)))!!
-        assertEquals("1 paused task", paused.words.lead)
+        assertEquals("1 paused task", paused.words.text)
     }
 
     /** The owner's case: the Mac's question, its reason and the address; never the step line (kb PHN-739). */

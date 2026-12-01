@@ -256,6 +256,57 @@ pub fn question_shown(body_json: String) -> crate::records::QuestionShown {
     ferb_mobile::question::shown(&v).conv()
 }
 
+/// The lines of a question's card as FERB.app draws it at the end of the chat (ferb-mobile `question::lines`, kb
+/// PHN-855), in its order, under the task's title `context` ([`question_context`]). The phones draw their card from
+/// these and add only their own lines.
+#[uniffi::export]
+pub fn question_lines(
+    shown: crate::records::QuestionShown,
+    context: Option<String>,
+) -> Vec<crate::records::QuestionLine> {
+    let core: ferb_mobile::question::QuestionShown = shown.conv();
+    ferb_mobile::question::lines(&core, context.as_deref())
+        .into_iter()
+        .map(Conv::conv)
+        .collect()
+}
+
+/// The task's title FERB.app puts under a question's header (`NotchModel.questionContext`, kb PHN-855): the running
+/// task's heading as `chat.status` lists it (its short name, else its goal's first clause, else "Running task"), else
+/// the title of the first turn of that task in the chat (`TaskList.title(of:)`: its name, the owner's words, its goal,
+/// its plan), else "Task " and the id's first 8 characters. None for a question of no task.
+#[uniffi::export]
+pub fn question_context(
+    task_id: Option<String>,
+    running: Vec<crate::records::StatusTask>,
+    items: Vec<crate::records::Item>,
+) -> Option<String> {
+    use crate::records::Item;
+    let id = task_id.filter(|t| !t.is_empty())?;
+    if let Some(r) = running.iter().find(|r| r.task_id == id) {
+        let heading = ferb_mobile::fold::text::short_name(Some(&r.name), Some(&r.goal));
+        return Some(if heading.is_empty() {
+            "Running task".into()
+        } else {
+            heading
+        });
+    }
+    let some = |t: Option<&str>| t.filter(|t| !t.is_empty()).map(str::to_owned);
+    let title = items.iter().find_map(|i| match i {
+        Item::Turn { turn } if turn.task_id.as_deref() == Some(id.as_str()) => Some(
+            some(turn.task_name.as_deref())
+                .or_else(|| some(turn.words.as_ref().map(|w| w.text.as_str())))
+                .or_else(|| some(turn.goal.as_deref()))
+                .or_else(|| some(turn.first_reply.as_ref().and_then(|f| f.plan.as_deref()))),
+        ),
+        _ => None,
+    });
+    if let Some(Some(title)) = title {
+        return Some(title);
+    }
+    Some(format!("Task {}", id.chars().take(8).collect::<String>()))
+}
+
 /// A task's end as FERB.app's banner says it (ferb-mobile `notify::task_ended`, kb PHN-795): the task's short name
 /// ("FERB finished" or "FERB" without one) and the answer in the chat's words (`display_text` when FERB shortened it).
 /// `held`: the words were held back, the text is empty for the app's own line. None: an end the Mac posts no banner for

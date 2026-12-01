@@ -143,6 +143,8 @@ impl Supervisor {
     /// backstop and start-up pass (`resuming`: the trees that will run again; chat_log.rs).
     pub fn chat_entries_after_restart(&self, resuming: &BTreeSet<String>) {
         self.inner.chat_log.after_restart(&self.inner, resuming);
+        // decision: ORCH-783 — the start pass's ends reach the chat after its own start-up pass marked them cut
+        self.inner.tell_ended_waits();
         self.inner.chat_log.start(&self.inner);
     }
 

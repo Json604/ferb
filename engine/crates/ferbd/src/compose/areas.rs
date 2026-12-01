@@ -1020,7 +1020,7 @@ pub fn group_b(
             .as_ref()
             .map(|o| o.switches())
             .unwrap_or_default(),
-        codex_caches: Arc::default(),
+        codex_caches: ready_caches(s, opts),
     });
     let rt_deps = rt_deps_partial(factory);
     let rt = runtimes::Runtimes::new(host.clone(), rt_deps.clone());
@@ -1113,4 +1113,23 @@ impl GroupB {
             }
         }
     }
+}
+
+/// ORCH-781: the runtimes' once-per-daemon caches with the ready programs' log in this daemon's store (its spans,
+/// its process trees sampled each minute by libproc).
+fn ready_caches(s: &Shared, opts: &Options) -> Arc<ferb_runtimes::codex::Caches> {
+    let caches: Arc<ferb_runtimes::codex::Caches> = Arc::default();
+    let sampler = crate::resources::MacReadings::new()
+        .ok()
+        .map(|r| Arc::new(super::ready::MacSampler(r)) as Arc<dyn super::ready::Sampler>);
+    let spans = super::ready::ReadySpans::new(
+        s.db.clone(),
+        s.redactor.clone(),
+        opts.clock.clone(),
+        opts.ids.clone(),
+        sampler,
+        super::ready::SAMPLE_EVERY,
+    );
+    caches.ready.set(Arc::new(super::ready::Log(spans)));
+    caches
 }

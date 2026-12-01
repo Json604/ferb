@@ -163,13 +163,35 @@ pub struct Caches {
     pub locked: Mutex<BTreeMap<PathBuf, (Vec<String>, Option<PathBuf>)>>,
     pub spares: Arc<spare::Spares>,
     pub agy_spares: Arc<crate::agy::spare::Spares>,
+    /// ORCH-781: Claude Code's programs started ahead for the front door ([`crate::claude::spare::Spares`]).
+    pub claude_spares: Arc<crate::claude::spare::Spares>,
+    /// ORCH-781: where every ready program's start, end and warm-up are told (the daemon sets it).
+    pub ready: Arc<crate::ready::Log>,
+    /// ORCH-781's warm-up trial: the front door's instructions as its last Codex run had them (None before any).
+    pub front_system: Mutex<Option<String>>,
 }
 
 impl Caches {
-    /// The daemon's stop: every program started ahead (Codex's and agy's) ended, none started again.
+    /// The daemon's stop: every program started ahead (Codex's, agy's and Claude Code's) ended, none started again.
     pub async fn close_all(&self) {
         self.spares.close_all().await;
         self.agy_spares.close_all().await;
+        self.claude_spares.close_all().await;
+    }
+
+    /// ORCH-781: the front door's runtime is now `keep`: every other runtime's ready program is ended (its settings
+    /// changed).
+    pub async fn end_except(&self, keep: &str) {
+        let why = crate::ready::why::SETTINGS;
+        if keep != "codex" {
+            self.spares.end_all(why).await;
+        }
+        if keep != "agy" {
+            self.agy_spares.end_all(why).await;
+        }
+        if keep != "claude" {
+            self.claude_spares.end_all(why).await;
+        }
     }
 }
 
@@ -242,6 +264,9 @@ pub struct CodexRuntime {
     /// RUN-494: this call takes an app-server started ahead for its settings ([`spare::Spares`]) when one is ready,
     /// and leaves one started for the next call like it; false (the default) starts every run's program fresh.
     pub spare: bool,
+    /// ORCH-781's trial: a spare this call leaves also sends one warm-up turn ([`spare`]); off unless the daemon turns
+    /// it on (`[runtimes] codex_warm_up`, on by default there).
+    pub warm_up: bool,
 }
 
 impl CodexRuntime {
@@ -284,6 +309,7 @@ impl CodexRuntime {
             host,
             tool_names: tool_names.to_vec(),
             spare: false,
+            warm_up: false,
         }
     }
 

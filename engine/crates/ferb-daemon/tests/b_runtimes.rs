@@ -50,6 +50,8 @@ struct World {
     ids: Mutex<u64>,
     claude_cli: Option<PathBuf>,
     home: Option<Arc<Home>>,
+    /// ORCH-781: the factory readies the front door when its AI changes (the recordings' factory doesn't).
+    readies: std::sync::atomic::AtomicBool,
 }
 
 impl World {
@@ -98,8 +100,8 @@ impl Adapter for Scripted {
     fn name(&self) -> &str {
         "scripted"
     }
-    fn prepare(&self, with_token: bool) {
-        self.0 .0.log(json!(["prepare", with_token]));
+    fn prepare(&self, with_token: bool, trigger: &str) {
+        self.0 .0.log(json!(["prepare", with_token, trigger]));
     }
     fn start<'a>(
         &'a self,
@@ -182,6 +184,15 @@ impl Adapter for Scripted {
 }
 
 impl Factory for W {
+    fn readies_ahead(&self) -> bool {
+        self.0.readies.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn retire(&self, keep: &str) -> ferb_core::interfaces::BoxFuture<'_, ()> {
+        self.0.log(json!(["retire", keep]));
+        Box::pin(async {})
+    }
+
     fn build(&self, b: &Build) -> Result<Built, RuntimeError> {
         let mut entry = json!({"name": b.name, "role": b.role, "mode": b.mode, "tools": b.tool_names,
             // ORCH-652's gaps and HAND-580's task profiles (not Python's) taken out: the named changes
@@ -1397,10 +1408,11 @@ fn gaps_answered(data: &mut Map<String, Value>) {
     }
 }
 
-/// RUN-494 (the owner's ORCH-764): only the front door's run on Codex takes an app-server started ahead and leaves
-/// one for the next message; every other call on every runtime starts its program fresh. And the front door's
-/// runtime is made ready (its adapter's `prepare`, with a run token as the front door has) without a model call.
-// decision: RUN-494, ORCH-764
+/// RUN-494 (the owner's ORCH-781): only the front door's run on Codex, agy and Claude Code takes a program started
+/// ahead and leaves one for the next message; every other call on every runtime starts its program fresh. And the
+/// front door's runtime is made ready (its adapter's `prepare`, with a run token as the front door has) without a
+/// model call.
+// decision: RUN-494, ORCH-781
 #[test]
 fn only_the_front_doors_codex_run_takes_spares_and_it_can_be_made_ready_ahead() {
     use runtimes::cache;
@@ -1422,7 +1434,7 @@ fn only_the_front_doors_codex_run_takes_spares_and_it_can_be_made_ready_ahead() 
                 .unwrap();
             assert_eq!(
                 runtimes::takes_spares(&b),
-                ["codex", "agy"].contains(&rt.name) && call.name == "front door",
+                ["codex", "agy", "claude"].contains(&rt.name) && call.name == "front door",
                 "{} on {}",
                 call.name,
                 rt.name
@@ -1431,7 +1443,7 @@ fn only_the_front_doors_codex_run_takes_spares_and_it_can_be_made_ready_ahead() 
     }
     let st = signed_in_with("[role_models]\norchestrator = {runtime = \"codex\"}\n");
     let area = Runtimes::new(st.home.host.clone(), st.deps.clone());
-    area.prepare_front_door().expect("built");
+    area.prepare_front_door("typing").expect("built");
     let log = st.world.0.log.lock().unwrap().clone();
     let built: Vec<&Value> = log.iter().filter(|e| e[0] == "build").collect();
     assert_eq!(built.len(), 1);
@@ -1453,13 +1465,13 @@ fn only_the_front_doors_codex_run_takes_spares_and_it_can_be_made_ready_ahead() 
             .unwrap()
             .0
     ));
-    assert_eq!(log.last(), Some(&json!(["prepare", true])));
+    assert_eq!(log.last(), Some(&json!(["prepare", true, "typing"])));
     assert!(!log.iter().any(|e| e[0] == "start"), "no model call");
 }
 
 /// RUN-497: FERB.app says the owner started typing (`runtimes.prepare`): the call answers at once and the front
 /// door's runtime is made ready behind it, as `prepare_front_door` makes it, with no model call.
-// decision: RUN-497, RUN-494, ORCH-764
+// decision: RUN-497, RUN-494, ORCH-781
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_apps_typing_word_makes_the_front_door_ready_without_a_model_call() {
     let st = signed_in_with("[role_models]\norchestrator = {runtime = \"codex\"}\n");
@@ -1488,6 +1500,93 @@ async fn the_apps_typing_word_makes_the_front_door_ready_without_a_model_call() 
         (&built[0][1]["name"], &built[0][1]["role"]),
         (&json!("codex"), &json!("orchestrator"))
     );
-    assert_eq!(log.last(), Some(&json!(["prepare", true])));
+    assert_eq!(log.last(), Some(&json!(["prepare", true, "typing"])));
+    assert!(!log.iter().any(|e| e[0] == "start"), "no model call");
+}
+
+/// ORCH-781: FERB.app says the owner opened FERB (`runtimes.prepare` with `trigger` "opened"): the front door is made
+/// ready naming it; a word the daemon doesn't know is told as typing.
+// decision: ORCH-781
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn opening_ferb_makes_the_front_door_ready_and_says_so() {
+    let st = signed_in_with("[role_models]\norchestrator = {runtime = \"codex\"}\n");
+    let (deps, host) = (st.deps.clone(), st.home.host.clone());
+    let daemon = Daemon::start(move |server| runtimes::register(server, &host, &deps)).await;
+    let mut c = daemon.connect().await;
+    c.send(r#"{"jsonrpc": "2.0", "id": 1, "method": "auth.hello", "params": {"role": "cli"}}"#)
+        .await;
+    c.recv().await.expect("hello answered");
+    for (id, trigger) in [(2, "opened"), (3, "something else")] {
+        c.send(&format!(
+            r#"{{"jsonrpc": "2.0", "id": {id}, "method": "runtimes.prepare", "params": {{"trigger": "{trigger}"}}}}"#
+        ))
+        .await;
+        let answer: Value = serde_json::from_str(&c.recv().await.expect("answered")).unwrap();
+        assert_eq!(answer["result"], json!({}), "{answer}");
+    }
+    let mut said = vec![];
+    for _ in 0..200 {
+        said = st
+            .world
+            .0
+            .log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| e[0] == "prepare")
+            .cloned()
+            .collect();
+        if said.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    said.sort_by_key(|e| e[2].as_str().unwrap_or_default().to_string());
+    assert_eq!(
+        said,
+        vec![
+            json!(["prepare", true, "opened"]),
+            json!(["prepare", true, "typing"])
+        ]
+    );
+    let log = st.world.0.log.lock().unwrap().clone();
+    assert!(
+        log.iter()
+            .filter(|e| e[0] == "build")
+            .all(|e| e[1]["name"] == "codex" && e[1]["role"] == "orchestrator"),
+        "{log:?}"
+    );
+    assert!(!log.iter().any(|e| e[0] == "start"), "no model call");
+}
+
+/// ORCH-781: the front door's AI changing (`runtimes.use`) ends the other runtimes' ready programs and readies the
+/// new one, naming the change; no model call.
+// decision: ORCH-781
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn changing_the_front_doors_ai_readies_the_new_one_and_retires_the_rest() {
+    let st = signed_in_with("[role_models]\norchestrator = {runtime = \"codex\"}\n");
+    st.world
+        .0
+        .readies
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let area = Runtimes::new(st.home.host.clone(), st.deps.clone());
+    let mut p = Map::new();
+    p.insert("runtime".into(), json!("claude"));
+    area.use_runtime(&p).await.expect("set");
+    let mut log = vec![];
+    for _ in 0..200 {
+        log = st.world.0.log.lock().unwrap().clone();
+        if log.iter().any(|e| e[0] == "prepare") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(log.contains(&json!(["retire", "claude"])), "{log:?}");
+    assert_eq!(log.last(), Some(&json!(["prepare", true, "ai_changed"])));
+    let built: Vec<&Value> = log.iter().filter(|e| e[0] == "build").collect();
+    assert_eq!(built.last().unwrap()[1]["name"], json!("claude"));
+    let retired = log.iter().position(|e| e[0] == "retire").unwrap();
+    let readied = log.iter().position(|e| e[0] == "prepare").unwrap();
+    assert!(retired < readied, "the old ones end first: {log:?}");
     assert!(!log.iter().any(|e| e[0] == "start"), "no model call");
 }

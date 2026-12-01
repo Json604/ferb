@@ -27,6 +27,7 @@ fn waiting(n: usize) -> WaitingTask {
         status: "needs_user".into(),
         prior_task: None,
         origins: BTreeSet::from(["inferred".to_string()]),
+        ..WaitingTask::default()
     }
 }
 

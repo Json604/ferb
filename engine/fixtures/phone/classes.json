@@ -1339,7 +1339,7 @@
       "on_mac_screen": false,
       "refused_params": [],
       "owner_to_confirm": false,
-      "why": "readies FERB to answer as the owner types; no model call"
+      "why": "readies FERB to answer as the owner types or opens FERB; no model call but Codex's warm-up trial (ORCH-781)"
     },
     "runtimes.sign_in": {
       "class": "sensitive",

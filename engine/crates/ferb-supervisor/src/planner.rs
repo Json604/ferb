@@ -111,6 +111,11 @@ pub fn card_row(
     row
 }
 
+/// decision: ORCH-782 — a time in the task facts as a card's `asked_at` writes it (the owner's zone).
+pub fn fact_time(at: &Time, zone: &Zone) -> String {
+    fmt(&zone.local(at), "%a %d %b %H:%M")
+}
+
 /// supervisor.py:3757 `_questions_block`. `pending`: the open approvals in order; `conversations`: this chat's
 /// delegated conversations (`conversations.list()` rows whose tree is this chat's).
 pub fn questions_block(
@@ -886,6 +891,8 @@ pub struct TreeView {
     pub paused: bool,
     /// The question its latest open wait asked.
     pub question: String,
+    /// ORCH-782: while paused or waiting on the owner, since when (as a card's `asked_at`; "" unknown).
+    pub waiting_since: String,
     /// Its open cards, each as `_card_row` writes it.
     pub cards: Vec<Map<String, Value>>,
     pub last_step: Option<Value>,
@@ -916,6 +923,10 @@ pub struct WaitingTask {
     pub status: String,
     pub prior_task: Option<String>,
     pub origins: BTreeSet<String>,
+    /// ORCH-782: when it began waiting on the owner (its end, in the owner's time as a card's `asked_at`; "" unknown).
+    pub waiting_since: String,
+    /// ORCH-782: the question it waits on, as its end asked it ("" none).
+    pub question: String,
 }
 
 /// The status row's key for the running worker's latest words (ORCH-640).
@@ -1005,6 +1016,13 @@ pub fn task_state(
         if t.paused && !t.question.is_empty() {
             row.insert("question".into(), Value::String(first_line(&t.question)));
         }
+        // decision: ORCH-782 — a paused or waiting task says since when, so old work is judged as old
+        if t.paused && !t.waiting_since.is_empty() {
+            row.insert(
+                "waiting_since".into(),
+                Value::String(t.waiting_since.clone()),
+            );
+        }
         if !t.cards.is_empty() {
             row.insert(
                 "waiting_on_cards".into(),
@@ -1093,6 +1111,16 @@ pub fn task_state(
         row.insert("state".into(), Value::String(r.status.clone()));
         if let Some(prior) = r.prior_task.as_ref().filter(|p| !p.is_empty()) {
             row.insert("continued_from".into(), Value::String(prior.clone()));
+        }
+        // decision: ORCH-782 — since when it waits and what it asked, so continuing old work is judged on facts
+        if !r.waiting_since.is_empty() {
+            row.insert(
+                "waiting_since".into(),
+                Value::String(r.waiting_since.clone()),
+            );
+        }
+        if !r.question.is_empty() {
+            row.insert("question".into(), Value::String(first_line(&r.question)));
         }
         let row = Value::Object(row);
         let cost = tokens.count(&ferb_py::json::dumps(&row));

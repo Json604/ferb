@@ -49,6 +49,7 @@ pub mod library;
 pub mod loops;
 pub mod memory_side;
 pub mod store;
+pub mod stuck_waits;
 // the temporary chat: held in memory, no prior context, nothing kept (ORCH-699)
 pub mod temporary;
 pub mod tree;
@@ -1139,6 +1140,10 @@ pub struct TreeState {
     /// ORCH-697: the guard's stop (ORCH-691) was read before a not-done report was routed, so the full check that
     /// runs instead still sees it.
     pub stuck_taken: bool,
+    /// The owner said No to (or dismissed) the latest question this tree waited on: a step that then ends waiting on
+    /// him has no question he can answer, so the task ends instead (ORCH-783). Set by every wait for the owner
+    /// (`wait_for_owner`); an answer or a reply clears it.
+    pub question_refused: bool,
 }
 
 /// ORCH-652: one stated condition a check accepted as not done, with what code shows the owner.
@@ -1275,6 +1280,9 @@ pub struct Live {
     /// Front door step 7: task id -> the task architect writing that complex hand-off's task, after the turn answered,
     /// until its tree is registered (or the architect ended without one).
     pub planning: HashMap<String, Arc<turn::architect::Planning>>,
+    /// ORCH-783: the ends the start's one pass gave tasks left waiting on the owner with nothing to answer
+    /// (`task.result` events), told to the chat's entries after their start-up pass (stuck_waits.rs).
+    pub ended_waits: Vec<Value>,
 }
 
 /// The supervisor. Cheap to clone; every flow runs on a shared [`Inner`].

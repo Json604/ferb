@@ -407,41 +407,33 @@ public struct WorkTask: Equatable, Identifiable {
     }
 }
 
-/// The row's words either side of its time (FERB.app's WorkRowWords).
+/// The row's words (FERB.app's WorkRowWords): "1 active task" … "1 active task · 1 paused · 1 kept going"; no time.
 public struct WorkWords: Equatable, Sendable {
-    public var lead: String, trail: String
+    public var text: String
     public static func of(active: Int, paused: Int, kept: Int) -> WorkWords {
         func tasks(_ n: Int) -> String { n == 1 ? "task" : "tasks" }
-        var rest: [String] = []
-        if paused > 0 { rest.append(active > 0 ? "\(paused) paused" : "\(paused) paused \(tasks(paused))") }
-        if kept > 0 { rest.append("\(kept) kept going") }
-        return active > 0 ? WorkWords(lead: "\(active) active \(tasks(active))", trail: rest.joined(separator: " · "))
-            : WorkWords(lead: rest.joined(separator: " · "), trail: "")
+        var parts: [String] = []
+        if active > 0 { parts.append("\(active) active \(tasks(active))") }
+        if paused > 0 { parts.append(active > 0 ? "\(paused) paused" : "\(paused) paused \(tasks(paused))") }
+        if kept > 0 { parts.append("\(kept) kept going") }
+        return WorkWords(text: parts.joined(separator: " · "))
     }
 }
 
-/// SwiftUI's `.timer` words: "0:42", "12:05", "1:02:03".
-public func elapsedText(_ seconds: Int) -> String {
-    let s = max(0, seconds), h = s / 3600, m = (s % 3600) / 60, r = s % 60
-    return h > 0 ? String(format: "%d:%02d:%02d", h, m, r) : String(format: "%d:%02d", m, r)
-}
-
-/// The work row (FERB.app's WorkRowView): the running mark (a paused glyph when nothing runs), its words and time, the round pictures of the
-/// first two tasks with their amber ring and dot, "+N", and "View tasks".
+/// The work row (FERB.app's WorkRowView): the running mark (a paused glyph when nothing runs), its words (no time,
+/// APP-1156), the round pictures of the first two tasks with their amber ring and dot, "+N", and "View tasks".
 public struct ActiveWorkRow: View {
     let words: WorkWords
     let running: Bool
-    let since: Date?
     let tasks: [WorkTask]
     var onPicture: (WorkTask) -> Void
     var onMore: () -> Void
     var onViewTasks: () -> Void
     var viewTasks = "View tasks"
-    @Environment(\.cardClock) private var clock
 
-    public init(words: WorkWords, running: Bool, since: Date?, tasks: [WorkTask], viewTasks: String = "View tasks",
+    public init(words: WorkWords, running: Bool, tasks: [WorkTask], viewTasks: String = "View tasks",
                 onPicture: @escaping (WorkTask) -> Void, onMore: @escaping () -> Void, onViewTasks: @escaping () -> Void) {
-        self.words = words; self.running = running; self.since = since; self.tasks = tasks; self.viewTasks = viewTasks
+        self.words = words; self.running = running; self.tasks = tasks; self.viewTasks = viewTasks
         self.onPicture = onPicture; self.onMore = onMore; self.onViewTasks = onViewTasks
     }
 
@@ -449,12 +441,9 @@ public struct ActiveWorkRow: View {
         HStack(spacing: 8) {
             HStack(spacing: 8) {
                 if running { Mark(kind: .running, size: 16).colorInvert() } else { Image(systemName: "pause.circle").foregroundStyle(.white.opacity(0.7)) }
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    let time = (running ? since : nil).map { elapsedText(Int((clock ?? ctx.date).timeIntervalSince($0))) }
-                    Text([words.lead, time, words.trail.isEmpty ? nil : words.trail].compactMap { $0 }.joined(separator: " · "))
-                        .font(.system(size: 14, weight: .medium)).monospacedDigit().foregroundStyle(.white.opacity(0.7)).lineLimit(1)
-                }
-                .layoutPriority(-1)
+                Text(words.text)
+                    .font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+                    .layoutPriority(-1)
                 ForEach(tasks.prefix(2)) { t in
                     Button { onPicture(t) } label: { RoundPicture(task: t, size: 30) }.buttonStyle(.plain)
                         .accessibilityLabel("Live preview of \(t.title)")

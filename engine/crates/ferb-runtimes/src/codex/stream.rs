@@ -496,7 +496,11 @@ pub async fn start(
     let (run, held, spare) = start_stream(rt, task, request, run_token).await?;
     if rt.spare {
         // RUN-494: after each such start, one started ahead for the next call like it
-        super::spare::refill(rt, rt.mode == Mode::Worker || !run_token.is_empty());
+        super::spare::refill(
+            rt,
+            rt.mode == Mode::Worker || !run_token.is_empty(),
+            crate::ready::trigger::AFTER_MESSAGE,
+        );
     }
     let mut start_steps = Map::new();
     start_steps.insert("version".into(), json!(version));
@@ -740,6 +744,12 @@ async fn start_stream(
     let mut fact = None;
     let mut begun = None;
     if rt.spare {
+        // ORCH-781's warm-up trial: a spare's warm-up thread carries the front door's last instructions
+        *rt.host
+            .caches
+            .front_system
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(request.system.clone());
         let take = rt.host.caches.spares.take(rt, token_used);
         let took = match deadline {
             Some(d) => match tokio::time::timeout_at(d, take).await {
@@ -748,19 +758,14 @@ async fn start_stream(
             },
             None => take.await,
         };
-        fact = Some(match took {
-            super::spare::Take::Taken(mut t) => {
-                let v = json!({"taken": true, "age_ms": t.age_ms});
-                begun = Some(Begun {
-                    folder: t.folder.take().expect("a taken spare's folder"),
-                    original: Some(std::mem::take(&mut t.original)),
-                    program: t.ready.take(),
-                });
-                v
-            }
-            super::spare::Take::Refused(why) => json!({"taken": false, "why": why}),
-            super::spare::Take::None => json!({"taken": false, "why": "none ready"}),
-        });
+        fact = Some(took.fact());
+        if let super::spare::Take::Taken(mut t) = took {
+            begun = Some(Begun {
+                folder: t.folder.take().expect("a taken spare's folder"),
+                original: Some(std::mem::take(&mut t.original)),
+                program: t.ready.take(),
+            });
+        }
     }
     let Begun {
         folder,
@@ -833,9 +838,10 @@ async fn start_stream(
     // a spare's program is the run's from here (its readers attached at once), so the run's clean-up ends it
     let took = match ready {
         Some(r) => {
+            let last_id = r.last_id;
             attach(&run, r.control, Some(r.stdin), Some(r.stdout), r.stderr).await;
-            // the spare sent `initialize` as request 1
-            run.lock().request_id = 1;
+            // the spare sent `initialize` as request 1 (and its warm-up's two after it, ORCH-781)
+            run.lock().request_id = last_id;
             true
         }
         None => false,
@@ -1067,7 +1073,7 @@ fn isolated_thread(thread: &Value, rt: &CodexRuntime) -> Result<bool, Raised> {
 }
 
 /// codex_stream.py `_start_params` (RUN-410).
-fn start_params(rt: &CodexRuntime, request: &ModelRequest, workdir: &Path) -> Value {
+pub(super) fn start_params(rt: &CodexRuntime, request: &ModelRequest, workdir: &Path) -> Value {
     json!({"model": rt.model, "modelProvider": PROVIDER_ID, "cwd": path_str(workdir),
         "approvalPolicy": "never", "sandbox": "read-only", "baseInstructions": request.system,
         "developerInstructions": "", "ephemeral": true, "dynamicTools": [], "environments": [],
@@ -1911,8 +1917,8 @@ impl crate::run::Adapter for CodexRuntime {
         Box::pin(start(self, task, request, run_token))
     }
     /// RUN-494: an app-server started ahead for this call's settings (only a call that takes spares).
-    fn prepare(&self, with_token: bool) {
-        super::spare::prepare(self, with_token);
+    fn prepare(&self, with_token: bool, trigger: &str) {
+        super::spare::prepare(self, with_token, trigger);
     }
 }
 

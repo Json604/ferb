@@ -823,7 +823,7 @@ class FerbViewModel(
             // his message on its way is his outbox row at its end, as in the chat (APP-1126), until the Mac's chat holds it
             val sending = temporarySending?.takeIf { p -> ChatModel.said(t.transcript, p.item.text) <= p.before }
             val shown = sending?.let { p -> t.transcript.copy(outbox = listOf(p.item)) } ?: t.transcript
-            TemporaryUi(t.id, ChatModel.rows(shown), Questions.merged(Questions.open(t.transcript.questions), own),
+            TemporaryUi(t.id, ChatModel.rows(shown), Questions.withContext(Questions.merged(Questions.open(t.transcript.questions), own), status, t.transcript.items),
                 com.ferb.app.model.RunningModel.of(t.transcript, own, null))
         }
         // everything made from the whole transcript is made off the main thread: on a long chat it is many
@@ -831,7 +831,8 @@ class FerbViewModel(
         // layout of FERB's words, made when the transcript was read and kept per entry (ChatModel.prepare, PHN-682).
         // A short chat is made where it is (well under a millisecond; no hop, so a test's main looper sees it at once).
         val make = {
-            val questions = Questions.merged(view?.let { Questions.open(it.questions) }.orEmpty(), normal)
+            // with the task's title FERB.app shows under each card's header (kb PHN-855)
+            val questions = Questions.withContext(Questions.merged(view?.let { Questions.open(it.questions) }.orEmpty(), normal), status, view?.items.orEmpty())
             Made(questions, WorkModel.of(view, ""), ChatModel.rows(view), com.ferb.app.model.RunningModel.of(view, normal, _ui.value.macTasks), ChatModel.days(view, zone))
         }
         val made = if ((view?.items?.size ?: 0) > OFF_MAIN_ENTRIES) withContext(io) { make() } else make()

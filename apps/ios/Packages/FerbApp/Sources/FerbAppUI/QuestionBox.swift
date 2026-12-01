@@ -54,38 +54,20 @@ struct QuestionBox: View {
 
     @ViewBuilder private func card(_ q: Question?) -> some View {
         let busy = busySet.contains("answer:\(approvalId)")
+        let lines = q?.lines ?? []
         VStack(alignment: .leading, spacing: 8) {
-            if let q, !q.held {
-                let m = q.shown
-                let detail: String? = m.map { [$0.pictureProblem, $0.detail].compactMap { $0 }.joined(separator: "\n\n") }.flatMap { $0.isEmpty ? nil : $0 }
-                    ?? (q.title != nil && !q.reason.isEmpty ? q.reason : nil)
-                // FERB's review of an import (kb MEM-460): its list in place of the detail; the typed answer's box stays
-                let review = m?.review == true
-                head(header: m.flatMap { $0.header.isEmpty ? nil : $0.header } ?? L.s(q.hidden ? "question_private_title" : "question_needs_answer"),
-                     question: m?.question ?? q.title ?? q.reason, detail: review ? nil : detail, fromTask: m?.fromTask == true,
-                     why: m?.why, basis: m?.basis)
-                if review { ReviewList(model: model, ink: ink) }
-                if let e = m?.exact ?? q.exact {
-                    Text(e).font(.system(size: 14.5, design: .monospaced)).foregroundStyle(ink.primary)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                        .background(ink.fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .accessibilityLabel("Exactly: " + e)
-                }
-                if let ev = m?.evidence, !ev.isEmpty {
-                    Button { evidenceOpen.toggle() } label: { Text((evidenceOpen ? "▾ " : "▸ ") + "App-use evidence").type(13.5, .medium, ink.secondary) }
-                        .buttonStyle(.plain)
-                    if evidenceOpen { ForEach(ev, id: \.self) { Text($0).type(13.5, .regular, ink.secondary).padding(.leading, 12) } }
-                }
-                if q.onlyOnMac {
-                    Text([q.needs?.problem, L.s("question_on_mac")].compactMap { $0 }.joined(separator: "\n\n")).type(14.5, .regular, ink.secondary)
-                } else if q.hidden {
-                    hidden(q, busy)
-                } else {
-                    answers(q, busy)
+            if let q, !lines.isEmpty {
+                // kb PHN-855: FERB.app's card, line for line and in its order (ferb-mobile `question::lines`); the
+                // phone adds only its own lines (the Face ID line, "until I'm back", the private line, only on the Mac)
+                let head = lines.prefix { Self.headRoles.contains($0.role) }
+                self.head(Array(head))
+                ForEach(Array(Self.parts(Array(lines.dropFirst(head.count))).enumerated()), id: \.offset) { _, part in
+                    self.part(part, q, busy)
                 }
                 if busy { Text("Sending your answer…").type(13, .regular, ink.secondary) }
             } else {
-                head(header: reason, question: title ?? L.s("question_needs_answer"), detail: nil, fromTask: false)
+                head([QuestionLine(role: "header", text: reason ?? ""), QuestionLine(role: "question", text: title ?? L.s("question_needs_answer"))]
+                    .filter { !$0.text.isEmpty })
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
@@ -97,49 +79,140 @@ struct QuestionBox: View {
         .onDisappear { words = ""; secret = ""; for i in digits.indices { digits[i] = 0 }; digits = [] }
     }
 
-    /// The box's words, as FERB.app's card has them (ApprovalView.swift): the header, the question, the task's reason
-    /// right under it (T-1346, owner 2026-11-27: "the AI's reason is the best adn easy to undersatnd"), then why FERB
-    /// asks. Code's line on whose value it is (`basis`) sits behind a small info icon by the question; a tap shows it
-    /// under the question and another hides it (FERB.app shows it on hover).
-    private func head(header: String?, question: String, detail: String?, fromTask: Bool, why: String? = nil,
-                      basis: String? = nil) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Mark(kind: .asking)
-            VStack(alignment: .leading, spacing: 3) {
-                if let header { Text(header).type(13, .medium, ink.secondary) }
-                // D33, GATE-225: a task's question, tagged by structure
-                if fromTask {
-                    Text("from the task").type(11.5, .medium, ink.secondary).padding(.horizontal, 7).padding(.vertical, 1)
-                        .background(ink.fill, in: Capsule())
+    /// The lines drawn beside the asking mark, as FERB.app's card has them (ApprovalView.swift): the header, the task's
+    /// title, the tag, the question, the task's reason right under it (T-1346, owner 2026-11-27: "the AI's reason is the
+    /// best adn easy to undersatnd"), the payment page's line, then why FERB asks.
+    static let headRoles: Set<String> = ["header", "context", "from_task", "question", "basis", "why", "picture", "detail"]
+
+    /// The lines under the head, the buttons standing together: the options as one part, the decline and send as one.
+    enum Part {
+        case line(QuestionLine)
+        case options([String])
+        case buttons(decline: String?, send: String)
+    }
+
+    static func parts(_ lines: [QuestionLine]) -> [Part] {
+        var out: [Part] = []
+        var decline: String?
+        for l in lines {
+            switch l.role {
+            case "option":
+                if case .options(let labels)? = out.last { out[out.count - 1] = .options(labels + [l.text]) } else { out.append(.options([l.text])) }
+            case "decline": decline = l.text
+            case "send": out.append(.buttons(decline: decline, send: l.text)); decline = nil
+            default: out.append(.line(l))
+            }
+        }
+        return out
+    }
+
+    @ViewBuilder private func part(_ part: Part, _ q: Question, _ busy: Bool) -> some View {
+        switch part {
+        case .line(let l):
+            switch l.role {
+            case "review": ReviewList(model: model, ink: ink)       // FERB's review of an import (kb MEM-460)
+            case "exact":
+                Text(l.text).font(.system(size: 14.5, design: .monospaced)).foregroundStyle(ink.primary)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                    .background(ink.fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityLabel("Exactly: " + l.text)
+            case "evidence":
+                Button { evidenceOpen.toggle() } label: { Text((evidenceOpen ? "▾ " : "▸ ") + "App-use evidence").type(13.5, .medium, ink.secondary) }
+                    .buttonStyle(.plain)
+                if evidenceOpen {
+                    ForEach(l.text.components(separatedBy: "\n"), id: \.self) { Text($0).type(13.5, .regular, ink.secondary).padding(.leading, 12) }
                 }
-                if let basis {
-                    HStack(alignment: .top, spacing: 8) {
-                        Text(question).type(16.5, .semibold, ink.primary).fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button { basisShown = !(basisShown ?? basisShownAtFirst) } label: {
-                            Image(systemName: "info.circle").font(.system(size: 15)).foregroundStyle(ink.secondary)
-                                .padding(.top, 2).frame(minWidth: 28, minHeight: 28, alignment: .top).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(L.s("question_more"))
-                    }
-                    if basisShown ?? basisShownAtFirst {
-                        Text(basis).type(13.5, .regular, ink.secondary).fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 10).padding(.vertical, 8)
-                            .background(ink.fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }
+            case "note":
+                if !q.onlyOnMac { Text(l.text).type(13, .regular, ink.secondary).fixedSize(horizontal: false, vertical: true) }
+            case "field":
+                if q.onlyOnMac {
+                    onlyOnMac(q)
+                } else if q.hidden {
+                    hiddenField(q, l.text)
                 } else {
-                    Text(question).type(16.5, .semibold, ink.primary).fixedSize(horizontal: false, vertical: true)
+                    ZStack(alignment: .leading) {
+                        if words.isEmpty { Text(l.text).type(16, .regular, ink.faint) }
+                        TextField("", text: $words, axis: .vertical).lineLimit(1...4).type(16, .regular, ink.primary).tint(ink.primary)
+                            .accessibilityLabel(Text(l.text))
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 12).frame(minHeight: 48)
+                    .background(ink.fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                if let why { Text(why).type(14.5, .regular, ink.primary).fixedSize(horizontal: false, vertical: true) }
-                if let detail { Text(detail).type(14.5, .regular, ink.secondary).fixedSize(horizontal: false, vertical: true) }
+            default:
+                Text(l.text).type(14.5, .regular, ink.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        case .options:
+            // only on the Mac: its words stand where the answers would (the field says it when there is one)
+            if q.onlyOnMac { if !Self.hasField(q) { onlyOnMac(q) } } else { answers(q, busy) }
+        case .buttons(let decline, let send):
+            if !q.onlyOnMac {
+                if q.hidden { hiddenButtons(q, busy, decline: decline, send: send) } else { typedButtons(q, busy, decline: decline, send: send) }
             }
         }
     }
 
+    private static func hasField(_ q: Question) -> Bool { q.lines.contains { $0.role == "field" } }
+
+    private func onlyOnMac(_ q: Question) -> some View {
+        Text([q.needs?.problem, L.s("question_on_mac")].compactMap { $0 }.joined(separator: "\n\n")).type(14.5, .regular, ink.secondary)
+    }
+
+    /// The head's lines beside the asking mark. Code's line on whose value it is (`basis`) sits behind a small info
+    /// icon by the question; a tap shows it under the question and another hides it (FERB.app shows it on hover).
+    private func head(_ lines: [QuestionLine]) -> some View {
+        let basis = lines.first { $0.role == "basis" }?.text
+        return HStack(alignment: .top, spacing: 8) {
+            Mark(kind: .asking)
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
+                    headLine(l, hasBasis: basis != nil)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func headLine(_ l: QuestionLine, hasBasis: Bool) -> some View {
+        switch l.role {
+        case "header": Text(l.text).type(13, .medium, ink.secondary)
+        case "context": Text(l.text).type(13, .regular, ink.secondary).lineLimit(2)
+        // D33, GATE-225: a task's question, tagged by structure
+        case "from_task":
+            Text(l.text).type(11.5, .medium, ink.secondary).padding(.horizontal, 7).padding(.vertical, 1)
+                .background(ink.fill, in: Capsule())
+        case "question":
+            if hasBasis {
+                HStack(alignment: .top, spacing: 8) {
+                    Text(l.text).type(16.5, .semibold, ink.primary).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button { basisShown = !(basisShown ?? basisShownAtFirst) } label: {
+                        Image(systemName: "info.circle").font(.system(size: 15)).foregroundStyle(ink.secondary)
+                            .padding(.top, 2).frame(minWidth: 28, minHeight: 28, alignment: .top).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L.s("question_more"))
+                }
+            } else {
+                Text(l.text).type(16.5, .semibold, ink.primary).fixedSize(horizontal: false, vertical: true)
+            }
+        case "basis":
+            if basisShown ?? basisShownAtFirst {
+                Text(l.text).type(13.5, .regular, ink.secondary).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .background(ink.fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+        case "why": Text(l.text).type(14.5, .regular, ink.primary).fixedSize(horizontal: false, vertical: true)
+        // the payment page (GATE-579): the phone shows why it couldn't be captured
+        case "picture":
+            if !l.text.isEmpty { Text(l.text).type(14.5, .regular, ink.secondary).fixedSize(horizontal: false, vertical: true) }
+        default: Text(l.text).type(14.5, .regular, ink.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// The Mac's buttons, as the phone lays them out: the gateway's No and Yes side by side (the Face ID line over them
+    /// where the Yes takes it), any further option under them, then "until I'm back" (PHN-610); other choices one under
+    /// another, the first dark.
     @ViewBuilder private func answers(_ q: Question, _ busy: Bool) -> some View {
-        let m = q.shown
         let choices = q.choices
         let act: (AnswerInput) -> (() -> Void)? = { input in busy ? nil : { _ = model.answer(q.approvalId, input) } }
         if q.yesNo {
@@ -163,35 +236,30 @@ struct QuestionBox: View {
         } else {
             ForEach(Array(choices.enumerated()), id: \.offset) { i, c in Pill(title: c.label, kind: i == 0 ? .black : .grey, height: 44, onClick: act(c.input)) }
         }
-        if let n = m?.note { Text(n).type(13, .regular, ink.secondary).fixedSize(horizontal: false, vertical: true) }
-        // FERB.app's box: his own words (a question without choices, or a task's question beside its choices)
-        if choices.isEmpty || m?.answerBox == "answer" {
-            ZStack(alignment: .leading) {
-                if words.isEmpty { Text(m?.field ?? L.s("question_answer_hint")).type(16, .regular, ink.faint) }
-                TextField("", text: $words, axis: .vertical).lineLimit(1...4).type(16, .regular, ink.primary).tint(ink.primary)
-                    .accessibilityLabel(Text(m?.field ?? L.s("question_answer_hint")))
+    }
+
+    /// The typed box's buttons (FERB.app's): Skip where the question has no choices, and Send, which sends his words
+    /// as the answer, or as words for the task beside a safety check's buttons (`chat.correct`, GATE-510).
+    private func typedButtons(_ q: Question, _ busy: Bool, decline: String?, send: String) -> some View {
+        HStack(spacing: 10) {
+            if let decline {
+                Pill(title: decline, kind: .grey, height: 44, fill: false, onClick: busy ? nil : { _ = model.answer(q.approvalId, .words(text: "")) })
             }
-            .padding(.horizontal, 14).padding(.vertical, 12).frame(minHeight: 48)
-            .background(ink.fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            HStack(spacing: 10) {
-                if choices.isEmpty {
-                    Pill(title: m?.decline ?? L.s("question_skip"), kind: .grey, height: 44, fill: false, onClick: act(.words(text: "")))
-                }
-                Pill(title: m?.send ?? L.s("question_send"), kind: .black, height: 44,
-                     onClick: busy || words.trimmingCharacters(in: .whitespaces).isEmpty ? nil : {
-                         _ = model.answer(q.approvalId, .words(text: words.trimmingCharacters(in: .whitespacesAndNewlines)))
-                         words = ""
-                     })
-            }
+            Pill(title: send, kind: .black, height: 44,
+                 onClick: busy || words.trimmingCharacters(in: .whitespaces).isEmpty ? nil : {
+                     let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
+                     _ = model.answer(q.approvalId, q.shown?.answerBox == "correction" ? .correct(text: text) : .words(text: text))
+                     words = ""
+                 })
         }
     }
 
-    @ViewBuilder private func hidden(_ q: Question, _ busy: Bool) -> some View {
-        let m = q.shown
-        let decline = m?.decline ?? L.s("private_decline")
-        let send = m?.send ?? L.s("private_send")
+    /// A hidden input's field (PHN-110, PHN-502): a code on the lab's own keypad (the system keyboard never sees it),
+    /// anything else in a SecureField; the app stays out of captures while it shows.
+    @ViewBuilder private func hiddenField(_ q: Question, _ placeholder: String) -> some View {
         Group {
             if q.isCode {
+                Text(placeholder).type(13.5, .regular, ink.secondary)
                 SecretCodeBoxes(filled: digits.count, length: max(6, min(Self.maxCode, digits.count + 1)))
                 SecretKeypad(bottomInset: 0) { k in
                     if k == "⌫" { if !digits.isEmpty { digits[digits.count - 1] = 0; digits.removeLast() } }
@@ -199,34 +267,38 @@ struct QuestionBox: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             } else {
-                SecureField("", text: $secret, prompt: Text(m?.field ?? L.s("private_field")).foregroundColor(ink.faint))
+                SecureField("", text: $secret, prompt: Text(placeholder).foregroundColor(ink.faint))
                     .font(.system(size: 17)).foregroundStyle(ink.primary).textContentType(.password)
                     .autocorrectionDisabled().textInputAutocapitalization(.never)
                     .padding(.horizontal, 14).frame(minHeight: 48)
                     .background(ink.fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
-            HStack(alignment: .top, spacing: 6) {
-                Image(systemName: "lock.fill")
-                Text("Private: it goes straight to your Mac and is not kept on this phone.")
-            }
-            .type(13.5, .regular, ink.secondary)
-            HStack(spacing: 10) {
-                Pill(title: decline, kind: .grey, height: 44, fill: false, onClick: busy ? nil : {
-                    secret = ""
-                    _ = model.answer(q.approvalId, .words(text: ""))
-                })
-                Pill(title: send, kind: .black, height: 44, onClick: busy || (q.isCode ? digits.isEmpty : secret.isEmpty) ? nil : {
-                    if q.isCode {
-                        _ = model.answerHidden(q.approvalId, units: &digits)
-                    } else {
-                        var units = Array(secret.utf16)
-                        secret = ""
-                        _ = model.answerHidden(q.approvalId, units: &units)
-                    }
-                })
-            }
         }
         .onAppear { model.hiddenShown(q.approvalId, true) }
         .onDisappear { model.hiddenShown(q.approvalId, false) }
+    }
+
+    /// The phone's own private line, then the Mac's decline and send for a hidden input; the value is cleared once sent.
+    @ViewBuilder private func hiddenButtons(_ q: Question, _ busy: Bool, decline: String?, send: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "lock.fill")
+            Text("Private: it goes straight to your Mac and is not kept on this phone.")
+        }
+        .type(13.5, .regular, ink.secondary)
+        HStack(spacing: 10) {
+            Pill(title: decline ?? L.s("private_decline"), kind: .grey, height: 44, fill: false, onClick: busy ? nil : {
+                secret = ""
+                _ = model.answer(q.approvalId, .words(text: ""))
+            })
+            Pill(title: send, kind: .black, height: 44, onClick: busy || (q.isCode ? digits.isEmpty : secret.isEmpty) ? nil : {
+                if q.isCode {
+                    _ = model.answerHidden(q.approvalId, units: &digits)
+                } else {
+                    var units = Array(secret.utf16)
+                    secret = ""
+                    _ = model.answerHidden(q.approvalId, units: &units)
+                }
+            })
+        }
     }
 }

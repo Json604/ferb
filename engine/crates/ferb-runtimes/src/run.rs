@@ -58,10 +58,11 @@ pub trait Adapter: Send + Sync {
         request: &'a ModelRequest,
         run_token: &'a str,
     ) -> BoxFuture<'a, Result<Started, RuntimeError>>;
-    /// RUN-494: the runtime may get ready for a call like this one before it comes (`with_token`: the call will be
-    /// given a run token). Codex starts an app-server ahead ([`crate::codex::spare`]); every other runtime does nothing.
-    /// It never makes a model call.
-    fn prepare(&self, _with_token: bool) {}
+    /// RUN-494, ORCH-781: the runtime may get ready for a call like this one before it comes (`with_token`: the call
+    /// will be given a run token; `trigger`: what asked, [`crate::ready::trigger`]). Codex, agy and Claude Code start
+    /// their program ahead ([`crate::codex::spare`], [`crate::agy::spare`], [`crate::claude::spare`]); every other
+    /// runtime does nothing. It never makes a model call, but for Codex's warm-up trial ([`crate::ready::WARM_UP_KEY`]).
+    fn prepare(&self, _with_token: bool, _trigger: &str) {}
 }
 
 /// A runtime event from kind and data.

@@ -85,3 +85,5 @@ hex = "0.4"
 # The test build's binary honors FERBD_STAND_INS (cargo unifies a dev-dependency's features into what the tests
 # build); `cargo build` and a release build never enable it.
 ferbd = { path = ".", features = ["stand-ins"] }
+# ORCH-781: compose::ready's test samples a waiting program each minute on tokio's paused clock (TEST-508)
+tokio = { version = "1.54.1", features = ["test-util"] }

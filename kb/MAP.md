@@ -6,19 +6,19 @@ Before editing a file: `tools/kb/run kb show <file>`. Work: `tools/kb/run kb nex
 
 | Area | Title | Paths | Active decisions | Open tasks | Pending live checks |
 |---|---|---|---|---|---|
-| app | FERB.app (notch UI, intro, sounds) | `apps/mac`, `apps/AGENTS.md`, `apps/docs`, `apps/output`, `apps/.gitignore`, `demo` | 401 | 14 | 54 |
+| app | FERB.app (notch UI, intro, sounds) | `apps/mac`, `apps/AGENTS.md`, `apps/docs`, `apps/output`, `apps/.gitignore`, `demo` | 402 | 14 | 55 |
 | daemon | Daemon, setup and plumbing | `ferb/daemon`, `ferb/cli`, `ferb/device`, `ferb/core`, `ferb/trace`, `ferb/eval`, `ferb/bus.py`, `ferb/config.py`, `ferb/paths.py`, `ferb/registry.py`, `ferb/__init__.py`, `relay` | 116 | 7 | 11 |
 | engine | Rust engine (the rewrite) | `engine/*`, `engine/crates`, `engine/fixtures`, `engine/packaging` | 25 | 5 | 0 |
 | gateway | Gateway and safety | `ferb/policy`, `ferb/sanitize`, `engine/runtime/identity` | 140 | 4 | 65 |
 | hands | Hands (browser and Mac control) | `ferb/act`, `ferb/native_host`, `extension`, `extension-store` | 210 | 5 | 47 |
 | memory | Memory and memory import | `engine/runtime/memory` | 109 | 7 | 12 |
-| orchestration | Orchestration | `ferb/orchestrator/*.py`, `engine/runtime/decide`, `ferb/clock` | 249 | 11 | 49 |
+| orchestration | Orchestration | `ferb/orchestrator/*.py`, `engine/runtime/decide`, `ferb/clock` | 251 | 11 | 51 |
 | perception | Perception | `ferb/sense` | 30 | 3 | 1 |
-| phone | Phone role, link and phone apps | `apps/android`, `apps/ios`, `engine/patches` | 402 | 11 | 27 |
+| phone | Phone role, link and phone apps | `apps/android`, `apps/ios`, `engine/patches` | 403 | 11 | 27 |
 | project | Project knowledge and tooling | `README.md`, `CLAUDE.md`, `AGENTS.md`, `HANDOFF.md`, `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, `.gitignore`, `kb`, `tools`, `spikes` | 17 | 5 | 0 |
 | prompts | Prompts and abilities | `engine/runtime/orchestrator/prompts`, `engine/runtime/abilities` | 80 | 2 | 11 |
 | release | Packaging and release | `scripts`, `assets`, `site`, `pyproject.toml`, `uv.lock`, `.python-version` | 37 | 9 | 7 |
-| runtimes | Model runtimes | `ferb/runtimes`, `package.json`, `package-lock.json` | 83 | 7 | 12 |
+| runtimes | Model runtimes | `ferb/runtimes`, `package.json`, `package-lock.json` | 86 | 7 | 12 |
 | storage | Storage | `engine/runtime/store` | 37 | 4 | 4 |
 | tests | Tests | `tests`, `engine/trials` | 21 | 9 | 0 |
 | voice | Voice | `ferb/voice` | 3 | 0 | 0 |

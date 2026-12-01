@@ -1718,6 +1718,9 @@ impl Inner {
             }
             if out.status == OutcomeStatus::NeedsUser {
                 output.insert("question".into(), json!(question));
+                if tree.lock().question_refused {
+                    output.insert("question_refused".into(), json!(true)); // ORCH-783
+                }
             }
             self.post_part(tree, &step.id, Some(tree), &status, &output);
             return Ok(Value::Object(output));
@@ -1852,6 +1855,9 @@ impl Inner {
                 }
                 if out.status == OutcomeStatus::NeedsUser {
                     output.insert("question".into(), json!(question));
+                    if member.lock().question_refused {
+                        output.insert("question_refused".into(), json!(true)); // ORCH-783
+                    }
                 }
                 let digest = {
                     use sha2::Digest;
@@ -2660,13 +2666,21 @@ impl Inner {
                 .filter_map(|s| state(&s.id))
                 .find(|s| s.status == "needs_user")
                 .map(|s| {
-                    s.output
-                        .get("question")
-                        .map(ferb_py::value::py_str)
-                        .unwrap_or_default()
+                    (
+                        s.output
+                            .get("question")
+                            .map(ferb_py::value::py_str)
+                            .unwrap_or_default(),
+                        s.output
+                            .get("question_refused")
+                            .is_some_and(ferb_py::value::truthy),
+                    )
                 })
                 .unwrap_or_default();
-            tree.lock().owner_question = question;
+            let mut st = tree.lock();
+            st.owner_question = question.0;
+            // decision: ORCH-783 — the waiting step's question was refused: the task has nothing to wait on
+            st.question_refused = question.1;
         } else {
             let stopped: Vec<String> = plan
                 .steps
@@ -3307,6 +3321,24 @@ impl Inner {
         )
     }
 
+    /// decision: ORCH-783 — the question a task ending waiting on the owner asks him: its answering step's, else its
+    /// own ("" when it asked none: it then ends as not finished, never waiting).
+    fn open_question(&self, tree: &Arc<Tree>, src: &Arc<Tree>) -> String {
+        let s = src.lock().owner_question.clone();
+        let q = if ferb_orchestrator::py::strip(&s).is_empty() {
+            tree.lock().owner_question.clone()
+        } else {
+            s
+        };
+        ferb_orchestrator::py::strip(&q).to_string()
+    }
+
+    /// decision: ORCH-783 — the owner refused the question the task's waiting step asked.
+    fn question_refused(&self, tree: &Arc<Tree>, src: &Arc<Tree>) -> bool {
+        let s = src.lock().question_refused;
+        s || tree.lock().question_refused
+    }
+
     /// supervisor.py:7406 `_final`.
     pub fn final_(&self, tree: &Arc<Tree>) -> Flow<Map<String, Value>> {
         let card = tree.lock().card.clone();
@@ -3428,19 +3460,17 @@ impl Inner {
                 )
             };
             summary = answer.clone();
-        } else if out.status == OutcomeStatus::NeedsUser {
+        } else if out.status == OutcomeStatus::NeedsUser && self.question_refused(tree, &src) {
+            // decision: ORCH-783 — the owner said No to the question it waits on (or dismissed it): nothing is left
+            // to answer, so the task ends as his No does, never waiting on him
+            status = "cancelled".into();
+            summary = ferb_orchestrator::answer_marks::DECLINED_LINE.to_string();
+            answer = summary.clone();
+        } else if out.status == OutcomeStatus::NeedsUser
+            && !self.open_question(tree, &src).is_empty()
+        {
             status = "needs_user".into();
-            let question = {
-                let s = src.lock().owner_question.clone();
-                let t = tree.lock().owner_question.clone();
-                if !s.is_empty() {
-                    s
-                } else if !t.is_empty() {
-                    t
-                } else {
-                    out.summary.clone()
-                }
-            };
+            let question = self.open_question(tree, &src);
             answer =
                 ferb_orchestrator::py::strip(&format!("{NEEDS_ANSWER} {question}")).to_string();
             summary = answer.clone();

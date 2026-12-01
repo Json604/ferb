@@ -695,6 +695,16 @@ impl MacReadings {
         })
     }
 
+    /// ORCH-781: a process's resident size in bytes (what `ps` calls RSS), None when it is gone or not readable.
+    pub fn resident(&self, pid: i32) -> Option<i64> {
+        let mut info = RusageInfoV4::default();
+        // SAFETY: `info` is a correctly laid out rusage_info_v4 for the V4 flavor.
+        if pid <= 0 || unsafe { proc_pid_rusage(pid, RUSAGE_INFO_V4, &mut info) } != 0 {
+            return None;
+        }
+        Some(info.ri_resident_size as i64)
+    }
+
     fn usage(who: i32) -> f64 {
         // SAFETY: getrusage writes into the zeroed struct it is given.
         let mut u: libc::rusage = unsafe { std::mem::zeroed() };

@@ -4561,3 +4561,13 @@ rule = "For PHN-417, PHN-415. A routine question keeps its buttons in the notifi
 why = "The security audit: anyone holding the locked phone could approve FERB's routine questions, or type an answer that carries the owner's authority, from the lock screen."
 paths = ["apps/android/app/src/main/kotlin/com/ferb/app/Notifier.kt", "apps/android/app/src/main/kotlin/com/ferb/app/Background.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Notifications.swift", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/Notifications.swift"]
 live = ["LIVE-1235"]
+
+[PHN-855]
+title = "Every kind of question shows the same lines on the Mac and both phones, enforced by one shared check"
+by = "agent"
+date = 2026-12-01
+status = "active"
+rule = "For PHN-739, PHN-770. Every kind of question shows the same lines in the same order on the Mac and both phones (header, the task's title, the question, the task's reason, the detail, the exact thing, buttons, note, field, decline, send). FERB.app draws from DaemonApproval.cardLines, the phones from ferb-mobile question::lines with the words from chat.status, never only the stored entry. A phone adds only its own lines; the button row's layout is its own. engine/fixtures/question-cards holds each kind with its lines; FERB.app's, Android's, the iPhone's and ferb-mobile's tests read it."
+why = "Owner 2026-12-01: on the password card the phones lacked the task's title, reason and the page's ask. They drew from the stored entry, which drops the live fields; their tests fed full approvals as the entry, so nothing caught it. They also lacked the typed box beside a check's buttons."
+evidence = "engine/fixtures/question-cards/cards.json; FERB.app QuestionCardLinesTests; ferb-mobile tests/question_cards.rs; ferb-core tests/question_cards_stored.rs; Android ParityShotsTest (lines, on screen, question-card-*.png); iPhone QuestionCardLinesTests, ParityTests question-card-*.png."
+paths = ["engine/fixtures/question-cards/cards.json", "engine/crates/ferb-mobile/src/question.rs", "engine/crates/ferb-mobile-ffi/src/shown.rs", "apps/mac/FERBNotch/Sources/NotchCore/QuestionLines.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ApprovalView.swift", "apps/android/app/src/main/kotlin/com/ferb/app/model/Questions.kt", "apps/android/app/src/main/kotlin/com/ferb/app/ui/QuestionBox.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/Questions.swift", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/QuestionBox.swift"]

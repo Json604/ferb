@@ -15,11 +15,11 @@ public struct RunTask: Equatable, Sendable {
     }
 }
 
-/// The work row: its words, whether anything runs, since when, and the tasks with pictures.
+/// The work row: its words, whether anything runs, and the tasks with pictures; no time (APP-1156).
 public struct RunningUi: Equatable, Sendable {
-    public var words: WorkWords, running: Bool, since: Date?, tasks: [RunTask]
-    public init(words: WorkWords, running: Bool, since: Date?, tasks: [RunTask]) {
-        self.words = words; self.running = running; self.since = since; self.tasks = tasks
+    public var words: WorkWords, running: Bool, tasks: [RunTask]
+    public init(words: WorkWords, running: Bool, tasks: [RunTask]) {
+        self.words = words; self.running = running; self.tasks = tasks
     }
 }
 
@@ -37,15 +37,12 @@ public enum RunningModel {
         for item in view?.items ?? [] { if case .turn(let t) = item { turns[t.entry] = t } }
         var tasks: [RunTask] = []
         var active = 0, paused = 0, kept = 0
-        var since: Double?
         for l in view?.live ?? [] {
             guard let line = l.current, let t = turns[l.entry] else { continue }
             switch l.state {
             case "paused": paused += 1
             case "sleeping": kept += 1
-            default:
-                active += 1
-                if let at = t.planAt { since = min(since ?? at, at) }
+            default: active += 1
             }
             let title = WorkModel.title(t)
             if l.state != "sleeping" {
@@ -65,8 +62,7 @@ public enum RunningModel {
                                  line: "", waiting: listed == "needs_user" || asking.contains(r.taskId), paused: isPaused))
         }
         guard active + paused + kept > 0 else { return nil }
-        return RunningUi(words: .of(active: active, paused: paused, kept: kept), running: active > 0,
-                         since: since.map { Date(timeIntervalSinceReferenceDate: $0) }, tasks: tasks)
+        return RunningUi(words: .of(active: active, paused: paused, kept: kept), running: active > 0, tasks: tasks)
     }
 }
 

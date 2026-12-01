@@ -30,28 +30,19 @@ struct TaskItem: Identifiable, Equatable {
 }
 
 /// The chat's work row in words (APP-901, owner 2026-11-12: "this paused task shoudl also relfect in these line, loader
-/// adn time"). The timer sits between `lead` and `trail` and counts only running tasks: "1 active task · 2:10 · 1
-/// paused". With nothing running there is no timer: "1 paused task", "2 paused tasks · 1 kept going".
+/// adn time"): "1 active task · 1 paused", "1 paused task", "2 paused tasks · 1 kept going". It shows no time
+/// (APP-1156).
 struct WorkRowWords: Equatable {
-    let lead: String
-    let trail: String
+    let text: String
 
     init(active: Int, paused: Int, kept: Int) {
         func tasks(_ n: Int) -> String { n == 1 ? "task" : "tasks" }
-        var rest: [String] = []
-        if paused > 0 { rest.append(active > 0 ? "\(paused) paused" : "\(paused) paused \(tasks(paused))") }
-        if kept > 0 { rest.append("\(kept) kept going") }
-        if active > 0 {
-            lead = "\(active) active \(tasks(active))"
-            trail = rest.joined(separator: " · ")
-        } else {
-            lead = rest.joined(separator: " · ")
-            trail = ""
-        }
+        var parts: [String] = []
+        if active > 0 { parts.append("\(active) active \(tasks(active))") }
+        if paused > 0 { parts.append(active > 0 ? "\(paused) paused" : "\(paused) paused \(tasks(paused))") }
+        if kept > 0 { parts.append("\(kept) kept going") }
+        text = parts.joined(separator: " · ")
     }
-
-    /// The row's words without the timer.
-    var text: String { [lead, trail].filter { !$0.isEmpty }.joined(separator: " · ") }
 }
 
 /// The task list as last built. The notch's size reads it on every pointer move, animation frame and keystroke, so it
@@ -93,7 +84,7 @@ extension NotchModel {
 
     var activeTaskCount: Int { shownTaskList.active }
 
-    /// Tasks the owner paused (ORCH-308): counted apart from the active ones, with no spinner and no running time.
+    /// Tasks the owner paused (ORCH-308): counted apart from the active ones, with no spinner.
     var pausedTaskCount: Int { shownTaskList.paused }
 
     /// Loops kept between their rounds (L31): standing work, counted apart from the active tasks.
@@ -114,15 +105,7 @@ extension NotchModel {
     /// running work.
     var showsWorkRow: Bool { hasRunningWork || pausedTaskCount > 0 || keptGoingCount > 0 }
 
-    /// When the longest-running active task started: the work row's timer counts from it ("1 active task · 0:42"). A
-    /// paused task's time isn't counted (APP-901): with every task paused the row shows no time.
-    var workSince: Date? {
-        guard hasRunningWork else { return nil }
-        let shown = Set(shownTaskList.rows.compactMap(\.backendID))
-        return runningSince.filter { shown.contains($0.key) && !pausedTasks.contains($0.key) }.values.min()
-    }
-
-    /// The work row's words on either side of its timer (APP-901).
+    /// The work row's words (APP-901).
     var workRowWords: WorkRowWords {
         WorkRowWords(active: activeTaskCount, paused: pausedTaskCount, kept: keptGoingCount)
     }

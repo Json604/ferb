@@ -112,6 +112,11 @@ pub const STOP_SETTLING_THEN: &str =
 pub const RETRY_SETTLING: &str =
     "I've stopped the earlier attempt; I'll start again as soon as it has finished.";
 pub const ALREADY_ENDED: &str = "That attempt has already ended.";
+/// decision: APP-1158 — code's own line when it carries on a task that had ended (a continue): the task's short title
+/// as the chat shows it and the day it is from, as FERB's other dated lines write it (`lines::day`).
+pub const PICKING_UP: &str = "Picking up “{title}” from {day}.";
+/// decision: APP-1158 — the same for a task from today: no date.
+pub const PICKING_UP_TODAY: &str = "Picking up “{title}”.";
 pub const ALREADY_FINISHED: &str =
     "That task had already finished its work, so there was nothing to stop.";
 pub const UNKNOWN_TASK: &str = "I couldn't find that task. Tell me which task to stop or retry.";

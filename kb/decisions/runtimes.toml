@@ -960,3 +960,33 @@ words_source = "Owner 2026-11-30, on the agent's check of an outside review of C
 rule = "The front door (the planner role) runs at the effort set for that role under Advanced, else low; a connection's effort applies to its workers and checker, not the front door. A control given flat (task_id, action) is the control; a result named \"Result <id>\" is that id. The front door's program started ahead declares its tools (agy keys on them). agy's timing step is new_session."
 paths = ["engine/crates/ferb-runtimes/src/catalog.rs", "engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/crates/ferb-daemon/src/areas_b/runtimes/mod.rs"]
 live = ["LIVE-1239", "LIVE-1241"]
+
+[RUN-501]
+title = "Claude Code started ahead with no tool server; the taking run hands it FERB's server with its token"
+by = "agent"
+date = 2026-12-01
+status = "active"
+rule = "For ORCH-781. A front-door spare is today's Claude Code without --mcp-config, initialize answered, relay registered under the run id it lends. The taking run writes its token file, sends mcp_set_servers with FERB's server as --mcp-config names it, then the message. Taken only alive, under 15 minutes, same settings and sign-in marker; else ended, fresh start. One still starting races a fresh start. A failure at the take falls back fresh, unshown. One run per program; one kept."
+why = "ORCH-744 failed because a tool server started before the run's token existed; here none does. Pinned 2.1.310, sandboxed with a fake upstream: mcp_set_servers added ferb in 53-80 ms; the request equalled a --mcp-config start's."
+paths = ["engine/crates/ferb-runtimes/src/claude", "engine/crates/ferb-runtimes/src/claude/transport.rs"]
+live = ["LIVE-1248"]
+
+[RUN-502]
+title = "Codex's warm-up trial: one short turn on the spare's own thread, taken only after it"
+by = "agent"
+date = 2026-12-01
+status = "active"
+rule = "For ORCH-781. Unless [runtimes] codex_warm_up = false, a Codex front-door spare sends thread/start (ephemeral; the front door's last instructions) and turn/start (one word asked, effort low): one model call per spare. The spare drops its output and is taken only after that turn ends; an earlier message starts fresh and ends it. The run opens its own thread, ids after the warm-up's. Logged as model.usage (warm_up) under runtime.ready, never a model.turn."
+why = "The owner measures whether a message on program start helps Codex, whose account check runs inside every turn (0.4-0.7 s)."
+paths = ["engine/crates/ferb-runtimes/src/codex/spare.rs", "engine/crates/ferb-daemon/src/areas_b/runtimes/mod.rs"]
+live = ["LIVE-1248"]
+
+[RUN-503]
+title = "What starts the front door's ready program, and what is recorded for the owner's measurement"
+by = "agent"
+date = 2026-12-01
+status = "active"
+rule = "For ORCH-781. runtimes.prepare takes trigger (typing by default, opened): FERB.app sends opened when the owner opens the notch, typing as before, once per 30 s. runtimes.use and runtimes.model end other runtimes' ready programs and ready the front door (ai_changed); each message readies the next. Launch alone starts none. Stored: runtime.ready spans with a sample span each minute (resident, footprint, CPU) and the turn's call.ready_program; shown by tools/ferb-dash."
+why = "The owner measures the trial himself over a few days from FERB's own store."
+paths = ["engine/crates/ferb-daemon/src/areas_b/runtimes/mod.rs", "engine/crates/ferbd/src/compose", "engine/crates/ferb-worker/src/worker.rs", "apps/mac/FERBNotch/Sources/FERBNotch/DaemonConnection.swift", "tools/ferb-dash/dash.py"]
+live = ["LIVE-1248"]

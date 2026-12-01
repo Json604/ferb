@@ -1,0 +1,195 @@
+{
+  "about": "kb PHN-855: every kind of question FERB.app draws, with the lines its card shows at the end of the chat (ApprovalView.swift), in its order. Written by hand with invented data in the gateway's current words (ferb-gateway hidden_words.rs, questions.rs header and card_parts). Read by FERB.app's tests (QuestionCardLinesTests), Android's (QuestionCardLinesTest), the iPhone's (QuestionCardLinesTests) and ferb-mobile's (tests/question_cards.rs). `approval` is the question as approval.requested and chat.status carry it; `running` the task rows chat.status lists; the phones read the question's entry as the store keeps it (only `stored`, ferb-core QuestionBody) together with chat.status, as they do live. A phone may add only the lines named in `phone_own`.",
+  "stored": ["kind", "capability", "title", "reason", "summary", "options", "labels", "exact", "part"],
+  "phone_own": ["fingerprint", "private", "until_back", "only_on_mac", "sending"],
+  "cases": [
+    {
+      "name": "secret",
+      "approval": {"approval_id": "q-secret", "kind": "owner_secret", "capability": "secret.fill", "task_id": "task-courses-1", "reason": "Destination: https://idp.example.edu. Type the password or secret for it here (hidden; Enter cancels); FERB fills it only at this exact destination.", "options": [], "summary": "idp.example.edu: type your password or answer", "why": "Sign in to read the course page.", "detail": "The page asks: “Password”. FERB types it into that page once and doesn't keep it. It never reaches the service FERB thinks with.", "title": "Private — only the page gets this", "field_label": "Type it here", "decline_label": "Don't fill in", "send_label": "Fill in"},
+      "running": [{"task_id": "task-courses-1", "name": "Check course assignments", "goal": "Check my course assignments due this week."}],
+      "lines": [
+        ["header", "Private — only the page gets this"],
+        ["context", "Check course assignments"],
+        ["question", "idp.example.edu: type your password or answer"],
+        ["why", "The task's reason: Sign in to read the course page."],
+        ["detail", "The page asks: “Password”. FERB types it into that page once and doesn't keep it. It never reaches the service FERB thinks with."],
+        ["field", "Type it here"],
+        ["decline", "Don't fill in"],
+        ["send", "Fill in"]
+      ]
+    },
+    {
+      "name": "code",
+      "approval": {"approval_id": "q-code", "kind": "owner_login_code", "capability": "browser.login_code", "task_id": "task-code-1", "reason": "Destination: https://otp.example.com. Type the login code for it here (hidden; Enter cancels); FERB fills it only at this exact destination.", "options": [], "summary": "otp.example.com asks for a login code", "why": "The site sent a code to finish signing in.", "detail": "The page asks for “Enter the 6-digit code”. Type the code the site sent you (by email or text). FERB enters it on that page once and doesn't keep it; it never reaches the service FERB thinks with.", "title": "Private — only the page gets this", "field_label": "Code", "decline_label": "Don't enter", "send_label": "Enter code"},
+      "running": [{"task_id": "task-code-1", "name": "", "goal": "Sign in to the invented shop, then list my orders."}],
+      "lines": [
+        ["header", "Private — only the page gets this"],
+        ["context", "Sign in to the invented shop"],
+        ["question", "otp.example.com asks for a login code"],
+        ["why", "The task's reason: The site sent a code to finish signing in."],
+        ["detail", "The page asks for “Enter the 6-digit code”. Type the code the site sent you (by email or text). FERB enters it on that page once and doesn't keep it; it never reaches the service FERB thinks with."],
+        ["field", "Code"],
+        ["decline", "Don't enter"],
+        ["send", "Enter code"]
+      ]
+    },
+    {
+      "name": "admin",
+      "approval": {"approval_id": "q-admin", "kind": "owner_admin_password", "capability": "shell.admin", "task_id": "task-admin-1", "reason": "Enter your Mac password for the approved command (hidden; Enter cancels).", "options": [], "summary": "Your Mac password, for the admin command", "detail": "macOS needs it to run the one command you just allowed as administrator. It goes only to that command and isn't saved; it never reaches the service FERB thinks with.", "exact": "lpstat -t", "title": "Private — only the command gets this", "field_label": "Mac password", "decline_label": "Cancel", "send_label": "Run command"},
+      "running": [{"task_id": "task-admin-1", "name": "Check the printers", "goal": "Check why the printer is stuck."}],
+      "lines": [
+        ["header", "Private — only the command gets this"],
+        ["context", "Check the printers"],
+        ["question", "Your Mac password, for the admin command"],
+        ["detail", "macOS needs it to run the one command you just allowed as administrator. It goes only to that command and isn't saved; it never reaches the service FERB thinks with."],
+        ["exact", "lpstat -t"],
+        ["field", "Mac password"],
+        ["decline", "Cancel"],
+        ["send", "Run command"]
+      ]
+    },
+    {
+      "name": "ask",
+      "approval": {"approval_id": "q-ask", "kind": "owner_question", "capability": "owner.ask", "task_id": "task-ask-1", "reason": "Which day suits you for the dentist?", "options": [], "from_task": true, "title": "Your task has a question"},
+      "running": [{"task_id": "task-ask-1", "name": "Book the dentist", "goal": "Book a dentist appointment next week."}],
+      "lines": [
+        ["header", "Your task has a question"],
+        ["context", "Book the dentist"],
+        ["from_task", "from the task"],
+        ["question", "Which day suits you for the dentist?"],
+        ["field", "Or type your answer…"],
+        ["decline", "Skip"],
+        ["send", "Send"]
+      ]
+    },
+    {
+      "name": "choices",
+      "approval": {"approval_id": "q-choices", "kind": "owner_question", "capability": "owner.ask", "task_id": "task-choices-1", "reason": "Which size should I order?", "options": ["Small", "Medium", "Large"], "from_task": true, "title": "Your task has a question"},
+      "running": [{"task_id": "task-choices-1", "name": "Order the invented jacket", "goal": "Order the invented jacket."}],
+      "lines": [
+        ["header", "Your task has a question"],
+        ["context", "Order the invented jacket"],
+        ["from_task", "from the task"],
+        ["question", "Which size should I order?"],
+        ["option", "Small"],
+        ["option", "Medium"],
+        ["option", "Large"],
+        ["field", "Or type your answer…"],
+        ["send", "Send"]
+      ]
+    },
+    {
+      "name": "sink",
+      "approval": {"approval_id": "q-sink", "kind": "owner_question", "capability": "ferb.confirm", "task_id": "task-mail-1", "reason": "FERB: this types ana@example.org, which FERB found only in outside content (the web page on mail.example.com), not in your words, your answers or your own files. The step: browser.act action=type tab=t1 element=s1e2 text=ana@example.org mode=insert. Reason given: \"Add Ana as the main recipient.\". Go ahead?", "options": ["Yes", "No"], "summary": "Type this email address on mail.example.com?", "why": "Add Ana as the main recipient.", "detail": "FERB found it only in outside content (the web page on mail.example.com), not in your words, your answers or your own files.", "exact": "ana@example.org", "title": "Check before FERB goes on", "labels": ["Type it", "Don't type it"], "corrects": true},
+      "running": [{"task_id": "task-mail-1", "name": "Write to Ana", "goal": "Write to Ana about the invented report."}],
+      "lines": [
+        ["header", "Check before FERB goes on"],
+        ["context", "Write to Ana"],
+        ["question", "Type this email address on mail.example.com?"],
+        ["why", "The task's reason: Add Ana as the main recipient."],
+        ["detail", "FERB found it only in outside content (the web page on mail.example.com), not in your words, your answers or your own files."],
+        ["exact", "ana@example.org"],
+        ["option", "Type it"],
+        ["option", "Don't type it"],
+        ["field", "Or tell FERB what to do instead…"],
+        ["send", "Send"]
+      ]
+    },
+    {
+      "name": "link",
+      "approval": {"approval_id": "q-link", "kind": "owner_question", "capability": "ferb.confirm", "task_id": "task-link-1", "reason": "FERB: this opens docs.example.com with “ceae41” in its address. Go ahead?", "options": ["Yes", "No"], "summary": "Open docs.example.com? The link includes “ceae41”", "why": "Open the report template from Ana's email so I can start the draft.", "detail": "Opening this link shows it to docs.example.com. Yes also lets FERB open docs.example.com in later tasks.", "basis": "FERB treats “ceae41” as yours because it read it in your signed-in mail.example.com page.", "exact": "https://docs.example.com/templates/ceae41", "title": "Check before FERB goes on", "labels": ["Open it", "Don't open"], "corrects": true},
+      "running": [{"task_id": "task-link-1", "name": "Start the report", "goal": "Start the report from Ana's template."}],
+      "lines": [
+        ["header", "Check before FERB goes on"],
+        ["context", "Start the report"],
+        ["question", "Open docs.example.com? The link includes “ceae41”"],
+        ["basis", "FERB treats “ceae41” as yours because it read it in your signed-in mail.example.com page."],
+        ["why", "The task's reason: Open the report template from Ana's email so I can start the draft."],
+        ["detail", "Opening this link shows it to docs.example.com. Yes also lets FERB open docs.example.com in later tasks."],
+        ["exact", "https://docs.example.com/templates/ceae41"],
+        ["option", "Open it"],
+        ["option", "Don't open"],
+        ["field", "Or tell FERB what to do instead…"],
+        ["send", "Send"]
+      ]
+    },
+    {
+      "name": "money",
+      "approval": {"approval_id": "q-money", "kind": "owner_question", "capability": "ferb.confirm", "task_id": "task-pay-1", "reason": "FERB: this pays 5 to x@example.com. The step: probe.pay to=x@example.com. Go ahead?", "options": ["Yes", "No"], "summary": "Pay 5 to x@example.com?", "detail": "Money leaves your account. Yes covers only this payment.", "exact": "5 → x@example.com", "picture_problem": "FERB couldn't capture the payment page.", "title": "Check before FERB goes on", "labels": ["Pay 5", "Don't pay"], "corrects": true},
+      "running": [{"task_id": "task-pay-1", "name": "Pay the invented bill", "goal": "Pay the invented bill."}],
+      "lines": [
+        ["header", "Check before FERB goes on"],
+        ["context", "Pay the invented bill"],
+        ["question", "Pay 5 to x@example.com?"],
+        ["picture", "FERB couldn't capture the payment page."],
+        ["detail", "Money leaves your account. Yes covers only this payment."],
+        ["exact", "5 → x@example.com"],
+        ["option", "Pay 5"],
+        ["option", "Don't pay"],
+        ["field", "Or tell FERB what to do instead…"],
+        ["send", "Send"]
+      ]
+    },
+    {
+      "name": "terminal",
+      "approval": {"approval_id": "q-terminal", "kind": "owner_question", "capability": "ferb.confirm", "task_id": "task-term-1", "reason": "FERB: this runs a command. The step: shell.run. Go ahead?", "options": ["Yes", "No"], "summary": "Run this command in Terminal?", "detail": "FERB types it into Terminal and presses Return.", "exact": "brew upgrade --cask firefox", "title": "Check before FERB goes on", "labels": ["Run it", "Don't run"], "note": "Your Yes covers Terminal for the rest of this task.", "corrects": true},
+      "running": [{"task_id": "task-term-1", "name": "Update Firefox", "goal": "Update Firefox."}],
+      "lines": [
+        ["header", "Check before FERB goes on"],
+        ["context", "Update Firefox"],
+        ["question", "Run this command in Terminal?"],
+        ["detail", "FERB types it into Terminal and presses Return."],
+        ["exact", "brew upgrade --cask firefox"],
+        ["option", "Run it"],
+        ["option", "Don't run"],
+        ["note", "Your Yes covers Terminal for the rest of this task."],
+        ["field", "Or tell FERB what to do instead…"],
+        ["send", "Send"]
+      ]
+    },
+    {
+      "name": "retry",
+      "approval": {"approval_id": "q-retry", "kind": "owner_question", "capability": "ferb.retry", "task_id": "task-retry-1", "reason": "FERB: the last try may have sent it. Try again?", "options": ["Yes", "No"], "summary": "Try sending again?", "why": "I found no sent copy; try again?", "detail": "FERB lost track of the last try, so it may already have worked; trying again could do it twice.", "title": "Check before FERB retries", "labels": ["Try again", "Don't retry"], "corrects": true},
+      "running": [{"task_id": "task-retry-1", "name": "Send the invoice", "goal": "Send the invented invoice to Ben."}],
+      "lines": [
+        ["header", "Check before FERB retries"],
+        ["context", "Send the invoice"],
+        ["question", "Try sending again?"],
+        ["why", "The task's note: I found no sent copy; try again?"],
+        ["detail", "FERB lost track of the last try, so it may already have worked; trying again could do it twice."],
+        ["option", "Try again"],
+        ["option", "Don't retry"],
+        ["field", "Or tell FERB what to do instead…"],
+        ["send", "Send"]
+      ]
+    },
+    {
+      "name": "check_in",
+      "approval": {"approval_id": "q-check-in", "kind": "owner_question", "capability": "plan.ask", "task_id": "task-table-1", "reason": "I've tried 5 times and haven't got this done yet: Book the invented table. Keep going?", "options": ["Yes", "No"], "title": "Your task needs a decision", "options_only": true, "question_kind": "check_in"},
+      "running": [{"task_id": "task-table-1", "name": "Book the invented table", "goal": "Book the invented table for Friday."}],
+      "lines": [
+        ["header", "Your task needs a decision"],
+        ["context", "Book the invented table"],
+        ["question", "I've tried 5 times and haven't got this done yet: Book the invented table. Keep going?"],
+        ["option", "Yes"],
+        ["option", "No"]
+      ]
+    },
+    {
+      "name": "evidence",
+      "approval": {"approval_id": "q-evidence", "kind": "owner_question", "capability": "ferb.confirm", "task_id": "task-notes-1", "reason": "FERB: this uses your screen to type in Notes. Go ahead?", "options": ["Yes", "No"], "summary": "Use your screen to type in Notes?", "detail": "Notes takes typing only while it is in front, so FERB needs your screen for this step.", "evidence": ["Typing into Notes in the background changed nothing.", "Notes' window is behind Safari."], "title": "Check before FERB goes on", "labels": ["Use the screen", "Don't"], "corrects": true},
+      "running": [{"task_id": "task-notes-1", "name": "Write the shopping list", "goal": "Write the shopping list in Notes."}],
+      "lines": [
+        ["header", "Check before FERB goes on"],
+        ["context", "Write the shopping list"],
+        ["question", "Use your screen to type in Notes?"],
+        ["detail", "Notes takes typing only while it is in front, so FERB needs your screen for this step."],
+        ["evidence", "Typing into Notes in the background changed nothing.\nNotes' window is behind Safari."],
+        ["option", "Use the screen"],
+        ["option", "Don't"],
+        ["field", "Or tell FERB what to do instead…"],
+        ["send", "Send"]
+      ]
+    }
+  ]
+}

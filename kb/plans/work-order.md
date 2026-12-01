@@ -39,6 +39,10 @@ Dropped: workers are not given the recent chat (owner, 2026-11-30).
 
 ## 3. Done: a sender identity on every message (DMN-624, DMN-625); live: LIVE-1231, LIVE-1247
 
+## 3b. Done (owner, 2026-12-01): the front door's program ready ahead (ORCH-781; live LIVE-1248, a few days of his
+measuring), tasks wait on him only with a question he can answer and code says "Picking up …" (ORCH-783, APP-1158), no
+work-row timer (APP-1158), the same question lines on the Mac and both phones (PHN-855)
+
 ## 4. The prompt restructure (owner: yes, with the agent's two conditions)
 
 One prompt at a time: concierge.md, architect.md, worker.md, verifier.md, then the rest. For each: the list of the

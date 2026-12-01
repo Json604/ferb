@@ -1479,6 +1479,20 @@ impl Inner {
             t.message_origin.extend(read);
         }
         self.reopen_noes(&tid, turn);
+        if control.action == "continue" {
+            // decision: APP-1158 — code says it carries the task on, once, as a stop's word is said (then_start):
+            // recorded as this turn's reply and said first in the task's plan event
+            let said = self.picking_up(&tid, &prior_spec);
+            let ferb = origin_set(&[origin::FERB]);
+            self.record_reply(turn, "reply", &said, &ferb, "", None)
+                .await;
+            let mut t = turn.lock().unwrap();
+            t.said_first = [t.said_first.clone(), said]
+                .into_iter()
+                .filter(|p| !p.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n\n");
+        }
         let prior_task = self.continuity(|c| c.prior_of(&tid)).ok().flatten();
         self.start_with(
             turn,
@@ -1494,6 +1508,24 @@ impl Inner {
             }),
         )
         .await
+    }
+
+    /// decision: APP-1158 — "Picking up “<title>” from <day>.", or without the day for a task from today: the title as
+    /// the task's card shows it, the day the task was made.
+    fn picking_up(&self, task_id: &str, spec: &TaskSpec) -> String {
+        let title = ferb_orchestrator::names::shown_name(Some(&spec.name), &spec.goal);
+        let made = self
+            .task_column(task_id, "created_at")
+            .map(|v| ferb_py::value::py_str(&v))
+            .and_then(|at| ferb_clock::py::parse(&at));
+        let day = made
+            .map(|at| crate::lines::day(&at, &self.now(), &self.deps.clock.zone()))
+            .unwrap_or_else(|| "today".into());
+        if day == "today" {
+            PICKING_UP_TODAY.replace("{title}", &title)
+        } else {
+            PICKING_UP.replace("{title}", &title).replace("{day}", &day)
+        }
     }
 
     /// supervisor.py:4111 `_request_origins`: the stored origins of the owner's chat message(s) for a request (its

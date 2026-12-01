@@ -225,6 +225,51 @@ impl Client {
         Ok(client)
     }
 
+    /// Whether its program still runs.
+    pub fn alive(&self) -> bool {
+        self.control.returncode().is_none()
+    }
+
+    /// Its program's process id while it runs.
+    pub fn pid(&self) -> Option<u32> {
+        self.control.pid()
+    }
+
+    /// ORCH-781: Claude Code's own `mcp_set_servers` control request: the MCP servers it runs from now on (a spare
+    /// started with none is given FERB's tool server when a run takes it). Claude Code starts each, lists its tools
+    /// and answers `{added, removed, errors}`; any error, or a server not added, fails the call.
+    pub async fn set_mcp_servers(
+        &self,
+        servers: Value,
+        timeout_s: f64,
+    ) -> Result<(), RuntimeError> {
+        let names: Vec<String> = servers
+            .as_object()
+            .map(|m| m.keys().cloned().collect())
+            .unwrap_or_default();
+        let answer = self
+            .control_request(
+                json!({"subtype": "mcp_set_servers", "servers": servers}),
+                timeout_s,
+            )
+            .await?;
+        let errors = answer.get("errors").and_then(Value::as_object);
+        let added: Vec<&str> = answer
+            .get("added")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        if errors.is_some_and(|e| !e.is_empty())
+            || names.iter().any(|n| !added.contains(&n.as_str()))
+        {
+            return Err(raised(
+                "CLIConnectionError",
+                "Claude Code didn't take FERB's tool server",
+            ));
+        }
+        Ok(())
+    }
+
     /// `Transport.write`: one frame, as the SDK's write lock serializes them.
     pub async fn write(&self, line: &str) -> Result<(), RuntimeError> {
         let mut stdin = self.stdin.lock().await;

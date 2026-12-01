@@ -989,7 +989,7 @@ struct AlertToastView: View {
     }
 }
 
-/// The work row above the message box (kb PHN-725; FERB.app ChatBody.swift WorkRowView): "1 active task · 0:42", the
+/// The work row above the message box (kb PHN-725; FERB.app ChatBody.swift WorkRowView): "1 active task" (no time), the
 /// round live pictures of the first two tasks, "+N", "View tasks". A picture opens the task's short view. Its pictures
 /// are asked for only while it is on screen (the model adds the rest: unlocked, in front, not on the shared relay).
 struct WorkRowFor: View {
@@ -999,7 +999,7 @@ struct WorkRowFor: View {
         // a task whose card rows show their own pictures has no circle here (APP-891: a picture shows once)
         let shown = r.tasks.filter { $0.taskId.map { !model.tasksWithRowPictures.contains($0) } ?? true }
         let ids = Array(shown.compactMap(\.taskId).prefix(2))
-        ActiveWorkRow(words: r.words, running: r.running, since: r.since,
+        ActiveWorkRow(words: r.words, running: r.running,
                 tasks: shown.map { t in WorkTask(id: t.entry, title: t.title, line: t.line, waiting: t.waiting, paused: t.paused,
                                                     picture: t.taskId.flatMap { model.thumbnails.pictures[$0] }) },
                 viewTasks: L.s("work_view_tasks"),

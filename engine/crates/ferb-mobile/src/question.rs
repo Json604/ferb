@@ -221,3 +221,85 @@ pub fn shown(v: &Value) -> QuestionShown {
         review: capability.as_deref() == Some(crate::review::CAPABILITY),
     }
 }
+
+/// One line of a question's card as FERB.app draws it at the end of the chat (ApprovalView.swift, not in a card row):
+/// what the line is (`role`) and its words. The roles, in the Mac's order: `header`, `context` (the task's title,
+/// `NotchModel.questionContext`), `from_task`, `question`, `basis` (behind the info icon by the question), `why`,
+/// `picture` (the payment page; its words are why it couldn't be captured, empty when it was), `review` (the review's
+/// list), `detail`, `exact`, `evidence` (behind "App-use evidence"; its words are the lines), one `option` per button,
+/// `note`, `field` (the typed box's placeholder), `decline`, `send`. Both phones draw their card from these lines and
+/// add only their own (the fingerprint line, the private line, "until I'm back"), so a line the Mac shows can't be left
+/// out (kb PHN-855; the shared check is engine/fixtures/question-cards).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct QuestionLine {
+    pub role: String,
+    pub text: String,
+}
+
+/// The lines of `s`'s card, under the task's title `context` when FERB.app names one (`questionContext`).
+pub fn lines(s: &QuestionShown, context: Option<&str>) -> Vec<QuestionLine> {
+    let mut out = Vec::new();
+    let mut add = |role: &str, text: &str| {
+        out.push(QuestionLine {
+            role: role.into(),
+            text: text.into(),
+        })
+    };
+    if s.header.is_empty() && s.answer_box == "none" && s.buttons.is_empty() {
+        // the planner's question: FERB's bubble, never a card
+        return out;
+    }
+    add("header", &s.header);
+    if let Some(c) = context.filter(|c| !c.is_empty()) {
+        add("context", c);
+    }
+    if s.from_task {
+        add("from_task", "from the task");
+    }
+    add("question", &s.question);
+    if let Some(b) = &s.basis {
+        add("basis", b);
+    }
+    if let Some(w) = &s.why {
+        add("why", w);
+    }
+    if s.plain {
+        // FERB's own question (GATE-513): the payment page, the review's list or the detail, then the exact thing
+        if s.picture || s.picture_problem.is_some() {
+            add("picture", s.picture_problem.as_deref().unwrap_or(""));
+        }
+        if s.review {
+            add("review", "");
+        } else if let Some(d) = &s.detail {
+            add("detail", d);
+        }
+        if let Some(e) = &s.exact {
+            add("exact", e);
+        }
+    } else if let Some(d) = &s.detail {
+        add("detail", d);
+    }
+    if !s.evidence.is_empty() {
+        add("evidence", &s.evidence.join("\n"));
+    }
+    if !s.secret {
+        for b in &s.buttons {
+            add("option", b);
+        }
+        if let Some(n) = &s.note {
+            add("note", n);
+        }
+    }
+    if s.answer_box != "none" {
+        if let Some(f) = &s.field {
+            add("field", f);
+        }
+        if let Some(d) = &s.decline {
+            add("decline", d);
+        }
+        if let Some(t) = &s.send {
+            add("send", t);
+        }
+    }
+    out
+}

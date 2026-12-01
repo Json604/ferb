@@ -2564,6 +2564,18 @@ impl Inner {
                 })
                 .collect();
             let (paused, question) = self.paused_view(&tree.id); // owner_wait.rs
+                                                                 // decision: ORCH-782 — since when it is paused or waits on the owner: its latest pause or question
+            let waiting_since = if paused {
+                ["task.paused", "plan.question", "loop.question"]
+                    .iter()
+                    .filter_map(|k| self.of_kind(k, "task_id", &tree.id, None).pop())
+                    .filter_map(|e| ferb_clock::py::parse(&e.at))
+                    .max()
+                    .map(|at| crate::planner::fact_time(&at, &zone))
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
             let loops = self.loop_facts(&tree.id);
             let asleep = self.live().sleeping.get(&tree.id).cloned();
             let preview = self.preview_status(&tree.id, "");
@@ -2603,6 +2615,7 @@ impl Inner {
                 loops,
                 paused,
                 question,
+                waiting_since,
                 cards,
                 last_step: self.runs.last_step(&tree.id),
                 latest_words: self.runs.latest_words(&tree.id),
@@ -2659,7 +2672,25 @@ impl Inner {
                     let id = ferb_orchestrator::sql::col(&r, "task_id");
                     let mut o = kinds(&self.task_origins(&id));
                     o.insert(origin::INFERRED.into());
+                    // decision: ORCH-782 — since when (its end) and what it asked (its end's question)
+                    let waiting_since =
+                        ferb_clock::py::parse(&ferb_orchestrator::sql::col(&r, "updated_at"))
+                            .map(|at| crate::planner::fact_time(&at, &self.deps.clock.zone()))
+                            .unwrap_or_default();
+                    let said = serde_json::from_str::<Value>(&ferb_orchestrator::sql::col(
+                        &r,
+                        "outcome_json",
+                    ))
+                    .ok()
+                    .and_then(|o| o.get("summary").and_then(Value::as_str).map(str::to_string))
+                    .unwrap_or_default();
+                    let question = said
+                        .strip_prefix(crate::words::NEEDS_ANSWER)
+                        .map(|q| ferb_orchestrator::py::strip(q).to_string())
+                        .unwrap_or_default();
                     crate::planner::WaitingTask {
+                        waiting_since,
+                        question,
                         task_id: id,
                         goal: ferb_orchestrator::sql::col(&r, "goal"),
                         status: ferb_orchestrator::sql::col(&r, "status"),

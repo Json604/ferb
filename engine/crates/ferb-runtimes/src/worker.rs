@@ -142,7 +142,9 @@ impl ModelRuntime for WorkerRuntime {
         })
     }
     fn prepare(&self, with_token: bool) {
-        self.adapter.prepare(with_token);
+        // no caller names a trigger through the worker's interface: told as the owner's typing (RUN-497's)
+        self.adapter
+            .prepare(with_token, crate::ready::trigger::TYPING);
     }
 }
 

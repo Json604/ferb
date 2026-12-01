@@ -81,6 +81,9 @@ pub struct Build {
     /// Codex: the daemon's side of a cached turn (`RuntimeDeps.cache_refusal`, `cache_skipped`, `cache_fallback`),
     /// set with `cache_role`; the factory hands them to the adapter.
     pub cache_hooks: Option<CacheHooks>,
+    /// Codex: ORCH-781's warm-up trial (`[runtimes] codex_warm_up`, on unless false): a spare this call leaves sends
+    /// one warm-up turn. Only a call that takes spares uses it.
+    pub warm_up: bool,
 }
 
 /// Why a planner turn may not hold its stable context in the developer role; "" when it may.
@@ -119,14 +122,24 @@ pub trait Factory: Send + Sync {
     fn shutdown(&self) -> BoxFuture<'_, ()> {
         Box::pin(async {})
     }
+    /// ORCH-781: the front door's runtime is now `keep`: every other runtime's ready program is ended.
+    fn retire(&self, _keep: &str) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
+    /// ORCH-781: whether this factory's runtimes start programs ahead, so a change of the front door's AI readies
+    /// the new one (the daemon's do; the Python recordings' scripted factory doesn't, as Python's didn't).
+    fn readies_ahead(&self) -> bool {
+        true
+    }
 }
 
-/// RUN-494 (the owner's ORCH-764): the calls that take an app-server started ahead and leave one for the next: the
-/// front door's run on Codex (the orchestrator's supervisor-mode run with no answer form, ORCH-735), the one each of
-/// the owner's messages waits on. Every other call starts its program fresh.
+/// RUN-494 (the owner's ORCH-764, now ORCH-781): the calls that take a program started ahead and leave one for the
+/// next: the front door's run (the orchestrator's supervisor-mode run with no answer form, ORCH-735), the one each of
+/// the owner's messages waits on, on Codex, agy and Claude Code. Every other call starts its program fresh.
 pub fn takes_spares(b: &Build) -> bool {
-    // ORCH-764 for Codex; agy too (the owner, 2026-11-29: agy's slow start "would also come under this codex method")
-    ["codex", "agy"].contains(&b.name.as_str())
+    // ORCH-764 for Codex; agy too (the owner, 2026-11-29: agy's slow start "would also come under this codex method");
+    // decision: ORCH-781 — Claude Code too (its tool server given only when a run takes it, claude::spare)
+    ["codex", "agy", "claude"].contains(&b.name.as_str())
         && b.role == "orchestrator"
         && b.mode == "supervisor"
         && b.schema.is_null()
@@ -639,6 +652,7 @@ impl Runtimes {
             cache_role: None,
             cache_scope: self.device(),
             cache_hooks: None,
+            warm_up: false,
         };
         match entry.sign_in {
             catalog::SignIn::Codex => {
@@ -677,6 +691,8 @@ impl Runtimes {
                 if let Some(role) = b.cache_role.clone() {
                     b.cache_hooks = Some(self.cache_hooks(&role));
                 }
+                // decision: ORCH-781 — the owner's warm-up trial, on unless `[runtimes] codex_warm_up = false`
+                b.warm_up = switch(ferb_runtimes::ready::WARM_UP_KEY);
             }
             catalog::SignIn::Claude => {
                 if sign_in::claude_home(&self.host.home).is_none() {
@@ -701,11 +717,12 @@ impl Runtimes {
         Ok((b, built))
     }
 
-    /// RUN-494: the front door's runtime made ready for the owner's next message (a spare started on Codex, nothing on
-    /// another runtime): built as the front door's run is (the orchestrator's supervisor-mode run with no answer form
-    /// and a run token; its tool names are no setting of the program) and asked to `prepare`. No model call. For the
-    /// owner starting to type in FERB's chat when none is ready (`runtimes.prepare`, RUN-497).
-    pub fn prepare_front_door(&self) -> Result<(), RuntimeError> {
+    /// RUN-494, ORCH-781: the front door's runtime made ready for the owner's next message (a program started ahead on
+    /// Codex, agy or Claude Code; nothing on the APIs): built as the front door's run is (the orchestrator's
+    /// supervisor-mode run with no answer form and a run token) and asked to `prepare`, naming what asked
+    /// (`ferb_runtimes::ready::trigger`). No model call, but Codex's warm-up trial. For the owner starting to type or
+    /// opening FERB (`runtimes.prepare`, RUN-497) and the front door's AI changing.
+    pub fn prepare_front_door(&self, trigger: &str) -> Result<(), RuntimeError> {
         // decision: RUN-500 — the front door's own tools: agy declares each one in its program's agent file, so a
         // program started ahead with none never matched the run that followed (a 3.4 s start every time)
         use ferb_orchestrator::lookups::{FRONT_DIRECT, FRONT_TOOLS, PLANNER_TOOLS};
@@ -717,19 +734,39 @@ impl Runtimes {
             .collect();
         let (_, built) =
             self.make_runtime("orchestrator", "supervisor", &tools, &Value::Null, None)?;
-        built.adapter.prepare(true);
+        built.adapter.prepare(true, trigger);
         Ok(())
     }
 
-    /// RUN-497: `runtimes.prepare`, FERB.app's word that the owner started typing in its chat: the front door's runtime
-    /// made ready ([`Self::prepare_front_door`]) off the call, which answers at once. No model call; a spare that is
-    /// still alive is kept (one per settings), and a runtime that can't be built (signed out) leaves nothing to do.
-    pub async fn prepare(&self, _params: &Map<String, Value>) -> HandlerResult {
+    /// RUN-497, ORCH-781: `runtimes.prepare`, FERB.app's word that the owner started typing in its chat (`trigger`
+    /// "typing", the default) or opened FERB ("opened"): the front door's runtime made ready
+    /// ([`Self::prepare_front_door`]) off the call, which answers at once. No model call but Codex's warm-up trial; a
+    /// ready program still alive is kept, and a runtime that can't be built (signed out) leaves nothing to do.
+    pub async fn prepare(&self, params: &Map<String, Value>) -> HandlerResult {
+        let trigger = ferb_runtimes::ready::trigger::known(&P(params).text("trigger", "typing"));
         let r = self.clone();
         tokio::task::spawn_blocking(move || {
-            let _ = r.prepare_front_door();
+            let _ = r.prepare_front_door(trigger);
         });
         Ok(Map::new())
+    }
+
+    /// ORCH-781: the front door's AI changed (its runtime, model or effort): every other runtime's ready program
+    /// ended, and one started for the new settings (one kept for the old settings of the same runtime is ended as it
+    /// starts). Off the call; no model call but Codex's warm-up trial.
+    fn front_door_changed(&self) {
+        if !self.deps.factory.readies_ahead() {
+            return;
+        }
+        let r = self.clone();
+        tokio::spawn(async move {
+            let keep = r.runtime_for("orchestrator");
+            r.deps.factory.retire(&keep).await;
+            let _ = tokio::task::spawn_blocking(move || {
+                let _ = r.prepare_front_door(ferb_runtimes::ready::trigger::AI_CHANGED);
+            })
+            .await;
+        });
     }
 
     /// worker.py `model_limits` on the built runtime: a model without documented limits fails before any call (L28).
@@ -1001,6 +1038,7 @@ impl Runtimes {
         }
         self.journal("runtimes.changed", data)?;
         self.runtimes_changed(&runtime, "roles");
+        self.front_door_changed();
         let r = self.clone();
         let rt = runtime.clone();
         let (usable, fix) = tokio::task::spawn_blocking(move || {
@@ -1363,6 +1401,7 @@ impl Runtimes {
         }
         self.journal("runtimes.model", data)?;
         self.runtimes_changed(&name, "model");
+        self.front_door_changed();
         let detail = if !checked.is_empty() {
             checked
         } else if role.is_some() && model.is_empty() {

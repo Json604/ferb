@@ -7,7 +7,7 @@ import XCTest
 /// once every 30 s, never for more typing or for clearing it.
 @MainActor
 final class TypingWordTests: XCTestCase {
-    // decision: RUN-497, ORCH-764
+    // decision: RUN-497, ORCH-781
     func testTheFirstLetterTellsTheDaemonOnceAndMoreTypingDoesNot() async throws {
         let rpc = ScriptedRPC()
         let model = NotchModel(rpc: rpc, preferences: scratchDefaults("TypingWord"))
@@ -40,5 +40,26 @@ final class TypingWordTests: XCTestCase {
         type(" a", at: 41)
         count = await told()
         XCTAssertEqual(count, 2, "past 30 s, the next start tells it again")
+        XCTAssertEqual(rpc.calls.last { $0.0 == "runtimes.prepare" }?.1["trigger"] as? String, "typing")
+    }
+
+    // decision: ORCH-781 — the owner opening FERB readies the front door too, named "opened"; typing and opening share
+    // one 30 s limit
+    func testOpeningFERBTellsTheDaemonOnceWithTypingWithinThirtySeconds() async throws {
+        let rpc = ScriptedRPC()
+        let model = NotchModel(rpc: rpc, preferences: scratchDefaults("OpenedWord"))
+        func told() async -> [String] {
+            for _ in 0..<50 { await Task.yield() }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            return rpc.calls.filter { $0.0 == "runtimes.prepare" }.compactMap { $0.1["trigger"] as? String }
+        }
+        model.ownerOpened()
+        var said = await told()
+        XCTAssertEqual(said, ["opened"])
+        let before = model.session.draft
+        model.session.draft = "hi"
+        model.ownerTyped(from: before)
+        said = await told()
+        XCTAssertEqual(said, ["opened"], "typing right after opening says nothing more")
     }
 }

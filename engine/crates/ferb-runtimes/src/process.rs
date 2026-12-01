@@ -52,6 +52,11 @@ pub trait ProcControl: Send + Sync {
     fn returncode(&self) -> Option<i32>;
     /// Waits until it ended and was reaped.
     fn wait(&self) -> BoxFuture<'_, i32>;
+    /// Its process id while it runs (ORCH-781: a ready program's memory and CPU are sampled by it); None for a
+    /// stand-in or once it was reaped.
+    fn pid(&self) -> Option<u32> {
+        None
+    }
 }
 
 pub struct Child {
@@ -112,6 +117,13 @@ impl ProcControl for OsControl {
 
     fn returncode(&self) -> Option<i32> {
         *self.status.borrow()
+    }
+
+    fn pid(&self) -> Option<u32> {
+        if self.returncode().is_some() {
+            return None;
+        }
+        self.child.lock().ok().and_then(|c| c.id())
     }
 
     fn wait(&self) -> BoxFuture<'_, i32> {

@@ -306,9 +306,15 @@ pub fn answer_tool(b: &Build) -> bool {
 }
 
 impl Factory for RealFactory {
-    /// RUN-494: the daemon's stop ends every program started ahead (Codex's app-servers and agy's).
+    /// RUN-494: the daemon's stop ends every program started ahead (Codex's app-servers, agy's and Claude Code's).
     fn shutdown(&self) -> BoxFuture<'_, ()> {
         Box::pin(self.codex_caches.close_all())
+    }
+
+    /// ORCH-781: the front door moved to `keep`: the other runtimes' ready programs end.
+    fn retire(&self, keep: &str) -> BoxFuture<'_, ()> {
+        let keep = keep.to_string();
+        Box::pin(async move { self.codex_caches.end_except(&keep).await })
     }
 
     fn build(&self, b: &Build) -> Result<Built, RuntimeError> {
@@ -355,6 +361,8 @@ impl Factory for RealFactory {
                 rt.compact_at = self.net(b);
                 rt.trial = self.trial.clone();
                 rt.spare = ferb_daemon::areas_b::runtimes::takes_spares(b);
+                // decision: ORCH-781 — the owner's warm-up trial, for the spares this call leaves
+                rt.warm_up = rt.spare && b.warm_up;
                 Ok(Built {
                     adapter: Arc::new(rt),
                     retried: none(),
@@ -421,6 +429,10 @@ impl Factory for RealFactory {
                 rt.compaction = self.rewriting();
                 rt.compact_at = self.net(b);
                 rt.trial = self.trial.clone();
+                // decision: ORCH-781 — the front door's Claude Code started ahead, its tool server given at the take
+                rt.spare = ferb_daemon::areas_b::runtimes::takes_spares(b);
+                rt.spares = self.codex_caches.claude_spares.clone();
+                rt.ready = self.codex_caches.ready.clone();
                 Ok(Built {
                     adapter: Arc::new(rt),
                     retried: none(),
@@ -492,6 +504,7 @@ mod tests {
             cache_role: None,
             cache_scope: String::new(),
             cache_hooks: None,
+            warm_up: false,
         }
     }
 
@@ -581,7 +594,7 @@ mod tests {
         assert!(!answer_tool(&b), "a one-turn call");
     }
 
-    // decision: RUN-494, ORCH-764 — one daemon's Codex runs share one set of caches (so the version is checked once
+    // decision: RUN-494, ORCH-781 — one daemon's Codex runs share one set of caches (so the version is checked once
     // per binary per daemon, as Python's module global did); a fresh `Host::system()` per build had its own
     #[test]
     fn every_codex_build_of_a_daemon_shares_its_caches() {

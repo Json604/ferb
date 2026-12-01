@@ -797,6 +797,16 @@ mirror! {
 }
 
 mirror! {
+    /// One line of a question's card as FERB.app draws it (ferb-mobile `question::lines`, kb PHN-855): its role
+    /// (`header`, `context`, `from_task`, `question`, `basis`, `why`, `picture`, `review`, `detail`, `exact`,
+    /// `evidence`, `option`, `note`, `field`, `decline`, `send`) and its words.
+    QuestionLine from ferb_mobile::question::QuestionLine {
+        role: String,
+        text: String,
+    }
+}
+
+mirror! {
     /// A notification's title and text in FERB.app's words (ferb-mobile `notify`, kb PHN-795).
     NotificationWords from ferb_mobile::notify::NotificationWords {
         title: String,

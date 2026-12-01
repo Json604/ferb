@@ -77,6 +77,7 @@ fn tree_view(t: &Value) -> TreeView {
         loops: t["loops"].as_array().cloned().unwrap_or_default(),
         paused: t["paused"].as_bool().unwrap(),
         question: s(&t["question"]),
+        waiting_since: String::new(),
         cards: t["cards"]
             .as_array()
             .unwrap()
@@ -253,6 +254,7 @@ fn every_planner_call() {
                     status: s(&c["status"]),
                     prior_task: c["prior_task"].as_str().map(str::to_string),
                     origins: set(&c["origins"]),
+                    ..WaitingTask::default()
                 })
                 .collect();
             let tasks = task_state(&trees, &waiting, tokens, &wrap);

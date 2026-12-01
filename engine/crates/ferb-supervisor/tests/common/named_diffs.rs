@@ -200,6 +200,7 @@ pub fn named_rows(
             recheck_task_scopes(cols, a, b);
         }
         downgrade_words_stored(cols, a, b);
+        waiting_facts_stored(a, b);
         bracket_origins(cols, a, b);
         if table == "spans" {
             if let Some(c) = cols.iter().position(|c| c == "input_json") {
@@ -215,6 +216,100 @@ pub fn named_rows(
         }
     }
     (python, rust)
+}
+
+/// ORCH-782 (not Python's): the tasks block's row of a paused or waiting task says since when it waits
+/// (`waiting_since`, a field Python never had). A call or a cell is compared without it, its context budget's
+/// estimate less the bytes it took (the recordings' tokenizer counts UTF-8 bytes).
+// decision: ORCH-782
+fn waiting_taken(t: &str) -> (String, usize) {
+    let mut out = t.to_string();
+    let mut taken = 0;
+    // as written, and JSON-escaped once and twice
+    for q in ["\"", "\\\"", "\\\\\\\""] {
+        let key = format!(", {q}waiting_since{q}: {q}");
+        while let Some(at) = out.find(&key) {
+            let from = at + key.len();
+            let Some(end) = out[from..].find(q) else {
+                break;
+            };
+            // as the block holds it: `, "waiting_since": "<value>"`
+            taken += ", \"waiting_since\": \"".len() + end + 1;
+            out.replace_range(at..from + end + q.len(), "");
+        }
+    }
+    (out, taken)
+}
+
+fn estimate_less(t: &str, taken: usize) -> String {
+    let mut out = t.to_string();
+    for q in ["\"", "\\\"", "\\\\\\\""] {
+        let key = format!("{q}content_tokens_estimate{q}: ");
+        if let Some(at) = out.find(&key) {
+            let from = at + key.len();
+            let to = out[from..]
+                .find(|c: char| !c.is_ascii_digit())
+                .map_or(out.len(), |e| from + e);
+            if let Ok(n) = out[from..to].parse::<usize>() {
+                out.replace_range(from..to, &n.saturating_sub(taken).to_string());
+            }
+        }
+    }
+    out
+}
+
+pub fn without_waiting_text(t: &str) -> String {
+    let (out, taken) = waiting_taken(t);
+    if taken == 0 {
+        return out;
+    }
+    estimate_less(&out, taken)
+}
+
+/// A call's parts: the row and the budget's estimate are in different parts.
+fn without_waiting_facts(v: Value) -> Value {
+    fn strip(v: Value, taken: &mut usize) -> Value {
+        match v {
+            Value::String(t) => {
+                let (out, n) = waiting_taken(&t);
+                *taken += n;
+                Value::String(out)
+            }
+            Value::Array(a) => Value::Array(a.into_iter().map(|x| strip(x, taken)).collect()),
+            Value::Object(m) => {
+                Value::Object(m.into_iter().map(|(k, x)| (k, strip(x, taken))).collect())
+            }
+            other => other,
+        }
+    }
+    fn less(v: Value, taken: usize) -> Value {
+        match v {
+            Value::String(t) => Value::String(estimate_less(&t, taken)),
+            Value::Array(a) => Value::Array(a.into_iter().map(|x| less(x, taken)).collect()),
+            Value::Object(m) => {
+                Value::Object(m.into_iter().map(|(k, x)| (k, less(x, taken))).collect())
+            }
+            other => other,
+        }
+    }
+    let mut taken = 0;
+    let v = strip(v, &mut taken);
+    if taken == 0 {
+        v
+    } else {
+        less(v, taken)
+    }
+}
+
+// decision: ORCH-782
+fn waiting_facts_stored(python: &[Value], rust: &mut [Value]) {
+    for (p, r) in python.iter().zip(rust.iter_mut()) {
+        if let (Value::String(p), Value::String(t)) = (p, &*r) {
+            if !p.contains("waiting_since") && t.contains("waiting_since") {
+                *r = Value::String(without_waiting_text(t));
+            }
+        }
+    }
 }
 
 /// ORCH-773 (not Python's): code's own downgrade of a check (a changed file not opened, a place not looked at) stores
@@ -391,6 +486,7 @@ pub fn named_call(
     taken: &mut Vec<String>,
 ) -> (Value, Value) {
     recheck_without_tools(&mut expected, &actual);
+    actual = without_waiting_facts(actual);
     if let Some(parts) = expected.get("parts").cloned() {
         expected["parts"] = attempts_last(&parts);
     }

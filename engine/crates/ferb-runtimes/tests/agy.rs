@@ -1043,7 +1043,7 @@ async fn a_spare_is_taken_once_by_a_call_with_its_settings_and_starts_no_bridge_
     let m = mac();
     let mut rt = m.front();
     rt.spare = true;
-    rt.prepare(true);
+    rt.prepare(true, "typing");
     until("a spare started", || m.fake.apps().len() == 1).await;
     let spare = m.fake.apps()[0].clone();
     let s = spare.clone();
@@ -1090,14 +1090,14 @@ async fn a_spare_is_taken_once_by_a_call_with_its_settings_and_starts_no_bridge_
     assert_eq!(m.fake.apps()[1].sent("session/prompt").len(), 1);
 }
 
-// decision: RUN-492, RUN-494 — a spare is never used for other settings (another tool set is another agent): that
-// call starts fresh and the spare stays for its own settings
+// decision: RUN-492, RUN-494, ORCH-781 — a spare is never used for other settings (another tool set is another agent):
+// that call starts fresh, and the spare (one front door, one kept) is ended as its settings changed, unused
 #[tokio::test(start_paused = true)]
 async fn a_spare_is_not_taken_by_a_call_with_other_settings() {
     let m = mac();
     let mut rt = m.front();
     rt.spare = true;
-    rt.prepare(true);
+    rt.prepare(true, "typing");
     until("a spare is kept", || {
         m.spares().kept() == 1 && m.fake.apps().len() == 1
     })
@@ -1107,16 +1107,24 @@ async fn a_spare_is_not_taken_by_a_call_with_other_settings() {
     let mut other = m.rt(Mode::Supervisor, &["files.read"]);
     other.spare = true;
     let (started, _) = run(&m, &other).await;
+    let fact = &started.handle.state["spare"];
     assert_eq!(
-        started.handle.state["spare"],
-        json!({"taken": false, "why": "none ready"})
+        (&fact["taken"], &fact["why"], &fact["reason"], &fact["id"]),
+        (
+            &json!(false),
+            &json!("the call's settings changed"),
+            &json!("settings_changed"),
+            &json!("agy-1")
+        )
     );
-    assert_eq!(m.fake.apps()[0].sent("session/prompt").len(), 0);
     assert_eq!(m.fake.apps()[1].sent("session/prompt").len(), 1);
-    // the first settings' spare is still there for its own call
-    let (mine, _) = run(&m, &rt).await;
-    assert_eq!(mine.handle.state["spare"]["taken"], json!(true));
-    assert_eq!(m.fake.apps()[0].sent("session/prompt").len(), 1);
+    // the first settings' spare was ended unused
+    let first = m.fake.apps()[0].clone();
+    until("the other settings' spare ended", move || {
+        first.ended().is_some()
+    })
+    .await;
+    assert_eq!(m.fake.apps()[0].sent("session/prompt").len(), 0);
 }
 
 // decision: RUN-492, RUN-494 — an unused spare ends after the idle limit (its input closed, its folder gone), and the
@@ -1126,7 +1134,7 @@ async fn an_idle_spare_ends_and_the_daemons_stop_ends_every_one() {
     let m = mac_with(Spares::with_idle(Duration::from_secs(300)));
     let mut rt = m.front();
     rt.spare = true;
-    rt.prepare(true);
+    rt.prepare(true, "typing");
     until("a spare is kept", || m.spares().kept() == 1).await;
     let spare = m.fake.apps()[0].clone();
     assert_eq!(m.folders().len(), 1);
@@ -1137,13 +1145,13 @@ async fn an_idle_spare_ends_and_the_daemons_stop_ends_every_one() {
     .await;
     assert_eq!(spare.ended(), Some(0), "ended on its closed input");
     assert_eq!(m.spares().kept(), 0);
-    rt.prepare(true);
+    rt.prepare(true, "typing");
     until("another is kept", || m.spares().kept() == 1).await;
     m.caches.close_all().await;
     assert_eq!(m.spares().kept(), 0);
     assert!(m.fake.apps()[1].ended().is_some());
     assert!(m.folders().is_empty());
-    rt.prepare(true);
+    rt.prepare(true, "typing");
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(m.fake.apps().len(), 2, "none started after the stop");
 }
@@ -1153,7 +1161,7 @@ async fn an_idle_spare_ends_and_the_daemons_stop_ends_every_one() {
 async fn a_run_without_spares_starts_fresh_and_leaves_none() {
     let m = mac();
     let rt = m.front();
-    rt.prepare(true);
+    rt.prepare(true, "typing");
     run(&m, &rt).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(m.fake.apps().len(), 1);

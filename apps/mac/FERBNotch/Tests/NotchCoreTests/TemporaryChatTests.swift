@@ -413,7 +413,6 @@ final class TemporaryChatTests: XCTestCase {
 
         XCTAssertTrue(model.showsWorkRow, "the work row shows under the temporary chat")
         XCTAssertEqual(model.workRowText, "1 active task")
-        XCTAssertNotNil(model.workSince, "its timer counts from its start")
         XCTAssertEqual(model.taskItems.map(\.id), ["task-temp"], "only its own task, in its row and on View tasks")
         XCTAssertEqual(model.taskItems.first?.title, "Book it")
         let pictured = model.taskItems.filter { $0.isUnderway && !model.rowsShowPreview(of: $0.backendID ?? $0.id) }

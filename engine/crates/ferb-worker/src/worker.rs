@@ -1105,20 +1105,25 @@ impl Worker {
         let mut arrival = CallTimer::new(Box::new(mono), "arrival");
         let mut calls: u64 = 0;
         let mut start_state: Option<Map<String, Value>> = None;
-        let tell_timing =
-            |steps: &mut Steps, last: &str, calls: u64, state: &Option<Map<String, Value>>| {
-                steps.mark(last);
-                let Some(on_timing) = &hooks.on_timing else {
-                    return;
-                };
-                let mut facts = steps.facts();
-                facts.insert("model_calls".into(), json!(calls));
-                if let Some(Value::Object(held)) = state.as_ref().and_then(|s| s.get("start_steps"))
-                {
-                    facts.insert("start_steps_ms".into(), Value::Object(held.clone()));
-                }
-                on_timing(facts);
+        let tell_timing = |steps: &mut Steps,
+                           last: &str,
+                           calls: u64,
+                           state: &Option<Map<String, Value>>| {
+            steps.mark(last);
+            let Some(on_timing) = &hooks.on_timing else {
+                return;
             };
+            let mut facts = steps.facts();
+            facts.insert("model_calls".into(), json!(calls));
+            if let Some(Value::Object(held)) = state.as_ref().and_then(|s| s.get("start_steps")) {
+                facts.insert("start_steps_ms".into(), Value::Object(held.clone()));
+            }
+            // decision: ORCH-781 — whether the run took a program started ahead, why not, its age and trigger
+            if let Some(ready @ Value::Object(_)) = state.as_ref().and_then(|s| s.get("spare")) {
+                facts.insert("ready_program".into(), ready.clone());
+            }
+            on_timing(facts);
+        };
 
         let mut ctx = call.context.clone();
         let revision = match tree {

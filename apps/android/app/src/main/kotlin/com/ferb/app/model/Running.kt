@@ -32,12 +32,10 @@ data class RunTask(
     val paused: Boolean,
 )
 
-/** The work row: its words, whether anything runs (its spinner), since when (epoch ms), and the tasks with pictures. */
-data class RunningUi(val words: WorkWords, val running: Boolean, val since: Long?, val tasks: List<RunTask>)
+/** The work row: its words, whether anything runs (its spinner), and the tasks with pictures; no time (APP-1156). */
+data class RunningUi(val words: WorkWords, val running: Boolean, val tasks: List<RunTask>)
 
 object RunningModel {
-    private const val REFERENCE_UNIX = 978_307_200.0
-
     /**
      * FERB.app's work row from the chat's live state: a turn that became a task and has no answer yet runs; one that
      * waits on the owner's answer to go on is paused, one that only waits for a time is kept going (L31), one with an
@@ -55,17 +53,13 @@ object RunningModel {
         var active = 0
         var paused = 0
         var kept = 0
-        var since: Double? = null
         for (l in view?.live.orEmpty()) {
             val line = l.current ?: continue
             val t = turns[l.entry] ?: continue
             when (l.state) {
                 "paused" -> paused++
                 "sleeping" -> kept++
-                else -> {
-                    active++
-                    t.planAt?.let { since = minOf(since ?: it, it) }
-                }
+                else -> active++
             }
             val title = WorkModel.title(t).ifEmpty { "A task from earlier" }
             if (l.state != "sleeping") tasks.add(RunTask(l.entry, t.taskId ?: t.card?.taskId ?: t.checklist?.taskId, title, line, l.state == "needs_you", l.state == "paused"))
@@ -83,7 +77,7 @@ object RunningModel {
             tasks.add(RunTask("mac:${r.taskId}", r.taskId, title, "", waiting, isPaused))
         }
         if (active + paused + kept == 0) return null
-        return RunningUi(WorkWords.of(active, paused, kept), active > 0, since?.let { ((it + REFERENCE_UNIX) * 1000).toLong() }, tasks)
+        return RunningUi(WorkWords.of(active, paused, kept), active > 0, tasks)
     }
 }
 

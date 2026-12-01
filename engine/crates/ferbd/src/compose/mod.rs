@@ -26,6 +26,7 @@ pub mod memory_loops;
 pub mod phone;
 pub mod presence;
 pub mod previews;
+pub mod ready;
 pub mod rpc;
 pub mod runtimes;
 pub mod supervisor;

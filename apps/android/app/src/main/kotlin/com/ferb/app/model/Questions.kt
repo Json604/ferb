@@ -38,7 +38,36 @@ data class Question(
     val held: Boolean = false,
     /** What FERB.app's card shows for it (kb PHN-739, ferb-mobile `question`): header, question, why, exact, buttons. */
     val shown: com.ferb.mobile.QuestionShown? = null,
+    /** The task's title FERB.app puts under the card's header (`questionContext`, kb PHN-855): [Questions.withContext]. */
+    val context: String? = null,
+    /** [lines] as [Questions.withContext] made them, off the main thread with the rest of the chat (kb PHN-682). */
+    private val madeLines: List<com.ferb.mobile.QuestionLine>? = null,
 ) {
+    /**
+     * The card's lines, as FERB.app draws it at the end of the chat (ferb-mobile `question::lines`, kb PHN-855): the box
+     * draws these, in this order, and adds only the phone's own lines. Empty while the words aren't known.
+     */
+    val lines: List<com.ferb.mobile.QuestionLine> get() = madeLines ?: makeLines()
+
+    /** [lines] made now, from the library (a question that didn't come through [Questions.withContext]). */
+    fun makeLines(): List<com.ferb.mobile.QuestionLine> =
+        if (held || clarify) emptyList() else com.ferb.mobile.questionLines(shown ?: ownShown(), context)
+
+    /** The card's words from the question's own fields, for a question an app made itself (none from the library). */
+    private fun ownShown(): com.ferb.mobile.QuestionShown {
+        val q = Json::quote
+        val v = buildList {
+            add("\"kind\":${q(kind)}")
+            add("\"reason\":${q(reason)}")
+            add("\"options\":[${options.joinToString(",") { q(it) }}]")
+            add("\"labels\":[${labels.joinToString(",") { q(it) }}]")
+            capability?.let { add("\"capability\":${q(it)}") }
+            title?.takeIf { it != reason }?.let { add("\"summary\":${q(it)}") }
+            exact?.let { add("\"exact\":${q(it)}") }
+        }
+        return com.ferb.mobile.questionShown(v.joinToString(",", "{", "}"))
+    }
+
     /**
      * PHN-417, PHN-470: answered from the notification's buttons with no prompt. Unknown needs are not routine; nor is
      * the planner's question, which is answered by a message in the chat (kb PHN-762).
@@ -76,7 +105,9 @@ data class Question(
             return options.indices.map { Choice(label(it), AnswerInput.Approve(true, (it + 1).toLong()), yes = it == 0) }
         }
 
-    private fun label(i: Int): String = labels.getOrNull(i)?.trim()?.takeIf { it.isNotEmpty() } ?: options[i]
+    /** The button's words: FERB.app's (the card's `buttons`), else the option's label, else the option. */
+    private fun label(i: Int): String = shown?.buttons?.getOrNull(i)?.takeIf { it.isNotEmpty() }
+        ?: labels.getOrNull(i)?.trim()?.takeIf { it.isNotEmpty() } ?: options[i]
 
     data class Choice(val label: String, val input: AnswerInput, val yes: Boolean)
 
@@ -122,6 +153,18 @@ object Questions {
         )
     }
 
+    /**
+     * Each question with the task's title FERB.app shows under its header (kb PHN-855): the running task's heading from
+     * the Mac's status, else its turn's title in [items], else "Task" and the id's start (`questionContext`).
+     */
+    fun withContext(questions: List<Question>, status: PhoneStatus?, items: List<com.ferb.mobile.Item>): List<Question> =
+        questions.map { q ->
+            // only the first turn of its task crosses to the library: the title FERB.app takes from it (not the whole chat)
+            val turn = items.firstOrNull { it is com.ferb.mobile.Item.Turn && it.turn.taskId == q.taskId && q.taskId != null }
+            val withTitle = q.copy(context = com.ferb.mobile.questionContext(q.taskId, status?.running.orEmpty(), listOfNotNull(turn)))
+            withTitle.copy(madeLines = withTitle.makeLines())
+        }
+
     /** The open questions of a transcript, oldest first. */
     fun open(items: List<QuestionItem>): List<Question> =
         items.filter { it.open && it.approvalId != null }.map(::parse)
@@ -154,7 +197,15 @@ object Questions {
      */
     fun waiting(transcript: List<Question>, status: PhoneStatus?): List<Question> {
         val byId = status?.questions.orEmpty().associateBy { it.approvalId }
-        val known = transcript.map { q -> byId[q.approvalId]?.let { q.copy(needs = it.needs) } ?: q }
+        // the card's words come from the Mac's status when it gives them (the approval as FERB.app reads it): the stored
+        // entry keeps only the question's own fields, without the task's reason, why FERB asks or the field's words
+        // (ferb-core QuestionBody; kb PHN-855, the owner's password card of 2026-12-01)
+        val known = transcript.map { q ->
+            byId[q.approvalId]?.let { s ->
+                val words = s.words?.takeIf { !s.held }
+                if (words == null) q.copy(needs = s.needs) else q.copy(needs = s.needs, shown = words, title = words.question, exact = words.exact)
+            } ?: q
+        }
         val ids = known.map { it.approvalId }.toSet()
         return known + status?.questions.orEmpty().filter { it.approvalId !in ids }.map(::fromStatus)
     }
