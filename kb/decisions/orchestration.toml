@@ -3211,3 +3211,12 @@ status = "active"
 rule = "For the owner's (d) of 2026-12-01 (agreed the same day; internal, never shown to the owner). In the planner's and front door's tasks block, a task of this chat waiting on the owner carries waiting_since (its end, in the owner's zone as a card's asked_at, \"%a %d %b %H:%M\") and question (what its end asked); a running task that is paused or waits on the owner carries waiting_since from its latest task.paused, plan.question or loop.question row. Absent when unknown."
 why = "On 2026-12-01 the front door saw a four-day-old waiting task with no date and no question and continued it; with these facts it can judge whether old work is still what the owner wants."
 paths = ["engine/crates/ferb-supervisor/src/planner.rs::task_state", "engine/crates/ferb-supervisor/src/flow/turn.rs"]
+
+[ORCH-784]
+title = "A run that starts after its task was paused ends at once"
+by = "agent"
+date = 2026-12-01
+status = "active"
+rule = "For ORCH-308. A worker or checker run of a task tree checks, once registered under the tree's steering lock and before it reads anything, whether the tree was stopped or paused while it was starting; either way it ends there (RUN-465 records a pause as paused, never a failure) and the step holds for the owner, so his next words resume the task once, with that correction. A run already registered is cut by the pause's interrupt as before."
+why = "T-1329: a pause that came while the worker's run was being made found no run to cancel; the run ran on, took the owner's 'carry on' as a correction, and the task stayed paused for good. The stop already had this check (Python's); the pause never did."
+paths = ["engine/crates/ferb-worker/src/worker.rs"]

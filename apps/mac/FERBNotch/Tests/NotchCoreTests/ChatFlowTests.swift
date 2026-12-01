@@ -56,17 +56,19 @@ final class ChatFlowTests: XCTestCase {
         XCTAssertEqual(NotchModel.title(of: saved), NotchModel.unknownTaskTitle)
     }
 
-    // decision: APP-1156
+    // decision: APP-1156, APP-1159
     func testProgressUpdatesOneLiveLineInPlaceAndClearsOnOutcome() throws {
         let model = makeModel()
         let id = begin("Summarise the GitHub issue", in: model)
         model.receiveChatEvent(Contract.ack("req-a", "Got it."), localID: id)
         model.receiveChatEvent(Contract.plan("req-a", task: "task-a", text: "Reading the issue and summarising it."), localID: id)
-        // An ordinary step never reaches the chat (owner, 2026-10-24: only the "N active tasks" row stays).
+        // An ordinary step is the task's own line under its plan (APP-1159, superseding 2026-10-24's "only the N active
+        // tasks row"), worded as a row's.
         model.receiveChatEvent(Contract.progress("req-a", task: "task-a", text: "opening www.instagram.com",
                                                  startedAt: "2026-10-13T23:14:20+05:30"), localID: id)
-        XCTAssertNil(model.conversation.turns.first?.liveLine)
-        // The AI service connection's lines do.
+        XCTAssertEqual(model.conversation.turns.first?.liveLine?.text, "Opening www.instagram.com")
+        XCTAssertEqual(model.conversation.turns.first?.liveLine?.task, true)
+        // The AI service connection's lines take its place.
         model.receiveChatEvent(Contract.progress("req-a", task: "task-a", text: "reading github.com",
                                                  startedAt: "2026-10-13T23:14:29.123456+05:30", connection: "lost"),
                                localID: id)

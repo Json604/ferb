@@ -367,8 +367,9 @@ struct ConversationTranscript: View {
 }
 
 /// The owner's request, then FERB's substantive plan, connection line, question and answer.
-/// Canned transport acknowledgements stay archived but are not presented (owner, 2026-10-29). Ordinary steps
-/// never reach the live line (owner, 2026-10-24: only the "N active tasks" row stays; DaemonConnection's `progress`).
+/// Canned transport acknowledgements stay archived but are not presented (owner, 2026-10-29). A running task's steps
+/// reach the live line under its plan when no card row or checklist line shows them (APP-1159, superseding 2026-10-24's
+/// "only the N active tasks row"; ConversationArchive.showTaskLine).
 /// Several asks (ORCH-319): the first reply's bubble, then the card, whose rows and footer are the answer.
 /// How wide a message gets (owner 2026-11-09: "the space between ferb res and my msg shodl increase with reply boxes adn
 /// ohther boxes not affected"): what it has in the chat at its standard width (440 pt less the chat's 25 pt sides). A
@@ -439,8 +440,8 @@ private struct TurnView: View {
                 AnswerView(turn: turn, answerEntry: turn.answerEntryID, hidden: hidden, model: model)
             }
             // The turn's one live line, last on FERB's side, under what FERB said so far (APP-1153): a connection line,
-            // a hand-off's planning line under its ack, a lookup's line under a reply still being written; never a
-            // line under the dots but a connection's (APP-1156)
+            // a hand-off's planning line under its ack, a lookup's line under a reply still being written, the task's
+            // own line under its plan (APP-1159); never a line under the dots but a connection's (APP-1156)
             if let live = turn.shownLiveLine { LiveLineView(progress: live) }
         }
     }
@@ -673,14 +674,15 @@ private struct GuessRow: View {
 
 /// The turn's one live line, its words only (APP-1156: no seconds count), replaced in place and removed when the answer
 /// arrives (L8, fix wave 7): a connection line (offline, reconnected), or a `planning` line in the engine's words: a
-/// hand-off's planning line under its ack (ORCH-747), a lookup's line under a reply still being written (ORCH-766). A
-/// planning line's words fade from one to the next; under Reduce Motion they change without the fade.
+/// hand-off's planning line under its ack (ORCH-747), a lookup's line under a reply still being written (ORCH-766), or a
+/// task's own line under its plan, in code's words from its tool calls (APP-1159). A planning or task line's words fade
+/// from one to the next; under Reduce Motion they change without the fade.
 struct LiveLineView: View {
     let progress: LiveProgress
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let change = Self.wordChange(planning: progress.planning, reduceMotion: reduceMotion)
+        let change = Self.wordChange(planning: progress.planning || progress.task, reduceMotion: reduceMotion)
         ZStack(alignment: .leading) {
             Text(progress.text)
                 .lineLimit(1).truncationMode(.tail)
@@ -690,7 +692,7 @@ struct LiveLineView: View {
         }
         .animation(change, value: progress.text)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(progress.planning ? progress.text : "Connection: " + progress.text)
+        .accessibilityLabel(progress.planning || progress.task ? progress.text : "Connection: " + progress.text)
     }
 
     /// How one line's words give way to the next: a short fade for a planning line's; none under Reduce Motion, nor

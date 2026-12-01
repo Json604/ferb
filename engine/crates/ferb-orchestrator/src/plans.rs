@@ -28,8 +28,10 @@ pub const ENDED: &[&str] = &[
     "cancelled",
     "needs_user",
 ];
-/// plans.py:358 `CHECKLIST_STEPS` (APP-894).
-pub const CHECKLIST_STEPS: usize = 3;
+/// plans.py:358 `CHECKLIST_STEPS` (APP-894): three there. Two since the owner's B (APP-1159): every task whose plan has
+/// steps shows them countable, a two-step plan too.
+// decision: APP-1159
+pub const CHECKLIST_STEPS: usize = 2;
 /// plans.py:305 `TEXT_PROBE`.
 pub const TEXT_PROBE: usize = 8192;
 

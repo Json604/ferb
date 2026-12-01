@@ -19,7 +19,9 @@
 //!   role, whatever the order across roles. A call may carry `hold`: a name, so it answers only after the control
 //!   socket's `release` of that name (or never, when FERB cancels it first); `repeat: true` answers every later call
 //!   of its role too (a checker that accepts whatever is asked); `cancel_hold`: a name, so a cancel FERB sends ends
-//!   the call only after the `release` of that name (a slow cancel, as a real model's run can take seconds to end). In its events and tool lines `@TREE@` is
+//!   the call only after the `release` of that name (a slow cancel, as a real model's run can take seconds to end);
+//!   `start_hold`: a name, so the call's start returns to FERB only after the `release` of that name (a slow start:
+//!   the run is made but not yet FERB's to cancel, T-1329). In its events and tool lines `@TREE@` is
 //!   the newest task tree's id when the call starts. A role with no call left answers nothing until cancelled (a
 //!   problem in the report). Unlike a recorded call, a cancelled one ends there, as a real model's run that FERB
 //!   cancelled does: no tool call or answer after the cancel.
@@ -1031,6 +1033,7 @@ impl Reads for ScriptReads {
             hold: call["hold"].as_str().map(str::to_string),
             by_role: self.0.has_roles(),
             cancel_hold: call["cancel_hold"].as_str().map(str::to_string),
+            start_hold: call["start_hold"].as_str().map(str::to_string),
             events: call["events"]
                 .as_array()
                 .cloned()
@@ -1052,6 +1055,8 @@ struct ScriptRuntime {
     hold: Option<String>,
     by_role: bool,
     cancel_hold: Option<String>,
+    /// `by_role`'s `start_hold`: the start returns only after the control socket's `release` of this name.
+    start_hold: Option<String>,
     events: Vec<Value>,
     bridge: Vec<Value>,
     /// What the recorded call was shown (its instructions and input), for journal 265's pairs.
@@ -1119,6 +1124,17 @@ impl ScriptRuntime {
                 .push(json!({"n": self.n, "task_id": task.id,
                 "system": request.system, "parts": parts, "cacheable": request.cacheable,
                 "images": request.images.len()}));
+            if let Some(name) = &self.start_hold {
+                loop {
+                    let released = self.script.released_now.notified();
+                    tokio::pin!(released);
+                    released.as_mut().enable();
+                    if self.script.hold_released(name) {
+                        break;
+                    }
+                    released.await;
+                }
+            }
             let cancelled = Arc::new(AtomicBool::new(false));
             let woken = Arc::new(tokio::sync::Notify::new());
             let context = Arc::new(AtomicI64::new(-1));

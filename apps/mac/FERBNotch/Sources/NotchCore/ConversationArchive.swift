@@ -388,11 +388,30 @@ public struct LiveProgress: Equatable {
     /// drawn under the typing dots (APP-1156, `ConversationTurn.shownLiveLine`) and ended by FERB's first words; any
     /// other line (a connection's) is drawn as before.
     public let planning: Bool
+    /// The task's own line (APP-1159): what its worker does now, in code's words from its tool calls (`showTaskLine`).
+    public let task: Bool
 
-    public init(text: String, startedAt: Date, planning: Bool = false) {
+    public init(text: String, startedAt: Date, planning: Bool = false, task: Bool = false) {
         self.text = text
         self.startedAt = startedAt
         self.planning = planning
+        self.task = task
+    }
+
+    /// What a live frame says a task does now (APP-1159, APP-893; the sources of TaskItem.currentLine and of the phone
+    /// library's `LiveView.current`): a `progress` line that is neither a connection's nor a planning one (a step's
+    /// line built by code from its tool calls, a wait's line), a step's summary (`subtask`), a check (`verification`).
+    /// Nil for any other frame.
+    public static func taskWords(_ frame: [String: Any]) -> String? {
+        let words: String?
+        switch frame["type"] as? String {
+        case "progress":
+            words = frame["connection"] == nil && frame["planning"] as? Bool != true ? frame["text"] as? String : nil
+        case "subtask": words = frame["summary"] as? String
+        case "verification": words = "Checking the result"
+        default: words = nil
+        }
+        return words.flatMap { $0.isEmpty ? nil : $0 }
     }
 
     /// Reads the daemon's ISO 8601 timestamps (`at`, `started_at`): offset required, fractional seconds optional.
@@ -1172,6 +1191,26 @@ public struct ConversationArchive: Codable, Equatable {
     public mutating func showProgress(id: UUID, text: String, startedAt: Date, planning: Bool = false) {
         guard !text.isEmpty, let index = turns.firstIndex(where: { $0.id == id && $0.status == "working" }) else { return }
         turns[index].liveLine = LiveProgress(text: text, startedAt: startedAt, planning: planning)
+    }
+
+    /// APP-1159 (owner 2026-12-01, "A and B"): what a running task does now, in code's words built from its tool calls
+    /// (APP-718's line; `LiveProgress.taskWords`), as the turn's one live line under its plan, for every task no card row
+    /// or checklist line shows (those show it in their own row). It changes as the calls happen, with no model call and
+    /// no time; it replaces a connection line (the connection is back and the work goes on), which it also ends in a
+    /// card's or checklist's turn; it goes at the answer (`finish`) and is never saved. The phones' library draws the
+    /// same line (ferb-mobile live.rs `turn_view`). Returns whether the turn changed.
+    @discardableResult
+    public mutating func showTaskLine(taskID: String, text: String, startedAt: Date) -> Bool {
+        guard !taskID.isEmpty, !text.isEmpty,
+              let index = turns.lastIndex(where: { $0.backendTaskID == taskID }),
+              ["working", "needs_user"].contains(turns[index].status) else { return false }
+        let before = turns[index].liveLine
+        if turns[index].card == nil, turns[index].checklist == nil {
+            turns[index].liveLine = LiveProgress(text: RowDisplay.sentence(text), startedAt: startedAt, task: true)
+        } else if before?.planning == false {
+            turns[index].liveLine = nil
+        }
+        return turns[index].liveLine != before
     }
 
     /// The live line describes a stream that is still reporting; without one it would show a stale step.

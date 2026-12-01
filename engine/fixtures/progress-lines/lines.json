@@ -1,0 +1,75 @@
+{
+  "about": "kb APP-1159, PHN-856: what a running task's turn shows live, after each frame, on the Mac and both phones. Written by hand with invented data in the engine's own words (ferb-orchestrator progress.rs, ferb-worker runs.rs and errors.rs). `plan` is the plan event FERB.app gets (its `card` or `checklist` as the stream carries them); a phone reads it as the plan entry the store keeps (the checklist with its task id). Each step is a live frame as the turn's stream carries it (the phones get it from chat.entries.watch as {type: live, request_id, frame}), or `answer`: the task's answer arrives. After each step, `line` is the turn's one live line drawn last on FERB's side (null: none), and for a checklist `steps` is each step's [label, kind, words] and `done` the count it shows. Read by FERB.app's tests (TaskLineFixtureTests), ferb-mobile's (tests/progress_lines.rs), Android's (ProgressLinesTest) and the iPhone's (ProgressLinesTests): a line the Mac shows and a phone leaves out fails there.",
+  "cases": [
+    {
+      "name": "one_part",
+      "request_id": "rq-cpu",
+      "task_id": "tk-cpu",
+      "plan": {"text": "I'll run a CPU stress test for a minute, then tell you how it went.", "plan_line": "I'll run a CPU stress test for a minute, then tell you how it went.", "lines": [], "name": "CPU stress test"},
+      "steps": [
+        {"frame": {"type": "progress", "step_task_id": "tk-cpu.worker", "task_id": "tk-cpu", "text": "starting a command", "started_at": "2026-01-02T09:00:01+00:00"},
+         "line": "Starting a command"},
+        {"frame": {"type": "progress", "step_task_id": "tk-cpu.worker", "task_id": "tk-cpu", "text": "waiting for `stress-ng --cpu 10 --timeout 60s`", "started_at": "2026-01-02T09:00:03+00:00"},
+         "line": "Waiting for `stress-ng --cpu 10 --timeout 60s`"},
+        {"frame": {"type": "progress", "connection": "lost", "task_id": "tk-cpu", "text": "Lost the connection to the service I think with (codex); it's retrying and the task carries on.", "started_at": "2026-01-02T09:00:20+00:00"},
+         "line": "Lost the connection to the service I think with (codex); it's retrying and the task carries on."},
+        {"frame": {"type": "progress", "connection": "back", "task_id": "tk-cpu", "text": "Reconnected to the service I think with (codex).", "started_at": "2026-01-02T09:00:30+00:00"},
+         "line": "Reconnected to the service I think with (codex)."},
+        {"frame": {"type": "progress", "step_task_id": "tk-cpu.worker", "task_id": "tk-cpu", "text": "waiting for `stress-ng --cpu 10 --timeout 60s` (1 min)", "started_at": "2026-01-02T09:01:03+00:00"},
+         "line": "Waiting for `stress-ng --cpu 10 --timeout 60s` (1 min)"},
+        {"frame": {"type": "progress", "step_task_id": "tk-cpu.worker", "task_id": "tk-cpu", "text": "reading the output of `stress-ng --cpu 10 --timeout 60s`", "started_at": "2026-01-02T09:01:05+00:00"},
+         "line": "Reading the output of `stress-ng --cpu 10 --timeout 60s`"},
+        {"frame": {"type": "verification", "task_id": "tk-cpu"},
+         "line": "Checking the result"},
+        {"answer": "The stress test ran 10 workers for a minute; the Mac stayed responsive.",
+         "line": null}
+      ]
+    },
+    {
+      "name": "two_steps",
+      "request_id": "rq-two",
+      "task_id": "tk-two",
+      "plan": {"text": "I'll sign in to the portal, then download this month's statement.", "plan_line": "I'll sign in to the portal, then download this month's statement.", "lines": [], "name": "Monthly statement",
+        "checklist": {"steps": [
+          {"id": "s1", "label": "Sign in to the portal", "kind": "do", "depends_on": [], "step_task_id": "tk-two.s1"},
+          {"id": "s2", "label": "Download the statement", "kind": "do", "depends_on": ["s1"], "step_task_id": "tk-two.s2"}],
+          "states": {}}},
+      "steps": [
+        {"frame": {"type": "step", "task_id": "tk-two", "request_id": "rq-two", "step": "s1", "step_task_id": "tk-two.s1", "status": "running", "waits_on": [], "attempt": 0, "started_at": "2026-01-02T09:00:01+00:00", "ended_at": null, "seq": "2026-01-02T09:00:01.000001+00:00"},
+         "line": null, "done": 0,
+         "checklist": [["Sign in to the portal", "running", "Working"], ["Download the statement", "upcoming", null]]},
+        {"frame": {"type": "progress", "step_task_id": "tk-two.s1", "task_id": "tk-two", "text": "opening portal.example.com", "started_at": "2026-01-02T09:00:02+00:00"},
+         "line": null, "done": 0,
+         "checklist": [["Sign in to the portal", "running", "Opening portal.example.com"], ["Download the statement", "upcoming", null]]},
+        {"frame": {"type": "step", "task_id": "tk-two", "request_id": "rq-two", "step": "s1", "step_task_id": "tk-two.s1", "status": "done", "waits_on": [], "attempt": 0, "started_at": "2026-01-02T09:00:01+00:00", "ended_at": "2026-01-02T09:00:40+00:00", "seq": "2026-01-02T09:00:40.000001+00:00"},
+         "line": null, "done": 1,
+         "checklist": [["Sign in to the portal", "done", null], ["Download the statement", "upcoming", null]]},
+        {"frame": {"type": "step", "task_id": "tk-two", "request_id": "rq-two", "step": "s2", "step_task_id": "tk-two.s2", "status": "running", "waits_on": [], "attempt": 0, "started_at": "2026-01-02T09:00:41+00:00", "ended_at": null, "seq": "2026-01-02T09:00:41.000001+00:00"},
+         "line": null, "done": 1,
+         "checklist": [["Sign in to the portal", "done", null], ["Download the statement", "running", "Working"]]},
+        {"frame": {"type": "progress", "step_task_id": "tk-two.s2", "task_id": "tk-two", "text": "clicking Download statement", "started_at": "2026-01-02T09:00:42+00:00"},
+         "line": null, "done": 1,
+         "checklist": [["Sign in to the portal", "done", null], ["Download the statement", "running", "Clicking Download statement"]]},
+        {"answer": "Downloaded this month's statement to Downloads.",
+         "line": null}
+      ]
+    },
+    {
+      "name": "card",
+      "request_id": "rq-card",
+      "task_id": "tk-card",
+      "plan": {"text": "I'll look up both trains.", "plan_line": "I'll look up both trains.", "lines": [], "name": "Trains",
+        "card": {"request_id": "rq-card", "task_id": "tk-card", "total": 2,
+          "rows": [{"part": "a", "label": "Morning trains", "state": "working", "step": "s1", "step_task_id": "tk-card.s1"},
+                   {"part": "b", "label": "Evening trains", "state": "working", "step": "s2", "step_task_id": "tk-card.s2"}]}},
+      "steps": [
+        {"frame": {"type": "progress", "connection": "back", "task_id": "tk-card", "text": "Reconnected to the service I think with (codex).", "started_at": "2026-01-02T09:00:30+00:00"},
+         "line": "Reconnected to the service I think with (codex)."},
+        {"frame": {"type": "progress", "step_task_id": "tk-card.s1", "task_id": "tk-card", "text": "opening trains.example.com", "started_at": "2026-01-02T09:00:31+00:00"},
+         "line": null},
+        {"answer": "Morning trains every 20 minutes; evening every 30.",
+         "line": null}
+      ]
+    }
+  ]
+}

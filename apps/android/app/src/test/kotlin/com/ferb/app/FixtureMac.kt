@@ -95,7 +95,11 @@ class FixtureMac(private val c: FixtureConversation) : Transport {
         return """{"type":"ack","request_id":"r-$n","entry_id":"pm-$n","seq":${head + n},"epoch":"E1","submission_id":"sub-$n"}"""
     }
 
+    /** The phone's watch sink once it watches: a test sends live frames and changes through it, as the Mac does. */
+    @Volatile var sink: WatchSink? = null
+
     override fun watch(paramsJson: String, sink: WatchSink): ULong {
+        this.sink = sink
         sink.frame("""{"type":"caught_up","conversation":"${c.conversation}","epoch":"E1","head":$head}""")
         return 1u
     }

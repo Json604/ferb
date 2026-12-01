@@ -53,7 +53,7 @@ final class StepChecklistTests: XCTestCase {
         XCTAssertEqual(lines(checklist, live: true).first, "waiting Wait for comparisons · Waiting for its event")
     }
 
-    // decision: APP-894, ORCH-626
+    // decision: APP-1159, ORCH-626
     func testTheLiveFourStepAskShowsItsStepsAtEachMoment() {
         // 14:19:19, the plan: both independent steps start, the others wait on them
         var checklist = StepChecklist(["steps": steps(), "states": [
@@ -97,7 +97,7 @@ final class StepChecklistTests: XCTestCase {
         XCTAssertEqual(ChecklistSummary.collapsed(done: restored.doneCount(live: false), total: 4), "4 steps done")
     }
 
-    // decision: APP-894, ORCH-532, ORCH-613
+    // decision: APP-1159, ORCH-532, ORCH-613
     func testAnUnfinishedAskSaysHowEachStepEnded() {
         var checklist = StepChecklist(["steps": steps()], taskID: "T")!
         checklist.end(StepChecklist(["steps": steps(), "states": [

@@ -658,14 +658,6 @@ status = "open"
 why = "T-1277's last part (journal 233). In the way: a test daemon accepts no link peer; the helper's run binds beyond loopback and needs a relay; ferb-link and ferb-mobile build outside the workspace (PHN-486) and test first, so neither side gets the other's code or a fresh ferbd; pairing needs PHN-828."
 decisions = ["PHN-488", "TEST-515"]
 
-[T-1329]
-title = "A correction sent while a pause is still settling can leave the task paused for good"
-area = "orchestration"
-kind = "bug"
-status = "open"
-why = "T-1277's grid, journal 233: pause, then 'carry on' while the paused run is still ending: the correction went to that run and the task stayed paused, once in three runs on 2026-11-25. Not traced to a line; 84 runs by hand since without it (journal 321). The probe now runs in every push gate."
-decisions = ["ORCH-308"]
-
 [T-1284]
 title = "The lab's work-log roll-up and its explicit profile rebuild aren't ported"
 area = "memory"

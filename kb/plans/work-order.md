@@ -54,7 +54,6 @@ choices, needless questions and speed compared; it replaces the old only when it
 
 - T-1339: Claude's doubled answer, once the relay records a case.
 - T-1341: every runtime's streaming, measured live.
-- T-1329: the race, now watched by every gate.
 - T-1357: the identity tests' launch stall (cause unknown; one shared helper made it worse; no launch-heavy
   experiments on the owner's Mac).
 

@@ -1879,7 +1879,8 @@ impl Report {
 }
 
 fn line(v: &Value) -> String {
-    ferb_py::json::dumps(v)
+    // APP-1159's named difference: a two-step plan's checklist, which the recordings don't have
+    ferb_py::json::dumps(&crate::common::named_diffs::app_1159(v))
 }
 
 fn sql_json(v: rusqlite::types::Value) -> Value {
@@ -1942,7 +1943,10 @@ pub fn dump(db: &Db, root: &str) -> BTreeMap<String, (Vec<String>, Vec<Vec<Value
             .map(|r| {
                 r.into_iter()
                     .map(|v| match v {
-                        Value::String(t) => scrub(&json!(t.replace(root, "/FX"))),
+                        // APP-1159's named difference: a two-step plan's checklist, which the recordings don't have
+                        Value::String(t) => scrub(&json!(
+                            crate::common::named_diffs::app_1159_text(&t.replace(root, "/FX"))
+                        )),
                         other => other,
                     })
                     .collect()

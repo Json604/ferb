@@ -1063,9 +1063,10 @@ fn a_follow_up_in_every_state_does_what_its_decision_says() {
 /// pauses, and while the paused attempt's model run is still ending (a real run can take seconds) he says to carry on.
 /// FERB answers that it carries on; the task must then resume and end, not stay paused. Found by the grid under load
 /// on 2026-11-25 (journal 233): the correction was delivered to the ending run (`task.steering_delivered`) and the task
-/// stayed paused for good, once in its first three runs. Not traced to a line; not seen in 84 runs by hand since
-/// (40 on 2026-11-30, alone and beside the whole grid), so it runs in every push gate, under the full suite's load
-/// where it showed, and a failure names the stuck run's journal. T-1329.
+/// stayed paused for good. Traced on 2026-12-01 (T-1329, ORCH-784): `running` returns once the worker's run is made,
+/// and a pause landing before that run registered found nothing to cancel; that interleaving is forced every time by
+/// `a_pause_while_the_run_starts_ends_that_run_and_the_correction_resumes_the_task`. This one keeps the slow cancel of
+/// a run the pause did cut, and a failure names the stuck run's journal.
 // decision: ORCH-308, TEST-515
 #[test]
 fn a_correction_while_a_pause_settles_resumes_the_task() {
@@ -1099,4 +1100,72 @@ fn a_correction_while_a_pause_settles_resumes_the_task() {
         })
         .collect();
     assert!(stuck.is_empty(), "{}", stuck.join("\n"));
+}
+
+/// T-1329's losing interleaving, every time: the owner pauses while the worker's run is still starting (made, not yet
+/// registered, so the pause's interrupt finds nothing to cancel), then says to carry on. The run must still end for
+/// the pause once it registers, and the task resume with the correction; before the fix it ran on uncancelled, took
+/// the correction (`task.steering_delivered`), and the task stayed paused for good.
+// decision: ORCH-784, ORCH-308, TEST-515
+#[test]
+fn a_pause_while_the_run_starts_ends_that_run_and_the_correction_resumes_the_task() {
+    let tmp = root();
+    let life = Life::start(
+        tmp.path(),
+        "01",
+        Model::default()
+            .planner(plan_task(TASK, "On it."))
+            .planner(plan_control("pause", "Paused."))
+            .planner(plan_control("continue", "Carrying on with the 3pm start."))
+            .worker(slow_cancel(
+                slow_start(stall(), "the run starts"),
+                "the paused run ends",
+            ))
+            .worker(worker_done("Drafted the note with the 3pm start."))
+            .checker(always(check_accept())),
+    );
+    let mut first = life.send("draft a note about friday");
+    life.wait("the worker's run is starting", 30, |l| {
+        let made = l.made();
+        l.started().iter().any(|s| {
+            s["n"]
+                .as_u64()
+                .and_then(|n| made.get(n as usize))
+                .is_some_and(|r| r == "worker:default")
+        })
+    });
+    life.send("wait, hold on").end();
+    ended(&life, "paused");
+    life.release("the run starts");
+    life.send("ok, carry on and mention 3pm").end();
+    life.release("the paused run ends");
+    first.end();
+    ended(&life, "done");
+    life.settle();
+    assert_eq!(
+        life.made(),
+        [
+            "orchestrator",
+            "worker:default",
+            "orchestrator",
+            "orchestrator",
+            "worker:default",
+            "checker"
+        ]
+    );
+    let made = life.made();
+    let resumed = life
+        .started()
+        .into_iter()
+        .rfind(|s| {
+            s["n"]
+                .as_u64()
+                .and_then(|n| made.get(n as usize))
+                .is_some_and(|r| r == "worker:default")
+        })
+        .unwrap_or_default();
+    assert!(
+        resumed.to_string().contains("mention 3pm"),
+        "the resumed run has the correction: {resumed}"
+    );
 }

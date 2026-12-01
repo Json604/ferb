@@ -4,6 +4,68 @@
 
 use serde_json::Value;
 
+/// APP-1159 (owner 2026-12-01, "A and B"; a deliberate difference): a single ask whose plan has two steps shows them as
+/// its checklist (CHECKLIST_STEPS two; three in the Python code the recordings came from). The recordings have no
+/// checklist for a two-step plan, so a `checklist` member of exactly two steps is taken out of what the port wrote
+/// (stream frames, replies, stored JSON, at any depth and inside JSON text) before it is compared; nothing else
+/// changes, and a checklist of three or more is compared as recorded. Text that loses one is written again as Python's
+/// json.dumps would (ASCII-escaped when it was, else as UTF-8).
+// decision: APP-1159
+pub fn app_1159_text(text: &str) -> String {
+    if !text.contains("checklist") {
+        return text.to_string();
+    }
+    match serde_json::from_str::<Value>(text) {
+        Ok(v @ (Value::Object(_) | Value::Array(_))) => {
+            let out = app_1159(&v);
+            if out == v {
+                text.to_string()
+            } else if text.is_ascii() {
+                ferb_py::json::dumps(&out)
+            } else {
+                ferb_py::json::dumps_utf8(&out)
+            }
+        }
+        _ => text.to_string(),
+    }
+}
+
+/// APP-1159's difference on a stored chat entry (ferb-core chat_entry): a plan's two-step checklist is `null`, as the
+/// entries projected from the recordings have it.
+pub fn app_1159_entry(entry: &mut Value) {
+    if let Some(c) = entry
+        .get_mut("body")
+        .and_then(|b| b.get_mut("checklist"))
+        .filter(|c| {
+            c.get("steps")
+                .and_then(Value::as_array)
+                .is_some_and(|s| s.len() == 2)
+        })
+    {
+        *c = Value::Null;
+    }
+}
+
+/// APP-1159's difference on a value: every two-step `checklist` member taken out, at any depth and inside JSON text.
+pub fn app_1159(v: &Value) -> Value {
+    fn two_steps(x: &Value) -> bool {
+        x.get("steps")
+            .and_then(Value::as_array)
+            .is_some_and(|s| s.len() == 2)
+    }
+    match v {
+        Value::Object(m) => Value::Object(
+            m.iter()
+                .filter(|(k, x)| !(k.as_str() == "checklist" && two_steps(x)))
+                .map(|(k, x)| (k.clone(), app_1159(x)))
+                .collect(),
+        ),
+        Value::Array(a) => Value::Array(a.iter().map(app_1159).collect()),
+        Value::String(s) => Value::String(app_1159_text(s)),
+        other => other.clone(),
+    }
+}
+
 fn s(v: &Value) -> String {
     v.as_str().map(str::to_string).unwrap_or_default()
 }

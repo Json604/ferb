@@ -541,8 +541,11 @@ public enum ChatModel {
         }
         // a checklist line whose step runs shows its picture (FERB.app's ChecklistLineView)
         let watch = c.steps.map { s -> String? in liveRows[s.id]?.kind == "running" && !s.stepTaskId.isEmpty ? s.stepTaskId : nil }
+        // FERB.app's count ("1 of 2", ChecklistLine kinds): the steps done now, live while it runs (kb APP-1159), else as
+        // they ended; never every step that ended, nor none while it runs
+        let done = c.steps.filter { s in (liveRows[s.id]?.kind ?? c.ended[s.id]) == "done" }.count
         return ChatTask(key: "\(e):checklist", taskId: c.taskId.isEmpty ? t.taskId : c.taskId,
-                        headline: c.collapsed ?? planLine ?? t.taskName ?? "", done: c.ended.count, total: c.steps.count, parts: parts, watch: watch)
+                        headline: c.collapsed ?? planLine ?? t.taskName ?? "", done: done, total: c.steps.count, parts: parts, watch: watch)
     }
 
     /// A row's, a line's or a turn's state as the phone's marks draw it (each shape its own, never colour alone).

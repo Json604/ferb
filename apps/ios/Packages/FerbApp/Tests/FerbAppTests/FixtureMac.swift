@@ -126,7 +126,12 @@ final class FixtureMac: Transport, @unchecked Sendable {
         return #"{"type":"ack","request_id":"r-\#(n)","entry_id":"pm-\#(n)","seq":\#(head + Int64(n)),"epoch":"E1","submission_id":"sub-\#(n)"}"#
     }
 
+    private var _sink: WatchSink?
+    /// The phone's watch sink once it watches: a test sends live frames and changes through it, as the Mac does.
+    var sink: WatchSink? { lock.lock(); defer { lock.unlock() }; return _sink }
+
     func watch(paramsJson: String, sink: WatchSink) throws -> UInt64 {
+        lock.lock(); _sink = sink; lock.unlock()
         sink.frame(frameJson: #"{"type":"caught_up","conversation":"\#(c.conversation)","epoch":"E1","head":\#(head)}"#)
         return 1
     }
@@ -153,6 +158,12 @@ final class FixtureMac: Transport, @unchecked Sendable {
 
     /// A phone core (the real library, on the simulator) synced from `mac`: its transcript of the conversation.
     static func transcript(_ mac: FixtureMac, utcOffsetS: Int32 = 0) throws -> TranscriptView {
+        try transcripts(mac, utcOffsetS: utcOffsetS, after: [])[0]
+    }
+
+    /// The transcript once synced, then again after each of `after` (each sends the Mac's watch frames through
+    /// `mac.sink`, as the Mac does).
+    static func transcripts(_ mac: FixtureMac, utcOffsetS: Int32 = 0, after: [() -> Void]) throws -> [TranscriptView] {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ferb-app-test-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -164,7 +175,12 @@ final class FixtureMac: Transport, @unchecked Sendable {
         try m.linkEvent(eventJson: #"{"type":"state","phase":"online","tier":"direct"}"#)
         try m.sync()
         guard let conv = try m.currentConversation() else { throw NSError(domain: "fixture", code: 1, userInfo: [NSLocalizedDescriptionKey: "no conversation after sync"]) }
-        return try m.transcript(conversation: conv)
+        var out = [try m.transcript(conversation: conv)]
+        for step in after {
+            step()
+            out.append(try m.transcript(conversation: conv))
+        }
+        return out
     }
 }
 

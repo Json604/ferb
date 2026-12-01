@@ -3507,7 +3507,8 @@ live = ["LIVE-909"]
 title = "A single ask of three or more steps shows its steps as a checklist on its card"
 by = "owner"
 date = 2026-11-11
-status = "active"
+status = "superseded"
+superseded_by = "APP-1159"
 words = "yes i think we can have that UI improvemnt on a switch where lets say there are 3 or more than three steops in a single ask. tehn show it liek teh row maybe or somethign  better UI representation you can think od"
 words_source = "Owner 2026-11-11 on the 14:14 run (f67b5efe: one ask, four steps, \"BUT why no rows??\"); to the mock (name, \"2 of 4\", a line per step): \"ok works do it\"."
 rule = "A single ask (no parts, or one) whose plan has CHECKLIST_STEPS (3) or more steps shows them on its card: its name and \"2 of 4\" on top; a tick, greyed, for a done step; the running step highlighted with its live line and its own small live preview (APP-888, shown once: APP-891); an empty circle for a step not started; waiting, asking, failed, won't-run and stopped steps in the rows' words and colours. State only: the answer arrives once under it. At the end it collapses to \"4 steps done\" or \"2 of 4 steps done\", opened by a click, also in a restored chat; the Tasks page row says its count."
@@ -5056,3 +5057,26 @@ words = "yes to all"
 words_source = "Owner 2026-12-01, to the coordinator's proposals (a) end tasks with nothing to answer, (b) this wording, (c) no work-row timer, (d) waiting facts."
 rule = "Refines APP-1156 (no timers). When code carries on a task that had ended (a continue), it says so in chat, once, as code's own line said first with the task's plan: \"Picking up “<title>” from <day>.\", and for a task from today \"Picking up “<title>”.\"; the title is the task's short name as its card shows it, the day the task was made as FERB's other dated lines write it (lines::day: yesterday, a weekday within the week, else \"27 Nov\"). The work row above the message box shows no elapsed time on the Mac, Android or iPhone; its counts and the rest of it stay."
 paths = ["engine/crates/ferb-supervisor/src/flow/control.rs::picking_up", "engine/crates/ferb-supervisor/src/words.rs", "apps/mac/FERBNotch/Sources/FERBNotch", "apps/android/app/src/main/kotlin/com/ferb/app", "apps/ios/Packages/FerbApp/Sources"]
+
+[APP-1159]
+title = "Every running task says what it does now under its plan; two or more planned steps are counted"
+by = "owner"
+date = 2026-12-01
+status = "active"
+supersedes = ["APP-894"]
+words = "A and B"
+words_source = "Owner 2026-12-01, choosing from options A (a code-built live line under the plan for every task) and B (countable planned steps, \"2 of 4: …\"); not C (worker notes); no time (APP-1156, APP-1158)."
+rule = "A: while a task runs, a line under its plan says what it does now, in code's words from its tool calls (APP-718's line, a wait's, \"Checking the result\"), for every task, one part included: the turn's one live line where no card row or checklist line shows it. No model call, no time; gone at the answer, never in history. B: supersedes APP-894 but its threshold: a single ask whose plan has two or more steps (was three) shows APP-894's checklist (\"1 of 2\", ticks, the running step's line and preview, the collapsed line at the end). The Mac and both phones alike."
+why = "Owner 2026-12-01: \"theres no live update for thigns … if i dont see ht elive preview box i really dont knwo wtf is happenign\". A one-part CPU stress test showed only its plan, \"1 active task\" and the preview circle for 5 minutes: its step lines reached FERB.app, drawn only in card rows."
+paths = ["engine/crates/ferb-orchestrator/src/plans.rs::CHECKLIST_STEPS", "engine/crates/ferb-mobile/src/live.rs", "apps/mac/FERBNotch/Sources/NotchCore/ConversationArchive.swift", "apps/mac/FERBNotch/Sources/FERBNotch/DaemonConnection.swift", "apps/mac/FERBNotch/Sources/FERBNotch/EntryWatch.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift::LiveLineView", "apps/mac/FERBNotch/Sources/NotchCore/StepChecklist.swift", "apps/mac/FERBNotch/Sources/FERBNotch/StepChecklistView.swift", "apps/android/app/src/main/kotlin/com/ferb/app/model/Chat.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/Chat.swift"]
+live = ["LIVE-1252"]
+
+[APP-1160]
+title = "FERB.app keeps a task's line as its turn's one live line, from the frames that say what it does"
+by = "agent"
+date = 2026-12-01
+status = "active"
+rule = "For APP-1159 A. LiveProgress.taskWords: a progress frame neither connection nor planning, a subtask's summary, verification. ConversationArchive.showTaskLine sets it (capitalized, task: true) as the liveLine of the last working or needs_user turn of that task with no card or checklist, replacing a connection line; in a card's or checklist's turn it only ends a connection line. Fed by the stream, the bus's task.progress and a watched turn's frames; ended by finish; never saved; fades like a planning line. No daemon field: progress events carry task_id and text."
+why = "One line per turn (APP-1153) and the same source the work row's current line and the phones use, so the Mac and phones can't differ; a connection line left standing would have hidden the task's line for the rest of the task."
+paths = ["apps/mac/FERBNotch/Sources/NotchCore/ConversationArchive.swift", "apps/mac/FERBNotch/Sources/FERBNotch/DaemonConnection.swift", "apps/mac/FERBNotch/Sources/FERBNotch/EntryWatch.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift::LiveLineView"]
+live = ["LIVE-1252"]

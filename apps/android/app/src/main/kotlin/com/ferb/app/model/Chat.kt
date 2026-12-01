@@ -526,9 +526,12 @@ object ChatModel {
         }
         // a checklist line whose step runs shows its picture (FERB.app's ChecklistLineView)
         val watch = c.steps.map { s -> s.stepTaskId.takeIf { it.isNotEmpty() && liveRows[s.id]?.kind == "running" } }
+        // FERB.app's count ("1 of 2", ChecklistLine kinds): the steps done now, live while it runs (kb APP-1159), else as
+        // they ended; never every step that ended, nor none while it runs
+        val done = c.steps.count { s -> (liveRows[s.id]?.kind ?: ended[s.id]) == "done" }
         // FERB.app's checklist folds once finished to "N steps done" (StepChecklistView)
         return ChatRow.Task("$e:checklist", c.taskId.ifEmpty { t.taskId }, c.collapsed ?: planLine ?: t.taskName.orEmpty(),
-            ended.size, c.steps.size, parts, watch = watch)
+            done, c.steps.size, parts, watch = watch)
     }
 
     /** What a reply to [row]'s bubble quotes (kb APP-1146): null when it offers none. */

@@ -18158,3 +18158,121 @@ worktree's long path (SUN_LEN; AGENTS.md's short-path note), not run elsewhere.
 (tested on the Mac), while the phones draw a card row's question as a full box after the turn: not compared. The
 payment page's picture itself (GATE-579) is not drawn on the phones (only its problem line). The memory review's case
 (MEM-460) is not in the fixture. The SecureField and TextField render as UIKit's placeholder block in iPhone snapshots.
+
+## 2026-12-01 · 341 · A pause that lands while the worker's run is starting ends that run (T-1329, ORCH-784)
+
+**Why.** The probe `a_correction_while_a_pause_settles_resumes_the_task` failed in the push gate of 2026-12-01
+(179988c6): only one worker run made, the task `paused` for good, journal ending `task.paused chat.reply … task.steered
+task.steering_delivered chat.reply` (as on 2026-11-25, journal 233).
+
+**The losing interleaving.** The test's `running` returns once the worker's runtime is *made* (the stand-ins count
+`make_runtime`); the run is registered in the running table only later, after its context is assembled and recorded
+and the runtime has started (ferb-worker worker.rs:1350 `run_once`: `add_active` under the tree's steering lock). A pause in
+that window: `pause_tree` (ferb-supervisor flow/control.rs:565) records the Wait, sets `paused`, and `interrupt`
+(control.rs:508) cancels `runs.active_of(ids)`, which does not hold the run yet. The run then registers and, at the
+top of its body (worker.rs:1408-1411), checks only `tree.stop()` ("task stopped while the runtime was starting", Python's),
+never the pause, so it ran on uncancelled. The owner's "carry on" found it accepting (control.rs:974) and delivered the
+correction to it (`task.steering_delivered`); its slow cancel's release did nothing, since no cancel was ever sent; the
+attempt never returned, so the step never reached `hold_if_paused`, whose count would have resumed it. Nothing in the
+correction or hold path loses anything; the pause's cut missed the run. Under load the window (context assembly, span
+writes) widens, which is why it showed only in the gate.
+
+**Fix (ORCH-784).** worker.rs: beside the stop check, a run whose tree is paused (`host.paused`, RUN-465's seam) ends
+there ("task paused while the runtime was starting"); RUN-465's classify records it as paused, the attempt loop's
+`is_paused` sends it to the hold, and the owner's correction resumes it once. Ordering: the pause is recorded (live)
+before its interrupt scans the running table, and the run is added to that table before it reads the pause, so either
+the interrupt cuts it or it sees the pause. A settled pause and a correction to an unpaused running task are unchanged.
+
+**Test.** The stand-ins' `start_hold` (src/standins_chat.rs; life's `slow_start`): a call's start returns to FERB only
+after a release. follow_up_grid
+`a_pause_while_the_run_starts_ends_that_run_and_the_correction_resumes_the_task` pauses while the worker's start is
+held, releases it, says carry on, releases the slow cancel; it asserts done, the calls (planner, worker, planner,
+planner, worker, checker) and the correction in the resumed run's input. Without the fix it failed every run with the
+gate's exact signature (same calls, `paused`, same journal tail); with it, 30 of 30.
+
+**Evidence.** Listed in the report to the coordinator: the new test 30/30, the probe (4 runs each), ferb-worker,
+ferb-supervisor's control/stop/replay suites, ferbd follow_up_grid, crash_and_restart, lifecycle, fresh_run,
+loops_supervised, memory_import_paused; fmt, clippy -D warnings on ferb-worker and ferbd; kb check.
+
+**Unverified.** The full gate under its load; nothing on the owner's Mac. The probe itself still cannot force its own
+ordering (no observable for the run's registration) and keeps the slow-cancel path. The checker's run gets the same
+check (it carries the tree); not separately tested. Numbered 341 and ORCH-784 because the main checkout already holds
+338-340 and ORCH-781..783.
+
+## 2026-12-01 · 342 · Every running task says what it does now; a two-step plan is counted (APP-1159, APP-1160, PHN-856)
+
+**Why.** The owner, 2026-12-01: "theres no live update for thigns … if i dont see ht elive preview box i really dont
+knwo wtf is happenign"; he chose A and B (APP-1159). A one-part task had no card, and FERB.app drew the daemon's
+`progress` lines only in card rows (DaemonConnection `step_task_id` + `showsStep`; a comment cited 2026-10-24's "only
+the N active tasks row"); the phones' library kept them only as the work row's `current`. A single ask of two steps had
+no checklist (CHECKLIST_STEPS 3), so its steps were never shown or counted.
+
+**What.**
+- No daemon field: the stream's `progress` and the bus's `task.progress` already carry task_id, step_task_id and
+  code's text (ferb-worker progress.rs; e.g. chat_scenarios.json's "writing list.md" with task_id).
+- B: ferb-orchestrator CHECKLIST_STEPS 2 (APP-1159 supersedes APP-894's three). A named difference from Python:
+  named_diffs::app_1159 takes a two-step `checklist` out of what the port wrote before the replays compare (hooked in
+  support_control's line/table cells, replay/harness.rs and ferbd chat_replay.rs `mask`); app_1159_entry makes a stored
+  plan entry's two-step checklist null against the projected goldens, and the engine-order file is compared with it
+  null (engine_*.json unchanged: a regeneration also rewrote older answer words the compare-time ORCH-768 diff covers,
+  so it was put back). ferb-supervisor tests/two_step_checklist.rs: through the supervisor on the recorded two-step
+  scenario (stop_while_step_asks), the task's end carries the checklist with both labels and step tasks.
+- A on the Mac (APP-1160): `LiveProgress.taskWords` (a progress line neither connection nor planning, a subtask's
+  summary, "Checking the result"), `ConversationArchive.showTaskLine` (the turn's one live line, task: true, for a
+  task with no card or checklist; ends a connection line), fed from the stream, task.progress and watched turns;
+  LiveLineView fades it like a planning line and reads it without "Connection:".
+- A on the phones (PHN-856): ferb-mobile live.rs puts `current` (capitalized) in LiveView.line for a task turn with no
+  card, checklist or dots unless a connection/planning line shows; a task line ends a connection line. Both phones
+  already draw `line` last: no app code for A. Fixed on both phones: a running checklist's count was `ended.size`
+  ("0 of 2" while it ran); now the steps done, as the Mac's.
+- The shared check: engine/fixtures/progress-lines/lines.json (one part with a connection drop, two steps, a card),
+  read by FERB.app TaskLineFixtureTests, ferb-mobile tests/progress_lines.rs, Android ProgressLinesTest (frames through
+  FixtureMac's watch sink into the real library) and iPhone ProgressLinesTests (the same). No new strings.
+
+**Shown failing without the change.** ferb-mobile progress_lines (2 of 2), FERB.app TaskLineFixtureTests (8
+assertions), ferb-supervisor two_step_checklist with CHECKLIST_STEPS 3; Android's test caught the phones' count.
+
+**Evidence.** ferb-mobile cargo test (all, progress_lines 2), clippy -D warnings, fmt; ferb-orchestrator clippy;
+ferb-supervisor all test targets (control_scenarios 14, replay 2, replay_more 39 with the named difference;
+two_step_checklist), clippy --tests clean; ferbd chat_replay 10 passed (2 ignored). FERB.app swift test 1,035 (12
+skipped): one failure, ChatFlowTests' "an ordinary step never reaches the chat" (2026-10-24's rule, superseded), changed
+to assert the task's line; its suites then 43 pass. Android :app 423, :design + :core 147, all pass (one earlier full
+run failed 49 under a load of ~40: MainThreadRuleTest timed out and every later library sync failed; passed alone, and
+the whole suite passed again at a load of ~8). iPhone: FerbApp, FerbCore, FerbDesign, FerbMobile tests pass on a
+simulator of its own (made for the run, then deleted); its 8 UI tests pass (the first-run one failed once on the
+fresh simulator under load, passed on the rerun); goldens progress-one-part.png and progress-two-steps.png recorded on both
+phones. kb gen, lock, check ok.
+
+**Unverified.** Live (LIVE-1252). The planner writes step labels only for plans of three or more steps (ORCH-626,
+supervisor.md): a two-step checklist shows each step's goal cut, unless a label was written; a prompt change is the
+owner's. Phones show the checklist's plan line as its heading where the Mac shows the task's name (as before).
+
+## 2026-12-01 · 343 · A connection handed to the phone link arrives open (DMN-624)
+
+**Why.** peer_checks' `the_link_helper_s_connections_come_only_through_its_handed_channel` failed about one run in
+fifty (4/200, 9/300 here; 14/200 for the coordinator): the helper's `auth.hello` on a connection it got through the
+channel read the end of input. In FERB the phone link would drop that connection and reconnect.
+
+**Cause.** link_channel.rs `Handout::run` closed the daemon's copy of the handed end (`drop(handed)`) right after
+`sendmsg`, so the only reference to that socket was the one in flight. Traced with prints: the served end's task
+started and never saw an error; the helper's end read EOF. A standalone test (the unit test below) loses 150 to 190 of
+2000 hand-overs while other Unix sockets open and close meanwhile (in one longer run about half of 20000), and none when
+the sender keeps its copy until the receiver has the descriptor. I inferred, not read in XNU's source, that this is
+macOS's in-flight descriptor collector (`unp_gc`, run when a Unix socket closes while a descriptor is in flight)
+counting the socket unreachable while the receiver has taken the message off the queue and not yet installed the
+descriptor, and flushing it.
+
+**What.** ferb-rpc link_channel.rs: after `recv_fd` the helper (`request`) writes one byte (`GOT`); `Handout::hand_one`
+waits for it before closing its copy, then the served end is served as before. Any other byte, or the helper's end
+closing, ends the channel as an unexpected byte did. Only the daemon and ferb-link speak this protocol, both from the
+same build. DMN-624's rule is unchanged: only connections handed over the channel are `Vouched::Link`.
+
+**Evidence.** ferb-rpc `link_channel::tests::every_handed_connection_arrives_open_while_other_sockets_close` (with
+the close moved back before the byte: 149, 153, 190 lost of 2000; after: none); the peer_checks test 0/1500 after the
+fix; all ferb-rpc tests; ferb-link's tests (all pass; run with a short target folder, as its socket paths need) and
+clippy; ferbd's lib tests named link or phone, link_helper, phone_wired, crash_and_restart; clippy -D warnings on
+ferb-rpc, ferbd and ferb-link; `gate.sh fmt`; `kb check`.
+
+**Unverified.** The kernel mechanism (inferred from behavior, not read in XNU); the real ferb-link program over the
+channel (no test starts it with `--channel`; its `Daemon::stream` calls `request`, whose signature is unchanged); the
+rest of ferbd's suites and the whole-workspace gate; FERB.app under launchd (LIVE-1247).

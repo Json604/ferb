@@ -1414,6 +1414,13 @@ impl Worker {
                     drop(steering.take());
                     return Err(Error::value("task stopped while the runtime was starting"));
                 }
+                // decision: ORCH-784 — a pause that came while this run was starting found nothing to cancel (it
+                // registers above, under the steering lock, after the pause's interrupt looked): it ends here, as a
+                // stop does, and the step holds for the owner (RUN-465 records it as paused, never a failure)
+                if host.paused(&t.id()).is_some() {
+                    drop(steering.take());
+                    return Err(Error::value("task paused while the runtime was starting"));
+                }
                 if let Some(mut s) = steering.take() {
                     let tree_id = t.id();
                     let delivery = deliver(host, &tree_id, &mut s, &handle.id, &handle.task_id, control.as_ref());

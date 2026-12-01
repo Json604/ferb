@@ -531,9 +531,8 @@ extension NotchModel {
             // A row of the card changed (ORCH-319). It fills quietly: no opening, no banner (APP-301).
             receivePart(event)
         case "progress":
-            // Live state only, so it is not saved. The chat shows only the AI service connection's lines (marked
-            // `connection`: offline, reconnected); ordinary steps ("opening …") stay out of it (owner, 2026-10-24:
-            // only the "N active tasks" row) and remain in the task's Inspect view.
+            // Live state only, so it is not saved. The AI service connection's lines (marked `connection`: offline,
+            // reconnected) show as the turn's live line.
             // ORCH-625: a line from before the task exists (`planning`: FERB looking at the plan's files) shows too
             // a lookup's line (ORCH-766) and a hand-off's planning line (ORCH-747) come as `planning` lines too; under
             // the typing dots none is drawn (APP-1156, ConversationTurn.shownLiveLine)
@@ -541,11 +540,16 @@ extension NotchModel {
                 conversation.showProgress(id: localID, text: event["text"] as? String ?? "",
                     startedAt: LiveProgress.time(event["started_at"]) ?? LiveProgress.time(event["at"]) ?? Date(),
                     planning: event["planning"] as? Bool == true)
-            } else if let step = event["step_task_id"] as? String, !step.isEmpty, conversation.showsStep(step) {
-                // A card row's own live line (APP-718): what that step is doing now, shown in its row only (or its
-                // checklist line, APP-894, APP-895).
-                stepLive[step] = LiveProgress(text: event["text"] as? String ?? "",
-                    startedAt: LiveProgress.time(event["started_at"]) ?? Date())
+            } else {
+                if let step = event["step_task_id"] as? String, !step.isEmpty, conversation.showsStep(step) {
+                    // A card row's own live line (APP-718): what that step is doing now, shown in its row only (or its
+                    // checklist line, APP-894, APP-895).
+                    stepLive[step] = LiveProgress(text: event["text"] as? String ?? "",
+                        startedAt: LiveProgress.time(event["started_at"]) ?? Date())
+                }
+                // APP-1159 (owner 2026-12-01, "A and B", superseding 2026-10-24's "only the N active tasks row"): the
+                // task's own line under its plan for a task no card row or checklist line shows
+                showTaskLine(event, taskID: event["task_id"] as? String ?? session.backendTaskID)
             }
         case "step":
             receiveStep(event)
@@ -598,11 +602,13 @@ extension NotchModel {
             // APP-893: a step's summary is a line; its bare state ("started") is not: the live line says what it does
             guard let text = event["summary"] as? String, !text.isEmpty else { return false }
             if let taskID = session.backendTaskID { noteTaskActivity(taskID: taskID, title: text) }
+            showTaskLine(event, taskID: event["task_id"] as? String ?? session.backendTaskID)
             session.noteBackendActivity(text)
         case "verification":
             if let taskID = session.backendTaskID {
                 noteTaskActivity(taskID: taskID, title: "Checking the result", symbol: "checkmark.shield")
             }
+            showTaskLine(event, taskID: event["task_id"] as? String ?? session.backendTaskID)
             session.noteBackendActivity("Checking the result", symbol: "checkmark.shield")
         case "memory", "timer": session.noteBackendActivity(event["text"] as? String ?? "Task updated")
         case "event":
@@ -753,6 +759,8 @@ extension NotchModel {
                 stepLive[step] = LiveProgress(text: text,
                                               startedAt: LiveProgress.time(data["started_at"]) ?? Date())
             }
+            // APP-1159: the same line under the task's plan (a turn of either chat, a task started elsewhere)
+            showTaskLine(["type": "progress", "text": text, "started_at": data["started_at"] ?? NSNull()], taskID: taskID)
             if session.backendTaskID == taskID { session.noteBackendActivity(text) }
             else if let local = workSessions.first(where: { $0.value.backendTaskID == taskID })?.key {
                 withWorkSession(local) { session.noteBackendActivity(text) }
@@ -817,6 +825,20 @@ extension NotchModel {
     }
 
     /// A plan step's state (ORCH-531): its row's words and spinner. A step no longer running drops its live line.
+    /// APP-1159: a frame that says what a task does now (`LiveProgress.taskWords`) becomes its turn's live line under the
+    /// plan, on the chat the task belongs to; nothing for a turn whose card rows or checklist lines show it.
+    func showTaskLine(_ frame: [String: Any], taskID: String?) {
+        guard let taskID, !taskID.isEmpty, let words = LiveProgress.taskWords(frame) else { return }
+        if source(ofTask: taskID) != chatSource {
+            inChat(source(ofTask: taskID)) { showTaskLine(frame, taskID: taskID) }
+            return
+        }
+        let at = LiveProgress.time(frame["started_at"]) ?? LiveProgress.time(frame["at"]) ?? Date()
+        if conversation.turns.contains(where: { $0.backendTaskID == taskID }) {
+            changeConversation { $0.showTaskLine(taskID: taskID, text: words, startedAt: at) }
+        }
+    }
+
     func receiveStep(_ event: [String: Any]) {
         if let task = event["task_id"] as? String, source(ofTask: task) != chatSource {
             inChat(source(ofTask: task)) { receiveStep(event) }      // on its own chat's turn

@@ -117,3 +117,4 @@ off browser.sealer_in_process | A daemon started without the Keychain (a test's)
 value hook | FileSeams.hook: a test's moment between a phone file's check and its open (ferb-daemon tests/phone_files.rs); the real daemon has none.
 value keys | LinkOptions.keys: None is the real daemon's way, the link's one Keychain item through its own secrets helper (compose/link.rs HelperKeys, PHN-487); only a test daemon names its own store.
 value value | WaitCondition.value: a wait for the page's load names no text or address (compose/mail_check.rs, MEM-476).
+value sampling | compose/ready.rs Open: the handle of a ready program's sampling task, filled when its first sample starts; plain data, not a seam (ORCH-781)

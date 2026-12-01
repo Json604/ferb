@@ -169,10 +169,14 @@ impl RunRoot {
         (dir, RunRoot { root, resolved })
     }
 
-    /// The run's folder written `/FX`, its resolved spelling first (it holds the other).
+    /// The run's folder written `/FX`, its resolved spelling first (it holds the other); and APP-1159's named
+    /// difference (tests/common/named_diffs.rs): a two-step plan's checklist, which the recordings don't have.
     fn mask(&self, text: &str) -> String {
-        text.replace(&self.resolved, "/FX")
-            .replace(&self.root, "/FX")
+        crate::common::named_diffs::app_1159_text(
+            &text
+                .replace(&self.resolved, "/FX")
+                .replace(&self.root, "/FX"),
+        )
     }
 }
 

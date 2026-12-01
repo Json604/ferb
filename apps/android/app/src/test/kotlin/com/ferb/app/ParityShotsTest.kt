@@ -183,6 +183,24 @@ class ParityShotsTest {
         shoot("work-row.png")
     }
 
+    /** engine/fixtures/progress-lines through the real library: a one-part task's line under its plan as its tool calls
+     *  happen, and a two-step plan's checklist with its count (FERB.app's TaskLineFixtureTests draws the same). */
+    // decision: APP-1159, PHN-856
+    @Test
+    fun a_one_part_tasks_live_line_under_its_plan() {
+        val v = ProgressLines.views(ProgressLines.named("one_part"))[1]
+        compose.setContent { Frame(base.copy(rows = ChatModel.rows(v), running = com.ferb.app.model.RunningModel.of(v))) }
+        shoot("progress-one-part.png")
+    }
+
+    // decision: APP-1159, PHN-856
+    @Test
+    fun a_two_step_plan_counts_its_steps() {
+        val v = ProgressLines.views(ProgressLines.named("two_steps"))[4]
+        compose.setContent { Frame(base.copy(rows = ChatModel.rows(v), running = com.ferb.app.model.RunningModel.of(v))) }
+        shoot("progress-two-steps.png")
+    }
+
     // decision: PHN-725, PHN-726
     @Test
     fun the_work_row_with_its_live_pictures() {

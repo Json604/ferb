@@ -153,6 +153,12 @@ pub fn slow_cancel(mut c: Value, name: &str) -> Value {
     c
 }
 
+/// `c` whose start returns to FERB only after `release(name)`: the run is made but not yet FERB's to cancel (T-1329).
+pub fn slow_start(mut c: Value, name: &str) -> Value {
+    c["start_hold"] = json!(name);
+    c
+}
+
 /// `c` answering only after `release(name)`.
 pub fn held(mut c: Value, name: &str) -> Value {
     c["hold"] = json!(name);

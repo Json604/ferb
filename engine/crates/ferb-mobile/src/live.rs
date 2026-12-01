@@ -5,7 +5,8 @@
 //! ConversationArchive.swift `streamPlan`, `abortPlanStream`, `showProgress`, `append`, `abortReply`; CardRowState.swift
 //! `RowDisplay`; StepChecklist.swift `ChecklistLine`): the typing dots after the ack, the streamed plan line
 //! (`plan_delta`), a streamed reply (`reply_delta`), the one live line under a working turn (`progress` marked
-//! `connection` or `planning`), each step task's own line (`progress` with `step_task_id`), each plan step's state
+//! `connection` or `planning`, else the task's own line, APP-1159), each step task's own line (`progress` with
+//! `step_task_id`), each plan step's state
 //! (`step`), and the activity line (`subtask`, `verification`, `memory`, `timer`). A turn's live state goes when its
 //! plan (the streamed plan and the line) or its answer (everything) is stored, and all of it on a restart of the
 //! watch (`reset`): after a restart a phone has none until the next frame.
@@ -97,6 +98,18 @@ fn frame_time(f: &serde_json::Map<String, Value>) -> Option<String> {
     words(f, "started_at").or_else(|| words(f, "at"))
 }
 
+/// APP-1159 (FERB.app's ConversationArchive `showTaskLine`): the task says what it does now, so a connection line
+/// (offline, reconnected) is over: the connection is back and the work goes on. A planning line stays as it was.
+fn task_said(t: &mut LiveTurn, line: LiveLine) {
+    if line.text.is_empty() {
+        return;
+    }
+    if t.line.as_ref().is_some_and(|l| !l.planning) {
+        t.line = None;
+    }
+    t.current = Some(line);
+}
+
 /// PHN-852 (FERB.app's ConversationArchive `endWaitingLine`, APP-1149): FERB's own words started streaming, so the line
 /// it showed while it worked them out (a waiting word, a lookup's line) is over; a connection line stays.
 fn ended_waiting(t: &mut LiveTurn, text: &str) {
@@ -167,16 +180,17 @@ impl LiveState {
                         started_at: words(f, "started_at"),
                         planning: false,
                     };
-                    if !line.text.is_empty() {
-                        t.current = Some(line.clone());
-                    }
+                    task_said(t, line.clone());
                     t.step_lines.insert(step, line);
-                } else if !text.is_empty() {
-                    t.current = Some(LiveLine {
-                        text,
-                        started_at: frame_time(f),
-                        planning: false,
-                    });
+                } else {
+                    task_said(
+                        t,
+                        LiveLine {
+                            text,
+                            started_at: frame_time(f),
+                            planning: false,
+                        },
+                    );
                 }
             }
             Some("step") => {
@@ -194,21 +208,27 @@ impl LiveState {
             // a step's summary is a line; its bare state ("started") is not (APP-893)
             Some("subtask") => {
                 if let Some(text) = words(f, "summary") {
-                    t.current = Some(LiveLine {
-                        text: text.clone(),
-                        started_at: frame_time(f),
-                        planning: false,
-                    });
+                    task_said(
+                        t,
+                        LiveLine {
+                            text: text.clone(),
+                            started_at: frame_time(f),
+                            planning: false,
+                        },
+                    );
                     t.activity = Some(text);
                 }
             }
             Some("verification") => {
                 t.activity = Some("Checking the result".into());
-                t.current = Some(LiveLine {
-                    text: "Checking the result".into(),
-                    started_at: frame_time(f),
-                    planning: false,
-                });
+                task_said(
+                    t,
+                    LiveLine {
+                        text: "Checking the result".into(),
+                        started_at: frame_time(f),
+                        planning: false,
+                    },
+                );
             }
             Some("memory") | Some("timer") => {
                 t.activity = Some(s(f, "text").unwrap_or_else(|| "Task updated".into()))
@@ -403,6 +423,18 @@ impl LiveState {
                 .filter(|l| !l.is_empty())
                 .unwrap_or_else(|| "Starting task…".into())
         });
+        // APP-1159 (owner, "A and B"): a task no card row or checklist line shows says what it does now as the turn's
+        // one live line under its plan (FERB.app's `showTaskLine`), in code's words from its tool calls, capitalized as
+        // a row's; a connection or planning line shown takes its place (one grey line at a time, APP-1153)
+        let task_line = (is_task && !typing && t.card.is_none() && t.checklist.is_none())
+            .then_some(live.current.as_ref())
+            .flatten()
+            .map(|l| LiveLine {
+                text: sentence(&l.text),
+                started_at: l.started_at.clone(),
+                planning: false,
+            })
+            .filter(|l| !l.text.is_empty());
         let card_line = t
             .card
             .as_ref()
@@ -417,7 +449,7 @@ impl LiveState {
             streaming_reply: (!live.streaming_reply.is_empty())
                 .then(|| live.streaming_reply.clone()),
             reply_notice: live.reply_notice.clone(),
-            line: live.line.clone(),
+            line: live.line.clone().or(task_line),
             activity: live.activity.clone(),
             rows,
             checklist,
@@ -724,6 +756,8 @@ pub struct LiveView {
     pub streaming_plan: Option<String>,
     pub streaming_reply: Option<String>,
     pub reply_notice: Option<String>,
+    /// The turn's one live line, drawn last on FERB's side: a connection line, a planning line, or (APP-1159) the
+    /// task's own line for a task no card row or checklist line shows.
     pub line: Option<LiveLine>,
     pub activity: Option<String>,
     /// The card's rows with their live states, in the card's order.

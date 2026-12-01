@@ -333,6 +333,11 @@ extension NotchModel {
             return
         }
         let planning = frame["planning"] as? Bool == true
+        if LiveProgress.taskWords(frame) != nil {
+            // APP-1159: what its task does now, under its plan (also from the bus's task.progress)
+            showTaskLine(frame, taskID: frame["task_id"] as? String ?? turn.backendTaskID)
+            return
+        }
         guard type == "progress", frame["connection"] != nil || planning else { return }
         changeConversation {
             $0.showProgress(id: turn.id, text: frame["text"] as? String ?? "",

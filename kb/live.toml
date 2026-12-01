@@ -5542,3 +5542,12 @@ request = "Let a scheduled run end waiting on your answer, then the next day ans
 pass = "The reply opens with \"Picking up “<the task's title>” from <yesterday or the day>.\", or \"Picking up “<title>”.\" for today's task, then its card. The work row shows \"1 active task\" (and paused or kept-going counts) with no elapsed time on the Mac, Android and iPhone."
 decisions = ["APP-1158"]
 sitting = "over two days, about 5 minutes"
+
+[LIVE-1252]
+title = "A running task says what it does now under its plan; a two-step plan counts its steps"
+area = "app"
+surface = "FERB.app and both phones with this build"
+request = "Ask \"run a CPU stress test for a minute\" and watch the chat on the Mac and a phone. Then ask for something of two steps, such as \"find this week's weather for Pune, then put it in a note\"."
+pass = "Under the plan bubble a grey line says what FERB does now (\"Starting a command\", \"Waiting for `stress-ng …`\", \"Checking the result\"), changing as it works, with no time; it goes when the answer comes and isn't in history. The two-step task shows its checklist with \"1 of 2\", the running step's line and a tick as each step finishes. The phones show the same line and count."
+decisions = ["APP-1159", "APP-1160", "PHN-856"]
+sitting = "about 5 minutes"

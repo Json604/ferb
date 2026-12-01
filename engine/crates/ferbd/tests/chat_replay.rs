@@ -456,9 +456,14 @@ impl RunRoot {
         (dir, RunRoot { root, resolved })
     }
 
+    /// The run's folder written `/FX`; and APP-1159's named difference (named_diffs.rs): a two-step plan's checklist,
+    /// which the recordings don't have.
     fn mask(&self, text: &str) -> String {
-        text.replace(&self.resolved, "/FX")
-            .replace(&self.root, "/FX")
+        named_diffs::app_1159_text(
+            &text
+                .replace(&self.resolved, "/FX")
+                .replace(&self.root, "/FX"),
+        )
     }
 }
 
@@ -722,6 +727,8 @@ fn entries_against_golden(name: &str, db: &Path) -> Vec<String> {
                 .map(|e| serde_json::to_value(e).unwrap()),
         );
     }
+    // APP-1159's named difference: a two-step plan's checklist, which the recordings don't have
+    mine.iter_mut().for_each(named_diffs::app_1159_entry);
     let diffs: &[Diff] = ENTRY_DIFFERENCES
         .iter()
         .find(|(n, _)| *n == name)
@@ -908,6 +915,12 @@ fn entry_order(
             v["answers"] = rename(&v["answers"]);
             if v["body"].get("follows").is_some() {
                 v["body"]["follows"] = rename(&v["body"]["follows"]);
+            }
+            // APP-1159's named difference (named_diffs.rs): `mask` took a two-step plan's checklist out of the trace;
+            // the kept order file, as the recordings, has it null
+            if v["kind"] == "plan" && v["body"].is_object() && v["body"].get("checklist").is_none()
+            {
+                v["body"]["checklist"] = Value::Null;
             }
             v
         })

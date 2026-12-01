@@ -167,7 +167,7 @@ final class WaitingLineTests: XCTestCase {
     }
 
     /// The open notch over black (where the panel's own glass backdrop stands), in a window never ordered front.
-    private static func host(model: NotchModel) -> (NSView, NSWindow) {
+    static func host(model: NotchModel) -> (NSView, NSWindow) {
         model.expand(focus: false)
         let presentation = NotchPresentation()
         let notch = NSHostingView(rootView: NotchView(model: model, presentation: presentation))

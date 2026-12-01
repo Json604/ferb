@@ -4571,3 +4571,13 @@ rule = "For PHN-739, PHN-770. Every kind of question shows the same lines in the
 why = "Owner 2026-12-01: on the password card the phones lacked the task's title, reason and the page's ask. They drew from the stored entry, which drops the live fields; their tests fed full approvals as the entry, so nothing caught it. They also lacked the typed box beside a check's buttons."
 evidence = "engine/fixtures/question-cards/cards.json; FERB.app QuestionCardLinesTests; ferb-mobile tests/question_cards.rs; ferb-core tests/question_cards_stored.rs; Android ParityShotsTest (lines, on screen, question-card-*.png); iPhone QuestionCardLinesTests, ParityTests question-card-*.png."
 paths = ["engine/fixtures/question-cards/cards.json", "engine/crates/ferb-mobile/src/question.rs", "engine/crates/ferb-mobile-ffi/src/shown.rs", "apps/mac/FERBNotch/Sources/NotchCore/QuestionLines.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ApprovalView.swift", "apps/android/app/src/main/kotlin/com/ferb/app/model/Questions.kt", "apps/android/app/src/main/kotlin/com/ferb/app/ui/QuestionBox.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/Questions.swift", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/QuestionBox.swift"]
+
+[PHN-856]
+title = "A task's live line and checklist count match on the Mac and phones, checked by one shared fixture"
+by = "agent"
+date = 2026-12-01
+status = "active"
+rule = "For APP-1159, PHN-730, as PHN-855. ferb-mobile puts a task's line (LiveView.current, capitalized) in LiveView.line for a task turn with no card, checklist or typing dots unless a connection or planning line shows; a task's line ends a connection line, as FERB.app's showTaskLine. No new FFI field. A checklist's count is its steps done now, as the Mac's (both phones said \"0 of N\" while it ran). engine/fixtures/progress-lines is read by FERB.app's, ferb-mobile's, Android's and the iPhone's tests, the phones through the real library."
+why = "The owner, 2026-12-01: nothing showed what a running one-part task did. One line built in one place for both phones, checked against the Mac's on the same fixture, so a line the Mac shows and a phone drops fails a test."
+evidence = "engine/fixtures/progress-lines/lines.json; FERB.app TaskLineFixtureTests; ferb-mobile tests/progress_lines.rs; Android ProgressLinesTest, ParityShotsTest progress-*.png; iPhone ProgressLinesTests (progress-*.png)."
+paths = ["engine/fixtures/progress-lines/lines.json", "engine/crates/ferb-mobile/src/live.rs", "apps/android/app/src/main/kotlin/com/ferb/app/model/Chat.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/Chat.swift"]

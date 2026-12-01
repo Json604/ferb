@@ -69,6 +69,9 @@ android {
     sourceSets["test"].resources.srcDir(engine.resolve("fixtures/chat-entries"))
     // every kind of question with the lines FERB.app's card shows (kb PHN-855), read by FERB.app's and the iPhone's tests too
     sourceSets["test"].resources.srcDir(engine.resolve("fixtures/question-cards"))
+    // what a running task's turn shows live after each frame (kb APP-1159, PHN-856), read by FERB.app's and the
+    // iPhone's tests too
+    sourceSets["test"].resources.srcDir(engine.resolve("fixtures/progress-lines"))
     // :core's fake Mac, software keys and in-memory protector: the real phone object in the app's own tests, on the
     // JVM (MainThreadRuleTest) and in the storm test on the emulator (kb PHN-682, PHN-683)
     sourceSets["test"].kotlin.srcDir(rootDir.resolve("core/src/sharedTest/kotlin"))

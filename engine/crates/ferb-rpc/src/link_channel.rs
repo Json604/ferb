@@ -5,6 +5,14 @@
 //! (SCM_RIGHTS) and serves the other end as the helper's (`Vouched::Link`). Only the process the daemon started holds
 //! the channel, so every connection that comes through it is the helper's, with no lookup of who is on it.
 //!
+//! The helper answers each connection it received with one byte, and only then does the daemon close its own copy of
+//! the end it sent. macOS's collector of descriptors in flight (`unp_gc`, run when a Unix socket closes while any
+//! descriptor is in flight) may count a socket unreachable when every reference to it is in a message that sits in no
+//! socket's queue, as while the receiver has taken the message off the queue and not yet installed the descriptor; it
+//! then flushes that socket and the helper reads the end of input at once. A copy the sender still holds keeps it
+//! reachable until the helper has it (measured 2026-12-01 in the test below: 150 to 190 of 2000 hand-overs lost under
+//! socket churn when the daemon closed its copy before the byte, none after it).
+//!
 //! The daemon's side is [`Handout`]; the helper's side is [`request`] (ferb-link's `Daemon`).
 
 use std::io::{self, Read, Write};
@@ -20,6 +28,8 @@ pub const ARG: &str = "--channel";
 pub const CHILD_FD: RawFd = 3;
 /// The byte that asks for one connection.
 const ASK: u8 = b'c';
+/// The byte that says the connection arrived: the daemon may close its copy of the end it handed over.
+const GOT: u8 = b'g';
 
 /// The daemon's end of one helper's channel: answers each ask with a fresh connection served by the server.
 pub struct Handout {
@@ -38,36 +48,52 @@ impl Handout {
     /// Answers asks until the helper closes its end (it exited) or a hand-over fails. Blocking: run it on a thread of
     /// its own. Each connection is served on `runtime`.
     pub fn run(mut self, server: &Server, runtime: &tokio::runtime::Handle) {
+        while let Some(served) = self.hand_one() {
+            server.serve(runtime, served, Vouched::Link);
+        }
+    }
+
+    /// Waits for one ask, hands one end of a new pair over and returns the end to serve. `None`: the channel ends (the
+    /// helper's end closed, it sent something else, or a hand-over failed).
+    fn hand_one(&mut self) -> Option<UnixStream> {
+        if self.byte()? != ASK {
+            return None;
+        }
+        let (served, handed) = UnixStream::pair().ok()?;
+        send_fd(&self.ours, handed.as_raw_fd()).ok()?;
+        // kept open until the helper has its copy: the module's note on descriptors in flight
+        if self.byte()? != GOT {
+            return None;
+        }
+        drop(handed);
+        Some(served)
+    }
+
+    /// The helper's next byte; `None` when its end closed or the read failed.
+    fn byte(&mut self) -> Option<u8> {
         let mut byte = [0u8; 1];
         loop {
             match self.ours.read(&mut byte) {
-                Ok(1) if byte[0] == ASK => {}
-                // the helper's end closed, or it sent something else: the channel ends
-                Ok(_) => return,
+                Ok(1) => return Some(byte[0]),
+                Ok(_) => return None,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(_) => return,
+                Err(_) => return None,
             }
-            let Ok((served, handed)) = UnixStream::pair() else {
-                return;
-            };
-            if send_fd(&self.ours, handed.as_raw_fd()).is_err() {
-                return;
-            }
-            drop(handed); // the helper holds its own copy now
-            server.serve(runtime, served, Vouched::Link);
         }
     }
 }
 
-/// The helper's side: asks the daemon for one connection on the inherited `channel` and returns it. Callers keep one
-/// ask at a time on a channel (the answer carries no name).
+/// The helper's side: asks the daemon for one connection on the inherited `channel` and returns it, once it told the
+/// daemon the connection arrived. Callers keep one ask at a time on a channel (the answer carries no name).
 pub fn request(channel: &UnixStream) -> io::Result<UnixStream> {
     let mut writer = channel;
     writer.write_all(&[ASK])?;
     let fd = recv_fd(channel)?;
     // SAFETY: `recv_fd` returns a descriptor the kernel just made in this process for the received right; nothing else
     // owns it.
-    Ok(UnixStream::from(unsafe { OwnedFd::from_raw_fd(fd) }))
+    let stream = UnixStream::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    writer.write_all(&[GOT])?;
+    Ok(stream)
 }
 
 /// The control-message buffer for one descriptor, aligned for `cmsghdr`.
@@ -158,5 +184,49 @@ fn recv_fd(socket: &UnixStream) -> io::Result<RawFd> {
         // the received descriptor is this process's alone: never inherited by a program it starts
         libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
         Ok(fd)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    /// Every handed connection arrives open while Unix sockets close all the time meanwhile (each such close while a
+    /// descriptor is in flight runs macOS's collector). Closing the daemon's copy before the helper's GOT lost 150 to
+    /// 190 of them (they read the end of input at once).
+    // decision: DMN-624
+    #[test]
+    fn every_handed_connection_arrives_open_while_other_sockets_close() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let churn = {
+            let stop = Arc::clone(&stop);
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    drop(UnixStream::pair().unwrap());
+                }
+            })
+        };
+        let (mut handout, theirs) = Handout::new().unwrap();
+        let daemon = std::thread::spawn(move || {
+            while let Some(mut served) = handout.hand_one() {
+                let _ = served.write_all(b"x");
+            }
+        });
+        let channel = UnixStream::from(theirs);
+        let mut lost = 0;
+        for _ in 0..2000 {
+            let mut stream = request(&channel).unwrap();
+            let mut byte = [0u8; 1];
+            if stream.read(&mut byte).unwrap() != 1 {
+                lost += 1;
+            }
+        }
+        drop(channel);
+        daemon.join().unwrap();
+        stop.store(true, Ordering::Relaxed);
+        churn.join().unwrap();
+        assert_eq!(lost, 0, "handed connections arrived closed");
     }
 }
