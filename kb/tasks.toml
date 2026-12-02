@@ -610,14 +610,6 @@ why = "PHN-649: the coordinating agent set 120 s (statement_age_s) as the bound 
 decisions = ["PHN-649"]
 ask = "When you open FERB on the phone, your fingerprint unlocks it at once and the Mac is told when the phone reaches it. If the phone takes longer than 2 minutes to reach your Mac, FERB asks for your fingerprint once more. Is 2 minutes right, or should it be shorter or longer?"
 
-[T-1272]
-title = "Later, to be planned first: control a terminal or join a running agent session from the phone"
-area = "phone"
-kind = "question"
-status = "open"
-why = "Owner 2026-11-18: wanted, 'BUT needs proper feature plannign - BUT not now, later'. A plan comes before any code. The sessions built 2026-11-22..24 were archived (HAND-717): git tag archive/sessions-2026-11-24, engine/ARCHIVE-sessions.md."
-decisions = ["PHN-413", "GATE-585", "HAND-717"]
-ask = "When you want to plan it: which sessions (Claude Code, Codex, any terminal), what the phone shows and may type, and how a new reply wakes FERB without a model call while nothing happens. Start from engine/ARCHIVE-sessions.md (what worked and what didn't)."
 
 [T-1276]
 title = "At the end: tests run on a clean copy of the commit, one run at a time; the guard never kills"
@@ -829,3 +821,20 @@ kind = "build"
 status = "open"
 why = "APP-1158's line is said only for a continue (control.rs resume_ended); a retry of an ended task says nothing, and the front door may not say it itself (PRM-398). The owner's words for the line come first."
 decisions = ["APP-1158", "PRM-398"]
+
+[T-1366]
+title = "Terminal sessions: the PTY manager in FERB's service, the zshrc hook, session RPCs over the link"
+area = "hands"
+kind = "build"
+status = "open"
+why = "HAND-730, PHN-857: port the owner's tested experiment (~/Desktop/remote-session) into ferb-platform-macos, ferbd (ferb pty-wrap) and the phone link's RPCs; no open port; bytes never stored or sent to a model."
+decisions = ["HAND-730", "PHN-857"]
+
+[T-1367]
+title = "Terminal sessions on Android and iPhone, and FERB.app's Settings switch"
+area = "phone"
+kind = "build"
+status = "open"
+why = "HAND-730, PHN-857: the xterm.js terminal, live typing with suggestions, quick keys, folder picker, the unwrapped banner and the unlock on opening, on both phones; FERB.app's switch adds or removes the zshrc hook."
+decisions = ["HAND-730", "PHN-857"]
+after = ["T-1366"]

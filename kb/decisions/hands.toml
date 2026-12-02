@@ -2867,3 +2867,14 @@ rule = "Supersedes HAND-587's word match. A profile the front door or the task a
 why = "11 profile drops since 11-27, all \"only FERB's own memory names it\": his words were \"sclaer chrome\", \"salcer chrome\", \"sacler acc\", \"in my brave\"."
 paths = ["engine/crates/ferb-supervisor/src/flow/browse.rs", "engine/crates/ferb-supervisor/src/flow/turn/front_door.rs"]
 evidence = "ferb-supervisor tests/task_profiles.rs a_profile_the_planner_read_is_the_tasks_whatever_else_names_it, every_profile_the_planner_read_is_the_tasks (named change of HAND-587's four tests); tests/front_door.rs the_profile_the_front_door_read_is_kept_and_one_that_is_none_of_his_goes_back."
+
+[HAND-730]
+title = "Terminal sessions on the phone: real PTYs FERB owns, any terminal, no agent picker"
+by = "owner"
+date = 2026-12-02
+status = "active"
+words = "ok i did try, its better in terminal style rather than the UI, its shit as before. / also it shows closed sessions too, why?? / okok, no worries. i thought that when ferb is installed with this terminal feature we cant, if we can then its ok. we'll just notify restart terminal session before ferb to reload (we'll detect if any and only then send this alert)"
+words_source = "Owner 2026-12-02, live in his remote-session experiment (his ~/Desktop/remote-session/FERB_HANDOFF.md), then: \"we'll move to the remote sessiosn straight\"."
+rule = "A new design for T-1272, not HAND-717's archive. A session is an interactive login PTY FERB's service owns: a Mac terminal tab is wrapped by a guarded hook at the top of ~/.zshrc (a FERB.app Settings switch adds and removes it; FERB down means a plain shell), or the phone starts one in a folder with an optional command. The phone shows a real terminal (xterm.js), never chat bubbles. Terminals opened before the hook are listed in a banner only when any exist. Closing a Mac tab ends its session at once; ended sessions are never listed. No Accessibility, focus or Space change."
+why = "The archived sessions (HAND-717) scraped transcripts and windows and typed by focus; the experiment's PTY design rendered claude, codex and agy as in VS Code and he liked it."
+paths = ["engine/crates/ferb-platform-macos", "engine/crates/ferbd", "apps/mac/FERBNotch"]

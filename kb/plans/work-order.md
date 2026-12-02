@@ -5,8 +5,8 @@ the order agreed in that conversation; each item's what and why is in its task o
 (a finished item is struck from here in the commit that finishes it).
 
 ## 0. Next (owner, 2026-12-02)
-1. The owner's remote session control (his handoff: ~/Desktop/remote-session/FERB_HANDOFF.md): review it with him, then
-   plan its place in FERB.
+1. Terminal sessions on the phone (HAND-730, PHN-857; his handoff ~/Desktop/remote-session/FERB_HANDOFF.md): T-1366
+   the engine and the phone link, then T-1367 Android, iPhone and FERB.app's switch.
 Dropped by the owner the same day: the Codex CLI discussion ("its just unsolvable") and the Yes/No card kept open
 (ORCH-801, T-1365).
 
@@ -70,7 +70,7 @@ HAND-729, PRM-402). Live: LIVE-1253..1259.
 
 ## Later (the owner put off)
 
-T-1272 (a terminal or agent session from the phone), T-1327 and T-1247 (the push sender for closed-app
+T-1327 and T-1247 (the push sender for closed-app
 notifications), T-1280 and T-1325 (proactive check-ins), T-1350 (a profile hint). Dropped: T-1269 (APP-1155).
 
 ## Last, in this order

@@ -4581,3 +4581,14 @@ rule = "For APP-1159, PHN-730, as PHN-855. ferb-mobile puts a task's line (LiveV
 why = "The owner, 2026-12-01: nothing showed what a running one-part task did. One line built in one place for both phones, checked against the Mac's on the same fixture, so a line the Mac shows and a phone drops fails a test."
 evidence = "engine/fixtures/progress-lines/lines.json; FERB.app TaskLineFixtureTests; ferb-mobile tests/progress_lines.rs; Android ProgressLinesTest, ParityShotsTest progress-*.png; iPhone ProgressLinesTests (progress-*.png)."
 paths = ["engine/fixtures/progress-lines/lines.json", "engine/crates/ferb-mobile/src/live.rs", "apps/android/app/src/main/kotlin/com/ferb/app/model/Chat.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/Chat.swift"]
+
+[PHN-857]
+title = "The phone's terminal: live typing with keyboard suggestions, over the paired link, after the unlock"
+by = "owner"
+date = 2026-12-02
+status = "active"
+words = "is there not any option of live typing or something?? cause this way how would i access the agent CLIs native features??? / why am i not getting the autocorrect normal keyboard suggestion??? / Yes, on opening (Recommended) / No, they're only mine (Recommended) / Both together"
+words_source = "Owner 2026-12-02: the first two live in his experiment; the last three answering the coordinator's questions on the phone's unlock, FERB's AI and which phones."
+rule = "For HAND-730. Every key reaches the PTY as typed (a hidden text field's prefix diff), with the keyboard's suggestions, autocorrect and dictation on, plus a quick-key strip. Sessions travel only over FERB's paired, encrypted phone link, never an open port. Opening Terminal on a phone needs that phone's own unlock, as a saved secret does. Sessions are his alone: FERB's AI never reads or types in them; their bytes reach no model, trace or database. Android and iPhone are built together."
+why = "He tested live typing and autocorrect on the moto; a terminal on the phone is full control of the Mac."
+paths = ["apps/android", "apps/ios", "engine/crates/ferb-link", "engine/crates/ferb-mobile"]
