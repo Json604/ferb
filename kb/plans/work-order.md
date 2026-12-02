@@ -4,14 +4,11 @@ Status: the owner asked for this list on 2026-11-30 ("make a list so you remembe
 the order agreed in that conversation; each item's what and why is in its task or decision. Update it as items land
 (a finished item is struck from here in the commit that finishes it).
 
-## 0. In flight
-
-Today's batch, committed, waiting for the push gate, then push and install (FERB.app and the phone app):
-- the front door: straight to the worker for one run (PRM-395), a shared step's asks on one row (ORCH-775), its own
-  quick actions, round 1 (ORCH-776);
-- config.toml changed outside FERB is told (T-1355, DMN-623);
-- question cards: the task's reason first, the ownership line behind an info icon (T-1346, GATE-635);
-- the paused-correction probe in every gate (T-1329).
+## 0. Next (owner, 2026-12-02)
+1. The owner's remote session control (his handoff: ~/Desktop/remote-session/FERB_HANDOFF.md): review it with him, then
+   plan its place in FERB.
+Dropped by the owner the same day: the Codex CLI discussion ("its just unsolvable") and the Yes/No card kept open
+(ORCH-801, T-1365).
 
 ## 1. Done: the prompt audit's fixes (ORCH-777, PRM-397) and Codex/agy speed fixes (RUN-499, RUN-500)
 
@@ -49,6 +46,13 @@ One prompt at a time: concierge.md, architect.md, worker.md, verifier.md, then t
 owner's active prompt decisions mapped to their new lines, shown to him before it lands; then old and new replayed on
 about 30 of his recent messages on the same model (the real-model trials harness, engine/trials, TEST-517..520), the
 choices, needless questions and speed compared; it replaces the old only when it is at least as good.
+
+## 4b. Done 2026-12-02: no dumb refusals (journal 345-348)
+A day with no time is asked (ORCH-787); a ready program never answers without FERB's tools (RUN-505); every front-door
+call dry-run at the call and code's text kept from the owner (ORCH-788, ORCH-789); the planner's lost rules on the front
+door (PRM-401, PRM-403); times as said, the next 15th, repeating reminders that only remind, a plan broken after repair
+as one worker, a login for a service under his words, the front door's profile reading (ORCH-794..799, GATE-637,
+HAND-729, PRM-402). Live: LIVE-1253..1259.
 
 ## Waiting on evidence (not scheduled)
 

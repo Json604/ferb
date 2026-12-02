@@ -3379,9 +3379,21 @@ evidence = "ferb-supervisor tests/front_door.rs a_folder_named_without_its_path_
 title = "A message while a Yes/No card waits reaches the task; the card stays open"
 by = "owner"
 date = 2026-12-02
-status = "active"
+status = "superseded"
+superseded_by = "ORCH-801"
 words = "keep the card open, lets the words go throuhg"
 words_source = "The owner, 2026-12-02 (relayed), to: when you message while FERB waits for your Yes on a step, should the card stay open and your words reach the task, or be set aside and asked again, as now?"
 rule = "Not built (T-1365 holds the design). Supersedes, when built, ORCH-538's set-aside of a waiting run's own card."
 why = "records.md finding 8: the same question came twice after a side message."
 paths = ["engine/crates/ferb-supervisor/src/flow/control.rs", "engine/crates/ferb-orchestrator/src/steering.rs", "engine/crates/ferb-gateway/src/seams.rs"]
+
+[ORCH-801]
+title = "Dropped: the Yes/No card stays as it is; a message while it waits sets it aside and asks again"
+by = "owner"
+date = 2026-12-02
+status = "active"
+supersedes = ["ORCH-800"]
+words = "yeah lets leave it and drop this compeltely. i sure wanna make ferb the best UX as possible, BUT not at the cost of complex behaviours taht might break here and there"
+words_source = "Owner 2026-12-02, after being told ORCH-800 was only designed, it happened 3 times in two weeks, and keeping the card open safely means holding a Yes while the task reads his words."
+rule = "ORCH-538 stands: a message that reaches a task while its Yes/No card waits sets the card aside, and the task asks again with his words; nothing else changes. T-1365 is dropped."
+untestable = "Restores ORCH-538's behaviour, which its own tests cover."

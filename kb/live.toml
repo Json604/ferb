@@ -5551,3 +5551,66 @@ request = "Ask \"run a CPU stress test for a minute\" and watch the chat on the 
 pass = "Under the plan bubble a grey line says what FERB does now (\"Starting a command\", \"Waiting for `stress-ng …`\", \"Checking the result\"), changing as it works, with no time; it goes when the answer comes and isn't in history. The two-step task shows its checklist with \"1 of 2\", the running step's line and a tick as each step finishes. The phones show the same line and count."
 decisions = ["APP-1159", "APP-1160", "PHN-856"]
 sitting = "about 5 minutes"
+
+[LIVE-1253]
+title = "A reminder on a day with no time asks the time; times and dates as people say them are set"
+area = "orchestration"
+surface = "FERB.app with this build"
+request = "Ask \"remind me tomorrow to call the bank\", answer its question; then \"remind me at 5pm to stretch\", \"remind me on dec 24 at 9am to wrap gifts\", \"remind me on the 15th at 10am to pay rent\"."
+pass = "The first gets one short question for the time and, after the answer, one reminder line with its date and time. The other three are set at once (5 PM today or tomorrow, 24 Dec 09:00, the next 15th 10:00), each said in code's line; no question, no code text."
+decisions = ["ORCH-787", "ORCH-788", "ORCH-794", "ORCH-799"]
+sitting = "about 3 minutes"
+
+[LIVE-1254]
+title = "A reminder for when he's back at his Mac is set with no clock time"
+area = "orchestration"
+surface = "FERB.app with this build"
+request = "Ask \"remind me tomorrow when my mac opens to check the BITS dashboard\"; close the lid or lock the Mac tomorrow and come back."
+pass = "FERB sets it with no question about the time and says it waits for him at his Mac; it shows when he's back at the Mac that day, not before."
+decisions = ["ORCH-590", "ORCH-788", "PRM-401"]
+sitting = "a minute now, a minute tomorrow"
+
+[LIVE-1255]
+title = "A repeating reminder only reminds, each time, with no model run"
+area = "orchestration"
+surface = "FERB.app with this build"
+request = "Ask \"every day at <a minute from now + 2> remind me to drink water\"; let it come due twice (change the time to two minutes apart if needed), then \"cancel the water reminder\"."
+pass = "Code's line says how it repeats and its first time; it comes due each time with no task or model run in the trace; the reminders list shows it repeats; the cancel says it won't repeat and nothing comes after."
+decisions = ["ORCH-795"]
+sitting = "about 10 minutes"
+
+[LIVE-1256]
+title = "A login for a service is saved under his words; a date worked out from one FERB read is said"
+area = "gateway"
+surface = "FERB.app with this build"
+request = "Ask \"save my netflix login\" and type a test value in the private box; then, after FERB shows a list with due dates, \"remind me a day before each one at 9am\"."
+pass = "No \"which site?\": the private box says it goes under \"netflix login\" (Keychain only). The reminders are set one day before each date at 09:00, each date and time said in code's line."
+decisions = ["GATE-637", "PRM-402"]
+sitting = "about 5 minutes"
+
+[LIVE-1257]
+title = "A profile named loosely is the one he means"
+area = "hands"
+surface = "FERB.app with this build, Chrome with his scaler profile"
+request = "Ask \"check my bits dashboard in sclaer chrome\"."
+pass = "The task works in his scaler profile (the trace's task.browses_in names it) with no profile question and no other profile opened."
+decisions = ["HAND-729"]
+sitting = "about 3 minutes"
+
+[LIVE-1258]
+title = "A follow-up message always has FERB's tools"
+area = "runtimes"
+surface = "FERB.app with this build on Codex"
+request = "Send three short messages a few seconds apart, each needing a tool: \"remind me in 5 minutes to stand up\", \"cancel that\", \"remember I take tea without sugar\"."
+pass = "Each is done (set, cancelled, remembered) with code's line; no \"can't do that from here\", no bare \"Okay.\"."
+decisions = ["RUN-505", "ORCH-781"]
+sitting = "about 2 minutes"
+
+[LIVE-1259]
+title = "The front door keeps the planner's rules: work plus a reminder, a fact in passing, progress"
+area = "prompts"
+surface = "FERB.app with this build"
+request = "Ask \"check the weather in Pune and remind me at 8pm to carry an umbrella\"; while it runs, \"how far has it got?\"; later mention \"I moved to the new hostel last week\" in a message about something else."
+pass = "The task starts and the reminder is set (both said); progress comes from the task's records, never \"I can't tell\"; the hostel fact is saved and FERB says so."
+decisions = ["PRM-398", "PRM-401", "PRM-311", "ORCH-640", "MEM-8"]
+sitting = "about 5 minutes"
