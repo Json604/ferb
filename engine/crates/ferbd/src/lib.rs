@@ -9,6 +9,8 @@
 //!   the runtime factory, the background loops.
 //! - [`log`]: what the daemon writes to its own output (logs/daemon.err.log): its start and stop, refusals, panics.
 //! - [`off`]: the seams deliberately left off, each named in `seams-off.txt` with why (the wiring guard).
+//! - [`pty`]: terminal sessions on the phone (HAND-730): the PTYs, the wrap socket, `ferb pty-wrap`, the phone's
+//!   `pty.*` calls.
 //! - [`run`]: the program's modes (`daemon`, `mcp`, the internal commands).
 
 pub mod agent_hook;
@@ -26,6 +28,7 @@ pub mod mainloop;
 pub mod native;
 pub mod off;
 pub mod persona;
+pub mod pty;
 pub mod resources;
 pub mod run;
 pub mod setup_env;

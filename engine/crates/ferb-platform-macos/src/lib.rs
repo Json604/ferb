@@ -7,6 +7,8 @@
 //! - [`power`]: `ferb_core::power` on IOKit's power assertions, the battery, the lid, the heat and the lock (T-1274).
 //! - [`identity`]: `ferb_identity::helper::Launcher` on `/usr/bin/codesign` and a child process (the signed
 //!   helper that keeps values in the login Keychain), and where Chrome keeps its profiles.
+//! - [`pty`]: `ferb_core::pty::Ptys` for terminal sessions (HAND-730): PTYs, the foreground program, the process
+//!   table, a process's folder; and the terminal `ferb pty-wrap` runs in (raw mode, size, name).
 //!
 //! The whole crate is `cfg(target_os = "macos")`: on any other target it is empty, so the workspace still
 //! builds there.
@@ -15,6 +17,7 @@
 pub mod identity;
 pub mod peer;
 pub mod power;
+pub mod pty;
 pub mod rpc;
 pub mod secrets_xpc;
 pub mod security;

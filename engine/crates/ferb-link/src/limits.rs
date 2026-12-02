@@ -100,6 +100,11 @@ pub struct Limits {
     pub connects_per_min: u32,
     /// Control calls one phone may make per 10 s.
     pub calls_per_10s: u32,
+    /// A terminal's keys and sizes one phone may send per 10 s (`pty.input`, `pty.resize`; HAND-730), apart from the
+    /// calls above: the phone joins keys typed while one is under way, so this is a burst of typing a call, and a held
+    /// key (about 20 a second) stays under it. Older lab apps don't read it.
+    #[serde(default = "terminal_calls_per_10s_default")]
+    pub terminal_calls_per_10s: u32,
 
     // ---- own relay (owner to confirm) ---------------------------------------------------------------------------
     /// With an own relay set and unreachable this long, FERB falls back to the shared relays (when allowed).
@@ -154,6 +159,9 @@ pub struct Limits {
 
 fn shared_page_max_default() -> u64 {
     50
+}
+fn terminal_calls_per_10s_default() -> u32 {
+    300
 }
 fn handover_fresh_after_default() -> u64 {
     10
@@ -220,6 +228,7 @@ impl Default for Limits {
             unpaired_hello_s: 5,
             connects_per_min: 12,
             calls_per_10s: 60,
+            terminal_calls_per_10s: terminal_calls_per_10s_default(),
             own_relay_fallback_after_s: 30,
             own_relay_fallback: true,
             own_relay_probe_s: 60,

@@ -284,6 +284,11 @@ fn user_temp_dir() -> Option<OsString> {
     None
 }
 
+/// The account's own temporary folder (a terminal session's `TMPDIR`, HAND-730), when the system gives one.
+pub fn account_temp_dir() -> Option<OsString> {
+    user_temp_dir()
+}
+
 /// The entries of the rebuilt environment, in order: the fixed ones, then those carried from `current` (each
 /// `NAME=value`; an entry without `=` is dropped).
 pub fn environment(

@@ -915,3 +915,110 @@ async fn a_pairing_code_updates_no_phone() {
     assert_eq!(asks(), before);
     assert!(p.wait_phase("online", 20).await, "{}", p.phone.phase());
 }
+
+/// Terminal sessions cross the real bridge on the daemon's real gate (HAND-730, PHN-857): opening Terminal is signed
+/// like a saved secret's look and refused without it; the rest pass while the app is locked (the terminal area checks
+/// its own grant, ferbd's tests); every byte of typing reaches FERB as sent; typing has a budget of its own, so a burst
+/// of keys never uses up the phone's other calls; a terminal stream's frames cross; the link says level 7.
+// decision: PHN-857
+// decision: HAND-730
+#[tokio::test(flavor = "multi_thread")]
+async fn terminal_calls_cross_the_real_bridge_on_the_daemon_s_gate() {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+    assert_eq!(ferb_link::LEVEL, 7);
+    let w = real(5).await;
+    let typed: Arc<Mutex<Vec<Value>>> = Arc::default();
+    {
+        let t = typed.clone();
+        w.server
+            .register_unary("pty.input", move |_s: Session, p: Params| {
+                t.lock().unwrap().push(Value::Object(p));
+                async move {
+                    let mut out = Map::new();
+                    out.insert("written".into(), json!(1));
+                    Ok(out)
+                }
+            });
+    }
+    let p = TestPhone::start("phone", &w.shared, false, None, true).await;
+    w.pair(&p).await;
+    p.call("link.lock", json!({})).await.expect("link.lock");
+    assert_eq!(
+        code(p.call("pty.open", json!({})).await),
+        errors::UNLOCK_REQUIRED
+    );
+    let opened = p.sensitive("pty.open", json!({})).await.unwrap();
+    assert_eq!(opened["method"], "pty.open");
+    // every byte, as sent
+    let every: Vec<u8> = (0..=255u8).collect();
+    let data = STANDARD.encode(&every);
+    p.call("pty.input", json!({"id": "s1", "data": data}))
+        .await
+        .expect("typing while the app is locked");
+    assert_eq!(typed.lock().unwrap()[0]["data"], json!(data));
+    // a burst of keys past the phone's 60 calls in 10 s: all taken, and its other calls still go
+    for i in 0..100 {
+        p.call(
+            "pty.input",
+            json!({"id": "s1", "data": STANDARD.encode([b'a' + (i % 26) as u8])}),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("key {i}: {e:?}"));
+    }
+    assert_eq!(typed.lock().unwrap().len(), 101);
+    p.call("chat.status", json!({}))
+        .await
+        .expect("the phone's other calls are not used up by typing");
+    // a terminal stream's frames cross (the stub's one frame)
+    let mut frames = Vec::new();
+    p.phone
+        .call(
+            "pty.attach",
+            json!({"id": "s1", "cols": 57, "rows": 42}),
+            None,
+            |ev| frames.push(ev),
+        )
+        .await
+        .expect("the stream");
+    assert_eq!(frames.len(), 1, "{frames:?}");
+    assert_eq!(frames[0]["method"], "pty.attach");
+    assert_eq!(frames[0]["params"]["cols"], 57);
+    // the daemon's audit names the opening, never a key
+    let mut limit = Params::new();
+    limit.insert("limit".into(), json!(500));
+    let audit = w.phones.audit_rows(&limit).unwrap();
+    let rows = audit["rows"].as_array().unwrap();
+    assert!(
+        rows.iter()
+            .any(|r| r["method"] == "pty.open" && r["outcome"] == "ok"),
+        "{audit:?}"
+    );
+    assert!(
+        !rows.iter().any(|r| r["method"] == "pty.input"),
+        "{audit:?}"
+    );
+}
+
+/// The owner, 2026-12-02 ("Yes, allow it"): a phone that reaches the Mac only through the public relay has its
+/// terminal there too: opening it, typing and its stream.
+// decision: HAND-730
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_works_on_the_public_relay() {
+    let w = real(5).await;
+    let p = TestPhone::start("relayed", &w.shared, true, None, true).await;
+    w.pair(&p).await;
+    assert_eq!(p.tier(), "shared_relay");
+    p.sensitive("pty.open", json!({}))
+        .await
+        .expect("pty.open on the public relay");
+    p.call("pty.input", json!({"id": "s1", "data": "aGk="}))
+        .await
+        .expect("typing on the public relay");
+    let mut frames = Vec::new();
+    p.phone
+        .call("pty.watch", json!({}), None, |ev| frames.push(ev))
+        .await
+        .expect("the list's stream on the public relay");
+    assert_eq!(frames.len(), 1, "{frames:?}");
+}

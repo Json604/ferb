@@ -8,7 +8,8 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use ferb_rpc::auth::{
-    allowed, Role, METHODS, PHONE_ACCOUNT, PHONE_FILES, PHONE_LOCK, PHONE_OWN, PHONE_SESSION,
+    allowed, Role, METHODS, PHONE_ACCOUNT, PHONE_FILES, PHONE_LOCK, PHONE_OWN, PHONE_PTY,
+    PHONE_SESSION,
 };
 use ferb_rpc::classes::{class, locked, phone_method, Class, Locked, PHONE_METHODS};
 use ferb_rpc::wire;
@@ -143,6 +144,7 @@ fn the_phone_reaches_everything_but_the_never_rows() {
             && !PHONE_OWN.contains(&m.name)
             && !PHONE_ACCOUNT.contains(&m.name)
             && !PHONE_LOCK.contains(&m.name)
+            && !PHONE_PTY.contains(&m.name)
     }) {
         assert_eq!(class(m.name), Class::Never, "{}", m.name);
     }
@@ -188,6 +190,7 @@ fn the_six_on_the_mac_s_screen_are_sensitive_and_marked() {
 // decision: PHN-125
 // decision: GATE-615
 // decision: APP-983
+// decision: PHN-857
 #[test]
 fn a_locked_phone_reaches_only_status_stop_and_self_proving_answers() {
     let mut allowed_locked = set(&["chat.status", "ping", "stop.engage", "task.stop"]);
@@ -207,6 +210,9 @@ fn a_locked_phone_reaches_only_status_stop_and_self_proving_answers() {
     // and insomnia mode's end, Lock my Mac and It's fine, from the notification: each only takes something away
     // (APP-980, APP-983)
     allowed_locked.extend(["insomnia.end", "insomnia.lock", "insomnia.dismiss"]);
+    // and the terminal's calls, which ride the grant a fingerprint-signed pty.open gave this phone (the terminal area
+    // refuses each without it), so a phone whose app lock is off is asked only on opening (PHN-857)
+    allowed_locked.extend(PHONE_PTY.iter().filter(|m| **m != "pty.open"));
     assert_eq!(names(|row| row.locked == Locked::Allowed), allowed_locked);
     assert_eq!(
         names(|row| row.locked == Locked::Answer),
@@ -460,4 +466,34 @@ fn a_lock_off_phone_reaches_chat_and_tasks_and_nothing_that_needs_a_proof() {
     assert_eq!(class("phone.lock_on"), Class::Plain);
     assert_eq!(locked("phone.lock_on"), Locked::Allowed);
     assert_eq!(PHONE_LOCK, ["phone.lock_off", "phone.lock_on"]);
+}
+
+/// Opening Terminal needs the phone's own unlock, as a saved secret's look does (`secrets.show`'s sensitive class: a
+/// proof signed over this exact call with a fresh challenge, by the fingerprint-only key); the rest are plain and ride
+/// the grant it gives; none is a local program's, and none is chat or tasks a phone with its lock off gets for free.
+// decision: PHN-857
+// decision: HAND-730
+#[test]
+fn opening_terminal_is_signed_like_a_secret_s_look_and_the_rest_ride_its_grant() {
+    assert_eq!(class("pty.open"), class("secrets.show"));
+    assert_eq!(class("pty.open"), Class::Sensitive);
+    let rows: BTreeSet<&str> = PHONE_PTY.iter().copied().collect();
+    assert_eq!(names(|row| row.name.starts_with("pty.")), rows);
+    for name in PHONE_PTY {
+        let m = METHODS.iter().find(|m| m.name == name).unwrap();
+        assert!(m.roles.is_empty() && !m.app_only, "{name}: no local role");
+        for role in Role::ALL {
+            assert!(!allowed(role, name), "{name} for {}", role.as_str());
+        }
+        assert!(allowed(Role::Phone, name), "{name}");
+        assert!(!ferb_rpc::classes::lock_off_open(name), "{name}");
+        if name != "pty.open" {
+            assert_eq!(class(name), Class::Plain, "{name}");
+            assert_eq!(locked(name), Locked::Allowed, "{name}");
+        }
+    }
+    assert_eq!(
+        names(|row| row.name.starts_with("pty.") && row.stream),
+        set(&["pty.attach", "pty.watch"])
+    );
 }

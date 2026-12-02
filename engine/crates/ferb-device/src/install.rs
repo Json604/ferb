@@ -2096,6 +2096,18 @@ impl Installer {
                 .failed
                 .push((claude.to_string_lossy().into_owned(), why)),
         }
+        // decision: HAND-730 — the terminal sessions' hook leaves ~/.zshrc (exactly its block, nothing else)
+        let zshrc = self.user_home.join(".zshrc");
+        match crate::zshrc_hook::remove(&zshrc) {
+            Ok(true) => done.removed.push(format!(
+                "FERB's terminal hook in {}",
+                zshrc.to_string_lossy()
+            )),
+            Ok(false) => {}
+            Err(why) => done
+                .failed
+                .push((zshrc.to_string_lossy().into_owned(), why)),
+        }
         if purge {
             self.check_purge_target()?;
             for (service, count) in self.remove_keychain_items() {

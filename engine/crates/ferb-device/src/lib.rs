@@ -10,6 +10,8 @@
 //!   --cli`, `uninstall`, the sign-outs, the clean-up), plus the developer toolbox's pure RPC clients.
 //! - [`claude_hooks`]: what the archived sessions left (FERB's hooks in Claude Code's settings, its folder and its
 //!   config table), taken away at every daemon start and at uninstall (HAND-718).
+//! - [`zshrc_hook`]: the terminal sessions' hook at the top of `~/.zshrc` (HAND-730), added and removed by FERB.app's
+//!   Settings switch (`ferb setup terminal-sessions on|off`) and removed at uninstall.
 //! - `grant_probe` (Mac only): the fresh reading of Screen Recording and Input Monitoring (APP-662).
 //!
 //! Permission facts (ferb/device/permissions.py) and the autorelease pools are ported in `ferb-mac-hands`; this
@@ -28,3 +30,4 @@ pub mod profile;
 pub mod py;
 pub mod scan;
 pub mod selftest;
+pub mod zshrc_hook;

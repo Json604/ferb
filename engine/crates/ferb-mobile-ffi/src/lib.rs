@@ -9,6 +9,8 @@
 //! - `callbacks`: what the app supplies (clock, ids, listeners, signers, a transport of its own).
 //! - `shown`: FERB's words and answers laid out as FERB.app draws them (pure functions).
 //! - `records`: what the app reads (the transcript and the rest), total copies of the core's types.
+//! - `terminal`: terminal sessions on the Mac (HAND-730, PHN-857): open with the phone's unlock, the list, a session's
+//!   live terminal, typing in order.
 //! - `error`: `FerbError`, one enum with the stable codes, and the panic guard every call runs in.
 //!
 //! No global state: every object owns what it uses, and a process may hold several of each.
@@ -23,6 +25,7 @@ pub mod link;
 pub mod mobile;
 pub mod records;
 pub mod shown;
+pub mod terminal;
 
 pub use callbacks::{
     Clock, DeviceSigner, Ids, Listener, Signer, TransferListener, TransferProgress, Transport,
@@ -33,6 +36,7 @@ pub use link::{Link, LinkConfig, LinkListener, LinkPhase, LinkProblem, LinkStatu
 pub use mobile::{
     AnswerInput, CameraSink, LivePreview, Mobile, MobileConfig, PreviewSink, SecretInput,
 };
+pub use terminal::{TerminalListSink, TerminalSink, TerminalStream};
 
 /// This library's version (the engine's).
 #[uniffi::export]

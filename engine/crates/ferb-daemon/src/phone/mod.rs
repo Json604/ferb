@@ -239,7 +239,14 @@ pub(crate) struct Inner {
     rows: Mutex<Option<Arc<seal::RowKey>>>,
     /// The refused rows already told (endpoint and the seal it carried), so each is told once per daemon run.
     told: Mutex<std::collections::HashSet<String>>,
+    /// What rides a phone's unlock outside this area and ends with its lock or removal (its terminal grant: HAND-730,
+    /// PHN-857), once `Phones::set_on_lock` put it in place.
+    on_lock: std::sync::OnceLock<OnLock>,
 }
+
+/// Told the phone's endpoint when it locks its app (`phone.lock`) or is removed; called with nothing of this area
+/// locked (ENG-24).
+pub type OnLock = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// The memory import's live card as last published (`areas_a::memory_import::refresh`), for the phone's `chat.status`
 /// (MEM-456); None while nothing is under way.
@@ -311,8 +318,14 @@ impl Phones {
                 memory_import: std::sync::OnceLock::new(),
                 rows: Mutex::new(None),
                 told: Mutex::new(std::collections::HashSet::new()),
+                on_lock: std::sync::OnceLock::new(),
             }),
         }
+    }
+
+    /// What ends with a phone's lock or removal outside this area (the terminal area's grant, HAND-730). Set once.
+    pub fn set_on_lock(&self, f: OnLock) {
+        let _ = self.inner.on_lock.set(f);
     }
 
     /// A3 (security audit 2026-11-29): the key the paired phones' rows are sealed with, from the phone link's Keychain
@@ -418,8 +431,15 @@ impl Phones {
             ("phone.lock", |p, s, a| {
                 let phone = s.phone.clone().unwrap_or_default();
                 let dev = p.inner.live(&phone.device).map_err(coded)?;
-                let mut st = lock(&p.inner.state);
-                gate::lock_phone(&p.inner, &mut st, &dev, &phone, &a).map_err(coded)
+                let out = {
+                    let mut st = lock(&p.inner.state);
+                    gate::lock_phone(&p.inner, &mut st, &dev, &phone, &a).map_err(coded)
+                };
+                // decision: PHN-857 — what rides the phone's unlock elsewhere (its terminal) ends with the lock
+                if out.is_ok() {
+                    p.inner.locked(&phone.device);
+                }
+                out
             }),
             ("phone.present", |p, s, _| {
                 p.inner.on_session(&s, gate::present)
@@ -802,6 +822,8 @@ impl Phones {
         lock(&inner.state).forget_device(&id);
         files::forget_device(inner, &id);
         inner.forget_device_record(&id);
+        // decision: PHN-857 — a removed phone's terminal ends with it
+        inner.locked(&id);
         // decision: GATE-615 — the phone that gave "until I'm back at my Mac" is gone: it ends now
         inner
             .questions()
@@ -1346,6 +1368,13 @@ type Handler = fn(&Phones, Session, Params) -> HandlerResult;
 impl Inner {
     pub(crate) fn mono(&self) -> f64 {
         self.seams.clock.monotonic()
+    }
+
+    /// The phone locked its app or was removed: what rides its unlock outside this area ends (no lock held here).
+    pub(crate) fn locked(&self, device: &str) {
+        if let Some(f) = self.on_lock.get() {
+            f(device);
+        }
     }
 
     pub(crate) fn now_iso(&self) -> String {

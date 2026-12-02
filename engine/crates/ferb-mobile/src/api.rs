@@ -458,6 +458,8 @@ pub(crate) struct Shared {
     pub(crate) config: Config,
     pub(crate) env: Env,
     path: PathBuf,
+    /// Terminal sessions' typing queues (HAND-730; memory only, `terminal`).
+    pub(crate) terminal: crate::terminal::Typing,
 }
 
 /// The phone's core. Every method is blocking and bounded (store work, and at most the transport's own call deadline
@@ -581,6 +583,16 @@ impl Transport for Unlocked {
         not_held("a cancel");
         self.0.cancel(id)
     }
+    fn stream(
+        &self,
+        method: &str,
+        params_json: &str,
+        proof_json: Option<&str>,
+        sink: Arc<dyn WatchSink>,
+    ) -> Result<Box<dyn WatchHandle>, crate::transport::LinkFailure> {
+        not_held("a stream started on the Mac");
+        self.0.stream(method, params_json, proof_json, sink)
+    }
 }
 
 pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -676,6 +688,7 @@ impl Mobile {
                 config,
                 env,
                 path,
+                terminal: Default::default(),
             }),
         })
     }

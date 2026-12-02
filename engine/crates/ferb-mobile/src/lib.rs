@@ -11,6 +11,8 @@
 //! - `notify`: what a phone notification says, in FERB.app's words (a task's end, a question).
 //! - `reply`: quoting a message of the chat when sending one (APP-1146).
 //! - `temporary`: the temporary chat, read from the Mac and held in memory only, never the store.
+//! - `terminal`: terminal sessions on the Mac (HAND-730): opening Terminal with the phone's unlock, the list, a
+//!   session's live terminal, typing in order; memory only.
 //! - `api`: `Mobile`, the object the apps use: sync, watch, outbox (PHN-401), answers, stop, older pages.
 
 pub mod api;
@@ -30,6 +32,7 @@ pub mod shown;
 pub mod status;
 pub mod store;
 pub mod temporary;
+pub mod terminal;
 pub mod time;
 pub mod transport;
 
@@ -41,4 +44,7 @@ pub use api::{
 pub use device::{DeviceReport, Fix, FoundFile, FoundFiles, Place, RecentFiles};
 pub use reply::ReplyQuote;
 pub use temporary::TemporaryChat;
+pub use terminal::{
+    Fit, TerminalList, TerminalListSink, TerminalSession, TerminalSink, UnwrappedTerminal,
+};
 pub use transport::{LinkFailure, Transport, WatchHandle, WatchSink};

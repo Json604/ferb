@@ -17,6 +17,9 @@ pub mod interfaces;
 #[cfg(unix)]
 pub mod paths;
 pub mod power;
+/// Terminal sessions' PTYs (HAND-730): the seam the Mac's side implements.
+#[cfg(unix)]
+pub mod pty;
 /// A temporary chat's reserved names (ORCH-699).
 pub mod temporary;
 pub mod timing;

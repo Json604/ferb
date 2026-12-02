@@ -146,6 +146,15 @@ fn to_null_or_closed(fd: i32, null: Option<u64>) -> bool {
     (st.st_mode & libc::S_IFMT) == libc::S_IFCHR && Some(st.st_rdev as u64) == null
 }
 
+/// The open-file soft limit this process started with, before [`raise_file_limit`] raised it: what a terminal
+/// session's shell gets back (HAND-730: the owner's shell, not FERB's).
+static STARTING_FILE_LIMIT: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+
+/// The open-file soft limit this process started with, once [`raise_file_limit`] read it.
+pub fn starting_file_limit() -> Option<u64> {
+    STARTING_FILE_LIMIT.get().copied()
+}
+
 /// `_raise_file_limit` (shared.py:24): the open-file soft limit set to the hard limit clamped to
 /// `kern.maxfilesperproc` (children still see a finite OPEN_MAX). Best effort.
 pub fn raise_file_limit() {
@@ -162,6 +171,7 @@ pub fn raise_file_limit() {
         if libc::getrlimit(libc::RLIMIT_NOFILE, &mut lim) != 0 {
             return;
         }
+        let _ = STARTING_FILE_LIMIT.set(lim.rlim_cur);
         let rc = libc::sysctlbyname(
             name.as_ptr(),
             (&mut per_proc as *mut libc::c_int).cast(),

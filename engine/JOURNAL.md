@@ -18735,3 +18735,145 @@ one); ORCH-798's "~/<name> is a folder there" branch runs in none (the test home
 journal kinds task.profiles_remembered and task.profiles_dropped, which LIVE-971's pass names. ORCH-800 is not built.
 The kb records are drafts; the code cites ORCH-794..798, GATE-637, GATE-638 and HAND-729, which `kb check` refuses
 until they are recorded.
+
+## 2026-12-02 · 349 · Terminal sessions on the phone: the engine side (HAND-730, PHN-857, T-1366)
+
+**Why.** The owner tested the replacement for the archived sessions (HAND-717) live on 12-02 in his own experiment
+(`~/Desktop/remote-session`, its FERB_HANDOFF.md; read, never changed): real PTYs a service holds, Mac tabs wrapped by a
+guarded hook at the top of `~/.zshrc`, xterm.js on the phone, live typing. HAND-730 and PHN-857 carry it into FERB:
+the calls only over the paired link, opening Terminal behind the phone's own unlock, nothing of a session's bytes
+stored or seen by FERB's AI. Built first with every PTY in FERB's service as HAND-730 says; the owner then chose that a
+Mac tab holds its own (his answers below), and this entry describes what is built now.
+
+**What.**
+- `ferb-core` `pty` (portable seam): `Ptys` (open a pair, spawn on it, start = both, resize, a terminal's foreground
+  group by its shell's pid, the process table, a process's folder), `Pair`, `Start`, `Started`, `ProcRow`.
+- `ferb-platform-macos` `pty`: `MacPtys` (the pair opened close-on-exec from `/dev/ptmx` with `grantpt`, `unlockpt`,
+  `TIOCPTYGNAME`; the slave close-on-exec; `setsid` and `TIOCSCTTY` in the child; the open-files soft limit back to the
+  one the service started with when asked; the child reaped by tokio), `parse_ps`, `pid_cwd` (`proc_pidinfo`
+  `PROC_PIDVNODEPATHINFO`), `terminal_group` and `parent_pid` (`PROC_PIDTBSDINFO`: `e_tpgid`, `pbi_ppid`), and for the
+  wrapper `RawMode` (restored on drop), `window_size`, `tty_name`.
+- `ferbd` `src/pty`: the area (live sessions, journal rows, the list, the look at foreground programs, a tab's join and
+  join again, the tab sessions phones closed), `session` (a 384 KiB ring read by offset; who holds the PTY: FERB for a
+  phone's session, with its reader, ordered writer and the holder that reaps or hangs up the shell; the tab's wrapper
+  for a Mac tab's, fed by its connection, written to and resized and closed through it), `sizes` (rshd's
+  `apply_resize`), `modes` (alternate screen and bracketed paste), `names`, `scan` (the unwrapped terminals' filters,
+  the foreground program), `env`, `wrap` (the socket's lines both ways, version 1, and FERB's side), `client` (`ferb
+  pty-wrap`: the tab's own PTY and shell, its own ring and modes, the relay with fd 0 and fd 1 on threads of their own,
+  the link to FERB that joins again after FERB went away), `rpc` (the nine `pty.*` calls and the grants), `setup_cmd`
+  (`ferb setup terminal-sessions on|off|status`). `compose/terminals.rs` builds it, registers the calls, gives the
+  phone area its lock hook and runs two supervised loops (`terminal_sessions`: the wrap socket `~/.ferb/run/pty.sock`;
+  `terminal_inspector`); shutdown ends the phones' sessions (`by: ferb`) and lets the tabs' connections go.
+  `Options.terminal_shell` (the stand-ins' `terminal_shell`, `terminal_args`; `/bin/cat` by default) keeps test
+  daemons' phone sessions off the owner's shell. `home::starting_file_limit`, `host::account_temp_dir`.
+- `ferb-device` `zshrc_hook`: the block at the very top, the handoff's guards plus rshd's own `-x` on the program,
+  written through a link, its permissions kept; removal takes exactly its lines; `ferb uninstall` removes it.
+- `ferb-rpc`: `pty.attach`, `close`, `create`, `input`, `leave`, `list`, `open`, `resize`, `watch` with no local role
+  (`PHONE_PTY`); classes: `pty.open` sensitive (as `secrets.show`), the rest plain and allowed while locked (they ride
+  the terminal grant, as an upload's chunks ride their begin); `engine/fixtures/phone/classes.json` written again.
+- `ferb-daemon` phone: `Phones::set_on_lock`, told (with nothing locked) on `phone.lock` and on a removal.
+- `ferb-link`: level 7; `pty.input` and `pty.resize` count against `terminal_calls_per_10s` (300), not the phone's
+  `calls_per_10s` (60), and are left out of the link's audit unless refused. No path refuses a terminal (the owner,
+  below).
+- `ferb-mobile`: `Transport::stream` (a default `unsupported`; the door carries it), module `terminal` (open signed,
+  list and watch, create, attach with typed frames, ordered typing queue). `ferb-mobile-ffi`: the records, the two
+  sinks, `TerminalStream`, eleven `Mobile` calls; README's API.
+- The protocol for the phones' agents (T-1367) was written to the coordinator's scratchpad as `protocol.md`.
+
+**The owner's answers (through the coordinator).**
+- 2026-12-02, asked whether the terminal should work when the phone reaches the Mac only through the free public relay:
+  "Yes, allow it (Recommended)" (the option: "A terminal is mostly small keystrokes and text, so it should work
+  anywhere; a burst of heavy output may lag."). For terminals this replaces PHN-444's control-only rule: frames are
+  coalesced (16 KiB at most on the public relay), the replay comes in pieces, a phone that falls behind gets `reset` and
+  the replay, and a session never ends because of the path.
+- 2026-12-03, asked who should hold a Mac tab's session (FERB's service: every update, crash or quit closes the wrapped
+  tabs and their programs run under FERB.app's permissions; or the tab's own `ferb pty-wrap`: tabs survive FERB's
+  restarts and keep their app's permissions, FERB still lists, replays and serves them): "The tab holds it
+  (Recommended)". This supersedes HAND-730's "FERB's service owns" for Mac tabs; a phone's session stays in FERB's
+  service and ends when FERB stops.
+- 2026-12-03, asked whether to keep the terminal grant's 5 minutes idle and 12 hours most: "Keep 5 min / 12 h
+  (Recommended)".
+
+**Differences from the experiment, deliberate.**
+1. The PTY pair close-on-exec from its open (`openpty` then `FD_CLOEXEC` leaves a window in which another thread's
+   child, a model's command, would inherit the master).
+2. No vt100 stream parser (HAND-730 dropped the chat-bubble view): the two modes are scanned from the output; the
+   summary has no `preview_line`.
+3. Readers follow the ring by offset: output frames carry what waits (coalesced); a phone more than the ring behind
+   gets `reset` and the replay (rshd: a lagged phone got a stream snapshot and lost bytes). The Mac tab shows its PTY's
+   output itself, as a terminal app would (the PTY waits while the tab doesn't read; rshd's tab skipped what it lagged
+   by); FERB more than the tab's replay behind gets the whole replay again (`output` with `reset`).
+4. The wrap socket offers only joining one's own session: no `attach`, no list (rsh's `attach` and rshd's "open in Mac
+   Terminal" are not ported): no local program reaches another's session.
+5. `ferb pty-wrap` also falls back when FERB doesn't answer within 2 s (rsh waited without a limit) and never starts
+   the service (rsh started rshd).
+6. A Mac tab's shell gets the tab's own environment (rshd gave every session its own, inherited from whichever
+   terminal first started it), less `FERB_*`; a phone's session gets a login base, not the service's environment.
+7. A close: SIGHUP to the shell's group and to the terminal's foreground group, the master closed, SIGKILL after 1 s
+   (rshd: SIGHUP to the group and SIGKILL at once). A shell that exits by itself ends the session once its last output
+   was read (300 ms at most while a job of its own holds the terminal).
+8. A paste is wrapped only while the program has bracketed paste on (rshd's composer: on and a newline; the
+   experiment's phone: on or a newline).
+9. `tick` frames after 30 s of silence, so a vanished phone's stream ends instead of keeping its grant.
+10. Session ids: 12 hex characters from getrandom (a Mac tab's made by its wrapper, kept for its life).
+11. A Mac tab's PTY and shell are its wrapper's (the owner, 2026-12-03; rshd held every PTY): FERB's restart leaves
+    the tab as it is; the wrapper gives the PTY the tab's own size back and joins FERB's next start (250 ms after it
+    went, doubling to every 5 s) with the same id, its replay, modes and fit. FERB's own stop ends only phones'
+    sessions. A tab that opens while FERB is unreachable still gets the plain shell (trap 1 as tested).
+12. The Mac's keys reach the PTY at once and FERB gives the Mac's size back about a millisecond later in Auto Fit
+    (rshd resized before writing the key), so the very first key after a phone's typing can land at the phone's size.
+13. A terminal's foreground group is read by its shell's pid (`proc_pidinfo` `e_tpgid`; rshd: `tcgetpgrp` on the
+    master FERB no longer holds for a tab); the unwrapped scan also leaves out a PTY whose shell is a wrapper's child
+    (a tab not joined to FERB again yet).
+14. A tab session a phone closed is remembered (the last 256): a wrapper that missed the `close` (its connection gone at
+    that moment) and joins again is told `close` and ends.
+
+**The owner's shell, not FERB's (the environment check).** Measured or read:
+- No sandbox: FERB's agent has no App Sandbox entitlement (scripts/signing.sh: the daemon's only entitlement is Apple
+  Events), and FERB's sandbox (sandbox-exec) wraps each tool command in ferb-shell, never the service.
+- No proxy: the service's own environment carries none (host.rs rebuilds it); FERB's proxy variables are set per tool
+  command by ferb-shell. A Mac tab's shell is started by its wrapper with the tab's own environment, which never leaves
+  the tab; a phone's by the terminal area with a whole environment of its own (env.rs): nothing of the service's
+  reaches either (tests: `a_tab_keeps_its_own_environment_…`, the wrap test's `fh=none`).
+- The open-files limit: the service raises its own (`raise_file_limit`); a phone's session gets the starting one back;
+  a Mac tab's shell has the tab's.
+- launchd: `ProcessType Interactive`, `LimitLoadToSessionType Aqua` (the plist): no background throttling inherited by
+  a phone's session, the same GUI session as a terminal app.
+- macOS's privacy permissions: a process's TCC requests are attributed to its responsible process, which a child
+  inherits (probe, a C program on this Mac: a parent run from VS Code's terminal and its fork-exec'd child both report
+  VS Code). A Mac tab's shell is now its wrapper's child (test: the shell's parent is the wrapper), the wrapper the
+  tab's own shell exec'd, so Terminal or VS Code stays responsible, as without FERB. I inferred the attribution from
+  the probe; it was not observed with a real permission prompt. A phone's session still runs under FERB.app's
+  attribution (FERB's service is FERB.app's, journal 332, APP-1157).
+- FERB's restarts: a Mac tab's session goes on and joins FERB's next start (tests, below); a phone's ends with FERB.
+
+**Evidence.** ferb-core (all suites), ferb-platform-macos (3 new: the foreground group read by the shell's pid against a
+real PTY and a job, with no terminal, and the parent), ferb-rpc (phone_classes 13, 1 new; the method-table golden takes
+`PHONE_PTY`): all pass. ferb-daemon `phone` 19 (its class-table test drives every `pty.*` row) and `phone_terminal` 3
+(new). ferbd: `pty::` unit tests 16 (new); `terminal_sessions` 14 (new: real PTYs under /tmp, `/bin/sh`, the real
+`ferb pty-wrap` in a PTY of the test's own holding the tab's shell as its child; the tab's size through FERB's fit and
+back; the phone's close ending the tab; FERB's restart under a live tab with a new area on the same socket (same id,
+replay from before and while FERB was away, a phone's session ended `by: ferb`); the wrapper's rejoin against a
+stand-in FERB and `close` as its answer; a phone-closed id never joining again; the composed daemon stopped and started
+under a live tab, its journal `pty.started`, `pty.rejoined`, `pty.ended` and no byte in the store or a file): the final
+14 green in seven whole runs, one under ferb-test-guard's sandbox; the two restart tests shown failing with the
+wrapper's rejoin removed. Two earlier whole runs failed the no-byte check on the test shell's own `~/.bash_history`
+(bash writes it when hung up, now that a tab's shell has the tab's HOME): the owner's shell's history, as in any
+terminal, not FERB's; the test now names that one file as his shell's and checks every other. `every_method_answers` 2, `loops_supervised` 2, `phone_wired` 1, `retired_sessions` 3 (also under the guard).
+ferb-device's suite (`zshrc_hook` 4 new). ferb-mobile's suite (`terminal` 4 new, 21 unit). ferb-mobile-ffi unit 3,
+`device` 2, `ffi` 8, `link` 3, `remote` 7, `reply` 1, `terminal` 1 (new). ferb-link lib 4, `classes` 1, `real_daemon` 12
+(2 new: the real bridge on the real gate, and the public relay). The link suites are built in a short folder in /tmp
+for the Unix socket's path length. `gate.sh fmt`; clippy `-D warnings -D clippy::significant_drop_in_scrutinee`, all
+targets, on ferb-core, ferb-platform-macos, ferb-rpc, ferb-daemon, ferb-device, ferbd and the three phone crates;
+`gate.sh portable` (iOS and Android, the iOS API check: 245 imports). The Kotlin and Swift bindings generated from the
+host library with the crate's own generator, as the apps' builds do (`FerbMobile.swift`, `FerbMobileFFI.h`, the module
+map; `com/ferb/mobile/ferb_mobile_ffi.kt`). Not run here: the whole workspace's `gate.sh test`, the apps' builds.
+
+**Unverified.** Nothing live: no FERB.app build, no phone, no real Terminal.app or VS Code tab, no zsh (the tests run
+`/bin/sh`), the hook never run from a real `~/.zshrc`, the bundled `ferb`'s start time in a new tab not measured, the
+wrapper's cost per tab (a thread pair and a 384 KiB replay each) not measured, the phone session's login base
+(`launchctl getenv SSH_AUTH_SOCK`, `confstr`) not run by a test, the unwrapped scan on the real process table (its rows
+are stand-ins; `ps` parsing tested on text), the TCC attribution with a real permission prompt (inferred), the
+inspector's one-second look, a real FERB.app update under live tabs (the composed daemon's stop and start stand in).
+The terminal tests wait on real processes (bounded waits), not an injected clock; the grant's times are on the injected
+clock.

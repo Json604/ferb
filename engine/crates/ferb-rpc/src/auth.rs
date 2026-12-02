@@ -228,6 +228,16 @@ pub const METHODS: &[Method] = &[
     m("ps.kill", &[Role::Cli], false),
     m("ps.list", &[Role::Cli], false),
     m("ps.send", &[Role::Cli], true),
+    // HAND-730, PHN-857: terminal sessions on the phone (PHONE_PTY: no local role; FERB's AI never reaches them)
+    m("pty.attach", &[], false),
+    m("pty.close", &[], false),
+    m("pty.create", &[], false),
+    m("pty.input", &[], false),
+    m("pty.leave", &[], false),
+    m("pty.list", &[], false),
+    m("pty.open", &[], false),
+    m("pty.resize", &[], false),
+    m("pty.watch", &[], false),
     m("questions.picture", &[Role::Cli], true),
     m("recovery.list", &[Role::Cli], false),
     m("recovery.restore", &[Role::Cli], false),
@@ -464,6 +474,23 @@ pub const PHONE_FILES: [&str; 7] = [
 /// (what FERB made, what this phone fetched or sent) and a search of file names. No local role may call them; the
 /// phone gate admits them by their rows, and the phone area judges every path as `PHONE_FILES` does.
 pub const PHONE_OWN: [&str; 3] = ["phone.device_report", "phone.recent", "phone.search"];
+
+/// HAND-730, PHN-857: terminal sessions on the phone: the owner's own shells in real PTYs (a Mac tab's held by the tab,
+/// a phone's by FERB's service), listed and served by FERB's service. No local
+/// role may call them (not FERB.app's socket, not a model's tools: FERB's AI never lists, reads or types into a
+/// session); on a phone session `pty.open` is the sensitive class (the phone's own unlock on opening Terminal, as
+/// `secrets.show`), and the rest ride the terminal grant it gives (ferbd `pty::rpc`).
+pub const PHONE_PTY: [&str; 9] = [
+    "pty.attach",
+    "pty.close",
+    "pty.create",
+    "pty.input",
+    "pty.leave",
+    "pty.list",
+    "pty.open",
+    "pty.resize",
+    "pty.watch",
+];
 
 /// Stage 3 S4 (T-1204): FERB.app's control of the phone link (Settings → Phone): the pairing code, the owner's relay,
 /// Always use my relay, how each phone is connected, the phone feature on or off. The daemon answers each, asking its

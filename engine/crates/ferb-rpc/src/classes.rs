@@ -155,6 +155,9 @@ const ACCOUNT_WHY: &str =
 const LINK_WHY: &str =
     "is the phone link helper's own call about pairing and the device list, the Mac owner's side (PHN-106)";
 
+const PTY_WHY: &str =
+    "rides the terminal grant a signed pty.open gave this phone, which the terminal area checks (PHN-857)";
+
 const LOCKED_REASON: &str =
     "a locked phone must be able to stop FERB and see that something waits (PHN-125)";
 
@@ -501,6 +504,26 @@ pub const PHONE_METHODS: &[PhoneMethod] = &[
     never("link.pair_cancel", LINK_WHY),
     never("link.pair_request", LINK_WHY),
     never("link.pair_wait", LINK_WHY),
+    // ---- terminal sessions (HAND-730, PHN-857: `auth::PHONE_PTY`). Opening Terminal is signed with the phone's own
+    //      unlock, as `secrets.show`; the rest ride the terminal grant that open gives (ferbd `pty::rpc` checks it and
+    //      refuses `fresh_unlock_required` without one), so a phone whose app lock is off is asked only on opening
+    // decision: PHN-857
+    sensitive(
+        "pty.open",
+        "opens Terminal on the phone: the owner's own shells on the Mac, after the phone's own unlock (PHN-857)",
+    ),
+    plain("pty.list", PTY_WHY).locked(Locked::Allowed),
+    plain("pty.watch", PTY_WHY).locked(Locked::Allowed).stream(),
+    plain("pty.create", PTY_WHY).locked(Locked::Allowed),
+    plain("pty.attach", PTY_WHY).locked(Locked::Allowed).stream(),
+    plain("pty.input", PTY_WHY).locked(Locked::Allowed),
+    plain("pty.resize", PTY_WHY).locked(Locked::Allowed),
+    plain("pty.close", PTY_WHY).locked(Locked::Allowed),
+    plain(
+        "pty.leave",
+        "ends this phone's terminal grant (it left Terminal): it only takes something away",
+    )
+    .locked(Locked::Allowed),
     // ---- not FERB.app's: a model worker's tool bridge, bound to its run token
     never(
         "tools.call",

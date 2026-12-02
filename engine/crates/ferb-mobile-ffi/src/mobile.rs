@@ -263,7 +263,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Mobile {
-    fn core(&self) -> Result<Arc<ferb_mobile::Mobile>, FerbError> {
+    pub(crate) fn core(&self) -> Result<Arc<ferb_mobile::Mobile>, FerbError> {
         self.core
             .read()
             .unwrap_or_else(|p| p.into_inner())

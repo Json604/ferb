@@ -205,4 +205,20 @@ pub trait Transport: Send + Sync {
 
     /// Stops the transfer (or call) named `id`: its caller gets `cancelled`. What a fetch saved stays, to go on with.
     fn cancel(&self, _id: &str) {}
+
+    /// Starts any other stream call (a terminal's `pty.watch` and `pty.attach`, HAND-730) with these params and the
+    /// proof `call` takes; frames go to `sink` until it ends or the handle is closed (closing drops the call, so the Mac
+    /// ends it at its next frame). A transport that carries none answers `unsupported`.
+    fn stream(
+        &self,
+        _method: &str,
+        _params_json: &str,
+        _proof_json: Option<&str>,
+        _sink: Arc<dyn WatchSink>,
+    ) -> Result<Box<dyn WatchHandle>, LinkFailure> {
+        Err(LinkFailure::new(
+            codes::UNSUPPORTED,
+            "This connection carries no terminal.",
+        ))
+    }
 }

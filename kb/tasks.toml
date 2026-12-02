@@ -836,7 +836,7 @@ area = "phone"
 kind = "build"
 status = "open"
 why = "HAND-730, PHN-857: the xterm.js terminal, live typing with suggestions, quick keys, folder picker, the unwrapped banner and the unlock on opening, on both phones; FERB.app's switch adds or removes the zshrc hook."
-decisions = ["HAND-730", "PHN-857"]
+decisions = ["HAND-730", "PHN-857", "HAND-731", "PHN-858"]
 after = ["T-1366"]
 
 [T-1368]

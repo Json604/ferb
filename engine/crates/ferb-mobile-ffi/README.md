@@ -67,6 +67,19 @@ m.beginGroup(name): GroupStarted   // {group, savedIn}; Uploaded.savedIn; MacInf
 // load more: Folder/FoundFiles {from: ULong, next: String?, cut}: pass `next` back as `after` while it is non-null
 interface TransferListener { fun progress(done: ULong, of: ULong); fun accepted(uploadId: String, offset: ULong) }
 interface PreviewSink { fun frame(frame: PreviewFrame); fun ended(code: String?, detail: String?) }
+// terminal sessions (HAND-730, PHN-857; T-1366): the protocol is engine/JOURNAL.md 349's; link level 7
+m.openTerminal(signer: Signer): TerminalList        // pty.open, signed: give the fingerprint key's signer (as showSecret)
+m.terminalList(): TerminalList; m.watchTerminals(sink: TerminalListSink): TerminalStream   // .close()
+m.createTerminal(cwd: String?, command: String?, cols: UShort, rows: UShort): TerminalSession
+m.attachTerminal(id, cols: UShort, rows: UShort, sink: TerminalSink): TerminalStream
+m.terminalInput(id, text); m.terminalPaste(id, text, submit: Boolean); m.terminalResize(id, cols, rows)  // queue, return at once
+m.terminalFit(id, fit: TerminalFit /* AUTO, PHONE, MAC */): TerminalSession; m.closeTerminal(id): Boolean; m.leaveTerminal()
+interface TerminalListSink { fun list(list: TerminalList); fun ended(code: String?, message: String?) }
+interface TerminalSink { fun attached(session: TerminalSession); fun output(dataB64: String, replay: Boolean); fun replayed()
+                         fun reset(); fun changed(session: TerminalSession); fun exited(code: Int?, by: String)
+                         fun inputFailed(code: String, message: String); fun ended(code: String?, message: String?) }
+// output: base64 of raw bytes; decode to a Uint8Array for xterm.js (never text). attached/reset: clear, a replay follows.
+// fresh_unlock_required (a call's NeedsUnlock linkCode, or a sink's code): open Terminal again with the unlock.
 // Android only: the one JNI export, com.ferb.core.NativeInit.init(context): ndk_context for iroh's DNS (PHN-514)
 // the link
 Link.start(config: LinkConfig, listener: LinkListener, deviceSigner: DeviceSigner?): Link
@@ -105,6 +118,11 @@ Mac's `reply_to` reads only the kept conversation). `TurnItem.replyTo` is what t
 engine kept it on his entry; `OutboxItem.replyTo` what a waiting message quotes (kept across a restart). Pass the
 bubble's quote to `sendWith(text, replyTo = quote)`: a quote without an entry id is none, one the Mac can't quote is
 dropped there and the message goes without it. All of these default to null and are left out of the golden's JSON.
+Terminal records (HAND-730): `TerminalList {sessions, unwrapped, hookInstalled}` (show the banner of `unwrapped` only
+when it isn't empty), `TerminalSession {id, title, cwd, shortCwd, command, kind, startedBy, app?, tty, cols, rows, fit,
+macAttached, phones, alternateScreen, bracketedPaste, createdMs, activeMs}`, `UnwrappedTerminal {tty, pid, command,
+kind, cwd, shortCwd, app}`, `TerminalFit` enum. An app's own `Transport` carries no terminal (`watchTerminals` and
+`attachTerminal` fail `Refused`/`unsupported` on it); the real `Link` does.
 `Change` (with `LocationWanted(requestId)`), `OlderState`, `RelayStatus` sealed; `DeviceReport`, `DevicePlace`,
 `LocationFix`, `FoundFile`, `RecentFiles`, `FoundFiles`, `ScreenUse`, `ScreenUseEnd`, `GroupStarted`, `UploadFolder`
 records; `LinkPath`, `LinkPhase` enums; `AnswerInput` sealed (`Approve(granted, choice)`, `UntilBack` (GATE-615: the

@@ -30,6 +30,7 @@ pub mod ready;
 pub mod rpc;
 pub mod runtimes;
 pub mod supervisor;
+pub mod terminals;
 pub mod tools;
 
 use std::path::{Path, PathBuf};
@@ -122,6 +123,9 @@ pub struct Options {
     /// account's own temporary folder; the supervisor removes it when the chat ends and at every start. A test daemon's
     /// is in its own home.
     pub temporary_files: PathBuf,
+    /// HAND-730: a test's program every terminal session runs in place of the owner's login shell; None (the real
+    /// daemon): the owner's.
+    pub terminal_shell: Option<crate::pty::Shell>,
 }
 
 /// How this daemon runs the phone link's helper (compose/link.rs).
@@ -235,6 +239,7 @@ impl Options {
                 keys: None,
             },
             temporary_files: std::env::temp_dir().join(ferb_core::temporary::FILES_FOLDER),
+            terminal_shell: None,
         }
     }
 }
@@ -291,6 +296,8 @@ pub struct Daemon {
     pub quit: Arc<tokio::sync::Notify>,
     /// The phone area (PHN-585: the hourly pass gives the 30-day unused warning).
     pub phones: ferb_daemon::phone::Phones,
+    /// Terminal sessions on the phone (HAND-730): the PTYs, the wrap socket, the phones' grants.
+    pub terminals: crate::pty::Area,
     loops: Mutex<Vec<JoinHandle<()>>>,
     _lock: std::fs::File,
 }
@@ -1259,6 +1266,16 @@ impl Daemon {
             gw.set_standing_screen(Arc::new(move || i.screen_yes_since()));
         }
         tool_parts.set_insomnia(ins);
+        // HAND-730, PHN-857: terminal sessions for the phones (their pty.* calls; a phone's lock ends its grant)
+        let terminals = terminals::build(
+            &server,
+            &home,
+            &opts.user_home,
+            clock.clone(),
+            journal.clone(),
+            &phones,
+            opts.terminal_shell.clone(),
+        );
 
         // DMN-624 (T-1356): FERB.app reaches the daemon over XPC, every message held to its signature, when launchd gave
         // the daemon its XPC name; the phone link's helper through the channel it is handed at launch. What the socket
@@ -1356,6 +1373,7 @@ impl Daemon {
             repeats,
             quit,
             phones: phones.clone(),
+            terminals,
             loops: Mutex::new(Vec::new()),
             _lock: lock_file,
         });
@@ -1363,6 +1381,9 @@ impl Daemon {
             o.started(&daemon);
         }
         link_runner.start(&daemon);
+        // HAND-730: Mac tabs reach the terminal area as soon as the daemon is built (a terminal opened while FERB starts
+        // waits at most `ferb pty-wrap`'s two seconds before its plain shell)
+        terminals::start(&daemon);
         if let Err(e) = daemon.finish_start().await {
             daemon.journal.note(
                 "daemon.start_failed",
@@ -1603,6 +1624,8 @@ impl Daemon {
             }
         };
         self.tools.set_shutting_down();
+        // HAND-730: every terminal session ends with FERB (journaled `by: ferb`); no new one starts
+        self.terminals.shutdown();
         let began = std::time::Instant::now();
         let _ = self
             .a

@@ -368,6 +368,24 @@ impl Transport for DoorTransport {
         self.transfer(id, cmd, sink)
     }
 
+    /// Any other stream call (a terminal's, HAND-730): its frames to `sink`, as a watch's.
+    fn stream(
+        &self,
+        method: &str,
+        params_json: &str,
+        proof_json: Option<&str>,
+        sink: Arc<dyn WatchSink>,
+    ) -> Result<Box<dyn WatchHandle>, LinkFailure> {
+        let id = self.id("stream");
+        let params: Value = serde_json::from_str(params_json).unwrap_or(json!({}));
+        let proof = proof_json.and_then(|p| serde_json::from_str(p).ok());
+        self.issue(&id, method, params, proof, Waiter::Watch(sink))?;
+        Ok(Box::new(DoorWatch {
+            inner: self.inner.clone(),
+            id,
+        }))
+    }
+
     /// Stops a transfer (or a call) under way: the door aborts it (no result follows for its id), so its caller is
     /// answered here with `cancelled`.
     fn cancel(&self, id: &str) {

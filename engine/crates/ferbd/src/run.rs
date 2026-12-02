@@ -55,6 +55,16 @@ pub fn cli(args: &[String]) -> i32 {
     if args.first().map(String::as_str) == Some(crate::agent_hook::COMMAND) {
         return crate::agent_hook::main(args);
     }
+    // HAND-730: a Mac tab's terminal session, exec'd by the ~/.zshrc hook
+    if args.first().map(String::as_str) == Some(crate::pty::client::COMMAND) {
+        return crate::pty::client::main(args);
+    }
+    // HAND-730: FERB.app's Settings switch for that hook
+    if args.first().map(String::as_str) == Some("setup")
+        && args.get(1).map(String::as_str) == Some(crate::pty::setup_cmd::SUBCOMMAND)
+    {
+        return crate::pty::setup_cmd::main(args);
+    }
     crate::device::run(args)
 }
 

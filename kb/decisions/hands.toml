@@ -2878,3 +2878,14 @@ words_source = "Owner 2026-12-02, live in his remote-session experiment (his ~/D
 rule = "A new design for T-1272, not HAND-717's archive. A session is an interactive login PTY FERB's service owns: a Mac terminal tab is wrapped by a guarded hook at the top of ~/.zshrc (a FERB.app Settings switch adds and removes it; FERB down means a plain shell), or the phone starts one in a folder with an optional command. The phone shows a real terminal (xterm.js), never chat bubbles. Terminals opened before the hook are listed in a banner only when any exist. Closing a Mac tab ends its session at once; ended sessions are never listed. No Accessibility, focus or Space change."
 why = "The archived sessions (HAND-717) scraped transcripts and windows and typed by focus; the experiment's PTY design rendered claude, codex and agy as in VS Code and he liked it."
 paths = ["engine/crates/ferb-platform-macos", "engine/crates/ferbd", "apps/mac/FERBNotch"]
+
+[HAND-731]
+title = "A Mac terminal tab holds its own session; it survives FERB's restarts"
+by = "owner"
+date = 2026-12-03
+status = "active"
+words = "The tab holds it (Recommended)"
+words_source = "Owner 2026-12-03, choosing between FERB's service holding a Mac tab's PTY (tabs close on every FERB restart, programs under FERB.app's permissions) and the tab's own ferb pty-wrap holding it."
+rule = "Refines HAND-730. A wrapped Mac tab's `ferb pty-wrap` opens the PTY and runs the tab's shell as its child, keeps its own replay, and streams to FERB's service; when FERB stops the tab carries on and rejoins FERB's next start with the same session id. Phone-started sessions live in FERB's service and end when it stops. Closing a tab still ends its session at once."
+why = "Every FERB update or crash would have closed his Mac tabs, and their programs would have run under FERB.app's macOS permissions instead of Terminal's or VS Code's."
+paths = ["engine/crates/ferbd/src/pty"]

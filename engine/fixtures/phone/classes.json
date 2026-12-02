@@ -1,8 +1,8 @@
 {
   "counts": {
-    "plain": 62,
+    "plain": 70,
     "private": 45,
-    "sensitive": 54,
+    "sensitive": 55,
     "never": 31
   },
   "methods": {
@@ -1214,6 +1214,87 @@
       "refused_params": [],
       "owner_to_confirm": false,
       "why": "types into a running command"
+    },
+    "pty.attach": {
+      "class": "plain",
+      "locked": "allowed",
+      "stream": true,
+      "on_mac_screen": false,
+      "refused_params": [],
+      "owner_to_confirm": false,
+      "why": "rides the terminal grant a signed pty.open gave this phone, which the terminal area checks (PHN-857)"
+    },
+    "pty.close": {
+      "class": "plain",
+      "locked": "allowed",
+      "stream": false,
+      "on_mac_screen": false,
+      "refused_params": [],
+      "owner_to_confirm": false,
+      "why": "rides the terminal grant a signed pty.open gave this phone, which the terminal area checks (PHN-857)"
+    },
+    "pty.create": {
+      "class": "plain",
+      "locked": "allowed",
+      "stream": false,
+      "on_mac_screen": false,
+      "refused_params": [],
+      "owner_to_confirm": false,
+      "why": "rides the terminal grant a signed pty.open gave this phone, which the terminal area checks (PHN-857)"
+    },
+    "pty.input": {
+      "class": "plain",
+      "locked": "allowed",
+      "stream": false,
+      "on_mac_screen": false,
+      "refused_params": [],
+      "owner_to_confirm": false,
+      "why": "rides the terminal grant a signed pty.open gave this phone, which the terminal area checks (PHN-857)"
+    },
+    "pty.leave": {
+      "class": "plain",
+      "locked": "allowed",
+      "stream": false,
+      "on_mac_screen": false,
+      "refused_params": [],
+      "owner_to_confirm": false,
+      "why": "ends this phone's terminal grant (it left Terminal): it only takes something away"
+    },
+    "pty.list": {
+      "class": "plain",
+      "locked": "allowed",
+      "stream": false,
+      "on_mac_screen": false,
+      "refused_params": [],
+      "owner_to_confirm": false,
+      "why": "rides the terminal grant a signed pty.open gave this phone, which the terminal area checks (PHN-857)"
+    },
+    "pty.open": {
+      "class": "sensitive",
+      "locked": "refused",
+      "stream": false,
+      "on_mac_screen": false,
+      "refused_params": [],
+      "owner_to_confirm": false,
+      "why": "opens Terminal on the phone: the owner's own shells on the Mac, after the phone's own unlock (PHN-857)"
+    },
+    "pty.resize": {
+      "class": "plain",
+      "locked": "allowed",
+      "stream": false,
+      "on_mac_screen": false,
+      "refused_params": [],
+      "owner_to_confirm": false,
+      "why": "rides the terminal grant a signed pty.open gave this phone, which the terminal area checks (PHN-857)"
+    },
+    "pty.watch": {
+      "class": "plain",
+      "locked": "allowed",
+      "stream": true,
+      "on_mac_screen": false,
+      "refused_params": [],
+      "owner_to_confirm": false,
+      "why": "rides the terminal grant a signed pty.open gave this phone, which the terminal area checks (PHN-857)"
     },
     "questions.picture": {
       "class": "private",

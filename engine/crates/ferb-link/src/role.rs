@@ -69,6 +69,11 @@ pub const PICTURES: &[&str] = &[
     "seen.image",
     "tasks.preview",
 ];
+/// A terminal's keys and sizes (HAND-730): a call per burst of typing, counted apart from the phone's other calls
+/// (`Limits::terminal_calls_per_10s`) and not written to the link's audit unless refused. Every path carries them,
+/// the public relay included (the owner, 2026-12-02).
+pub const TERMINAL_KEYS: &[&str] = &["pty.input", "pty.resize"];
+
 /// Pages of the chat, and the parameters that ask for an older page than the latest: on the public relays only the
 /// latest page is given (kb PHN-444), at most `Limits::shared_page_max` entries.
 pub const PAGES: &[(&str, &[&str])] = &[
@@ -132,6 +137,10 @@ mod tests {
         }
         for (m, _) in PAGES {
             assert!(row(m).is_some(), "{m}");
+        }
+        // decision: HAND-730
+        for m in TERMINAL_KEYS {
+            assert_eq!(class(m), Some(Class::Plain), "{m}");
         }
         assert!(is_stream("chat.send") && !is_stream("chat.status"));
         assert_eq!(class("no.such.method"), None);

@@ -1392,6 +1392,7 @@ impl Bridge {
             sid: B64.encode(sid),
             events: ev_tx,
             calls: Default::default(),
+            terminal_calls: Default::default(),
             last_preview: Default::default(),
             live: live.clone(),
             phone_net: Mutex::new(live.lock().unwrap().phone_net.clone()),
@@ -1525,6 +1526,8 @@ struct Session {
     sid: String,
     events: mpsc::Sender<Value>,
     calls: Mutex<VecDeque<Instant>>,
+    /// The terminal's keys and sizes (`pty.input`, `pty.resize`), counted apart (`Limits::terminal_calls_per_10s`).
+    terminal_calls: Mutex<VecDeque<Instant>>,
     last_preview: Mutex<Option<Instant>>,
     live: Arc<Mutex<Live>>,
     /// What the phone's own network looks like, as the phone reported it.
@@ -1826,15 +1829,23 @@ impl Session {
             Bridge::refuse(&self.conn, &e);
             return;
         }
+        // HAND-730: a terminal's typing is a call per burst of keys; it has its own budget, so typing never uses up the
+        // phone's calls (and a phone that types fast is never cut off from everything else)
+        let typing = role::TERMINAL_KEYS.contains(&req.method.as_str());
+        let (bucket, most) = if typing {
+            (&self.terminal_calls, l.terminal_calls_per_10s)
+        } else {
+            (&self.calls, l.calls_per_10s)
+        };
         let flood = {
-            let mut q = self.calls.lock().unwrap();
+            let mut q = bucket.lock().unwrap();
             while q
                 .front()
                 .is_some_and(|t| t.elapsed() > Duration::from_secs(10))
             {
                 q.pop_front();
             }
-            if q.len() as u32 >= l.calls_per_10s {
+            if q.len() as u32 >= most {
                 Some(
                     10u64
                         .saturating_sub(q.front().map(|t| t.elapsed().as_secs()).unwrap_or(0))
@@ -2043,6 +2054,9 @@ impl Session {
                 | "link.present"
                 | "chat.status"
                 | "ping"
+                // HAND-730: a terminal's keys and sizes, a call per burst: refusals only
+                | "pty.input"
+                | "pty.resize"
         ) || out.is_err()
         {
             let mut line = json!({"t": store::now(), "device": self.device_id, "method": method, "class": class, "tier": self.tier(),

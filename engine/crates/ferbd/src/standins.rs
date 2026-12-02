@@ -565,6 +565,22 @@ pub fn from_env(opts: &mut Options) -> Option<StandIns> {
     if let Some(u) = config.get("user_home").and_then(Value::as_str) {
         opts.user_home = PathBuf::from(u);
     }
+    // HAND-730: a test's program for every terminal session (never the owner's login shell and its dotfiles)
+    opts.terminal_shell = Some(crate::pty::Shell {
+        program: config
+            .get("terminal_shell")
+            .and_then(Value::as_str)
+            .map_or_else(|| PathBuf::from("/bin/cat"), PathBuf::from),
+        args: config
+            .get("terminal_args")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(std::ffi::OsString::from))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    });
     if let Some(b) = config.get("browser_support").and_then(Value::as_str) {
         opts.browser_support = PathBuf::from(b);
     } else {

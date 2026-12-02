@@ -1657,3 +1657,81 @@ mirror! {
         hint: String,
     }
 }
+
+// ---- terminal sessions (HAND-730, PHN-857; T-1366's protocol.md) ----------------------------------------------------
+
+same!(u16);
+
+/// A session's fit: Auto Fit (whoever types or resizes last), Fit Phone, Mac Width.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, uniffi::Enum)]
+pub enum TerminalFit {
+    Auto,
+    Phone,
+    Mac,
+}
+
+impl Conv<TerminalFit> for ferb_mobile::Fit {
+    fn conv(self) -> TerminalFit {
+        match self {
+            ferb_mobile::Fit::Auto => TerminalFit::Auto,
+            ferb_mobile::Fit::Phone => TerminalFit::Phone,
+            ferb_mobile::Fit::Mac => TerminalFit::Mac,
+        }
+    }
+}
+
+impl Conv<ferb_mobile::Fit> for TerminalFit {
+    fn conv(self) -> ferb_mobile::Fit {
+        match self {
+            TerminalFit::Auto => ferb_mobile::Fit::Auto,
+            TerminalFit::Phone => ferb_mobile::Fit::Phone,
+            TerminalFit::Mac => ferb_mobile::Fit::Mac,
+        }
+    }
+}
+
+mirror! {
+    /// One live terminal session on the Mac (a Mac tab's, `started_by` "mac", or one a phone started).
+    TerminalSession from ferb_mobile::TerminalSession {
+        id: String,
+        title: String,
+        cwd: String,
+        short_cwd: String,
+        command: String,
+        kind: String,
+        started_by: String,
+        app: Option<String>,
+        tty: String,
+        cols: u16,
+        rows: u16,
+        fit: TerminalFit,
+        mac_attached: bool,
+        phones: u32,
+        alternate_screen: bool,
+        bracketed_paste: bool,
+        created_ms: i64,
+        active_ms: i64,
+    }
+}
+
+mirror! {
+    /// A terminal opened on the Mac before the hook: reachable once reopened. Show the banner only when any exist.
+    UnwrappedTerminal from ferb_mobile::UnwrappedTerminal {
+        tty: String,
+        pid: u32,
+        command: String,
+        kind: String,
+        cwd: String,
+        short_cwd: String,
+        app: String,
+    }
+}
+
+mirror! {
+    /// The Terminal list: the live sessions (most recently active first), the unwrapped terminals, the hook's state.
+    TerminalList from ferb_mobile::TerminalList {
+        sessions: Vec<TerminalSession>,
+        unwrapped: Vec<UnwrappedTerminal>,
+        hook_installed: bool,
+    }
+}
