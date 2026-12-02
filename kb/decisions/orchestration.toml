@@ -3220,3 +3220,21 @@ status = "active"
 rule = "For ORCH-308. A worker or checker run of a task tree checks, once registered under the tree's steering lock and before it reads anything, whether the tree was stopped or paused while it was starting; either way it ends there (RUN-465 records a pause as paused, never a failure) and the step holds for the owner, so his next words resume the task once, with that correction. A run already registered is cut by the pause's interrupt as before."
 why = "T-1329: a pause that came while the worker's run was being made found no run to cancel; the run ran on, took the owner's 'carry on' as a correction, and the task stayed paused for good. The stop already had this check (Python's); the pause never did."
 paths = ["engine/crates/ferb-worker/src/worker.rs"]
+
+[ORCH-785]
+title = "A plan of two or more steps gets step labels"
+by = "agent"
+date = 2026-12-02
+status = "active"
+rule = "Supersedes ORCH-626's threshold only, for APP-1159 (the owner: a single ask of two steps shows the checklist): the task architect writes each step's label (2-5 words of what it does) in a plan of two or more steps, \"\" in a plan of one. The rest of ORCH-626 stands (the checklist line shows the label, else the goal's first clause cut)."
+why = "APP-1159 counts a two-step plan's checklist; with labels only from three steps its two lines showed each step's goal cut (journal 342)."
+paths = ["engine/runtime/orchestrator/prompts/architect.md"]
+untestable = "Prompt text (TEST-500); the checklist's own code is tested by two_step_checklist.rs."
+
+[ORCH-786]
+title = "A plan step names its earlier results as its task does"
+by = "agent"
+date = 2026-12-02
+status = "active"
+rule = "For ORCH-777, ORCH-618. A plan step's earlier_results are resolved as the task's are: a result's tag, FERB's reply's tag, or a result's line (\"Result <id>\", \"Result id: <id>\", RUN-500). Before, a step took only a result's tag, so a step naming FERB's reply (the 2026-11-30 budget list) was refused and repaired."
+paths = ["engine/crates/ferb-supervisor/src/flow/turn.rs"]

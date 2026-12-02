@@ -43,7 +43,7 @@ Dropped: workers are not given the recent chat (owner, 2026-11-30).
 measuring), tasks wait on him only with a question he can answer and code says "Picking up …" (ORCH-783, APP-1158), no
 work-row timer (APP-1158), the same question lines on the Mac and both phones (PHN-855)
 
-## 4. The prompt restructure (owner: yes, with the agent's two conditions)
+## 4. The prompt restructure (owner: yes, with the agent's two conditions) — done 2026-12-02 (PRM-398, journal 344)
 
 One prompt at a time: concierge.md, architect.md, worker.md, verifier.md, then the rest. For each: the list of the
 owner's active prompt decisions mapped to their new lines, shown to him before it lands; then old and new replayed on

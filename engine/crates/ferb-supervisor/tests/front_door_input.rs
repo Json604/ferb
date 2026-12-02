@@ -462,13 +462,17 @@ fn measured() -> (usize, usize, usize) {
 /// chat.save_secret and chat.show_secret and concierge.md's line for them: fixed 14,349, a turn 16,744; guards again
 /// plus about 5%.
 // ORCH-776, ORCH-777 (2026-11-30): 16,693 with the seven quick tools and the described optional fields; ORCH-778
-// (2026-12-01): 19,804 with round two's thirteen
-const FIXED_GUARD: usize = 20_800;
-// 2026-11-30: 6,904 with concierge.md's quick-action, hand-off and ask lines (PRM-395..397)
-const OWN_GUARD: usize = 7_300;
+// (2026-12-01): 19,804 with round two's thirteen; 2026-12-02 (the prompts restructured as one set, journal 344):
+// 20,598 (instructions 2,893 -> 3,476: the routing list and the owner rules the front door had lost; the front tools'
+// descriptions 12,868 -> 13,058); after the owner's replay the same day: 20,610 (instructions 3,508)
+const FIXED_GUARD: usize = 21_400;
+// 2026-11-30: 6,904 with concierge.md's quick-action, hand-off and ask lines (PRM-395..397); 2026-12-02: 7,540, after
+// the owner's replay the same day 7,572 (code says what each accepted call did; the ask line's own rules)
+const OWN_GUARD: usize = 8_000;
 // ORCH-776, ORCH-777 (2026-11-30): 19,088 with the seven quick tools and the described optional fields; ORCH-778
-// (2026-12-01): 22,199 with round two's thirteen (files, opening apps and links, a tab's media)
-const TURN_GUARD: usize = 22_700;
+// (2026-12-01): 22,199 with round two's thirteen (files, opening apps and links, a tab's media); 2026-12-02: 22,993,
+// after the owner's replay the same day 23,005, the guard about 500 above it as before
+const TURN_GUARD: usize = 23_500;
 
 // decision: ORCH-726
 // decision: PRM-391

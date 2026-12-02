@@ -797,6 +797,85 @@ fn the_architect_after_a_quick_action_is_told_it_was_done() {
     );
 }
 
+// decision: ORCH-786, ORCH-777 (a hand-off may name FERB's reply as an earlier result: a plan step the task architect writes
+// names it by its tag as the task does, and the step's worker is given its text)
+#[test]
+fn a_plan_step_names_ferbs_reply_by_its_tag_as_its_task_does() {
+    const REPLY: &str = "0123456789abcdef0123456789abcd04";
+    let mut w = world_with("multi_step_plan", move |calls| {
+        let at = calls.iter().position(|c| c["key"] == "supervisor").unwrap();
+        let mut recorded = calls[at].clone();
+        // the architect's plan: its second step uses FERB's earlier reply (the chat's second entry, c2)
+        let mut answer = recorded_answer(&recorded);
+        answer["task"]["plan"]["steps"][1]["earlier_results"] = json!(["c2"]);
+        for e in recorded["events"].as_array_mut().unwrap() {
+            if e["kind"] == "final" {
+                e["data"]["text"] = json!(answer.to_string());
+            }
+        }
+        let (conv, text) = convert(&answer);
+        let mut front = recorded.clone();
+        front["events"] = script(&conv, &text);
+        calls[at] = front;
+        calls.insert(at + 1, recorded);
+    });
+    w.daemon.bounded.store(true, Ordering::SeqCst);
+    w.daemon.front.store(true, Ordering::SeqCst);
+    {
+        let mut q = w.daemon.supervise.lock().unwrap();
+        let rec = q[0].clone();
+        q.insert(1, rec);
+    }
+    {
+        let db = w.db.lock().unwrap();
+        for (id, at, kind, data, made) in [
+            (
+                "0123456789abcdef0123456789abcd01",
+                "2026-01-01T08:00:00+00:00",
+                "chat.message",
+                json!({"session_id": "s1", "request_id": "seedrequest1",
+                       "text": "INVENTED-ASK list the invented towns"}),
+                "owner",
+            ),
+            (
+                REPLY,
+                "2026-01-01T08:00:10+00:00",
+                "chat.reply",
+                json!({"session_id": "s1", "request_id": "seedrequest1",
+                       "text": "INVENTED-LIST Avalon, Brindle, Corvo"}),
+                "ferb,inferred",
+            ),
+        ] {
+            ferb_supervisor::flow::store::journal_row(db.conn(), id, at, kind, &data, Some(made))
+                .unwrap();
+        }
+    }
+    run_with(&mut w, "multi_step_plan", |_| {});
+    let refused: Vec<String> = journal(&w, "task.repair")
+        .iter()
+        .map(|d| d["problems"].to_string())
+        .collect();
+    assert!(
+        refused.iter().all(|p| !p.contains("earlier_results")),
+        "the step's earlier result was refused: {refused:?}"
+    );
+    // the task started with the step naming the reply itself (its journal id), as the task's own list would; the
+    // recorded checker's Python-era answer ends the run's first step, so the step's worker isn't reached here
+    let specs: Vec<Value> = rows(&w, "SELECT spec_json FROM task_context ORDER BY rowid")
+        .into_iter()
+        .filter_map(|r| serde_json::from_str(r[0].as_str()?).ok())
+        .collect();
+    let planned = specs
+        .iter()
+        .find(|s| !s["plan"].is_null())
+        .unwrap_or_else(|| panic!("the planned task started: {specs:?}"));
+    assert_eq!(
+        planned["plan"]["steps"][1]["earlier_results"],
+        json!([REPLY]),
+        "the write step names FERB's reply by its id"
+    );
+}
+
 // decision: ORCH-739 (a side call's entries are checked one at a time: the good one is kept, the bad one refused to
 // the model by name, and a resent whole call never doubles the one already kept)
 #[test]
@@ -2439,7 +2518,7 @@ fn a_reply_that_isnt_words_is_refused() {
     assert!(err.contains("not: reply"), "{err}");
 }
 
-// decision: RUN-500 (live 2026-11-30: Codex sent {"control": {"action": "stop"}} and, another time, task_id and action
+// decision: RUN-500, RUN-504 (live 2026-11-30: Codex sent {"control": {"action": "stop"}} and, another time, task_id and action
 // flat; each refusal cost a whole model request): a control given flat is the control
 #[test]
 fn a_control_given_flat_is_the_control() {
@@ -2461,4 +2540,26 @@ fn a_control_given_flat_is_the_control() {
     )
     .unwrap();
     assert_eq!(part.control.unwrap().task_id, "t-2");
+    let part = part_of(
+        "chat.control_task",
+        &json!({"task_id": "t-1", "control": {"task_id": "t-2", "action": "pause"}}),
+    )
+    .unwrap();
+    assert_eq!(part.control.unwrap().task_id, "t-2");
+    // a control object that leaves out its task_id, given beside it, is the same one control (live 2026-12-01
+    // 14:01, three refusals in a row; the replay of 2026-12-02)
+    let part = part_of(
+        "chat.control_task",
+        &json!({"task_id": "t-3", "control": {"action": "continue", "new_goal": true}}),
+    )
+    .unwrap();
+    let control = part.control.expect("the control");
+    assert_eq!(
+        (control.task_id.as_str(), control.action.as_str()),
+        ("t-3", "continue")
+    );
+    assert!(control.new_goal);
+    // with no task_id anywhere it is still refused, naming what is missing
+    let err = part_of("chat.control_task", &json!({"control": {"action": "stop"}})).unwrap_err();
+    assert!(err.contains("task_id"), "{err}");
 }

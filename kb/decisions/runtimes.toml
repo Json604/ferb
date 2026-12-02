@@ -990,3 +990,12 @@ rule = "For ORCH-781. runtimes.prepare takes trigger (typing by default, opened)
 why = "The owner measures the trial himself over a few days from FERB's own store."
 paths = ["engine/crates/ferb-daemon/src/areas_b/runtimes/mod.rs", "engine/crates/ferbd/src/compose", "engine/crates/ferb-worker/src/worker.rs", "apps/mac/FERBNotch/Sources/FERBNotch/DaemonConnection.swift", "tools/ferb-dash/dash.py"]
 live = ["LIVE-1248"]
+
+[RUN-504]
+title = "A control object given without its task_id, with it beside the object, is that one control"
+by = "agent"
+date = 2026-12-02
+status = "active"
+rule = "Refines RUN-500 (a control given flat is the control). chat.control_task's task_id and action given beside a control object fill only what the object leaves out; the object's own win; the flat pair is always taken out of the call; with no object (or null) the flat pair is the control, as before; with no task_id anywhere the call is refused as before. chat.control_task's description: \"Give task_id and action; new_goal, standing_sends and supersedes, when a correction needs them, go in control.\""
+why = "The store since 2026-11-25: 33 chat.control_task calls, 5 refused for control.task_id missing, 3 of them (2026-12-01 14:01:36, 14:01:41, 14:02:54) with the task_id beside the object; the owner's replay of 2026-12-02 (fd-11) made the same call. Each refusal costs a whole model request."
+paths = ["engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/crates/ferb-gateway/src/catalog_additions.json"]

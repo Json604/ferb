@@ -536,7 +536,7 @@
    "decision": "ORCH-736",
    "after": "chat.history",
    "name": "chat.control_task",
-   "description": "Stop, pause, continue, correct or retry a task in the live tasks list; answer a question on a task's card; pause or stop a conversation FERB holds for the owner.",
+   "description": "Stop, pause, continue, correct or retry a task in the live tasks list; answer a question on a task's card; pause or stop a conversation FERB holds for the owner. Give task_id and action; new_goal, standing_sends and supersedes, when a correction needs them, go in control.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -700,7 +700,7 @@
      },
      "task_id": {
       "type": "string",
-      "description": "The task to control, as the live tasks list names it (with action, in place of control)."
+      "description": "The task to control, as the live tasks list names it."
      },
      "action": {
       "type": "string",
@@ -710,7 +710,7 @@
        "continue",
        "pause"
       ],
-      "description": "What to do with task_id (with task_id, in place of control)."
+      "description": "What to do with task_id."
      },
      "why": {
       "type": "string",
@@ -742,7 +742,7 @@
    "decision": "ORCH-736",
    "after": "chat.history",
    "name": "chat.dispatch_task",
-   "description": "Start one task on the Mac, the web or in an app. ack comes first: the one line the owner reads while it starts, in their words. FERB shows it once the task is accepted. goal is what the task must do and for whom, with every detail the owner gave. complexity: simple when one worker can do it in one run, several steps in order included; then quote (the owner's exact words for it), name (two to five words), done_when (what the result must show) and identity (ferb for ordinary web work with no profile named, owner when it needs his accounts or he names his profile) are required, and profiles, folders, sites, apps, paths, recipients and earlier_results (a Result id, or the tag of your reply that holds what the task uses) when his words name them. Otherwise complex (parallel work, waiting or repeating, a batch of files, or a conversation FERB carries on for the owner): FERB plans it. Set answers_question when this message answers FERB's previous question. reply: your plain answers to anything else in the owner's message that you can answer now, written for the owner; empty when there is nothing else. Never the task's own work or result.",
+   "description": "Start one task on the Mac, the web or in an app. ack comes first: the one line the owner reads while it starts, in their words. FERB shows it once the task is accepted. goal is what the task must do and for whom, with every detail the owner gave. complexity: simple when one worker can do it in one run, several steps in order included; then quote (the shortest run of the owner's exact words that states it, copied as typed), name (two to five words), done_when (what the result must show) and identity (ferb for ordinary web work with no profile named, owner when it needs his accounts or he names his profile) are required, and profiles, folders, sites, apps, paths, recipients and earlier_results (a result's tag or the id on its Result line, or the tag of your reply that holds what the task uses) when his words name them. Otherwise complex (parallel work, waiting or repeating, a batch of files, or a conversation FERB carries on for the owner): FERB plans it. Set answers_question when this message answers FERB's previous question. reply: your plain answers to anything else in the owner's message that you can answer now, written for the owner; empty when there is nothing else. Never the task's own work or result.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -863,7 +863,7 @@
    "decision": "ORCH-736",
    "after": "chat.history",
    "name": "chat.remember",
-   "description": "Remember something the owner said, or forget something FERB remembers, quoting the owner's exact words. FERB tells the owner what changed.",
+   "description": "Remember something the owner said, or forget something FERB remembers, quoting the owner's exact words. FERB tells the owner what changed. Also call it for a durable fact about the owner, their people, projects or setup said in passing. content and quote: only the words that state the fact, exactly, with any \"not\", \"never\" or condition in them; never the whole message.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -891,10 +891,12 @@
          ]
         },
         "subject": {
-         "type": "string"
+         "type": "string",
+         "description": "\"owner\", \"person:<name>\" or \"project:<name>\"."
         },
         "key": {
-         "type": "string"
+         "type": "string",
+         "description": "A short slug naming what it is about; a remembered fact's own key updates that fact."
         },
         "content": {
          "type": "string"
@@ -1140,7 +1142,7 @@
    "decision": "ORCH-736",
    "after": "chat.history",
    "name": "chat.schedule",
-   "description": "Create, change, cancel or show schedules, quoting the owner's words. FERB works out the times and tells the owner.",
+   "description": "Create, change, cancel or show schedules, quoting the owner's words. FERB works out the times and tells the owner. A watch: repeat every, watch until_met or standing, its request naming what to check and what to tell. A schedule's new times or instructions: schedule_changes edit, in place, never a cancel and a new one.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {

@@ -20,7 +20,10 @@ use support::*;
 /// 17,436 + 39 tools 41,151 = 58,587. Measured 2026-11-28 with ORCH-756's core: worker 14,773 + 82 tools 59,741 =
 /// 74,514 (o200k tokens of the tools: 14,955, every tool in full 29,758); checker 17,436 + 40 tools 19,622 = 37,058
 /// (4,874, in full 10,866); the planner's lookups name their tools and stay whole. Measured 2026-11-28 (ORCH-762): the
-/// task architect, the planner's lookups with architect.md, 19,874 + 6 tools 10,096 = 29,970.
+/// task architect, the planner's lookups with architect.md, 19,874 + 6 tools 10,096 = 29,970. Measured 2026-12-02 (the
+/// prompts restructured as one set, journal 344): planner 36,056 + 10,096 = 46,152; architect (its own text with three
+/// changes) 19,698 + 10,096 = 29,794, its ceiling that plus about 5%; worker 15,532 + 60,675 = 76,207; checker 18,317 +
+/// 19,847 = 38,164.
 const ROLES: [(&str, &str, bool, &str, usize); 4] = [
     ("planner", "supervisor.md", false, "planner_lookups", 48_000),
     (
@@ -28,7 +31,7 @@ const ROLES: [(&str, &str, bool, &str, usize); 4] = [
         "architect.md",
         false,
         "planner_lookups",
-        31_500,
+        31_300,
     ),
     (
         "worker",
@@ -52,8 +55,10 @@ const ROLES: [(&str, &str, bool, &str, usize); 4] = [
 /// and chat.save_login 1,014 more of tools (16, 32,104) = 41,955; the capabilities list stays out (it is read with
 /// about.read section=capabilities). Measured 2026-11-30 (GATE-634: chat.save_secret, chat.show_secret, concierge.md's
 /// line for them): 45,018; the ceiling that plus about 5%.
-// ORCH-776, ORCH-777 (2026-11-30): its seven quick tools and the descriptions of the fields it may leave out
-const FRONT_DOOR_CEILING: usize = 49_500;
+// ORCH-776, ORCH-777 (2026-11-30): its seven quick tools and the descriptions of the fields it may leave out.
+// 2026-12-02 (journal 344): 13,787 + 18 tools 38,107 = 51,894 (concierge.md's routing list, the owner rules it had
+// lost and the fixes after the owner's replay; the front tools' added lines); the ceiling that plus about 5%
+const FRONT_DOOR_CEILING: usize = 54_500;
 
 // decision: ORCH-721
 // decision: ORCH-754

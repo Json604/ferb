@@ -18276,3 +18276,138 @@ ferb-rpc, ferbd and ferb-link; `gate.sh fmt`; `kb check`.
 **Unverified.** The kernel mechanism (inferred from behavior, not read in XNU); the real ferb-link program over the
 channel (no test starts it with `--channel`; its `Daemon::stream` calls `request`, whose signature is unchanged); the
 rest of ferbd's suites and the whole-workspace gate; FERB.app under launchd (LIVE-1247).
+
+## 2026-12-02 · 344 · Every model prompt restructured as one set, replayed and landed on the owner's yes (PRM-398)
+
+**Why.** The owner (2026-12-02): "restructure all as a whole in one go and then run the live test - not one by one",
+under his conditions of 2026-11-30: every rule he decided keeps its meaning (mapped line by line), and the new set
+replaces the old only after a replay on his recorded messages shows it at least as good. The outside audit's useful
+ideas (a decision the low-effort front door reads at a glance, one place per rule, no rule hidden from its reader),
+with the coordinator's cautions. An independent critique followed (2 blocking, 12 should-fix, 8 nits); the owner then
+kept every addition and asked that the fixes be general, not shaped around his own tasks. The replay itself then ran
+(one repeat of all 64 cases on both arms, 128 runs) and showed the new front door worse on five turns; this entry is
+after those fixes too. The owner then asked to reverse the slang fixes ("it was not wrong befire adn now too. you are
+adding complexities on tehse dumb words adn shit. PLEASE REVERSE YOUR FIXES FOR THE SLANG THINGY"): no slang,
+typo-order or language rule remains in any prompt, tool description or example. The coordinator's replays on luna
+then chose architect.md as HEAD's text with three changes only: architect-38, a two-part question, got two parts in 17
+of 17 runs with HEAD's text, about half with the restructured one, 5 of 8 with it less its screen line and 7 of 8
+with HEAD's text and the three changes.
+
+**What.**
+- Prompt files (characters, old → new): interaction.md 5,413 → 5,521; concierge.md 5,885 → 8,266; architect.md
+  14,766 → 14,191; worker.md 8,412 → 8,619; verifier.md 12,089 → 12,581; intro.md 1,777 → 1,805; roles/fix.md 469 →
+  642; roles/loop.md 1,179 → 1,285; roles/parts.md 229 → 243; roles/converse.md 841 → 849. One structure but for
+  architect.md: the role, then `##` sections, one bullet per rule; the front door opens with a routing list naming the
+  tool for each kind of message, each rule then stated once (PRM-381). The decision-by-decision mapping, side-by-sides, the critique, the
+  list of every behaviour change with who asked for it, and draft kb records are in the coordinator's scratchpad
+  (prompt-restructure/).
+- Owner rules brought back to the front door whole (their only home was supervisor.md, which chat turns no longer
+  read since ORCH-777): PRM-309/ORCH-308 (stop, pause, continue, retry; a job and its schedule, a schedule with no run
+  under way through schedule_changes), PRM-390's "live", PRM-325 (a plain Yes or No answers a task's question through
+  answer_question; added conditions are a correction), PRM-311 (a watch is a schedule; work FERB keeps doing is a
+  complex task; FERB's own work's end is part of that task), ORCH-640, PRM-355, PRM-377's "never guess and then offer
+  to check", PRM-378's reminder a task finds, MEM-8 (with MEM-468 nothing else captures facts said in passing; a
+  routing line and chat.remember's description) and MEM-419; PRM-332's edit in place (chat.schedule).
+- The calls that end the turn go last (dispatch_task, ask, save_login, save_secret, show_secret): an accepted one ends
+  the run (front_door.rs `ENDS_ON`, worker.rs's stream loop), so "do each, in the owner's order" lost a reminder or a
+  watch named after the work.
+- Fixes from the owner's records of 2026-12-01: the hand-off's quote is the shortest run of his exact words that
+  states the ask, copied as typed (refused at 11:22:29 for dropping "ja"); only his own messages carry authority and
+  the "Context budget" line after the new one is FERB's (read as his words at 11:17); control_task's task_id and
+  action given flat (three refusals at 14:01–14:03); earlier results by "the c-number its entry starts with" or the
+  id on the Result line, also in flow/results.rs's refusal.
+- After the replay (concierge.md, in general words, not per case): the opener "Each message is one of these; one
+  that asks for several things needs each." (a round-3 line, "make only the calls a message needs", came out again:
+  the empty reply it answered was the harness's own 4-call cap; with this opener the CPU case asked 1 time in 20, as
+  OLD); the ending-call line without its list of call kinds; "After a call" names the tools whose result code tells
+  the owner, in any words or language (a continued task's "resume kar ditta" beside code's own line); the ask line
+  holds "never pick a reading and tell the owner after, never how, never for routine permission" and the reminder
+  line sits under Asking (the critic's edits, put in by the coordinator). chat.control_task: "Give task_id and
+  action; new_goal, standing_sends and supersedes, when a correction needs them, go in control."
+- architect.md: HEAD's text and layout with three changes only: step labels from two steps (APP-1159's checklist;
+  ORCH-626 said three), the Times section gone (its form has no when, schedule or timer) and one line kept for a
+  wait's fuzzy time. The restructured layout and a new line naming the page, app or file on the owner's screen came
+  out after the replay (it merged two-part requests).
+- Code: flow/turn.rs resolves a plan step's earlier_results as its task's (a result's tag, FERB's reply's tag, a
+  result's line); before, a step naming FERB's reply was refused and repaired. flow/turn/front_door.rs `part_of`
+  fills a control object's missing task_id or action from the flat ones beside it (RUN-500's fold; the object's own
+  win; with no task_id anywhere still refused; drafted as RUN-504): of the 33 chat.control_task calls in the owner's
+  store since 2026-11-25, 5 were refused for control.task_id missing, 3 of them with the task_id beside the object
+  (2026-12-01 14:01:36, 14:01:41, 14:02:54), and the replay's new arm made the same call.
+- verifier.md: the look after acting is required after a change on a page or in an app, not after opening, going to or
+  reading one, as the code checks since ORCH-777. worker.md and verifier.md list owner_line and unconfirmed_short;
+  roles/fix.md says only_quoted_changed's keep rule; roles/loop.md names the probe's value_json.
+- Not touched: supervisor.md (chat turns don't read it; the Python replays and the intro.preview RPC, which FERB.app
+  no longer calls, still reach it through supervise_turn: retiring it needs that RPC retired or moved), summary.md
+  (the Python replays only), scheduled.md (its text sits in the recorded scheduled-run messages the Python replays
+  compare: a restructured draft failed the_recorded_chat_scenarios and was put back), attention.md and decide/*
+  (SENSE-2), and the short single-purpose prompts.
+- Tests: engine/fixtures/catalog/prompt_changes.json names each rewritten Python-era file under PRM-398, the owner's
+  decision (recorded on his yes with PRM-399, PRM-400, RUN-504, ORCH-785, ORCH-786); worker.md and intro.md are
+  written as the text before and after their placeholder, which no recording holds raw; tests/prompts.rs checks
+  intro.md through ferb-context's Python-hash parity instead of a recorded system; front_door.rs
+  `a_plan_step_names_ferbs_reply_by_its_tag_as_its_task_does` (shown failing without the turn.rs change, with the
+  exact refusal) and `a_control_given_flat_is_the_control` extended (the object beside a flat task_id, the object's
+  own task_id winning, none anywhere refused); front_door_input.rs and fixed_part.rs guards set to the measured sizes
+  (FIXED about 800 tokens above, OWN about 400, TURN about 500, as before; the front door's ceiling about 5% above
+  its characters, as its comment says; the architect's 31,300, about 5% above its 29,794, as HEAD's was).
+
+**Size.** FERB's o200k estimate on front_door_input's scenarios: the front door's fixed part 19,825 → 20,610 tokens
+(instructions 2,893 → 3,508; tool descriptions 12,868 → 13,038), an ordinary turn 22,220 → 23,005; the task
+architect's call 8,481 → 8,359 (instructions 5,259 → 5,137). fixed_part.rs, characters: front door 48,672 → 51,894
+(instructions 11,298 → 13,787; 18 tools 37,374 → 38,107); architect 30,261 → 29,794; worker 75,892 → 76,207; checker
+37,564 → 38,164; planner (the replays only) 46,044 → 46,152.
+
+**Evidence.** Before the critique: ferb-supervisor's whole suite, 335 passed and 3 failed (the size guard; prompts.rs,
+where a worker.md line had reproduced PRM-373's old text word for word, rewrapped as PRM-373's new text; replay.rs
+schedule_created_and_fired, call 2, part 6: scheduled.md, put back), those three then green; ferbd chat_replay 10
+passed (28 of 28 recorded chats replay fully, 2,322 comparisons). After the critique's fixes: ferb-gateway and
+ferb-context, all; ferb-supervisor control_scenarios 14, conversation_tags 3, front_door 44, front_door_input 2,
+prompts 5, replay 2, two_step_checklist 1; ferbd every_tool_through_the_program 2, fixed_part 1, front_door_replay 10,
+tools_context 7: 310 passed, none failed. After the replay's fixes: ferb-supervisor front_door 44, front_door_input 2,
+prompts 5; ferb-gateway catalog 12, front_door_tools 3; ferbd every_tool_through_the_program 2, fixed_part 1,
+front_door_replay 10: 79 passed, none failed. `cargo fmt --all --check`; clippy -D warnings on ferb-supervisor and
+ferb-gateway (all targets); kb check; `git diff --check`; the harness's dry run builds all 64 cases for both arms (no
+code-string warning) and its self-test passes 28 of 28. After the slang lines came out: ferb-supervisor front_door 44,
+front_door_input 2, prompts 5; ferbd fixed_part 1, front_door_replay 10: 62 passed, none failed, then front_door_input
+and fixed_part again on their new guards; fmt, kb check, `git diff --check` and the dry run again. After the
+coordinator's choices from the replay (architect.md HEAD's text with three changes; the front door's opener and ask
+edits): ferb-supervisor front_door 44, front_door_input 2, prompts 5, two_step_checklist 1; ferbd fixed_part 1,
+front_door_replay 10: 63 passed, none failed, then front_door_input and fixed_part again on their new guards; fmt,
+clippy -D warnings on ferb-supervisor and ferbd (all targets), kb check, `git diff --check`.
+
+**The replay's harness** (coordinator's scratchpad, prompt-restructure/replay/; not in the repo): its stand-in tool
+server refused every chat call carrying `why` in both arms, which FERB's gateway takes out of every call before any
+check (ferb-gateway args.rs `check`); it now does the same. The new arm's stand-in folds a control as the new
+`part_of` does, and judges again a recorded refusal its code no longer gives (the 14:01 refusals). Its front-door cap
+(4 calls, the harness's own) counts Codex's own resource-list calls, which never reach FERB (FERB's front-door grant
+takes up to 10 of its own calls, turn.rs:2405): that cap, not the model, ended one new-arm run in the replay.
+
+**Unverified.** No model ran anything after the replay's fixes: whether they help is the next replay's (one repeat
+was n=1 per case; the harness's estimate for 37 front-door cases × 2 arms × 2 repeats plus three architect and
+checker cases × 2 arms × 3 repeats: 166 / 260 / 1,056 model requests minimum / expected / maximum). The restored
+rules and the tool descriptions PRM-385 approved change the front door's behaviour and need the
+owner's yes (PRM-398). The step-resolution test stops at the recorded checker's Python-era answer, so the step's
+worker isn't reached in it. Not run after the replay's fixes: ferb-supervisor's other suites (run whole once before
+the critique: 335 passed, the 3 failures fixed), ferbd chat_replay and tools_context, ferb-context, the
+whole-workspace gate, ferb-daemon's and ferb-worker's suites, the apps' tests.
+
+**Replays and landing (coordinator, 2026-12-02).** On Codex gpt-5.6-luna through the counting relay, with the
+owner's own Codex sign-in read-only (FERB's was 10 days old and would have refreshed); his file unchanged throughout.
+- Run 1 (64 cases, both arms, 332 requests) found the new front door worse on a few chat cases; the slang, typo-order
+  and reply-language lines added for them were removed on the owner's word ("PLEASE REVERSE YOUR FIXES FOR THE SLANG
+  THINGY"); the "why" refusals in both arms were the stand-in's (FERB's gateway strips `why`, ferb-gateway args.rs).
+- Run 2 (37 front-door cases × 2 arms × 2, cap 10 as FERB's PLANNER_LOOKUPS): the same decision on 32; refused calls
+  5 old against 2 new; speed equal (first output about 1.8 s, a turn about 6.3 s); about 6% more input per turn.
+- The front door asked "how long?" on "…for a min- full throttle" in 9 of 47 new runs, 0 of 8 old. An independent
+  critic's fix (the ask line's condition) didn't change it (3/20); the old concierge.md with the new tool texts asked
+  1/20, so the cause was the prompt: the opener "Make only the calls a message needs, never one to say that nothing
+  needs doing" (added for fd-17, whose empty reply was the harness's 4-call cap). Without it: 1/20.
+- The task architect split a two-part ask in 17 of 17 old runs and about half the restructured; the cause was the
+  added screen line ("name that page in the goal", the case's screen showed a film page): without it 7/8. architect.md
+  is HEAD's text with only labels from two steps, the wait's fuzzy-time line and the Times section dropped.
+- The timer "5:40" is asked about more often by the new text (PRM-386's own case); gpt-6.2-sol asked the right
+  question (a countdown or a clock time), luna mostly "AM or PM".
+- Usage, for the owner: about 900 luna requests (18 M input, 83% cached) took his 5-hour Codex window 0 to 13%; on
+  gpt-6.2-sol 265 requests (10.3 M input, 76% cached) took it 20% to 95% and the old arm ran out at 100%; same speed.
+  Long browser tasks end early in a replay (an unrecorded call returns "not available").

@@ -102,8 +102,9 @@ Plans (task.plan, for work with several dependent or independent parts; null oth
 - Step kinds: do (one concrete goal); wait (one ISO time with timezone, or one exact event name with event_match: exact
   top-level field/value pairs such as task_id, so an unrelated event can't satisfy it; [] only when any occurrence
   will do); ask (a real choice for the owner, with options); converse (an outside conversation, below). Each step has a
-  unique id and explicit depends_on; independent steps run at the same time.
-- label: in a plan of three or more steps, 2-5 words saying what each step does ("Gather FERB's story"), shown as the
+  unique id and explicit depends_on; independent steps run at the same time. A wait's fuzzy time ("tonight") follows
+  the owner's stored preference or the request; if several times still fit and it matters, clarify.
+- label: in a plan of two or more steps, 2-5 words saying what each step does ("Gather FERB's story"), shown as the
   owner's checklist line; "" otherwise.
 - A do step with an input list (inputs: inventoried file paths) writes one complete note per input; a later step that
   depends on those steps reads the notes before ranking or combining. For a folder-wide request, list the folders in
@@ -139,11 +140,3 @@ Plans (task.plan, for work with several dependent or independent parts; null oth
   creates send permission beyond its stated standing_sends. conversation_changes: the owner's pause / resume /
   takeover / close of a delegated conversation, by its id, with their exact quote; a changed contact, account or topic
   needs a new conversation.
-
-Times (for "when"): never work out a date or clock time yourself; FERB computes it and shows the owner. Fill only what
-they said: in_minutes ("in 2 hours" = 120); in_days; day ("today", "tomorrow", "day_after_tomorrow", "end_of_month", a
-weekday = the next one, today included while the time is ahead, or "next_friday" = Friday of next week); date ("MM-DD",
-or "YYYY-MM-DD" with a year); time ("HH:MM" 24-hour). Every other field null. A day or date needs a time. "Every
-morning at 9": time "09:00", repeat daily. Fuzzy words ("morning", "tonight", "this weekend") follow the owner's stored
-preference or the request; if several times still fit and it matters, ask which. Never silently substitute a clock
-time.

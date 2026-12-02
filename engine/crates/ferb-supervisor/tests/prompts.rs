@@ -161,6 +161,10 @@ fn every_recorded_system_text() {
     assert_eq!(checked, 118);
 }
 
+/// The changed prompt files `system` never puts into a role's instructions: their recorded text is the file Python
+/// read (engine/fixtures/context/prompts.json), not a recorded system.
+const ASSEMBLED_ELSEWHERE: [&str; 1] = ["intro.md"];
+
 /// Each deliberate prompt change (engine/fixtures/catalog/prompt_changes.json) is in its prompt file now, its old text
 /// is gone from it, and it changes recorded texts: the recordings' other bytes are compared unchanged. A change may
 /// change an earlier change's text again.
@@ -230,6 +234,12 @@ fn the_deliberate_prompt_changes_are_the_only_ones() {
             !now.contains(old.as_str()),
             "{decision}: the old text is gone from {prompt}"
         );
+        // a prompt no role's instructions assemble (intro.md is read on its own) is in no recorded system: its old
+        // text is checked against the file Python read by ferb-context's `load_prompt_reads_as_python_does`, which
+        // undoes these changes newest first
+        if ASSEMBLED_ELSEWHERE.contains(&prompt.as_str()) {
+            continue;
+        }
         // the old text is what the recording holds once the earlier changes are made, in order (it may hold an
         // earlier change's text whole: PRM-379's checker bullets hold PRM-370's)
         assert!(

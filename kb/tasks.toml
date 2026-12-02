@@ -813,3 +813,19 @@ kind = "bug"
 status = "open"
 why = "Identity tests stall: 2-6 helpers started together by different test threads sit at _dyld_start. Fewer fresh copies made it worse (journal 323: one shared file, 6 stalls in 50 against 1 in 35). Cause unknown; Apple's launch requirement untried; the daemon starting two at once unchecked."
 decisions = ["GATE-631"]
+
+[T-1363]
+title = "Retire supervisor.md and summary.md with the paths that still reach them"
+area = "prompts"
+kind = "build"
+status = "open"
+why = "Only the Python recordings' replays and the intro.preview RPC, which FERB.app no longer calls, still read supervisor.md; summary.md only the replays. Retire or move that RPC and decide what replaces the replays' planner coverage (journal 344)."
+decisions = ["PRM-398"]
+
+[T-1364]
+title = "Say a retry of an ended task in chat, as a continue says \"Picking up …\""
+area = "orchestration"
+kind = "build"
+status = "open"
+why = "APP-1158's line is said only for a continue (control.rs resume_ended); a retry of an ended task says nothing, and the front door may not say it itself (PRM-398). The owner's words for the line come first."
+decisions = ["APP-1158", "PRM-398"]

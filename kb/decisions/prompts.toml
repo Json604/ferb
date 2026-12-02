@@ -928,7 +928,8 @@ paths = ["engine/runtime/orchestrator/prompts/supervisor.md"]
 title = "concierge.md: the front door's role, as the owner approved it"
 by = "owner"
 date = 2026-11-26
-status = "active"
+status = "superseded"
+superseded_by = "PRM-398"
 words = "ok cool, continue"
 words_source = "Owner 2026-11-26, answering the request to approve the front door's prompt draft and its six tool descriptions before they land."
 rule = "For ORCH-735. engine/runtime/orchestrator/prompts/concierge.md is the front door's role after the shared rules: answer in plain text; hand work off with one chat.dispatch_task whose ack comes first; ask a missing what, who or which with chat.ask; control tasks, reminders, schedules and memory through their tools with the owner's exact words; code says what was saved, set, started, stopped or scheduled. The six tools' descriptions are the approved draft's."
@@ -1072,3 +1073,34 @@ words = "i agree with \"Right, I checked them, and I'd do them:\" and lets do al
 words_source = "Owner 2026-11-30; the agent named this rule as needing his OK in the same message and read \"all\" as covering it, saying so."
 rule = "As PRM-386 (one short chat.ask question for a what, who, which or when nothing settles; never pick a reading and tell him after; never how or routine permission), plus: a short follow-up continues what FERB and he were just doing, without a question; a message that is only a typo or keys pressed by mistake gets a one-line reply, never a question."
 live = ["LIVE-1240"]
+
+[PRM-398]
+title = "The prompts as one set: routing list, sections, the front door's lost rules back, 4 tool texts"
+by = "owner"
+date = 2026-12-02
+status = "active"
+supersedes = ["PRM-385"]
+words = "yes to all. BUT why asking the time in cpu question is like a tooo much rookie mistake, can we replay on tehse worse to see the new results beofre merging? / ok go ahead, land it"
+words_source = "Owner 2026-12-02: the first answering the list of 28 behaviour changes (owner-list.md), the second after the replays. Earlier the same day he had the slang, typo and language lines removed."
+rule = "As PRM-385 without its last sentence. Changed prompts: the role, then sections, one bullet per rule; concierge.md starts with one routing line per kind of message. architect.md keeps its layout: labels from two steps (ORCH-785), no Times section, a line for a wait's fuzzy time. Back on the front door: PRM-309, ORCH-308, PRM-325, PRM-311, ORCH-640, PRM-355, PRM-377, PRM-378, MEM-8, MEM-419. A quote: the shortest run of his exact words for the ask. The Context budget line is FERB's. Code says what each accepted chat call did, never the front door. 4 tool texts as in catalog_additions.json."
+why = "Owner rules that lived only in supervisor.md had left the live path (ORCH-777); 2026-12-01: a misquote and three control_task refusals, the Context budget line read as his. The 2026-12-02 replay kept architect.md's layout (a two-part ask: 17/17 with it, about half restructured)."
+paths = ["engine/runtime/orchestrator/prompts", "engine/crates/ferb-gateway/src/catalog_additions.json", "engine/fixtures/catalog/prompt_changes.json"]
+untestable = "Prompt text (TEST-500); the named changes are checked by ferb-supervisor's prompts test and ferb-context's parity test, and judged by the owner's replay (scratchpad prompt-restructure/replay)."
+
+[PRM-399]
+title = "Code's own rules about a field or a refusal are said once, where the model reads them"
+by = "agent"
+date = 2026-12-02
+status = "active"
+rule = "For PRM-398, PRM-313. worker.md and verifier.md list owner_line and unconfirmed_short with the other fields; roles/fix.md states only_quoted_changed's keep rule; roles/loop.md names the probe's five fields; verifier.md's look-after-acting bullet says opening, going to or reading a page is no change, as ORCH-777's code checks; the earlier_results refusal names the conversation tag and the Result line."
+paths = ["engine/runtime/orchestrator/prompts/worker.md", "engine/runtime/orchestrator/prompts/verifier.md", "engine/runtime/orchestrator/prompts/roles/fix.md", "engine/runtime/orchestrator/prompts/roles/loop.md", "engine/crates/ferb-supervisor/src/flow/results.rs"]
+untestable = "Prompt text (TEST-500)."
+
+[PRM-400]
+title = "A prompt rewritten whole is one named change, split at its placeholder"
+by = "agent"
+date = 2026-12-02
+status = "active"
+rule = "For ENG-17, PRM-398. A prompt rewritten whole is one prompt_changes.json entry (old file, new file), split at a placeholder the assembly fills ({effects}, {capabilities}). A changed prompt no role's system assembles (intro.md) is checked by ferb-context's Python-hash parity instead (tests/prompts.rs ASSEMBLED_ELSEWHERE). A prompt whose text sits in a recorded message (scheduled.md) stays unchanged."
+paths = ["engine/fixtures/catalog/prompt_changes.json", "engine/crates/ferb-supervisor/tests/prompts.rs"]
+untestable = "A rule about fixture entries; ferb-supervisor's prompts test and ferb-context's parity test apply it."

@@ -229,8 +229,11 @@ impl Inner {
             let (found, unknown) = self.earlier(&session, std::slice::from_ref(rid));
             if !unknown.is_empty() {
                 problems.push(format!(
-                    "earlier_results {} isn't a result shown in this chat. Name a result by the id on its line \
-                     (\"Result id: …\"), or leave earlier_results empty when the task uses none.",
+                    // the hint names the forms the front door's context shows: a conversation tag and the latest
+                    // result's own line (`Result <id> (…)`); Python's named only its conversation lines' "Result id: …"
+                    "earlier_results {} isn't a result shown in this chat. Name a result by its tag (the c-number its \
+                     entry starts with) or by the id on its Result line, or leave earlier_results empty when the task \
+                     uses none.",
                     ferb_py::json::dumps_utf8(&Value::String(rid.clone()))
                 ));
             }

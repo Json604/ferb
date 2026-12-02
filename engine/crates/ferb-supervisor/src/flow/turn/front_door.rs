@@ -262,10 +262,26 @@ pub fn part_of(tool: &str, arguments: &Value) -> Result<SupervisorOutcome, Strin
     // decision: ORCH-777 — the rare fields a call left out get their "not given" value before the form's check
     let mut given = given;
     // decision: RUN-500 — a control given flat (task_id and action beside the rest, as a model may send it) is the
-    // control; the call's own control object wins
-    if tool == CONTROL && !given.contains_key("control") {
-        if let (Some(task), Some(action)) = (given.remove("task_id"), given.remove("action")) {
-            given.insert("control".into(), json!({"task_id": task, "action": action}));
+    // control; the call's own control object wins. A control object given without its task_id or action, with them
+    // beside it ({"task_id": …, "control": {"action": …, "new_goal": true}}, the replay of 2026-12-02 and live
+    // 2026-12-01 14:01), is the same one control: the flat fields fill only what the object leaves out
+    if tool == CONTROL {
+        let (task, action) = (given.remove("task_id"), given.remove("action"));
+        match given.get_mut("control") {
+            Some(Value::Object(control)) => {
+                if let Some(task) = task {
+                    control.entry("task_id").or_insert(task);
+                }
+                if let Some(action) = action {
+                    control.entry("action").or_insert(action);
+                }
+            }
+            None | Some(Value::Null) => {
+                if let (Some(task), Some(action)) = (task, action) {
+                    given.insert("control".into(), json!({"task_id": task, "action": action}));
+                }
+            }
+            Some(_) => {}
         }
     }
     with_defaults(tool, &mut given);

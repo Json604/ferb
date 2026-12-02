@@ -1206,12 +1206,12 @@ impl Inner {
                 }
             };
             if let Some(task) = candidate.task.as_mut() {
-                task.earlier_results.iter_mut().for_each(handed);
+                task.earlier_results.iter_mut().for_each(&handed);
                 if let Some(plan) = task.plan.as_mut() {
+                    // decision: ORCH-777 — a plan step names what it uses as its task does: a result, FERB's reply
+                    // by its tag, or a result's line ("Result <id>"); a step naming a reply was refused before
                     for step in plan.steps.iter_mut() {
-                        step.earlier_results
-                            .iter_mut()
-                            .for_each(|r| named(r, Named::Result));
+                        step.earlier_results.iter_mut().for_each(&handed);
                     }
                 }
             }
