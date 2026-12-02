@@ -150,6 +150,9 @@ sealed interface Sheet {
     data object Account : Sheet
     data object SignOut : Sheet
     data object DeleteAccount : Sheet
+
+    /** Terminal (kb HAND-730, PHN-857): the Mac's terminal sessions, after the phone's own unlock (TerminalModel). */
+    data object Terminal : Sheet
 }
 
 /** What pressing the microphone needs from the screen: nothing more, or Android's microphone question. */
@@ -322,6 +325,8 @@ class FerbViewModel(
     private val steady: () -> Long = { android.os.SystemClock.elapsedRealtime() },
     /** FERB's account (kb PHN-827): signed out blocks everything after the lock; pairing carries its statement. */
     private val account: AccountModel,
+    /** Terminal sessions (kb HAND-730, PHN-857): the phone library's, or none (no Terminal offered). */
+    terminals: com.ferb.app.terminal.TerminalApi = com.ferb.app.terminal.NoTerminals,
 ) : ViewModel() {
     /** FERB's alerts put away on this phone this session (kb PHN-791): hidden at once, before the Mac's next status drops
      *  them. Declared first: the constructor's first read applies a status before the properties below are made. */
@@ -416,6 +421,29 @@ class FerbViewModel(
 
     /** Show me (APP-983): the Mac's camera, pulled only while its view shows. */
     val camera = com.ferb.app.model.CameraWatch(viewModelScope, api)
+
+    /**
+     * Terminal (kb HAND-730, PHN-857): opened from the Mac tab with the phone's own unlock (the fingerprint-only key
+     * where it has one, as a saved secret, GATE-634); a key place's folder in New terminal asks for its own (PHN-121).
+     */
+    val terminal = com.ferb.app.terminal.TerminalModel(
+        viewModelScope, terminals,
+        online = api.link.map { it?.phase == LinkPhase.ONLINE && it.paired }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, false),
+        front = session.front,
+        ready = windowReady,
+        signer = { freshSigner(Why.TERMINAL) },
+        folders = { path, locked, after -> unlocker.withProof(locked, Why.FILE) { s -> api.files(path, s, after) } },
+        closed = { if (_sheet.value == Sheet.Terminal) _sheet.value = null },
+        say = { note(it) },
+        wait = wait,
+    )
+
+    /** Terminal from the Mac tab: its page at once, then the phone's prompt. */
+    fun openTerminal() {
+        if (!terminal.available.value) return
+        _sheet.value = Sheet.Terminal
+        terminal.open()
+    }
 
     init {
         viewModelScope.launch {
@@ -554,6 +582,10 @@ class FerbViewModel(
                 .collect { api.setOpen(it) }
         }
         viewModelScope.launch {
+            // Terminal's page replaced by anything else (a question's tap, signing out): Terminal closes, its grant goes
+            _sheet.collect { s -> if (s != Sheet.Terminal && terminal.view.value != null) terminal.close() }
+        }
+        viewModelScope.launch {
             // PHN-615: the lock page that came with opening or returning asks by itself, once, when the window is the
             // owner's (resumed, focused: no system sheet or other prompt over it)
             combine(windowReady, session.promptDue, _ui.map { it.gate }.distinctUntilChanged()) { ready, due, gate ->
@@ -621,6 +653,8 @@ class FerbViewModel(
                     stopListening()
                     live.stop()
                     camera.stop()
+                    // Terminal closes with the lock; the Mac ends its grant with the lock too (PHN-857)
+                    terminal.locked()
                     if (_sheet.value is Sheet.Live || _sheet.value is Sheet.Task || _sheet.value is Sheet.Settings || _sheet.value is Sheet.Days ||
                         _sheet.value is Sheet.Location || _sheet.value is Sheet.Camera || _sheet.value is Sheet.Insomnia) _sheet.value = null
                     _review.value = null

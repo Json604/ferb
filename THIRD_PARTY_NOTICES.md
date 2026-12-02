@@ -334,8 +334,9 @@ Every other sound is FERB's own, synthesised from code.
 
 The phone apps' Terminal page draws a terminal with [xterm.js](https://github.com/xtermjs/xterm.js) (`@xterm/xterm`)
 and its fit add-on (`@xterm/addon-fit`), under the MIT License, bundled unmodified as the owner's tested experiment
-bundled them (`xterm.js`, `xterm.css`, `addon-fit.js` in the iPhone app's
-`apps/ios/Packages/FerbApp/Sources/FerbAppUI/Resources/terminal`); FERB's own `index.html` beside them is FERB's.
+bundled them (`@xterm/xterm` 5.5.0's `xterm.js` and `xterm.css`, `@xterm/addon-fit` 0.10.0's `addon-fit.js`, in the iPhone
+app's `apps/ios/Packages/FerbApp/Sources/FerbAppUI/Resources/terminal` and the Android app's
+`apps/android/app/src/main/assets/terminal`); FERB's own `index.html` beside them is FERB's.
 
 Copyright (c) 2014 The xterm.js authors. All rights reserved.
 Copyright (c) 2012-2013, Christopher Jeffrey (MIT License)

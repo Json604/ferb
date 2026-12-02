@@ -46,7 +46,7 @@ class MainActivity : ComponentActivity() {
                 FerbViewModel(a.api, a.session, a.prefs, a::screenLockSet, corpus, createSavedStateHandle(), a.local,
                     locator = AndroidLocator(a), coarse = a.sensors.coarse, say = a::getString, locationAnswered = a.notifier::locationAnswered,
                     voice = AndroidSpeech(a), micAllowed = { a.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED },
-                    account = a.account)
+                    account = a.account, terminals = a.terminals)
             }
         }
     }
@@ -236,6 +236,7 @@ class MainActivity : ComponentActivity() {
                 Why.INSOMNIA -> R.string.prompt_insomnia_subtitle
                 Why.LOCK_OFF -> R.string.prompt_lock_off_subtitle
                 Why.SECRET -> R.string.prompt_secret_subtitle
+                Why.TERMINAL -> R.string.prompt_terminal_subtitle
             }
             return app.phone.signer(this@MainActivity, kind, PromptText(getString(title), getString(subtitle), cancel = getString(R.string.prompt_cancel)))
         }

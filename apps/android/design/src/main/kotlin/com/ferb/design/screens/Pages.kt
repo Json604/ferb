@@ -273,6 +273,8 @@ fun MacPage(
     onStopAll: (() -> Unit)? = null,
     /** Not from the lab: a card above the rows (FERB may use the Mac's screen until the owner is back, PHN-611). */
     notice: (@Composable () -> Unit)? = null,
+    /** Not from the lab: rows of the app's own above "Stop everything" (Terminal, kb PHN-857), each with its divider. */
+    more: (@Composable () -> Unit)? = null,
 ) {
     val ink = LocalSkyInk.current
     Column(Modifier.fillMaxSize()) {
@@ -290,6 +292,7 @@ fun MacPage(
             Divide()
             CardRow("FERB's settings", "Each change asks for your fingerprint", onClick = onSettings, leading = { RowIcon(FerbIcons.sliders) }, trailing = { Opens() })
             Divide()
+            more?.invoke()
             CardRow("Stop everything on the Mac", danger = true, onClick = onStopAll, leading = { RowIcon(FerbIcons.stopCircle, danger = true) })
         }
     }

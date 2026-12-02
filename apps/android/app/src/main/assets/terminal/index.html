@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<!--
+  FERB's terminal on the phone (kb HAND-730, PHN-857; T-1367): the owner's tested experiment's page with the Mac's
+  frames split as FERB's link sends them (attached → reset, the replay's pieces, replayed) and FERB's black ground.
+  Kept from the experiment, each a trap it hit: bytes go to term.write as a Uint8Array (a UTF-8 sequence split between
+  two frames never turns to mojibake), the symbol fonts at the end of fontFamily (Claude Code's ⏵⏵), disableStdin and a
+  read-only helper textarea (the phone's keyboard stays on the app's own field), pinch to zoom, a swipe in a full-screen
+  program as arrow keys, a tap that brings the keyboard, and the fixed width of Mac Width.
+  Offline: xterm.js is @xterm/xterm 5.5.0 (lib/xterm.js, css/xterm.css) and addon-fit.js is @xterm/addon-fit 0.10.0,
+  both MIT (THIRD_PARTY_NOTICES.md).
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <link rel="stylesheet" href="xterm.css" />
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000000;
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+    #terminal-wrap {
+      width: 100%;
+      height: 100%;
+      padding: 6px 6px 4px 8px;
+      overflow-x: auto;
+      overflow-y: hidden;
+    }
+    #terminal {
+      width: 100%;
+      height: 100%;
+    }
+    .xterm-viewport::-webkit-scrollbar {
+      width: 4px;
+    }
+    .xterm-viewport::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.18);
+      border-radius: 2px;
+    }
+  </style>
+</head>
+<body>
+  <div id="terminal-wrap">
+    <div id="terminal"></div>
+  </div>
+
+  <script src="xterm.js"></script>
+  <script src="addon-fit.js"></script>
+  <script>
+    (function () {
+      let currentFontSize = 12;
+      let fixedCols = null; // null = auto-fit phone width; number = preserve Mac width
+
+      const term = new Terminal({
+        fontFamily: "'JetBrains Mono', 'Droid Sans Mono', monospace, 'Noto Sans Symbols 2', 'Noto Sans Symbols', 'Noto Color Emoji', sans-serif",
+        fontSize: currentFontSize,
+        lineHeight: 1.18,
+        cursorBlink: true,
+        cursorStyle: 'bar',
+        scrollback: 6000,
+        allowProposedApi: true,
+        disableStdin: true,
+        convertEol: false,
+        theme: {
+          background: '#000000',
+          foreground: '#E6EDF3',
+          cursor: '#FFFFFF',
+          cursorAccent: '#000000',
+          selectionBackground: 'rgba(255, 255, 255, 0.28)',
+          black: '#161B22',
+          red: '#FF7B72',
+          green: '#3FB950',
+          yellow: '#D29922',
+          blue: '#58A6FF',
+          magenta: '#BC8CFF',
+          cyan: '#39C5CF',
+          white: '#C9D1D9',
+          brightBlack: '#6E7681',
+          brightRed: '#FFA198',
+          brightGreen: '#56D364',
+          brightYellow: '#E3B341',
+          brightBlue: '#79C0FF',
+          brightMagenta: '#D2A8FF',
+          brightCyan: '#56D4DD',
+          brightWhite: '#FFFFFF'
+        }
+      });
+
+      const fitAddon = new FitAddon.FitAddon();
+      term.loadAddon(fitAddon);
+
+      const container = document.getElementById('terminal');
+      const wrap = document.getElementById('terminal-wrap');
+      term.open(container);
+
+      // Prevent hidden textarea from popping up WebView IME unexpectedly
+      const helperTextarea = container.querySelector('.xterm-helper-textarea');
+      if (helperTextarea) {
+        helperTextarea.setAttribute('readonly', 'readonly');
+        helperTextarea.setAttribute('tabindex', '-1');
+      }
+
+      function b64ToUint8Array(b64) {
+        const bin = atob(b64);
+        const len = bin.length;
+        const bytes = new Uint8Array(len);
+        for (let i = 0; i < len; i++) {
+          bytes[i] = bin.charCodeAt(i);
+        }
+        return bytes;
+      }
+
+      function recomputeFit(forceNotify) {
+        try {
+          if (fixedCols && fixedCols > 0) {
+            const dims = fitAddon.proposeDimensions();
+            const rows = (dims && dims.rows) ? Math.max(10, dims.rows) : 28;
+            const charWidth = Math.max(6, currentFontSize * 0.62);
+            container.style.width = Math.ceil(fixedCols * charWidth + 24) + 'px';
+            term.resize(fixedCols, rows);
+          } else {
+            container.style.width = '100%';
+            fitAddon.fit();
+          }
+          if (window.AndroidBridge && (forceNotify || !fixedCols)) {
+            window.AndroidBridge.onTerminalResize(term.cols, term.rows);
+          }
+        } catch (e) {}
+      }
+
+      let resizeTimer = null;
+      const ro = new ResizeObserver(() => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => recomputeFit(false), 60);
+      });
+      ro.observe(wrap);
+
+      // Two-finger pinch zoom + single-finger alternate-screen TUI scroll + tap-to-focus keyboard!
+      let pinchStartDist = null;
+      let pinchStartFont = currentFontSize;
+      let altSwipeY = null;
+      let altAccum = 0;
+      let tapStartX = null;
+      let tapStartY = null;
+      let tapStartTime = 0;
+      let tapMoved = false;
+
+      wrap.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 2) {
+          altSwipeY = null;
+          tapStartX = null;
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          pinchStartDist = Math.hypot(dx, dy);
+          pinchStartFont = currentFontSize;
+        } else if (e.touches.length === 1) {
+          tapStartX = e.touches[0].clientX;
+          tapStartY = e.touches[0].clientY;
+          tapStartTime = Date.now();
+          tapMoved = false;
+          if (term.buffer.active.type === 'alternate') {
+            altSwipeY = e.touches[0].clientY;
+            altAccum = 0;
+          } else {
+            altSwipeY = null;
+          }
+        }
+      }, { passive: true });
+
+      wrap.addEventListener('touchmove', (e) => {
+        if (e.touches.length === 1 && tapStartX !== null) {
+          const moveDist = Math.hypot(e.touches[0].clientX - tapStartX, e.touches[0].clientY - tapStartY);
+          if (moveDist > 12) {
+            tapMoved = true;
+          }
+        }
+        if (e.touches.length === 2 && pinchStartDist) {
+          tapMoved = true;
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          const dist = Math.hypot(dx, dy);
+          const ratio = dist / pinchStartDist;
+          const next = Math.max(8, Math.min(20, Math.round(pinchStartFont * ratio * 2) / 2));
+          if (next !== currentFontSize) {
+            currentFontSize = next;
+            term.options.fontSize = currentFontSize;
+            recomputeFit(true);
+          }
+        } else if (e.touches.length === 1 && altSwipeY !== null && term.buffer.active.type === 'alternate') {
+          const dy = e.touches[0].clientY - altSwipeY;
+          altSwipeY = e.touches[0].clientY;
+          altAccum += dy;
+          const step = 22;
+          while (Math.abs(altAccum) >= step) {
+            if (altAccum > 0) {
+              if (window.AndroidBridge) window.AndroidBridge.onInput('\x1b[A');
+              altAccum -= step;
+            } else {
+              if (window.AndroidBridge) window.AndroidBridge.onInput('\x1b[B');
+              altAccum += step;
+            }
+          }
+        }
+      }, { passive: true });
+
+      wrap.addEventListener('touchend', () => {
+        if (tapStartX !== null && !tapMoved && (Date.now() - tapStartTime) < 300) {
+          if (window.AndroidBridge && window.AndroidBridge.onTerminalTap) {
+            window.AndroidBridge.onTerminalTap();
+          }
+        }
+        pinchStartDist = null;
+        altSwipeY = null;
+        tapStartX = null;
+      }, { passive: true });
+
+      window.TermApi = {
+        // `attached` and `reset` from the Mac: a clean terminal; the replay follows in pieces
+        reset: function () {
+          term.reset();
+        },
+        writeB64: function (b64) {
+          if (!b64) return;
+          term.write(b64ToUint8Array(b64));
+        },
+        // the replay is all written: to the bottom once xterm has read it, then fit (the experiment's after-replay)
+        replayed: function () {
+          term.write(new Uint8Array(0), () => {
+            term.scrollToBottom();
+          });
+          setTimeout(() => recomputeFit(true), 40);
+        },
+        setFontSize: function (sz) {
+          currentFontSize = Math.max(8, Math.min(20, sz));
+          term.options.fontSize = currentFontSize;
+          recomputeFit(true);
+        },
+        adjustFontSize: function (delta) {
+          currentFontSize = Math.max(8, Math.min(20, currentFontSize + delta));
+          term.options.fontSize = currentFontSize;
+          recomputeFit(true);
+        },
+        setFixedCols: function (colsOrZero) {
+          fixedCols = (colsOrZero && colsOrZero > 0) ? colsOrZero : null;
+          recomputeFit(true);
+        },
+        scrollToBottom: function () {
+          term.scrollToBottom();
+        },
+        fitNow: function () {
+          recomputeFit(true);
+        }
+      };
+
+      setTimeout(() => {
+        recomputeFit(true);
+        if (window.AndroidBridge) {
+          window.AndroidBridge.onReady(term.cols, term.rows);
+        }
+      }, 50);
+    })();
+  </script>
+</body>
+</html>

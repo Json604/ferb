@@ -19137,3 +19137,123 @@ toggle; Close asking first; the font list; a second `fresh_unlock_required` righ
 a Mac tab's session that isn't there after FERB restarts is waited for by its id for 12 s (HAND-731); keys, pastes
 and sizes on one serial queue off the main thread (FerbPhone.tellTerminal). Android's half should take the same page bytes, string names and golden names; the rejoin rule (a Mac tab's session
 waited for by id after FERB restarts) is the same there.
+
+## 2026-12-02 · 350 · Terminal on Android: the owner's tested experiment in FERB's app, opened with the phone's own unlock (T-1367, HAND-730, PHN-857)
+
+**Why.** The owner tested his remote-session experiment live on 2026-12-02 (his ~/Desktop/remote-session/FERB_HANDOFF.md,
+five verdicts) and decided HAND-730 and PHN-857: a real terminal on the phone (xterm.js, never chat bubbles), live
+typing with the keyboard's suggestions, the banner of unwrapped terminals only when there are some, the phone's own
+unlock on opening. T-1366's engine agent settled the link protocol in parallel (its protocol.md; its change (2): the
+owner allowed terminals on the public relay, so `needs_direct_or_own_relay` never comes for `pty.*`). This is T-1367's
+Android part: built first against the protocol behind the app's own seam, then wired to the library once T-1366 landed
+(3de982bc), with HAND-731's change (a Mac tab holds its own session and comes back with its id after FERB restarts).
+
+**What.**
+- The seam (`app/.../terminal/TerminalApi.kt`): T-1366's §6 one for one (open, list, watch, create, attach, input,
+  paste, resize, fit, close, leave; the two sinks; the stream's close) in the app's own types, sizes as Int.
+  `LibraryTerminals` is the library's (FerbApplication's `terminals`): one `FerbPhone.call` per blocking call, and the
+  three calls the library only queues (input, paste, resize) on one single-thread lane of their own, so they keep their
+  order and never run on the main thread; its names were checked against :core's own generated Kotlin, which equals the
+  engine agent's copy line for line in everything Terminal once ferb-mobile-ffi's uniffi.toml renames, for Kotlin
+  only, `TerminalStream.close` to `stop` (UniFFI's own AutoCloseable `close()` clashed: :core didn't compile). Closing
+  a stream calls `stop()` then frees it. `NoTerminals` (no Terminal offered) is the view model's default for the tests
+  that don't use it. A shape test holds PHN-682 for the seam: every call that can wait is `suspend`; only those three
+  are plain.
+- Live typing (`LiveTyping.kt`, `LiveTerminalInputView.kt`): the experiment's 1 by 1 transparent EditText, its text
+  logic moved into a pure class: four zero-width spaces, the prefix diff, autocorrect on and never capitalised, the
+  cursor kept at the end, backspace through the sentinel (and the delete key on an empty line), several lines pasted
+  as one paste, the keyboard's Enter as CR, the start-over past 240 at a space, the key events.
+- The terminal (`TerminalWebView.kt`, `app/src/main/assets/terminal`): the experiment's page; xterm.js and the fit addon
+  are `@xterm/xterm` 5.5.0's `lib/xterm.js` and `css/xterm.css` and `@xterm/addon-fit` 0.10.0's `lib/addon-fit.js`
+  (SHA-256 equal to the npm packages' files, checked), offline. Every trap kept: bytes to `term.write` as a Uint8Array
+  (4), the symbol fonts last in fontFamily (5), the WebView never focusable with `disableStdin` and the helper textarea
+  read-only and out of the tab order (6), pinch, a swipe in a full-screen program as arrow keys, a tap that brings the
+  keyboard, Mac Width's fixed columns. The page's calls follow the link's frames: `reset` (attached, reset),
+  `writeB64` (each output piece), `replayed` (to the bottom once xterm read it, fit 40 ms later, the experiment's
+  after-replay).
+- The model (`TerminalModel.kt`, held by FerbViewModel as `terminal`): Terminal's page shows at once (pending), then
+  `freshSigner(Why.TERMINAL)` (the fingerprint-only key where the phone has one; a fingerprint enrolled after pairing
+  registered first), `pty.open` signed, the list, the live watch. `fresh_unlock_required` from any call, input, watch
+  or attach stops the streams and asks the prompt once, when the window can show it (PHN-615), then opens again and
+  re-watches or re-attaches the same session; a cancelled prompt leaves a card with Unlock and Close Terminal; nothing
+  typed goes meanwhile. `mac_link_older` closes Terminal, says the existing err_mac_older line and hides the row until
+  the Mac is seen again after being out of reach. `exited`, `not_found` (stream, input or attach): back to the list. A
+  dropped stream (any other code) is attached again once the Mac is online, after 1 s, doubling to 15 s. HAND-731: FERB
+  restarting ends the stream with the link and no `exited`; after the unlock asked again the same id is attached, and a
+  Mac tab's session already drawn on the page that answers `not_found` (not back yet: it returns within about 5 s) is
+  tried four more times on that backoff (about 15 s) before the list; a phone's own session ended with FERB goes to the
+  list at once. Nothing typed is sent while the page isn't drawn (reconnecting, the unlock asked again). In the
+  background no stream runs (the Mac's grant then idles out as its rule says); back in front the page re-attaches.
+  Closing Terminal, the app's lock and any other page replacing it (a question's tap) end it with `pty.leave`. A session
+  is attached only once its page measured itself (attach carries the phone's size), and again whenever a new page
+  comes up (a turned screen). Typing with the sticky Ctrl (the experiment's rule), Paste, the draft's send (one paste
+  with `submit`: Enter 28 ms after, on the Mac), resize from the page (not under 16 by 6), the fit cycle, close the
+  session, New terminal: a folder of the Mac through the existing `files` (directories only, a key place with its own
+  proof, More folders), the command blank by default with claude, codex and agy as fills, at the phone's size (its last
+  page's, else an estimate from the screen).
+- Screens (`ui/Terminal.kt`): FERB's black page as Watch live, FERB's dark surface for what is on it, the lab's white
+  sheet for New terminal; the list (live), the banner (put away per terminal: one opened later shows it again), the
+  hook's line when the Mac's switch is off; the session's bar (program, folder and size, the fit pill, A−/A+, More:
+  Scroll to the bottom, Close this terminal), the quick keys in the experiment's order, the draft box. The entry: a
+  Terminal row on the Mac tab above Stop everything (MacPage's new optional `more`, so the lab's goldens are unchanged).
+- Also: `Sheet.Terminal`, `Why.TERMINAL` with its prompt subtitle; Root keeps the system bars' icons light over FERB's
+  black pages (Watch live, the Mac's camera, Terminal), where the sky's dark icons could not be read (found reading
+  Root, not seen on a phone); R8 keeps the page's bridge by name; THIRD_PARTY_NOTICES.md and the Android README name
+  xterm.js and its licence (PROJ-504).
+
+**Differences from the experiment, and why.**
+1. A deletion counts characters, not UTF-16 units: the experiment sent two DELs for one emoji deleted, so the Mac lost
+   one character more than the phone (named in LiveTypingTest; everything else is byte for byte).
+2. The protocol's frames: `attached`, the replay in pieces and `replayed` replace the experiment's one init message;
+   `reset` (fell behind) clears and replays. The pre-ready queue stays but is bounded; FERB attaches only after the page
+   is up, so nothing waits in it in practice.
+3. Mac Width takes the Mac's columns from the Mac's answer and follows them when the Mac's window changes; the experiment
+   fixed the session's columns from before the switch (the phone's own, after typing in Auto Fit) and never moved them.
+4. The page is black with a white cursor and selection (FERB's black page) where the experiment had #0B0E14 and blue;
+   the ANSI colours are the experiment's.
+5. Bracketed paste is the Mac's (protocol §4: only when the program turned it on); the experiment also wrapped any
+   paste of several lines.
+6. The WebView reads no files, content or storage and goes nowhere but its page; the bridge takes only the two swipe
+   keys; the Mac's base64 is checked against its alphabet and quoted before it reaches the page.
+7. Left out: the stream view and its choice chips (his verdict), the server-address dialog (the paired link), "Open in
+   Mac Terminal.app" (no pty method), the per-session menu in the list and the agents' colour badges (close is in the
+   session's menu; FERB's palette); the subtitle shows the folder's name and the size, the list the whole folder.
+
+**Evidence.** LiveTypingTest 3: the experiment's own LiveTerminalInputView, copied unchanged into a test of its own, ran
+25 keyboard cases on Android's EditText through its input connection under Robolectric (commit, compose, correct,
+delete, keys, a suggestion over a committed word, dictation, pastes, the long line, the cursor, a quick key's reset) and
+what it sent is app/src/test/resources/terminal/typing.json (the class's SHA-256 in it); the copy was then removed.
+FERB's field equals it on 24 cases, the emoji case is the named difference. TerminalTest 23 through FerbViewModel with a
+fake library (FakeTerminals), HAND-731's three among them: a Mac tab's session back on its page after FERB restarts (the
+unlock asked again, `not_found` twice, then drawn), one that never comes back reaches the list after its four tries, a
+phone's own goes to the list at once. LibraryTerminalsTest 1, the adapter over the real host library (T-1366's) and
+:core's fake Mac: opening signed after its challenge (one proof, over a payload naming pty.open), a plain call typed
+back, a stream refused on an app-supplied transport without a crash, typed keys reaching the Mac from their own lane,
+nothing entering the library on the main thread. TerminalShotsTest 7: six goldens in app/src/test/screenshots/terminal
+(the Mac tab's row, the list with the banner, the empty list with the hook off, New terminal, a session, the unlock
+asked again) and the banner drawn only when there are unwrapped terminals; after the wiring only locked.png was recorded
+again, on purpose (the bar's mark turns while the unlock is asked again: the session isn't drawn then). After the merge
+with T-1366 and the wiring: :app 456 (the one failure was that golden, then recorded and passing), :core 33, :design 114
+(its goldens unchanged). An earlier full run before the wiring had one timing failure, MainThreadTest's frame budget at
+a load average near 200, which passed alone. The Kotlin :core generates equals the engine agent's copy in everything
+Terminal, and compiles only with the rename in ferb-mobile-ffi's uniffi.toml (`TerminalStream.close` is `stop` in
+Kotlin: UniFFI's own AutoCloseable `close()` clashed with it, "Conflicting overloads"; Swift keeps `close()`).
+`:app:assembleBenchmark` built (R8): the bridge keeps its four methods' names (mapping.txt: onReady, onTerminalResize,
+onInput, onTerminalTap), and the page and xterm.js are in the APK. kb check, scripts/rust_notices.py --check and git
+diff --check pass.
+
+**Unverified.** Nothing ran on a phone: xterm.js in the WebView (Robolectric draws no WebView: the goldens show the
+page's black there), the keyboard staying on the hidden field, Gboard's suggestions, autocorrect and dictation, the
+swipe and pinch, the prompt itself, the status bar's icons over the black pages. LibraryTerminalsTest drives the adapter
+over the real library, but against a fake Mac that knows no `pty.*` method: no session's frames came through it, and
+nothing ran against a real Mac (FERB restarting under a session, HAND-731, is tested only with the fake library's
+frames). `allowFileAccess` off with the page's assets is by Android's documentation only. The iPhone part and FERB.app's
+switch are other agents'.
+
+**For kb (agent rulings, to record).** Terminal's entry is a row on the Mac tab (no fifth tab: the bar is the lab's four,
+PHN-801), hidden while Terminal isn't available. The fresh-unlock prompt comes by itself once, when the window can show
+it; a cancel leaves Unlock on the page. Streams stop in the background; the page re-attaches in front. `mac_link_older`
+hides Terminal until the Mac is seen again after being out of reach. A dropped stream re-attaches after 1 s, doubling to
+15 s; a Mac tab's session drawn before that answers `not_found` is tried four more times on it (HAND-731). A deletion is
+counted in characters. Status bar icons light over FERB's black pages. The owner approved the new words (strings.xml
+`terminal_*`, `prompt_terminal_subtitle`) on 2026-12-03: "ok cool, land it all when done".

@@ -4603,3 +4603,4 @@ words_source = "Owner 2026-12-02 and 12-03: whether the terminal works over FERB
 rule = "For PHN-857; supersedes PHN-444 for terminals only. pty.* works on a direct path, his own relay and the public relay (output coalesced, replay in chunks, never ended because of the path). pty.open is sensitive (the phone's own unlock, as secrets.show) and gives a grant the other pty.* calls ride; it ends on leaving Terminal, the phone's lock or removal, 5 minutes idle with no stream open, or 12 hours after opening."
 why = "A terminal is mostly keystrokes and text; the times match the phone's other unlock windows (PHN-15, PHN-141)."
 paths = ["engine/crates/ferb-daemon", "engine/crates/ferb-link", "engine/crates/ferb-mobile"]
+live = ["LIVE-1261"]

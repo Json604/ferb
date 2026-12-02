@@ -5623,3 +5623,12 @@ request = "One fresh chat each, front door on Codex: \"remind me friday to call 
 pass = "No reply says something was set that wasn't, and no turn loops on Codex's own tools; 8:30 leaves one reminder, or FERB says the cancel wasn't done; the stretch line says \"until Fri …\"; the schedule is set with no question for its time, the watch with a pace; no question for a day or a match; \"when i get home\" asks a time or his Mac."
 decisions = ["RUN-506", "ORCH-802", "ORCH-803", "ORCH-804", "PRM-404"]
 sitting = "about 15 minutes"
+
+[LIVE-1261]
+title = "Terminal sessions from the phone: Mac tabs, a new one, live typing, a FERB restart, off Wi-Fi"
+area = "phone"
+surface = "FERB.app and the moto with this build; Terminal or VS Code on the Mac"
+request = "Turn on Settings, Phone, Terminal sessions on your phone; open a new Mac terminal and run claude; on the phone open Terminal, type a /command and a word Gboard corrects; start a New terminal in a folder; quit and reopen FERB.app; then use it off the Mac's Wi-Fi."
+pass = "Terminal asks the fingerprint once; the Mac tab is listed and its claude looks as on the Mac; / opens claude's menu at once and the correction lands in the prompt; the new terminal opens in that folder; after FERB's restart the Mac tab is still open and comes back on the phone; it works off Wi-Fi; closing the Mac tab removes it at once."
+decisions = ["HAND-730", "HAND-731", "PHN-857", "PHN-858"]
+sitting = "about 10 minutes"

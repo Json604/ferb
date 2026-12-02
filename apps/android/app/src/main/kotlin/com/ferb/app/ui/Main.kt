@@ -1111,6 +1111,8 @@ private fun Mac(vm: FerbViewModel, ui: UiState, waiting: PhoneTab?, onTab: (Phon
         !online -> l?.problem?.detail
         else -> null
     }
+    // Terminal (kb HAND-730, PHN-857): while this build and the Mac's FERB have it
+    val terminal by vm.terminal.available.collectAsState()
     MacPage(
         kind, macName = name, ownRelay = l?.ownRelayUrl?.let(::host), status = status, note = note, name = if (!online) name else null,
         waiting = waiting, onTab = onTab, onProfile = onProfile,
@@ -1119,6 +1121,7 @@ private fun Mac(vm: FerbViewModel, ui: UiState, waiting: PhoneTab?, onTab: (Phon
         onSettings = { vm.openSettings() },
         onStopAll = { vm.show(Sheet.StopAll) },
         notice = macNotices(vm, ui),
+        more = if (terminal) ({ TerminalRow(vm::openTerminal) }) else null,
     )
 }
 

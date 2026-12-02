@@ -5,8 +5,8 @@ the order agreed in that conversation; each item's what and why is in its task o
 (a finished item is struck from here in the commit that finishes it).
 
 ## 0. Next (owner, 2026-12-02)
-1. Terminal sessions on the phone (HAND-730, PHN-857; his handoff ~/Desktop/remote-session/FERB_HANDOFF.md): T-1366
-   the engine and the phone link, then T-1367 Android, iPhone and FERB.app's switch.
+1. Terminal sessions on the phone (HAND-730, HAND-731, PHN-857, PHN-858): built on the engine, Android, iPhone and
+   FERB.app's switch (journal 349-351); his live check on the Mac and the moto.
 Dropped by the owner the same day: the Codex CLI discussion ("its just unsolvable") and the Yes/No card kept open
 (ORCH-801, T-1365).
 

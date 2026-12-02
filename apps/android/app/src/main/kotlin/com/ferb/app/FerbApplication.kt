@@ -48,6 +48,10 @@ class FerbApplication : Application() {
     lateinit var sensors: DeviceSensors
         private set
 
+    /** Terminal sessions (kb HAND-730, HAND-731, PHN-857): the phone library's (T-1366's open_terminal … leave_terminal). */
+    lateinit var terminals: com.ferb.app.terminal.TerminalApi
+        private set
+
     /** FERB's account on this phone (kb PHN-827): sealed under its own Keystore key, read once at the start. */
     lateinit var account: com.ferb.app.model.AccountModel
         private set
@@ -89,6 +93,7 @@ class FerbApplication : Application() {
         scope.launch { account.load() }
         phone = FerbPhone.create(this)
         api = LibraryPhone(phone)
+        terminals = com.ferb.app.terminal.LibraryTerminals(phone)
         signals = AndroidSignals(this, phone)
         signals.stayConnected = prefs.stayConnected && StayConnectedService.running
         notifier = Notifier(this, api, prefs, session)

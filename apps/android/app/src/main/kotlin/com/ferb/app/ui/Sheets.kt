@@ -202,6 +202,8 @@ fun Sheets(vm: FerbViewModel, ui: UiState, sheet: Sheet?, insets: PhoneInsets, h
         Sheet.Account -> AccountSheet(vm, ui, insets, close)
         Sheet.SignOut -> SignOutSheet(vm, ui, insets)
         Sheet.DeleteAccount -> DeleteAccountSheet(vm, ui, insets)
+        // the Mac's terminals, full screen on FERB's black (kb HAND-730, PHN-857)
+        Sheet.Terminal -> TerminalScreen(vm, insets)
     }
 }
 

@@ -7,6 +7,12 @@ cdylib_name = "ferb_mobile_ffi"
 android = true
 kotlin_target_version = "2.2.21"
 
+# Kotlin only: every UniFFI object is AutoCloseable with a close() of its own (it frees the handle), so an exported
+# method named close() clashes with it ("Conflicting overloads": :core didn't compile). In Kotlin TerminalStream's close
+# is stop(), as PreviewWatch's is; Swift keeps close().
+[bindings.kotlin.rename]
+"TerminalStream.close" = "stop"
+
 [bindings.swift]
 module_name = "FerbMobile"
 ffi_module_name = "FerbMobileFFI"

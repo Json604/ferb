@@ -69,7 +69,8 @@ interface TransferListener { fun progress(done: ULong, of: ULong); fun accepted(
 interface PreviewSink { fun frame(frame: PreviewFrame); fun ended(code: String?, detail: String?) }
 // terminal sessions (HAND-730, PHN-857; T-1366): the protocol is engine/JOURNAL.md 349's; link level 7
 m.openTerminal(signer: Signer): TerminalList        // pty.open, signed: give the fingerprint key's signer (as showSecret)
-m.terminalList(): TerminalList; m.watchTerminals(sink: TerminalListSink): TerminalStream   // .close()
+m.terminalList(): TerminalList; m.watchTerminals(sink: TerminalListSink): TerminalStream   // .stop() (Swift: .close();
+                                                                // Kotlin's close() is the handle's own: uniffi.toml renames)
 m.createTerminal(cwd: String?, command: String?, cols: UShort, rows: UShort): TerminalSession
 m.attachTerminal(id, cols: UShort, rows: UShort, sink: TerminalSink): TerminalStream
 m.terminalInput(id, text); m.terminalPaste(id, text, submit: Boolean); m.terminalResize(id, cols, rows)  // queue, return at once

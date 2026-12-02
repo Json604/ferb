@@ -106,7 +106,10 @@ fun FerbRoot(vm: FerbViewModel, activity: MainActivity) {
     val insets = remember(top, density, navBars, keyboard) {
         PhoneInsets.live(top) { with(density) { max(navBars.getBottom(this).toDp(), keyboard.getBottom(this).toDp()) } }
     }
-    val light = moment.ink.topIsDark
+    // a page of FERB's black over the sky (Watch live, the Mac's camera, Terminal) keeps the system bars' icons light,
+    // whatever the sky behind it: dark icons on that black could not be read
+    val black = sheet is Sheet.Live || sheet == Sheet.Camera || sheet == Sheet.Terminal
+    val light = moment.ink.topIsDark && !black
     SideEffect { activity.lightBars(light) }
     val stay = rememberStayConnected(activity, vm)
     val askNotifications = rememberNotificationAsk(activity, vm)

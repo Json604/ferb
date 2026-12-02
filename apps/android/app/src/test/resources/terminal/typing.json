@@ -1,0 +1,654 @@
+{
+ "source": "The owner's tested experiment (his remote-session, android/.../ui/LiveTerminalInputView.kt, SHA-256 f0b16659757bcf584da6a906d58292fc5d46a6f03fd0f2088e58ee6802dc19f5), run unchanged on Android's own EditText under Robolectric on 2026-12-02 (T-1367): each case's steps through the field's input connection or as key presses, and what the field sent. Recorded once from that class; changed only as a named difference in LiveTypingTest, never rewritten from FERB's code.",
+ "cases": [
+  {
+   "name": "letters as typed",
+   "steps": [
+    {
+     "commit": "l"
+    },
+    {
+     "commit": "s"
+    }
+   ],
+   "out": [
+    {
+     "send": "l"
+    },
+    {
+     "send": "s"
+    }
+   ]
+  },
+  {
+   "name": "a word composed, corrected on space (phoen to phone)",
+   "steps": [
+    {
+     "compose": "p"
+    },
+    {
+     "compose": "ph"
+    },
+    {
+     "compose": "pho"
+    },
+    {
+     "compose": "phoe"
+    },
+    {
+     "compose": "phoen"
+    },
+    {
+     "commit": "phone"
+    },
+    {
+     "commit": " "
+    }
+   ],
+   "out": [
+    {
+     "send": "p"
+    },
+    {
+     "send": "h"
+    },
+    {
+     "send": "o"
+    },
+    {
+     "send": "e"
+    },
+    {
+     "send": "n"
+    },
+    {
+     "send": "\u007f\u007f"
+    },
+    {
+     "send": "ne"
+    },
+    {
+     "send": " "
+    }
+   ]
+  },
+  {
+   "name": "a correction and its space in one commit (phoen to phone )",
+   "steps": [
+    {
+     "compose": "p"
+    },
+    {
+     "compose": "ph"
+    },
+    {
+     "compose": "pho"
+    },
+    {
+     "compose": "phoe"
+    },
+    {
+     "compose": "phoen"
+    },
+    {
+     "commit": "phone "
+    }
+   ],
+   "out": [
+    {
+     "send": "p"
+    },
+    {
+     "send": "h"
+    },
+    {
+     "send": "o"
+    },
+    {
+     "send": "e"
+    },
+    {
+     "send": "n"
+    },
+    {
+     "send": "\u007f\u007f"
+    },
+    {
+     "send": "ne "
+    }
+   ]
+  },
+  {
+   "name": "a suggestion tapped after the space (teh to the)",
+   "steps": [
+    {
+     "commit": "teh"
+    },
+    {
+     "commit": " "
+    },
+    {
+     "region": [
+      4,
+      7
+     ]
+    },
+    {
+     "commit": "the"
+    }
+   ],
+   "out": [
+    {
+     "send": "teh"
+    },
+    {
+     "send": " "
+    },
+    {
+     "send": "\u007f\u007f\u007f"
+    },
+    {
+     "send": "he "
+    }
+   ]
+  },
+  {
+   "name": "backspace while composing",
+   "steps": [
+    {
+     "compose": "hel"
+    },
+    {
+     "compose": "he"
+    },
+    {
+     "finish": true
+    }
+   ],
+   "out": [
+    {
+     "send": "hel"
+    },
+    {
+     "send": "\u007f"
+    }
+   ]
+  },
+  {
+   "name": "backspace inside a word",
+   "steps": [
+    {
+     "commit": "hello"
+    },
+    {
+     "delete": 1
+    }
+   ],
+   "out": [
+    {
+     "send": "hello"
+    },
+    {
+     "send": "\u007f"
+    }
+   ]
+  },
+  {
+   "name": "backspace through the sentinel, again and again",
+   "steps": [
+    {
+     "delete": 1
+    },
+    {
+     "delete": 1
+    },
+    {
+     "delete": 1
+    }
+   ],
+   "out": [
+    {
+     "send": "\u007f"
+    },
+    {
+     "send": "\u007f"
+    },
+    {
+     "send": "\u007f"
+    }
+   ]
+  },
+  {
+   "name": "backspace after a word reaches the sentinel",
+   "steps": [
+    {
+     "commit": "ab"
+    },
+    {
+     "delete": 1
+    },
+    {
+     "delete": 1
+    },
+    {
+     "delete": 1
+    },
+    {
+     "delete": 1
+    }
+   ],
+   "out": [
+    {
+     "send": "ab"
+    },
+    {
+     "send": "\u007f"
+    },
+    {
+     "send": "\u007f"
+    },
+    {
+     "send": "\u007f"
+    },
+    {
+     "send": "\u007f"
+    }
+   ]
+  },
+  {
+   "name": "the delete key on an empty line",
+   "steps": [
+    {
+     "key": "DEL"
+    },
+    {
+     "key": "DEL"
+    }
+   ],
+   "out": [
+    {
+     "send": "\u007f"
+    },
+    {
+     "send": "\u007f"
+    }
+   ]
+  },
+  {
+   "name": "the delete key inside a word",
+   "steps": [
+    {
+     "commit": "ab"
+    },
+    {
+     "key": "DEL"
+    }
+   ],
+   "out": [
+    {
+     "send": "ab"
+    },
+    {
+     "send": "\u007f"
+    }
+   ]
+  },
+  {
+   "name": "everything before the cursor deleted at once",
+   "steps": [
+    {
+     "commit": "abc"
+    },
+    {
+     "delete": 100
+    }
+   ],
+   "out": [
+    {
+     "send": "abc"
+    },
+    {
+     "send": "\u007f\u007f\u007f\u007f\u007f\u007f\u007f"
+    }
+   ]
+  },
+  {
+   "name": "enter from the keyboard",
+   "steps": [
+    {
+     "commit": "ls"
+    },
+    {
+     "commit": "\n"
+    }
+   ],
+   "out": [
+    {
+     "send": "ls"
+    },
+    {
+     "send": "\r"
+    }
+   ]
+  },
+  {
+   "name": "the enter key",
+   "steps": [
+    {
+     "commit": "pwd"
+    },
+    {
+     "key": "ENTER"
+    }
+   ],
+   "out": [
+    {
+     "send": "pwd"
+    },
+    {
+     "send": "\r"
+    }
+   ]
+  },
+  {
+   "name": "a line and its enter in one commit",
+   "steps": [
+    {
+     "commit": "make test\n"
+    }
+   ],
+   "out": [
+    {
+     "send": "make test"
+    },
+    {
+     "send": "\r"
+    }
+   ]
+  },
+  {
+   "name": "a paste of two lines after typed words",
+   "steps": [
+    {
+     "commit": "echo "
+    },
+    {
+     "commit": "one\ntwo"
+    }
+   ],
+   "out": [
+    {
+     "send": "echo "
+    },
+    {
+     "send": "\u007f\u007f\u007f\u007f\u007f"
+    },
+    {
+     "paste": "echo one\ntwo"
+    }
+   ]
+  },
+  {
+   "name": "a paste of lines ending in a newline",
+   "steps": [
+    {
+     "commit": "a\nb\n"
+    }
+   ],
+   "out": [
+    {
+     "paste": "a\nb\n"
+    }
+   ]
+  },
+  {
+   "name": "a one-line paste is typing",
+   "steps": [
+    {
+     "commit": "git status --short"
+    }
+   ],
+   "out": [
+    {
+     "send": "git status --short"
+    }
+   ]
+  },
+  {
+   "name": "keys the keyboard sends as keys",
+   "steps": [
+    {
+     "key": "TAB"
+    },
+    {
+     "key": "SHIFT_TAB"
+    },
+    {
+     "key": "ESCAPE"
+    },
+    {
+     "key": "UP"
+    },
+    {
+     "key": "DOWN"
+    },
+    {
+     "key": "RIGHT"
+    },
+    {
+     "key": "LEFT"
+    }
+   ],
+   "out": [
+    {
+     "send": "\t"
+    },
+    {
+     "send": "\u001b[Z"
+    },
+    {
+     "send": "\u001b"
+    },
+    {
+     "send": "\u001b[A"
+    },
+    {
+     "send": "\u001b[B"
+    },
+    {
+     "send": "\u001b[C"
+    },
+    {
+     "send": "\u001b[D"
+    }
+   ]
+  },
+  {
+   "name": "the cursor stays at the end",
+   "steps": [
+    {
+     "commit": "abc"
+    },
+    {
+     "select": [
+      5,
+      5
+     ]
+    },
+    {
+     "commit": "d"
+    }
+   ],
+   "out": [
+    {
+     "send": "abc"
+    },
+    {
+     "send": "d"
+    }
+   ]
+  },
+  {
+   "name": "a quick key starts the word over",
+   "steps": [
+    {
+     "commit": "git"
+    },
+    {
+     "reset": true
+    },
+    {
+     "commit": " status"
+    },
+    {
+     "delete": 1
+    }
+   ],
+   "out": [
+    {
+     "send": "git"
+    },
+    {
+     "send": " status"
+    },
+    {
+     "send": "\u007f"
+    }
+   ]
+  },
+  {
+   "name": "dictation grows a phrase",
+   "steps": [
+    {
+     "compose": "what"
+    },
+    {
+     "compose": "what is"
+    },
+    {
+     "compose": "what is the time"
+    },
+    {
+     "finish": true
+    }
+   ],
+   "out": [
+    {
+     "send": "what"
+    },
+    {
+     "send": " is"
+    },
+    {
+     "send": " the time"
+    }
+   ]
+  },
+  {
+   "name": "an emoji deleted",
+   "steps": [
+    {
+     "commit": "hi \ud83d\ude00"
+    },
+    {
+     "delete": 2
+    }
+   ],
+   "out": [
+    {
+     "send": "hi \ud83d\ude00"
+    },
+    {
+     "send": "\u007f\u007f"
+    }
+   ]
+  },
+  {
+   "name": "slash and at go at once",
+   "steps": [
+    {
+     "commit": "/"
+    },
+    {
+     "commit": "m"
+    },
+    {
+     "commit": "o"
+    },
+    {
+     "commit": " @"
+    }
+   ],
+   "out": [
+    {
+     "send": "/"
+    },
+    {
+     "send": "m"
+    },
+    {
+     "send": "o"
+    },
+    {
+     "send": " @"
+    }
+   ]
+  },
+  {
+   "name": "a long line starts over at a space",
+   "steps": [
+    {
+     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "commit": " "
+    },
+    {
+     "delete": 1
+    },
+    {
+     "commit": "b"
+    }
+   ],
+   "out": [
+    {
+     "send": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "send": " "
+    },
+    {
+     "send": "\u007f"
+    },
+    {
+     "send": "b"
+    }
+   ]
+  },
+  {
+   "name": "a line of 240 with its space is kept",
+   "steps": [
+    {
+     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "commit": " "
+    },
+    {
+     "delete": 1
+    }
+   ],
+   "out": [
+    {
+     "send": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "send": " "
+    },
+    {
+     "send": "\u007f"
+    }
+   ]
+  }
+ ]
+}
