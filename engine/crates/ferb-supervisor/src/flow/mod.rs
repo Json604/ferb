@@ -567,6 +567,12 @@ pub trait Daemon: Send + Sync {
     fn forget_memory(&self, _item_id: &str, _request_id: &str) -> Option<String> {
         None
     }
+    /// decision: ORCH-788 — whether a forget's `item_id` (an id or a card's handle) names something FERB remembers, as
+    /// `forget_memory` looks it up (a memory item or a learned card), read without asking anything. None: no memory
+    /// port here, or it couldn't be read (the forget is then checked when it applies, as before).
+    fn memory_known(&self, _item_id: &str) -> Option<bool> {
+        None
+    }
     /// The memory port's forget of what FERB learned only from a turn the owner deleted (STORE-426): each memory item
     /// as Memory's Forget forgets it (its sources kept: the turn's are already gone), then the learned cards and what
     /// was derived from them. (memories, cards) forgotten; None: no memory port here.
@@ -673,14 +679,6 @@ pub trait Daemon: Send + Sync {
     fn profiles_in_words(&self, _words: &str) -> Vec<(String, String)> {
         Vec::new()
     }
-    /// HAND-587: where a task's planned profiles can come from, as facts: the owner's profiles this request's words
-    /// touch, the ones the owner's own remembered words name (memory items of origin owner_stated, with what they
-    /// typed behind them), the ones only FERB's other memory names (observed, inferred, outside content), and the
-    /// ones paired now. Default: nothing known, so nothing planned is kept.
-    fn profile_sources(&self, _request_id: &str, _words: &str) -> ProfileSources {
-        ProfileSources::default()
-    }
-
     // --- a stated plan's standing scope (standing.rs) ---
     /// The memory port's `typed_behind_memory(request_id)` (areas/schedules.py `_typed_behind_memory`): what the
     /// owner typed behind each active owner-stated memory item, the current request's turn left out: the words a
@@ -927,6 +925,10 @@ pub struct Turn {
     pub front: Option<turn::front_door::FrontRun>,
     /// ORCH-743: the front door's hand-off goal while the planner writes its task (its tail says so); None otherwise.
     pub handoff: Option<String>,
+    /// ORCH-796: the task the planner wrote last when its plan was rejected after the repair, for the one-worker run.
+    pub rejected_task: Option<TaskSpec>,
+    /// ORCH-797: what of the owner's message the front door's refused calls asked for and no call took, in his terms.
+    pub unapplied: Vec<String>,
     /// ORCH-779: the front door's stop already applied as its call was accepted; the turn's reply still tells it, from
     /// what was true when it stopped.
     pub early_stop: Option<EarlyStop>,
@@ -1002,20 +1004,6 @@ pub struct SaveLogin {
 
 /// One task tree or plan step as its attempt loop runs it (supervisor.py:892 `_Tree`): the fields the forward path
 /// reads and writes.
-/// HAND-587: [`Daemon::profile_sources`]'s facts, each as (browser, folder).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ProfileSources {
-    /// The profiles this request's words touch: a word of theirs (three letters or more) begins a word of the
-    /// profile's name or account, or a whole name, account or browser/folder.
-    pub said: Vec<(String, String)>,
-    /// The profiles the owner's own remembered words name.
-    pub owner_memory: Vec<(String, String)>,
-    /// The profiles only FERB's other memory names.
-    pub other_memory: Vec<(String, String)>,
-    /// The owner's profiles paired with FERB now.
-    pub paired: Vec<(String, String)>,
-}
-
 #[derive(Default, Clone)]
 pub struct TreeState {
     pub spec: Option<TaskSpec>,

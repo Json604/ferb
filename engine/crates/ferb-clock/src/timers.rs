@@ -62,6 +62,8 @@ pub enum TimerError {
     Store(rusqlite::Error),
     /// A stored time Python's `fromisoformat` would refuse.
     BadTime(String),
+    /// ORCH-795: a repeating reminder's stored rule code couldn't work out.
+    Rule(String),
 }
 
 impl std::error::Error for TimerError {}
@@ -71,6 +73,7 @@ impl std::fmt::Display for TimerError {
         match self {
             TimerError::Store(e) => write!(f, "{e}"),
             TimerError::BadTime(t) => write!(f, "Invalid isoformat string: {}", py::repr(t)),
+            TimerError::Rule(m) => write!(f, "{m}"),
         }
     }
 }
@@ -326,6 +329,117 @@ impl<'a> Timers<'a> {
                 |r| r.get(0),
             )
             .optional()?)
+    }
+
+    /// decision: ORCH-795 — a reminder that repeats keeps its rule beside it (migration 0071).
+    pub fn set_rule(&self, tid: &str, rule: &crate::schedules::Rule) -> Result<(), TimerError> {
+        let json = serde_json::Value::Object(rule.to_json()).to_string();
+        self.db.conn().execute(
+            "INSERT OR REPLACE INTO timer_rules (timer_id, rule_json) VALUES (?, ?)",
+            params![tid, json],
+        )?;
+        Ok(())
+    }
+
+    /// ORCH-795: the rule a reminder repeats by; None for a one-off.
+    pub fn rule_of(&self, tid: &str) -> Result<Option<crate::schedules::Rule>, TimerError> {
+        let json: Option<String> = self
+            .db
+            .conn()
+            .query_row(
+                "SELECT rule_json FROM timer_rules WHERE timer_id = ?",
+                params![tid],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(json
+            .and_then(|j| {
+                serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&j).ok()
+            })
+            .map(|m| crate::schedules::Rule::from_json(&m)))
+    }
+
+    /// ORCH-795: when a repeating reminder fires, its next one, booked by code alone (no model): the rule's next time
+    /// after it (never one already past: a reminder delivered late skips the times it missed), the same kind, words,
+    /// name and request, at the Mac when the rule says so, and the rule moved to it, all in one transaction. A second
+    /// call for the same fired timer finds no rule and books nothing, so a delivery after a crash never doubles it.
+    /// None for a one-off.
+    pub fn book_next(&self, fired: &Timer) -> Result<Option<Timer>, TimerError> {
+        let Some(rule) = self.rule_of(&fired.id)? else {
+            return Ok(None);
+        };
+        let now = self.clock.now();
+        let after = if fired.fire_at > now {
+            fired.fire_at
+        } else {
+            now
+        };
+        let next = rule
+            .next_after(&after, &fired.fire_at)
+            .map_err(|e| TimerError::Rule(e.to_string()))?;
+        let Some(next) = next else {
+            return Ok(None);
+        };
+        let tid = format!("tm-{}", (self.ids)());
+        let name = self.name_of(&fired.id)?;
+        let booked = self.db.transaction(|c| -> Result<bool, TimerError> {
+            // the rule is still this one's (read again in the transaction: a second call for the same fired
+            // reminder books nothing)
+            let still: Option<i64> = c
+                .query_row(
+                    "SELECT 1 FROM timer_rules WHERE timer_id = ?",
+                    params![fired.id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if still.is_none() {
+                return Ok(false);
+            }
+            c.execute(
+                "INSERT INTO timers (id, kind, fire_at, message, task_id, request_id, state, created_at) \
+                 VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)",
+                params![tid, fired.kind, py::iso(&py::utc(&next)), fired.message, fired.task_id,
+                        fired.request_id, py::iso(&now)],
+            )?;
+            if rule.when_active {
+                c.execute(
+                    "INSERT INTO timer_when_active (timer_id, return_after) VALUES (?, ?)",
+                    params![tid, py::iso(&py::utc(&next))],
+                )?;
+            }
+            if !py::strip(&name).is_empty() {
+                c.execute(
+                    "INSERT INTO timer_names (timer_id, name) VALUES (?, ?)",
+                    params![tid, py::squeeze(&name)],
+                )?;
+            }
+            c.execute(
+                "UPDATE timer_rules SET timer_id = ? WHERE timer_id = ?",
+                params![tid, fired.id],
+            )?;
+            Ok(true)
+        })?;
+        if !booked {
+            return Ok(None);
+        }
+        self.wake.notify_waiters();
+        let t = self.get(&tid)?.expect("the row just written");
+        self.changed(Some(&t));
+        Ok(Some(t))
+    }
+
+    /// A timer's short name, "" when it has none (a claimed row reads none: `timer_names` holds it).
+    fn name_of(&self, tid: &str) -> Result<String, TimerError> {
+        Ok(self
+            .db
+            .conn()
+            .query_row(
+                "SELECT name FROM timer_names WHERE timer_id = ?",
+                params![tid],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or_default())
     }
 
     /// The fired timer this one repeats.

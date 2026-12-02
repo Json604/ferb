@@ -876,9 +876,7 @@ impl Inner {
                         .then_start(turn, &out, spec, stopped, &ferb, Vec::new(), None, emit)
                         .await;
                 }
-                return self
-                    .exit_as(turn, &out, "reply", stopped, ExitAs::by(origin::FERB), emit)
-                    .await;
+                return self.control_said(turn, &out, stopped, emit).await;
             }
         }
         if self.restart_pending(&control.task_id) {
@@ -896,9 +894,7 @@ impl Inner {
                             .then_start(turn, &out, spec, stopped, &ferb, Vec::new(), None, emit)
                             .await;
                     }
-                    return self
-                        .exit_as(turn, &out, "reply", stopped, ExitAs::by(origin::FERB), emit)
-                        .await;
+                    return self.control_said(turn, &out, stopped, emit).await;
                 }
             } else {
                 self.after_restart(turn, &control.task_id, emit).await;
@@ -927,16 +923,7 @@ impl Inner {
                     )
                     .await;
             }
-            return self
-                .exit_as(
-                    turn,
-                    &out,
-                    "reply",
-                    UNKNOWN_TASK,
-                    ExitAs::by(origin::FERB),
-                    emit,
-                )
-                .await;
+            return self.control_said(turn, &out, UNKNOWN_TASK, emit).await;
         };
         let active = self.live().tree_of.get(&control.task_id).cloned();
         let accepting = |t: &Arc<Tree>| {
@@ -959,13 +946,15 @@ impl Inner {
                     .await;
             }
             let rest = ferb_orchestrator::py::strip(&out.text).to_string();
-            let (text, by) = if paused && !rest.is_empty() {
+            if !paused {
+                // decision: ORCH-790 — nothing to pause: code's line, then the rest of the answer
+                return self.control_said(turn, &out, NOT_RUNNING, emit).await;
+            }
+            let (text, by) = if !rest.is_empty() {
                 // ORCH-578: code's own words say it paused, the planner's follow
                 (format!("{PAUSED_SAID}\n\n{rest}"), origin::INFERRED)
-            } else if paused {
-                (PAUSED_SAID.to_string(), origin::FERB)
             } else {
-                (NOT_RUNNING.to_string(), origin::FERB)
+                (PAUSED_SAID.to_string(), origin::FERB)
             };
             return self
                 .exit_as(turn, &out, "reply", &text, ExitAs::by(by), emit)
@@ -1181,9 +1170,7 @@ impl Inner {
                         .then_start(turn, &out, spec, text, &ferb, Vec::new(), None, emit)
                         .await;
                 }
-                return self
-                    .exit_as(turn, &out, "reply", text, ExitAs::by(origin::FERB), emit)
-                    .await;
+                return self.control_said(turn, &out, text, emit).await;
             }
             let off = |me: &Self| {
                 me.live()
@@ -1232,14 +1219,7 @@ impl Inner {
                     return Ok(());
                 }
                 return self
-                    .exit_as(
-                        turn,
-                        &out,
-                        "reply",
-                        ferb_orchestrator::answer_marks::STOPPED,
-                        ExitAs::by(origin::FERB),
-                        emit,
-                    )
+                    .control_said(turn, &out, ferb_orchestrator::answer_marks::STOPPED, emit)
                     .await;
             }
             if was_running {
@@ -1341,16 +1321,7 @@ impl Inner {
         self.deps.daemon.settle().await;
         let prior = self.continuity(|c| c.load(&control.task_id, conversation))?;
         let Some(prior) = prior else {
-            return self
-                .exit_as(
-                    turn,
-                    out,
-                    "reply",
-                    UNKNOWN_TASK,
-                    ExitAs::by(origin::FERB),
-                    emit,
-                )
-                .await;
+            return self.control_said(turn, out, UNKNOWN_TASK, emit).await;
         };
         let prior_spec = prior.spec.clone();
         let tid = control.task_id.clone();
@@ -2069,6 +2040,35 @@ impl Inner {
         let _ = emit.send(Value::Object(event));
         self.wake_deferred(turn);
         Ok(())
+    }
+
+    /// decision: ORCH-790 (as ORCH-596 does for a stop told by the task's end) — a control whose only word is code's
+    /// own line (nothing left to stop or pause, a task gone, a stop still settling) says that line, then the rest of
+    /// the message's answer: the front door's text, or its question, which stays the turn's question so the next
+    /// message can answer it. Before, code's line took the answer's place ("That attempt has already ended." alone,
+    /// the request beside it dropped). The front door's text never says what a call did (PRM-398); the Python
+    /// recordings' planner described its own stop in its text, so its replays keep code's line alone.
+    async fn control_said(
+        &self,
+        turn: &Arc<Mutex<Turn>>,
+        out: &SupervisorOutcome,
+        line: &str,
+        emit: &Emit,
+    ) -> Flow<()> {
+        let rest = ferb_orchestrator::py::strip(&out.text).to_string();
+        if !self.deps.daemon.front_door() || rest.is_empty() || rest == line {
+            return self
+                .exit_as(turn, out, "reply", line, ExitAs::by(origin::FERB), emit)
+                .await;
+        }
+        let kind = if out.kind == "clarify" {
+            "clarify"
+        } else {
+            "reply"
+        };
+        let text = format!("{line}\n\n{rest}");
+        self.exit_as(turn, out, kind, &text, ExitAs::by(origin::INFERRED), emit)
+            .await
     }
 
     /// This turn's reply is recorded: the rounds it handed over go on, and a correction's loops not handed over (a

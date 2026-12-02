@@ -1104,3 +1104,35 @@ status = "active"
 rule = "For ENG-17, PRM-398. A prompt rewritten whole is one prompt_changes.json entry (old file, new file), split at a placeholder the assembly fills ({effects}, {capabilities}). A changed prompt no role's system assembles (intro.md) is checked by ferb-context's Python-hash parity instead (tests/prompts.rs ASSEMBLED_ELSEWHERE). A prompt whose text sits in a recorded message (scheduled.md) stays unchanged."
 paths = ["engine/fixtures/catalog/prompt_changes.json", "engine/crates/ferb-supervisor/tests/prompts.rs"]
 untestable = "A rule about fixture entries; ferb-supervisor's prompts test and ferb-context's parity test apply it."
+
+[PRM-401]
+title = "The front door reads the planner's rules it still lacked, each where it acts"
+by = "agent"
+date = 2026-12-02
+status = "active"
+rule = "For PRM-398 (its opener and the ask line's \"never pick a reading and tell the owner after\" kept). concierge.md gains the planner's rules the front door still lacked, each where it acts: a visible check and live content are a task; control of any chat's live task; several messages read together; the screen looked at further, never asked; the lookups; first person; permissions_in_force; a page's reading and input are a task; folders and \"email me\"; a question only through ask. Each front tool field says its form and rule."
+why = "lost-rules.md rows 1-4, 6-8, 10, 12, 14-20 and contradictions a-f; the owner, 2026-12-02: \"front shoudln have eveyrhtign our planner used to have\"."
+paths = ["engine/runtime/orchestrator/prompts/concierge.md", "engine/crates/ferb-gateway/src/catalog_additions.json"]
+untestable = "Prompt text: TEST-500 keeps exact prompt text out of the offline tests; a replay or the owner's live check shows it."
+
+[PRM-402]
+title = "A date the front door works out from a date it has is passed, and code's line says it"
+by = "owner"
+date = 2026-12-02
+status = "active"
+words = "Yes, and say them"
+words_source = "The owner, 2026-12-02 (relayed), to: may FERB work out each date from the dates it read (it says them when it sets each reminder), or always pass only your words?"
+rule = "concierge.md: a date or time goes as he said it (code works it out); one tied to a date the front door has (\"2 days before dec 20\", \"a day before each due date\" it read) it works out and passes as that date. Code's line for each reminder says its date and time (lines.rs reminder_line), so each is said; the front door doesn't repeat it (PRM-398's \"After a call\")."
+why = "Live 2026-12-02 11:58 (a day before each assignment's due date: refused in code's words); probe R27 (\"2 days before dec 20\": \"What date should I use … December 18, 2026?\")."
+paths = ["engine/runtime/orchestrator/prompts/concierge.md"]
+untestable = "Prompt text: TEST-500 keeps exact prompt text out of the offline tests; a replay or the owner's live check shows it."
+
+[PRM-403]
+title = "The front door's round-2 lines: repeating reminders, a service's secret, folders, what code settles"
+by = "agent"
+date = 2026-12-02
+status = "active"
+rule = "For PRM-398, PRM-401. concierge.md: a reminder that repeats is set_reminder and only reminds (ORCH-795); a login for a site's address or an installed app is save_login, any other secret save_secret under his own words, never asking which site (GATE-637); folders are full or ~/ paths (ORCH-798); no question for what code or the worker settles (a date or time as said, the worker's choices in the goal); dates and times as said, one tied to a date it has worked out (PRM-402). PRM-386's ask line is unchanged."
+why = "Live probe F9 (12 questions nothing forced: \"What year is your flight on 14 December?\", \"Which three sites should I compare…?\", \"What should I name the CSV, and where should I save it?\"), F6, F8, R27."
+paths = ["engine/runtime/orchestrator/prompts/concierge.md", "engine/crates/ferb-gateway/src/catalog_additions.json"]
+untestable = "Prompt text: TEST-500 keeps exact prompt text out of the offline tests; a replay or the owner's live check shows it."

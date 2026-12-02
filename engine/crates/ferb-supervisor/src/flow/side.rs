@@ -98,7 +98,7 @@ fn facts(t: &Timer) -> TimerFacts {
 
 impl Inner {
     /// FERB's timer store on the supervisor's database (`self.timers`, the schedules port's).
-    fn timers<T>(&self, f: impl FnOnce(&Timers<'_>) -> T) -> T {
+    pub(super) fn timers<T>(&self, f: impl FnOnce(&Timers<'_>) -> T) -> T {
         let db = self.db();
         let clock = self.deps.clock.clone();
         let ids = self.deps.ids.clone();
@@ -113,12 +113,48 @@ impl Inner {
         now: &Time,
         present: bool,
     ) -> Result<(Time, Option<Time>), ferb_clock::when::WhenError> {
+        self.reminder_plan(it, now, present)
+            .map(|(at, back, _)| (at, back))
+    }
+
+    /// `reminder_time` with the rule a repeating reminder keeps (ORCH-795): its first time worked out as a schedule's
+    /// first run is (`plan_new`: on its rule, an interval with no start one interval from now), so the one place that
+    /// times a schedule times it too.
+    #[allow(clippy::type_complexity)]
+    pub(super) fn reminder_plan(
+        &self,
+        it: &TimerRequest,
+        now: &Time,
+        present: bool,
+    ) -> Result<
+        (Time, Option<Time>, Option<ferb_clock::schedules::Rule>),
+        ferb_clock::when::WhenError,
+    > {
         let zone = self.deps.clock.zone();
         let w = when_of(it);
+        if let Some(rep) = &it.repeat {
+            let spec = ferb_clock::schedules::Spec {
+                request: it.message.clone(),
+                when: w,
+                repeat: rep.repeat.clone(),
+                weekday: rep.weekday.clone(),
+                every_minutes: rep.every_minutes,
+                when_active: present,
+                ..Default::default()
+            };
+            return match ferb_clock::schedules::plan_new(&spec, now, "reminder", &zone) {
+                Ok(plan) => Ok((plan.first, plan.return_after, Some(plan.rule))),
+                Err(ferb_clock::schedules::ScheduleError::When(e)) => Err(e),
+                Err(ferb_clock::schedules::ScheduleError::Invalid(m)) => {
+                    Err(ferb_clock::when::WhenError::Invalid(m))
+                }
+            };
+        }
         if present {
-            ferb_clock::when::when_present(&w, "none", now, None, &zone)
+            let (at, back) = ferb_clock::when::when_present(&w, "none", now, None, &zone)?;
+            Ok((at, back, None))
         } else {
-            Ok((ferb_clock::when::resolve(&w, now, &zone)?, None))
+            Ok((ferb_clock::when::resolve(&w, now, &zone)?, None, None))
         }
     }
 
@@ -271,9 +307,9 @@ impl Inner {
                 continue;
             }
             let present = it.when_active;
-            let (at, back, late) = match self.reminder_time(it, &now, present) {
-                Ok((at, back)) => (Some(at), back, None),
-                Err(e) => (None, None, Some(e)),
+            let (at, back, rule, late) = match self.reminder_plan(it, &now, present) {
+                Ok((at, back, rule)) => (Some(at), back, rule, None),
+                Err(e) => (None, None, None, Some(e)),
             };
             if let Some((twin, _)) = made
                 .iter()
@@ -307,8 +343,12 @@ impl Inner {
                 continue;
             };
             if let Some(e) = late {
+                // decision: ORCH-789 — code's words go to the journal; the owner reads why in his terms
                 self.journal("timer.refused", json!({"why": e.to_string()}), None);
-                refused.push((it.message.clone(), e.to_string()));
+                refused.push((
+                    it.message.clone(),
+                    crate::lines::time_reason(&e).to_string(),
+                ));
                 continue;
             }
             let at = at.expect("a time");
@@ -334,10 +374,20 @@ impl Inner {
                 Ok(t) => t,
                 Err(e) => {
                     self.journal("timer.refused", json!({"why": e.to_string()}), None);
-                    refused.push((it.message.clone(), e.to_string()));
+                    refused.push((it.message.clone(), crate::lines::NOT_KEPT.to_string()));
                     continue;
                 }
             };
+            // decision: ORCH-795 — a reminder that repeats keeps its rule; code books each next one as it fires
+            if let Some(rule) = &rule {
+                if let Err(e) = self.timers(|s| s.set_rule(&t.id, rule)) {
+                    self.journal(
+                        "timer.refused",
+                        json!({"why": format!("its repeat wasn't kept: {e}")}),
+                        None,
+                    );
+                }
+            }
             let mut data = json!({"timer_id": t.id, "request_id": source, "quote": quote, "set_in": request_id,
                 "resolved_from": ferb_clock::py::isoformat(&now, ferb_clock::py::Spec::Auto)});
             if present {
@@ -380,8 +430,20 @@ impl Inner {
         let zone = self.deps.clock.zone();
         let now = self.deps.clock.now();
         let active = |t: &Timer| self.timers(|s| s.when_active(&t.id)).unwrap_or(false);
+        // decision: ORCH-795 — a reminder that repeats is said with its repeat (and its card carries it)
+        let repeats = |t: &Timer| -> Option<String> {
+            self.timers(|s| s.rule_of(&t.id))
+                .ok()
+                .flatten()
+                .map(|r| r.describe())
+        };
+        let line_of = |t: &Timer| match repeats(t) {
+            Some(how) => crate::lines::repeating_line(&facts(t), &how, &zone),
+            None => reminder_line(&facts(t), active(t), Some(&now), &zone),
+        };
         for t in &set {
-            let line = reminder_line(&facts(t), active(t), Some(&now), &zone);
+            let line = line_of(t);
+            let how = repeats(t);
             side.events
                 .push(json!({"type": "timer", "text": line, "timer_id": t.id}));
             let started = (t.kind == "timer")
@@ -400,7 +462,7 @@ impl Inner {
                 &ferb_orchestrator::names::shown_name(Some(&t.name), &t.message),
                 &ferb_clock::py::isoformat(&t.fire_at, ferb_clock::py::Spec::Auto),
                 &line,
-                None,
+                how.as_deref(),
                 None,
                 None,
                 started.as_deref(),
@@ -413,14 +475,11 @@ impl Inner {
             .collect();
         side.not_set = refused.clone();
         side.stopped = stopped.clone();
-        side.set_lines = set
-            .iter()
-            .map(|t| reminder_line(&facts(t), active(t), Some(&now), &zone))
-            .collect();
+        side.set_lines = set.iter().map(line_of).collect();
         refused.extend(stopped);
         side.lines = set
             .iter()
-            .map(|t| reminder_line(&facts(t), active(t), Some(&now), &zone))
+            .map(line_of)
             .chain(refused.iter().map(|(_, l)| l.clone()))
             .collect();
         side.refused = refused;

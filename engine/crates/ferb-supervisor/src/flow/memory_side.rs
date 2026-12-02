@@ -376,7 +376,16 @@ impl Inner {
                                 .map(text)
                         })
                         .unwrap_or_else(|| "FERB's memory store gave no reason".into());
-                    side.unsaved.push((item.content.clone(), refused));
+                    // decision: ORCH-789 — the store's words go to the journal; the owner reads what didn't happen
+                    self.journal(
+                        "memory.not_saved",
+                        json!({"request_id": rid, "key": item.key, "why": refused}),
+                        None,
+                    );
+                    side.unsaved.push((
+                        item.content.clone(),
+                        crate::lines::MEMORY_REFUSED.to_string(),
+                    ));
                 }
             }
         }

@@ -1161,6 +1161,8 @@ impl Inner {
                 json!({"request_id": rid, "why": "task still invalid after repair", "problems": remaining}),
                 None,
             );
+            // ORCH-796: the task it wrote, for the task architect's one-worker run of the whole request
+            turn.lock().unwrap().rejected_task = out.task.clone();
             return Err(Failure::PlanRejected(remaining));
         }
         Ok(out)
@@ -1247,6 +1249,7 @@ impl Inner {
                     types.join(", ")
                 ));
             }
+            problems.extend(self.bare_folders("folders", &task.folders));
             let (folders, broad) = self.folders(&task.folders);
             task.folders = folders;
             if !broad.is_empty() {
@@ -1263,12 +1266,28 @@ impl Inner {
                     task.success_conditions.len(),
                 ));
                 let said = self.said_in_chat(turn);
-                for part in &task.parts {
+                // decision: ORCH-791 — a part's quote labels which of his words its row answers and authorizes
+                // nothing (a side entry's quote is what authorizes, L11), so with the front door a part a step answers
+                // whose quote isn't his words gets his message's own words from code instead of a refusal (one word
+                // off refused live 2026-12-01 11:22; paraphrased quotes ended a plan after its ack, 2026-11-27 11:11).
+                // A part a side entry answers (direct "") keeps the check: ORCH-553 reads its quote.
+                let fills = self.deps.daemon.front_door();
+                let rid = turn.lock().unwrap().request_id.clone();
+                for part in task.parts.iter_mut() {
                     // decision: MEM-430 (and ORCH-775: a joined part's quotes, each his own words)
                     if !part.quote.split(" / ").all(|q| {
                         said.iter()
                             .any(|w| ferb_learning::text::quoted(w, q, false))
                     }) {
+                        if fills && part.direct.as_deref() != Some("") {
+                            self.journal(
+                                "task.part_quote_filled",
+                                json!({"request_id": rid, "part": part.id, "given": part.quote}),
+                                None,
+                            );
+                            part.quote = said[0].clone();
+                            continue;
+                        }
                         problems.push(format!(
                             "part {}: its quote must be the owner's own words from this message or their recent \
                              messages in this chat: {}",
@@ -1292,6 +1311,7 @@ impl Inner {
                     types.join(", ")
                 ));
             }
+            problems.extend(self.bare_folders("schedule folders", &sched.folders));
             let (folders, broad) = self.folders(&sched.folders);
             sched.folders = folders;
             if !broad.is_empty() {
@@ -1425,6 +1445,35 @@ impl Inner {
             .cloned()
             .collect();
         (normal, broad)
+    }
+
+    /// decision: ORCH-798 (live probe F6, 2026-12-02: "in documents" became FERB's own workspace/Documents) — with the
+    /// front door, a folder named without a full path or one from ~/ is never read as a folder of FERB's own work
+    /// folder: it goes back to the model with the facts (the folder of that name in the owner's home, when there is
+    /// one), and the model names it as a path or asks. The Python recordings' planner had its relative folders
+    /// resolved against the work folder, so with the front door off nothing changes.
+    fn bare_folders(&self, field: &str, folders: &[String]) -> Vec<String> {
+        if !self.deps.daemon.front_door() {
+            return Vec::new();
+        }
+        let home = self.deps.home.trim_end_matches('/');
+        folders
+            .iter()
+            .map(|f| ferb_orchestrator::py::strip(f))
+            .filter(|f| !f.is_empty() && !f.starts_with('/') && !f.starts_with('~'))
+            .map(|f| {
+                let there = std::path::Path::new(&format!("{home}/{f}")).is_dir();
+                format!(
+                    "{field} {}: name each folder as a full path or one from ~/ (the owner's home){}.",
+                    ferb_orchestrator::py::repr_str(f),
+                    if there {
+                        format!("; ~/{f} is a folder there")
+                    } else {
+                        format!("; his home has no ~/{f}: look for it, or ask him where it is")
+                    }
+                )
+            })
+            .collect()
     }
 
     /// supervisor.py:1439 `_side_quote_problems`: the reminders and timers (side.rs); any other side entry present
@@ -1839,7 +1888,10 @@ impl Inner {
                     );
                     self.lookups_read(turn);
                     self.lookups_end(&rid, &looker);
-                    return Err(Repairable::Problems(vec![e.to_string()], class.to_string()));
+                    // decision: ORCH-792 — the task architect reads its form's errors plainly, field by field; the
+                    // Python recordings' planner keeps pydantic's words (its span records them either way)
+                    let said = if architect { e.plain() } else { e.to_string() };
+                    return Err(Repairable::Problems(vec![said], class.to_string()));
                 }
             },
         };
@@ -2889,7 +2941,8 @@ impl Inner {
                 out.control.is_none() && !(out.kind == "task" && out.task.is_some());
             let alone = ends_in_reply
                 && ferb_orchestrator::py::strip(&out.text).is_empty()
-                && !carries_more(&out);
+                && !carries_more(&out)
+                && turn.lock().unwrap().unapplied.is_empty();
             let joined = turn.lock().unwrap().joined;
             if said == NO_QUESTION && joined {
                 // ORCH-621: a routing that names no open question says nothing when the message answered FERB's own
@@ -2994,7 +3047,7 @@ impl Inner {
                         .map(ferb_py::value::py_str)
                         .unwrap_or_default();
                     if !permitted.contains(&tree) {
-                        Err("That conversation belongs to another chat; use its chat or ferb conversations.".to_string())
+                        Err(crate::lines::CONVERSATION_ELSEWHERE.to_string())
                     } else {
                         self.change_conversation(&change.id, &change.action, &change.quote)
                             .map(|()| row)
@@ -3004,7 +3057,23 @@ impl Inner {
             // ORCH-649 (fixed against Python): said by who the chat is with, never by its id
             let text = match changed {
                 Ok(row) => crate::lines::conversation_changed(&change.action, &row),
-                Err(words) => words,
+                // decision: ORCH-789 — the owner reads what didn't happen; a store's words stay in the journal. The
+                // Python recordings' planner (the front door off: their replays only) told the store's words, as recorded
+                Err(words)
+                    if words == crate::lines::CONVERSATION_ELSEWHERE
+                        || words == super::conversations::RESUME_WHILE_STOPPED
+                        || !self.deps.daemon.front_door() =>
+                {
+                    words
+                }
+                Err(words) => {
+                    self.journal(
+                        "conversation.change_failed",
+                        json!({"request_id": rid, "conversation_id": change.id, "why": words}),
+                        None,
+                    );
+                    crate::lines::CONVERSATION_NOT_CHANGED.to_string()
+                }
             };
             events.push(json!({"type": "reply", "text": text}));
         }
@@ -3171,6 +3240,11 @@ impl Inner {
         lines.extend(login_lines);
         lines.extend(secret_lines);
         lines.extend(refused.iter().map(|(_, l)| l.clone()));
+        // decision: ORCH-797 — what of his message wasn't taken, said once with code's other lines
+        let unapplied = std::mem::take(&mut turn.lock().unwrap().unapplied);
+        if !unapplied.is_empty() {
+            lines.push(crate::lines::not_done(&unapplied));
+        }
         Ok(Side {
             events,
             lines,

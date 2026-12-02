@@ -4624,7 +4624,7 @@ title = "A profile the owner told FERB to use before is used again, a guessed on
 area = "hands"
 surface = "FERB.app with this engine; a scaler profile paired; another profile picked for web work; one Chrome profile not paired"
 request = "Tell FERB once \"use my scaler Chrome for scaler things\" (it remembers it). In a new chat ask for a scaler task without naming a profile. Then ask FERB to click something in a page of the unpaired profile's window."
-pass = "The scaler task browses in the scaler profile with no profile question (task.profiles_remembered in the trace); after forgetting that memory the same request goes to the pick. The screen question's card begins \"FERB's extension can't reach this part of Google Chrome (a profile it isn't connected in), so FERB needs the window.\""
+pass = "The scaler task browses in the scaler profile with no profile question (task.browses_in with how \"planned\" in the trace); after forgetting that memory the same request goes to the pick. The screen question's card begins \"FERB's extension can't reach this part of Google Chrome (a profile it isn't connected in), so FERB needs the window.\""
 decisions = ["HAND-586", "HAND-587", "HAND-588"]
 sitting = "after this engine and FERB.app are installed"
 

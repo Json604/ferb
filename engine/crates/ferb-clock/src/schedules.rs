@@ -1175,10 +1175,24 @@ fn planned(
 pub fn plan_new(spec: &Spec, now: &Time, seed: &str, zone: &Zone) -> Result<Plan, ScheduleError> {
     let present = spec.when_active;
     let mut return_after = None;
+    let w = &spec.when;
+    let unsaid = w.in_minutes.is_none()
+        && w.in_days.is_none()
+        && [&w.day, &w.date, &w.time]
+            .iter()
+            .all(|f| f.as_deref().is_none_or(str::is_empty));
     let mut first = if present {
         let (f, r) = when::when_present(&spec.when, &spec.repeat, now, spec.every_minutes, zone)?;
         return_after = r;
         f
+    } else if spec.repeat == "every" && unsaid {
+        // decision: ORCH-794 (fixed against Python, which asked "say when"): an interval with no start begins one
+        // interval from now, as the at-the-Mac branch always did
+        let every = spec
+            .every_minutes
+            .filter(|m| *m > 0)
+            .ok_or_else(|| bad("a repeating interval must be positive"))?;
+        py::plus_us(&py::utc(now), every * py::US_PER_MINUTE)?
     } else {
         when::resolve(&spec.when, now, zone)?
     };
@@ -1194,10 +1208,10 @@ pub fn plan_new(spec: &Spec, now: &Time, seed: &str, zone: &Zone) -> Result<Plan
         zone,
         present,
     )?;
-    if present
-        && matches!(spec.repeat.as_str(), "daily" | "weekdays" | "weekly")
-        && spec.when.time.is_none()
-    {
+    // decision: ORCH-794 (fixed against Python, schedules.py:488, which did this only at the Mac with no time): a
+    // repeating schedule's first run is its rule's first time at or after `when` ("every monday morning" first ran on
+    // a Thursday, live probe 2026-12-02 S09)
+    if matches!(spec.repeat.as_str(), "daily" | "weekdays" | "weekly") {
         let probe = py::plus_us(&first, -py::US_PER_SECOND)?;
         if let Some(n) = rule.next_after(&probe, &first)? {
             first = n;

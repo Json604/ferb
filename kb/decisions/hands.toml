@@ -1924,10 +1924,11 @@ live = ["LIVE-971"]
 title = "A remembered profile counts only from the owner's own words, and this message's words win"
 by = "agent"
 date = 2026-11-16
-status = "active"
+status = "superseded"
+superseded_by = "HAND-729"
 rule = "For HAND-588's first answer; refines HAND-580. Of the planner's resolved profiles code keeps those this message's words touch (touched_in_words: a whole name, account or browser/folder, or a word of 3+ letters beginning a word of the profile's name or account). Only when none of them is this message's, one named by the owner's own remembered words (current items of origin owner_stated and what was typed behind them) is kept if paired. Others are dropped (task.profiles_dropped with why); none kept: the pick, else the one question."
 why = "The owner, 2026-11-16, asked whether a remembered preference (\"use my scaler Chrome for scaler things\") should count as naming a profile: \"yes, only from my own words\". Observed and inferred items are FERB's, not the owner's words."
-paths = ["engine/crates/ferb-supervisor/src/flow/browse.rs::owners_own", "engine/crates/ferb-daemon/src/areas_b/browsers/mod.rs::touched_in_words", "engine/crates/ferb-daemon/src/areas_a/remember.rs::memory_texts", "engine/crates/ferb-context/src/schemas.rs::TASK_PROFILES_DESCRIPTION"]
+paths = ["engine/crates/ferb-supervisor/src/flow/browse.rs::owners_own", "engine/crates/ferb-context/src/schemas.rs::TASK_PROFILES_DESCRIPTION"]
 live = ["LIVE-971"]
 
 [HAND-588]
@@ -2853,3 +2854,16 @@ words = "Bring Finder forward (Recommended)"
 words_source = "Owner 2026-12-01, answering whether a Finder reveal comes forward or opens behind: the option he chose, which said no question because it is his own request and nothing is typed or clicked."
 rule = "A reveal in Finder brings Finder to the front with the file or folder selected and asks nothing; the trace records that an app came forward. Path checks apply as for reading the path."
 paths = ["engine/crates/ferb-mac-hands/src"]
+
+[HAND-729]
+title = "The profile the front door read is the task's; code checks only that it is one of his"
+by = "owner"
+date = 2026-12-02
+status = "active"
+supersedes = ["HAND-587"]
+words = "but i thought it was smart"
+words_source = "The owner, 2026-12-02 (relayed), to: should FERB take the profile the front door read from 'sclaer chrome' or 'in my brave', or ask you which profile each time?"
+rule = "Supersedes HAND-587's word match. A profile the front door or the task architect gives a task is the task's when it resolves to exactly one of his browser profiles FERB can see (browse.rs owners_own); code no longer checks whether his words spell it or which memory named it. A name that resolves to none goes back at the call, and at the task's start falls to the pick or the question (HAND-580). HAND-588's \"only from my own words\" is the planner's reading."
+why = "11 profile drops since 11-27, all \"only FERB's own memory names it\": his words were \"sclaer chrome\", \"salcer chrome\", \"sacler acc\", \"in my brave\"."
+paths = ["engine/crates/ferb-supervisor/src/flow/browse.rs", "engine/crates/ferb-supervisor/src/flow/turn/front_door.rs"]
+evidence = "ferb-supervisor tests/task_profiles.rs a_profile_the_planner_read_is_the_tasks_whatever_else_names_it, every_profile_the_planner_read_is_the_tasks (named change of HAND-587's four tests); tests/front_door.rs the_profile_the_front_door_read_is_kept_and_one_that_is_none_of_his_goes_back."

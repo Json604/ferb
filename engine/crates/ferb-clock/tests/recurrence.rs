@@ -156,6 +156,7 @@ fn rules_find_their_next_runs_as_python_does() {
 fn plans_from_the_planners_fields_match_python() {
     let f = fixture("recurrence.json");
     let mut d = Diffs::default();
+    let mut fixed = 0;
     for case in f["plans"].as_array().unwrap() {
         let z = zone(&case["zone"]);
         let now = time(&case["now"]);
@@ -168,13 +169,45 @@ fn plans_from_the_planners_fields_match_python() {
             Ok(p) => plan_json(&p, &now, &z),
             Err(e) => s_err(&e),
         };
+        // decision: ORCH-794 — the one named difference: a repeating schedule's first run is its rule's first time at
+        // or after `when` (fixed against Python, schedules.py:488, whose first run was `when` itself: "every monday
+        // morning" first on a Thursday). A case Python started off its own rule is checked for that alone.
+        if let Some(on_rule) = off_rule(&case["plan"]) {
+            fixed += 1;
+            d.check(
+                &format!(
+                    "plan {} at {} (first run on its rule)",
+                    case["zone"], case["now"]
+                ),
+                &json!({"rule": case["plan"]["rule"], "first": py::iso(&on_rule)}),
+                &json!({"rule": got["rule"], "first": got["first"]}),
+            );
+            continue;
+        }
         d.check(
             &format!("plan {} at {}: {}", case["zone"], case["now"], case["spec"]),
             &case["plan"],
             &got,
         );
     }
+    assert!(
+        fixed > 0,
+        "the recordings hold schedules Python started off their rule"
+    );
     d.finish("plans");
+}
+
+/// A recorded plan whose first run is off its own rule (a weekly or weekdays schedule started on another day): the
+/// rule's first time at or after it, which the Rust plan starts at.
+fn off_rule(plan: &Value) -> Option<Time> {
+    let rule = Rule::from_json(plan.get("rule")?.as_object()?);
+    if !matches!(rule.repeat.as_str(), "daily" | "weekdays" | "weekly") {
+        return None;
+    }
+    let first = time(plan.get("first")?);
+    let probe = py::plus_us(&first, -py::US_PER_SECOND).ok()?;
+    let on = rule.next_after(&probe, &first).ok()??;
+    (on != first).then_some(on)
 }
 
 #[test]

@@ -1532,60 +1532,6 @@ impl Daemon for SupDaemon {
         let known = cx.browsing_profiles().unwrap_or_default();
         ferb_daemon::areas_b::browsers::resolve_named(&known, named)
     }
-    /// HAND-587: the facts a task's planned profiles are checked against.
-    fn profile_sources(
-        &self,
-        request_id: &str,
-        words: &str,
-    ) -> ferb_supervisor::flow::ProfileSources {
-        use ferb_daemon::areas_b::browsers::{named_in_words, touched_in_words};
-        let Some(cx) = self.tools.browsers().and_then(|b| b.area()) else {
-            return Default::default();
-        };
-        let known = cx.browsing_profiles().unwrap_or_default();
-        let rid = request_id.to_string();
-        let (owner, other) = self
-            .a
-            .get()
-            .and_then(|a| {
-                a.call_blocking(move |st| async move {
-                    ferb_daemon::areas_a::remember::memory_texts(&st, &rid)
-                })
-                .ok()
-            })
-            .unwrap_or_default();
-        let named_by = |texts: &[String]| {
-            let mut out: Vec<(String, String)> = Vec::new();
-            for t in texts {
-                for p in named_in_words(&known, t) {
-                    if !out.contains(&p) {
-                        out.push(p);
-                    }
-                }
-            }
-            out
-        };
-        let owner_memory = named_by(&owner);
-        let other_memory = named_by(&other)
-            .into_iter()
-            .filter(|p| !owner_memory.contains(p))
-            .collect();
-        let paired = cx
-            .deps
-            .pairings
-            .all()
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|b| b.identity == ferb_core::types::Identity::Owner)
-            .map(|b| (b.browser, b.folder))
-            .collect();
-        ferb_supervisor::flow::ProfileSources {
-            said: touched_in_words(&known, words),
-            owner_memory,
-            other_memory,
-            paired,
-        }
-    }
     /// HAND-581: the owner's profiles the owner's own words name.
     fn profiles_in_words(&self, words: &str) -> Vec<(String, String)> {
         let Some(cx) = self.tools.browsers().and_then(|b| b.area()) else {
@@ -1931,10 +1877,27 @@ impl Daemon for SupDaemon {
         let (item, request) = (item_id.to_string(), request_id.to_string());
         let a = self.a.get()?;
         a.call_blocking(move |st| async move {
-            ferb_daemon::areas_a::memory::chat_forget(&st, &item, &request)
-                .unwrap_or_else(|e| format!("I couldn't forget that: {e}"))
+            ferb_daemon::areas_a::memory::chat_forget(&st, &item, &request).unwrap_or_else(|e| {
+                // decision: ORCH-789 — the owner reads what didn't happen; the store's words stay in the journal
+                let _ = st.journal(
+                    "memory.forget_failed",
+                    json!({"item_id": item, "why": e.to_string()}),
+                    None,
+                );
+                ferb_supervisor::lines::FORGET_FAILED.to_string()
+            })
         })
         .ok()
+    }
+    // decision: ORCH-788 — a forget's id checked when the front door's call is made
+    fn memory_known(&self, item_id: &str) -> Option<bool> {
+        let item = item_id.to_string();
+        let a = self.a.get()?;
+        a.call_blocking(move |st| async move {
+            ferb_daemon::areas_a::memory::forget_known(&st, &item).ok()
+        })
+        .ok()
+        .flatten()
     }
     fn question_answered(&self, approval: &Approval) -> String {
         let (id, state, choice, answer) = (

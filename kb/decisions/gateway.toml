@@ -1654,3 +1654,34 @@ status = "active"
 rule = "For the owner's T-1346. A question's `basis` (wording Card.basis: why FERB counts a value as his, today the link question's \"FERB treats … as yours\") is a field of approval.requested and chat.status approvals, after detail, sent only when non-empty; the link detail no longer holds it. The Mac, Android and iPhone show the task's reason right under the question and the basis behind an info icon (hover on the Mac, tap on the phones). An older client shows no basis."
 paths = ["engine/crates/ferb-policy/src/wording.rs", "engine/crates/ferb-gateway/src/questions.rs", "apps/mac/FERBNotch/Sources/FERBNotch/ApprovalView.swift"]
 live = ["LIVE-1242"]
+
+[GATE-636]
+title = "A login save refused for words that name no site or app points to save_secret"
+by = "agent"
+date = 2026-12-02
+status = "active"
+rule = "For GATE-629, GATE-634. When code can't work out a login's place, the refusal the model reads adds that a secret for no site or app (a WiFi network, a PIN, a code) is chat.save_secret under his own name for it. GATE-629's \"never a guess\" is unchanged."
+why = "Live 2026-11-30 07:20: \"save my WiFi password … my hostel, uniword\" refused three times as a login (records.md F4)."
+paths = ["engine/crates/ferb-supervisor/src/flow/turn/front_door.rs"]
+
+[GATE-637]
+title = "A login named by a service alone is kept under his own words, never asked which site"
+by = "owner"
+date = 2026-12-02
+status = "active"
+words = "i think we fixed this, a whole fuckgin session was sabout this"
+words_source = "The owner, 2026-12-02 (relayed), on \"save the login for netflix\" asked which site (probe L02, L05, L07), with GATE-634: any password can be saved, not just a website's."
+rule = "Words that are neither a site's address nor an installed app's name are refused for save_login without a question (ferb-identity named_place); the refusal says to save it with save_secret under his own words (\"netflix login\"), never asking which site. show_secret's site that names no place says to show it by its name. concierge.md and the tools' descriptions say the same; the box line says where it goes. Two installed apps of one name and a browser still ask which."
+why = "Probe L02, L05, L07: three needless questions; the owner had settled this in GATE-634's session."
+paths = ["engine/crates/ferb-identity/src/owner_secrets.rs", "engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/crates/ferb-gateway/src/catalog_additions.json", "engine/runtime/orchestrator/prompts/concierge.md"]
+evidence = "ferb-supervisor tests/front_door.rs a_login_named_by_a_service_alone_is_saved_under_his_words_never_asked_which_site; a_login_save_needs_the_site_or_app_the_owner_named (its refusal no longer says to ask)."
+
+[GATE-638]
+title = "A saved secret's name passes when each of its words is his"
+by = "agent"
+date = 2026-12-02
+status = "active"
+rule = "Refines GATE-634's \"his words\" for a name (save_secret's, show_secret's, save_login's optional name). A name is a label code shows back at once, never a destination: it passes when each of its words is one he wrote in one message of his, compared as letters and digits, case aside (\"Wi-Fi password\" for \"save my wifi password\", \"router password\" for \"the password for my router\"). A word he didn't write still goes back, and the refusal no longer suggests asking. A login's site or app stays his exact words (GATE-629)."
+why = "Live probe F7: L01 and W22 asked \"What name should I use for this Wi-Fi password?\" after \"Wi-Fi password\" was refused for \"save my wifi password\"."
+paths = ["engine/crates/ferb-supervisor/src/flow/turn/front_door.rs"]
+evidence = "ferb-supervisor tests/front_door.rs a_secrets_name_in_his_words_passes_whatever_their_order_or_spelling."

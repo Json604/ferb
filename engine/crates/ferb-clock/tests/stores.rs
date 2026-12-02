@@ -710,3 +710,61 @@ fn the_timer_loop_survives_a_failing_check() {
         .iter()
         .any(|e| e.contains("no such table")));
 }
+
+// decision: ORCH-795 (the owner, 2026-12-02: "repeats only remind") — a reminder that repeats books its next one by
+// code alone when it fires, once: a second call for the same fired one (a redelivery after a crash) books nothing; a
+// late delivery skips the times it missed; its name, words and request carry over; a cancelled one isn't to come.
+#[test]
+fn a_repeating_reminder_books_its_next_one_once() {
+    let (_dir, db) = store();
+    let first = py::parse("2026-12-07T09:00:00+00:00").unwrap(); // a Monday
+    let clock = FakeClock::new(Some(first));
+    let timers = Timers::new(&db, &clock, seq("t"));
+    let t = timers
+        .add(
+            "reminder",
+            &first,
+            "Water the plants",
+            None,
+            Some("rq-1"),
+            false,
+            None,
+            "Plants",
+            None,
+        )
+        .unwrap();
+    let rule = Rule::build("weekly", &first, Some("monday"), None, &Zone::utc(), false).unwrap();
+    timers.set_rule(&t.id, &rule).unwrap();
+    let next = timers.book_next(&t).unwrap().expect("the next Monday");
+    assert_eq!(py::iso(&next.fire_at), "2026-12-14T09:00:00+00:00");
+    assert_eq!(next.message, "Water the plants");
+    assert_eq!(next.request_id.as_deref(), Some("rq-1"));
+    assert_eq!(next.name, "Plants");
+    assert!(timers.rule_of(&t.id).unwrap().is_none(), "the rule moved");
+    assert!(timers.rule_of(&next.id).unwrap().is_some());
+    assert!(
+        timers.book_next(&t).unwrap().is_none(),
+        "the same fired reminder again books nothing"
+    );
+    let once = timers
+        .add(
+            "reminder", &first, "Call mum", None, None, false, None, "", None,
+        )
+        .unwrap();
+    assert!(timers.book_next(&once).unwrap().is_none(), "a one-off");
+    // delivered two weeks late: the next one is after now, the missed ones skipped
+    let late = FakeClock::new(Some(py::parse("2026-12-21T10:00:00+00:00").unwrap()));
+    let after = Timers::new(&db, &late, seq("u"))
+        .book_next(&next)
+        .unwrap()
+        .expect("one more");
+    assert_eq!(py::iso(&after.fire_at), "2026-12-28T09:00:00+00:00");
+    assert!(timers.cancel(&after.id).unwrap());
+    let to_come: Vec<String> = timers
+        .pending(&["reminder"])
+        .unwrap()
+        .into_iter()
+        .map(|p| p.id)
+        .collect();
+    assert!(to_come.contains(&next.id) && !to_come.contains(&after.id));
+}

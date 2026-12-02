@@ -319,9 +319,14 @@ pub fn create(
         }
     }
     let now = ctx.clock.now();
+    // decision: ORCH-789 — code's words go to the journal; the owner reads why in his terms
+    let refused = |why: String, said: &str| {
+        (ctx.journal)("schedule.refused", json!({"why": why}), None);
+        (format!("I couldn't schedule that: {said}."), None)
+    };
     let plan = match plan_new(&spec_of(spec), &now, &(ctx.new_id)(), &ctx.clock.zone()) {
         Ok(p) => p,
-        Err(e) => return (format!("I couldn't schedule that: {e}."), None),
+        Err(e) => return refused(e.to_string(), crate::lines::timing_reason(&e)),
     };
     let mut targets = targets_json(ctx, &spec.targets);
     let (scopes, unnamed) = scopes(ctx, &spec.standing_sends, own_words, request_id);
@@ -357,13 +362,13 @@ pub fn create(
     );
     let s = match added {
         Ok(s) => s,
-        Err(e) => return (format!("I couldn't schedule that: {e}."), None),
+        Err(e) => return refused(e.to_string(), crate::lines::NOT_KEPT),
     };
     // T-1066: its first run, its timing's earlier times included
     let first = plan.booked;
     let t = match book(ctx, &s, &first, plan.return_after.as_ref()) {
         Ok(t) => t,
-        Err(e) => return (format!("I couldn't schedule that: {e}."), None),
+        Err(e) => return refused(e, crate::lines::NOT_KEPT),
     };
     let _ = ctx.schedules.set_timer(&s.id, Some(&t.id), Some(&first));
     let mut row = json!({"schedule_id": s.id, "request": s.request, "rule": s.when_said(),
@@ -481,10 +486,54 @@ pub fn create(
     (said, Some(card))
 }
 
+/// decision: ORCH-788 — a schedule change other than an edit, dry-run as `schedule_change_from_chat` and
+/// `schedule_set_end` will apply it: a schedule it can change (there, not cancelled; one with no runs left only
+/// cancelled or paused), `until` with set_end only, and an end code can work out.
+fn change_problems(ctx: &Ctx<'_>, ch: &ScheduleChange) -> Vec<String> {
+    let what = format!("schedule_changes {}", cpy::repr(&ch.id));
+    if (ch.action == "set_end") != ch.until.is_some() {
+        return vec![format!(
+            "{what}: set_end takes until (the owner's end words), and only set_end takes one."
+        )];
+    }
+    let Some(s) = ctx.schedules.get(&ch.id).ok().flatten() else {
+        return vec![format!(
+            "{what}: there's no schedule with that id: change one the schedules list names, by its id."
+        )];
+    };
+    if s.state == "cancelled" {
+        return vec![format!("{what}: that schedule is already cancelled.")];
+    }
+    if s.state == "done" && ch.action != "cancel" && ch.action != "pause" {
+        return vec![format!(
+            "{what}: that schedule has no runs left, so it can't {}.",
+            ch.action.replace('_', " ")
+        )];
+    }
+    if let (true, Some(u)) = (ch.action == "set_end", &ch.until) {
+        if let Err(e) =
+            ferb_clock::when::end_at(&clock_when(&u.when()), &ctx.clock.now(), &ctx.clock.zone())
+        {
+            return vec![format!(
+                "{what}: until: {e}. {}",
+                super::turn::front_door::when_fix(&e)
+            )];
+        }
+    }
+    Vec::new()
+}
+
 /// `_schedule_problems` (T-1066): what code finds wrong with a new or changed schedule before the planner's reply
-/// stands: timing code can't work out, or a clock time its request names that it would never run at.
+/// stands: timing code can't work out, or a clock time its request names that it would never run at. ORCH-788: a
+/// time code can't work out says what to do about it, by whose gap it is (`when_fix`); a change other than an edit is
+/// dry-run as it will apply ([`change_problems`]).
 pub fn problems(ctx: &Ctx<'_>, entry: &Entry) -> Vec<String> {
     let now = ctx.clock.now();
+    if let Entry::Change(ch) = entry {
+        if ch.action != "edit" {
+            return change_problems(ctx, ch);
+        }
+    }
     let (what, plan) = match entry {
         Entry::New(sched) => {
             let what = format!(
@@ -497,9 +546,6 @@ pub fn problems(ctx: &Ctx<'_>, entry: &Entry) -> Vec<String> {
             )
         }
         Entry::Change(ch) => {
-            if ch.action != "edit" {
-                return Vec::new();
-            }
             let what = format!("schedule_changes {}", cpy::repr(&ch.id));
             let old = ctx.schedules.get(&ch.id).ok().flatten();
             let Some(old) = old.filter(|o| o.state == "active" || o.state == "paused") else {
@@ -520,6 +566,22 @@ pub fn problems(ctx: &Ctx<'_>, entry: &Entry) -> Vec<String> {
     };
     let plan = match plan {
         Ok(p) => p,
+        // decision: ORCH-788 — an interval's start is never the owner's to be asked (live probe 2026-12-02: "every hour
+        // check if example.com is up" with no when): its first run is a structural fact of the call
+        Err(ferb_clock::schedules::ScheduleError::When(w))
+            if w.unsaid() && matches!(entry, Entry::New(s) if s.repeat == "every") =>
+        {
+            return vec![format!(
+                "{what}: {w}. An interval's when is its first run: in_minutes (one interval from now) or the time it \
+                 starts."
+            )]
+        }
+        Err(ferb_clock::schedules::ScheduleError::When(w)) => {
+            return vec![format!(
+                "{what}: {w}. {}",
+                super::turn::front_door::when_fix(&w)
+            )]
+        }
         Err(e) => return vec![format!("{what}: {e}.")],
     };
     if !plan.missing.is_empty() {
@@ -577,7 +639,22 @@ pub fn edit(
         &(ctx.new_id)(),
     ) {
         Ok(p) => p,
-        Err(e) => return (format!("I didn't change “{}”: {e}.", label(&old)), None),
+        // decision: ORCH-789 — code's words go to the journal; the owner reads why in his terms
+        Err(e) => {
+            (ctx.journal)(
+                "schedule.refused",
+                json!({"schedule_id": old.id, "why": e.to_string()}),
+                None,
+            );
+            return (
+                format!(
+                    "I didn't change “{}”: {}.",
+                    label(&old),
+                    crate::lines::timing_reason(&e)
+                ),
+                None,
+            );
+        }
     };
     let retimed = !ch.timing.repeat.is_empty();
     let targets = retimed.then(|| {

@@ -18523,3 +18523,215 @@ told); with all removed the owner's sequence reproduces: the next message's requ
 **Unverified.** Live (LIVE-1248; a rerun of the probe's follow-up cases with the warm-up on); FERB's real bridge under
 `required` in the real daemon (the lab used a stand-in) and the ChatGPT provider's path (the lab used an API-key
 provider); the real bridge's start time; agy (not measured again).
+
+## 2026-12-02 · 348 · Nothing the front door is told "Accepted" is refused after the turn; the planner's lost rules where they act; the owner's six answers and the live probe (ORCH-788..800, GATE-636..638, HAND-729, PRM-401..403, drafts)
+
+**Why.** The owner (2026-12-02): "i cant think of any more cases of using ferb and giving it anything to do and getting
+these dumb refusals because of our code and prompts"; "front shoudln have eveyrhtign our planner used to have". Three
+agents' findings (refusal-hunt: lost-rules.md, code-audit.md, records.md) and the live probe's raw output (briefs.txt,
+104 cases on gpt-5.6-luna) were checked against the code here; each item below names what was verified. The probe
+showed ORCH-787's flaw at scale: nine reminders whose time the owner gave ("5pm", "7pm", "8pm", "2:45 PM") were refused
+with "ask the owner what time", and the model asked "What time should I use for 7pm?" and "…in 24-hour format?".
+
+**What.** Code (the decision ids are drafts in the coordinator's scratchpad, refusal-hunt/fixes-kb-drafts.toml):
+- ORCH-788, one dry run at the call (front_door.rs `dry_run`, replacing ORCH-787's `timer_time_problems`; front_call and
+  ORCH-739's entry-by-entry path both run it). A time's refusal by whose gap it is: ferb-clock `WhenError` gains the
+  classes Unsaid (a day with no clock time, nothing at all) and Passed, same words and Python class; `when_fix`: Unsaid
+  asks (never picks; an at-the-Mac reminder takes when_active and needs none), Passed tells or asks, any other form is
+  "Fix the call" with WHEN_FORMS; an interval schedule's missing start is "its first run", never asked. Each reminder
+  cancel names a reminder still to come (the timer store, as `reminder_cancel_from_chat` reads it); each schedule
+  change but an edit is asked of the schedules port (`change_problems`: there, not cancelled, a done one only cancelled
+  or paused, until only with set_end, an end `end_at` can work out); each conversation change names one of this chat's
+  conversations, a resume only an approved one; a card answer names an open question of this chat that is waiting (as
+  `answer` reads it); a forget names something FERB remembers (Daemon `memory_known`, ferb-daemon `forget_known`, ferbd);
+  a simple hand-off's profiles are kept by HAND-587's rule (browse.rs `profiles_kept`, split from `owners_own`, which the
+  task's start still applies and journals).
+- ORCH-789, code's lines after the turn: lines.rs `time_reason`, `timing_reason`, NOT_KEPT, MEMORY_REFUSED,
+  FORGET_FAILED, CONVERSATION_NOT_CHANGED, CONVERSATION_ELSEWHERE; callers in side.rs, memory_side.rs, turn.rs,
+  schedules_chat.rs (create, edit), ferb-daemon set_end, ferbd's forget. `not_set` and `not_saved` (units.json) are
+  unchanged: only the reasons passed in are. Code's words go to the journal (timer.refused as before; schedule.refused,
+  memory.not_saved, memory.forget_failed, conversation.change_failed new). The conversation's store words stay on the
+  front-door-off path, as the Python recording conversation_change has them.
+- ORCH-790, control.rs `control_said`: code's own line of a control (nothing left to stop or pause, a task gone, a stop
+  settling) then the rest of the answer, a question kept as the turn's question; front door off: the line alone.
+- ORCH-791, turn.rs `problems`: with the front door, a part a step answers whose quote isn't his words gets his message's
+  words (journal task.part_quote_filled); a direct "" part keeps the check.
+- ORCH-792, ferb-orchestrator `ValidationError::plain` for the front tools (part_of) and the task architect's repair
+  (`supervise`'s form error when `architect`); `str(e)` stays the span's and the Python replays'.
+- ORCH-793: chat.schedule's change fields (request, timing, until, name), an end's parts and a schedule's when are
+  optional, filled by front_door.rs DEFAULTS (the form's `_unused` "" and 0).
+- GATE-636: a refused login save adds that a secret for no site or app is save_secret.
+
+Prompts (PRM-401). concierge.md (8,266 -> 9,794 characters): the routing lines for a visible check and live content
+asked about before (PRM-376, PRM-305) and for any chat's live task or an ended one of this chat; the ask line's
+failed-message clause (PRM-378); several messages read together (ORCH-529); a screen the picture doesn't settle is
+looked at further or handed off, "what is this song?" (GATE-504, PRM-376, PRM-389); the lookups FERB has; first
+person and the context's labels (ORCH-622, GATE-581); permissions_in_force (ORCH-578); a page's reading and input are a
+task (ORCH-776); the made thing's kind, folders, "email me" (PRM-364, HAND-204, PRM-319); a question only through ask,
+only the question (PRM-324, ORCH-737); fuzzy time words and a time left to FERB (PRM-312, R10); at the Mac (ORCH-590,
+ORCH-787's line kept for any other day). The opener and the ask line's "never pick a reading" are as they were; the
+quote line keeps PRM-398's words, without "code refuses that". catalog_additions.json: each `when` field's form, the
+reminder quote over several messages, schedules' times, random, until and standing sends, schedule changes'
+fields, show_schedules, memory's until, review date, login_origin, a wrong fact and a contact, conversation changes'
+four actions, a card answer (never a secret), new_goal (inert for the front door: control.rs honours it only with a
+task, which a front-door control never carries). Not carried: lost-rules row 5 (a correction's new goal and
+conditions: needs code and a design pass), 9 (correcting a computed time: no kb decision, no live case, size), 11
+(worker type and kept tabs on a simple hand-off: schema and code), 13 (a named file's upload check on a simple
+hand-off: PRM-395's complex list is the owner's); contradiction g (about.read's sections: PRM-356 keeps them off on
+purpose).
+
+**Size.** FERB's o200k estimate (front_door_input): the front door's fixed part 20,610 -> 21,375 tokens (+765, 3.7%:
+instructions 3,508 -> 3,899, tool texts 13,038 -> 13,412), an ordinary turn 23,005 -> 23,770; guards to 22,200, 8,400
+and 24,300 (measured plus the usual margins). fixed_part.rs: front door 51,894 -> 54,871 characters, ceiling 57,600.
+
+**Evidence.** New tests in ferb-supervisor tests/front_door.rs, each shown failing with its fix reverted (one build,
+all nine failing; then restored): a_reminder_time_written_in_another_form_is_fixed_in_the_call_never_asked,
+a_reminder_for_when_hes_back_at_his_mac_needs_no_clock_time,
+entries_naming_nothing_code_can_change_go_back_to_the_model_at_the_call,
+a_profile_his_words_dont_name_goes_back_to_the_model_at_the_hand_off,
+a_reminder_refused_after_the_turn_says_why_in_his_terms (before: "…: that's in the past (Thu 01 Jan 09:01).…"),
+a_call_that_breaks_the_form_reads_its_own_fields_plainly (before: "1 validation error for SupervisorOutcome"),
+a_stop_with_nothing_left_to_stop_keeps_the_rest_of_the_answer (before: "That attempt has already ended." alone),
+a_simple_hand_off_quoting_words_he_never_wrote_starts_with_his_own_words (named change of the refuse-and-repair test),
+a_login_save_needs_the_site_or_app_the_owner_named (+ the save_secret line). Then: ferb-supervisor whole suite, 54
+binaries, 347 passed, 0 failed (a first run found the Python recording conversation_change replaying the store's words, "No such delegated conversation", and a journal row more: they stay on
+the front-door-off path); ferb-daemon, ferb-gateway and ferb-clock 498 passed; ferb-orchestrator (with ferb-gateway and
+ferb-clock, before the last catalog change) 281 passed; ferbd every_tool_through_the_program 2, fixed_part 1,
+front_door_replay 10, save_login 1, tools_context 7, chat_replay 10 (2 ignored); none failed. cargo fmt --all --check;
+clippy -D warnings (all targets) on ferb-clock, ferb-orchestrator, ferb-supervisor, ferb-daemon, ferb-gateway, ferbd;
+git diff --check. kb check: 40 problems, each a draft id not recorded yet.
+
+**Records checked.** The 12-01 "Context budget" confusions (4 turns, 11:01-11:17) all predate PRM-398 (12-02 10:38) and
+none followed; no change. All 11 profile drops since 11-27 read "only FERB's own memory names it": the owner's words
+were "sclaer chrome", "salcer chrome", "sacler acc", "in my brave" (HAND-587's word match). The 11-23 "something broke
+inside FERB (ValidationError …)" path no longer reaches a chat turn (ORCH-703's PLAN_UNUSABLE; `into_failure` only in
+the intro preview). The probe's second turns in M03, M06, R12, R22, S05, S07, S17 ran with about 9,400 fewer input
+tokens than their first and made no call ("I can't set reminders from here", "I can't remove that memory from here");
+their reruns marked w had normal sizes and worked. Not explained here (the gap between messages was the same 2 s in
+both); for the probe's report.
+
+**Waiting on the owner** (round 1's six questions): answered the same day; built in round 2 below, but the Yes/No card
+(ORCH-800), whose design is written down there.
+
+**Not done in this batch.** endings.rs (a bundle id as the place), ferb-policy wording.rs (a pid or bundle id in the
+foreground question), ferb-orchestrator steering `scope_line` ("through browser.act"), ferb-worker errors.rs
+("something broke inside FERB (<class>: …)"): each is pinned by Python-recorded fixtures (e.g. "this would bring
+pid:104 to the front" 7 times, "Send using owner's account … through …" 73) and needs its named difference; admit.rs
+"task is not running" (gateway fixtures; the 11-27 cause is gone); code-audit 13, 14 (the checker's no-look and the fix
+turn: cost, the owner's), 15, 19, 21 (cosmetic).
+
+**Unverified.** No model ran on the new text: whether the front door now asks less and routes the restored rules is a
+replay's or the owner's live check. The schedule-change dry run (`change_problems`) runs in no test: no recording
+holds a schedule change or a reminder cancel, and the test world has no schedules port; a reminder cancel's and a card
+answer's checks run in their refusal test only; a forget's check (`memory_known`) runs on a known item in ferbd
+front_door_replay (remember_then_forget, the real memory port), never on an unknown one. kb records are drafts; the code
+cites ORCH-788..793 and GATE-636, which `kb check` refuses until they are recorded.
+
+**Round 2 (same day): the owner's answers and the live probe.** The coordinator relayed the owner's answers to the six
+questions above and his word on "save the login for netflix", and the live probe's report (refusal-hunt/live-probe.md,
+172 judged cases on gpt-5.6-luna: F2-F10 and the test bed); each finding was checked against the code before it was
+built. Drafts in fixes-kb-drafts.toml: owner records with his exact words (ORCH-795, ORCH-796, ORCH-799, ORCH-800,
+HAND-729, PRM-402, GATE-637) and agent rulings (ORCH-794, ORCH-797, ORCH-798, GATE-638, PRM-403).
+- ORCH-794 (probe F2, F4, F5, W11): ferb-clock when.rs reads a clock time as said ("5pm", "7:30 pm", "7.30 p.m.",
+  "noon", "midnight"; an hour of 13-23 alone) and a date as said ("dec 24", "24 december", "dec 24th 2027"), for every
+  route, in one place; an hour of 1-12 alone is WhenError::Ambiguous (the front door gives the one his words mean or
+  asks; never picks; lines.rs time_reason "its hour could be morning or evening"). Fixed against Python (ENG-6, named in
+  tests/recurrence.rs `off_rule`): a daily, weekdays or weekly schedule's first run is on its rule ("every monday
+  morning" first ran on a Thursday); an interval with no when starts one interval from now (Python asked "say when").
+  WHEN_HELP (the workers' time tools, fixture-pinned) still names HH:MM, which stays accepted.
+- ORCH-799 (the owner: "Next 15th; repeats only remind"): "the 15th" alone is the next 15th (when.rs
+  next_day_of_month; a passed one today is next month's).
+- ORCH-795 (the same answer, "repeats only remind"): a reminder that repeats is one reminder, never a schedule. Migration
+  0071 timer_rules (a schedule rule's JSON beside its timer); set_reminder's timers take repeat, weekday,
+  every_minutes (the tool's own fields, read beside the form in part_of: TimerRequest.repeat; ferb-gateway
+  front_door_tools names the exception); side.rs `reminder_plan` works out the first time as a schedule's (at the Mac
+  included) and keeps the rule; ferb-daemon timer_fired calls Timers::book_next before the delivery (the next time after
+  the later of its time and now, name, words and request carried, the rule moved in one transaction; journal
+  timer.repeated or timer.repeat_failed); reminders.list and the planner's facts say how it repeats; a cancel says "It
+  won't repeat.". No model call per repeat. The store tests pin the migration list (ferb-store store.rs, phones.rs,
+  chat_entries.rs: 0071 and its two objects named).
+- ORCH-796 (the owner: "Run it as one worker"): planner_decide keeps the task the architect wrote when its plan is
+  still refused after the repair (Turn.rejected_task); architect.rs `one_worker` starts it as a simple hand-off's task
+  (no plan, one part with his words and every condition) after `problems`; journal task.one_worker.
+- HAND-729 (the owner: "but i thought it was smart"; supersedes HAND-587's word match): browse.rs owners_own keeps
+  every profile that resolved to one of his; the dry run refuses only a name that is none of his profiles. HAND-587's
+  four tests in task_profiles.rs are replaced by two (named change: those profiles were dropped before).
+- PRM-402 (the owner: "Yes, and say them"): concierge.md lets the front door work out a date tied to one it has; code's
+  line for each reminder already says its date.
+- GATE-637 (the owner: "i think we fixed this, a whole fuckgin session was sabout this"): words that name no address or
+  app are refused for save_login without "ask the owner which site" (ferb-identity named_place); the refusal says
+  save_secret under his own words ("netflix login"), never asking which site; show_secret's site that names no place
+  says to show it by its name; save_login's and save_secret's descriptions and concierge.md's secrets line say the same.
+  The box line says where it goes (named_box, unchanged).
+- GATE-638 (probe F7): a secret's name passes when each of its words is one he wrote in one message, letters and
+  digits, case aside ("Wi-Fi password" for "save my wifi password"); the refusal no longer suggests asking. A login's
+  site stays his exact words (GATE-629).
+- ORCH-797 (probe H02/F3): the front door's run keeps the refused side entries no later call of that tool took; an
+  ending call while any is open is sent back once naming them; a question then asked is the run's word on them; else
+  code says what stays open with its other lines. New owner line (lines.rs not_done): "I couldn't do this part of your
+  message: “book it”. Could you ask for it again?" (several: "I couldn't do these parts of your message: “…”, “…”.
+  Could you ask for them again?"). A run that ends in its own reply, never told, says it there as before.
+- ORCH-798 (probe F6): with the front door, a folder that is neither a full path nor from ~/ goes back at the call (turn.rs
+  bare_folders, in `problems`: hand-offs, the architect's tasks, schedules) with whether ~/<name> exists; dispatch_task's
+  and schedules' folders descriptions say so. Front door off (the recordings): unchanged.
+- PRM-403 (probe F9, F8, F6): concierge.md: a repeating reminder is set_reminder and only reminds; the secrets line;
+  folders; the Asking section's "Not for what code or the worker settles" (a date or time goes as said, a choice made
+  while doing the work goes in the goal). The opener and the ask line (PRM-386, PRM-398) are unchanged.
+- Test bed (probe: the trials' front door was given the owner's real front window): ferbd compose/front.rs at_send reads
+  no window when the Mac's own parts are off (TEST-512); `parts.mac()` is always built, so the old check let the stand-ins
+  read the window server.
+- ORCH-800 (the owner: "keep the card open, lets the words go throuhg"), not built, as the coordinator allowed: the
+  design he gave (the card stays open, his words reach the task at once, the worker decides, a Yes landing while the
+  worker reads them never runs the old action) needs a new gateway outcome for the waiting confirmation, the card keyed
+  by the action's fingerprint, and a held-Yes state between the gateway and the steering apply (control.rs:1870,
+  steering.rs:205 settle_questions, ferb-gateway gateway.rs:4954 ask_confirmation and seams.rs:79). Its design and tests are written down as T-1365 in the
+  drafts. Today's ORCH-538 behaviour (set aside, asked again) stays.
+
+**Round 2's owner lines** (new; to the owner for approval with round 1's): lines.rs not_done "I couldn't do this part
+of your message: “book it”. Could you ask for it again?" (several: "I couldn't do these parts of your message: “…”,
+“…”. Could you ask for them again?"); repeating_line "⏰ Reminder set for every Monday at 09:00, first on Mon 05 Jan
+09:00: Water the plants"; the cancel's " It won't repeat." ("⏰ Cancelled the reminder “Plants” for Mon 05 Jan 09:00.
+It won't repeat."); time_reason "its hour could be morning or evening" (inside not_set, for a reminder refused after
+the turn, which the dry run now catches at the call).
+
+**Round 2's size.** concierge.md 9,794 -> 10,374 characters. FERB's o200k estimate (front_door_input): the fixed part
+21,375 -> 21,855 tokens (+480, 2.2%: instructions 3,899 -> 4,061, tool texts 13,412 -> 13,730), an ordinary turn
+23,770 -> 24,250 (+480 input tokens a message, in the cached fixed part); guards 22,700, 8,500 and 24,750 (measured plus
+the usual margins). fixed_part.rs: the front door 54,871 -> 56,599 characters, ceiling 59,400.
+
+**Round 2's evidence.** Each new test failed with its fix reverted (one build with all of them reverted, then put back;
+the repeating reminder's front-door test also alone with only its own fix reverted, as the all-at-once build failed it
+on the first-run fix): ferb-clock tests/spoken.rs (3), tests/stores.rs a_repeating_reminder_books_its_next_one_once;
+ferb-supervisor tests/front_door.rs a_reminder_time_written_in_another_form_is_fixed_in_the_call_never_asked (changed:
+"24/12" goes back, "dec 24" is read), a_reminder_that_repeats_is_one_reminder_with_its_rule,
+the_profile_the_front_door_read_is_kept_and_one_that_is_none_of_his_goes_back,
+a_folder_named_without_its_path_is_never_ferbs_own_work_folder, a_refused_part_never_disappears_behind_a_hand_off,
+a_question_after_the_refusal_is_the_runs_word_on_it, a_plan_still_broken_after_its_repair_runs_as_one_worker,
+a_login_named_by_a_service_alone_is_saved_under_his_words_never_asked_which_site,
+a_secrets_name_in_his_words_passes_whatever_their_order_or_spelling, a_login_save_needs_the_site_or_app_the_owner_named
+(its GATE-637 assertion); tests/task_profiles.rs a_profile_the_planner_read_is_the_tasks,
+every_profile_the_planner_read_is_the_tasks (named change of HAND-587's four); ferbd tests/crash_and_restart.rs
+a_repeating_reminder_books_its_next_one_once_across_a_restart; tests/tools_mac.rs
+a_test_daemon_never_reads_this_macs_front_window (reverted, a stand-ins daemon captured this Mac's real front window:
+app, bundle id and window title; only the keys were printed). Then, on a fresh build: ferb-supervisor, ferb-gateway,
+ferb-identity, ferb-store, ferb-orchestrator, ferb-context and ferb-daemon 152 binaries, 994 passed, 0 failed; ferb-clock
+(all features) 31 passed; ferbd fixed_part, front_door_replay, crash_and_restart, tools_mac, save_login,
+every_tool_through_the_program, tools_context, follow_up_grid, replay, wiring, owner_lines 53 passed (1 ignored);
+chat_replay 10 passed (2 ignored). A first pass showed 4 front_door failures from stale builds (the reverted files were
+put back with their old modification times, so cargo kept the reverted ferb-clock and ferb-identity); touched, they
+passed. cargo fmt --all --check; clippy -D warnings -D clippy::significant_drop_in_scrutinee, all targets, on ferb-clock,
+ferb-orchestrator, ferb-supervisor, ferb-daemon, ferb-gateway, ferbd, ferb-identity, ferb-store, ferb-context; git diff
+--check. Not run here: gate.sh test under ferb-test-guard, gate.sh portable, the whole workspace.
+
+**Round 2 unverified.** No model ran on the new text: whether the front door now passes times and dates as said,
+routes a repeating reminder to set_reminder, keeps "my netflix login" as a secret without a question and asks less is a
+replay's or the owner's live check. A repeating reminder end to end (the front door's call, then its firing) runs in no
+one test: the front-door test stops at the timer, its rule and the line; the daemon test seeds the store. FERB.app
+doesn't show reminders.list's new "repeats" field (I inferred it ignores an unknown field; the Swift decoding was not
+read). A login saved under his own words is a named secret, which nothing fills by itself (GATE-634): whether a worker
+can use "netflix login" on netflix.com was not checked. ORCH-797 catches a refused part only behind an ending call; a run
+that ends in its own reply and leaves one out is not caught. ORCH-796 runs in one test (a step depending on a missing
+one); ORCH-798's "~/<name> is a folder there" branch runs in none (the test home is not on disk). HAND-729 retires the
+journal kinds task.profiles_remembered and task.profiles_dropped, which LIVE-971's pass names. ORCH-800 is not built.
+The kb records are drafts; the code cites ORCH-794..798, GATE-637, GATE-638 and HAND-729, which `kb check` refuses
+until they are recorded.

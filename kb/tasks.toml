@@ -829,3 +829,11 @@ kind = "build"
 status = "open"
 why = "APP-1158's line is said only for a continue (control.rs resume_ended); a retry of an ended task says nothing, and the front door may not say it itself (PRM-398). The owner's words for the line come first."
 decisions = ["APP-1158", "PRM-398"]
+
+[T-1365]
+title = "Keep a waiting Yes/No card open when the owner's words reach its task (ORCH-800)"
+area = "orchestration"
+kind = "build"
+status = "open"
+why = "The owner's ORCH-800: keep the card open and let his words reach the task. Design in journal 348: the waiting confirmation returns his words to the worker; the card is keyed by its action (the same one re-attaches, a changed one withdraws it and asks anew); a Yes waits for the worker. Race tests."
+decisions = ["ORCH-800", "ORCH-538"]

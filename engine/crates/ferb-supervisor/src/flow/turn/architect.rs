@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use ferb_orchestrator::models::SupervisorOutcome;
 use ferb_sanitize::origin;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::{kinds, Cancel};
 use crate::flow::{Emit, Failure, Flow, Inner, Turn};
@@ -105,7 +105,76 @@ impl Inner {
             r = self.planner_decide(turn, None, cancel) => r,
         };
         turn.lock().unwrap().handoff = None;
-        Ok(super::front_door::with_task(out, planned?))
+        let planned = match planned {
+            Err(Failure::PlanRejected(problems)) => match self.one_worker(turn, &problems)? {
+                Some(one) => one,
+                None => return Err(Failure::PlanRejected(problems)),
+            },
+            other => other?,
+        };
+        Ok(super::front_door::with_task(out, planned))
+    }
+
+    /// decision: ORCH-796 (the owner, 2026-12-02: "Run it as one worker") — the owner already read the ack, so a plan
+    /// still broken after its repair never ends the request: the task the architect wrote runs as one worker (as a
+    /// simple hand-off's: no plan, one part with his message's words and every condition, the default worker when it
+    /// named none), after the same checks every task gets (`problems`: folders, protected paths, earlier results). A
+    /// task those checks still refuse, or no task at all (a form never filled), ends as before.
+    fn one_worker(
+        &self,
+        turn: &Arc<Mutex<Turn>>,
+        problems: &[String],
+    ) -> Flow<Option<SupervisorOutcome>> {
+        let Some(task) = turn.lock().unwrap().rejected_task.take() else {
+            return Ok(None);
+        };
+        let words = self
+            .said_in_chat(turn)
+            .into_iter()
+            .next()
+            .unwrap_or_default();
+        let mut spec: Value =
+            serde_json::from_str(&ferb_orchestrator::validate::dump_json_task_spec(&task))
+                .map_err(|e| Failure::raised("ValueError", e.to_string()))?;
+        spec["plan"] = Value::Null;
+        if spec["worker_type"].as_str().is_none_or(str::is_empty) {
+            spec["worker_type"] = json!(super::front_door::SIMPLE_WORKER_TYPE);
+        }
+        let mut n = spec["success_conditions"].as_array().map_or(0, Vec::len);
+        if n == 0 {
+            spec["success_conditions"] = json!([{"text": task.goal, "owner_text": task.goal,
+                                                  "check": null, "layer": "outcome"}]);
+            n = 1;
+        }
+        let label = ferb_orchestrator::names::shown_name(Some(&task.name), &task.goal);
+        spec["parts"] = json!([{"id": "p1", "quote": words, "label": label, "direct": null,
+                                "answer_step": ferb_orchestrator::plans::SINGLE,
+                                "conditions": (0..n).collect::<Vec<_>>()}]);
+        let Ok(spec) = ferb_orchestrator::validate::task_spec_validate_json(&spec.to_string())
+        else {
+            return Ok(None);
+        };
+        let mut one = SupervisorOutcome {
+            kind: "task".into(),
+            task: Some(spec),
+            ..super::front_door::empty_outcome()
+        };
+        let left = self.problems(turn, &mut one, None)?;
+        let rid = turn.lock().unwrap().request_id.clone();
+        if !left.is_empty() {
+            self.journal(
+                "task.one_worker_refused",
+                json!({"request_id": rid, "problems": left}),
+                None,
+            );
+            return Ok(None);
+        }
+        self.journal(
+            "task.one_worker",
+            json!({"request_id": rid, "plan_problems": problems}),
+            None,
+        );
+        Ok(Some(one))
     }
 
     /// decision: ORCH-762 — a chat turn's architect, off the owner's line: the task's id is given now and the chat's

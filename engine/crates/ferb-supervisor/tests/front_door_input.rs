@@ -464,15 +464,22 @@ fn measured() -> (usize, usize, usize) {
 // ORCH-776, ORCH-777 (2026-11-30): 16,693 with the seven quick tools and the described optional fields; ORCH-778
 // (2026-12-01): 19,804 with round two's thirteen; 2026-12-02 (the prompts restructured as one set, journal 344):
 // 20,598 (instructions 2,893 -> 3,476: the routing list and the owner rules the front door had lost; the front tools'
-// descriptions 12,868 -> 13,058); after the owner's replay the same day: 20,610 (instructions 3,508)
-const FIXED_GUARD: usize = 21_400;
+// descriptions 12,868 -> 13,058); after the owner's replay the same day: 20,610 (instructions 3,508). ORCH-788,
+// PRM-401 (2026-12-02, journal 348): 21,375 (instructions 3,508 -> 3,899: the planner's rules the front door still
+// lacked, at the Mac, the screen, several messages, first person, a question only through ask; the front tools'
+// field texts 13,038 -> 13,412: each field's form and rule where it acts, the contradictions with code fixed); round 2
+// (journal 348: a repeating reminder, a secret for a service, folders, what code or the worker settles, dates as said;
+// set_reminder's repeat fields and the secrets' and folders' descriptions): 21,855 (instructions 4,061, tools 13,730)
+const FIXED_GUARD: usize = 22_700;
 // 2026-11-30: 6,904 with concierge.md's quick-action, hand-off and ask lines (PRM-395..397); 2026-12-02: 7,540, after
-// the owner's replay the same day 7,572 (code says what each accepted call did; the ask line's own rules)
-const OWN_GUARD: usize = 8_000;
+// the owner's replay the same day 7,572 (code says what each accepted call did; the ask line's own rules); ORCH-788:
+// 7,963; round 2 (journal 348): 8,125
+const OWN_GUARD: usize = 8_500;
 // ORCH-776, ORCH-777 (2026-11-30): 19,088 with the seven quick tools and the described optional fields; ORCH-778
 // (2026-12-01): 22,199 with round two's thirteen (files, opening apps and links, a tab's media); 2026-12-02: 22,993,
-// after the owner's replay the same day 23,005, the guard about 500 above it as before
-const TURN_GUARD: usize = 23_500;
+// after the owner's replay the same day 23,005, the guard about 500 above it as before; ORCH-788: 23,770; round 2
+// (journal 348): 24,250
+const TURN_GUARD: usize = 24_750;
 
 // decision: ORCH-726
 // decision: PRM-391

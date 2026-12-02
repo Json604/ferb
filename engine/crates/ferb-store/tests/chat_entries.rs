@@ -154,7 +154,7 @@ fn a_store_at_0062_upgrades_with_its_history_carried_in_order_and_its_bytes_kept
     let db = upgraded(&tmp);
     let before = dump(db.conn(), "SELECT * FROM chat_history ORDER BY rowid");
     // 0064 (ORCH-651), 0065 (T-1202, the paired phones), 0066 (APP-979), 0067 (MEM-436), 0068 (PHN-828), 0069
-    // (PHN-846) and 0070 (the security audit's A3) follow 0063
+    // (PHN-846), 0070 (the security audit's A3) and 0071 (ORCH-795) follow 0063
     assert_eq!(
         db.migrate().unwrap(),
         vec![
@@ -165,7 +165,8 @@ fn a_store_at_0062_upgrades_with_its_history_carried_in_order_and_its_bytes_kept
             ce::SCHEMA_VERSION + 4,
             ce::SCHEMA_VERSION + 5,
             ce::SCHEMA_VERSION + 6,
-            ce::SCHEMA_VERSION + 7
+            ce::SCHEMA_VERSION + 7,
+            ce::SCHEMA_VERSION + 8
         ]
     );
     let conn = db.conn();

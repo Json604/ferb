@@ -641,6 +641,277 @@ fn a_reminder_on_a_day_without_a_time_goes_back_to_the_model_to_ask() {
     assert!(rows(&w, "SELECT message FROM timers").is_empty());
 }
 
+// decision: ORCH-788 (ORCH-787's one ending was every refused time's: a `when` written in another form told the model
+// to ask the owner a time he had given)
+#[test]
+fn a_reminder_time_written_in_another_form_is_fixed_in_the_call_never_asked() {
+    let said = "remind me on 24/12 at 5pm to call mum";
+    let timer = |date: &str| {
+        json!({"when": {"date": date, "time": "5pm"}, "message": "Call mum", "name": "Call mum",
+               "quote": "remind me on 24/12 at 5pm to call mum"})
+    };
+    let events = script(
+        &[
+            (
+                "chat.set_reminder".into(),
+                json!({"timers": [timer("24/12")]}),
+            ),
+            // decision: ORCH-794 — the date and time as he said them, read by code
+            (
+                "chat.set_reminder".into(),
+                json!({"timers": [timer("dec 24")]}),
+            ),
+        ],
+        "",
+    );
+    let (w, _) = said_through(said, events);
+    let got = results(&w);
+    assert_eq!(got.len(), 2, "{got:?}");
+    let told = got[0].1.clone().unwrap_err();
+    assert!(
+        told.contains("Fix the call") && told.contains("MM-DD"),
+        "{told}"
+    );
+    assert!(
+        !told.contains("ask the owner"),
+        "a time he gave is never asked again: {told}"
+    );
+    assert!(got[1].1.is_ok(), "{got:?}");
+    assert_eq!(
+        rows(&w, "SELECT message, fire_at FROM timers"),
+        vec![vec![json!("Call mum"), json!("2026-12-24T17:00:00+00:00")]]
+    );
+}
+
+// decision: ORCH-795 (the owner, 2026-12-02: "repeats only remind") — "every monday at 9 remind me to water the
+// plants" is one reminder that repeats: no schedule and no task; its first time is on its rule, its rule is kept with
+// it, and code's line says how it repeats
+#[test]
+fn a_reminder_that_repeats_is_one_reminder_with_its_rule() {
+    let said = "every monday at 9am remind me to water the plants";
+    let timer = json!({"when": {"time": "09:00"}, "message": "Water the plants", "name": "Plants",
+                       "quote": "every monday at 9am remind me to water the plants",
+                       "repeat": "weekly", "weekday": "monday"});
+    let events = script(
+        &[("chat.set_reminder".into(), json!({"timers": [timer]}))],
+        "",
+    );
+    let (w, report) = said_through(said, events);
+    assert!(results(&w)[0].1.is_ok(), "{:?}", results(&w));
+    // the scenario's clock is Thu 01 Jan 2026 09:00 UTC: the first is the next Monday
+    let timers = rows(&w, "SELECT id, kind, fire_at FROM timers");
+    assert_eq!(timers.len(), 1, "{timers:?}");
+    assert_eq!(timers[0][1], json!("reminder"));
+    assert_eq!(timers[0][2], json!("2026-01-05T09:00:00+00:00"));
+    let rule = rows(&w, "SELECT rule_json FROM timer_rules");
+    assert_eq!(rule.len(), 1, "{rule:?}");
+    assert!(
+        rows(&w, "SELECT id FROM schedules").is_empty(),
+        "no schedule"
+    );
+    let shown = serde_json::to_string(&frames(&report)).unwrap();
+    assert!(shown.contains("every Monday at 09:00"), "{shown}");
+}
+
+// decision: ORCH-788, ORCH-590 (live 2026-12-02 12:26: "when my mac opens" was told reminders need an exact time; a
+// reminder he wants at his Mac needs no clock time, and the refusal of a day with none names that field)
+#[test]
+fn a_reminder_for_when_hes_back_at_his_mac_needs_no_clock_time() {
+    let said = "remind me tomorrow when I'm back at my Mac to call mum";
+    let timer = |active: bool| {
+        json!({"when": {"day": "tomorrow"}, "message": "Call mum", "when_active": active, "name": "Call mum",
+               "quote": "remind me tomorrow when I'm back at my Mac to call mum"})
+    };
+    let events = script(
+        &[
+            (
+                "chat.set_reminder".into(),
+                json!({"timers": [timer(false)]}),
+            ),
+            ("chat.set_reminder".into(), json!({"timers": [timer(true)]})),
+        ],
+        "",
+    );
+    let (w, report) = said_through(said, events);
+    let got = results(&w);
+    assert_eq!(got.len(), 2, "{got:?}");
+    let told = got[0].1.clone().unwrap_err();
+    assert!(
+        told.contains("ask the owner what time") && told.contains("when_active"),
+        "{told}"
+    );
+    assert!(got[1].1.is_ok(), "{got:?}");
+    assert_eq!(
+        rows(&w, "SELECT message FROM timers"),
+        vec![vec![json!("Call mum")]]
+    );
+    let shown = serde_json::to_string(&frames(&report)).unwrap();
+    assert!(shown.contains("when you're at your Mac"), "{shown}");
+}
+
+// decision: ORCH-788 (an entry naming something code can't change was accepted, then refused after the turn in code's
+// words: a reminder that isn't pending, a question that isn't open, a conversation FERB doesn't hold)
+#[test]
+fn entries_naming_nothing_code_can_change_go_back_to_the_model_at_the_call() {
+    let said = "cancel the laundry reminder, yes to that, and close the chat with Robin";
+    let events = script(
+        &[
+            (
+                "chat.set_reminder".into(),
+                json!({"reminder_cancels": [{"id": "no-such-reminder", "quote": "cancel the laundry reminder"}]}),
+            ),
+            (
+                "chat.control_task".into(),
+                json!({"answer_question": {"approval_id": "no-such-question", "answer": "Yes"}}),
+            ),
+            (
+                "chat.control_task".into(),
+                json!({"conversation_changes": [{"id": "no-such-chat", "action": "close",
+                                                 "quote": "close the chat with Robin"}]}),
+            ),
+        ],
+        "Nothing here matches those.",
+    );
+    let (w, report) = said_through(said, events);
+    let got = results(&w);
+    assert_eq!(got.len(), 3, "{got:?}");
+    let told: Vec<String> = got
+        .iter()
+        .map(|(_, r)| r.clone().expect_err("refused at the call"))
+        .collect();
+    assert!(told[0].contains("reminder_cancels[0]"), "{}", told[0]);
+    assert!(
+        told[1].contains("answer_question 'no-such-question'"),
+        "{}",
+        told[1]
+    );
+    assert!(told[2].contains("conversation_changes[0]"), "{}", told[2]);
+    // nothing was accepted, so nothing is refused after the turn in code's words
+    let shown = serde_json::to_string(&frames(&report)).unwrap();
+    assert!(
+        !shown.contains("No question is waiting") && !shown.contains("no-such"),
+        "{shown}"
+    );
+}
+
+// decision: ORCH-788, HAND-729 (live: "chek bits dasbord in sclaer chrome": the front door read the scaler profile
+// and the task's start dropped it, 11 times since 11-27, because his words didn't spell its name; the owner,
+// 2026-12-02: "but i thought it was smart"). A name that is none of his profiles goes back at the hand-off; the
+// profile the front door read is kept, whatever names it.
+#[test]
+fn the_profile_the_front_door_read_is_kept_and_one_that_is_none_of_his_goes_back() {
+    let typo = simple_call(|a| a["profiles"] = json!(["sclaer"]));
+    let read = simple_call(|a| a["profiles"] = json!(["scaler"]));
+    let mut w = world_with("one_step_task", |calls| {
+        let c = calls.iter_mut().find(|c| c["key"] == "supervisor").unwrap();
+        c["events"] = script(&[typo, read], "");
+    });
+    w.daemon.bounded.store(true, Ordering::SeqCst);
+    w.daemon.front.store(true, Ordering::SeqCst);
+    // his words spell it "sclaer" and only FERB's own memory named it: HAND-587 dropped it; HAND-729 keeps the front
+    // door's reading
+    let p = ("chrome".to_string(), "Profile 2".to_string());
+    *w.daemon.owner_profile_names.lock().unwrap() = vec![("scaler".into(), p)];
+    run_with(&mut w, "one_step_task", |_| {});
+    let got = results(&w);
+    assert_eq!(got.len(), 2, "{got:?}");
+    let told = got[0].1.clone().unwrap_err();
+    assert!(
+        told.contains("none of them is one of the owner's browser profiles"),
+        "{told}"
+    );
+    assert!(got[1].1.is_ok(), "{got:?}");
+    assert!(journal(&w, "task.profiles_dropped").is_empty());
+    let browses = journal(&w, "task.browses_in");
+    assert_eq!(
+        browses[0]["profiles"],
+        json!(["chrome/Profile 2"]),
+        "{browses:?}"
+    );
+}
+
+// decision: ORCH-789 (code's own words never reach the owner: a reminder refused when the turn applies it says why in
+// his terms; the time's words stay in the journal)
+#[test]
+fn a_reminder_refused_after_the_turn_says_why_in_his_terms() {
+    let said = "remind me today at 09:01 to call mum";
+    let timer = json!({"when": {"day": "today", "time": "09:01"}, "message": "Call mum", "name": "Call mum",
+                       "quote": "remind me today at 09:01 to call mum"});
+    // accepted a minute ahead of the scenario's clock; the turn applies it two minutes later
+    let events = json!([
+        {"kind": "front_call", "name": "chat.set_reminder", "arguments": {"timers": [timer]}},
+        {"kind": "advance", "seconds": 120},
+        {"kind": "usage", "data": {"input_tokens": 10, "output_tokens": 5}},
+        {"kind": "final", "data": {"text": ""}}
+    ]);
+    let (w, report) = said_through(said, events);
+    assert!(results(&w)[0].1.is_ok(), "{:?}", results(&w));
+    assert!(rows(&w, "SELECT message FROM timers").is_empty());
+    let shown = serde_json::to_string(&frames(&report)).unwrap();
+    assert!(
+        shown.contains("I couldn't set the reminder “Call mum”: that time has already passed."),
+        "{shown}"
+    );
+    assert!(!shown.contains("in the past ("), "code's words: {shown}");
+    let refused = journal(&w, "timer.refused");
+    assert!(
+        refused[0]["why"].as_str().unwrap().contains("in the past"),
+        "{refused:?}"
+    );
+}
+
+// decision: ORCH-792 (a call that breaks the form read pydantic's words: the form's name, input dumps and a link)
+#[test]
+fn a_call_that_breaks_the_form_reads_its_own_fields_plainly() {
+    use ferb_supervisor::flow::turn::front_door::part_of;
+    let err = part_of(
+        "chat.control_task",
+        &json!({"control": {"task_id": 7, "action": "stop"}}),
+    )
+    .unwrap_err();
+    assert!(err.contains("control.task_id"), "{err}");
+    for internal in ["SupervisorOutcome", "errors.pydantic.dev", "input_value"] {
+        assert!(!err.contains(internal), "{internal} in {err}");
+    }
+}
+
+// decision: ORCH-790, ORCH-596 (live 2026-11-27: "That attempt has already ended." took the place of the answer beside
+// a stop of a task that had ended)
+#[test]
+fn a_stop_with_nothing_left_to_stop_keeps_the_rest_of_the_answer() {
+    let mut scripts = Vec::new();
+    for c in support_control::scenario("stop_after_end").1["model_calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["key"] == "supervisor")
+    {
+        let answer = recorded_answer(c);
+        if answer["control"].is_object() {
+            scripts.push(script(
+                &[(
+                    "chat.control_task".into(),
+                    json!({"task_id": "@TREE@", "action": "stop"}),
+                )],
+                "You have 3 files.",
+            ));
+        } else {
+            let (calls, text) = convert(&answer);
+            scripts.push(script(&calls, &text));
+        }
+    }
+    let (w, _) = run("stop_after_end", true, Some(scripts));
+    let replies: Vec<String> = journal(&w, "chat.reply")
+        .iter()
+        .map(|d| d["text"].as_str().unwrap_or("").to_string())
+        .collect();
+    let told = replies
+        .iter()
+        .find(|t| t.contains(ferb_supervisor::words::ALREADY_ENDED))
+        .unwrap_or_else(|| panic!("{replies:?}"));
+    assert!(told.contains("You have 3 files."), "{told}");
+}
+
 /// The plain_reply scenario's message, its words replaced by `said`, through the front door with `events` as its run.
 fn said_through(said: &str, events: Value) -> (World, Report) {
     let mut w = world_with("plain_reply", |calls| {
@@ -1294,29 +1565,28 @@ fn a_complex_hand_off_is_planned_as_before_and_its_simple_fields_are_ignored() {
     assert_eq!(planning_lines(&frames(&report)).len(), 1);
 }
 
-// decision: ORCH-749, MEM-430 (a simple hand-off's quote is checked against his messages as the planner's parts are;
-// refused in the run, repaired, the owner seeing nothing)
+// decision: ORCH-749, MEM-430, ORCH-791 (named change: a simple hand-off's quote that isn't his words was refused and
+// repaired; a part's quote authorizes nothing, so code now gives the part his own words and the task starts on the
+// first call, the model's words journaled)
 #[test]
-fn a_simple_hand_off_quoting_words_he_never_wrote_is_refused_and_repaired() {
+fn a_simple_hand_off_quoting_words_he_never_wrote_starts_with_his_own_words() {
     let bad = simple_call(|a| a["quote"] = json!("say goodbye to everyone"));
-    let good = simple_call(|_| {});
     let (old, _) = run("one_step_task", false, None);
-    let (w, report) = run("one_step_task", true, Some(vec![script(&[bad, good], "")]));
+    let (w, report) = run("one_step_task", true, Some(vec![script(&[bad], "")]));
     let got = results(&w);
-    assert_eq!(got.len(), 2, "{got:?}");
-    let refusal = got[0].1.clone().unwrap_err();
-    assert!(
-        refusal.contains("part p1: its quote must be the owner's own words"),
-        "{refusal}"
-    );
-    assert!(got[1].1.is_ok(), "{got:?}");
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(got[0].1.is_ok(), "accepted on the first call: {got:?}");
     assert_eq!(planner_calls(&w), 0);
     assert_eq!(
         effects(&old)["tasks"],
         effects(&w)["tasks"],
         "the task started"
     );
-    assert_eq!(specs(&w).len(), 1);
+    let spec = &specs(&w)[0];
+    assert_eq!(spec["parts"][0]["quote"], "say hello", "his own words");
+    let filled = journal(&w, "task.part_quote_filled");
+    assert_eq!(filled.len(), 1, "{filled:?}");
+    assert_eq!(filled[0]["given"], "say goodbye to everyone");
     let shown = serde_json::to_string(&frames(&report)).unwrap();
     assert!(!shown.contains("goodbye"), "{shown}");
 }
@@ -1575,6 +1845,142 @@ fn while_planning(second: Option<Value>, architect: Option<Value>) -> (World, Re
         steps.splice(at + 1..at + 1, extra);
     });
     (w, report)
+}
+
+// decision: ORCH-798 (live probe F6, 2026-12-02: "in documents" became FERB's own workspace/Documents) — a folder named
+// without a full path or ~/ goes back to the model; one from ~/ is his home's
+#[test]
+fn a_folder_named_without_its_path_is_never_ferbs_own_work_folder() {
+    let bare = simple_call(|a| a["folders"] = json!(["Documents"]));
+    let homed = simple_call(|a| a["folders"] = json!(["~/Documents"]));
+    let mut w = world_with("one_step_task", |calls| {
+        let c = calls.iter_mut().find(|c| c["key"] == "supervisor").unwrap();
+        c["events"] = script(&[bare, homed], "");
+    });
+    w.daemon.bounded.store(true, Ordering::SeqCst);
+    w.daemon.front.store(true, Ordering::SeqCst);
+    run_with(&mut w, "one_step_task", |_| {});
+    let got = results(&w);
+    assert_eq!(got.len(), 2, "{got:?}");
+    let told = got[0].1.clone().unwrap_err();
+    assert!(told.contains("full path or one from ~/"), "{told}");
+    assert!(got[1].1.is_ok(), "{got:?}");
+    let folders = specs(&w)[0]["folders"].clone();
+    let home_docs = folders[0].as_str().unwrap();
+    assert!(
+        home_docs.ends_with("/user/Documents") && !home_docs.contains("workspace"),
+        "{folders}"
+    );
+}
+
+/// One run of the one_step_task message: a reminder refused (no clock time), then `then`'s calls.
+fn refused_then(then: &[(String, Value)]) -> (World, Report) {
+    let reminder = (
+        "chat.set_reminder".to_string(),
+        json!({"timers": [{"when": {"day": "tomorrow"}, "message": "Book it", "name": "Book it",
+                           "quote": "book it"}]}),
+    );
+    let mut calls = vec![reminder];
+    calls.extend(then.iter().cloned());
+    let events = script(&calls, "");
+    let mut w = world_with("one_step_task", |calls| {
+        let c = calls.iter_mut().find(|c| c["key"] == "supervisor").unwrap();
+        c["events"] = events;
+    });
+    w.daemon.bounded.store(true, Ordering::SeqCst);
+    w.daemon.front.store(true, Ordering::SeqCst);
+    let report = run_with(&mut w, "one_step_task", |_| {});
+    (w, report)
+}
+
+// decision: ORCH-797 (live probe H02, 2026-12-02: a reminder refused, then the flight search handed off, and the
+// reminder was never set or said) — a hand-off while a refused part is still open goes back once naming it; what stays
+// open code says with its other lines
+#[test]
+fn a_refused_part_never_disappears_behind_a_hand_off() {
+    let (w, report) = refused_then(&[simple_call(|_| {}), simple_call(|_| {})]);
+    let got = results(&w);
+    assert_eq!(got.len(), 3, "{got:?}");
+    assert!(got[0].1.is_err(), "{got:?}");
+    let told = got[1].1.clone().unwrap_err();
+    assert!(
+        told.contains("Not taken yet") && told.contains("“book it”"),
+        "{told}"
+    );
+    assert!(got[2].1.is_ok(), "{got:?}");
+    let shown = serde_json::to_string(&frames(&report)).unwrap();
+    assert!(
+        shown.contains("I couldn't do this part of your message: “book it”"),
+        "{shown}"
+    );
+    assert_eq!(specs(&w).len(), 1, "the task still starts");
+}
+
+// decision: ORCH-797 — a question asked after the run was told is its word on the open part: code adds nothing
+#[test]
+fn a_question_after_the_refusal_is_the_runs_word_on_it() {
+    let ask = (
+        "chat.ask".to_string(),
+        json!({"question": "What time tomorrow should I remind you to book it?"}),
+    );
+    let (w, report) = refused_then(&[ask.clone(), ask]);
+    let got = results(&w);
+    assert_eq!(got.len(), 3, "{got:?}");
+    assert!(got[1].1.clone().unwrap_err().contains("Not taken yet"));
+    assert!(got[2].1.is_ok(), "{got:?}");
+    let shown = serde_json::to_string(&frames(&report)).unwrap();
+    assert!(!shown.contains("I couldn't do this part"), "{shown}");
+}
+
+// decision: ORCH-796 (the owner, 2026-12-02: "Run it as one worker") — the owner read the ack; a plan still broken after
+// its repair no longer ends in "the plan I made for it didn't hold together": the task the architect wrote starts as
+// one worker run (no plan, one part with his words, every condition), after code's other checks
+#[test]
+fn a_plan_still_broken_after_its_repair_runs_as_one_worker() {
+    let mut w = world_with("one_step_task", |calls| {
+        let at = calls.iter().position(|c| c["key"] == "supervisor").unwrap();
+        let recorded = calls[at].clone();
+        let answer = recorded_answer(&recorded);
+        let (conv, text) = convert(&answer);
+        let mut front = recorded.clone();
+        front["events"] = script(&conv, &text);
+        let mut broken = answer.clone();
+        broken["task"]["plan"] = json!({"steps": [
+            {"id": "a", "kind": "do", "label": "", "goal": "Say hello in the notes", "depends_on": ["missing"],
+             "inputs": [], "worker_type": "default", "conditions": [], "until": null, "event": null,
+             "event_match": [], "question": "", "options": [], "conversation": null, "repeat": null,
+             "earlier_results": []}],
+            "input_paths": [], "big_job": false, "time_estimate": "", "cost_estimate": "", "standing_sends": []});
+        let architect = || {
+            let mut c = recorded.clone();
+            c["events"] = json!([{"kind": "final", "data": {"text": broken.to_string()}}]);
+            c
+        };
+        calls[at] = front;
+        calls.insert(at + 1, architect());
+        calls.insert(at + 2, architect());
+    });
+    w.daemon.bounded.store(true, Ordering::SeqCst);
+    w.daemon.front.store(true, Ordering::SeqCst);
+    {
+        let mut q = w.daemon.supervise.lock().unwrap();
+        let rec = q[0].clone();
+        q.insert(1, rec.clone());
+        q.insert(2, rec);
+    }
+    let report = run_with(&mut w, "one_step_task", |_| {});
+    assert_eq!(
+        journal(&w, "task.one_worker").len(),
+        1,
+        "{:?}",
+        journal(&w, "chat.failed")
+    );
+    let spec = &specs(&w)[0];
+    assert_eq!(spec["plan"], Value::Null);
+    assert_eq!(spec["parts"][0]["quote"], "say hello");
+    assert_eq!(spec["parts"][0]["answer_step"], "worker");
+    let shown = serde_json::to_string(&frames(&report)).unwrap();
+    assert!(!shown.contains("didn't hold together"), "{shown}");
 }
 
 /// The frames one connection's stream carried, as the client reads them.
@@ -1946,7 +2352,7 @@ fn a_secret_saved_under_the_owners_own_name_opens_the_hidden_input_at_no_site() 
             .1
             .as_ref()
             .unwrap_err()
-            .contains("“home WiFi key” isn't in the owner's words"),
+            .contains("“home WiFi key” has words the owner didn't write"),
         "{got:?}"
     );
     assert_eq!(
@@ -1979,6 +2385,66 @@ fn a_secret_saved_under_the_owners_own_name_opens_the_hidden_input_at_no_site() 
         ),
         "{text}"
     );
+}
+
+// decision: GATE-637 (the owner, 2026-12-02, on "save the login for netflix" asking which site: "i think we fixed
+// this, a whole fuckgin session was sabout this"; GATE-634, 11-29: "make sure the passwrd can be saved for anythign not
+// jsut a website") — words that name no site's address or installed app go to a secret under his own words, never to
+// a question; the box line says where it goes
+#[test]
+fn a_login_named_by_a_service_alone_is_saved_under_his_words_never_asked_which_site() {
+    let events = script(
+        &[
+            save_call(json!({"destination": "netflix"})),
+            (
+                "chat.save_secret".to_string(),
+                json!({"name": "netflix login"}),
+            ),
+        ],
+        "",
+    );
+    let (w, report) = saving("save the login for netflix", None, events);
+    let got = results(&w);
+    assert_eq!(got.len(), 2, "{got:?}");
+    let told = got[0].1.clone().unwrap_err();
+    assert!(
+        told.contains("save_secret") && told.contains("never ask him which site"),
+        "{told}"
+    );
+    assert!(!told.contains("ask the owner which site"), "{told}");
+    assert!(got[1].1.is_ok(), "{got:?}");
+    let opened = logins(&w);
+    assert_eq!(
+        (opened[0].place.as_str(), opened[0].name.as_str()),
+        (ferb_supervisor::flow::NAMED_PLACE, "netflix login")
+    );
+    let frames = frames(&report);
+    let text = of_type(&frames, "reply").last().unwrap()["text"].to_string();
+    assert!(
+        text.contains(
+            "Type your netflix login in the private box below. It goes only to your Mac's Keychain"
+        ),
+        "{text}"
+    );
+}
+
+// decision: GATE-638 (live probe F7, 2026-12-02: "Wi-Fi password" refused for "save my wifi password", then a question)
+// — a secret's name passes when each of its words is his (letters and digits, case aside), in any order
+#[test]
+fn a_secrets_name_in_his_words_passes_whatever_their_order_or_spelling() {
+    for (said, name) in [
+        ("save my wifi password", "Wi-Fi password"),
+        ("save the password for my router", "router password"),
+    ] {
+        let events = script(
+            &[("chat.save_secret".to_string(), json!({"name": name}))],
+            "",
+        );
+        let (w, _) = saving(said, None, events);
+        let got = results(&w);
+        assert!(got[0].1.is_ok(), "{said}: {got:?}");
+        assert_eq!(logins(&w)[0].name, name);
+    }
 }
 
 fn frames_of(report: &Report) -> Vec<Value> {
@@ -2098,9 +2564,26 @@ fn a_login_save_needs_the_site_or_app_the_owner_named() {
         "{said:?}"
     );
     assert!(
-        got[2].1.as_ref().unwrap_err().contains(
-            "is neither a site's address nor an installed app's name; ask the owner which site"
-        ),
+        got[2]
+            .1
+            .as_ref()
+            .unwrap_err()
+            .contains("is neither a site's address nor an installed app's name"),
+        "{said:?}"
+    );
+    // decision: GATE-637 — words that name no place never send the model to ask which site
+    assert!(
+        !got[2]
+            .1
+            .as_ref()
+            .unwrap_err()
+            .contains("ask the owner which site"),
+        "{said:?}"
+    );
+    // decision: GATE-636 — words that name no site or app point to the tool for a secret of his own (live 2026-11-30:
+    // a WiFi password refused four times as a login)
+    assert!(
+        got[2].1.as_ref().unwrap_err().contains("save_secret"),
         "{said:?}"
     );
     assert!(got[3].1.is_ok(), "{said:?}");

@@ -484,6 +484,26 @@ pub fn pending_own(st: &State, kind: &str) -> Option<String> {
         .map(|(id, _)| id.clone())
 }
 
+/// decision: ORCH-788 — whether `item_id` names what [`chat_forget`] would ask about (a memory item, by its id or its
+/// card's handle, or a learned card other than a fact or the identity), read without asking anything: the front door's
+/// forget is checked when it is made, while the model can still look the id up.
+pub fn forget_known(st: &State, item_id: &str) -> ferb_learning::Result<bool> {
+    let named = ferb_learning::profile::from_handle(&st.store, item_id)?;
+    let item_id = named.as_deref().unwrap_or(item_id);
+    let node = st.learning.get(item_id, true)?;
+    let ident = match &node {
+        Some(n) if n["kind"] == "fact" => n["body"]
+            .get("id")
+            .map(ferb_py::value::py_str)
+            .unwrap_or_default(),
+        _ => item_id.to_owned(),
+    };
+    Ok(st.memory.get(&ident)?.is_some()
+        || node
+            .as_ref()
+            .is_some_and(|n| n["kind"] != "fact" && n["kind"] != "identity"))
+}
+
 /// `_chat_forget`: a forget the owner asked for in chat. Nothing is deleted now: FERB asks a plain Yes/No question
 /// naming exactly what goes and what stays; [`question_answered`] forgets on the Yes.
 pub fn chat_forget(st: &State, item_id: &str, request_id: &str) -> ferb_learning::Result<String> {

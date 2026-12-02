@@ -17,6 +17,7 @@
 //!
 //! decision: ORCH-735, ORCH-736, ORCH-737, GATE-629
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use ferb_core::types::{Identity, Task, TaskRole};
@@ -46,6 +47,15 @@ pub const LOGIN_NAME: &str = "password";
 pub const SAVE_SECRET: &str = "chat.save_secret";
 /// GATE-634: a saved secret to show the owner in a card he unlocks; the model never sees the value.
 pub const SHOW_SECRET: &str = "chat.show_secret";
+/// GATE-636: what a refused login save says to do when the owner's words name no site or app at all.
+/// GATE-638: a secret's name with a word the owner didn't write (the model names it in his words; nothing to ask).
+fn not_his_name(name: &str) -> String {
+    format!("name: “{name}” has words the owner didn't write: name it in his own words")
+}
+
+pub const SECRET_FOR_NO_PLACE: &str =
+    "Words that name no site's address or installed app (a WiFi network, a PIN, \"my netflix login\") are \
+save_secret, under his own words for it (\"netflix login\"): never ask him which site.";
 
 /// The calls whose acceptance ends the run (ORCH-733 `Call::ends_on`; GATE-629: code writes the login's line, so the
 /// model says nothing after it).
@@ -87,6 +97,55 @@ pub struct FrontRun {
     pub reply: String,
     /// ORCH-772: that reply as it was shown with an accepted hand-off's ack, once (see [`Inner::front_said`]).
     pub said: Option<String>,
+    /// ORCH-797: the entries of this message's side calls that were refused and that no later call of that tool
+    /// took: (tool, the entry as [`entries`] names it, the owner's words for it).
+    pub open: Vec<(String, String, String)>,
+    /// ORCH-797: an ending call was already sent back once for them (code then says what stays open).
+    pub warned: bool,
+    /// ORCH-739's entries a partly refused call already took (read once by [`Inner::front_call`]).
+    pub taken_now: Vec<String>,
+}
+
+/// ORCH-797: each entry of a side call that carries the owner's words (its quote): (the entry as [`entries`] names it,
+/// his words for it, quoted, else the entry's own words, else what it does). A control or a card's answer carries no
+/// quote: its refusal is about the task or the question itself, which the run's reply answers.
+fn asked_for(tool: &str, arguments: &Value) -> Vec<(String, String)> {
+    let fields: &[(&str, &str, &str)] = match tool {
+        SET_REMINDER => &[
+            ("timers", "message", "a reminder"),
+            ("reminder_cancels", "", "cancelling a reminder"),
+        ],
+        SCHEDULE => &[
+            ("schedules", "request", "a schedule"),
+            ("schedule_changes", "request", "changing a schedule"),
+        ],
+        REMEMBER => &[
+            ("remember", "content", "remembering something"),
+            ("forget", "", "forgetting something"),
+        ],
+        CONTROL => &[("conversation_changes", "", "changing a conversation")],
+        _ => &[],
+    };
+    let mut out = Vec::new();
+    for (field, words, what) in fields {
+        let Some(each) = arguments.get(*field).and_then(Value::as_array) else {
+            continue;
+        };
+        for (i, e) in each.iter().enumerate() {
+            let text = |k: &str| {
+                e.get(k)
+                    .and_then(Value::as_str)
+                    .map(ferb_orchestrator::py::squeeze)
+                    .unwrap_or_default()
+            };
+            let said = [text("quote"), text(words)]
+                .into_iter()
+                .find(|t| !t.is_empty())
+                .map_or_else(|| what.to_string(), |t| format!("“{t}”"));
+            out.push((format!("{field}[{i}]"), said));
+        }
+    }
+    out
 }
 
 /// The answer form's fields each front tool takes as its arguments (`ack` is the form's `text` for a hand-off, and
@@ -158,6 +217,9 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("timers.when", "date", "null"),
     ("timers.when", "time", "null"),
     ("schedules", "name", "\"\""),
+    // decision: ORCH-793 — a schedule given no when (live probe 2026-12-02 read pydantic's "Field required") is checked
+    // as one with none, so the dry run says what to give
+    ("schedules", "when", "{}"),
     ("schedules", "weekday", "null"),
     ("schedules", "every_minutes", "null"),
     ("schedules", "times", "[]"),
@@ -184,6 +246,31 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("schedules.targets", "sites", "[]"),
     ("schedules.targets", "paths", "[]"),
     ("schedules.targets", "recipients", "[]"),
+    // decision: ORCH-793 (code-audit 16: a pause needed ten placeholder fields) — an end's unused parts ("" and 0 are
+    // "not given" to the form, `ScheduleUntil._unused`) and what only an edit or a set_end carries
+    ("schedules.until", "day", "\"\""),
+    ("schedules.until", "date", "\"\""),
+    ("schedules.until", "in_days", "0"),
+    ("schedules.until", "time", "\"\""),
+    ("schedules.until", "in_minutes", "0"),
+    ("schedule_changes", "request", "\"\""),
+    (
+        "schedule_changes",
+        "timing",
+        "{\"repeat\": \"\", \"times\": [], \"every_minutes\": 0, \"weekday\": \"\", \"random\": []}",
+    ),
+    ("schedule_changes", "until", "null"),
+    ("schedule_changes", "name", "\"\""),
+    ("schedule_changes.timing", "repeat", "\"\""),
+    ("schedule_changes.timing", "times", "[]"),
+    ("schedule_changes.timing", "every_minutes", "0"),
+    ("schedule_changes.timing", "weekday", "\"\""),
+    ("schedule_changes.timing", "random", "[]"),
+    ("schedule_changes.until", "day", "\"\""),
+    ("schedule_changes.until", "date", "\"\""),
+    ("schedule_changes.until", "in_days", "0"),
+    ("schedule_changes.until", "time", "\"\""),
+    ("schedule_changes.until", "in_minutes", "0"),
 ];
 
 /// [`DEFAULTS`] filled into a call's arguments where it left a field out (a list's every item, an object as given).
@@ -214,7 +301,13 @@ fn with_defaults(tool: &str, given: &mut Map<String, Value>) {
             _ => {}
         }
     }
-    for top in ["control", "remember", "timers", "schedules"] {
+    for top in [
+        "control",
+        "remember",
+        "timers",
+        "schedules",
+        "schedule_changes",
+    ] {
         if let Some(v) = given.get_mut(top) {
             fill(v, top);
         }
@@ -341,10 +434,32 @@ pub fn part_of(tool: &str, arguments: &Value) -> Result<SupervisorOutcome, Strin
             form.insert(k.clone(), v.clone());
         }
     }
+    // decision: ORCH-792 — the form's errors as the call's own fields, plainly (never the form's name or a link)
     let mut part = supervisor_outcome_validate_json(&Value::Object(form).to_string())
-        .map_err(|e| format!("{tool}: {e}"))?;
+        .map_err(|e| format!("{tool}: {}", e.plain()))?;
     if tool == DISPATCH {
         part.kind = "task".into();
+    }
+    // decision: ORCH-795 — a reminder's repeat is set_reminder's own field (no field of Python's form), read beside the
+    // form's: "none" or nothing is a one-off
+    if tool == SET_REMINDER {
+        if let Some(Value::Array(given_timers)) = given.get("timers") {
+            for (t, g) in part.timers.iter_mut().zip(given_timers) {
+                let text = |k: &str| {
+                    g.get(k)
+                        .and_then(Value::as_str)
+                        .map(|s| ferb_orchestrator::py::strip(s).to_string())
+                        .filter(|s| !s.is_empty())
+                };
+                if let Some(repeat) = text("repeat").filter(|r| r != "none") {
+                    t.repeat = Some(ferb_orchestrator::models::TimerRepeat {
+                        repeat,
+                        weekday: text("weekday"),
+                        every_minutes: g.get("every_minutes").and_then(Value::as_i64),
+                    });
+                }
+            }
+        }
     }
     let carries = match tool {
         DISPATCH | ASK | SAVE_LOGIN | SAVE_SECRET | SHOW_SECRET => true,
@@ -464,8 +579,28 @@ fn simple_task(given: &Map<String, Value>, goal: String) -> Result<Value, String
     }))
 }
 
+/// decision: ORCH-788 (fixes ORCH-787's one ending for every refusal) — what a refused `when` asks of the model, by
+/// whose gap it is: a time the owner's words don't give is asked (never picked; ORCH-590's at-the-Mac reminder needs
+/// none), a time that has passed is told or asked, and a `when` written in a form code doesn't take is fixed in the
+/// call, its forms named.
+pub(crate) fn when_fix(e: &ferb_clock::when::WhenError) -> String {
+    if e.unsaid() {
+        "Their words give no clock time for it: ask the owner what time they mean (ask), never pick one yourself. One \
+         they want when they're at their Mac takes when_active true and needs no time."
+            .into()
+    } else if e.passed() {
+        "That time has already passed: tell the owner, or ask them what time they mean.".into()
+    } else if e.ambiguous() {
+        "A bare hour is morning or evening: give the one their words mean (\"at 7 tonight\" is \"7pm\"), and when \
+         they don't say, ask which (ask), never pick one yourself."
+            .into()
+    } else {
+        format!("Fix the call: when takes {}.", ferb_clock::when::WHEN_FORMS)
+    }
+}
+
 /// An empty answer: a plain reply with no text and nothing else.
-fn empty_outcome() -> SupervisorOutcome {
+pub(crate) fn empty_outcome() -> SupervisorOutcome {
     SupervisorOutcome {
         control: None,
         kind: "reply".into(),
@@ -618,6 +753,79 @@ impl Inner {
     ) -> Result<String, String> {
         let turn = task_id
             .strip_suffix(LOOKUPS)
+            .and_then(|rid| self.turn_of(rid));
+        // decision: ORCH-797 — a call that ends the turn while a refused part of this message is still open is sent
+        // back once, so no part of the message disappears behind a hand-off (live probe H02: a reminder refused, the
+        // flight search handed off, and the reminder never set or said); what stays open code says at the end
+        if let (Some(turn), true) = (&turn, ENDS_ON.contains(&tool)) {
+            let warned = {
+                let mut t = turn.lock().unwrap();
+                let rid = t.request_id.clone();
+                t.front
+                    .as_mut()
+                    .filter(|f| !f.open.is_empty() && !f.warned)
+                    .map(|front| {
+                        front.warned = true;
+                        let open: Vec<&str> =
+                            front.open.iter().map(|(_, _, w)| w.as_str()).collect();
+                        (rid, open.join(", "))
+                    })
+            };
+            if let Some((rid, open)) = warned {
+                // a question can take it in; a hand-off or a secret's call can't, so it is never traded for one
+                let or = if tool == ASK {
+                    "Make your question cover it too, or send it again fixed"
+                } else {
+                    "Send it again fixed if his words give what it needs"
+                };
+                let said = format!(
+                    "Not taken yet from this message: {open}. {or}; else FERB tells him it wasn't done. Then make \
+                     this call again."
+                );
+                self.journal(
+                    "task.repair",
+                    json!({"request_id": rid, "tool": tool, "problems": [said]}),
+                    None,
+                );
+                return Err(said);
+            }
+        }
+        let answer = self.front_call_checked(task_id, tool, arguments).await;
+        if let Some(turn) = &turn {
+            let mut t = turn.lock().unwrap();
+            if let Some(front) = t.front.as_mut() {
+                let taken = std::mem::take(&mut front.taken_now);
+                let asked = asked_for(tool, arguments);
+                if !asked.is_empty() {
+                    // a later call of a tool stands for what its earlier refused call asked
+                    front.open.retain(|(tl, _, _)| tl != tool);
+                    if answer.is_err() {
+                        front.open.extend(
+                            asked
+                                .into_iter()
+                                .filter(|(entry, _)| !taken.contains(entry))
+                                .map(|(entry, said)| (tool.to_string(), entry, said)),
+                        );
+                    }
+                }
+                // a question the owner is asked after being told what is open is the run's word on it
+                if tool == ASK && answer.is_ok() {
+                    front.open.clear();
+                }
+            }
+        }
+        answer
+    }
+
+    /// [`Self::front_call`] itself: the call checked and, when it passes, kept on the turn.
+    async fn front_call_checked(
+        &self,
+        task_id: &str,
+        tool: &str,
+        arguments: &Value,
+    ) -> Result<String, String> {
+        let turn = task_id
+            .strip_suffix(LOOKUPS)
             .and_then(|rid| self.turn_of(rid))
             .ok_or_else(|| "No chat message is being answered for this call.".to_string())?;
         let (emit, accepted) = {
@@ -693,7 +901,8 @@ impl Inner {
                 .await
                 .map_err(|f| f.message())?,
         );
-        problems.extend(self.timer_time_problems(&part));
+        // decision: ORCH-788 — every entry dry-run as code will apply it, while the model can still fix it or ask
+        problems.extend(self.dry_run(&turn, &part, 0).await);
         let rid = turn.lock().unwrap().request_id.clone();
         let mut answer = Ok(match tool {
             DISPATCH => ACCEPTED_TASK,
@@ -701,6 +910,7 @@ impl Inner {
             _ => ACCEPTED,
         }
         .to_string());
+        let mut taken_now = Vec::new();
         if !problems.is_empty() {
             // decision: ORCH-739 — a side call's entries are checked one at a time: the ones that pass are kept, the
             // model is told which were refused and why, and resends only those
@@ -725,6 +935,7 @@ impl Inner {
                 taken.join(", "),
                 refused.join("\n")
             ));
+            taken_now = taken;
         }
         // decision: ORCH-779 — an accepted stop takes effect now: the first through `route`'s state, told by this
         // turn's reply; a further one as the app's Stop (its end tells it), unless it waits to restart (the turn's end)
@@ -740,6 +951,7 @@ impl Inner {
         let Some(front) = t.front.as_mut() else {
             return Err("No chat message is being answered for this call.".into());
         };
+        front.taken_now = taken_now;
         if let Some(task_id) = extra_stop.clone() {
             part.control = None;
             if !stop_extra_now {
@@ -810,13 +1022,8 @@ impl Inner {
                  it, or ask him which."
             ));
         }
-        if let Some(n) = name
-            .as_deref()
-            .filter(|n| self.owner_said(turn, n).is_none())
-        {
-            problems.push(format!(
-                "name: “{n}” isn't in the owner's words: pass his own name for it, or leave name out."
-            ));
+        if let Some(n) = name.as_deref().filter(|n| !self.named_by_owner(turn, n)) {
+            problems.push(format!("{} or leave name out.", not_his_name(n)));
         }
         let rid = turn.lock().unwrap().request_id.clone();
         let found = if problems.is_empty() {
@@ -830,6 +1037,11 @@ impl Inner {
         } else {
             None
         };
+        if found.is_none() {
+            // decision: GATE-636 — the refusal names what to do when his words name no site or app at all (live
+            // 2026-11-30: a WiFi password was refused four times as a login)
+            problems.push(SECRET_FOR_NO_PLACE.into());
+        }
         let Some((place, shown)) = found else {
             self.journal(
                 "task.repair",
@@ -865,10 +1077,8 @@ impl Inner {
         self.join_question(turn, &part);
         let name = text_arg(arguments, "name").unwrap_or_default();
         let rid = turn.lock().unwrap().request_id.clone();
-        if self.owner_said(turn, &name).is_none() {
-            let problems = vec![format!(
-                "name: “{name}” isn't in the owner's words: pass his own name for it, or ask him what to call it."
-            )];
+        if !self.named_by_owner(turn, &name) {
+            let problems = vec![format!("{}.", not_his_name(&name))];
             self.journal(
                 "task.repair",
                 json!({"request_id": rid, "tool": SAVE_SECRET, "problems": problems}),
@@ -906,10 +1116,8 @@ impl Inner {
         let site = text_arg(arguments, "site");
         let rid = turn.lock().unwrap().request_id.clone();
         let mut problems = Vec::new();
-        if self.owner_said(turn, &name).is_none() {
-            problems.push(format!(
-                "name: “{name}” isn't in the owner's words: pass the saved secret's name as he says it, or ask which."
-            ));
+        if !self.named_by_owner(turn, &name) {
+            problems.push(format!("{}.", not_his_name(&name)));
         }
         if let Some(s) = site
             .as_deref()
@@ -925,7 +1133,11 @@ impl Inner {
             match self.deps.daemon.login_place(s) {
                 Ok(found) => Some(found),
                 Err(why) => {
-                    problems.push(format!("site: {why}."));
+                    // decision: GATE-637 — one saved under his own words ("netflix login") is shown by its name
+                    problems.push(format!(
+                        "site: {why}. A secret saved under his own words for it is shown by that name alone: \
+                         leave site out."
+                    ));
                     None
                 }
             }
@@ -960,25 +1172,175 @@ impl Inner {
         Ok(ACCEPTED_SHOW.to_string())
     }
 
-    /// ORCH-787: each reminder's time worked out when the call is made, as code will set it, so a time code can't
-    /// set (a day with no clock time) goes back to the model while it can still ask the owner; before, the call was
-    /// accepted and the reminder refused only after the turn, in code's words.
-    fn timer_time_problems(&self, part: &SupervisorOutcome) -> Vec<String> {
-        let now = self.deps.clock.now();
-        part.timers
-            .iter()
-            .enumerate()
-            .filter_map(|(i, it)| {
-                self.reminder_time(it, &now, it.when_active).err().map(|e| {
-                    format!(
-                        "timers[{i}] ({}): {}. Their words don't give a time code can set it at: ask the owner what \
-                         time they mean (ask), never pick one yourself.",
-                        ferb_orchestrator::py::repr_str(&it.message),
-                        e.message()
-                    )
-                })
+    /// decision: GATE-638 (refines GATE-634's "his words"; live probe F7, 2026-12-02: "Wi-Fi password" refused for
+    /// "save my wifi password", then a question) — a saved secret's name is a label code shows back at once, never a
+    /// destination: it passes when each of its words is one the owner wrote in one message of his (letters and digits
+    /// only, case aside: "Wi-Fi password" for "save my wifi password", "router password" for "the password for my
+    /// router"). A login's site stays his exact words (GATE-629).
+    fn named_by_owner(&self, turn: &Arc<Mutex<Turn>>, name: &str) -> bool {
+        let fold = |w: &str| -> String {
+            w.chars()
+                .filter(|c| c.is_alphanumeric())
+                .flat_map(char::to_lowercase)
+                .collect()
+        };
+        let wanted: Vec<String> = name
+            .split_whitespace()
+            .map(fold)
+            .filter(|w| !w.is_empty())
+            .collect();
+        !wanted.is_empty()
+            && self.said_in_chat(turn).iter().any(|said| {
+                let have: BTreeSet<String> = said.split_whitespace().map(fold).collect();
+                wanted.iter().all(|w| have.contains(w))
             })
-            .collect()
+    }
+
+    /// decision: ORCH-788 (generalises ORCH-787) — one dry run of a call's entries when the call is made, as code will
+    /// apply them as the turn ends, so nothing is accepted and then refused after the turn in code's words: each
+    /// reminder's time worked out (ORCH-787's check, its refusal by whose gap it is: a time the owner didn't give is
+    /// asked, a time that has passed is told or asked, a `when` written in another form is fixed), each reminder cancel
+    /// naming a pending reminder, each schedule change naming a schedule it can change (the schedules port, as it will
+    /// apply it), each conversation change naming one of this chat's conversations it can make, a card answer naming an
+    /// open question of this chat, a forget naming something FERB remembers, and a simple hand-off's profiles each one
+    /// of his (HAND-729). `first`: the place in the call of the part's first entry of each list (an entry checked
+    /// alone, ORCH-739, is named by its place in the call).
+    pub(crate) async fn dry_run(
+        &self,
+        turn: &Arc<Mutex<Turn>>,
+        part: &SupervisorOutcome,
+        first: usize,
+    ) -> Vec<String> {
+        let repr = |s: &str| ferb_orchestrator::py::repr_str(s);
+        let now = self.deps.clock.now();
+        let session = turn.lock().unwrap().session.clone();
+        let mut out = Vec::new();
+        for (i, it) in part.timers.iter().enumerate() {
+            if let Err(e) = self.reminder_time(it, &now, it.when_active) {
+                out.push(format!(
+                    "timers[{}] ({}): {}. {}",
+                    first + i,
+                    repr(&it.message),
+                    e.message(),
+                    when_fix(&e)
+                ));
+            }
+        }
+        for (i, rc) in part.reminder_cancels.iter().enumerate() {
+            // as the cancel applies it (a reminder or a timer, still to come): `reminder_cancel_from_chat`
+            let found = self.timers(|t| t.get(&rc.id)).ok().flatten();
+            let live = found.is_some_and(|t| {
+                (t.kind == "reminder" || t.kind == "timer")
+                    && (t.state == "pending" || t.state == "claimed")
+            });
+            if !live {
+                out.push(format!(
+                    "reminder_cancels[{}] {}: no reminder or timer still to come has that id: cancel one the \
+                     reminders list names, by its id.",
+                    first + i,
+                    repr(&rc.id)
+                ));
+            }
+        }
+        // an edit is the schedules port's already (side_quote_problems); the other changes are asked of it here
+        let changes: Vec<super::super::schedules_chat::Entry> = part
+            .schedule_changes
+            .iter()
+            .filter(|ch| ch.action != "edit")
+            .cloned()
+            .map(|ch| super::super::schedules_chat::Entry::Change(Box::new(ch)))
+            .collect();
+        if !changes.is_empty() {
+            if let Some(port) = self.deps.daemon.schedules_chat() {
+                for entry in changes {
+                    out.extend(port.problems(entry).await);
+                }
+            }
+        }
+        if !part.conversation_changes.is_empty() {
+            // as `side_entries_named` applies them: one of this chat's conversations, a resume only of an approved one
+            let permitted = self
+                .continuity(|c| c.task_ids(&session))
+                .unwrap_or_default();
+            for (i, c) in part.conversation_changes.iter().enumerate() {
+                let name = format!("conversation_changes[{}] {}", first + i, repr(&c.id));
+                let Ok(row) = self.conversations().get(&c.id) else {
+                    out.push(format!(
+                        "{name}: FERB holds no conversation with that id: change one the open items list."
+                    ));
+                    continue;
+                };
+                let text = |k: &str| row.get(k).map(ferb_py::value::py_str).unwrap_or_default();
+                if !permitted.contains(&text("tree_id")) {
+                    out.push(format!(
+                        "{name}: that conversation belongs to another chat, so it can't be changed from this one."
+                    ));
+                } else if c.action == "resume"
+                    && (!row.get("approval_id").is_some_and(ferb_py::value::truthy)
+                        || text("status") == "declined")
+                {
+                    out.push(format!(
+                        "{name}: it was never approved or was declined, so it can't resume: carrying it on needs \
+                         a new task."
+                    ));
+                }
+            }
+        }
+        if let Some(a) = &part.answer_question {
+            // as `answer` reads it: an open question of this chat that chat can answer, still waiting
+            let ap = self
+                .deps
+                .daemon
+                .approval(&a.approval_id)
+                .filter(|ap| {
+                    ap.kind == "owner_question" && super::super::answer::routable(&ap.capability)
+                })
+                .filter(|ap| self.question_in(&session, &ap.task_id));
+            match ap {
+                None => out.push(format!(
+                    "answer_question {}: no open question of this chat has that id: answer one the open questions \
+                     list gives with its id, or leave answer_question out (a reply to FERB's own question is \
+                     answers_question).",
+                    repr(&a.approval_id)
+                )),
+                Some(ap) if ap.state != ferb_gateway::questions::State::Pending => {
+                    out.push(format!(
+                        "answer_question {}: that question isn't waiting for an answer any more: leave \
+                         answer_question out.",
+                        repr(&a.approval_id)
+                    ))
+                }
+                Some(_) => {}
+            }
+        }
+        for (i, wanted) in part.forget.iter().enumerate() {
+            if self.deps.daemon.memory_known(&wanted.item_id) == Some(false) {
+                out.push(format!(
+                    "forget[{}] {}: FERB remembers nothing with that id: look it up (memory.read) and forget it by \
+                     its id.",
+                    first + i,
+                    repr(&wanted.item_id)
+                ));
+            }
+        }
+        if let Some(task) = part.task.as_ref().filter(|t| !t.profiles.is_empty()) {
+            out.extend(self.profile_problems(&task.profiles));
+        }
+        out
+    }
+
+    /// HAND-729 as the task's start applies it (browse.rs `owners_own`), at the call: a named profile that is none of
+    /// the owner's profiles FERB can see goes back, so the model can name one as the list does, ask, or leave it out,
+    /// instead of the task going on as if none was named. Which profile his words mean is the model's reading.
+    fn profile_problems(&self, named: &[String]) -> Vec<String> {
+        if !self.deps.daemon.owner_profiles(named).is_empty() {
+            return Vec::new();
+        }
+        vec![format!(
+            "profiles {}: none of them is one of the owner's browser profiles FERB can see: name it as the browser \
+             profiles list does, or leave profiles out.",
+            ferb_py::json::dumps_utf8(&json!(named))
+        )]
     }
 
     /// ORCH-739: a side call that failed its checks, its entries checked one at a time (each alone, as the whole call
@@ -1011,7 +1373,7 @@ impl Inner {
                     .await
                     .map_err(|f| f.message())?,
             );
-            found.extend(self.timer_time_problems(&one));
+            found.extend(self.dry_run(turn, &one, first).await);
             if found.is_empty() {
                 add(&mut kept, &one);
                 accepted.push(name);
@@ -1112,6 +1474,9 @@ impl Inner {
             emit: emit.clone(),
             reply: String::new(),
             said: None,
+            open: Vec::new(),
+            warned: false,
+            taken_now: Vec::new(),
         });
         let (token, looker) = self.lookup_grant(turn, &span, &offered, true);
         let system = self.system_for_request("concierge.md", false, &[], &rid);
@@ -1236,7 +1601,7 @@ impl Inner {
         };
         clocked.mark("model_call");
         // the run is over: a call still on its way finds no run open
-        let (parts, stops, handoff, (save_logins, show_secrets), reply, said_live) = turn
+        let (parts, stops, handoff, (save_logins, show_secrets), reply, said_live, open) = turn
             .lock()
             .unwrap()
             .front
@@ -1249,9 +1614,17 @@ impl Inner {
                     (f.save_logins, f.show_secrets),
                     f.reply,
                     f.said,
+                    if f.warned {
+                        f.open.into_iter().map(|(_, _, w)| w).collect()
+                    } else {
+                        Vec::new()
+                    },
                 )
             })
             .unwrap_or_default();
+        // decision: ORCH-797 — what of his message stayed open after the run was told: code says it with the turn's
+        // other lines (a run that ended in its own reply said it there)
+        turn.lock().unwrap().unapplied = open;
         // ORCH-743: the planner writes the hand-off's task (decide), its tail naming this goal
         turn.lock().unwrap().handoff = handoff;
         let streamed = streamed.lock().unwrap().clone();

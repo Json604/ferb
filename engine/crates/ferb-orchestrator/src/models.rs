@@ -471,6 +471,18 @@ pub struct TimerRequest {
     pub name: String,
     /// `reminder` | `timer`.
     pub kind: String,
+    /// decision: ORCH-795 — a reminder that repeats, as the front door's set_reminder gives it (no field of Python's
+    /// form: its recordings never carry one, and a dump leaves it out when None).
+    pub repeat: Option<TimerRepeat>,
+}
+
+/// decision: ORCH-795 (the owner, 2026-12-02: "repeats only remind") — how a reminder repeats: as a schedule's rule
+/// (`daily`, `weekdays`, `weekly` with its weekday, `every` N minutes), but it only reminds: no task runs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TimerRepeat {
+    pub repeat: String,
+    pub weekday: Option<String>,
+    pub every_minutes: Option<i64>,
 }
 
 /// schemas.py:623 `ConversationChange`.

@@ -3249,3 +3249,139 @@ words_source = "Owner 2026-12-02, answering whether FERB should use a set time o
 rule = "For ORCH-736. A reminder or timer whose time code can't set (a day or date with no clock time) is refused when the front door's set_reminder call is made, with the line telling it to ask the owner what time and never pick one; concierge.md and set_reminder's description say a day or date needs the clock time he said, and when he gave none, ask what time."
 why = "The planner asked (2026-11-21: \"a 5 minute 40 second timer, or an alarm at 5:40?\"); since the front door (ORCH-735) the call was accepted, code refused the reminder only after the turn and showed its own error text."
 paths = ["engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/runtime/orchestrator/prompts/concierge.md", "engine/crates/ferb-gateway/src/catalog_additions.json"]
+
+[ORCH-788]
+title = "One dry run of every side entry at the call: nothing accepted is refused after the turn"
+by = "agent"
+date = 2026-12-02
+status = "active"
+rule = "Generalises ORCH-787. front_door.rs dry_run checks each front call's entries when the call is made, with the functions the turn's end applies, and a refusal goes back to the model while it can fix the call or ask: a reminder's time (by WhenError's class: a time he didn't give is asked, a passed one told, another form fixed), a reminder cancel, a schedule change (the schedules port), a conversation change, a card answer, a forget (memory_known), a simple hand-off's profiles (HAND-729). Nothing judges intent."
+why = "Live probe 2026-12-02: nine reminders whose time he gave (\"5pm\", \"7pm\") were refused with ORCH-787's \"ask what time\"; 12-02 12:26 \"when my mac opens\" was told reminders need an exact time; code-audit 1, 8-10, 18: accepted, then refused in code's words."
+paths = ["engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/crates/ferb-supervisor/src/flow/schedules_chat.rs", "engine/crates/ferb-supervisor/src/flow/browse.rs", "engine/crates/ferb-clock/src/when.rs", "engine/crates/ferb-daemon/src/areas_a/memory.rs", "engine/crates/ferbd/src/compose/supervisor.rs"]
+evidence = "ferb-supervisor tests/front_door.rs a_reminder_time_written_in_another_form_is_fixed_in_the_call_never_asked, a_reminder_for_when_hes_back_at_his_mac_needs_no_clock_time, entries_naming_nothing_code_can_change_go_back_to_the_model_at_the_call (journal 348)."
+
+[ORCH-789]
+title = "After the turn, code says what didn't happen in the owner's terms; its own words go to the journal"
+by = "agent"
+date = 2026-12-02
+status = "active"
+rule = "For ORCH-519, ORCH-788. A reminder, schedule, memory, forget or conversation change refused when the turn applies it is told with a plain reason (lines.rs time_reason, timing_reason, NOT_KEPT, MEMORY_REFUSED, FORGET_FAILED, CONVERSATION_NOT_CHANGED, CONVERSATION_ELSEWHERE) inside the lines units.json pins; the words of ferb-clock, the stores and the memory rules are journaled (timer.refused, schedule.refused, memory.not_saved, memory.forget_failed, conversation.change_failed)."
+why = "Live 2026-12-02 11:58: \"I couldn't set the reminders … (a calendar day needs an explicit local time; resolve it from owner context)\"; code-audit finding 11."
+paths = ["engine/crates/ferb-supervisor/src/lines.rs", "engine/crates/ferb-supervisor/src/flow/side.rs", "engine/crates/ferb-supervisor/src/flow/memory_side.rs", "engine/crates/ferb-supervisor/src/flow/turn.rs", "engine/crates/ferb-supervisor/src/flow/schedules_chat.rs", "engine/crates/ferb-daemon/src/areas_a/schedules.rs", "engine/crates/ferbd/src/compose/supervisor.rs"]
+evidence = "ferb-supervisor tests/front_door.rs a_reminder_refused_after_the_turn_says_why_in_his_terms (before: \"…: that's in the past (Thu 01 Jan 09:01). Nothing is scheduled for it.\")."
+
+[ORCH-790]
+title = "A control's own line never takes the place of the rest of the answer"
+by = "agent"
+date = 2026-12-02
+status = "active"
+rule = "As ORCH-596 does for a stop told by the task's end. A control whose only word is code's line (STOPPED, UNKNOWN_TASK, NOT_RUNNING, ALREADY_FINISHED, ALREADY_ENDED, STOP_SETTLING) is said, then the front door's text or question for the rest of the message (control.rs `control_said`); a question stays the turn's question, so the next message answers it. The Python recordings' planner described its own stop in its text, so with the front door off code's line stands alone, as recorded."
+why = "Live 2026-11-27 11:04 and 13:26: the whole reply was \"That attempt has already ended.\"; \"check my scaler dashboard …\" and \"who tyler?\" were dropped and sent again (records.md finding 4)."
+paths = ["engine/crates/ferb-supervisor/src/flow/control.rs"]
+evidence = "ferb-supervisor tests/front_door.rs a_stop_with_nothing_left_to_stop_keeps_the_rest_of_the_answer (before: the reply was the line alone)."
+
+[ORCH-791]
+title = "A task part's quote that isn't his words gets his own words from code"
+by = "agent"
+date = 2026-12-02
+status = "active"
+rule = "Refines MEM-430 and ORCH-749 for a task's parts. A part's quote labels which of his words its row answers and authorizes nothing (a side entry's quote is what authorizes, L11), so with the front door a part a step answers whose quote isn't a run of his words is given this message's words by code (journal task.part_quote_filled with the model's), never refused; a direct \"\" part keeps the check (ORCH-553 reads its quote). The simple hand-off and the task architect's plan both go through it (turn.rs `problems`)."
+why = "Live 2026-12-01 11:22 (a quote one word off refused), 2026-11-27 11:11 (paraphrased part quotes ended a plan after its ack: PLAN_UNUSABLE), 11-28 00:09 (records.md findings 3, 13; code-audit 4, 5)."
+paths = ["engine/crates/ferb-supervisor/src/flow/turn.rs"]
+evidence = "ferb-supervisor tests/front_door.rs a_simple_hand_off_quoting_words_he_never_wrote_starts_with_his_own_words (named change of the earlier refuse-and-repair test)."
+
+[ORCH-792]
+title = "A form error reads as the call's own fields, plainly"
+by = "agent"
+date = 2026-12-02
+status = "active"
+rule = "For ORCH-736, ORCH-762. ferb-orchestrator ValidationError::plain: each error's place in the call and what is wrong, one a line (\"control.task_id is required.\"), without the form's name, the input's dump or pydantic's links; the front tools' refusals (part_of) and the task architect's repair read it. `str(e)` stays the span's record and the Python replays' repair text."
+why = "Code-audit finding 12: 15 of 20 front-door refusals read \"1 validation error for SupervisorOutcome … https://errors.pydantic.dev\"; live probe 2026-12-02 S05, S07."
+paths = ["engine/crates/ferb-orchestrator/src/pydantic.rs", "engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/crates/ferb-supervisor/src/flow/turn.rs"]
+evidence = "ferb-supervisor tests/front_door.rs a_call_that_breaks_the_form_reads_its_own_fields_plainly."
+
+[ORCH-793]
+title = "The schedule tool's change and end fields are optional, filled by code"
+by = "agent"
+date = 2026-12-02
+status = "active"
+rule = "Extends ORCH-777's DEFAULTS. chat.schedule requires of a change only id, action and quote (request \"\", timing {repeat \"\", …}, until null and name \"\" filled), of an end only its quote (day, date and time \"\", in_days and in_minutes 0: the form's `_unused`), and of a schedule no when ({}: the dry run says what to give). Each field's description says when it is given."
+why = "Code-audit finding 16: a pause needed ten placeholder fields; live probe 2026-12-02 S05 and S07: \"pause that\" and \"cancel that\" were answered \"I can't … from this chat\" with no call."
+paths = ["engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/crates/ferb-gateway/src/catalog_additions.json"]
+
+[ORCH-794]
+title = "A time and a date as people say them are read by code, in one place"
+by = "agent"
+date = 2026-12-02
+status = "active"
+rule = "ferb-clock when.rs reads, for every route, a clock time as said (\"5pm\", \"7:30 pm\", \"noon\", \"midnight\"; an hour of 13-23 alone) and a date as said (\"dec 24\", \"24 december\", \"MM-DD\"); a date with no year is the next one. An hour of 1-12 alone is WhenError::Ambiguous: the front door gives the one his words mean or asks, never picks. Fixed against Python (ENG-6, recurrence.rs): a daily, weekdays or weekly schedule's first run is on its rule; an interval with no when starts one interval from now."
+why = "Live probe 2026-12-02: F2 (15 needless questions: \"What time should I use for 7pm?\"), F4 (\"noon tmrw and again at 4\" set 04:00), F5 (\"every monday morning\" first ran on a Thursday), W11 (\"every 2 hours\" asked when to start)."
+paths = ["engine/crates/ferb-clock/src/when.rs", "engine/crates/ferb-clock/src/schedules.rs", "engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/crates/ferb-gateway/src/catalog_additions.json"]
+evidence = "ferb-clock tests/spoken.rs a_clock_time_as_people_say_it_is_read, a_repeating_schedule_starts_on_its_rule_and_an_interval_starts_one_interval_from_now; tests/recurrence.rs (the named difference); journal 348."
+
+[ORCH-799]
+title = "A day of the month alone is the next one"
+by = "owner"
+date = 2026-12-02
+status = "active"
+words = "Next 15th; repeats only remind"
+words_source = "The owner, 2026-12-02, relayed by the coordinator, to: \"'On the 15th': should FERB take the next 15th, or ask which month?\" (\"Next 15th\"; the rest answers ORCH-795's question)."
+rule = "\"on the 15th\" (\"the 15th\", \"15th\") is the next 15th: this month's when it is still to come today or later, else next month's (ferb-clock when.rs next_day_of_month; a month without that day is skipped). Code's line says the date it set."
+why = "Live probe R17: \"remind me on the 15th at 10am …\" was refused (\"unknown day\") and the model asked \"Which month should I remind you on the 15th?\""
+paths = ["engine/crates/ferb-clock/src/when.rs"]
+evidence = "ferb-clock tests/spoken.rs a_date_as_people_say_it_is_the_next_one."
+
+[ORCH-795]
+title = "A reminder that repeats only reminds: code books each next one, no model call"
+by = "owner"
+date = 2026-12-02
+status = "active"
+words = "Next 15th; repeats only remind"
+words_source = "The owner, 2026-12-02 (relayed by the coordinator), to: should a repeating reminder only remind you (no model call each time), as a new kind of repeat for reminders?"
+rule = "set_reminder's timers take repeat (daily, weekdays, weekly with weekday, every with every_minutes). Its first time is worked out as a schedule's and its rule kept beside the timer (migration 0071 timer_rules). When it fires, the daemon books the next one by code alone before delivering it (Timers::book_next, one transaction, missed times skipped); no model runs. Code's line says how it repeats; reminders.list and the planner's facts show it; a cancel ends the repeats and says \"It won't repeat.\""
+why = "A repeating reminder was a schedule: a worker run, with its model calls, each time it came due (MEM-466, MEM-467)."
+paths = ["engine/runtime/store/migrations/0071_timer_rules.sql", "engine/crates/ferb-clock/src/timers.rs", "engine/crates/ferb-orchestrator/src/models.rs", "engine/crates/ferb-orchestrator/src/validate.rs", "engine/crates/ferb-supervisor/src/flow/side.rs", "engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/crates/ferb-supervisor/src/lines.rs", "engine/crates/ferb-daemon/src/areas_a/schedules.rs", "engine/crates/ferb-daemon/src/areas_a/records.rs", "engine/crates/ferb-gateway/src/catalog_additions.json"]
+evidence = "ferb-clock tests/stores.rs a_repeating_reminder_books_its_next_one_once; ferb-supervisor tests/front_door.rs a_reminder_that_repeats_is_one_reminder_with_its_rule; ferbd tests/crash_and_restart.rs a_repeating_reminder_books_its_next_one_once_across_a_restart."
+
+[ORCH-796]
+title = "A plan still broken after its repair runs as one worker"
+by = "owner"
+date = 2026-12-02
+status = "active"
+words = "Run it as one worker"
+words_source = "The owner, 2026-12-02 (relayed), to: when a plan still doesn't hold together after one repair, start it as one worker run of the whole request, or say it couldn't plan it?"
+rule = "Refines ORCH-703 for the task architect. The task it wrote last is kept (Turn.rejected_task); with its plan still refused after the repair, it starts as a simple hand-off's task does (no plan, one part with his message's words and every condition, the default worker when it named none) after the checks every task gets (problems). Journal task.one_worker; a task those checks refuse (task.one_worker_refused), or no task, ends as before."
+why = "Code-audit finding 4; live 2026-11-27 11:11: a plan refused after its ack ended the request in \"the plan I made for it didn't hold together\"."
+paths = ["engine/crates/ferb-supervisor/src/flow/turn/architect.rs", "engine/crates/ferb-supervisor/src/flow/turn.rs", "engine/crates/ferb-supervisor/src/flow/mod.rs"]
+evidence = "ferb-supervisor tests/front_door.rs a_plan_still_broken_after_its_repair_runs_as_one_worker."
+
+[ORCH-797]
+title = "A refused part of a message never disappears behind a hand-off"
+by = "agent"
+date = 2026-12-02
+status = "active"
+rule = "The front door's run keeps the side-call entries code refused and no later call of that tool took, each in his words. A call ending the turn while any is open goes back once naming them (journal task.repair): a question may cover them; another ending call is never traded for a question. A question then asked is the run's word on them; else code says what stays open with its other lines (lines.rs not_done). A run that ends in its own reply, never told, says it there."
+why = "Live probe H02 (front_door.rs:707-727 before): a reminder refused, the flight search handed off, and the reminder was neither set nor said."
+paths = ["engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/crates/ferb-supervisor/src/flow/turn.rs", "engine/crates/ferb-supervisor/src/lines.rs"]
+evidence = "ferb-supervisor tests/front_door.rs a_refused_part_never_disappears_behind_a_hand_off, a_question_after_the_refusal_is_the_runs_word_on_it."
+
+[ORCH-798]
+title = "A folder named without its path is never FERB's own work folder"
+by = "agent"
+date = 2026-12-02
+status = "active"
+rule = "For HAND-204. With the front door, a task's or a schedule's folder that is neither a full path nor one from ~/ goes back to the model at the call (turn.rs bare_folders, in problems, so the simple hand-off, the architect's task and schedules all pass it), with the fact code has: ~/<name> is a folder in his home, or his home has none of that name (look for it, or ask him). dispatch_task's and schedules' folders say so (\"in documents\" is ~/Documents). Python resolved a relative folder against the work folder; the recordings' planner path (front door off) is unchanged."
+why = "Live probe F6: \"in documents\" became FERB's own workspace/Documents (turn.rs normalize)."
+paths = ["engine/crates/ferb-supervisor/src/flow/turn.rs", "engine/crates/ferb-gateway/src/catalog_additions.json", "engine/runtime/orchestrator/prompts/concierge.md"]
+evidence = "ferb-supervisor tests/front_door.rs a_folder_named_without_its_path_is_never_ferbs_own_work_folder."
+
+[ORCH-800]
+title = "A message while a Yes/No card waits reaches the task; the card stays open"
+by = "owner"
+date = 2026-12-02
+status = "active"
+words = "keep the card open, lets the words go throuhg"
+words_source = "The owner, 2026-12-02 (relayed), to: when you message while FERB waits for your Yes on a step, should the card stay open and your words reach the task, or be set aside and asked again, as now?"
+rule = "Not built (T-1365 holds the design). Supersedes, when built, ORCH-538's set-aside of a waiting run's own card."
+why = "records.md finding 8: the same question came twice after a side message."
+paths = ["engine/crates/ferb-supervisor/src/flow/control.rs", "engine/crates/ferb-orchestrator/src/steering.rs", "engine/crates/ferb-gateway/src/seams.rs"]

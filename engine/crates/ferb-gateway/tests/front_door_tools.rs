@@ -122,7 +122,10 @@ fn dispatch_schema() -> Value {
             "done_when": {"type": "string", "default": ""},
             "identity": {"enum": ["owner", "ferb"], "type": "string"},
             "profiles": strings,
-            "folders": strings,
+            // decision: ORCH-798 — a folder is a full path or one from ~/, never one of FERB's own work folder
+            "folders": {"type": "array", "items": {"type": "string"},
+                        "description": "Folders the owner named, each a full path or one from ~/ (\"in documents\" is \
+                                        ~/Documents); leave out for none."},
             "sites": strings,
             "apps": strings,
             "paths": strings,
@@ -186,8 +189,9 @@ fn each_front_tool_takes_the_matching_part_of_the_answer_form() {
     {
         let a = mine.iter().find(|a| a.name == name).unwrap();
         if let Some(schema) = schema {
-            // decision: ORCH-777 — the tool may leave a form field optional (code fills it) and describe it; every
-            // field, type and enum is still the form's, and nothing it requires is outside the form's required list
+            // decision: ORCH-777, ORCH-793 — the tool may leave a form field optional (code fills it) and describe
+            // it; every field, type and enum is still the form's, and nothing it requires is outside the form's
+            // required list
             // RUN-500: control_task's flat task_id and action are the tool's own (folded into control by the front door)
             let mut own = a.row["input_schema"].clone();
             if let Some(props) = own.get_mut("properties").and_then(Value::as_object_mut) {
@@ -195,6 +199,15 @@ fn each_front_tool_takes_the_matching_part_of_the_answer_form() {
                     if schema["properties"].get(extra).is_none() {
                         props.shift_remove(extra);
                     }
+                }
+            }
+            // decision: ORCH-795 — a reminder's repeat is set_reminder's own (the front door reads it beside the form)
+            if let Some(timer) = own
+                .pointer_mut("/properties/timers/items/properties")
+                .and_then(Value::as_object_mut)
+            {
+                for extra in ["repeat", "weekday", "every_minutes"] {
+                    timer.shift_remove(extra);
                 }
             }
             let (tool, form) = (lenient(&own), lenient(&schema));

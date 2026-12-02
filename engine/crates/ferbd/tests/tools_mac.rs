@@ -71,6 +71,17 @@ fn a_test_daemon_never_reads_this_macs_apps() {
     assert_eq!(click["is_error"], true, "{click}");
 }
 
+/// A test daemon's message gets no front window: the window server's list is the owner's own screen (the trials' front
+/// door was given his real front window before).
+// decision: TEST-512
+#[test]
+fn a_test_daemon_never_reads_this_macs_front_window() {
+    let tmp = root();
+    let run = Run::start(tmp.path(), "03", json!({"ids": "id"}));
+    let seen = run.control(json!({"do": "front_window", "request_id": "req-1"}));
+    assert_eq!(seen, json!({"captured": false}));
+}
+
 fn frontmost(shim: &mut Shim) -> (usize, Option<String>) {
     let apps = shim.call("mac.apps", json!({}));
     let list = apps["content"]["apps"]

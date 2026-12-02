@@ -489,3 +489,59 @@ fn a_timer_set_before_kill_9_fires_once_after_the_restart() {
     assert_eq!(posts.len(), 1, "posted once: {posts:?}");
     assert_eq!(life.order_rules("timer_across_kill"), Vec::<String>::new());
 }
+
+/// A reminder that repeats (ORCH-795, the owner 2026-12-02: "repeats only remind"): when it fires it is posted once and
+/// code alone books the next one, a week on, with its rule moved to it; a later tick and a restart book nothing more.
+// decision: ORCH-795, TEST-515
+#[test]
+fn a_repeating_reminder_books_its_next_one_once_across_a_restart() {
+    let tmp = root();
+    let mut life = Life::start(tmp.path(), "09", Model::default());
+    // 2026-01-01 is a Thursday (weekday 3); the stand-ins' clock starts at 09:00
+    let rule =
+        json!({"repeat": "weekly", "at": "09:05", "weekday": 3, "every_minutes": null, "tz": "UTC",
+                      "when_active": false})
+        .to_string();
+    life.run.control(json!({"do": "sql", "statements": [
+        ["INSERT INTO timers (id, kind, fire_at, message, state, created_at) VALUES ('tm-water', 'reminder', \
+          '2026-01-01T09:05:00+00:00', 'Water the plants', 'pending', '2026-01-01T09:00:00+00:00')", []],
+        ["INSERT INTO timer_rules (timer_id, rule_json) VALUES ('tm-water', ?)", [rule]],
+    ]}));
+    life.run.control(json!({"do": "clock", "advance_s": 300}));
+    assert_eq!(life.run.control(json!({"do": "timers_tick"})), json!(1));
+    life.wait("the reminder is posted", 10, |l| {
+        l.entries("post").len() == 1
+    });
+    let pending = |life: &Life| -> Vec<(String, String)> {
+        life.run
+            .table("timers")
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r[7] == "pending")
+            .map(|r| {
+                (
+                    r[1].as_str().unwrap().to_string(),
+                    r[3].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    };
+    let next = pending(&life);
+    assert_eq!(next.len(), 1, "{next:?}");
+    assert_eq!(next[0].1, "2026-01-08T09:05:00+00:00");
+    let rules = life.run.table("timer_rules");
+    assert_eq!(rules.as_array().unwrap().len(), 1, "{rules}");
+    assert_eq!(
+        rules[0][0],
+        json!(next[0].0),
+        "the rule moved to the next one"
+    );
+    assert_eq!(life.run.control(json!({"do": "timers_tick"})), json!(0));
+    life.kill();
+    life.start_again(Model::default());
+    assert_eq!(life.run.control(json!({"do": "timers_tick"})), json!(0));
+    assert_eq!(pending(&life), next, "nothing booked twice");
+    life.settle();
+    assert_eq!(life.entries("post").len(), 1);
+}

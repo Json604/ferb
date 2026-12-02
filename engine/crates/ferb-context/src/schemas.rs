@@ -358,8 +358,9 @@ pub fn task_schema() -> Value {
 
 /// HAND-580 (not in Python): the task's `profiles`, the owner's browser profiles their own words name for it. The
 /// field's description is the only instruction the planner gets about it (no prompt line): code resolves each entry
-/// against the owner's profiles and the browser tools then work only there for this task. HAND-587: a remembered
-/// profile counts only from the owner's own words, checked by code (browse.rs `owners_own`).
+/// against the owner's profiles and the browser tools then work only there for this task. HAND-588: a remembered
+/// profile counts only from the owner's own words, as the planner reads them; code checks only that each one resolves
+/// to one of his profiles (HAND-729, browse.rs `owners_own`).
 pub const TASK_PROFILES_DESCRIPTION: &str = "The owner's browser profiles that the owner's own words name for this \
      task (by name, account, browser or a description you resolve from the browser profiles you were given), each as \
      browser/profile from that list (\"chrome/Profile 2\"). The task's browser calls that name no profile then go \

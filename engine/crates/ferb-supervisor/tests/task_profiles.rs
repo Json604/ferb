@@ -68,22 +68,11 @@ fn known(w: &World) {
 /// The plan as given; the browser area answers `browsing` as given; `looks` are the test's `task_profiles` steps,
 /// made while the plan waits. The run ends with the owner's stop while the plan waits.
 fn run(plan: String, browsing: Vec<Value>, looks: Vec<Value>) -> World {
-    run_with_sources(plan, browsing, looks, None)
-}
-
-/// As [`run`], with the facts the planned profiles are checked against (HAND-587) set by the test.
-fn run_with_sources(
-    plan: String,
-    browsing: Vec<Value>,
-    looks: Vec<Value>,
-    sources: Option<ferb_supervisor::flow::ProfileSources>,
-) -> World {
     let mut w = world_with("stop_while_step_asks", |calls| {
         let planner = calls.iter_mut().find(|c| c["key"] == "supervisor").unwrap();
         planner["events"] = final_text(&plan);
     });
     known(&w);
-    *w.daemon.profile_sources.lock().unwrap() = sources;
     *w.daemon.browsing.lock().unwrap() = browsing
         .into_iter()
         .map(|v| v.as_object().cloned().unwrap_or_else(Map::new))
@@ -378,110 +367,40 @@ fn a_correction_naming_another_profile_adds_it_to_the_running_task() {
     assert_eq!(journal(&w, "task.profiles_added")[0]["how"], "corrected");
 }
 
-fn sources(
-    said: &[(&str, &str)],
-    owner: &[(&str, &str)],
-    other: &[(&str, &str)],
-    paired: &[(&str, &str)],
-) -> Option<ferb_supervisor::flow::ProfileSources> {
-    let v = |l: &[(&str, &str)]| l.iter().map(|(b, f)| profile(b, f)).collect::<Vec<_>>();
-    Some(ferb_supervisor::flow::ProfileSources {
-        said: v(said),
-        owner_memory: v(owner),
-        other_memory: v(other),
-        paired: v(paired),
-    })
-}
-
-const SCALER: (&str, &str) = ("chrome", "Profile 2");
-const IIT: (&str, &str) = ("chrome", "Profile 29");
-const PERSONAL: (&str, &str) = ("chrome", "Profile 15");
-
-/// HAND-587 (the owner, 2026-11-16: "yes, only from my own words"): the owner once said "use my scaler Chrome for
-/// scaler things" (a memory item of origin owner_stated); a scaler task whose message names no profile browses there,
-/// nothing asked, the pick not applied.
-// decision: HAND-587
+/// HAND-729 (the owner, 2026-12-02, superseding HAND-587's word match: "but i thought it was smart"): a profile the
+/// planner (the front door, the task architect) read in his words is the task's: code keeps each one that resolves to
+/// one of his profiles and no longer asks which memory named it or whether his words spell it. Nothing is asked,
+/// nothing is dropped. (Named change: under HAND-587 one only FERB's own memory named, one nothing named, and a
+/// remembered one not paired were dropped, and the task fell to the pick or the question.)
+// decision: HAND-729
 #[test]
-fn the_owners_remembered_words_give_a_task_its_profile() {
-    let w = run_with_sources(
+fn a_profile_the_planner_read_is_the_tasks() {
+    let w = run(
         plan_answer("owner", &["scaler.com"], &["scaler"]),
         vec![json!({"ask": "ap-browsing"})],
         vec![look()],
-        sources(&[], &[SCALER], &[], &[SCALER, IIT, PERSONAL]),
     );
-    assert!(asked_while_here(&w).is_empty(), "no general question");
+    assert!(asked_while_here(&w).is_empty(), "no question");
     assert_eq!(seen(&w), [json!([false, [["chrome", "Profile 2"]]])]);
-    assert_eq!(
-        journal(&w, "task.profiles_remembered")[0]["profiles"],
-        json!(["chrome/Profile 2"])
-    );
+    assert!(journal(&w, "task.profiles_dropped").is_empty());
 }
 
-/// A memory FERB guessed (observed or inferred) naming the profile is not the owner's words: dropped, and the task
-/// meets the pick-or-question path. A forgotten memory is no memory at all: the same.
-// decision: HAND-587
+/// Two profiles the planner read are both the task's (HAND-587 kept only this message's and dropped a remembered one).
+// decision: HAND-729
 #[test]
-fn a_profile_only_ferbs_own_memory_names_or_a_forgotten_one_is_dropped() {
-    for (other, why) in [
-        (
-            vec![SCALER],
-            "only FERB's own memory names it, not the owner's words",
-        ),
-        (vec![], "nothing in the owner's words names it"),
-    ] {
-        let w = run_with_sources(
-            plan_answer("owner", &["scaler.com"], &["scaler"]),
-            vec![
-                json!({"ask": "ap-browsing"}),
-                json!({"as_owner": true, "label": "Google Chrome “New_Personal”"}),
-            ],
-            vec![look()],
-            sources(&[], &[], &other, &[SCALER, IIT, PERSONAL]),
-        );
-        assert_eq!(
-            journal(&w, "task.profiles_dropped")[0]["dropped"],
-            json!([{"profile": "chrome/Profile 2", "why": why}])
-        );
-        assert_eq!(
-            asked_while_here(&w),
-            [true, false],
-            "the one question, once"
-        );
-        assert_eq!(seen(&w), [json!([true, []])], "the pick");
-    }
-}
-
-/// This message names another profile: that one, and the remembered one is dropped (the current message wins).
-// decision: HAND-587
-#[test]
-fn a_profile_named_now_wins_over_a_remembered_one() {
-    let w = run_with_sources(
+fn every_profile_the_planner_read_is_the_tasks() {
+    let w = run(
         plan_answer("owner", &["scaler.com"], &["New_Personal", "scaler"]),
         vec![json!({"ask": "ap-browsing"})],
         vec![look()],
-        sources(&[PERSONAL], &[SCALER], &[], &[SCALER, IIT, PERSONAL]),
     );
     assert!(asked_while_here(&w).is_empty());
-    assert_eq!(seen(&w), [json!([false, [["chrome", "Profile 15"]]])]);
     assert_eq!(
-        journal(&w, "task.profiles_dropped")[0]["dropped"],
-        json!([{"profile": "chrome/Profile 2", "why": "this message names another profile"}])
+        seen(&w),
+        [json!([
+            false,
+            [["chrome", "Profile 15"], ["chrome", "Profile 2"]]
+        ])]
     );
-}
-
-/// A remembered profile that isn't paired any more is dropped: the task falls to the pick or the question.
-// decision: HAND-587
-#[test]
-fn a_remembered_profile_that_isnt_paired_is_dropped() {
-    let w = run_with_sources(
-        plan_answer("owner", &["scaler.com"], &["scaler"]),
-        vec![json!({"ask": "ap-browsing"}), json!({"declined": true})],
-        vec![look()],
-        sources(&[], &[SCALER], &[], &[IIT, PERSONAL]),
-    );
-    assert_eq!(
-        journal(&w, "task.profiles_dropped")[0]["dropped"],
-        json!([{"profile": "chrome/Profile 2", "why": "the owner's remembered profile isn't paired"}])
-    );
-    assert_eq!(asked_while_here(&w), [true, false]);
+    assert!(journal(&w, "task.profiles_dropped").is_empty());
 }

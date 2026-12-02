@@ -1959,17 +1959,34 @@ fn timer_from(v: &Py) -> TimerRequest {
         when_active: r.b("when_active"),
         name: r.s("name"),
         kind: r.s("kind"),
+        // ORCH-795: the front door sets it after the form's check; Python's form had none
+        repeat: None,
     }
 }
 fn timer_to(m: &TimerRequest) -> Py {
-    dict(vec![
+    let mut fields = vec![
         ("when", when_to(&m.when)),
         ("message", ps(&m.message)),
         ("quote", ps(&m.quote)),
         ("when_active", Py::Bool(m.when_active)),
         ("name", ps(&m.name)),
         ("kind", ps(&m.kind)),
-    ])
+    ];
+    // ORCH-795: only a repeating reminder carries its repeat; every other dump is Python's, byte for byte
+    if let Some(r) = &m.repeat {
+        fields.push((
+            "repeat",
+            dict(vec![
+                ("repeat", ps(&r.repeat)),
+                ("weekday", pos(&r.weekday)),
+                (
+                    "every_minutes",
+                    r.every_minutes.map_or(Py::None, |n| Py::Int(n.to_string())),
+                ),
+            ]),
+        ));
+    }
+    dict(fields)
 }
 
 fn conv_change_from(v: &Py) -> ConversationChange {

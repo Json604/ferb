@@ -341,6 +341,26 @@ pub async fn timer_fired(st: &Rc<State>, t: Timer) -> Result<Delivery, String> {
             }
         };
     }
+    // decision: ORCH-795 — a reminder that repeats books its next one by code alone (no model), before this one is
+    // delivered: a crash between the two delivers this one again on start and finds no rule left on it, so nothing
+    // doubles
+    match st.timers().book_next(&t) {
+        Ok(Some(next)) => {
+            let _ = st.journal(
+                "timer.repeated",
+                json!({"timer_id": t.id, "next": next.id, "fire_at": py::iso(&next.fire_at)}),
+                None,
+            );
+        }
+        Ok(None) => {}
+        Err(e) => {
+            let _ = st.journal(
+                "timer.repeat_failed",
+                json!({"timer_id": t.id, "why": e.to_string()}),
+                None,
+            );
+        }
+    }
     let overdue = t.overdue_s.unwrap_or(0.0);
     let delivered = st
         .db()
@@ -1019,10 +1039,14 @@ pub fn reminder_cancel_from_chat(
     } else {
         "reminder"
     };
+    // decision: ORCH-795 — a repeating reminder's cancel ends its repeats too (its rule stays on the cancelled row,
+    // which is never booked again), and says so
+    let repeats = timers.rule_of(&rc.id).ok().flatten().is_some();
     Ok(format!(
-        "⏰ Cancelled the {what} “{}” for {}.",
+        "⏰ Cancelled the {what} “{}” for {}.{}",
         timer_label(&t),
-        py::fmt(&local(st, &t.fire_at), "%a %d %b %H:%M")
+        py::fmt(&local(st, &t.fire_at), "%a %d %b %H:%M"),
+        if repeats { " It won't repeat." } else { "" }
     ))
 }
 
@@ -1096,7 +1120,20 @@ pub fn schedule_set_end(
     };
     let until = match ferb_clock::when::end_at(ends, &st.now(), &st.clock.zone()) {
         Ok(u) => u,
-        Err(e) => return Ok(format!("I didn't change that schedule: {e}.")),
+        // decision: ORCH-789 — the end's words from code go to the journal; the owner reads why in his terms
+        Err(e) => {
+            st.journal(
+                "schedule.refused",
+                json!({"schedule_id": sid, "why": e.to_string()}),
+                None,
+            )?;
+            let why = if e.passed() {
+                "that time has already passed"
+            } else {
+                "I couldn't work out when it ends"
+            };
+            return Ok(format!("I didn't change that schedule: {why}."));
+        }
     };
     schedules.set_until(sid, &until).map_err(sched_err)?;
     st.journal(
@@ -1380,10 +1417,8 @@ async fn schedules_change(st: Rc<State>, params: Params) -> HandlerResult {
 }
 
 async fn reminders_list(st: Rc<State>, _p: Params) -> HandlerResult {
-    let pending = st
-        .timers_plain()
-        .pending(&["reminder", "timer"])
-        .map_err(sched_err)?;
+    let timers = st.timers_plain();
+    let pending = timers.pending(&["reminder", "timer"]).map_err(sched_err)?;
     let out: Vec<Value> = pending
         .iter()
         .map(|t| {
@@ -1391,6 +1426,10 @@ async fn reminders_list(st: Rc<State>, _p: Params) -> HandlerResult {
                                  "name": timer_label(t)});
             if let (true, Some(c)) = (t.kind == "timer", t.created_at.as_ref()) {
                 row["started"] = json!(py::iso(c));
+            }
+            // decision: ORCH-795 — a reminder that repeats says how, for the owner's list (a field only it carries)
+            if let Ok(Some(rule)) = timers.rule_of(&t.id) {
+                row["repeats"] = json!(rule.describe());
             }
             row
         })

@@ -169,7 +169,7 @@ pub fn login_place(target: &str) -> String {
 /// `app:<bundle id>` with that name; else words that are one web address (an `https://` address, or a host with a
 /// dot and no scheme) are its HTTPS origin, with no name. Never a guess: words that are neither, an `http://` or other
 /// scheme's address, an app's name two installed apps share and a web browser (a site's login is kept for its
-/// address) are refused, the error saying what to ask the owner.
+/// address) are refused; the error says what to ask the owner only where two readings stand (two apps, a browser).
 pub fn named_place(
     words: &str,
     apps: &[(String, String)],
@@ -213,9 +213,10 @@ pub fn named_place(
     let place = login_place(&address);
     let host = site_host(places, &place);
     if place.is_empty() || !host.contains('.') {
+        // decision: GATE-637 — words that name no place go to a secret under his own words (the caller says so),
+        // never to a question which site
         return Err(format!(
-            "“{said}” is neither a site's address nor an installed app's name; ask the owner which site (its \
-             address, like example.com) or app the login is for"
+            "“{said}” is neither a site's address nor an installed app's name"
         ));
     }
     Ok((place, None))

@@ -448,9 +448,6 @@ pub struct TestDaemon {
     /// and `profiles_in_words`; and what each `task_profiles` step saw.
     pub owner_profile_names: Mutex<Vec<(String, (String, String))>>,
     pub seen_profiles: Mutex<Vec<Value>>,
-    /// HAND-587: `profile_sources` as a test sets it; None: every known profile counts as said in this message and
-    /// paired, nothing remembered.
-    pub profile_sources: Mutex<Option<ferb_supervisor::flow::ProfileSources>>,
     /// STORE-426: each forget of what FERB learned from a deleted turn (memory items, learned cards), as asked.
     pub forgot_learned: Mutex<Vec<(Vec<String>, Vec<String>)>>,
     /// ORCH-660: a test's own literal checks: when set, the code checks, the declined check and the result cards are
@@ -1440,27 +1437,6 @@ impl Daemon for TestDaemon {
         }
         out
     }
-    fn profile_sources(
-        &self,
-        _request_id: &str,
-        _words: &str,
-    ) -> ferb_supervisor::flow::ProfileSources {
-        let set = self.profile_sources.lock().unwrap().clone();
-        if let Some(set) = set {
-            return set;
-        }
-        let mut all: Vec<(String, String)> = Vec::new();
-        for (_, p) in self.owner_profile_names.lock().unwrap().iter() {
-            if !all.contains(p) {
-                all.push(p.clone());
-            }
-        }
-        ferb_supervisor::flow::ProfileSources {
-            said: all.clone(),
-            paired: all,
-            ..Default::default()
-        }
-    }
     fn profiles_in_words(&self, words: &str) -> Vec<(String, String)> {
         let known = self.owner_profile_names.lock().unwrap();
         let mut out: Vec<(String, String)> = Vec::new();
@@ -2313,7 +2289,6 @@ pub fn world_with(name: &str, edit: impl FnOnce(&mut Vec<Value>)) -> World {
         browsing_calls: Mutex::default(),
         profile_names: Mutex::default(),
         owner_profile_names: Mutex::default(),
-        profile_sources: Mutex::default(),
         seen_profiles: Mutex::default(),
         forgot_learned: Mutex::default(),
         literal: Mutex::default(),

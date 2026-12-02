@@ -17,10 +17,17 @@ pub fn reminder_rows(st: &State) -> Vec<Map<String, Value>> {
         .pending(&["reminder", "timer"])
         .unwrap_or_default();
     rows.sort_by_key(|t| t.fire_at);
+    let timers = st.timers_plain();
     rows.iter()
         .map(|t| {
-            crate::shared::object(json!({"id": t.id, "kind": t.kind, "name": timer_label(t),
-                                         "message": t.message, "at": py::iso(&t.fire_at)}))
+            let mut row = crate::shared::object(json!({"id": t.id, "kind": t.kind,
+                                         "name": timer_label(t), "message": t.message,
+                                         "at": py::iso(&t.fire_at)}));
+            // decision: ORCH-795 — a reminder that repeats says how (only one that repeats carries the field)
+            if let Ok(Some(rule)) = timers.rule_of(&t.id) {
+                row.insert("repeats".into(), json!(rule.describe()));
+            }
+            row
         })
         .collect()
 }
@@ -53,8 +60,12 @@ pub fn reminder_facts(st: &State) -> Vec<String> {
         let at = py::parse(&ferb_py::value::py_str(&r["at"]))
             .map(|t| py::fmt(&st.clock.zone().local(&t), "%a %d %b %Y %H:%M"))
             .unwrap_or_default();
+        let repeats = r
+            .get("repeats")
+            .map(|v| format!(", repeats {}", ferb_py::value::py_str(v)))
+            .unwrap_or_default();
         lines.push(format!(
-            "- {kind} {} “{}”: {} — {at}",
+            "- {kind} {} “{}”: {} — {at}{repeats}",
             ferb_py::value::py_str(&r["id"]),
             ferb_py::value::py_str(&r["name"]),
             ferb_py::value::py_str(&r["message"]),

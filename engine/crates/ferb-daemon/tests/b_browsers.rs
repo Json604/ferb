@@ -2041,46 +2041,6 @@ fn a_page_is_found_in_a_profiles_tabs_by_its_address() {
     assert_eq!(tab_at(&json!({}), "https://example.com/a"), None);
 }
 
-// HAND-587: the profiles a message's words touch, to tie the planner's choice to them: the live message (task
-// 0abecb83) touches the IIT profile through "iit"; words of two letters, and words that begin no word of a profile's
-// name or account, touch nothing.
-// decision: HAND-587
-#[test]
-fn a_messages_words_touch_the_profiles_they_describe() {
-    use ferb_browser::profiles::BrowserProfile;
-    use ferb_daemon::areas_b::browsers::touched_in_words;
-    let known = [
-        BrowserProfile::new(
-            "chrome",
-            "Profile 29",
-            "ds.study.iitm.ac.in",
-            "student@ds.study.iitm.ac.in",
-        ),
-        BrowserProfile::new(
-            "chrome",
-            "Profile 15",
-            "New_Personal",
-            "someone@example.com",
-        ),
-        BrowserProfile::new("chrome", "Profile 2", "scaler", ""),
-        BrowserProfile::new("chrome", "Default", "Kartikey", ""),
-    ];
-    let p = |b: &str, f: &str| (b.to_string(), f.to_string());
-    assert_eq!(
-        touched_in_words(
-            &known,
-            "open my iit chrom and compelte my already open iit assingemnts. submti them too"
-        ),
-        [p("chrome", "Profile 29")]
-    );
-    assert_eq!(
-        touched_in_words(&known, "use my personal one"),
-        [p("chrome", "Profile 15")]
-    );
-    assert!(touched_in_words(&known, "write a greeting").is_empty());
-    assert!(touched_in_words(&known, "do it in my ex profile").is_empty());
-}
-
 /// T-1003: FERB.app's Uninstall has this daemon (which holds Full Disk Access) remove FERB's own files from every
 /// browser folder before it unregisters the service: the install request and the native-host manifest only, never the
 /// extension, another extension's request or another app's native host. A file macOS refuses is listed with why and the

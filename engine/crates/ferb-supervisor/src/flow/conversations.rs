@@ -61,6 +61,10 @@ pub(crate) fn store_of(deps: &super::Deps) -> ConversationStoreShared {
     )
 }
 
+/// A resume refused while the owner's emergency stop is on (said to him as it is).
+pub const RESUME_WHILE_STOPPED: &str =
+    "FERB is stopped; lift the emergency stop before resuming a conversation.";
+
 fn store_error(e: ferb_orchestrator::sql::Error) -> Failure {
     match e {
         ferb_orchestrator::sql::Error::Value(m) => Failure::raised("ValueError", m),
@@ -86,9 +90,7 @@ impl Inner {
         let store = self.conversations();
         let row = store.get(ident).map_err(|e| e.to_string())?;
         if action == "resume" && self.deps.daemon.stopped() {
-            return Err(
-                "FERB is stopped; lift the emergency stop before resuming a conversation.".into(),
-            );
+            return Err(RESUME_WHILE_STOPPED.into());
         }
         store
             .owner_change(ident, action, words)

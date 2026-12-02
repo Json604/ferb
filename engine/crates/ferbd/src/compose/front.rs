@@ -177,6 +177,11 @@ pub async fn at_send(
     picture: bool,
 ) -> Option<FrontCapture> {
     parts.mac()?;
+    // decision: TEST-512 (live probe 2026-12-02: the trials' front door was given the owner's real front window) — a
+    // daemon without the Mac's own parts (the stand-ins, the trials) reads none of this Mac's windows
+    if !parts.native() {
+        return None;
+    }
     if parts.home().join("PAUSED").exists() {
         return None;
     }

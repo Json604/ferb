@@ -1910,42 +1910,6 @@ pub fn resolve_named(known: &[BrowserProfile], named: &[String]) -> Vec<(String,
     out
 }
 
-/// HAND-587: the profiles of `known` that `words` touch: those [`named_in_words`] finds, and those with a word of
-/// their name or account (split at anything but letters and digits) that begins with a word of `words` three letters
-/// or longer ("iit" for "ds.study.iitm.ac.in", "personal" for "New_Personal"). A loose fact about values in the
-/// words, used only to tie a profile the planner chose to this message's words.
-pub fn touched_in_words(known: &[BrowserProfile], words: &str) -> Vec<(String, String)> {
-    let split = |t: &str| -> Vec<String> {
-        ferb_py::text::lower(t)
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|w| !w.is_empty())
-            .map(str::to_string)
-            .collect()
-    };
-    let said: Vec<String> = split(words)
-        .into_iter()
-        .filter(|w| w.chars().count() >= 3)
-        .collect();
-    let mut out = named_in_words(known, words);
-    for p in known {
-        let key = (p.browser.clone(), p.folder.clone());
-        if out.contains(&key) {
-            continue;
-        }
-        let theirs: Vec<String> = split(&p.display_name)
-            .into_iter()
-            .chain(split(&p.email))
-            .collect();
-        if theirs
-            .iter()
-            .any(|t| said.iter().any(|w| t.starts_with(w.as_str())))
-        {
-            out.push(key);
-        }
-    }
-    out
-}
-
 /// HAND-581: the profiles of `known` that the owner's `words` name: a profile's name or account email as whole words
 /// (as [`names_profile`]), or its browser/folder written out ("chrome/Profile 2"). A fact about values in the words.
 pub fn named_in_words(known: &[BrowserProfile], words: &str) -> Vec<(String, String)> {

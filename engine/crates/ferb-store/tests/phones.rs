@@ -59,7 +59,9 @@ fn a_store_at_0064_upgrades_with_its_rows_kept_and_no_phones() {
             // 0069 (PHN-846): whether the owner turned the phone's app lock off
             phones::LOCK_OFF_VERSION,
             // 0070 (the security audit's A3): each row's seal
-            phones::SEAL_VERSION
+            phones::SEAL_VERSION,
+            // 0071 (ORCH-795): a repeating reminder's rule
+            phones::SEAL_VERSION + 1
         ]
     );
     assert_eq!(journal(&db), before);
@@ -214,7 +216,8 @@ fn a_phone_paired_before_accounts_keeps_its_row_with_no_account_and_a_new_pairin
         vec![
             phones::ACCOUNT_VERSION,
             phones::LOCK_OFF_VERSION,
-            phones::SEAL_VERSION
+            phones::SEAL_VERSION,
+            phones::SEAL_VERSION + 1
         ]
     );
     let old = phones::by_endpoint(db.conn(), "old").unwrap().unwrap();
@@ -251,7 +254,11 @@ fn the_lock_off_mark_starts_off_is_kept_per_phone_and_goes_with_a_removal_or_a_n
         .unwrap();
     assert_eq!(
         db.migrate().unwrap(),
-        vec![phones::LOCK_OFF_VERSION, phones::SEAL_VERSION]
+        vec![
+            phones::LOCK_OFF_VERSION,
+            phones::SEAL_VERSION,
+            phones::SEAL_VERSION + 1
+        ]
     );
     let old = phones::by_endpoint(db.conn(), "old").unwrap().unwrap();
     assert!(!old.lock_off);
@@ -320,7 +327,10 @@ fn the_seal_column_starts_empty_is_kept_per_row_and_goes_with_a_removal() {
             [],
         )
         .unwrap();
-    assert_eq!(db.migrate().unwrap(), vec![phones::SEAL_VERSION]);
+    assert_eq!(
+        db.migrate().unwrap(),
+        vec![phones::SEAL_VERSION, phones::SEAL_VERSION + 1]
+    );
     let old = phones::by_endpoint(db.conn(), "old").unwrap().unwrap();
     assert_eq!(old.seal, None);
     assert_eq!(old.account_id.as_deref(), Some("acct-1"));

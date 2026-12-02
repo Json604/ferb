@@ -68,6 +68,60 @@ pub fn not_set(refused: &[(String, String)]) -> String {
     )
 }
 
+/// decision: ORCH-797 — the parts of the owner's message no call took after the run was told (each his words, quoted,
+/// or what it does).
+pub fn not_done(parts: &[String]) -> String {
+    if parts.len() == 1 {
+        return format!(
+            "I couldn't do this part of your message: {}. Could you ask for it again?",
+            parts[0]
+        );
+    }
+    format!(
+        "I couldn't do these parts of your message: {}. Could you ask for them again?",
+        parts.join(", ")
+    )
+}
+
+/// decision: ORCH-789 — why a reminder or a schedule wasn't set, in the owner's terms, for [`not_set`] and the
+/// schedules' lines: code's own words about the time (`WhenError`'s) stay in the journal.
+pub fn time_reason(e: &ferb_clock::when::WhenError) -> &'static str {
+    if e.unsaid() {
+        "it needs a time of day"
+    } else if e.passed() {
+        "that time has already passed"
+    } else if e.ambiguous() {
+        "its hour could be morning or evening"
+    } else {
+        "I couldn't work out its time"
+    }
+}
+
+/// decision: ORCH-789 — [`time_reason`] for a schedule's timing (its own rules besides a time).
+pub fn timing_reason(e: &ferb_clock::schedules::ScheduleError) -> &'static str {
+    match e {
+        ferb_clock::schedules::ScheduleError::When(w) => time_reason(w),
+        ferb_clock::schedules::ScheduleError::Invalid(_) => "I couldn't work out when it runs",
+    }
+}
+
+/// decision: ORCH-789 — a reminder, schedule or memory FERB's own store couldn't keep, in the owner's terms (the store's
+/// words stay in the journal).
+pub const NOT_KEPT: &str = "it couldn't be saved";
+
+/// decision: ORCH-789 — a memory FERB's memory refused to keep (its rule's words stay in the journal).
+pub const MEMORY_REFUSED: &str = "my memory couldn't keep it";
+
+/// decision: ORCH-789 — a forget FERB couldn't ask about (the store's words stay in the journal).
+pub const FORGET_FAILED: &str = "I couldn't forget that, so nothing was deleted.";
+
+/// decision: ORCH-789 — a change to a conversation FERB holds that its store couldn't make.
+pub const CONVERSATION_NOT_CHANGED: &str = "I couldn't change that conversation.";
+
+/// decision: ORCH-789 — a change to a conversation that belongs to another chat (the old line named a command).
+pub const CONVERSATION_ELSEWHERE: &str =
+    "That conversation belongs to another chat, so I didn't change it from here.";
+
 /// GATE-629: why the front door's login save is refused where no daemon saves logins (the model reads it).
 pub const SAVE_LOGIN_UNAVAILABLE: &str = "saving a login isn't available in this FERB";
 
@@ -207,6 +261,21 @@ pub fn reminder_line(timer: &TimerFacts, present: bool, now: Option<&Time>, zone
     };
     format!(
         "⏰ {what} set for {at}, when you're at your Mac: {}",
+        timer.message
+    )
+}
+
+/// decision: ORCH-795 — a reminder that repeats, as it is set: how it repeats (the rule's own words, "every Monday at
+/// 09:00"), then its first time, then what it says.
+pub fn repeating_line(timer: &TimerFacts, how: &str, zone: &Zone) -> String {
+    let what = if timer.kind == "timer" {
+        "Timer"
+    } else {
+        "Reminder"
+    };
+    format!(
+        "⏰ {what} set for {how}, first on {}: {}",
+        fmt(&zone.local(&timer.fire_at), "%a %d %b %H:%M"),
         timer.message
     )
 }

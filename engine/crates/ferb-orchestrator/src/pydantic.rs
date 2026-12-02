@@ -76,6 +76,33 @@ impl ValidationError {
     pub fn raised(&self) -> Option<&Raised> {
         self.raised.as_ref()
     }
+
+    /// decision: ORCH-792 — the errors as a model fixing its call reads them: each one's place in the call and what is
+    /// wrong there, one a line, without the form's name, the input's dump or pydantic's links (`str(e)`, Python's words,
+    /// stays the record's and the Python replays').
+    pub fn plain(&self) -> String {
+        if let Some(r) = &self.raised {
+            return r.message.clone();
+        }
+        self.items
+            .iter()
+            .map(|item| {
+                let at: Vec<String> = item.loc.iter().map(|l| l.to_string()).collect();
+                let at = at.join(".");
+                let msg = item
+                    .msg
+                    .strip_prefix("Value error, ")
+                    .unwrap_or(&item.msg)
+                    .trim_end_matches('.');
+                match (item.kind.as_str(), at.is_empty()) {
+                    ("missing", false) => format!("{at} is required."),
+                    (_, true) => format!("{msg}."),
+                    _ => format!("{at}: {msg}."),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
 }
 
 impl fmt::Display for ValidationError {

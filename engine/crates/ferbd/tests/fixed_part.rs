@@ -57,8 +57,12 @@ const ROLES: [(&str, &str, bool, &str, usize); 4] = [
 /// line for them): 45,018; the ceiling that plus about 5%.
 // ORCH-776, ORCH-777 (2026-11-30): its seven quick tools and the descriptions of the fields it may leave out.
 // 2026-12-02 (journal 344): 13,787 + 18 tools 38,107 = 51,894 (concierge.md's routing list, the owner rules it had
-// lost and the fixes after the owner's replay; the front tools' added lines); the ceiling that plus about 5%
-const FRONT_DOOR_CEILING: usize = 54_500;
+// lost and the fixes after the owner's replay; the front tools' added lines); the ceiling that plus about 5%.
+// ORCH-788, PRM-401 (journal 348): 15,315 + 18 tools 39,556 = 54,871 (the planner's rules it still lacked; each front
+// field's form and rule where it acts); the ceiling that plus about 5%. Round 2 (journal 348): 15,895 + 18 tools 40,704
+// = 56,599 (a repeating reminder, a secret for a service, folders, what code or the worker settles, dates as said;
+// set_reminder's repeat fields, the secrets' and folders' descriptions); the ceiling that plus about 5%
+const FRONT_DOOR_CEILING: usize = 59_400;
 
 // decision: ORCH-721
 // decision: ORCH-754

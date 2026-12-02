@@ -8,7 +8,7 @@
 //! decision: APP-777
 //! decision: HAND-580
 //! decision: HAND-581
-//! decision: HAND-587
+//! decision: HAND-729
 
 use std::sync::Arc;
 
@@ -126,65 +126,19 @@ impl Inner {
         }
     }
 
-    /// HAND-587 (the owner, 2026-11-16: "yes, only from my own words"): of the planner's resolved profiles, the ones
-    /// the owner's own words give this task. This message's words first: a profile they touch is kept. Only when none
-    /// of the planned profiles is this message's, one the owner's own remembered words name (memory of origin
-    /// owner_stated) is kept, if it is paired now. Any other (only FERB's own memory names it, or nothing ties it to
-    /// the owner's words) is dropped and journaled; with none kept the task goes on as if none was named.
+    /// decision: HAND-729 (the owner, 2026-12-02: "but i thought it was smart"; it ends the word match) — the
+    /// profiles the front door (or the task architect) read in his words are the task's: code keeps every one that
+    /// resolved to exactly one of his own profiles FERB can see (`owner_profiles`; a name that fits none or several
+    /// is left to the pick or the question, as HAND-580 does) and never checks whether his words spell its name or
+    /// which memory named it (AGENTS.md rule 4: the model interprets which account he means). What stays from the
+    /// rule before is structural: only his own profiles, and the task then works as him there under every gate (the
+    /// pairing question for a profile not paired, the browser's own confirmations).
     fn owners_own(
         &self,
-        tree: &Arc<Tree>,
+        _tree: &Arc<Tree>,
         resolved: Vec<(String, String)>,
     ) -> Vec<(String, String)> {
-        if resolved.is_empty() {
-            return resolved;
-        }
-        let words = self.deps.daemon.request(&tree.worker.request_id).words;
-        let src = self
-            .deps
-            .daemon
-            .profile_sources(&tree.worker.request_id, &words);
-        let said: Vec<(String, String)> = resolved
-            .iter()
-            .filter(|p| src.said.contains(p))
-            .cloned()
-            .collect();
-        let mut kept = said.clone();
-        let mut remembered = Vec::new();
-        let mut dropped = Vec::new();
-        for p in resolved.iter().filter(|p| !said.contains(p)) {
-            let why = if src.owner_memory.contains(p) {
-                if !said.is_empty() {
-                    "this message names another profile"
-                } else if !src.paired.contains(p) {
-                    "the owner's remembered profile isn't paired"
-                } else {
-                    remembered.push(p.clone());
-                    kept.push(p.clone());
-                    continue;
-                }
-            } else if src.other_memory.contains(p) {
-                "only FERB's own memory names it, not the owner's words"
-            } else {
-                "nothing in the owner's words names it"
-            };
-            dropped.push(json!({"profile": format!("{}/{}", p.0, p.1), "why": why}));
-        }
-        if !remembered.is_empty() {
-            self.journal(
-                "task.profiles_remembered",
-                json!({"task_id": tree.id, "profiles": shown(&remembered)}),
-                None,
-            );
-        }
-        if !dropped.is_empty() {
-            self.journal(
-                "task.profiles_dropped",
-                json!({"task_id": tree.id, "dropped": dropped}),
-                None,
-            );
-        }
-        kept
+        resolved
     }
 
     /// `_browse_as`'s identity change: the tree, its plan's FERB conversations and its worker become the owner's, so
