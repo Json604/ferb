@@ -45,21 +45,35 @@ fn escaped(text: &str, ascii: bool) -> String {
 /// twice (inside a JSON text that is itself a string of a recorded row).
 pub fn apply(text: &str) -> String {
     let mut out = text.to_string();
-    for (_, old, new) in changes() {
-        let mut forms = vec![(old.clone(), new.clone())];
-        for ascii in [true, false] {
-            let once = (escaped(old, ascii), escaped(new, ascii));
-            let twice = (escaped(&once.0, ascii), escaped(&once.1, ascii));
-            forms.push(once);
-            forms.push(twice);
-        }
+    for forms in forms() {
         for (o, n) in forms {
-            if out.contains(&o) {
-                out = out.replace(&o, &n);
+            if out.contains(o.as_str()) {
+                out = out.replace(o.as_str(), n);
             }
         }
     }
     out
+}
+
+/// Each change's forms (raw, then escaped once and twice, ASCII and not), made once: a whole-file change is
+/// thousands of characters, and escaping it again for every recorded text made a fixture test run for minutes.
+fn forms() -> &'static [Vec<(String, String)>] {
+    static F: OnceLock<Vec<Vec<(String, String)>>> = OnceLock::new();
+    F.get_or_init(|| {
+        changes()
+            .iter()
+            .map(|(_, old, new)| {
+                let mut forms = vec![(old.clone(), new.clone())];
+                for ascii in [true, false] {
+                    let once = (escaped(old, ascii), escaped(new, ascii));
+                    let twice = (escaped(&once.0, ascii), escaped(&once.1, ascii));
+                    forms.push(once);
+                    forms.push(twice);
+                }
+                forms
+            })
+            .collect()
+    })
 }
 
 /// What a change's text becomes after a later change (`old` → `new`): that change applied to it when its old text is
@@ -90,22 +104,32 @@ fn new_forms(new: &str) -> Vec<String> {
 /// system): the recordings all count UTF-8 bytes (`utf8_byte_ceiling_tokenizer_unavailable`), so each change adds
 /// its new text's bytes less its old text's.
 pub fn reserved_shift(system: &str) -> i64 {
-    let all = changes();
-    all.iter()
-        .enumerate()
-        .filter(|(n, (_, _, new))| {
-            // a later change may change this one's text again (ORCH-663 on ORCH-640's line), or replace it whole
-            // (PRM-373 on ORCH-663's lookup line): look for what it became
-            let mut became = new.clone();
-            for (_, o, w) in &all[n + 1..] {
-                became = became_after(&became, o, w);
-            }
-            new_forms(&became)
-                .iter()
-                .any(|f| system.contains(f.as_str()))
-        })
-        .map(|(_, (_, old, new))| new.len() as i64 - old.len() as i64)
+    became_forms()
+        .iter()
+        .filter(|(forms, _)| forms.iter().any(|f| system.contains(f.as_str())))
+        .map(|(_, by)| by)
         .sum()
+}
+
+/// Each change's text as it stands after the later changes, in its raw and escaped forms, with the bytes it adds;
+/// made once (every recorded cell is checked against them, and a whole-file change is thousands of characters).
+fn became_forms() -> &'static [(Vec<String>, i64)] {
+    static F: OnceLock<Vec<(Vec<String>, i64)>> = OnceLock::new();
+    F.get_or_init(|| {
+        let all = changes();
+        all.iter()
+            .enumerate()
+            .map(|(n, (_, old, new))| {
+                // a later change may change this one's text again (ORCH-663 on ORCH-640's line), or replace it
+                // whole (PRM-373 on ORCH-663's lookup line): look for what it became
+                let mut became = new.clone();
+                for (_, o, w) in &all[n + 1..] {
+                    became = became_after(&became, o, w);
+                }
+                (new_forms(&became), new.len() as i64 - old.len() as i64)
+            })
+            .collect()
+    })
 }
 
 /// Every context budget line in a recorded text with its `reserved_tokens` moved by `by` (the line raw or

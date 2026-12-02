@@ -18411,3 +18411,6 @@ owner's own Codex sign-in read-only (FERB's was 10 days old and would have refre
 - Usage, for the owner: about 900 luna requests (18 M input, 83% cached) took his 5-hour Codex window 0 to 13%; on
   gpt-6.2-sol 265 requests (10.3 M input, 76% cached) took it 20% to 95% and the old arm ran out at 100%; same speed.
   Long browser tasks end early in a replay (an unrecorded call returns "not available").
+- The first push gate ended ferb-supervisor's control_fixtures at its 300 s limit (261 s alone): the tests' prompt-change
+  helper escaped every change's text again for each recorded cell, and the whole-file changes are thousands of
+  characters. tests/common/prompt_changes.rs now makes those forms once; control_scenarios' 14 tests take 30 s.
