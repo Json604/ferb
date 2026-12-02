@@ -18435,3 +18435,6 @@ dropped architect.md's Times section as unused there.
 - Test: tests/front_door.rs a_reminder_on_a_day_without_a_time_goes_back_to_the_model_to_ask (fails without the check).
   Ran: ferb-supervisor front_door 45, front_door_input 2, prompts 5, control_scenarios 14; ferb-gateway; ferbd
   fixed_part, every_tool, tools_context, front_door_replay. Unverified: a live run of the same message.
+- The push gate for this entry failed in ferb-orchestrator action_routes (two download/upload tests): its `sha` helper
+  wrote every hash to one temp file named by the process id, and the tests run side by side in one process, so one
+  test's write or remove landed between another's. Each call now has a file of its own; three runs green.

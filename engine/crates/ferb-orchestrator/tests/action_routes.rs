@@ -229,7 +229,11 @@ impl World {
 }
 
 fn sha(bytes: &[u8]) -> String {
-    let p = std::env::temp_dir().join(format!("ferb-sha-{}", std::process::id()));
+    // a file of its own per call: the tests run side by side in one process, and a shared name let one test's
+    // remove_file or write land between another's write and read
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let p = std::env::temp_dir().join(format!("ferb-sha-{}-{n}", std::process::id()));
     std::fs::write(&p, bytes).unwrap();
     let out = verify::sha256_of(&p.to_string_lossy()).unwrap();
     std::fs::remove_file(&p).unwrap();
