@@ -73,6 +73,8 @@ struct SettingsView: View {
     @StateObject private var cleanup = CleanupRunner()
     @StateObject private var stored: StoredDataModel
     @StateObject private var phone: PhoneSettingsModel
+    /// Settings → Phone → Terminal sessions on your phone (T-1367): FERB.app's own `ferb` runs the hook's command.
+    @StateObject private var terminal: TerminalSessionsModel
 
     init(store: FERBWindowStore, selection: FERBWindowSelection, actions: FERBAppActions) {
         self.store = store
@@ -84,6 +86,7 @@ struct SettingsView: View {
         _stored = StateObject(wrappedValue: model)
         // Settings → Phone (T-1205): the daemon's phone area, and the phone link's helper once S4 hands it over
         _phone = StateObject(wrappedValue: PhoneSettingsModel(service: RPCPhoneService(daemon: store.rpc, link: actions.phoneLink)))
+        _terminal = StateObject(wrappedValue: TerminalSessionsModel(run: actions.runFerb))
     }
 
     var body: some View {
@@ -106,7 +109,7 @@ struct SettingsView: View {
             case .privacy: PrivacySettingsPage(store: store, draft: privacyDraft)
             case .data: DataSettingsPage(store: store, actions: actions, cleanup: cleanup)
             case .stored: StoredDataSettingsPage(model: stored)
-            case .phone: PhoneSettingsPage(model: phone)
+            case .phone: PhoneSettingsPage(model: phone, terminal: terminal)
             case .advanced: AdvancedSettingsPage(store: store, actions: actions, output: advancedOutput)
             case .about: AboutSettingsPage(store: store)
             }

@@ -2972,6 +2972,17 @@
         }
       }
     },
+    "prompt_terminal_subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens your Mac's terminals"
+          }
+        }
+      }
+    },
     "prompt_unlock_subtitle": {
       "extractionState": "manual",
       "localizations": {
@@ -4323,6 +4334,325 @@
           "stringUnit": {
             "state": "translated",
             "value": "Couldn't start a temporary chat. Try again."
+          }
+        }
+      }
+    },
+    "terminal_banner_text": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "They were open before Terminal sessions on your phone was turned on. Close and reopen each one, or type exec zsh in it."
+          }
+        }
+      }
+    },
+    "terminal_banner_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reopen these to use them here"
+          }
+        }
+      }
+    },
+    "terminal_close": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close terminal"
+          }
+        }
+      }
+    },
+    "terminal_close_text": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What runs in it stops. A terminal tab on your Mac closes too."
+          }
+        }
+      }
+    },
+    "terminal_close_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close this terminal?"
+          }
+        }
+      }
+    },
+    "terminal_command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Command (optional)"
+          }
+        }
+      }
+    },
+    "terminal_command_hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empty for a plain terminal"
+          }
+        }
+      }
+    },
+    "terminal_draft_hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write it here, then send it as one"
+          }
+        }
+      }
+    },
+    "terminal_empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No terminals are open. Start one here, or open a terminal on your Mac."
+          }
+        }
+      }
+    },
+    "terminal_fit_auto": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto Fit"
+          }
+        }
+      }
+    },
+    "terminal_fit_mac": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac Width"
+          }
+        }
+      }
+    },
+    "terminal_fit_phone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fit Phone"
+          }
+        }
+      }
+    },
+    "terminal_folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder on your Mac"
+          }
+        }
+      }
+    },
+    "terminal_folders_loading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading the folders…"
+          }
+        }
+      }
+    },
+    "terminal_from_phone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "from your phone"
+          }
+        }
+      }
+    },
+    "terminal_home": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home"
+          }
+        }
+      }
+    },
+    "terminal_hook_off": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminals you open on your Mac show up here once Terminal sessions on your phone is on in FERB on your Mac (Settings, Phone)."
+          }
+        }
+      }
+    },
+    "terminal_input_lost": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What you typed may not have reached your Mac."
+          }
+        }
+      }
+    },
+    "terminal_key_draft": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Draft"
+          }
+        }
+      }
+    },
+    "terminal_key_paste": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste"
+          }
+        }
+      }
+    },
+    "terminal_new": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New terminal"
+          }
+        }
+      }
+    },
+    "terminal_no_folders": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No folders in here."
+          }
+        }
+      }
+    },
+    "terminal_reconnecting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnecting…"
+          }
+        }
+      }
+    },
+    "terminal_row_detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opening it asks for %@"
+          }
+        }
+      }
+    },
+    "terminal_scroll_end": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scroll to the end"
+          }
+        }
+      }
+    },
+    "terminal_start": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start terminal"
+          }
+        }
+      }
+    },
+    "terminal_starting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting…"
+          }
+        }
+      }
+    },
+    "terminal_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminal"
+          }
+        }
+      }
+    },
+    "terminal_up": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Up"
           }
         }
       }

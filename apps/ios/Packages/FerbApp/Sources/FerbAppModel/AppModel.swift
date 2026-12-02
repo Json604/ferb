@@ -59,6 +59,8 @@ public enum AppSheet: Equatable, Sendable {
     case deleteAccount
     /// The review of what FERB learned (MEM-485: the day's note's Review; the Mac's Memory page → To check).
     case review
+    /// Terminal (HAND-730, PHN-857): the Mac's terminal sessions and one session's terminal, full screen.
+    case terminal
 }
 
 /// A short line for the owner: a catalog key (Android's string name) and its arguments (the Mac's own words, when
@@ -355,6 +357,9 @@ public final class AppModel {
     public let review = ImportReview()
     /// Show me (APP-983): the Mac's camera, pulled only while its view shows.
     public let camera: CameraWatch
+    /// Terminal sessions (HAND-730, PHN-857) over the library's terminal calls (TerminalLibrary.swift); nil only for a
+    /// model made without them (the Mac tab has no Terminal row then).
+    public let terminal: TerminalModel?
     /// The work row's round live pictures (kb PHN-725), only while it shows, unlocked, in front and not on the shared relay.
     public let thumbnails: Thumbnails
     @ObservationIgnored private var workRowIds: [String] = []
@@ -582,7 +587,7 @@ public final class AppModel {
                 saved: SavedState = SavedState(), now: @escaping () -> Date = Date.init, locator: Locator? = nil,
                 coarse: @escaping () -> Coarse? = { nil }, locationAnswered: @escaping () -> Void = {},
                 voice: VoiceInput? = nil, micAllowed: @escaping () -> Bool = { false }, timing: UnlockTiming = UnlockTiming(),
-                steady: @escaping () -> Double = { Session.monotonic() }) {
+                steady: @escaping () -> Double = { Session.monotonic() }, terminalApi: TerminalApi? = nil) {
         self.timing = timing
         self.steady = steady
         self.api = api
@@ -610,12 +615,23 @@ public final class AppModel {
         live = LiveWatch(api: api)
         camera = CameraWatch(api: api)
         thumbnails = Thumbnails(api: api)
+        let opener = unlocker
+        terminal = terminalApi.map { t in
+            TerminalModel(api: t, withWindow: { block in await opener.run(block) }, signer: { await box.model?.freshSigner(.terminal) },
+                          folders: { path in
+                              guard let m = box.model else { return .failed(.Closed(detail: "", linkCode: nil)) }
+                              return await m.unlocker.run { await m.api.files(path: path, signer: nil) }
+                          },
+                          say: { box.model?.note($0) })
+        }
         outgoing.onSent = { [weak self] item in
             guard let self else { return }
             if item.waitingFor == "unlock" { macLocked() }
             refresh()
         }
         outgoing.onSentTemporary = { [weak self] t in self?.showTemporary(t) }
+        box.model = self
+        terminal?.onClosed = { [weak self] in if self?.sheet == .terminal { self?.sheet = nil } }
         ui.chatDay = today()
         followAccount()
         start()
@@ -696,6 +712,8 @@ public final class AppModel {
             // not while the opening prompt's statement is on its way: its unlock reads the chat itself
             if online && !session.locked && statement == nil { Task { await self.syncNow() } }
             if online { bindIfNeeded() }
+            // Terminal's streams come back with the link (the replay brings the screen back)
+            terminal?.linkOnline(online)
         })
         // can't reach the Mac (kb PHN-753): only once it has stopped for good, or hasn't been online for
         // timing.linkLost of the app being open and unlocked; every open starts the count again (connecting is normal:
@@ -773,8 +791,10 @@ public final class AppModel {
                 live.stop()
                 camera.stop()
                 thumbnails.show([])
+                // Terminal closes with the lock (its grant ends there too, PHN-857)
+                terminal?.leave()
                 switch sheet {
-                case .live, .task, .settings, .days, .location, .camera, .insomnia: sheet = nil
+                case .live, .task, .settings, .days, .location, .camera, .insomnia, .terminal: sheet = nil
                 default: break
                 }
                 review.locked()
@@ -2449,6 +2469,25 @@ public final class AppModel {
         if case .live = sheet { sheet = nil }
     }
 
+    // ---- Terminal (HAND-730, PHN-857) ---------------------------------------------------------------------------------
+
+    /// The Mac tab's Terminal row: this phone's own Face ID / Touch ID, the Mac's signed `pty.open`, then the list full
+    /// screen. Hidden while the paired Mac's FERB has no terminals (`mac_link_older`).
+    public var terminalShown: Bool { terminal.map { !$0.unsupported } ?? false }
+
+    @discardableResult
+    public func openTerminal() -> Task<Void, Never> {
+        busy("terminal", tap: true) { [self] in
+            guard let t = terminal else { return }
+            if await t.open() { show(.terminal) }
+        }
+    }
+
+    /// Terminal's ×: the list and any terminal go, and the grant with them (`pty.leave`).
+    public func closeTerminal() {
+        if sheet == .terminal { show(nil) } else { terminal?.leave() }
+    }
+
     // ---- FERB's settings (PHN-404, PHN-112, PHN-133) ----------------------------------------------------------------
 
     @discardableResult
@@ -2587,6 +2626,7 @@ public final class AppModel {
         func watching(_ x: AppSheet?) -> Bool { switch x { case .live, .task: return true; default: return false } }
         if watching(sheet) && !watching(s) { live.stop() }
         if sheet == .camera && s != .camera { camera.stop() }
+        if sheet == .terminal && s != .terminal { terminal?.leave() }
         sheet = s
         if s == nil && pendingLocation != nil { showPending() }
     }
@@ -2912,6 +2952,8 @@ extension AppSheet {
 @MainActor
 private final class PromptBox {
     var prompts: Prompts?
+    /// The model itself, for what init makes before it exists (Terminal's prompt, folders and notes).
+    weak var model: AppModel?
 }
 
 /// No prompt could be shown: signs nothing (the library answers `not_signed`).

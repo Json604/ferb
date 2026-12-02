@@ -36,7 +36,9 @@ let package = Package(
                 .product(name: "FerbCore", package: "FerbCore"),
                 .product(name: "FerbMobile", package: "FerbMobile"),
                 .product(name: "FerbDesign", package: "FerbDesign"),
-            ]
+            ],
+            // Terminal's page (T-1367): xterm.js and its fit add-on as the owner's experiment bundled them, offline
+            resources: [.copy("Resources/terminal")]
         ),
         .testTarget(name: "FerbAppTests", dependencies: ["FerbAppModel", "FerbAppUI"], exclude: ["Screenshots"]),
     ]

@@ -50,7 +50,9 @@ public final class AppShell: ObservableObject {
         firstRun = FirstRunAsker(prefs: prefs, sensors: sensors)
         model = AppModel(api: api, account: account, session: session, prefs: prefs, local: local, saved: Self.loadSaved(),
                          locator: sensors, coarse: { sensors.places.coarse }, locationAnswered: {},
-                         voice: AppleSpeech(), micAllowed: { AppleSpeech.allowed })
+                         voice: AppleSpeech(), micAllowed: { AppleSpeech.allowed },
+                         // Terminal (T-1367): the library's terminal calls (TerminalLibrary.swift)
+                         terminalApi: api)
         model.prompts = Self.prompts(phone)
         firstRun.refreshProfile = { [model] in model.refreshProfile() }
         Task { [firstRun] in await firstRun.refresh() }  // ready before the first unlock ends

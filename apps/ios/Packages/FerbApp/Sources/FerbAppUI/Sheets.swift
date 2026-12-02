@@ -65,6 +65,8 @@ struct SheetsView: View {
             }
         case .review:
             ReviewSheet(model: model, insets: insets, close: close)
+        case .terminal:
+            TerminalScreens(model: model, insets: insets)
         case .sites(let row):
             let sites: [String] = model.rows.lazy.compactMap { if case .answer(let k, let ui) = $0, k == row { return ui.sites } else { return nil } }.first ?? []
             Sheet(bottomInset: insets.bottom, onDismiss: close) {

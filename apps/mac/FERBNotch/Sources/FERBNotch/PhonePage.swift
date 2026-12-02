@@ -8,6 +8,7 @@ import NotchCore
 /// to (PHN-418). Functional; the owner polishes it. Every word is in `PhoneWords`.
 struct PhoneSettingsPage: View {
     @ObservedObject var model: PhoneSettingsModel
+    @ObservedObject var terminal: TerminalSessionsModel
     @State private var renaming: String?
     @State private var newName = ""
     @State private var removing: PhoneEntry?
@@ -31,6 +32,7 @@ struct PhoneSettingsPage: View {
                         WindowSettingsSection(title: PhoneWords.filesTitle) { files(folder) }
                     }
                     WindowSettingsSection(title: "Recent activity") { activity }
+                    WindowSettingsSection(title: "Terminal") { TerminalSessionsRow(model: terminal) }
                     WindowSettingsSection(title: "Use my own relay") { relay }
                     WindowSettingsSection(title: PhoneWords.howToTitle) { howTo }
                 }
@@ -415,5 +417,35 @@ extension NotchModel {
         let text = data["update"] as? Bool == true ? PhoneWords.notchAsksUpdate(name) : PhoneWords.notchAsks(name)
         showOwnAlert(id: "phone-pair-" + request, text: text, card: card)
         announceAttention("phone-pair:" + request)
+    }
+}
+
+/// Settings → Phone → "Terminal sessions on your phone" (HAND-730, T-1367): the switch for the hook at the top of
+/// ~/.zshrc, read and changed only through FERB's own command; what it last said, and why a change didn't take.
+struct TerminalSessionsRow: View {
+    @ObservedObject var model: TerminalSessionsModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if model.available {
+                Toggle(TerminalSessionsWords.title, isOn: Binding(get: { model.installed ?? false }, set: { model.set($0) }))
+                    .disabled(model.busy || model.installed == nil)
+                    .accessibilityIdentifier("terminal-sessions-switch")
+            } else {
+                Text(TerminalSessionsWords.title)
+            }
+            Text(TerminalSessionsWords.explain).font(.system(size: 12)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if !model.available {
+                Text(TerminalSessionsWords.onlyInTheApp).font(.system(size: 12)).foregroundStyle(.secondary)
+            } else if model.busy {
+                Text(TerminalSessionsWords.changing).font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+            if let problem = model.problem {
+                Label(problem, systemImage: "exclamationmark.circle").font(.system(size: 12)).foregroundStyle(.red)
+                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .task { model.load() }
     }
 }

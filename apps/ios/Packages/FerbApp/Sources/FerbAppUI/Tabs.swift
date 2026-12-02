@@ -753,7 +753,10 @@ struct MacView: View {
                 onLink: { if online, l?.path == .publicRelay { model.show(.relay) } },
                 onOwnRelay: { model.show(.ownRelay) }, onSettings: { model.openSettings() },
                 onStopAll: { model.show(.stopAll) },
-                notice: macNotices)
+                notice: macNotices,
+                // Terminal (HAND-730, PHN-857): while the phone library and the Mac's FERB carry terminals
+                terminal: model.terminalShown ? (L.s("terminal_title"), L.bio("terminal_row_detail")) : nil,
+                onTerminal: { model.openTerminal() })
     }
 }
 

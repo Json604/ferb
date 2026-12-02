@@ -19013,3 +19013,127 @@ test (the front-door test stops at its rule and line; the store test books its n
 composed daemon with the stand-ins; the supervisor's test world has no schedules port, so R22's fixed cancel (a third
 call that carries it) is shown closing only for a reminder resent with new words. The kb records are drafts; the code
 cites RUN-506 and ORCH-802..803, which `kb check` refuses until they are recorded.
+
+## 2026-12-02 · 351 · Terminal on the iPhone and FERB.app's switch, against T-1366's protocol (T-1367's iPhone and Mac halves; HAND-730, PHN-857)
+
+**What.** The iPhone half of T-1367 and FERB.app's Settings switch, built against the engine agent's protocol
+(T-1366's protocol.md, sections 3–7, read after its changes of 2026-12-02: terminals on every path, no
+`needs_direct_or_own_relay`, `tick` frames, `ferb_error` from `pty.create`), first through a seam of its own while
+ferb-mobile had no terminal calls, then wired to the library once T-1366 landed (349, merged here at 3de982bc).
+- **The seam** (FerbAppModel `TerminalApi.swift`): `TerminalApi` is section 6's API (open, list, watch, create,
+  attach, input, paste, resize, fit, close, leave), with app-owned records named apart from the library's
+  (`TermSession`, `TermList`, `TermUnwrapped`, `TermFit`; `TermEvents`/`TermListEvents` for the sinks), as LiveScreen
+  is named apart from the library's LiveView. The app passes `LibraryPhone` itself (FerbAppModel
+  `TerminalLibrary.swift` maps ferb-mobile's records and sinks onto these; the blocking calls go through
+  `FerbPhone.call`; keys, pastes and sizes, which the library only queues, go through the new `FerbPhone.tellTerminal`:
+  one serial queue off the main thread, so they keep the order typed and the library is never entered on the main
+  thread, PHN-682; a stream closes off the main thread too).
+- **The model** (FerbAppModel `Terminal.swift`, `TerminalModel`): the Mac tab's row asks this phone's own prompt
+  (`Why.terminal`, `freshSigner`: the Face ID / Touch ID key where the phone has one, as `secrets.show`, GATE-634) and
+  makes the signed `pty.open` through the unlock window's retry; the list is watched; a session attaches once the page
+  measured itself (its size goes with the attach: Auto Fit); `attached`/`reset` clear the page, every `output` goes to
+  it as base64 in order (one serial queue); `exited` goes back to the list, and so does `not_found` for a phone's own
+  session; a Mac tab's (HAND-731: the tab holds it and it rejoins with the same id about 5 s after FERB restarts)
+  keeps its terminal on screen and is attached again as soon as the watched list shows it, back to the list only after
+  12 s (a few quick retries when the list already shows it, never a loop); `fresh_unlock_required` (the
+  grant ended: a stream's `ended`, a refused attach, a lost key) asks the prompt and `pty.open` again, then watches and
+  attaches the same session again, and a second refusal with nothing riding the grant in between closes Terminal with
+  "Unlock to do this." instead of asking again and again; a cancelled prompt closes it; the link back online watches
+  and attaches again (the replay brings the screen back); `mac_link_older` says the existing "This needs a newer FERB
+  on your Mac…" and hides the row until the link connects again. The app's lock closes Terminal and gives the grant
+  back (`pty.leave`), as closing it does. The banner rule (HAND-730): the unwrapped terminals not put away; × puts away
+  the ones shown, kept away only while they are still there (the experiment's intersect), and none shows nothing. New
+  terminal lists folders only (no files, no key places) through the Files listing, from the Mac's home and the three
+  places; the command is empty by default, claude / codex / agy fill it (a second tap empties it); `pty.create` then
+  shows it.
+- **Live typing** (FerbAppModel `LiveInput.swift`): the owner's LiveTerminalInputView.kt ported: the four zero-width
+  space sentinel, the prefix diff with DEL (0x7F), Backspace into the sentinel as a DEL for ever, Enter as CR, several
+  lines as one paste, the 240-character bound. Two fixed against the experiment, each named in LiveInputTests: counted
+  in Unicode scalars (an emoji is one DEL; Kotlin's UTF-16 count sent two and deleted a character more), and a sentinel
+  the keyboard replaced with text (not a Backspace into it) costs no DEL and the field gets its whole sentinel back
+  (Kotlin sent four DELs more and then four more on every later key). The sticky Ctrl and the strip's keys are the
+  experiment's (`TermKey.strip`, `TermCtrl`); a control key starts a fresh word as its onSendKey did.
+- **The page** (FerbAppUI `TerminalWeb.swift`, `TerminalViews.swift`): the experiment's assets copied into FerbAppUI
+  `Resources/terminal` (xterm.js, xterm.css, addon-fit.js byte for byte; index.html with one change, its font list:
+  `Menlo, ui-monospace` first, whose box-drawing glyphs join (SF Mono's drew Claude's boxes dashed on the simulator), and
+  `'Apple Symbols'`, `'Apple Color Emoji'` added; Android skips the names it lacks). A WKWebView that can't become first
+  responder, its text interaction off, nothing selectable; the page's `window.AndroidBridge` is a user script posting
+  to one message handler, so both phones load the same page. A 1×1 point UITextView under it holds the keyboard:
+  autocorrection on, no capitals, smart quotes and dashes off, no inline predictions (a prediction drawn in a field
+  nobody sees would be taken by the space bar unseen); while live typing is on it refuses to resign, so a tap on the
+  terminal never takes the keyboard (trap 6 from this side); dictation's placeholder character is never typed;
+  arrows, Escape and Shift-Tab from a hardware keyboard are key commands. Writes wait until the page says it is ready;
+  only the base64 alphabet reaches the page's script. The quick keys (⌨ toggles the keyboard: iOS has no back gesture
+  that hides it), Paste (UIPasteboard: iOS asks its own Allow Paste), the Draft box (one paste with `submit`: the Mac
+  gives Enter its 28 ms), the fit pill (Mac Width shows the Mac's columns, scrolling sideways), A−/A+, ⋯ (Scroll to the
+  end, Close). Close asks first ("Close this terminal?"; the experiment's closed at once).
+- **The design** (FerbDesign `Terminal.swift`): the list and the terminal drawn as the lab draws Watch live (full
+  screen on black, title and ×, grey pill), rows on the dark fill, the banner with the amber dot, New terminal as the
+  lab's white sheet, the terminal on the experiment's own #0B0E14; the Mac page's Terminal row first in its card, drawn
+  only when given (the lab's Mac page and its golden stay). Goldens: `Screenshots/terminal/` list, list-empty, new,
+  new-plain, page, page-draft, mac-noon; the app's list from the model draws the design's golden.
+- **Words**: 30 new catalog strings in strings.py's iOS-only list (named for Android's strings.xml, where they move
+  when Android's half lands; none shown to the owner yet).
+- **FERB.app** (NotchCore `TerminalSessions.swift`, FERBNotch `PhonePage.swift`): Settings → Phone → Terminal →
+  "Terminal sessions on your phone": reads `ferb setup terminal-sessions status` when the page opens and runs `on` or
+  `off` on the switch, through FERBAppActions.runFerb (FERB.app's own bundled `ferb`, one setup step at a time); shows
+  what the command's JSON line said (an answer without `installed` is read again with `status`), and when it fails
+  the command's `{"error": …}` (checked against ferbd `pty/setup_cmd.rs`: the same three arguments, one JSON line,
+  exit 1 with `error`) or its last plain line; in a development build that the switch is FERB.app's. The playground
+  simulates it in sample state.
+- **Debug only**: `-FERBUITestTerminal YES` (Debug, simulator) shows Terminal over a stand-in Mac that replays a
+  screen cut through UTF-8 sequences and echoes keys like a shell line; a UI test types on it.
+- THIRD_PARTY_NOTICES.md: xterm.js and its fit add-on (MIT).
+
+**Unverified.** The adapter is compiled against the library built from 3de982bc and linked into the app, but no
+terminal call has run through it: nothing against a real Mac, its sessions, its restart, the link, or FERB.app's real
+`ferb setup terminal-sessions` (its arguments and output are read from ferbd's code and test). Not on an iPhone: the keyboard's suggestions, autocorrection and dictation over the sentinel (whether iOS takes the zero-width
+spaces as a word boundary as Gboard did, and whether its autocorrection changes short commands such as `ls` on Space,
+which the owner's choice keeps on), swipe typing, the Allow Paste prompt, pinch and swipe in the page. The design
+choices (the row on the Mac tab, the pages' look, ⌨ as a toggle, Close asking first) are this agent's, made before
+Android's half; Android should draw the same names and goldens. xterm's versions (5.5.0, addon-fit 0.10.0) are the
+handoff's word: the minified files carry none (SHA-256 recorded below). The Mac switch's page was not looked at.
+
+**Evidence.** On the simulator "FERB iOS terminal" (iPhone 16 Pro, iOS 27.2; made for this work):
+- FerbApp: LiveInputTests 12 (the Kotlin as an oracle, ported line for line on UTF-16 units in the test: every change
+  of the field goes to both and the bytes and the field must match, but for the two named fixes, which assert both
+  sides), TerminalModelTests 14 (the prompt and the strong key, a cancelled prompt, an older Mac, no library, the
+  banner rule, attach and the bytes in order, typing, paste, Draft, resize, the grant ended and the same session
+  attached again, a second refusal closes, a cancelled unlock again closes, the link back, the fit pill, New terminal,
+  Close, the app's lock), TerminalScreensTests 1 (the app's list from the model is the design's golden); the package's
+  whole suite 298 of 298.
+- FerbDesign: TerminalShotsTests 7 goldens (`Screenshots/terminal/`, looked at before they were kept); the whole suite
+  84 of 84 (the lab's Mac page golden unchanged).
+- FERBUITests `testTerminalTypesLiveAndATapNeverTakesTheKeyboard` on the app (Debug, `-FERBUITestTerminal`): the real
+  page drew the stand-in's replay cut every 5 and 7 bytes through UTF-8 sequences without mojibake (box drawing, ⏵⏵
+  through the fallback fonts, braille, an emoji); a tap brought the system keyboard to the hidden field, `ls`, a second
+  tap, `-la`, two Backspaces, Return, a Backspace on the empty field, Esc, then the sticky Ctrl and `c` reached the
+  stand-in as `ls-la⌫⌫⏎⌫^[^C`; the strip sat above the keyboard. Seen there: Claude's ⏺ draws as the colour emoji
+  (wider than its cell) where Menlo and Apple Symbols have none.
+- FERBNotch: TerminalSessionsTests 6 (a stand-in runner: the arguments, status/on/off, an answer read again, a failure's
+  own words, one at a time, a development build); the whole suite: 1,041 run, 25 skipped, 2 failures not from this
+  work: TimerPillTests.testNothingIsDrawnAroundThePillsRestingLine fails the same with this work's FERBNotch edits
+  taken out, WindowModeTests.testFERBsOwnWindowsAndWhatItOpensElsewhereShowAboveAKeptOnTopWindow passes alone.
+  SwiftPM resolved nothing: Sparkle's checkout was copied from the main checkout's .build and the run used
+  `--disable-automatic-resolution --skip-update` (the agent's shell may not set swiftpm-anonymous.sh's git settings).
+- The app's FERB scheme, every iOS test after the last change: FERBUITests 9, FerbAppTests 298, FerbCoreTests 18 (1
+  skipped, as before: an unhosted bundle has no Keychain), FerbMobileTests 4, FerbDesignTests 84; no failure.
+- After the merge with T-1366 (3de982bc) and the wiring: the phone library built by `apps/ios/tools/build-rust.sh`
+  (its Swift bindings byte for byte the engine agent's); the app and every test target compile against it. The FERB
+  scheme on a new simulator: FerbAppTests 300 (the two rejoin tests added), FerbCoreTests 18 (1 skipped), FerbMobileTests
+  4, FerbDesignTests 84, FERBUITests 8 of 9: testTheFirstRunAsksOnceAndNotNowStillPairs (not this work's) waited 30 s
+  for the first-run page on the new simulator's first launch and passed run alone. FERBNotch through
+  `scripts/swift-test-gate.sh` (swiftpm-anonymous.sh inside it; Sparkle fetched anonymously): 1,041 run, 12 skipped,
+  3 failures, none in this work's code (PaymentPictureTests' focus, TimerPillTests, WindowHeaderClickTests' menu,
+  while the simulator's UI tests ran beside them); all three passed run alone afterwards, TimerPillTests too (it failed
+  alone the day before, this work's edits taken out).
+- `apps/ios/tools/strings.py --check`, `make_project.py --check`, `git diff --check`.
+- Assets (SHA-256): xterm.js 1f991ac3…7495, xterm.css ba8e6985…f2b6, addon-fit.js bdaefa37…7089 (all as the
+  experiment's); index.html 995741e6…53cf (the experiment's 8364f171…2b86 with the one font-list line).
+
+**For the coordinator.** Agent rulings to record (none is the owner's): the Terminal row first on the Mac tab; the pages'
+look; LiveInput's two fixes; inline predictions off and the field that won't give the keyboard to the page; ⌨ as a
+toggle; Close asking first; the font list; a second `fresh_unlock_required` right after opening again closes Terminal;
+a Mac tab's session that isn't there after FERB restarts is waited for by its id for 12 s (HAND-731); keys, pastes
+and sizes on one serial queue off the main thread (FerbPhone.tellTerminal). Android's half should take the same page bytes, string names and golden names; the rejoin rule (a Mac tab's session
+waited for by id after FERB restarts) is the same there.

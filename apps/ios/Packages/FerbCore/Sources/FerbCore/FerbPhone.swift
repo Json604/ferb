@@ -227,6 +227,12 @@ public final class FerbPhone {
     /// The app is unlocked and in front (kb PHN-648): the device key's presence keeps the Mac's window open.
     public func setOpen(_ on: Bool) { engine.tellLink { $0.setOpen(on) } }
 
+    /// A terminal's keys, pastes and sizes (T-1367): the library only queues them and returns, but it is still never
+    /// entered on the main thread (kb PHN-682), and one queue keeps them in the order they were typed. What the
+    /// library then refuses comes back on the terminal's own sink (`input_failed`); a throw here (the store closed)
+    /// leaves nothing to do.
+    public func tellTerminal(_ work: @escaping @Sendable (Mobile) throws -> Void) { engine.tellMobile(work) }
+
     /// "Stop everything on the Mac" (`stop.engage`): works while locked (PHN-125), never queued, no prompt.
     public func stopEverything() async -> Outcome<Void> { await call { try $0.stopEverything() } }
 
@@ -346,6 +352,16 @@ final class Engine: @unchecked Sendable {
 
     func concurrent<T>(_ work: @escaping (Engine) -> T) async -> T {
         await withCheckedContinuation { cont in callQueue.async { cont.resume(returning: work(self)) } }
+    }
+
+    /// A terminal's keys into the library: one at a time, in the order typed, never on the caller's thread.
+    private let typingQueue = DispatchQueue(label: "com.ferb.phone.typing", qos: .userInteractive)
+    func tellMobile(_ work: @escaping @Sendable (Mobile) throws -> Void) {
+        typingQueue.async { [self] in
+            guard let m = mobile else { return }
+            MainGuard.offMain("a terminal's keys into the phone library")
+            try? work(m)
+        }
     }
 
     /// What the app tells the link (in front or not, open or not, the network changed, dial now): one at a time, in

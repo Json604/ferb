@@ -129,4 +129,74 @@ final class FERBUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Use FERB from your phone"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["FERB is locked"].exists)
     }
+
+    /// Terminal over a stand-in Mac (T-1367, `-FERBUITestTerminal`, Debug on the simulator): the real page (xterm.js in
+    /// the web view, the hidden field, the quick keys). Keys typed on the system keyboard reach the "Mac" one by one;
+    /// Backspace on an empty field is still a DEL; Enter is CR; a tap on the terminal never takes the keyboard from the
+    /// hidden field (typing after it still arrives); Esc and the sticky Ctrl go as control keys. Pictures of the page
+    /// are written where TEST_RUNNER_FERB_SHOTS says (for a person to look at; never compared).
+    // decision: PHN-857, HAND-730
+    func testTerminalTypesLiveAndATapNeverTakesTheKeyboard() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-FERBUITestTerminal", "YES"]
+        app.launch()
+        let received = app.staticTexts["terminal-received"]
+        XCTAssertTrue(received.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["Esc"].waitForExistence(timeout: 30), "the terminal page with its quick keys")
+        let web = app.webViews.firstMatch
+        XCTAssertTrue(web.waitForExistence(timeout: 10))
+        sleep(2)
+        shoot(app, "terminal-replay")
+        web.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "a tap on the terminal brings the keyboard")
+        XCTAssertTrue(app.textViews["Terminal input"].firstMatch.waitForExistence(timeout: 10))
+        app.typeText("ls")
+        expect(received, "ls")
+        // a tap on the terminal again: the keyboard stays with the hidden field (no space typed: the keyboard's own
+        // autocorrection would be free to change a command word, which is the owner's choice, PHN-857)
+        web.tap()
+        sleep(1)
+        app.typeText("-la")
+        expect(received, "ls-la")
+        shoot(app, "terminal-typed")
+        // two back over "la", then Enter; then Backspace on the empty field is one more DEL
+        app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 2))
+        expect(received, "ls-la⌫⌫")
+        app.typeText("\n")
+        expect(received, "ls-la⌫⌫⏎")
+        app.typeText(XCUIKeyboardKey.delete.rawValue)
+        expect(received, "ls-la⌫⌫⏎⌫")
+        app.buttons["Esc"].tap()
+        expect(received, "⏎⌫^[")
+        // the strip scrolls sideways to its later keys
+        let ctrl = app.buttons["Ctrl"]
+        let frame = ctrl.frame
+        let width = app.windows.firstMatch.frame.width
+        if frame.maxX > width - 8 {
+            let origin = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+            let from = origin.withOffset(CGVector(dx: width - 20, dy: frame.midY))
+            let to = origin.withOffset(CGVector(dx: width - 20 - (frame.maxX - width + 60), dy: frame.midY))
+            from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        ctrl.tap()
+        app.typeText("c")
+        expect(received, "⏎⌫^[^C")
+        shoot(app, "terminal-keys")
+    }
+
+    private func expect(_ element: XCUIElement, _ text: String, file: StaticString = #filePath, line: UInt = #line) {
+        let done = expectation(for: NSPredicate(format: "label CONTAINS %@", text), evaluatedWith: element)
+        wait(for: [done], timeout: 10)
+    }
+
+    private func shoot(_ app: XCUIApplication, _ name: String) {
+        let shot = app.screenshot()
+        let a = XCTAttachment(screenshot: shot)
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+        if let dir = ProcessInfo.processInfo.environment["FERB_SHOTS"] {
+            try? shot.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+        }
+    }
 }

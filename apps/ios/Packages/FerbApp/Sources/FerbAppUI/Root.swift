@@ -15,7 +15,9 @@ public struct FerbRoot: View {
 
     public var body: some View {
         #if DEBUG && targetEnvironment(simulator)
-        if UserDefaults.standard.bool(forKey: "FERBUITestShield") { ShieldCheckPage() } else { root }
+        if UserDefaults.standard.bool(forKey: "FERBUITestShield") { ShieldCheckPage() }
+        else if UserDefaults.standard.bool(forKey: "FERBUITestTerminal") { TerminalCheckPage() }
+        else { root }
         #else
         root
         #endif

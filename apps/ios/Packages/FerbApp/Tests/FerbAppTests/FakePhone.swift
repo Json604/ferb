@@ -595,9 +595,11 @@ final class Rig {
                                      providers: ["google"])
 
     /// `session`: another process's (a test of what a new process shows); the rig's own by default.
-    func model(corpus: Corpus? = nil, locator: Locator? = nil, now: (() -> Date)? = nil, session: Session? = nil) -> AppModel {
+    func model(corpus: Corpus? = nil, locator: Locator? = nil, now: (() -> Date)? = nil, session: Session? = nil,
+               terminal: TerminalApi? = nil) -> AppModel {
         let m = AppModel(api: phone, account: account, session: session ?? self.session, prefs: prefs, local: local, screenLock: { [weak self] in self?.screenLock ?? true },
-                         corpus: corpus, now: now ?? Date.init, locator: locator, timing: timing, steady: { [clock] in clock.t })
+                         corpus: corpus, now: now ?? Date.init, locator: locator, timing: timing, steady: { [clock] in clock.t },
+                         terminalApi: terminal)
         m.prompts = prompts
         return m
     }

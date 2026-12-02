@@ -48,8 +48,12 @@ final class PlaygroundAppReview: PlayHost {
         actions.openNotificationSettings = { [opener = services.opener] in
             opener.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
         }
+        var terminalSessions = false   // Settings → Phone's Terminal sessions switch, in sample state only (T-1367)
         actions.runFerb = { arguments, line, done in
-            if arguments.contains("--cleanup") {
+            if arguments.starts(with: ["setup", "terminal-sessions"]), let action = arguments.last {
+                if action == "on" || action == "off" { terminalSessions = action == "on" }
+                line("{\"installed\": \(terminalSessions), \"changed\": true, \"zshrc\": \"~/.zshrc (simulated)\"}")
+            } else if arguments.contains("--cleanup") {
                 let reply: [String: Any] = arguments.contains("--ok")
                     ? ["removed": ["samples": 0], "compacted": false, "bytes_before": 2048000, "bytes_after": 2048000]
                     : ["steps": [], "rows": 0, "bytes": 2048000, "needed": 2048000, "free": 100000000, "ok": "sample-cleanup"]

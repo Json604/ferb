@@ -9,6 +9,8 @@ public enum Why: Sendable, CaseIterable {
     case lockOff
     /// A saved secret shown back (kb GATE-634): the Mac's signed `secrets.show`, the Face ID key where it has one.
     case secret
+    /// Opening Terminal (PHN-857: "as a saved secret does"): the Mac's signed `pty.open`, the Face ID key where it has one.
+    case terminal
 
     public var subtitleKey: String {
         switch self {
@@ -20,6 +22,7 @@ public enum Why: Sendable, CaseIterable {
         case .insomnia: "prompt_insomnia_subtitle"
         case .lockOff: "prompt_lock_off_subtitle"
         case .secret: "prompt_secret_subtitle"
+        case .terminal: "prompt_terminal_subtitle"
         }
     }
 

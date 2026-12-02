@@ -86,6 +86,17 @@ screenshots are re-recorded with `TEST_RUNNER_FERB_RECORD_SNAPSHOTS=1` (its READ
 - **Speaking** (PHN-603..605): hold the microphone; Apple's recogniser with `requiresOnDeviceRecognition` where the
   iPhone supports the language, else Apple's service after FERB's words; the words land in the message box.
 - **Background** (PHN-566): no Stay connected; see below (the words are the owner's question, kb T-1241).
+- **Terminal** (HAND-730, PHN-857; T-1367): the Mac tab's Terminal row opens the Mac's terminal sessions full screen
+  after this phone's own Face ID / Touch ID (the Mac's signed `pty.open`, as a saved secret is shown). A session's
+  terminal is the owner's experiment's xterm.js page (FerbAppUI `Resources/terminal`, offline; `index.html` puts Menlo
+  first in its font list and adds Apple Symbols) in a web view that can't take the keyboard, with a 1×1 point
+  hidden text view that holds it (autocorrection on, no capitals, no smart quotes or dashes, no inline predictions)
+  running the experiment's prefix diff (FerbAppModel `LiveInput.swift`); the quick keys, the Draft box, the fit pill,
+  the unwrapped banner and New terminal as the experiment had them. The app reaches the library through its own
+  `TerminalApi` (FerbAppModel `TerminalApi.swift`; the library's side is `TerminalLibrary.swift`; keys, pastes and
+  sizes go through FerbPhone `tellTerminal`, one queue off the main thread). After FERB on the Mac restarts, a Mac tab's
+  session (which the tab holds, HAND-731) is attached again by the same id once it is listed again; the terminal waits
+  for it. `-FERBUITestTerminal YES` (Debug, simulator) shows Terminal over a stand-in Mac that echoes keys.
 - **Tests**: FerbMobile 4 (the library on the simulator, the real link started), FerbCore 14 (keys, vault, FerbPhone;
   one skipped: an unhosted test bundle has no Keychain), FerbDesign 40 (tokens, sky, words, 45 goldens), FerbApp 81
   (every fixture chat through the real library, the app model, notifications' plan, the app's screens against the

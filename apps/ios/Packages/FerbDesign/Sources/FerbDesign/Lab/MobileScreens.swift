@@ -423,13 +423,16 @@ public struct MacPage: View {
     var onStopAll: (() -> Void)?
     /// Not from the lab: a card above the rows (FERB may use the Mac's screen until the owner is back, PHN-611).
     var notice: AnyView?
+    /// Not from the lab (HAND-730, PHN-857): the Terminal row, first in the card, when the app gives its words.
+    var terminal: (title: String, detail: String)?
+    var onTerminal: (() -> Void)?
 
     public init(link: LinkKind = .direct, macName: String = "MacBook Pro", ownRelay: String? = "relay.example.net",
                 ownRelayUnset: String = "Not set", settingsDetail: String = "Each change asks for your fingerprint",
                 status: String? = nil, note: String? = nil, name: String? = nil, waiting: PhoneTab? = .tasks,
                 onTab: ((PhoneTab) -> Void)? = nil, onProfile: (() -> Void)? = nil, onLink: (() -> Void)? = nil,
                 onOwnRelay: (() -> Void)? = nil, onSettings: (() -> Void)? = nil, onStopAll: (() -> Void)? = nil,
-                notice: AnyView? = nil) {
+                notice: AnyView? = nil, terminal: (title: String, detail: String)? = nil, onTerminal: (() -> Void)? = nil) {
         self.link = link
         self.macName = macName
         self.ownRelay = ownRelay
@@ -446,6 +449,8 @@ public struct MacPage: View {
         self.onSettings = onSettings
         self.onStopAll = onStopAll
         self.notice = notice
+        self.terminal = terminal
+        self.onTerminal = onTerminal
     }
 
     public var body: some View {
@@ -461,6 +466,10 @@ public struct MacPage: View {
             Spacer()
             if let notice { notice }
             Card {
+                if let terminal {
+                    CardRow(title: terminal.title, detail: terminal.detail, onClick: onTerminal) { RowIcon(symbol: "apple.terminal") } trailing: { Opens() }
+                    Divide()
+                }
                 CardRow(title: "Your own relay", detail: ownRelay ?? ownRelayUnset, onClick: onOwnRelay) { RowIcon(symbol: "server.rack") } trailing: { Opens() }
                 Divide()
                 CardRow(title: "FERB's settings", detail: settingsDetail, onClick: onSettings) { RowIcon(symbol: "slider.horizontal.3") } trailing: { Opens() }
