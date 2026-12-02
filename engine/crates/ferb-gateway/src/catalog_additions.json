@@ -1281,7 +1281,7 @@
          "items": {
           "type": "string"
          },
-         "description": "Each clock time it runs at, \"HH:MM\", when it runs several times a day; else leave out."
+         "description": "Each clock time it runs at, as they said it (\"9am\", \"18:00\"); with no when, its first run is the soonest of them; else leave out."
         },
         "random": {
          "type": "array",
@@ -1527,7 +1527,7 @@
         },
         "request": {
          "type": "string",
-         "description": "edit: its whole new instructions; leave out to keep them."
+         "description": "edit: its whole new instructions; leave out to keep them. Never a note about one run: FERB can't skip or move a single run, so say that."
         },
         "timing": {
          "type": "object",
@@ -1822,6 +1822,62 @@
         "every_minutes": {
          "type": "integer",
          "description": "For repeat every: minutes between (\"every 2 hours\" = 120); then when may be empty."
+        },
+        "until": {
+         "anyOf": [
+          {
+           "type": "null"
+          },
+          {
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "quote"
+           ],
+           "properties": {
+            "quote": {
+             "type": "string"
+            },
+            "day": {
+             "type": "string",
+             "enum": [
+              "",
+              "today",
+              "tomorrow",
+              "day_after_tomorrow",
+              "end_of_month",
+              "monday",
+              "tuesday",
+              "wednesday",
+              "thursday",
+              "friday",
+              "saturday",
+              "sunday",
+              "next_monday",
+              "next_tuesday",
+              "next_wednesday",
+              "next_thursday",
+              "next_friday",
+              "next_saturday",
+              "next_sunday"
+             ]
+            },
+            "date": {
+             "type": "string"
+            },
+            "in_days": {
+             "type": "integer"
+            },
+            "time": {
+             "type": "string"
+            },
+            "in_minutes": {
+             "type": "number"
+            }
+           }
+          }
+         ],
+         "description": "Only for one that repeats, when their words give it an end (\"until friday\"): quote (their end words) and only what they said (day, date or in_days: \"for 2 weeks\" = 14; a time; or in_minutes); leave out for no end."
         }
        }
       }

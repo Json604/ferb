@@ -1673,7 +1673,20 @@ impl Worker {
                         final_text = get_str(data, "text", Some(""));
                         host.runtime_account(&name, ""); // it answered: an earlier refusal no longer stands
                     }
-                    _ => {}
+                    // decision: RUN-506 — a runtime's own tool the run called (Codex's resource tools, which pass the
+                    // item gate and answer with nothing) is in the trace, for every runtime that reports one
+                    RuntimeEventKind::Progress => {
+                        if let Some(Value::Object(builtin)) = data.get("builtin") {
+                            let s = host.span_start(
+                                "model.builtin_call",
+                                span_task(task),
+                                Some(call.parent_span),
+                                None,
+                                obj(json!({"runtime": name})),
+                            );
+                            host.span_finish(&s, Some(builtin.clone()), None, None);
+                        }
+                    }
                 }
                 // RUN-445: wrong calls (made-up tools, and lookups the gateway refused once they were spent) stop
                 // the run at the cap; the close below cancels it

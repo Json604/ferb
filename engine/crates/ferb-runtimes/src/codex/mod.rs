@@ -69,6 +69,23 @@ pub const SKILLS_OFF: [&str; 4] = [
     "-c",
     "skills.bundled.enabled=false",
 ];
+/// Journal 352 (RUN-506): Codex's own question tool off for every FERB run. The pinned 0.166.0 offers
+/// `request_user_input` unless `tools.experimental_request_user_input.enabled` is false (a `ToolsToml` key, accepted
+/// under `--strict-config`; codex-rs/core/src/config/mod.rs `resolve_experimental_request_user_input_enabled`,
+/// core/src/tools/spec_plan.rs `add_core_utility_tools`), and outside Plan mode answers it itself ("request_user_input
+/// is unavailable in Default mode"), so a front door that took it for FERB's question tool asked again and again
+/// (live probe W07). FERB's question is its own tool's; measured on the pinned binary: with this the request carries
+/// no request_user_input (fresh, resumed and warm-up threads).
+pub const QUESTION_TOOL_OFF: [&str; 2] =
+    ["-c", "tools.experimental_request_user_input.enabled=false"];
+/// Journal 352 (RUN-506): what Codex's three MCP-resource tools say in place of their own descriptions. They can't be
+/// turned off: the pinned Codex adds them whenever a thread has an MCP server (spec_plan.rs `add_mcp_resource_tools`),
+/// and FERB's server is required (RUN-505); FERB's bridge serves no resources, so each answers at once with nothing
+/// (RUN-426, RUN-496). The locked catalog carries this as each model's `model_messages.tools.mcp_resources`
+/// descriptions (`ToolMessage.description`, which replaces the built-in text).
+pub const RESOURCE_TOOL_LINE: &str =
+    "Not one of FERB's tools: FERB serves no resources, so this returns nothing. Use \
+FERB's own tools (named mcp__ferb…), its question tool included.";
 /// RUN-402: a supervisor run's automatic compaction out of reach.
 pub const NO_AUTO_COMPACT: [&str; 2] = ["-c", "model_auto_compact_token_limit=1000000000000"];
 /// RUN-487: the pinned Codex's setting for the size at which it compacts a thread itself (a `ConfigToml` key of Codex
@@ -86,12 +103,14 @@ pub const MCP_REQUIRED: &str = "mcp_servers.ferb.required=true";
 /// one thread of a program whose command line names it: the warm-up's, which runs before any run token exists.
 pub const MCP_ENABLED_KEY: &str = "mcp_servers.ferb.enabled";
 pub const CODEX_USER: &str = "codex-user";
-pub const BASE_TOOLS: [&str; 6] = [
+/// The tools of Codex's own a request may carry beside FERB's. Fixed against Python (journal 352, RUN-506):
+/// `request_user_input` is off ([`QUESTION_TOOL_OFF`]), so a request that still carries it fails the catalog check
+/// (RUN-405) instead of offering the model a question tool FERB never sees.
+pub const BASE_TOOLS: [&str; 5] = [
     "list_mcp_resources",
     "list_mcp_resource_templates",
     "read_mcp_resource",
     "tool_search",
-    "request_user_input",
     "apply_patch",
 ];
 /// RUN-426, RUN-496.
@@ -442,6 +461,8 @@ pub fn command(
         cmd.push(feature.into());
     }
     cmd.extend(SKILLS_OFF.iter().map(|s| s.to_string()));
+    // decision: RUN-506 — no question tool of Codex's own, on every run (journal 352)
+    cmd.extend(QUESTION_TOOL_OFF.iter().map(|s| s.to_string()));
     if rt.mode == Mode::Supervisor {
         cmd.extend(rt.supervisor_settings());
         cmd.extend(NO_AUTO_COMPACT.iter().map(|s| s.to_string()));
@@ -764,7 +785,33 @@ pub fn locked_catalog(ferb_home: &Path, caches: &Caches) -> Option<PathBuf> {
     path
 }
 
-/// codex_exec.py `write_locked_catalog`: Codex's catalog with CATALOG_LOCKDOWN on every model.
+/// decision: RUN-506 — each model's `model_messages.tools.mcp_resources`: the three resource tools described by
+/// [`RESOURCE_TOOL_LINE`], whatever else the model's messages hold kept as they are.
+pub fn resource_tool_lines(entry: &mut Map<String, Value>) {
+    let line = json!({"description": RESOURCE_TOOL_LINE});
+    let messages = entry
+        .entry("model_messages")
+        .or_insert_with(|| Value::Object(Map::new()));
+    if !messages.is_object() {
+        *messages = Value::Object(Map::new());
+    }
+    let tools = messages
+        .as_object_mut()
+        .expect("an object")
+        .entry("tools")
+        .or_insert_with(|| Value::Object(Map::new()));
+    if !tools.is_object() {
+        *tools = Value::Object(Map::new());
+    }
+    tools.as_object_mut().expect("an object").insert(
+        "mcp_resources".into(),
+        json!({"list_mcp_resources": line, "list_mcp_resource_templates": line,
+               "read_mcp_resource": line}),
+    );
+}
+
+/// codex_exec.py `write_locked_catalog`: Codex's catalog with CATALOG_LOCKDOWN on every model. Fixed against Python
+/// (journal 352): each model's resource tools carry FERB's line ([`resource_tool_lines`]).
 pub fn write_locked_catalog(ferb_home: &Path) -> Option<PathBuf> {
     let (mut data, _) = catalog(ferb_home)?;
     let lockdown = catalog_lockdown();
@@ -773,6 +820,7 @@ pub fn write_locked_catalog(ferb_home: &Path) -> Option<PathBuf> {
             for (k, v) in &lockdown {
                 entry.insert(k.clone(), v.clone());
             }
+            resource_tool_lines(entry);
         }
     }
     let out = ferb_home.join("run").join("codex-models.json");

@@ -3397,3 +3397,33 @@ words = "yeah lets leave it and drop this compeltely. i sure wanna make ferb the
 words_source = "Owner 2026-12-02, after being told ORCH-800 was only designed, it happened 3 times in two weeks, and keeping the card open safely means holding a Yes while the task reads his words."
 rule = "ORCH-538 stands: a message that reaches a task while its Yes/No card waits sets the card aside, and the task asks again with his words; nothing else changes. T-1365 is dropped."
 untestable = "Restores ORCH-538's behaviour, which its own tests cover."
+
+[ORCH-802]
+title = "A refused entry stays open until a later call carries it; an accepted call says what is open"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "Refines ORCH-797. A refused side entry of the front door's run closes only when a later call carries it again: same tool and list, and the same quote, own words or id. When a side call is accepted while one is still open, its answer tells the model once what is not taken yet; the run is then told, so code says what stays open with its other lines (lines.rs not_done)."
+why = "Live probe 2026-12-02 R22: the refused cancel was dropped when the new time alone was accepted, so \"make it 8:30 instead\" left 20:00 and 20:30 set."
+paths = ["engine/crates/ferb-supervisor/src/flow/turn/front_door.rs"]
+evidence = "ferb-supervisor tests/front_door.rs a_refused_cancel_stays_open_until_a_call_carries_it_again (fails without)."
+
+[ORCH-803]
+title = "A repeating reminder ends where the owner's words end it"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "For ORCH-795. chat.set_reminder's timers take until, a schedule's end (quote and only what he said), only on a reminder that repeats. Its quote is checked as the side entries' are, its end is worked out at the call (when::end_at) and kept with the rule (timer_rules' rule_json). Timers::book_next books nothing past it. Code's line, reminders.list and the planner's facts say it (\"…, first on Wed 02 Dec 22:00, until Fri 04 Dec: stretch\")."
+why = "Live probe 2026-12-02 R26: \"remind me every day at 10pm to stretch, until friday\" became a daily reminder with no end; before ORCH-795 it was a schedule with until Fri."
+paths = ["engine/crates/ferb-clock/src/timers.rs", "engine/crates/ferb-supervisor/src/flow/side.rs", "engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/crates/ferb-supervisor/src/flow/turn.rs", "engine/crates/ferb-supervisor/src/lines.rs", "engine/crates/ferb-orchestrator/src/models.rs", "engine/crates/ferb-orchestrator/src/validate.rs", "engine/crates/ferb-daemon/src/areas_a/records.rs", "engine/crates/ferb-daemon/src/areas_a/schedules.rs", "engine/crates/ferb-gateway/src/catalog_additions.json"]
+evidence = "ferb-supervisor tests/front_door.rs a_repeating_reminder_ends_where_his_words_end_it; ferb-clock tests/stores.rs a_repeating_reminder_stops_at_its_end (each fails without)."
+
+[ORCH-804]
+title = "A schedule's times are read as said and set its first run; a watch gets a pace, never a question"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "For ORCH-794, ORCH-788. schedules::clock_minutes reads a time as people say it with when's reader (\"6pm\", \"noon\", 13-23 alone); 1-12 alone is Ambiguous; \"HH:MM\" as Python. A schedule with times and no when first runs at the soonest of them still to come, then on its rule's days. A watch with no when and no interval goes back for repeat every with every_minutes, never to ask the owner a start time."
+why = "Live probe 2026-12-02: S05, S17, W10 gave times and no when and were sent back to ask the owner a time he had given, then \"6pm\" was refused as not HH:MM; S04, a watch with no pace, asked when to start."
+paths = ["engine/crates/ferb-clock/src/schedules.rs", "engine/crates/ferb-clock/src/when.rs", "engine/crates/ferb-supervisor/src/flow/schedules_chat.rs", "engine/crates/ferb-gateway/src/catalog_additions.json"]
+evidence = "ferb-clock tests/spoken.rs a_schedules_times_as_people_say_them_set_its_first_run; ferbd tests/front_door_schedules.rs (two tests); each fails without."

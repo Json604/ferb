@@ -290,6 +290,50 @@ fn ferb_server_required(mut python: Value) -> Value {
     python
 }
 
+// decision: RUN-506
+/// Journal 352's named difference: only FERB's tools. Every program turns Codex's own question tool off (`-c
+/// tools.experimental_request_user_input.enabled=false` right after the skills settings); the locked catalog gives each
+/// model's three resource tools FERB's line (`model_messages.tools.mcp_resources`); and a resource listing that
+/// completed is recorded (its progress event carries the call, which the shared run writes to the trace). Python had
+/// none of these. Nothing else in a recording changes.
+fn only_ferbs_tools(mut python: Value) -> Value {
+    for spawn in python["spawns"].as_array_mut().into_iter().flatten() {
+        let Some(argv) = spawn["argv"].as_array_mut() else {
+            continue;
+        };
+        if let Some(at) = argv
+            .iter()
+            .position(|a| a.as_str() == Some("skills.bundled.enabled=false"))
+        {
+            for (k, part) in codex::QUESTION_TOOL_OFF.iter().enumerate() {
+                argv.insert(at + 1 + k, json!(part));
+            }
+        }
+    }
+    if let Some(text) = python["after"]["locked_catalog"].as_str() {
+        let mut data = ferb_py::json::loads(text).unwrap();
+        for m in data["models"].as_array_mut().unwrap() {
+            codex::resource_tool_lines(m.as_object_mut().unwrap());
+        }
+        python["after"]["locked_catalog"] = json!(ferb_py::json::dumps(&data));
+    }
+    if python["name"] == "Codex's own resource listings pass" {
+        // the fifth event: the completed listing (l2, list_mcp_resource_templates on FERB's server)
+        let listing = json!({"kind": "progress", "data": {"builtin": {"tool": "list_mcp_resource_templates",
+            "server": "ferb", "arguments": null, "status": "completed"}}});
+        let events: Vec<usize> = python["log"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e["op"] == "event")
+            .map(|(i, _)| i)
+            .collect();
+        python["log"][events[4]]["event"] = json!(ferb_py::json::dumps(&listing));
+    }
+    python
+}
+
 // decision: RUN-405, RUN-410, RUN-415, RUN-416, RUN-420, RUN-421, RUN-422, RUN-425, RUN-426, RUN-449, RUN-496
 #[tokio::test(flavor = "current_thread")]
 async fn codex_matches_python() {
@@ -298,7 +342,9 @@ async fn codex_matches_python() {
     let mut failures = Vec::new();
     for (i, case) in cases.iter().enumerate() {
         let got = play(case, i, &fx["base_env"], fx["today"].as_str().unwrap()).await;
-        let want = &ferb_server_required(plan_lacks_model(case["python"].clone()));
+        let want = &only_ferbs_tools(ferb_server_required(plan_lacks_model(
+            case["python"].clone(),
+        )));
         if let Some(d) = first_diff(&got, want, "") {
             failures.push(format!("{}: {d}", case["scenario"]["name"]));
         }

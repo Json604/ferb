@@ -97,52 +97,95 @@ pub struct FrontRun {
     pub reply: String,
     /// ORCH-772: that reply as it was shown with an accepted hand-off's ack, once (see [`Inner::front_said`]).
     pub said: Option<String>,
-    /// ORCH-797: the entries of this message's side calls that were refused and that no later call of that tool
-    /// took: (tool, the entry as [`entries`] names it, the owner's words for it).
-    pub open: Vec<(String, String, String)>,
-    /// ORCH-797: an ending call was already sent back once for them (code then says what stays open).
+    /// ORCH-797: the entries of this message's side calls that were refused and that no later call carried
+    /// (ORCH-802: the same tool's entry of the same kind with the same quote, words or id).
+    pub open: Vec<OpenEntry>,
+    /// ORCH-797: the run was already told once what stays open: an ending call sent back, or (ORCH-802) an accepted
+    /// call's answer naming it. Code then says what stays open.
     pub warned: bool,
     /// ORCH-739's entries a partly refused call already took (read once by [`Inner::front_call`]).
     pub taken_now: Vec<String>,
 }
 
-/// ORCH-797: each entry of a side call that carries the owner's words (its quote): (the entry as [`entries`] names it,
-/// his words for it, quoted, else the entry's own words, else what it does). A control or a card's answer carries no
-/// quote: its refusal is about the task or the question itself, which the run's reply answers.
-fn asked_for(tool: &str, arguments: &Value) -> Vec<(String, String)> {
-    let fields: &[(&str, &str, &str)] = match tool {
+/// ORCH-797: one entry of a side call that carries the owner's words, as the run's open list keeps it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpenEntry {
+    pub tool: String,
+    /// The list it is in ("timers", "reminder_cancels", …).
+    pub field: String,
+    /// The entry as [`entries`] names it in its call ("timers[0]").
+    pub entry: String,
+    /// His words for it, quoted, else the entry's own words, else what it does.
+    pub said: String,
+    /// ORCH-802: what a later entry of the same tool and field carries when it is this one again: its quote, its own
+    /// words, its id (each squeezed; "" when the entry has none).
+    pub quote: String,
+    pub words: String,
+    pub id: String,
+}
+
+impl OpenEntry {
+    /// ORCH-802: `later` (an entry of a later call) carries this one: the same tool and field, and the same quote, own
+    /// words or id. A resend fixed in one of them (a corrected quote, a corrected id) is still this entry.
+    pub fn carried_by(&self, later: &OpenEntry) -> bool {
+        let same = |a: &str, b: &str| !a.is_empty() && a == b;
+        self.tool == later.tool
+            && self.field == later.field
+            && (same(&self.quote, &later.quote)
+                || same(&self.words, &later.words)
+                || same(&self.id, &later.id))
+    }
+}
+
+/// ORCH-797: each entry of a side call that carries the owner's words (its quote). A control or a card's answer
+/// carries no quote: its refusal is about the task or the question itself, which the run's reply answers.
+fn asked_for(tool: &str, arguments: &Value) -> Vec<OpenEntry> {
+    // (the list, the field holding the entry's own words, its id field, what it does)
+    let fields: &[(&str, &str, &str, &str)] = match tool {
         SET_REMINDER => &[
-            ("timers", "message", "a reminder"),
-            ("reminder_cancels", "", "cancelling a reminder"),
+            ("timers", "message", "", "a reminder"),
+            ("reminder_cancels", "", "id", "cancelling a reminder"),
         ],
         SCHEDULE => &[
-            ("schedules", "request", "a schedule"),
-            ("schedule_changes", "request", "changing a schedule"),
+            ("schedules", "request", "", "a schedule"),
+            ("schedule_changes", "request", "id", "changing a schedule"),
         ],
         REMEMBER => &[
-            ("remember", "content", "remembering something"),
-            ("forget", "", "forgetting something"),
+            ("remember", "content", "", "remembering something"),
+            ("forget", "", "item_id", "forgetting something"),
         ],
-        CONTROL => &[("conversation_changes", "", "changing a conversation")],
+        CONTROL => &[("conversation_changes", "", "id", "changing a conversation")],
         _ => &[],
     };
     let mut out = Vec::new();
-    for (field, words, what) in fields {
+    for (field, words, id, what) in fields {
         let Some(each) = arguments.get(*field).and_then(Value::as_array) else {
             continue;
         };
         for (i, e) in each.iter().enumerate() {
             let text = |k: &str| {
+                if k.is_empty() {
+                    return String::new();
+                }
                 e.get(k)
                     .and_then(Value::as_str)
                     .map(ferb_orchestrator::py::squeeze)
                     .unwrap_or_default()
             };
-            let said = [text("quote"), text(words)]
+            let (quote, own) = (text("quote"), text(words));
+            let said = [quote.clone(), own.clone()]
                 .into_iter()
                 .find(|t| !t.is_empty())
                 .map_or_else(|| what.to_string(), |t| format!("“{t}”"));
-            out.push((format!("{field}[{i}]"), said));
+            out.push(OpenEntry {
+                tool: tool.to_string(),
+                field: field.to_string(),
+                entry: format!("{field}[{i}]"),
+                said,
+                quote,
+                words: own,
+                id: text(id),
+            });
         }
     }
     out
@@ -444,19 +487,37 @@ pub fn part_of(tool: &str, arguments: &Value) -> Result<SupervisorOutcome, Strin
     // form's: "none" or nothing is a one-off
     if tool == SET_REMINDER {
         if let Some(Value::Array(given_timers)) = given.get("timers") {
-            for (t, g) in part.timers.iter_mut().zip(given_timers) {
+            for (i, (t, g)) in part.timers.iter_mut().zip(given_timers).enumerate() {
                 let text = |k: &str| {
                     g.get(k)
                         .and_then(Value::as_str)
                         .map(|s| ferb_orchestrator::py::strip(s).to_string())
                         .filter(|s| !s.is_empty())
                 };
-                if let Some(repeat) = text("repeat").filter(|r| r != "none") {
-                    t.repeat = Some(ferb_orchestrator::models::TimerRepeat {
-                        repeat,
-                        weekday: text("weekday"),
-                        every_minutes: g.get("every_minutes").and_then(Value::as_i64),
-                    });
+                // decision: ORCH-803 — a repeating reminder's end, read as a schedule's (its unused parts "" and 0)
+                let until = match g.get("until") {
+                    None | Some(Value::Null) => None,
+                    Some(u) => Some(
+                        ferb_orchestrator::validate::schedule_until_validate_json(&u.to_string())
+                            .map_err(|e| format!("{tool}: timers[{i}].until: {}", e.plain()))?,
+                    ),
+                };
+                match text("repeat").filter(|r| r != "none") {
+                    Some(repeat) => {
+                        t.repeat = Some(ferb_orchestrator::models::TimerRepeat {
+                            repeat,
+                            weekday: text("weekday"),
+                            every_minutes: g.get("every_minutes").and_then(Value::as_i64),
+                            until,
+                        });
+                    }
+                    None if until.is_some() => {
+                        return Err(format!(
+                            "{tool}: timers[{i}].until: only a reminder that repeats has an end; leave until out, \
+                             or give repeat as their words say."
+                        ));
+                    }
+                    None => {}
                 }
             }
         }
@@ -585,14 +646,14 @@ fn simple_task(given: &Map<String, Value>, goal: String) -> Result<Value, String
 /// call, its forms named.
 pub(crate) fn when_fix(e: &ferb_clock::when::WhenError) -> String {
     if e.unsaid() {
-        "Their words give no clock time for it: ask the owner what time they mean (ask), never pick one yourself. One \
-         they want when they're at their Mac takes when_active true and needs no time."
+        "Their words give no clock time for it: ask the owner what time they mean (chat.ask), never pick one \
+         yourself. One they want when they're at their Mac takes when_active true and needs no time."
             .into()
     } else if e.passed() {
         "That time has already passed: tell the owner, or ask them what time they mean.".into()
     } else if e.ambiguous() {
         "A bare hour is morning or evening: give the one their words mean (\"at 7 tonight\" is \"7pm\"), and when \
-         they don't say, ask which (ask), never pick one yourself."
+         they don't say, ask which (chat.ask), never pick one yourself."
             .into()
     } else {
         format!("Fix the call: when takes {}.", ferb_clock::when::WHEN_FORMS)
@@ -766,8 +827,7 @@ impl Inner {
                     .filter(|f| !f.open.is_empty() && !f.warned)
                     .map(|front| {
                         front.warned = true;
-                        let open: Vec<&str> =
-                            front.open.iter().map(|(_, _, w)| w.as_str()).collect();
+                        let open: Vec<&str> = front.open.iter().map(|o| o.said.as_str()).collect();
                         (rid, open.join(", "))
                     })
             };
@@ -790,27 +850,48 @@ impl Inner {
                 return Err(said);
             }
         }
-        let answer = self.front_call_checked(task_id, tool, arguments).await;
+        let mut answer = self.front_call_checked(task_id, tool, arguments).await;
         if let Some(turn) = &turn {
             let mut t = turn.lock().unwrap();
             if let Some(front) = t.front.as_mut() {
                 let taken = std::mem::take(&mut front.taken_now);
                 let asked = asked_for(tool, arguments);
                 if !asked.is_empty() {
-                    // a later call of a tool stands for what its earlier refused call asked
-                    front.open.retain(|(tl, _, _)| tl != tool);
+                    // decision: ORCH-802 (live probe R22, 2026-12-02: a refused cancel was dropped when the next
+                    // reminder call was accepted, and "make it 8:30 instead" left two reminders) — a later call stands
+                    // only for the entries it carries again (same kind, and the same quote, words or id), not for
+                    // every entry its tool's earlier refused call asked
+                    front
+                        .open
+                        .retain(|o| !asked.iter().any(|later| o.carried_by(later)));
                     if answer.is_err() {
                         front.open.extend(
                             asked
                                 .into_iter()
-                                .filter(|(entry, _)| !taken.contains(entry))
-                                .map(|(entry, said)| (tool.to_string(), entry, said)),
+                                .filter(|later| !taken.contains(&later.entry)),
                         );
                     }
                 }
                 // a question the owner is asked after being told what is open is the run's word on it
                 if tool == ASK && answer.is_ok() {
                     front.open.clear();
+                }
+                // decision: ORCH-802 — a side call accepted while an earlier refused entry is still open says so,
+                // once, while the model can still send it fixed; code then says what stays open with its lines
+                if let Ok(said) = &answer {
+                    if !ENDS_ON.contains(&tool) && !front.open.is_empty() && !front.warned {
+                        front.warned = true;
+                        let open: Vec<String> = front
+                            .open
+                            .iter()
+                            .map(|o| format!("{} {}", o.field, o.said))
+                            .collect();
+                        answer = Ok(format!(
+                            "{said}\nNot taken yet from this message: {}. Send it again fixed if his words give what \
+                             it needs; else FERB tells him it wasn't done.",
+                            open.join(", ")
+                        ));
+                    }
                 }
             }
         }
@@ -1216,6 +1297,20 @@ impl Inner {
         let session = turn.lock().unwrap().session.clone();
         let mut out = Vec::new();
         for (i, it) in part.timers.iter().enumerate() {
+            // decision: ORCH-803 — a repeating reminder's end is worked out as a schedule's, at the call
+            if let Some(u) = it.repeat.as_ref().and_then(|r| r.until.as_ref()) {
+                let end = super::super::schedules_chat::clock_when(&u.when());
+                if let Err(e) = ferb_clock::when::end_at(&end, &now, &self.deps.clock.zone()) {
+                    out.push(format!(
+                        "timers[{}] ({}) until: {}. {}",
+                        first + i,
+                        repr(&it.message),
+                        e.message(),
+                        when_fix(&e)
+                    ));
+                    continue;
+                }
+            }
             if let Err(e) = self.reminder_time(it, &now, it.when_active) {
                 out.push(format!(
                     "timers[{}] ({}): {}. {}",
@@ -1615,7 +1710,7 @@ impl Inner {
                     f.reply,
                     f.said,
                     if f.warned {
-                        f.open.into_iter().map(|(_, _, w)| w).collect()
+                        f.open.into_iter().map(|o| o.said).collect()
                     } else {
                         Vec::new()
                     },

@@ -25,9 +25,10 @@ use tokio::sync::watch;
 const MODEL: &str = "test-model";
 const TRACE: &str =
     "TRACE {\"tools\":[{\"type\":\"function\",\"name\":\"mcp__ferb.memory_read\"}]}\n";
-/// A request that carried none of FERB's tools, only Codex's own (journal 347: the owner's 12:26:49 turn).
+/// A request that carried none of FERB's tools, only Codex's own (journal 347: the owner's 12:26:49 turn; its
+/// request_user_input is off since journal 352, so a resource listing stands for them).
 const TRACE_WITHOUT_FERB: &str =
-    "TRACE {\"tools\":[{\"type\":\"function\",\"name\":\"request_user_input\"}]}\n";
+    "TRACE {\"tools\":[{\"type\":\"function\",\"name\":\"list_mcp_resources\"}]}\n";
 
 // ---------------------------------------------------------------------------------------------------------------
 // the fake app-server
@@ -48,7 +49,17 @@ enum Init {
     /// Answered; a thread opens with FERB's server up but its requests carry none of FERB's tools (a cause FERB
     /// can't see).
     DropTools,
+    /// Answered; as the pinned Codex measured (journal 352): its requests carry its own `request_user_input` beside
+    /// FERB's tools unless the command line turns it off.
+    OwnQuestion,
+    /// Answered; a Codex whose requests carry its own `request_user_input` whatever its command line says.
+    OwnQuestionAlways,
 }
+
+/// A request with FERB's tool and Codex's own question tool (journal 352).
+const TRACE_WITH_OWN_QUESTION: &str =
+    "TRACE {\"tools\":[{\"type\":\"function\",\"name\":\"mcp__ferb.memory_read\"},\
+{\"type\":\"function\",\"name\":\"request_user_input\"}]}\n";
 
 /// One fake program: what it was given, what it read, and what it saw when its thread started.
 struct App {
@@ -284,10 +295,19 @@ impl App {
             }
             "turn/start" => {
                 let tid = msg["params"]["threadId"].clone();
-                self.err(if self.offers_ferb(&tid) {
-                    TRACE
-                } else {
+                let own_question = match self.init {
+                    Init::OwnQuestion => {
+                        !self.argv.iter().any(|a| a == codex::QUESTION_TOOL_OFF[1])
+                    }
+                    Init::OwnQuestionAlways => true,
+                    _ => false,
+                };
+                self.err(if !self.offers_ferb(&tid) {
                     TRACE_WITHOUT_FERB
+                } else if own_question {
+                    TRACE_WITH_OWN_QUESTION
+                } else {
+                    TRACE
                 })
                 .await;
                 self.out(
@@ -1262,6 +1282,57 @@ async fn a_spare_on_which_ferbs_tools_dont_come_up_is_ended_and_the_message_star
     assert!(
         !all.contains(&json!(["ended", "codex-1", "taken"])),
         "{all:?}"
+    );
+}
+
+// decision: RUN-506 — only FERB's tools (live probe W07, 2026-12-02: the front door asked through Codex's own
+// request_user_input, which Codex answers itself outside Plan mode, again and again, then said a reminder was set):
+// every Codex program turns Codex's own question tool off, so the request carries FERB's tools alone; a Codex that
+// offered it anyway fails the run before any of its text is told
+#[tokio::test(start_paused = true)]
+async fn codex_offers_no_question_tool_of_its_own() {
+    let m = mac();
+    *m.fake.init.lock().unwrap() = Some(Init::OwnQuestion);
+    let mut rt = m.front();
+    rt.spare = false;
+    let mut s = rt.start(&task(), &request(), "tok").await.expect("started");
+    let argv = m.fake.apps()[0].argv.clone();
+    assert!(
+        argv.windows(2)
+            .any(|w| w == codex::QUESTION_TOOL_OFF.map(str::to_string)),
+        "{argv:?}"
+    );
+    let events = finish(&mut s).await;
+    let last = events.last().expect("an event");
+    assert_eq!(last["kind"], json!("final"), "{events:?}");
+    assert_eq!(
+        last["data"]["tools_seen"],
+        json!(["mcp__ferb.memory_read"]),
+        "{events:?}"
+    );
+    let m = mac();
+    *m.fake.init.lock().unwrap() = Some(Init::OwnQuestionAlways);
+    let mut rt = m.front();
+    rt.spare = false;
+    let mut s = rt.start(&task(), &request(), "tok").await.expect("started");
+    let mut seen = Vec::new();
+    while let Some(item) = tokio::time::timeout(Duration::from_secs(5), s.events.next())
+        .await
+        .expect("an event within 5 s")
+    {
+        let ev = item.expect("no error raised");
+        seen.push(json!({"kind": ev.kind.as_str(), "data": Value::Object(ev.data)}));
+    }
+    assert!(
+        !seen
+            .iter()
+            .any(|e| e["kind"] == "text_delta" || e["kind"] == "final"),
+        "{seen:?}"
+    );
+    assert!(
+        seen.iter()
+            .any(|e| e["kind"] == "error" || e["kind"] == "violation"),
+        "{seen:?}"
     );
 }
 

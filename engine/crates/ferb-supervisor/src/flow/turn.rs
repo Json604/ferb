@@ -509,10 +509,9 @@ impl Inner {
         let text = match failure {
             // ORCH-703: the owner reads what happened, never a validator's words (they stay in the journal above)
             Failure::PlanRejected(_) => PLAN_UNUSABLE.to_string(),
-            Failure::Worker(ferb_worker::Error::Stalled { .. }) => SILENT.replace(
-                "{minutes}",
-                &ferb_py::value::py_str(&json!(self.deps.stall_s / 60.0)),
-            ),
+            Failure::Worker(ferb_worker::Error::Stalled { .. }) => {
+                crate::words::silent(self.deps.stall_s / 60.0)
+            }
             Failure::Worker(e @ ferb_worker::Error::Service(s))
                 if s.account == "usage_limit" || s.account == "signed_out" =>
             {
@@ -1538,6 +1537,13 @@ impl Inner {
                 format!("reminder_cancels {}", repr(&rc.id)),
                 rc.quote.clone(),
             )
+        }));
+        // decision: ORCH-803 — a repeating reminder's end is his words, as a schedule's is
+        quotes.extend(out.timers.iter().enumerate().filter_map(|(i, t)| {
+            t.repeat
+                .as_ref()
+                .and_then(|r| r.until.as_ref())
+                .map(|u| (format!("timers[{}] until", first + i), u.quote.clone()))
         }));
         quotes.extend(out.conversation_changes.iter().map(|c| {
             (

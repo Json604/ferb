@@ -1136,3 +1136,14 @@ rule = "For PRM-398, PRM-401. concierge.md: a reminder that repeats is set_remin
 why = "Live probe F9 (12 questions nothing forced: \"What year is your flight on 14 December?\", \"Which three sites should I compare…?\", \"What should I name the CSV, and where should I save it?\"), F6, F8, R27."
 paths = ["engine/runtime/orchestrator/prompts/concierge.md", "engine/crates/ferb-gateway/src/catalog_additions.json"]
 untestable = "Prompt text: TEST-500 keeps exact prompt text out of the offline tests; a replay or the owner's live check shows it."
+
+[PRM-404]
+title = "The front door names chat.ask, asks only between readings it can name, and promises nothing"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "For PRM-398, PRM-401, PRM-403 (PRM-386's ask line unchanged). concierge.md names the question tool chat.ask; two readings are two it can name from the message, the conversation or the records, and a name only an app or the web settles goes to the task as said (the worker asks if several fit); a time with no day is the next one; a reminder is once unless he says it repeats and ends only where he ends it; a moment FERB can't see isn't his Mac; it never says or promises what code does. Tool texts say the same."
+why = "Live probe 2026-12-02, second run: 11 needless questions (R05, R15, W16, H03, H17, Q16, Q17, M04, R20, H38) and W07, W12, R24, S17 (journal 352); no slang, typo or language rule."
+paths = ["engine/runtime/orchestrator/prompts/concierge.md", "engine/crates/ferb-gateway/src/catalog_additions.json", "engine/crates/ferb-supervisor/src/flow/turn/front_door.rs"]
+evidence = "Measured sizes: front_door_input fixed part 21,855 -> 22,348 o200k tokens, fixed_part 56,599 -> 58,365 characters; guards updated (journal 352)."
+untestable = "Prompt text: TEST-500 keeps no wording tests; the owner's live check LIVE-1260 shows it."

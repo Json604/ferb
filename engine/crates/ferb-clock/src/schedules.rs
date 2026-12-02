@@ -136,14 +136,24 @@ pub fn watch_met(status: &str, met: Option<bool>) -> bool {
     met == Some(true) && FINISHED.contains(&status)
 }
 
-/// `clock_minutes` (`schedules.py:105`): "HH:MM" (24-hour) as minutes after midnight.
+/// `clock_minutes` (`schedules.py:105`): "HH:MM" (24-hour) as minutes after midnight. decision: ORCH-804 (named
+/// difference from Python, which took only "HH:MM"; live probe 2026-12-02 S17, W10: `times: ["6pm"]` was refused with
+/// these words) — a time as people say it is read too, by `when`'s reader (ORCH-794): "6pm", "7:30 am", "noon", an hour
+/// of 13 to 23 alone; an hour of 1 to 12 alone is morning or evening, refused as Ambiguous in these words.
 pub fn clock_minutes(text: &str) -> Result<i64, ScheduleError> {
-    clock_parse(text).ok_or_else(|| {
-        bad(format!(
-            "a time of day must be HH:MM (24-hour), not {}",
-            py::repr(text)
-        ))
-    })
+    if let Some(m) = clock_parse(text) {
+        return Ok(m);
+    }
+    let said = format!(
+        "a time of day must be HH:MM (24-hour), not {}",
+        py::repr(text)
+    );
+    match when::spoken(text, &said)? {
+        Some(t) => Ok(
+            i64::from(chrono::Timelike::hour(&t)) * 60 + i64::from(chrono::Timelike::minute(&t))
+        ),
+        None => Err(bad(said)),
+    }
 }
 
 /// `CLOCK.fullmatch`: `\s*([01]?\d|2[0-3]):([0-5]\d)\s*`.
@@ -1170,6 +1180,24 @@ fn planned(
     })
 }
 
+/// ORCH-804: the soonest of `times` still to come (each today's when it is after `now`, else tomorrow's), in `zone`.
+fn soonest_of(times: &[String], now: &Time, zone: &Zone) -> Result<Time, ScheduleError> {
+    let local_now = zone.local(now);
+    let today = local_now.date_naive();
+    let mut soonest: Option<Time> = None;
+    for t in times {
+        let at = time_of(clock_minutes(t)?);
+        let day = if today.and_time(at) > local_now.naive_local() {
+            today
+        } else {
+            py::date_plus(today, 1)?
+        };
+        let next = zone.wall(day, at)?;
+        soonest = Some(soonest.map_or(next, |s| if next < s { next } else { s }));
+    }
+    soonest.ok_or_else(|| bad("say the time of day it runs"))
+}
+
 /// `plan_new` (`schedules.py:488`): a new schedule from the planner's fields; code computes its first run, its end
 /// and its timing. `zone`: the Mac's (Python's `local_zone()`).
 pub fn plan_new(spec: &Spec, now: &Time, seed: &str, zone: &Zone) -> Result<Plan, ScheduleError> {
@@ -1193,6 +1221,12 @@ pub fn plan_new(spec: &Spec, now: &Time, seed: &str, zone: &Zone) -> Result<Plan
             .filter(|m| *m > 0)
             .ok_or_else(|| bad("a repeating interval must be positive"))?;
         py::plus_us(&py::utc(now), every * py::US_PER_MINUTE)?
+    } else if unsaid && !spec.times.is_empty() {
+        // decision: ORCH-804 (fixed against Python, which asked "say when"; live probe 2026-12-02 S05, S17, W10:
+        // "every day at 9am" given as times ["9:00 AM"] and no when was sent back to ask the owner a time he gave) —
+        // a schedule whose times say when it runs and whose when says nothing first runs at the soonest of them still
+        // to come; its rule then puts it on its days below
+        soonest_of(&spec.times, now, zone)?
     } else {
         when::resolve(&spec.when, now, zone)?
     };

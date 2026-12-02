@@ -469,17 +469,20 @@ fn measured() -> (usize, usize, usize) {
 // lacked, at the Mac, the screen, several messages, first person, a question only through ask; the front tools'
 // field texts 13,038 -> 13,412: each field's form and rule where it acts, the contradictions with code fixed); round 2
 // (journal 348: a repeating reminder, a secret for a service, folders, what code or the worker settles, dates as said;
-// set_reminder's repeat fields and the secrets' and folders' descriptions): 21,855 (instructions 4,061, tools 13,730)
-const FIXED_GUARD: usize = 22_700;
+// set_reminder's repeat fields and the secrets' and folders' descriptions): 21,855 (instructions 4,061, tools 13,730);
+// journal 352 (PRM-404, ORCH-803, ORCH-804: chat.ask named, a name the worker finds, a time with no day, a reminder's
+// end, a moment FERB can't see; set_reminder's until, a schedule's times as said, an edit's one run): 22,348
+// (instructions 4,274, tools 14,010)
+const FIXED_GUARD: usize = 23_200;
 // 2026-11-30: 6,904 with concierge.md's quick-action, hand-off and ask lines (PRM-395..397); 2026-12-02: 7,540, after
 // the owner's replay the same day 7,572 (code says what each accepted call did; the ask line's own rules); ORCH-788:
-// 7,963; round 2 (journal 348): 8,125
-const OWN_GUARD: usize = 8_500;
+// 7,963; round 2 (journal 348): 8,125; journal 352: 8,338
+const OWN_GUARD: usize = 8_700;
 // ORCH-776, ORCH-777 (2026-11-30): 19,088 with the seven quick tools and the described optional fields; ORCH-778
 // (2026-12-01): 22,199 with round two's thirteen (files, opening apps and links, a tab's media); 2026-12-02: 22,993,
 // after the owner's replay the same day 23,005, the guard about 500 above it as before; ORCH-788: 23,770; round 2
-// (journal 348): 24,250
-const TURN_GUARD: usize = 24_750;
+// (journal 348): 24,250; journal 352: 24,743
+const TURN_GUARD: usize = 25_250;
 
 // decision: ORCH-726
 // decision: PRM-391

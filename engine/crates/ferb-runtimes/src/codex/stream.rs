@@ -1850,6 +1850,17 @@ async fn event_loop(run: &Arc<CodexRun>, y: &mut Yielder) -> Result<(), Exit> {
                 ))
                 .await?;
                 progress = false;
+            } else if (listing || own_read) && method == "item/completed" {
+                // decision: RUN-506 — a call of Codex's own resource tools (they pass, RUN-426, RUN-496) is recorded:
+                // the shared run writes it to the trace (model.builtin_call), so a run that went to them shows it
+                y.emit(event(
+                    K::Progress,
+                    json!({"builtin": {"tool": tool, "server": server,
+                        "arguments": get(&item, "arguments")?.cloned(),
+                        "status": get(&item, "status")?.cloned()}}),
+                ))
+                .await?;
+                progress = false;
             }
             if kind_is("contextCompaction") && method == "item/completed" {
                 let (before, window) = {

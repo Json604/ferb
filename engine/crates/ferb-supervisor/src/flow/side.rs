@@ -119,7 +119,7 @@ impl Inner {
 
     /// `reminder_time` with the rule a repeating reminder keeps (ORCH-795): its first time worked out as a schedule's
     /// first run is (`plan_new`: on its rule, an interval with no start one interval from now), so the one place that
-    /// times a schedule times it too.
+    /// times a schedule times it too. ORCH-803: with its end, worked out as a schedule's (`when::end_at`).
     #[allow(clippy::type_complexity)]
     pub(super) fn reminder_plan(
         &self,
@@ -127,7 +127,11 @@ impl Inner {
         now: &Time,
         present: bool,
     ) -> Result<
-        (Time, Option<Time>, Option<ferb_clock::schedules::Rule>),
+        (
+            Time,
+            Option<Time>,
+            Option<(ferb_clock::schedules::Rule, Option<Time>)>,
+        ),
         ferb_clock::when::WhenError,
     > {
         let zone = self.deps.clock.zone();
@@ -140,10 +144,14 @@ impl Inner {
                 weekday: rep.weekday.clone(),
                 every_minutes: rep.every_minutes,
                 when_active: present,
+                until: rep
+                    .until
+                    .as_ref()
+                    .map(|u| super::schedules_chat::clock_when(&u.when())),
                 ..Default::default()
             };
             return match ferb_clock::schedules::plan_new(&spec, now, "reminder", &zone) {
-                Ok(plan) => Ok((plan.first, plan.return_after, Some(plan.rule))),
+                Ok(plan) => Ok((plan.first, plan.return_after, Some((plan.rule, plan.until)))),
                 Err(ferb_clock::schedules::ScheduleError::When(e)) => Err(e),
                 Err(ferb_clock::schedules::ScheduleError::Invalid(m)) => {
                     Err(ferb_clock::when::WhenError::Invalid(m))
@@ -379,8 +387,9 @@ impl Inner {
                 }
             };
             // decision: ORCH-795 — a reminder that repeats keeps its rule; code books each next one as it fires
-            if let Some(rule) = &rule {
-                if let Err(e) = self.timers(|s| s.set_rule(&t.id, rule)) {
+            // (ORCH-803: until its end, kept with it)
+            if let Some((rule, until)) = &rule {
+                if let Err(e) = self.timers(|s| s.set_rule(&t.id, rule, until.as_ref())) {
                     self.journal(
                         "timer.refused",
                         json!({"why": format!("its repeat wasn't kept: {e}")}),
@@ -430,15 +439,20 @@ impl Inner {
         let zone = self.deps.clock.zone();
         let now = self.deps.clock.now();
         let active = |t: &Timer| self.timers(|s| s.when_active(&t.id)).unwrap_or(false);
-        // decision: ORCH-795 — a reminder that repeats is said with its repeat (and its card carries it)
+        // decision: ORCH-795 — a reminder that repeats is said with its repeat (and its card carries it); ORCH-803: and
+        // its end, after its first time
         let repeats = |t: &Timer| -> Option<String> {
-            self.timers(|s| s.rule_of(&t.id))
-                .ok()
-                .flatten()
-                .map(|r| r.describe())
+            self.timers(|s| s.repeats_said(&t.id, &zone)).ok().flatten()
         };
-        let line_of = |t: &Timer| match repeats(t) {
-            Some(how) => crate::lines::repeating_line(&facts(t), &how, &zone),
+        let line_of = |t: &Timer| match self.timers(|s| s.rule_of(&t.id)).ok().flatten() {
+            Some(rule) => {
+                let end = self
+                    .timers(|s| s.until_of(&t.id))
+                    .ok()
+                    .flatten()
+                    .map(|u| ferb_clock::schedules::until_said(&u, &zone));
+                crate::lines::repeating_line(&facts(t), &rule.describe(), end.as_deref(), &zone)
+            }
             None => reminder_line(&facts(t), active(t), Some(&now), &zone),
         };
         for t in &set {

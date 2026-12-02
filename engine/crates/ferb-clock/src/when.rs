@@ -271,6 +271,20 @@ fn spoken_clock(text: &str) -> Option<NaiveTime> {
     NaiveTime::from_hms_opt(h % 12 + if pm { 12 } else { 0 }, m, 0)
 }
 
+/// decision: ORCH-804 (ORCH-794's reader, for a schedule's `times`) — a clock time as people say it and not as "HH:MM":
+/// "6pm", "7:30 am", "noon", or an hour of 13 to 23 alone; an hour of 1 to 12 alone is morning or evening
+/// (Ambiguous, in `said`'s words); None for anything else (the caller keeps its own words for it).
+pub fn spoken(text: &str, said: &str) -> Result<Option<NaiveTime>, WhenError> {
+    if let Some(t) = spoken_clock(text) {
+        return Ok(Some(t));
+    }
+    match bare_hour(text) {
+        Some(h @ 13..=23) => Ok(NaiveTime::from_hms_opt(h, 0, 0)),
+        Some(1..=12) => Err(WhenError::Ambiguous(said.to_string())),
+        _ => Ok(None),
+    }
+}
+
 /// A bare hour written alone ("7", "17"): its number.
 fn bare_hour(text: &str) -> Option<u32> {
     let t = text.trim();

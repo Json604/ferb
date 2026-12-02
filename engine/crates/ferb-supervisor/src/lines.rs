@@ -266,15 +266,17 @@ pub fn reminder_line(timer: &TimerFacts, present: bool, now: Option<&Time>, zone
 }
 
 /// decision: ORCH-795 — a reminder that repeats, as it is set: how it repeats (the rule's own words, "every Monday at
-/// 09:00"), then its first time, then what it says.
-pub fn repeating_line(timer: &TimerFacts, how: &str, zone: &Zone) -> String {
+/// 09:00"), then its first time, then what it says. ORCH-803: its end after its first time ("until Fri 04 Dec", as a
+/// schedule's end is said), when it has one.
+pub fn repeating_line(timer: &TimerFacts, how: &str, until: Option<&str>, zone: &Zone) -> String {
     let what = if timer.kind == "timer" {
         "Timer"
     } else {
         "Reminder"
     };
+    let end = until.map(|u| format!(", {u}")).unwrap_or_default();
     format!(
-        "⏰ {what} set for {how}, first on {}: {}",
+        "⏰ {what} set for {how}, first on {}{end}: {}",
         fmt(&zone.local(&timer.fire_at), "%a %d %b %H:%M"),
         timer.message
     )

@@ -201,12 +201,13 @@ fn each_front_tool_takes_the_matching_part_of_the_answer_form() {
                     }
                 }
             }
-            // decision: ORCH-795 — a reminder's repeat is set_reminder's own (the front door reads it beside the form)
+            // decision: ORCH-795 — a reminder's repeat is set_reminder's own (the front door reads it beside the form);
+            // ORCH-803 its end too
             if let Some(timer) = own
                 .pointer_mut("/properties/timers/items/properties")
                 .and_then(Value::as_object_mut)
             {
-                for extra in ["repeat", "weekday", "every_minutes"] {
+                for extra in ["repeat", "weekday", "every_minutes", "until"] {
                     timer.shift_remove(extra);
                 }
             }

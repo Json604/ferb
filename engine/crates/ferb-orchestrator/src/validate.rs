@@ -1340,6 +1340,16 @@ api!(
     remember_to
 );
 api!(
+    "ScheduleUntil",
+    ScheduleUntil,
+    schedule_until_validate,
+    schedule_until_validate_json,
+    dump_schedule_until,
+    dump_json_schedule_until,
+    s_until_from,
+    s_until_to
+);
+api!(
     "ScheduleChange",
     ScheduleChange,
     schedule_change_validate,
@@ -1974,17 +1984,19 @@ fn timer_to(m: &TimerRequest) -> Py {
     ];
     // ORCH-795: only a repeating reminder carries its repeat; every other dump is Python's, byte for byte
     if let Some(r) = &m.repeat {
-        fields.push((
-            "repeat",
-            dict(vec![
-                ("repeat", ps(&r.repeat)),
-                ("weekday", pos(&r.weekday)),
-                (
-                    "every_minutes",
-                    r.every_minutes.map_or(Py::None, |n| Py::Int(n.to_string())),
-                ),
-            ]),
-        ));
+        let mut repeat = vec![
+            ("repeat", ps(&r.repeat)),
+            ("weekday", pos(&r.weekday)),
+            (
+                "every_minutes",
+                r.every_minutes.map_or(Py::None, |n| Py::Int(n.to_string())),
+            ),
+        ];
+        // ORCH-803: only one with an end carries it
+        if let Some(u) = &r.until {
+            repeat.push(("until", s_until_to(u)));
+        }
+        fields.push(("repeat", dict(repeat)));
     }
     dict(fields)
 }

@@ -671,6 +671,34 @@ async fn tool_events_reach_the_caller_in_order_with_both_phases() {
     assert_eq!(r.tool_events[1]["error"], false);
 }
 
+/// RUN-506 (live probe 2026-12-02: front-door turns of 6 to 13 model calls FERB never saw, on Codex's own resource
+/// tools): a runtime's own tool the run called is written to the trace as a `model.builtin_call` span under the
+/// call, with what the runtime reported; the run goes on to its answer, and nothing is a tool event of FERB's.
+// decision: RUN-506
+#[tokio::test(start_paused = true)]
+async fn a_runtimes_own_tool_call_is_written_to_the_trace() {
+    let builtin = json!({"tool": "list_mcp_resources", "server": "codex", "arguments": {},
+                         "status": "completed"});
+    let r = run_with(Setup::new(
+        true,
+        vec![
+            event(RuntimeEventKind::Progress, json!({"builtin": builtin})),
+            event(RuntimeEventKind::Progress, json!({})),
+            text("Here."),
+            event(RuntimeEventKind::Final, json!({"text": "Here."})),
+        ],
+    ))
+    .await;
+    assert_eq!(r.out.as_deref().unwrap(), "Here.");
+    let started = r.started("model.builtin_call");
+    assert_eq!(started.len(), 1, "{:#?}", r.log);
+    assert_eq!(r.log[started[0]][1]["parent_id"], "span-turn");
+    let finished = r.finished_with("tool");
+    assert_eq!(finished.len(), 1, "{:#?}", r.log);
+    assert_eq!(finished[0].1["output"], builtin);
+    assert!(r.tool_events.is_empty(), "{:?}", r.tool_events);
+}
+
 /// The front door's hand-off: a completed, accepted call of `ends_on` is the answer. The stream is read no further,
 /// the call returns with which call ended it, its arguments and the text before it, while the program is still
 /// closing (the switch off: the call itself is the answer); the close, RUN-477's usage and `model.close` follow

@@ -1427,9 +1427,10 @@ async fn reminders_list(st: Rc<State>, _p: Params) -> HandlerResult {
             if let (true, Some(c)) = (t.kind == "timer", t.created_at.as_ref()) {
                 row["started"] = json!(py::iso(c));
             }
-            // decision: ORCH-795 — a reminder that repeats says how, for the owner's list (a field only it carries)
-            if let Ok(Some(rule)) = timers.rule_of(&t.id) {
-                row["repeats"] = json!(rule.describe());
+            // decision: ORCH-795 — a reminder that repeats says how, for the owner's list (a field only it carries);
+            // ORCH-803: and until when
+            if let Ok(Some(said)) = timers.repeats_said(&t.id, &st.clock.zone()) {
+                row["repeats"] = json!(said);
             }
             row
         })

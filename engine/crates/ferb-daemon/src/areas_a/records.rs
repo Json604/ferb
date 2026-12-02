@@ -23,9 +23,10 @@ pub fn reminder_rows(st: &State) -> Vec<Map<String, Value>> {
             let mut row = crate::shared::object(json!({"id": t.id, "kind": t.kind,
                                          "name": timer_label(t), "message": t.message,
                                          "at": py::iso(&t.fire_at)}));
-            // decision: ORCH-795 — a reminder that repeats says how (only one that repeats carries the field)
-            if let Ok(Some(rule)) = timers.rule_of(&t.id) {
-                row.insert("repeats".into(), json!(rule.describe()));
+            // decision: ORCH-795 — a reminder that repeats says how (only one that repeats carries the field);
+            // ORCH-803: and until when
+            if let Ok(Some(said)) = timers.repeats_said(&t.id, &st.clock.zone()) {
+                row.insert("repeats".into(), json!(said));
             }
             row
         })

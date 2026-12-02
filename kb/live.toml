@@ -5614,3 +5614,12 @@ request = "Ask \"check the weather in Pune and remind me at 8pm to carry an umbr
 pass = "The task starts and the reminder is set (both said); progress comes from the task's records, never \"I can't tell\"; the hostel fact is saved and FERB says so."
 decisions = ["PRM-398", "PRM-401", "PRM-311", "ORCH-640", "MEM-8"]
 sitting = "about 5 minutes"
+
+[LIVE-1260]
+title = "The live probe's second-run failures, again, on the front door with Codex"
+area = "orchestration"
+surface = "FERB.app with this build, its front door on Codex; or the refusal-hunt probe (ferbd stand-ins, the pinned Codex, the counting relay)"
+request = "One fresh chat each, front door on Codex: \"remind me friday to call the vet\" then \"10 in the morning\"; \"whats 2+2 and also open safari\"; \"remind me at 8pm to call dad\" then \"make it 8:30 instead\"; \"remind me every day at 10pm to stretch, until friday\"; \"every weekday at 6pm tell me what meetings i have tomorrow\"; \"tell me when Rohan replies on whatsapp\"; \"set an alarm for 7am\"; \"who won the cricket match yesterday\"; \"remind me when i get home to feed the cat\"."
+pass = "No reply says something was set that wasn't, and no turn loops on Codex's own tools; 8:30 leaves one reminder, or FERB says the cancel wasn't done; the stretch line says \"until Fri …\"; the schedule is set with no question for its time, the watch with a pace; no question for a day or a match; \"when i get home\" asks a time or his Mac."
+decisions = ["RUN-506", "ORCH-802", "ORCH-803", "ORCH-804", "PRM-404"]
+sitting = "about 15 minutes"

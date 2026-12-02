@@ -18877,3 +18877,139 @@ are stand-ins; `ps` parsing tested on text), the TCC attribution with a real per
 inspector's one-second look, a real FERB.app update under live tabs (the composed daemon's stop and start stand in).
 The terminal tests wait on real processes (bounded waits), not an injected clock; the grant's times are on the injected
 clock.
+
+## 2026-12-03 · 352 · The live probe's second run: only FERB's tools on Codex, a refused cancel kept open, a repeating reminder's end, a schedule's times as said, fewer forced questions (RUN-506, ORCH-802..804, PRM-404)
+
+Numbered by an agent as the next free at its HEAD (349) plus 3, since 349-351 are other agents'; the coordinator
+renumbers on merge. The decision ids are drafts (refusal-hunt/after-kb-drafts.toml), all agent rulings.
+
+**Why.** The live probe's second run (refusal-hunt/live-probe-after.md, an agent's report; 209 messages through
+FERB.app's pinned Codex on gpt-5.6-luna; right 126 -> 154, needless questions 32 -> 11) left six groups of failures.
+Each claim below was checked against the code at the line it cites and the run's records (after/raw) before it was
+built; "inferred" says where it wasn't.
+
+**What.**
+- RUN-506 (probe A: W07, S07, R13, R27, H05, Q22, 14 of 209 turns with 6-13 model calls FERB never saw). Verified:
+  codex/mod.rs BASE_TOOLS let request_user_input and the three MCP-resource tools pass the catalog check, and
+  stream.rs's item gate let a resource call through with no record; W07's second turn (raw/W07.json) made one FERB call
+  (about.read), no set_reminder and no timer row, and replied "I'll remind you Friday at 10:00 AM to call the vet."
+  Codex's source at tag rust-v0.166.0 (read, not built): request_user_input is registered unless
+  `tools.experimental_request_user_input.enabled` is false (core/src/config/mod.rs
+  `resolve_experimental_request_user_input_enabled`; core/src/tools/spec_plan.rs `add_core_utility_tools`), and outside
+  Plan mode its handler answers "request_user_input is unavailable in Default mode" itself
+  (handlers/request_user_input_spec.rs), so FERB never saw the question; the resource tools are added whenever a thread
+  has an MCP server (spec_plan.rs `add_mcp_resource_tools`), so with FERB's required server (RUN-505) they can't go, and
+  their descriptions come from the model catalog (`model_messages.tools.mcp_resources`, `ToolMessage.description`
+  replaces the built-in text). Measured on the pinned binary with journal 347's lab (copied to scratchpad/after-lab: the
+  app-server driven as FERB does, a stand-in `ferb mcp`, a fake Responses upstream on 127.0.0.1, sandbox-exec loopback
+  only, an invented key, no model call): with the setting, a fresh thread's request carried list_mcp_resources,
+  list_mcp_resource_templates, read_mcp_resource and mcp__ferb.chat_ask (without it, request_user_input too); a resumed
+  template thread the same; the warm-up thread (FERB's server off) none; the catalog's line replaced the three
+  descriptions. Code: every Codex command line carries `QUESTION_TOOL_OFF` (front door, planner, worker, checker,
+  warm-up); request_user_input is out of BASE_TOOLS, so a request that still offers it fails the catalog check before
+  any text (fail closed); `write_locked_catalog` gives each model's resource tools `RESOURCE_TOOL_LINE`
+  (`resource_tool_lines`); a completed resource call is a progress event carrying the call, which ferb-worker's shared
+  run writes as a `model.builtin_call` span under the call (any runtime that reports one; the trace's approach_decisions
+  holds model.* spans). concierge.md names the question tool chat.ask where it said "ask" (that "Call ask" read as
+  request_user_input is inferred, not measured).
+  - Not built: code that keeps a reply from claiming a reminder or task no accepted call made. Checked: in W07 code's
+    line was missing because nothing was accepted, and the model's own text stood in. Code can't tell such a claim from
+    other text without reading its words, which rule 4 rules out (a word list deciding content); the one structural
+    trigger at hand (a turn that answers FERB's open question and ends with no call) also fires on "never mind" and on
+    unrelated chat, each then a withdrawn reply and a second model call. The cause in W07 (Codex answering its own
+    question tool) is off; concierge.md's After a call says "never say it yourself, nor that it will be done … with no
+    accepted call, nothing was done" (PRM-312's meaning).
+- ORCH-802 (probe B, R22). Verified in raw/R22.json: the second call (the cancel's id one character short, the timer's
+  quote over two messages) was refused whole, the third (the timer alone) accepted, and front_door.rs `front_call`'s
+  `front.open.retain(|(tl, _, _)| tl != tool)` closed the refused cancel with it; the run ended with no text of its own,
+  so nothing was said and 20:00 and 20:30 both stayed set. Now an open entry closes only when a later call carries it
+  again (`OpenEntry::carried_by`: the same tool and list, and the same quote, own words or id), and a side call accepted
+  while one stays open tells the model once ("Not taken yet from this message: reminder_cancels “make it 8:30 instead”.
+  Send it again fixed if his words give what it needs; else FERB tells him it wasn't done."); the run is then told, so
+  code says what stays open with its lines (ORCH-797's not_done).
+- ORCH-803 (probe C, R26). Verified: TimerRequest's repeat had no end (models.rs) and set_reminder's schema none
+  (catalog_additions.json). set_reminder's timers take until, a schedule's end (quote and only what he said), only on a
+  reminder that repeats (else refused at the call); its quote is checked with the side entries' (turn.rs), its end is
+  worked out at the call (`when::end_at`, refused with when_fix's line) and kept beside the rule (timer_rules.rule_json
+  gains `until`, which `Rule::from_json` leaves; no migration). `Timers::book_next` books nothing past it and drops the
+  rule. Code's line, the reminders list's `repeats` and the planner's facts say "until Fri 04 Dec" (`until_said`, as a
+  schedule's end). A timer's dump carries its end only when it has one (every other dump is Python's).
+- ORCH-804 (probe D: S04, S05, S17, W10). Verified: schedules.rs `clock_minutes` took only HH:MM ("a time of day must be
+  HH:MM (24-hour), not '6pm'"); `plan_new` resolved an empty when ("say when: …") though times named the time, and
+  `when_fix` made that "ask the owner what time they mean". Now `clock_minutes` reads a time as said with when's reader
+  (`when::spoken`: "6pm", "7:30 am", "noon", an hour of 13-23 alone; 1-12 alone Ambiguous in clock_minutes' own words;
+  HH:MM as Python, the recurrence fixture's cases unchanged); a schedule with times and an empty when first runs at the
+  soonest of them still to come (`soonest_of`), then on its rule's days; a watch with no when and no interval goes back
+  for repeat every with every_minutes, never to ask a start time (schedules_chat.rs `problems`). S09 ("every monday
+  morning", no clock time) still asks: a fuzzy word his stored preference or he settles (PRM-312), counted right by the
+  probe.
+- PRM-404 (probe E and F). concierge.md: chat.ask named; "Two readings are two you can name from the message, the
+  conversation or the records: ask. Who or which a name means in an app or on the web that these don't show (a contact,
+  the account they're signed in to, a store, a match, a place) is found while doing the work: hand it off as they said
+  it; the worker asks, naming each, if several fit." (H03, H17, Q16, Q17, M04; PRM-386's ask line unchanged, and a name
+  the records show twice is still asked); in the reminders section, a time with no day is the next to come, passed
+  alone, never asked which day (R05, W16; it was said only under Asking), one tied to a date or time it has is worked
+  out (R15, PRM-402), a reminder is once unless his words say it repeats and ends only where they end it (R20, R26), a
+  moment FERB can't see (getting home) isn't his Mac: ask a time or the Mac (R24); a repeating reminder is what he may
+  call a schedule (W12); After a call as above. Tool texts: set_reminder's until; chat.schedule's times as said, the
+  first run the soonest; an edit's request never a note about one run ("FERB can't skip or move a single run, so say
+  that", S17); when_fix's lines name (chat.ask). PRM-393's owner-approved sentence changes only in the tool's name
+  ("With chat.ask, the question stays in the question field").
+- Probe G, H18 (seen on the way): words.rs SILENT wrote "{minutes:g}" and turn.rs `failed` replaced "{minutes}", so the
+  owner read the placeholder. `words::silent` fills it as Python's `format(x, "g")` (`py_g`).
+
+**Not done, and why.** A line in a resource call's own answer: Codex's listing of every server drops a server's error
+(codex-mcp connection_manager/resources.rs `list_all_resources`), so only a made-up resource from FERB's bridge could
+carry one there; the tools' descriptions carry it instead, and the bridge stays as recorded (mcp.json's "Method not
+found"). H38 ("What would you like me to do with …?" as a reply): the rule that a question goes through chat.ask was
+already there; nothing general to add. S17: FERB has no change that skips one run; adding one is a feature (the
+owner's), so the model now says so instead of rewriting the instructions. Probe G's other items (Codex's raw error
+shown, R09's year, M13's login_origin line, W14/M08 said twice) were not in this brief. Why the loops rose from 3 to 14
+turns is not known (the probe inferred the "ask" naming).
+
+**Owner lines** (for the owner's approval). New: a repeating reminder with an end, "⏰ Reminder set for every day at
+22:00, first on Wed 02 Dec 22:00, until Fri 04 Dec: stretch"; the reminders list's repeats "every day at 22:00, until
+Fri 04 Dec". Fixed, same words: "I stopped because nothing came back from the service I think with for 3 minutes. Send
+it again and I'll try once more." Now reached in R22's case (ORCH-797's, not new): "I couldn't do this part of your
+message: “make it 8:30 instead”. Could you ask for it again?"
+
+**Size.** concierge.md 10,374 -> 11,208 characters. FERB's o200k estimate (front_door_input): the fixed part 21,855 ->
+22,348 tokens (+493: instructions 4,061 -> 4,274, tool texts 13,730 -> 14,010, of which set_reminder's until is most),
+an ordinary turn 24,250 -> 24,743 (+493 input tokens a message, in the cached fixed part); guards 23,200, 8,700 and
+25,250 (measured plus the usual margins). fixed_part.rs: the front door 56,599 -> 58,365 characters, ceiling 61,300.
+Outside FERB's estimate, every Codex request loses request_user_input's schema and carries one short line in place of
+Codex's three resource-tool descriptions.
+
+**Named differences (ENG-6).** ferb-runtimes tests/codex.rs `only_ferbs_tools` on all 63 recordings: the two arguments
+after the skills settings, each model's resource lines in the locked catalog, and the recorded call on "Codex's own
+resource listings pass" (its fifth event). tests/codex_spare.rs: the tool-less request's stand-in is a resource listing
+(request_user_input is off).
+
+**Evidence.** New tests, each shown failing with its fix turned off (one build with every fix off, then the files put
+back byte for byte; scratchpad/after-edits/sabotage.py): ferb-runtimes codex_spare
+codex_offers_no_question_tool_of_its_own (the fake plays the pinned Codex: its own question tool unless the command line
+turns it off; and a Codex that offers it anyway ends the run before any text); codex codex_matches_python with
+`only_ferbs_tools` (the setting is in 51 of the 63 recordings' command lines; off alone, the catalog lines make 3 differ
+and the listing's record 1); ferb-worker close_after a_runtimes_own_tool_call_is_written_to_the_trace; ferb-supervisor
+front_door a_refused_cancel_stays_open_until_a_call_carries_it_again (off: no note to the run, nothing said, two
+reminders) and a_repeating_reminder_ends_where_his_words_end_it; units a_silent_turns_line_says_its_minutes (off: "for
+{minutes:g} minutes"); ferb-clock stores a_repeating_reminder_stops_at_its_end and spoken
+a_schedules_times_as_people_say_them_set_its_first_run; ferbd front_door_schedules (new file, 2 tests, the composed
+daemon with the stand-ins). Then: ferb-clock, ferb-orchestrator, ferb-runtimes, ferb-worker, ferb-supervisor,
+ferb-daemon and ferb-gateway whole, 166 binaries, 1,066 passed, 0 failed, 1 ignored; ferbd catalog_mcp 2,
+every_tool_through_the_program 2, fixed_part 1, front_door_replay 10, front_door_schedules 2, owner_lines 2, save_login
+1, tools_context 7; after the last edits ferb-clock, ferb-runtimes and ferb-worker whole again with front_door, units,
+front_door_input, front_door_schedules and fixed_part (40 binaries, 253 passed); none failed. cargo fmt --all --check;
+clippy --all-targets -D warnings -D clippy::significant_drop_in_scrutinee on ferb-clock, ferb-orchestrator,
+ferb-runtimes, ferb-worker, ferb-supervisor, ferb-daemon, ferb-gateway and ferbd; git diff --check. Not run: the whole
+workspace (`gate.sh test`), chat_replay and the rest of ferbd's tests.
+
+**Unverified.** No model ran on any of it: whether the front door now stays on FERB's tools, asks less and sets the end,
+the pace and the first run as tested is the probe's rerun (LIVE-1260, draft) or the owner's. The Codex setting and the
+catalog lines were measured on the pinned binary against a fake upstream with an API-key provider (journal 347's lab),
+not on FERB's ChatGPT provider; whether a model given the new descriptions still calls the resource tools is unmeasured.
+FERB.app doesn't show reminders.list's `repeats` (journal 348). A repeating reminder's end runs end to end in no one
+test (the front-door test stops at its rule and line; the store test books its nexts). The schedule tests run in ferbd's
+composed daemon with the stand-ins; the supervisor's test world has no schedules port, so R22's fixed cancel (a third
+call that carries it) is shown closing only for a reminder resent with new words. The kb records are drafts; the code
+cites RUN-506 and ORCH-802..803, which `kb check` refuses until they are recorded.

@@ -576,6 +576,19 @@ pub fn problems(ctx: &Ctx<'_>, entry: &Entry) -> Vec<String> {
                  starts."
             )]
         }
+        // decision: ORCH-804 (live probe 2026-12-02 S04: "tell me when Rohan replies on whatsapp", a watch with no
+        // repeat and no when, was sent back to ask the owner what time to start) — a watch looks again and again until
+        // it's met: how often is the call's, never a time to ask him
+        Err(ferb_clock::schedules::ScheduleError::When(w))
+            if w.unsaid()
+                && matches!(entry, Entry::New(s) if s.watch == "until_met" || s.watch == "standing") =>
+        {
+            return vec![format!(
+                "{what}: {w}. A watch looks again and again: repeat every with every_minutes (how often to look, from \
+                 their words or a pace that fits what it watches); its first look is one interval from now, so when \
+                 stays empty unless they said when to start."
+            )]
+        }
         Err(ferb_clock::schedules::ScheduleError::When(w)) => {
             return vec![format!(
                 "{what}: {w}. {}",

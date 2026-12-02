@@ -61,8 +61,11 @@ const ROLES: [(&str, &str, bool, &str, usize); 4] = [
 // ORCH-788, PRM-401 (journal 348): 15,315 + 18 tools 39,556 = 54,871 (the planner's rules it still lacked; each front
 // field's form and rule where it acts); the ceiling that plus about 5%. Round 2 (journal 348): 15,895 + 18 tools 40,704
 // = 56,599 (a repeating reminder, a secret for a service, folders, what code or the worker settles, dates as said;
-// set_reminder's repeat fields, the secrets' and folders' descriptions); the ceiling that plus about 5%
-const FRONT_DOOR_CEILING: usize = 59_400;
+// set_reminder's repeat fields, the secrets' and folders' descriptions); the ceiling that plus about 5%. Journal 352:
+// 16,729 + 18 tools 41,636 = 58,365 (chat.ask named, a name the worker finds, a time with no day, a reminder's end, a
+// moment FERB can't see; set_reminder's until, a schedule's times as said, an edit's one run); the ceiling that plus
+// about 5%
+const FRONT_DOOR_CEILING: usize = 61_300;
 
 // decision: ORCH-721
 // decision: ORCH-754

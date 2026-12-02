@@ -541,3 +541,27 @@ fn a_conversation_change_is_said_by_who_it_is_with_never_its_id() {
         "Resumed that conversation."
     );
 }
+
+/// Live probe 2026-12-02 H18: the owner read "for {minutes:g} minutes" when a turn's model went silent (`failed` filled
+/// only "{minutes}"); the line says the stall's minutes as Python's `{:g}` wrote them.
+#[test]
+fn a_silent_turns_line_says_its_minutes() {
+    use ferb_supervisor::words::{py_g, silent};
+    assert_eq!(
+        silent(180.0 / 60.0),
+        "I stopped because nothing came back from the service I think with for 3 minutes. Send it again and I'll \
+         try once more."
+    );
+    for (x, want) in [
+        (3.0, "3"),
+        (1.5, "1.5"),
+        (0.5, "0.5"),
+        (2.25, "2.25"),
+        (10.0, "10"),
+        (0.0001, "0.0001"),
+        (0.00001, "1e-05"),
+        (1234567.0, "1.23457e+06"),
+    ] {
+        assert_eq!(py_g(x), want, "{x}");
+    }
+}

@@ -24,6 +24,9 @@ use crate::py::{self, Time};
 /// The longest wait between two looks at the wall clock.
 pub const POLL_S: f64 = 30.0;
 
+/// ORCH-803: the key a repeating reminder's end has in its stored rule (an ISO time, UTC).
+const UNTIL: &str = "until";
+
 /// `recheck_in`: seconds to wait before looking at the wall clock again for something due at `due`.
 pub fn recheck_in(due: &Time, now: &Time) -> f64 {
     py::total_seconds(due, now).clamp(0.0, POLL_S)
@@ -331,14 +334,58 @@ impl<'a> Timers<'a> {
             .optional()?)
     }
 
-    /// decision: ORCH-795 — a reminder that repeats keeps its rule beside it (migration 0071).
-    pub fn set_rule(&self, tid: &str, rule: &crate::schedules::Rule) -> Result<(), TimerError> {
-        let json = serde_json::Value::Object(rule.to_json()).to_string();
+    /// decision: ORCH-795 — a reminder that repeats keeps its rule beside it (migration 0071). ORCH-803: with its end
+    /// when the owner gave one (an `until` beside the rule's own fields, which `Rule::from_json` leaves).
+    pub fn set_rule(
+        &self,
+        tid: &str,
+        rule: &crate::schedules::Rule,
+        until: Option<&Time>,
+    ) -> Result<(), TimerError> {
+        let mut fields = rule.to_json();
+        if let Some(end) = until {
+            fields.insert(UNTIL.into(), serde_json::json!(py::iso(&py::utc(end))));
+        }
+        let json = serde_json::Value::Object(fields).to_string();
         self.db.conn().execute(
             "INSERT OR REPLACE INTO timer_rules (timer_id, rule_json) VALUES (?, ?)",
             params![tid, json],
         )?;
         Ok(())
+    }
+
+    /// ORCH-803: when a repeating reminder stops repeating; None for one with no end (or a one-off).
+    pub fn until_of(&self, tid: &str) -> Result<Option<Time>, TimerError> {
+        let json: Option<String> = self
+            .db
+            .conn()
+            .query_row(
+                "SELECT rule_json FROM timer_rules WHERE timer_id = ?",
+                params![tid],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(json
+            .and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok())
+            .and_then(|v| v.get(UNTIL).and_then(|u| u.as_str()).and_then(py::parse)))
+    }
+
+    /// ORCH-795, ORCH-803: how a reminder repeats, in the rule's own words ("every Monday at 09:00"), with its end
+    /// when it has one ("…, until Fri 04 Dec"); None for a one-off.
+    pub fn repeats_said(
+        &self,
+        tid: &str,
+        zone: &crate::zone::Zone,
+    ) -> Result<Option<String>, TimerError> {
+        let Some(rule) = self.rule_of(tid)? else {
+            return Ok(None);
+        };
+        let mut said = rule.describe();
+        if let Some(end) = self.until_of(tid)? {
+            said.push_str(", ");
+            said.push_str(&crate::schedules::until_said(&end, zone));
+        }
+        Ok(Some(said))
     }
 
     /// ORCH-795: the rule a reminder repeats by; None for a one-off.
@@ -380,6 +427,14 @@ impl<'a> Timers<'a> {
         let Some(next) = next else {
             return Ok(None);
         };
+        // decision: ORCH-803 — past its end it repeats no more: nothing is booked and the rule goes with the last one
+        if self.until_of(&fired.id)?.is_some_and(|end| next > end) {
+            self.db.conn().execute(
+                "DELETE FROM timer_rules WHERE timer_id = ?",
+                params![fired.id],
+            )?;
+            return Ok(None);
+        }
         let tid = format!("tm-{}", (self.ids)());
         let name = self.name_of(&fired.id)?;
         let booked = self.db.transaction(|c| -> Result<bool, TimerError> {

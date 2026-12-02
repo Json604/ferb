@@ -483,6 +483,9 @@ pub struct TimerRepeat {
     pub repeat: String,
     pub weekday: Option<String>,
     pub every_minutes: Option<i64>,
+    /// decision: ORCH-803 (live probe 2026-12-02 R26: "every day at 10pm …, until friday" repeated for ever) — when it
+    /// stops repeating, as the owner's words give it: a schedule's end (quote and only what he said).
+    pub until: Option<ScheduleUntil>,
 }
 
 /// schemas.py:623 `ConversationChange`.

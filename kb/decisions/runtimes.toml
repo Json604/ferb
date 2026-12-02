@@ -1008,3 +1008,13 @@ status = "active"
 rule = "For ORCH-781. The Codex warm-up's thread starts with FERB's tool server off, so the run's thread is its first start; every Codex program that names FERB's server marks it required, so a thread waits for its tools or is refused; a taken ready program whose run can't open its thread is ended (tools_missing) and the message starts fresh, with no failure shown; a front-door Codex request with none of FERB's tools fails before any text reaches the owner. Claude's mcp_set_servers failure is told as tools_missing."
 why = "2026-12-02 12:26:49 (\"when my mac opens\" told reminders need an exact time) and 14:10:58 ran with none of FERB's tools: the warm-up started FERB's server before a token existed and Codex stopped waiting for it; the live probe saw it in 10 of 12 warmed programs, 0 of 28 unwarmed (journal 347)."
 paths = ["engine/crates/ferb-runtimes/src/codex/spare.rs", "engine/crates/ferb-runtimes/src/codex/mod.rs", "engine/crates/ferb-runtimes/src/codex/stream.rs", "engine/crates/ferb-runtimes/src/ready.rs"]
+
+[RUN-506]
+title = "A Codex run offers only FERB's tools and Codex's resource helpers; a call of those is in the trace"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "For RUN-405, RUN-505. Every Codex program FERB starts turns Codex's own question tool off (-c tools.experimental_request_user_input.enabled=false), and a request that still offers it fails the catalog check. Codex's three MCP-resource tools can't be turned off while FERB's server is configured: the locked catalog describes each as not FERB's, returning nothing, and a call of one is written to the trace as a model.builtin_call span."
+why = "Live probe 2026-12-02: 14 of 209 front-door turns made 6-13 model calls FERB never saw; W07 asked through Codex's own request_user_input, which Codex answers itself, then said a reminder was set that wasn't."
+paths = ["engine/crates/ferb-runtimes/src/codex/mod.rs", "engine/crates/ferb-runtimes/src/codex/stream.rs", "engine/crates/ferb-worker/src/worker.rs"]
+evidence = "Measured on the pinned Codex 0.166.0 (journal 347's lab, no model call); ferb-runtimes codex_spare and codex tests, ferb-worker close_after (journal 352)."

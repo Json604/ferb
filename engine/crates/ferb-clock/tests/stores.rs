@@ -734,7 +734,7 @@ fn a_repeating_reminder_books_its_next_one_once() {
         )
         .unwrap();
     let rule = Rule::build("weekly", &first, Some("monday"), None, &Zone::utc(), false).unwrap();
-    timers.set_rule(&t.id, &rule).unwrap();
+    timers.set_rule(&t.id, &rule, None).unwrap();
     let next = timers.book_next(&t).unwrap().expect("the next Monday");
     assert_eq!(py::iso(&next.fire_at), "2026-12-14T09:00:00+00:00");
     assert_eq!(next.message, "Water the plants");
@@ -767,4 +767,43 @@ fn a_repeating_reminder_books_its_next_one_once() {
         .map(|p| p.id)
         .collect();
     assert!(to_come.contains(&next.id) && !to_come.contains(&after.id));
+}
+
+// decision: ORCH-803 (live probe 2026-12-02 R26: "every day at 10pm …, until friday" repeated for ever) — a repeating
+// reminder's end is kept with its rule and moves with it; past the end nothing more is booked and the rule goes
+#[test]
+fn a_repeating_reminder_stops_at_its_end() {
+    let (_dir, db) = store();
+    let first = py::parse("2026-12-02T22:00:00+00:00").unwrap(); // a Wednesday
+    let end = py::parse("2026-12-05T00:00:00+00:00").unwrap(); // the end of Friday
+    let clock = FakeClock::new(Some(first));
+    let timers = Timers::new(&db, &clock, seq("t"));
+    let t = timers
+        .add(
+            "reminder", &first, "Stretch", None, None, false, None, "", None,
+        )
+        .unwrap();
+    let rule = Rule::build("daily", &first, None, None, &Zone::utc(), false).unwrap();
+    timers.set_rule(&t.id, &rule, Some(&end)).unwrap();
+    assert_eq!(
+        timers.repeats_said(&t.id, &Zone::utc()).unwrap().as_deref(),
+        Some("every day at 22:00, until Fri 04 Dec")
+    );
+    let thursday = timers.book_next(&t).unwrap().expect("Thursday's");
+    assert_eq!(py::iso(&thursday.fire_at), "2026-12-03T22:00:00+00:00");
+    assert_eq!(
+        timers.until_of(&thursday.id).unwrap(),
+        Some(end),
+        "the end moved with it"
+    );
+    let friday = timers.book_next(&thursday).unwrap().expect("Friday's");
+    assert_eq!(py::iso(&friday.fire_at), "2026-12-04T22:00:00+00:00");
+    assert!(
+        timers.book_next(&friday).unwrap().is_none(),
+        "Saturday is past its end"
+    );
+    assert!(
+        timers.rule_of(&friday.id).unwrap().is_none(),
+        "the rule went"
+    );
 }

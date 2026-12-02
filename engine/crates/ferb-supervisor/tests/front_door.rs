@@ -713,6 +713,130 @@ fn a_reminder_that_repeats_is_one_reminder_with_its_rule() {
     assert!(shown.contains("every Monday at 09:00"), "{shown}");
 }
 
+// decision: ORCH-803 (live probe R26, 2026-12-02: "remind me every day at 10pm to stretch, until friday" became a
+// daily reminder with no end) — a repeating reminder's end is his words, kept with its rule and said in code's line
+#[test]
+fn a_repeating_reminder_ends_where_his_words_end_it() {
+    let said = "remind me every day at 10pm to stretch, until friday";
+    let timer = json!({"when": {"time": "10pm"}, "message": "Stretch", "name": "Stretch", "quote": said,
+                       "repeat": "daily", "until": {"quote": "until friday", "day": "friday"}});
+    let events = script(
+        &[("chat.set_reminder".into(), json!({"timers": [timer]}))],
+        "",
+    );
+    let (w, report) = said_through(said, events);
+    assert!(results(&w)[0].1.is_ok(), "{:?}", results(&w));
+    // the scenario's clock is Thu 01 Jan 2026 09:00 UTC: its end is the end of Friday 02 Jan
+    let rule = rows(&w, "SELECT rule_json FROM timer_rules");
+    assert_eq!(rule.len(), 1, "{rule:?}");
+    let rule: Value = serde_json::from_str(rule[0][0].as_str().unwrap()).unwrap();
+    assert_eq!(rule["until"], json!("2026-01-03T00:00:00+00:00"), "{rule}");
+    let shown = serde_json::to_string(&frames(&report)).unwrap();
+    assert!(
+        shown.contains("every day at 22:00, first on Thu 01 Jan 22:00, until Fri 02 Jan"),
+        "{shown}"
+    );
+}
+
+/// The plain_reply scenario's message as `said`, a reminder for 20:00 already set from an earlier message, and the
+/// front door's `calls`.
+fn with_a_reminder_set(said: &str, calls: &[(String, Value)]) -> (World, Report) {
+    let events = script(calls, "");
+    let mut w = world_with("plain_reply", |c| {
+        let c = c.iter_mut().find(|c| c["key"] == "supervisor").unwrap();
+        c["events"] = events;
+    });
+    w.db
+        .lock()
+        .unwrap()
+        .conn()
+        .execute(
+            "INSERT INTO timers (id, kind, fire_at, message, task_id, request_id, state, created_at) VALUES \
+             ('tm-dad-8000', 'reminder', '2026-01-01T20:00:00+00:00', 'Call dad', NULL, 'rq-earlier', 'pending', \
+             '2026-01-01T08:00:00+00:00')",
+            [],
+        )
+        .unwrap();
+    w.daemon.bounded.store(true, Ordering::SeqCst);
+    w.daemon.front.store(true, Ordering::SeqCst);
+    let report = run_with(&mut w, "plain_reply", |steps| {
+        for st in steps.iter_mut() {
+            if st["do"] == "stream" {
+                let mut sent: Value =
+                    serde_json::from_str(st["lines"][0]["send"].as_str().unwrap()).unwrap();
+                sent["params"]["text"] = json!(said);
+                st["lines"][0]["send"] = json!(sent.to_string());
+            }
+        }
+    });
+    (w, report)
+}
+
+// decision: ORCH-802 (live probe R22, 2026-12-02: "make it 8:30 instead" — the call carrying the cancel and the new
+// time was refused, the new time alone was resent and accepted, and the refused cancel was dropped unsaid: two
+// reminders) — a later call stands only for the entries it carries again; an accepted call tells the run what is still
+// open, and what stays open code says
+#[test]
+fn a_refused_cancel_stays_open_until_a_call_carries_it_again() {
+    let said = "make it 8:30 instead";
+    let timer = |quote: &str| {
+        json!({"when": {"time": "8:30pm"}, "message": "Call dad", "name": "Call dad",
+               "quote": quote})
+    };
+    let cancel = |id: &str| json!({"id": id, "quote": said});
+    let both = (
+        "chat.set_reminder".to_string(),
+        json!({"timers": [timer("remind me at 8pm to call dad\n\nmake it 8:30 instead")],
+               "reminder_cancels": [cancel("tm-dad-800")]}),
+    );
+    let new_time = (
+        "chat.set_reminder".to_string(),
+        json!({"timers": [timer(said)]}),
+    );
+    // the run that never sends the cancel again: told at the accepted call, then code tells the owner
+    let (w, report) = with_a_reminder_set(said, &[both.clone(), new_time.clone()]);
+    let got = results(&w);
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert!(got[0].1.is_err(), "{got:?}");
+    // the new time carried the refused reminder again (its own words): only the cancel is still open
+    let told = got[1].1.clone().unwrap();
+    assert!(
+        told.contains("Not taken yet") && told.contains("reminder_cancels “make it 8:30 instead”"),
+        "{told}"
+    );
+    assert!(!told.contains("timers"), "{told}");
+    let shown = serde_json::to_string(&frames(&report)).unwrap();
+    assert!(
+        shown.contains("I couldn't do this part of your message: “make it 8:30 instead”"),
+        "{shown}"
+    );
+    assert_eq!(
+        rows(&w, "SELECT fire_at, state FROM timers ORDER BY seq"),
+        vec![
+            vec![json!("2026-01-01T20:00:00+00:00"), json!("pending")],
+            vec![json!("2026-01-01T20:30:00+00:00"), json!("pending")],
+        ]
+    );
+    // a refused entry sent again fixed is closed: nothing is noted to the run or said to the owner
+    let (w, report) = with_a_reminder_set(
+        said,
+        &[
+            (
+                "chat.set_reminder".to_string(),
+                json!({"timers": [timer("remind me at 8pm to call dad\n\nmake it 8:30 instead")]}),
+            ),
+            new_time,
+        ],
+    );
+    let got = results(&w);
+    assert_eq!(
+        got[1].1,
+        Ok(ferb_supervisor::flow::turn::front_door::ACCEPTED.to_string())
+    );
+    let shown = serde_json::to_string(&frames(&report)).unwrap();
+    assert!(!shown.contains("I couldn't do this part"), "{shown}");
+}
+
 // decision: ORCH-788, ORCH-590 (live 2026-12-02 12:26: "when my mac opens" was told reminders need an exact time; a
 // reminder he wants at his Mac needs no clock time, and the refusal of a day with none names that field)
 #[test]

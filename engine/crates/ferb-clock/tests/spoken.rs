@@ -138,3 +138,49 @@ fn a_repeating_schedule_starts_on_its_rule_and_an_interval_starts_one_interval_f
     .unwrap();
     assert_eq!(py::iso(&every.first), "2026-12-03T08:00:00+00:00");
 }
+
+// decision: ORCH-804 (live probe 2026-12-02 S05, S17, W10: "every day at 9am …" given as times ["9:00 AM"] and no when
+// was sent back to ask the owner a time he had given, then times ["6pm"] was refused as not HH:MM) — a schedule's
+// times are read as people say them, and with no when its first run is the soonest of them still to come, on its rule
+#[test]
+fn a_schedules_times_as_people_say_them_set_its_first_run() {
+    let z = Zone::utc();
+    let wednesday = at("2026-12-02T10:00:00+00:00");
+    let with_times = |times: &[&str], repeat: &str, weekday: Option<&str>| Spec {
+        times: times.iter().map(|t| t.to_string()).collect(),
+        ..spec(When::default(), repeat, weekday, None)
+    };
+    // 9:00 AM has passed today: tomorrow's
+    let daily = plan_new(
+        &with_times(&["9:00 AM"], "daily", None),
+        &wednesday,
+        "s",
+        &z,
+    )
+    .unwrap();
+    assert_eq!(py::iso(&daily.first), "2026-12-03T09:00:00+00:00");
+    assert_eq!(daily.rule.at, "09:00");
+    assert!(
+        daily.timing.is_none(),
+        "its own time only: {:?}",
+        daily.timing
+    );
+    // 6pm is still to come today, and today is a weekday
+    let weekdays = plan_new(&with_times(&["6pm"], "weekdays", None), &wednesday, "s", &z).unwrap();
+    assert_eq!(py::iso(&weekdays.first), "2026-12-02T18:00:00+00:00");
+    // the soonest of several, on the rule's own day
+    let weekly = plan_new(
+        &with_times(&["18:00", "7:30 am"], "weekly", Some("monday")),
+        &wednesday,
+        "s",
+        &z,
+    )
+    .unwrap();
+    assert_eq!(py::iso(&weekly.booked), "2026-12-07T07:30:00+00:00");
+    // a bare hour stays the owner's to place
+    let bare = plan_new(&with_times(&["7"], "daily", None), &wednesday, "s", &z).unwrap_err();
+    assert!(
+        matches!(&bare, ferb_clock::schedules::ScheduleError::When(w) if w.ambiguous()),
+        "{bare:?}"
+    );
+}

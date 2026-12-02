@@ -12,13 +12,13 @@ Before editing a file: `tools/kb/run kb show <file>`. Work: `tools/kb/run kb nex
 | gateway | Gateway and safety | `ferb/policy`, `ferb/sanitize`, `engine/runtime/identity` | 143 | 4 | 66 |
 | hands | Hands (browser and Mac control) | `ferb/act`, `ferb/native_host`, `extension`, `extension-store` | 212 | 6 | 48 |
 | memory | Memory and memory import | `engine/runtime/memory` | 109 | 8 | 12 |
-| orchestration | Orchestration | `ferb/orchestrator/*.py`, `engine/runtime/decide`, `ferb/clock` | 268 | 11 | 54 |
+| orchestration | Orchestration | `ferb/orchestrator/*.py`, `engine/runtime/decide`, `ferb/clock` | 271 | 11 | 55 |
 | perception | Perception | `ferb/sense` | 30 | 3 | 1 |
 | phone | Phone role, link and phone apps | `apps/android`, `apps/ios`, `engine/patches` | 406 | 11 | 27 |
 | project | Project knowledge and tooling | `README.md`, `CLAUDE.md`, `AGENTS.md`, `HANDOFF.md`, `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, `.gitignore`, `kb`, `tools`, `spikes` | 17 | 5 | 0 |
-| prompts | Prompts and abilities | `engine/runtime/orchestrator/prompts`, `engine/runtime/abilities` | 85 | 3 | 12 |
+| prompts | Prompts and abilities | `engine/runtime/orchestrator/prompts`, `engine/runtime/abilities` | 86 | 3 | 12 |
 | release | Packaging and release | `scripts`, `assets`, `site`, `pyproject.toml`, `uv.lock`, `.python-version` | 37 | 9 | 7 |
-| runtimes | Model runtimes | `ferb/runtimes`, `package.json`, `package-lock.json` | 88 | 7 | 13 |
+| runtimes | Model runtimes | `ferb/runtimes`, `package.json`, `package-lock.json` | 89 | 7 | 13 |
 | storage | Storage | `engine/runtime/store` | 37 | 4 | 4 |
 | tests | Tests | `tests`, `engine/trials` | 21 | 9 | 0 |
 | voice | Voice | `ferb/voice` | 3 | 0 | 0 |

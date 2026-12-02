@@ -101,10 +101,49 @@ pub const SECRET_CARDS: [&str; 3] = ["owner_login_code", "owner_admin_password",
 // ---- the owner's chat: answers, stops, pauses (L3, ORCH-529, ORCH-579, ORCH-638) ----
 pub const ANSWERED: &str = "Got your answer.";
 pub const MAX_RESTARTS: usize = 1;
-/// `{minutes}` is written as Python's `{:g}`.
+/// `{minutes:g}` is written as Python's `{:g}` ([`silent`]).
 pub const SILENT: &str =
     "I stopped because nothing came back from the service I think with for {minutes:g} minutes. Send it \
 again and I'll try once more.";
+
+/// [`SILENT`] for a stall of `minutes`. Fixed (live probe 2026-12-02 H18: the owner read "{minutes:g}" itself, since
+/// the caller filled only "{minutes}"): the number as Python's `format(minutes, "g")` writes it ("3", "1.5").
+pub fn silent(minutes: f64) -> String {
+    SILENT.replace("{minutes:g}", &py_g(minutes))
+}
+
+/// Python's `format(x, "g")`: six significant digits, trailing zeros dropped, exponent form below 1e-4 or from 1e6.
+pub fn py_g(x: f64) -> String {
+    if x == 0.0 {
+        return "0".into();
+    }
+    if !x.is_finite() {
+        return if x.is_nan() {
+            "nan".into()
+        } else if x > 0.0 {
+            "inf".into()
+        } else {
+            "-inf".into()
+        };
+    }
+    let sci = format!("{x:.5e}");
+    let (mantissa, exp) = sci.split_once('e').expect("an exponent");
+    let exp: i32 = exp.parse().expect("a number");
+    let trim = |s: &str| -> String {
+        if s.contains('.') {
+            s.trim_end_matches('0').trim_end_matches('.').to_string()
+        } else {
+            s.to_string()
+        }
+    };
+    if (-4..6).contains(&exp) {
+        let decimals = usize::try_from(5 - exp).unwrap_or(0);
+        trim(&format!("{x:.decimals$}"))
+    } else {
+        let sign = if exp < 0 { '-' } else { '+' };
+        format!("{}e{sign}{:02}", trim(mantissa), exp.abs())
+    }
+}
 pub const STOP_SETTLING: &str =
     "I've asked it to stop; it's still finishing what it was doing, so I haven't started anything else.";
 pub const STOP_SETTLING_THEN: &str =
