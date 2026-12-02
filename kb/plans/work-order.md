@@ -71,7 +71,11 @@ HAND-729, PRM-402). Live: LIVE-1253..1259.
 ## Later (the owner put off)
 
 T-1327 and T-1247 (the push sender for closed-app
-notifications), T-1280 and T-1325 (proactive check-ins), T-1350 (a profile hint). Dropped: T-1269 (APP-1155).
+notifications), T-1350 (a profile hint). Dropped: T-1269 (APP-1155).
+
+## After the release, to discuss with the owner (owner, 2026-12-03)
+- How FERB learns by doing (T-1368): what it keeps from each task, when it reuses it, and what he sees of it.
+- Proactiveness: check-ins from what he's doing (T-1280) and reusing the paused import and session tracking (T-1325).
 
 ## Last, in this order
 

@@ -838,3 +838,11 @@ status = "open"
 why = "HAND-730, PHN-857: the xterm.js terminal, live typing with suggestions, quick keys, folder picker, the unwrapped banner and the unlock on opening, on both phones; FERB.app's switch adds or removes the zshrc hook."
 decisions = ["HAND-730", "PHN-857"]
 after = ["T-1366"]
+
+[T-1368]
+title = "After the release, to discuss: how FERB learns by doing"
+area = "memory"
+kind = "question"
+status = "open"
+why = "Owner 2026-12-03: \"put it in after realase record to discuss on learnigna and proactiveness\". Discussed with him after the release, with T-1280 and T-1325 (proactiveness); nothing built before then."
+ask = "After the release: what should FERB keep from each task, when should it reuse it, and what should you see of it?"
