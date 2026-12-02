@@ -733,6 +733,37 @@ async fn start_stream(
     request: &ModelRequest,
     run_token: &str,
 ) -> Result<(Arc<CodexRun>, Map<String, Value>, Option<Value>), RuntimeError> {
+    match start_on(rt, task, request, run_token, rt.spare).await? {
+        Opened::Run(run, steps, fact) => Ok((run, steps, fact)),
+        Opened::Fresh(fact) => {
+            // decision: RUN-505 — a taken spare on which the run's thread didn't open is ended (by `start_on`) and
+            // the message starts its program as today, with no failure shown (journal 347)
+            let (run, steps, _) = match start_on(rt, task, request, run_token, false).await? {
+                Opened::Run(run, steps, f) => (run, steps, f),
+                Opened::Fresh(_) => {
+                    unreachable!("a start that takes no spare opens its own thread or fails")
+                }
+            };
+            Ok((run, steps, Some(fact)))
+        }
+    }
+}
+
+/// What one start opened: the run (its steps and the spare's fact), or, on a taken spare whose thread didn't open,
+/// the fact of that spare for the fresh start that follows.
+enum Opened {
+    Run(Arc<CodexRun>, Map<String, Value>, Option<Value>),
+    Fresh(Value),
+}
+
+/// [`start_stream`] once: taking a spare when `spares` is on.
+async fn start_on(
+    rt: &CodexRuntime,
+    task: &Task,
+    request: &ModelRequest,
+    run_token: &str,
+    spares: bool,
+) -> Result<Opened, RuntimeError> {
     let mut steps = Steps::new(timer_now(rt));
     let Some(home) = codex_home(&rt.ferb_home) else {
         return Err(RuntimeError::account_error("auth_required", None));
@@ -743,7 +774,9 @@ async fn start_stream(
     let token_used = rt.mode == Mode::Worker || !run_token.is_empty();
     let mut fact = None;
     let mut begun = None;
-    if rt.spare {
+    // a taken spare: its end, told once the run's thread opened on it or didn't, and which one it was
+    let mut taken: Option<(super::spare::TakenTell, (String, i64, &'static str))> = None;
+    if spares {
         // ORCH-781's warm-up trial: a spare's warm-up thread carries the front door's last instructions
         *rt.host
             .caches
@@ -765,6 +798,9 @@ async fn start_stream(
                 original: Some(std::mem::take(&mut t.original)),
                 program: t.ready.take(),
             });
+            if let Some(tell) = t.tell.take() {
+                taken = Some((tell, (t.id.clone(), t.age_ms, t.trigger)));
+            }
         }
     }
     let Begun {
@@ -849,7 +885,8 @@ async fn start_stream(
     let body = async {
         let mut token_file = None;
         if token_used {
-            // RUN-494: a spare's MCP server starts only with the thread below, so it reads this run's token
+            // RUN-494, RUN-505: FERB's tool server starts first with the run's thread below (a spare's warm-up thread
+            // had it off), so it reads this run's token; Codex opens that thread only once the server listed its tools
             let path = root.join("run-token");
             private_write(&path, run_token.as_bytes())?;
             *run.token_file.lock().unwrap_or_else(|e| e.into_inner()) = Some(path.clone());
@@ -902,10 +939,45 @@ async fn start_stream(
     let result = body.await;
     abandoned.0 = None;
     match result {
-        Ok(()) => Ok((run, steps.steps.clone(), fact)),
+        Ok(()) => {
+            if let Some((tell, _)) = taken {
+                tell.end(crate::ready::why::TAKEN);
+            }
+            Ok(Opened::Run(run, steps.steps.clone(), fact))
+        }
         Err(e) => {
+            let (opened, closed, violated) = {
+                let st = run.lock();
+                (st.thread_id.is_some(), st.closed, st.violation.is_some())
+            };
             run.cancel().await;
-            Err(e)
+            let late = deadline.is_some_and(|d| Instant::now() >= d);
+            match taken {
+                // decision: RUN-505 — the run's thread didn't open on the taken spare: Codex refused it (FERB's
+                // required tool server didn't come up with the run's token) or its program ended; it is ended and
+                // the message starts fresh (journal 347). A request the program made of FERB (the gate refuses
+                // every one) still ends the run (RUN-405), as do the call's limit and a failure after the thread
+                // opened.
+                Some((tell, which)) if !opened && !late && !violated => {
+                    let (words, code) = if closed {
+                        ("its program ended", crate::ready::why::CRASHED)
+                    } else {
+                        (
+                            "FERB's tools didn't come up on it",
+                            crate::ready::why::TOOLS,
+                        )
+                    };
+                    tell.end(code);
+                    let (id, age, trigger) = which;
+                    Ok(Opened::Fresh(crate::ready::fact(
+                        false,
+                        words,
+                        code,
+                        Some((&id, age, trigger)),
+                    )))
+                }
+                _ => Err(e),
+            }
         }
     }
 }
@@ -1447,9 +1519,19 @@ async fn finish_trace(run: &CodexRun) -> Result<(), RuntimeError> {
     Ok(())
 }
 
-/// codex_stream.py `_check_catalog`.
+/// codex_stream.py `_check_catalog`. Fixed against Python (journal 347): a chat turn given FERB's tools (a supervisor
+/// run with a run token and tools) whose requests carried none of them fails here, before any of its text is told, so
+/// no reply is ever written without FERB's tools; a worker run keeps the worker's own check (ferb-worker
+/// `runtime.tools_not_loaded`).
 async fn check_catalog(run: &CodexRun) -> Result<(), RuntimeError> {
     run.wait_checked().await;
+    let given = run.rt.mode == Mode::Supervisor
+        && !run.rt.tool_names.is_empty()
+        && run
+            .token_file
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some();
     let st = run.lock();
     if st.violation.is_some() {
         return Err(RuntimeError::protocol(
@@ -1461,8 +1543,22 @@ async fn check_catalog(run: &CodexRun) -> Result<(), RuntimeError> {
             "Codex runtime tool catalog was not observed",
         ));
     }
+    // decision: RUN-505 — never a reply without FERB's tools (journal 347)
+    if given
+        && !st
+            .seen
+            .iter()
+            .any(|name| name.starts_with(FERB_TOOL_PREFIX))
+    {
+        return Err(RuntimeError::protocol(
+            "Codex runtime's request did not carry FERB's tools",
+        ));
+    }
     Ok(())
 }
+
+/// How FERB's tools are named in Codex's request trace (`allowed`'s `mcp__ferb.<name>`).
+const FERB_TOOL_PREFIX: &str = "mcp__ferb.";
 
 const PASSING_KINDS: [&str; 5] = [
     "agentMessage",

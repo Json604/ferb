@@ -8,7 +8,7 @@
 
 mod support;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -25,6 +25,9 @@ use tokio::sync::watch;
 const MODEL: &str = "test-model";
 const TRACE: &str =
     "TRACE {\"tools\":[{\"type\":\"function\",\"name\":\"mcp__ferb.memory_read\"}]}\n";
+/// A request that carried none of FERB's tools, only Codex's own (journal 347: the owner's 12:26:49 turn).
+const TRACE_WITHOUT_FERB: &str =
+    "TRACE {\"tools\":[{\"type\":\"function\",\"name\":\"request_user_input\"}]}\n";
 
 // ---------------------------------------------------------------------------------------------------------------
 // the fake app-server
@@ -38,6 +41,13 @@ enum Init {
     AnswerAndAsk,
     /// Answered; a warm-up turn (ORCH-781's trial) never completes.
     HoldWarmUp,
+    /// Answered; FERB's tool server lists its tools later than Codex waits for a server that isn't required.
+    SlowServer,
+    /// Answered; FERB's tool server never comes up (its bridge can't reach the daemon).
+    RefuseServer,
+    /// Answered; a thread opens with FERB's server up but its requests carry none of FERB's tools (a cause FERB
+    /// can't see).
+    DropTools,
 }
 
 /// One fake program: what it was given, what it read, and what it saw when its thread started.
@@ -53,9 +63,82 @@ struct App {
     err: tokio::sync::Mutex<Option<DuplexStream>>,
     status: watch::Sender<Option<i32>>,
     init: Init,
+    /// FERB's tool server failed to start on an earlier thread of this program.
+    ferb_failed: Mutex<bool>,
+    /// Per thread (its id as JSON): whether its requests carry FERB's tools.
+    offered: Mutex<HashMap<String, bool>>,
 }
 
 impl App {
+    fn new(
+        argv: Vec<String>,
+        env: BTreeMap<String, String>,
+        status: watch::Sender<Option<i32>>,
+    ) -> App {
+        App {
+            argv,
+            env,
+            lines: Mutex::default(),
+            token_at_thread: Mutex::default(),
+            rollouts_at_resume: Mutex::default(),
+            out: tokio::sync::Mutex::new(None),
+            err: tokio::sync::Mutex::new(None),
+            status,
+            init: Init::Answer,
+            ferb_failed: Mutex::default(),
+            offered: Mutex::default(),
+        }
+    }
+
+    /// The pinned Codex 0.166.0 starting FERB's tool server for a thread, as journal 347 measured it (real Codex,
+    /// a stand-in `ferb mcp`, a fake upstream): a thread whose `config` turns the server off never starts it; the
+    /// server needs the run token to come up; a required server that doesn't come up refuses the thread, and one
+    /// that does is waited for; a server that isn't required is waited for about a second from its first start in
+    /// this program, so a thread gets its tools only if that first start came up in time (a slow server, or a start
+    /// after one that failed, is not waited for: the losing side of that race is what this fake plays).
+    fn ferb_server(&self, params: &Value, thread: &Value, verb: &str) -> Result<(), String> {
+        let key = ferb_py::json::dumps(thread);
+        let named = self
+            .argv
+            .iter()
+            .any(|a| a.starts_with("mcp_servers.ferb.command="));
+        if !named || params["config"][codex::MCP_ENABLED_KEY] == json!(false) {
+            self.offered.lock().unwrap().insert(key, false);
+            return Ok(());
+        }
+        let required = self.argv.iter().any(|a| a == codex::MCP_REQUIRED);
+        let token = self
+            .token_file()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .filter(|t| !t.trim().is_empty());
+        if token.is_none() || self.init == Init::RefuseServer {
+            if required {
+                return Err(format!(
+                    "error {verb} thread: Fatal error: Failed to initialize session: required MCP servers failed \
+                     to initialize: ferb: handshaking with MCP server failed: connection closed: initialize response"
+                ));
+            }
+            *self.ferb_failed.lock().unwrap() = true;
+            self.offered.lock().unwrap().insert(key, false);
+            return Ok(());
+        }
+        let waited =
+            required || (!*self.ferb_failed.lock().unwrap() && self.init != Init::SlowServer);
+        self.offered
+            .lock()
+            .unwrap()
+            .insert(key, waited && self.init != Init::DropTools);
+        Ok(())
+    }
+
+    fn offers_ferb(&self, thread: &Value) -> bool {
+        self.offered
+            .lock()
+            .unwrap()
+            .get(&ferb_py::json::dumps(thread))
+            .copied()
+            .unwrap_or(true)
+    }
     fn methods(&self) -> Vec<String> {
         self.lines
             .lock()
@@ -159,11 +242,21 @@ impl App {
                 found.sort();
                 self.rollouts_at_resume.lock().unwrap().push(found);
                 let tid = msg["params"]["threadId"].clone();
+                if let Err(e) = self.ferb_server(&msg["params"], &tid, "resuming") {
+                    self.out(json!({"id": id, "error": {"code": -32603, "message": e}}))
+                        .await;
+                    return;
+                }
                 self.out(json!({"id": id, "result": thread(&tid, false)}))
                     .await;
             }
             "thread/start" => {
                 self.note_token();
+                if let Err(e) = self.ferb_server(&msg["params"], &json!("th"), "creating") {
+                    self.out(json!({"id": id, "error": {"code": -32603, "message": e}}))
+                        .await;
+                    return;
+                }
                 self.out(json!({"id": id, "result": thread(&json!("th"), true)}))
                     .await;
             }
@@ -191,7 +284,12 @@ impl App {
             }
             "turn/start" => {
                 let tid = msg["params"]["threadId"].clone();
-                self.err(TRACE).await;
+                self.err(if self.offers_ferb(&tid) {
+                    TRACE
+                } else {
+                    TRACE_WITHOUT_FERB
+                })
+                .await;
                 self.out(
                     json!({"id": id, "result": {"turn": {"id": "tu", "status": "inProgress"}}}),
                 )
@@ -282,17 +380,7 @@ impl Spawner for FakeSpawner {
         if spec.argv.get(1).map(String::as_str) == Some("--version") {
             *self.0.versions.lock().unwrap() += 1;
             let (tx, _) = watch::channel(Some(0));
-            let app = Arc::new(App {
-                argv: spec.argv,
-                env: spec.env,
-                lines: Mutex::default(),
-                token_at_thread: Mutex::default(),
-                rollouts_at_resume: Mutex::default(),
-                out: tokio::sync::Mutex::new(None),
-                err: tokio::sync::Mutex::new(None),
-                status: tx,
-                init: Init::Answer,
-            });
+            let app = Arc::new(App::new(spec.argv, spec.env, tx));
             return Ok(Child {
                 stdin: None,
                 stdout: Some(Box::new(std::io::Cursor::new(
@@ -307,15 +395,10 @@ impl Spawner for FakeSpawner {
         let (err_w, err_r) = tokio::io::duplex(1 << 20);
         let (tx, _) = watch::channel(None);
         let app = Arc::new(App {
-            argv: spec.argv,
-            env: spec.env,
-            lines: Mutex::default(),
-            token_at_thread: Mutex::default(),
-            rollouts_at_resume: Mutex::default(),
             out: tokio::sync::Mutex::new(Some(out_w)),
             err: tokio::sync::Mutex::new(Some(err_w)),
-            status: tx,
             init: self.0.init.lock().unwrap().unwrap_or(Init::Answer),
+            ..App::new(spec.argv, spec.env, tx)
         });
         self.0.apps.lock().unwrap().push(app.clone());
         let reader = app.clone();
@@ -1018,4 +1101,199 @@ async fn a_message_during_the_warm_up_starts_fresh_and_ends_the_spare() {
         .lock()
         .unwrap()
         .contains(&json!(["ended", "codex-1", "warming_up"])));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// journal 347: a ready program never costs a message FERB's tools
+// ---------------------------------------------------------------------------------------------------------------
+
+/// FERB's tool names the run's requests carried (its final event's `tools_seen`), or the run's events when it had no
+/// final.
+fn tools_of(events: &[Value]) -> Result<Vec<String>, String> {
+    let last = events.last().expect("an event");
+    if last["kind"] != json!("final") {
+        return Err(format!("no final: {events:?}"));
+    }
+    Ok(last["data"]["tools_seen"]
+        .as_array()
+        .expect("tools_seen")
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|n| n.starts_with("mcp__ferb."))
+        .map(str::to_string)
+        .collect())
+}
+
+// decision: ORCH-781, RUN-505 — journal 347, the owner's turn of 2026-12-02 12:26:49 (and the live probe's 10 of 12):
+// a spare started and warmed up while the previous message's turn runs, then taken by the next message, gives that
+// message's request FERB's tools. The warm-up's thread keeps FERB's tool server off (no run token exists yet), so the
+// run's own thread is the first to start it, with its token; the owner's warm-up still runs
+#[tokio::test(start_paused = true)]
+async fn a_spare_warmed_while_a_turn_runs_gives_the_next_message_ferbs_tools() {
+    let m = mac();
+    let t = told(&m);
+    let front = || {
+        let mut rt = m.front();
+        rt.warm_up = true;
+        rt
+    };
+    // the first message: none ready, so its own program; its start leaves a spare, which warms up while it runs
+    let mut first = front()
+        .start(&task(), &request(), "tok-1")
+        .await
+        .expect("started");
+    until("the spare started", || m.fake.apps().len() == 2).await;
+    let t2 = t.clone();
+    until("its warm-up was told", move || warm_ups(&t2).len() == 1).await;
+    assert_eq!(
+        warm_ups(&t)[0]["status"],
+        json!("completed"),
+        "the owner's trial ran"
+    );
+    let events = finish(&mut first).await;
+    assert_eq!(tools_of(&events), Ok(vec!["mcp__ferb.memory_read".into()]));
+    // the next message takes it, and its request carries FERB's tools
+    let mut next = front()
+        .start(&task(), &request(), "tok-2")
+        .await
+        .expect("started");
+    assert_eq!(next.handle.state["spare"]["taken"], json!(true));
+    let events = finish(&mut next).await;
+    assert_eq!(tools_of(&events), Ok(vec!["mcp__ferb.memory_read".into()]));
+    // the warm-up's thread had FERB's tool server off; the run's own thread had it on, with the run's token
+    let spare = m.fake.apps()[1].clone();
+    let lines = spare.lines.lock().unwrap().clone();
+    assert_eq!(
+        (&lines[2]["method"], &lines[2]["params"]["config"]),
+        (
+            &json!("thread/start"),
+            &json!({"mcp_servers.ferb.enabled": false})
+        )
+    );
+    assert_eq!(lines[4]["method"], json!("thread/resume"));
+    assert!(lines[4]["params"].get("config").is_none(), "{}", lines[4]);
+    assert_eq!(*spare.token_at_thread.lock().unwrap(), ["<none>", "tok-2"]);
+    let all = t.0.lock().unwrap().clone();
+    assert!(
+        all.contains(&json!(["ended", "codex-1", "taken"])),
+        "{all:?}"
+    );
+}
+
+// decision: RUN-505 — FERB's tool server is required on every Codex program that names it (journal 347: the pinned
+// Codex waits about a second for a server that isn't, then sends the request without its tools and says nothing),
+// so a server slower than that still gives the turn FERB's tools
+#[tokio::test(start_paused = true)]
+async fn ferbs_tool_server_is_required_so_a_slow_one_still_gives_the_turn_its_tools() {
+    let m = mac();
+    *m.fake.init.lock().unwrap() = Some(Init::SlowServer);
+    let mut rt = m.front();
+    rt.spare = false;
+    let mut s = rt.start(&task(), &request(), "tok").await.expect("started");
+    let app = m.fake.apps()[0].clone();
+    assert!(
+        app.argv.iter().any(|a| a == codex::MCP_REQUIRED),
+        "{:?}",
+        app.argv
+    );
+    let events = finish(&mut s).await;
+    assert_eq!(tools_of(&events), Ok(vec!["mcp__ferb.memory_read".into()]));
+}
+
+// decision: ORCH-781, RUN-505 — a ready program is used only once FERB's tools came up on it with the run's token: a
+// taken spare whose thread Codex refuses (FERB's required tool server didn't come up) is ended and the message starts
+// its program fresh, with no failure shown; the spare's end is told as tools_missing, never as taken
+#[tokio::test(start_paused = true)]
+async fn a_spare_on_which_ferbs_tools_dont_come_up_is_ended_and_the_message_starts_fresh() {
+    let m = mac();
+    let t = told(&m);
+    *m.fake.init.lock().unwrap() = Some(Init::RefuseServer);
+    m.front().prepare(true, "typing");
+    let spare = ready(&m, 1).await;
+    *m.fake.init.lock().unwrap() = None;
+    let mut s = m
+        .front()
+        .start(&task(), &request(), "tok")
+        .await
+        .expect("started on a fresh program");
+    let fact = s.handle.state["spare"].clone();
+    assert_eq!(
+        (&fact["taken"], &fact["reason"], &fact["why"], &fact["id"]),
+        (
+            &json!(false),
+            &json!("tools_missing"),
+            &json!("FERB's tools didn't come up on it"),
+            &json!("codex-1")
+        )
+    );
+    let steps: Vec<&String> = s.handle.state["start_steps"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            "version",
+            "files",
+            "spawn",
+            "initialize",
+            "thread_resume",
+            "turn_start"
+        ]
+    );
+    let events = finish(&mut s).await;
+    assert_eq!(tools_of(&events), Ok(vec!["mcp__ferb.memory_read".into()]));
+    assert!(!events.iter().any(|e| e["kind"] == "error"), "{events:?}");
+    // the spare: its thread refused, never a turn; ended and its folder removed; told tools_missing
+    assert!(
+        !spare.methods().iter().any(|m| m == "turn/start"),
+        "{:?}",
+        spare.methods()
+    );
+    let s2 = spare.clone();
+    until("the spare's program ended", move || s2.ended().is_some()).await;
+    until("its folder removed", || !spare.home().exists()).await;
+    let all = t.0.lock().unwrap().clone();
+    assert!(
+        all.contains(&json!(["ended", "codex-1", "tools_missing"])),
+        "{all:?}"
+    );
+    assert!(
+        !all.contains(&json!(["ended", "codex-1", "taken"])),
+        "{all:?}"
+    );
+}
+
+// decision: RUN-505 — never a reply without FERB's tools: a front-door run whose request carried none of them (a cause
+// FERB can't see) fails before any of its text is told, so the owner never reads an answer written without them
+#[tokio::test(start_paused = true)]
+async fn a_front_door_turn_whose_request_lacks_ferbs_tools_ends_before_any_text() {
+    let m = mac();
+    *m.fake.init.lock().unwrap() = Some(Init::DropTools);
+    let mut rt = m.front();
+    rt.spare = false;
+    let mut s = rt.start(&task(), &request(), "tok").await.expect("started");
+    let mut seen = Vec::new();
+    while let Some(item) = tokio::time::timeout(Duration::from_secs(5), s.events.next())
+        .await
+        .expect("an event within 5 s")
+    {
+        let ev = item.expect("no error raised");
+        seen.push(json!({"kind": ev.kind.as_str(), "data": Value::Object(ev.data)}));
+    }
+    assert!(
+        !seen
+            .iter()
+            .any(|e| e["kind"] == "text_delta" || e["kind"] == "final"),
+        "{seen:?}"
+    );
+    let error = seen
+        .iter()
+        .find(|e| e["kind"] == "error")
+        .unwrap_or_else(|| panic!("an error: {seen:?}"));
+    assert_eq!(
+        error["data"]["message"],
+        json!("Codex runtime's request did not carry FERB's tools")
+    );
 }

@@ -18438,3 +18438,88 @@ dropped architect.md's Times section as unused there.
 - The push gate for this entry failed in ferb-orchestrator action_routes (two download/upload tests): its `sha` helper
   wrote every hash to one temp file named by the process id, and the tests run side by side in one process, so one
   test's write or remove landed between another's. Each call now has a file of its own; three runs green.
+
+## 2026-12-02 · 347 · A ready program never costs a message FERB's tools: Codex's warm-up keeps FERB's server off, the server is required (RUN-505, ORCH-781)
+
+**Why.** Live 12:26:49: the owner answered FERB's "What time should I remind you…?" with "when my mac opens"; the
+front door said reminders "need an exact time" and called nothing. Its request (9d86758e…) had 14,107 input tokens, 0
+cached (a front-door turn has about 23,000), and `runtime.tools` saw only list_mcp_resource_templates,
+list_mcp_resources, read_mcp_resource, request_user_input: none of FERB's tools. It ran on codex-10, started after the
+previous message (12:26:17, while that turn ran), warmed up at 12:26:20, taken at 12:26:49. The live probe (refusal
+hunt, ferbd stand-ins with real Codex): follow-ups with no FERB tools on 10 of 12 taken programs with the warm-up on,
+0 of 28 with it off. In the owner's store (read-only): of the 8 front-door Codex turns on a taken, warmed program whose
+`runtime.tools` was recorded (it isn't on every run), 2 had none of FERB's tools, both on a program started after the
+previous message while its turn ran: 12:26:54 (codex-10) and 14:10:58 (codex-2, 15.5 s old, the owner's follow-up
+answered "Okay.", 12,090 input tokens, 0 cached); the 9 front-door turns of 12-01 before the trial all had them.
+
+**Cause (measured).** A lab with the pinned Codex 0.166.0 app-server driven as the spare and the run drive it (FERB's
+command line and thread parameters; a stand-in `ferb mcp` that reads its token file as the bridge does, exits 1 without
+one and can delay its tool list; a fake Responses upstream on 127.0.0.1, an API-key provider in place of FERB's ChatGPT
+one, sandbox-exec allowing loopback only; no model call):
+- A thread's MCP servers start at `thread/start` / `thread/resume`; the turn's first request waits for a server that
+  isn't required about one second (a 0.9 s tool list waited for, 1.2 s not), then goes out without its tools, saying
+  nothing. That second is counted from the server's first start in the app-server.
+- The warm-up's thread (RUN-502) started FERB's server before any run token existed: it exited at once. The run's
+  thread, later, started it again with the token, but Codex no longer waited for it: 2 s after the warm-up, 0 of 4 runs
+  with a 50-300 ms tool list had FERB's tool, 1 of 1 with an instant one; 0.5 s after, a 300 ms list was still waited
+  for. So the request carried FERB's tools only when the bridge won a race against Codex sending it. Inferred: in
+  FERB.app the turn's own account check (0.4-0.7 s, RUN-502) let the release bridge win most races (the 12:26:49 one
+  lost); the probe's debug bridge lost 10 of 12. Without the warm-up the run's thread is the first, so Codex waited.
+- `-c mcp_servers.ferb.required=true` (a `RawMcpServerConfig` key of 0.166.0, accepted under `--strict-config`): the
+  thread waits for the server's tool list (a 1.2 s list: thread_resume 1,269 ms, the tool in the request) and a thread
+  whose server fails is refused ("required MCP servers failed to initialize: ferb: …", 54 ms). With it, a warm-up thread
+  that starts FERB's server with no token is refused (the warm-up lost).
+- `thread/start`'s `config` `{"mcp_servers.ferb.enabled": false}` keeps the server off for that thread only: the warm-up
+  started no server, and the run's thread then waited for its own (with and without `required`).
+- `mcpServerStatus/list` starts a server of its own to answer: it reads nothing back of a thread's tools (not used).
+
+**What (RUN-505, agent; for ORCH-781).**
+- codex/spare.rs: the warm-up's `thread/start` carries `config: {"mcp_servers.ferb.enabled": false}` when the program
+  names FERB's server (`CodexRuntime::names_ferb_server`), so the run's thread is the first to start it, with its token.
+  The owner's trial is otherwise unchanged (one model call per spare); its request offers request_user_input only
+  (Codex's three MCP-resource tools came with the server), a few dozen tokens less.
+- codex/mod.rs: `mcp_settings` ends with `-c mcp_servers.ferb.required=true` (`MCP_REQUIRED`) on every Codex program
+  that names FERB's server, fresh or ahead, front door or worker: no thread opens without FERB's tools.
+- codex/stream.rs `start_stream`: a taken spare on which the run's thread doesn't open (Codex refused it, or its program
+  ended) is ended and the message starts its program as today, with no failure shown; the run's fact says
+  `{"taken": false, "why": "FERB's tools didn't come up on it", "reason": "tools_missing", id, age, trigger}` (or
+  "its program ended", `crashed`). A request the program made of FERB (RUN-405), the call's limit, or a failure after
+  the thread opened still end the run. The spare's `runtime.ready` end is told by the run once its thread opened
+  (`taken`) or didn't (`TakenTell`; a start dropped before either tells `taken`), no longer at the take.
+- codex/stream.rs `check_catalog`: a supervisor run with a run token and tools whose requests carried none of
+  `mcp__ferb.*` fails before any of its text is told ("Codex runtime's request did not carry FERB's tools"): never a
+  reply written without FERB's tools. A worker run keeps ferb-worker's `runtime.tools_not_loaded` rerun.
+- ready.rs: the rule every pool keeps (no tool server before the run's token; a program used only once FERB's server
+  came up on it with that token; else ended and the message starts fresh) and `why::TOOLS` ("tools_missing"). Claude
+  Code's take (`mcp_set_servers` with an error, or FERB's server not added) is told `tools_missing` while its program
+  runs (it was `crashed`).
+
+**Claude Code and agy.** Claude Code's spare starts no tool server ahead (RUN-501). Lab with the pinned 2.1.310 (a copy
+of FERB.app's binary, sandboxed, the trials' fake Anthropic upstream, an invented key, no model call): `mcp_set_servers`
+answered only after the server listed its tools (a 2 s list: 2,089 ms; 8 s: 8,049 ms) and the request carried
+`mcp__ferb__chat_ask`; a server that exits answers `{"added": ["ferb"], "errors": {"ferb": "Connection closed"}}`, after
+which the request has no tools, and FERB's take refuses an answer with errors (transport.rs), so the message starts
+fresh. Not exposed. agy: its spare's warm-up session declares no server and agy starts the run's server at the run's
+`session/new` (agy/spare.rs, measured by the porting agent); not measured again here.
+
+**Named differences (ENG-6).** tests/codex.rs `ferb_server_required`: the two arguments after the tool timeout in the
+16 worker recordings; Python's command line had no `required`. `check_catalog`'s new failure: no recording has a
+supervisor run with a token (none affected).
+
+**Rates.** No model call added; the warm-up is still one per Codex spare. `required` makes the bridge's start precede
+the turn instead of overlapping Codex's in-turn account check: about the bridge's start time per Codex run (lab: thread
+start 25-40 ms without, 111 ms with a 50 ms stand-in; the real bridge not measured). A fresh start after a refused spare
+costs a fresh program's start (about 1.2 s), only when FERB's server didn't come up.
+
+**Evidence.** ferb-runtimes codex_spare 18 (4 new: the owner's sequence — a spare warmed while a turn runs, taken by
+the next message — has FERB's tools; a slow server still gives the turn its tools; a refused spare falls back fresh,
+told `tools_missing`; a front-door request without FERB's tools ends before any text), claude_spare 7, codex 1 (63
+recordings, the named difference), the whole ferb-runtimes suite. The fake app-server plays the lab's measurements
+(App::ferb_server). Shown failing with each part removed: the warm-up's `config` (its warm-up refused: "failed", and
+the two existing warm-up tests), `required` (no tools on a slow server; the refused-spare test), the fresh fallback (the
+message fails with Codex's "required MCP servers failed to initialize"), the catalog check (the tool-less reply is
+told); with all removed the owner's sequence reproduces: the next message's request has none of FERB's tools.
+
+**Unverified.** Live (LIVE-1248; a rerun of the probe's follow-up cases with the warm-up on); FERB's real bridge under
+`required` in the real daemon (the lab used a stand-in) and the ChatGPT provider's path (the lab used an API-key
+provider); the real bridge's start time; agy (not measured again).

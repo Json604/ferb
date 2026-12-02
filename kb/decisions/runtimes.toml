@@ -999,3 +999,12 @@ status = "active"
 rule = "Refines RUN-500 (a control given flat is the control). chat.control_task's task_id and action given beside a control object fill only what the object leaves out; the object's own win; the flat pair is always taken out of the call; with no object (or null) the flat pair is the control, as before; with no task_id anywhere the call is refused as before. chat.control_task's description: \"Give task_id and action; new_goal, standing_sends and supersedes, when a correction needs them, go in control.\""
 why = "The store since 2026-11-25: 33 chat.control_task calls, 5 refused for control.task_id missing, 3 of them (2026-12-01 14:01:36, 14:01:41, 14:02:54) with the task_id beside the object; the owner's replay of 2026-12-02 (fd-11) made the same call. Each refusal costs a whole model request."
 paths = ["engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/crates/ferb-gateway/src/catalog_additions.json"]
+
+[RUN-505]
+title = "A program kept ready never answers without FERB's tools"
+by = "agent"
+date = 2026-12-02
+status = "active"
+rule = "For ORCH-781. The Codex warm-up's thread starts with FERB's tool server off, so the run's thread is its first start; every Codex program that names FERB's server marks it required, so a thread waits for its tools or is refused; a taken ready program whose run can't open its thread is ended (tools_missing) and the message starts fresh, with no failure shown; a front-door Codex request with none of FERB's tools fails before any text reaches the owner. Claude's mcp_set_servers failure is told as tools_missing."
+why = "2026-12-02 12:26:49 (\"when my mac opens\" told reminders need an exact time) and 14:10:58 ran with none of FERB's tools: the warm-up started FERB's server before a token existed and Codex stopped waiting for it; the live probe saw it in 10 of 12 warmed programs, 0 of 28 unwarmed (journal 347)."
+paths = ["engine/crates/ferb-runtimes/src/codex/spare.rs", "engine/crates/ferb-runtimes/src/codex/mod.rs", "engine/crates/ferb-runtimes/src/codex/stream.rs", "engine/crates/ferb-runtimes/src/ready.rs"]

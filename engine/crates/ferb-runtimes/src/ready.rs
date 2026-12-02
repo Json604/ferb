@@ -5,6 +5,13 @@
 //!
 //! Nothing here makes a model call. Codex's warm-up trial (one short turn when its program starts) is the only model
 //! call a ready program makes, and only while the owner's switch for it is on ([`WARM_UP_KEY`]).
+//!
+//! The rule every pool keeps (journal 347): a ready program never starts FERB's tool server before a message's run
+//! token exists, and a message's run uses it only once FERB's tool server came up on it with that run's token: Codex
+//! opens the run's thread only with FERB's server running and its tools listed (the server is `required`), Claude
+//! Code answers `mcp_set_servers` with FERB's server added and no error, agy starts it with the run's own session.
+//! A program on which it didn't come up is ended ([`why::TOOLS`]) and the message starts its program fresh, with no
+//! failure shown.
 
 use std::sync::{Arc, Mutex};
 
@@ -53,6 +60,9 @@ pub mod why {
     pub const STARTING: &str = "still_starting";
     /// Codex's warm-up turn was still running when the message came (the trial).
     pub const WARMING: &str = "warming_up";
+    /// FERB's tool server didn't come up on it with the message's run token (journal 347): it is ended and the
+    /// message starts its program fresh.
+    pub const TOOLS: &str = "tools_missing";
     /// The daemon stopped.
     pub const QUIT: &str = "ferb_quit";
 }

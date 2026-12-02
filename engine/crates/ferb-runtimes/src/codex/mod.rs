@@ -77,6 +77,14 @@ pub const AUTO_COMPACT_KEY: &str = "model_auto_compact_token_limit";
 /// RUN-407.
 pub const MCP_STARTUP_TIMEOUT_S: u64 = 120;
 pub const MCP_TOOL_TIMEOUT_S: u64 = 7 * 24 * 3600;
+/// Journal 347 (RUN-505): FERB's tool server is required. Measured on the pinned 0.166.0: a thread's turn waits
+/// about one second for a server that isn't, counted from that server's first start in the app-server, then sends
+/// its request without that server's tools and says nothing; a required one is waited for when the thread starts
+/// (up to [`MCP_STARTUP_TIMEOUT_S`]), and a thread whose required server fails to start is refused.
+pub const MCP_REQUIRED: &str = "mcp_servers.ferb.required=true";
+/// Journal 347 (RUN-505): the per-thread setting (`thread/start`'s `config`) that keeps FERB's tool server off for
+/// one thread of a program whose command line names it: the warm-up's, which runs before any run token exists.
+pub const MCP_ENABLED_KEY: &str = "mcp_servers.ferb.enabled";
 pub const CODEX_USER: &str = "codex-user";
 pub const BASE_TOOLS: [&str; 6] = [
     "list_mcp_resources",
@@ -338,7 +346,8 @@ impl CodexRuntime {
         out
     }
 
-    /// codex_exec.py `_mcp_settings`: the token never goes on the command line, only its file's path.
+    /// codex_exec.py `_mcp_settings`: the token never goes on the command line, only its file's path. Fixed against
+    /// Python (journal 347): the server is [`MCP_REQUIRED`], so no thread opens without FERB's tools.
     pub fn mcp_settings(&self, token_file: Option<&Path>) -> Result<Vec<String>, RuntimeError> {
         let shim = match &self.shim_cmd {
             Some(s) if !s.is_empty() => s,
@@ -368,7 +377,16 @@ impl CodexRuntime {
             format!("mcp_servers.ferb.startup_timeout_sec={MCP_STARTUP_TIMEOUT_S}"),
             "-c".into(),
             format!("mcp_servers.ferb.tool_timeout_sec={MCP_TOOL_TIMEOUT_S}"),
+            // decision: RUN-505 — a thread opens only with FERB's tools (journal 347)
+            "-c".into(),
+            MCP_REQUIRED.into(),
         ])
+    }
+
+    /// Whether this call's program names FERB's tool server (`mcp_settings` is on its command line): a worker run,
+    /// or a run given a token.
+    pub fn names_ferb_server(&self, token_used: bool) -> bool {
+        self.mode == Mode::Worker || token_used
     }
 
     /// codex_exec.py `limits`.

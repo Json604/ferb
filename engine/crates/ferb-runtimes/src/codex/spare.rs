@@ -11,16 +11,23 @@
 //! ephemeral thread (the front door's last instructions as its base instructions, a one-word question, effort low),
 //! and is taken only once that turn finished. A message that comes earlier starts its program as today (the spare is
 //! ended), so no message waits on a warm-up, and nothing of the warm-up's thread reaches the run: its answers and
-//! notifications are read and dropped here, and the run's own thread is new. Its MCP server starts with the warm-up's
-//! thread, before any run token exists, so the warm-up has no FERB tool.
+//! notifications are read and dropped here, and the run's own thread is new. The warm-up's thread has FERB's tool
+//! server turned off (its `thread/start` `config`, [`super::MCP_ENABLED_KEY`]): it runs before any run token exists,
+//! so it never has a FERB tool, and the run's thread is the first to start FERB's server, with the run's token.
+//! Journal 347: until then the warm-up's thread started FERB's server with no token, the server ended at once, and
+//! the pinned Codex no longer waited for it when the run's thread started it again, so the message's request often
+//! went out with none of FERB's tools.
 //!
 //! A call with [`CodexRuntime::spare`] takes the one kept only when its program still runs, its command line and
 //! environment are exactly the call's (its own folder's paths aside, which the call then uses), FERB's sign-in is
 //! still the bytes it copied, and it waited less than the idle limit; otherwise it is ended and the call starts its
 //! program as today. Then the run is today's: the same token file, thread, turn, readers, item gate, timing and
-//! clean-up. After each such call's start one is started again ([`refill`]); one is kept at a time (only the front
-//! door takes them: a call with other settings ends the one kept, ORCH-781); an idle one ends after
-//! [`crate::ready::IDLE_S`] (the owner's 15 minutes), and the daemon's stop ends every one ([`Spares::close_all`]).
+//! clean-up. A taken spare on which the run's thread doesn't open (Codex refuses a thread whose FERB server didn't
+//! come up) is ended ([`crate::ready::why::TOOLS`]) and the message starts its program as today, with no failure
+//! shown; its end is told once the run's thread opened or didn't ([`TakenTell`]). After each such call's start one is
+//! started again ([`refill`]); one is kept at a time (only the front door takes them: a call with other settings ends
+//! the one kept, ORCH-781); an idle one ends after [`crate::ready::IDLE_S`] (the owner's 15 minutes), and the daemon's
+//! stop ends every one ([`Spares::close_all`]).
 //! Ending one closes its input (Codex ends on end of input), publishes a sign-in Codex refreshed meanwhile, and
 //! removes its folder. Each start and end is told to the daemon's [`crate::ready::Log`].
 
@@ -103,6 +110,26 @@ impl Tell {
     }
 }
 
+/// A taken spare's end, told by the run that took it once its thread opened ([`why::TAKEN`]) or didn't
+/// ([`why::TOOLS`]); a run dropped before either tells it taken.
+pub(super) struct TakenTell(Option<Tell>);
+
+impl TakenTell {
+    pub(super) fn end(mut self, why: &str) {
+        if let Some(t) = self.0.take() {
+            t.ended(why);
+        }
+    }
+}
+
+impl Drop for TakenTell {
+    fn drop(&mut self) {
+        if let Some(t) = self.0.take() {
+            t.ended(why::TAKEN);
+        }
+    }
+}
+
 /// What a spare holds; whatever is still here when it is dropped is ended (its program killed, its folder removed).
 struct Parts {
     folder: Option<Folder>,
@@ -134,8 +161,8 @@ pub(super) struct Ready {
     pub(super) last_id: i64,
 }
 
-/// A taken spare: its folder, the sign-in bytes it copied, its program, its id, how long it waited and what started
-/// it.
+/// A taken spare: its folder, the sign-in bytes it copied, its program, its id, how long it waited, what started it,
+/// and its end still to be told.
 pub(super) struct Taken {
     pub(super) folder: Option<Folder>,
     pub(super) original: Vec<u8>,
@@ -143,6 +170,7 @@ pub(super) struct Taken {
     pub(super) id: String,
     pub(super) age_ms: i64,
     pub(super) trigger: &'static str,
+    pub(super) tell: Option<TakenTell>,
 }
 
 impl Drop for Taken {
@@ -569,8 +597,16 @@ fn spawn_spare(
             cacheable: 0,
             images: Vec::new(),
         };
+        let mut thread = start_params(rt, &request, &folder.workdir);
+        if rt.names_ferb_server(token_used) {
+            // decision: RUN-505 — no run token exists yet: FERB's tool server stays off for the warm-up's thread, so
+            // the run's thread is the first to start it, with its token (journal 347)
+            let mut off = serde_json::Map::new();
+            off.insert(super::MCP_ENABLED_KEY.into(), Value::Bool(false));
+            thread["config"] = Value::Object(off);
+        }
         WarmUp {
-            thread: start_params(rt, &request, &folder.workdir),
+            thread,
             instructions: if system.is_some() {
                 "front_door"
             } else {
@@ -809,9 +845,6 @@ impl Spares {
         let Some(control) = spare.parts.control.take() else {
             return Take::Refused("its program didn't start", why::CRASHED, which);
         };
-        if let Some(t) = spare.parts.tell.take() {
-            t.ended(why::TAKEN);
-        }
         let (id, age_ms, trigger) = which.unwrap_or_default();
         Take::Taken(Box::new(Taken {
             folder: spare.parts.folder.take(),
@@ -826,6 +859,8 @@ impl Spares {
             id,
             age_ms,
             trigger,
+            // journal 347: told by the run, once its thread opened on it or didn't
+            tell: Some(TakenTell(spare.parts.tell.take())),
         }))
     }
 

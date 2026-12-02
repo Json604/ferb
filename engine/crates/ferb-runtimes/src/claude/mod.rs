@@ -708,16 +708,22 @@ async fn begin(
             })
         }
         Err(_) => {
+            // decision: RUN-505 — FERB's tool server didn't come up on it with the run's token (or its program
+            // ended): ended, and the message starts fresh (the rule every ready program keeps, crate::ready)
+            let (words, code) = if client.alive() {
+                (
+                    "FERB's tools didn't come up on it",
+                    crate::ready::why::TOOLS,
+                )
+            } else {
+                ("its program ended", crate::ready::why::CRASHED)
+            };
             tokio::spawn(async move { client.disconnect().await });
-            tokio::spawn(spare::end(*spare, crate::ready::why::CRASHED));
+            tokio::spawn(spare::end(*spare, code));
             Ok(Begun {
                 run_id: fresh_id.into(),
                 client: fresh().await?,
-                fact: as_fact(
-                    false,
-                    "its program failed when the message came",
-                    crate::ready::why::CRASHED,
-                ),
+                fact: as_fact(false, words, code),
                 spare: false,
             })
         }

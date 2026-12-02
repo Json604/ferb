@@ -686,7 +686,8 @@ async fn a_crashed_spare_falls_back_to_a_fresh_start_without_a_failure() {
     let events = finish(&mut s).await;
     assert_eq!(final_text(&events), json!("Hi."));
     assert!(!events.iter().any(|e| e["kind"] == "error"));
-    // the tool server refused at the take
+    // the tool server refused at the take: FERB's tools didn't come up on it (RUN-505, the rule every ready program
+    // keeps)
     let m = mac();
     *m.fake.next.lock().unwrap() = vec![Behave::RefuseServers];
     m.front().prepare(true, "typing");
@@ -695,7 +696,7 @@ async fn a_crashed_spare_falls_back_to_a_fresh_start_without_a_failure() {
     let fact = s.handle.state["spare"].clone();
     assert_eq!(
         (&fact["taken"], &fact["reason"]),
-        (&json!(false), &json!("crashed"))
+        (&json!(false), &json!("tools_missing"))
     );
     let events = finish(&mut s).await;
     assert_eq!(final_text(&events), json!("Hi."));

@@ -269,6 +269,27 @@ fn plan_lacks_model(mut python: Value) -> Value {
     python
 }
 
+// decision: RUN-505
+/// Journal 347's named difference: FERB's tool server is required (`-c mcp_servers.ferb.required=true` right after
+/// its tool timeout) on every program that names it, so the pinned Codex opens a thread only once FERB's tools are
+/// listed; Python's command line had no such setting. Nothing else in a recording changes.
+fn ferb_server_required(mut python: Value) -> Value {
+    let timeout = format!(
+        "mcp_servers.ferb.tool_timeout_sec={}",
+        codex::MCP_TOOL_TIMEOUT_S
+    );
+    for spawn in python["spawns"].as_array_mut().into_iter().flatten() {
+        let Some(argv) = spawn["argv"].as_array_mut() else {
+            continue;
+        };
+        if let Some(at) = argv.iter().position(|a| a.as_str() == Some(&timeout)) {
+            argv.insert(at + 1, json!(codex::MCP_REQUIRED));
+            argv.insert(at + 1, json!("-c"));
+        }
+    }
+    python
+}
+
 // decision: RUN-405, RUN-410, RUN-415, RUN-416, RUN-420, RUN-421, RUN-422, RUN-425, RUN-426, RUN-449, RUN-496
 #[tokio::test(flavor = "current_thread")]
 async fn codex_matches_python() {
@@ -277,7 +298,7 @@ async fn codex_matches_python() {
     let mut failures = Vec::new();
     for (i, case) in cases.iter().enumerate() {
         let got = play(case, i, &fx["base_env"], fx["today"].as_str().unwrap()).await;
-        let want = &plan_lacks_model(case["python"].clone());
+        let want = &ferb_server_required(plan_lacks_model(case["python"].clone()));
         if let Some(d) = first_diff(&got, want, "") {
             failures.push(format!("{}: {d}", case["scenario"]["name"]));
         }
