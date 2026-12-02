@@ -18414,3 +18414,24 @@ owner's own Codex sign-in read-only (FERB's was 10 days old and would have refre
 - The first push gate ended ferb-supervisor's control_fixtures at its 300 s limit (261 s alone): the tests' prompt-change
   helper escaped every change's text again for each recorded cell, and the whole-file changes are thousands of
   characters. tests/common/prompt_changes.rs now makes those forms once; control_scenarios' 14 tests take 30 s.
+
+## 2026-12-02 · 345 · A reminder on a day with no time goes back to the front door to ask (ORCH-787)
+
+Live 11:58: "just remind me a day before all the assignments duw" (after the BITS dashboard's list). The front door
+called chat.set_reminder with seven dates and no time; the call was accepted ("Accepted: it takes effect as this
+message ends"), and only after the turn code's `set_timers` (side.rs) refused each with ferb-clock's "a calendar day
+needs an explicit local time; resolve it from owner context" and wrote `lines.rs`'s "I couldn't set the reminders …
+Could you ask again?" with that text in it. The planner had asked (its Times section: "A day or date needs a time";
+2026-11-21 "Do you mean a 5 minute 40 second timer, or an alarm at 5:40?"); since the front door took reminders
+(ORCH-735, 11-26) no prompt said it, set_reminder's description said "FERB works out the time", and the time was
+checked only after the turn. The restructure (344) restored the planner's other lost rules but missed this one, and
+dropped architect.md's Times section as unused there.
+- front_door.rs `timer_time_problems`: each timer's time is worked out (side.rs `reminder_time`, now pub(super)) when
+  the call is checked, whole and entry by entry (ORCH-739); a time code can't set is refused to the model with "ask
+  the owner what time they mean (ask), never pick one yourself". The other entries still take effect.
+- concierge.md: "A reminder on a day needs the clock time they said: when they gave none, ask what time."
+  chat.set_reminder's description: "…FERB works out the date and time from it and tells the owner. A day or date
+  needs the clock time they said: when they gave none, ask what time first."
+- Test: tests/front_door.rs a_reminder_on_a_day_without_a_time_goes_back_to_the_model_to_ask (fails without the check).
+  Ran: ferb-supervisor front_door 45, front_door_input 2, prompts 5, control_scenarios 14; ferb-gateway; ferbd
+  fixed_part, every_tool, tools_context, front_door_replay. Unverified: a live run of the same message.

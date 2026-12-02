@@ -616,6 +616,31 @@ fn a_reminder_and_a_memory_in_one_message_both_take_effect() {
     assert!(text.contains("Saved: I bake on Sundays"), "{text}");
 }
 
+// decision: ORCH-787 (live 2026-12-02: "remind me a day before all the assignments due" was accepted with days and no
+// time, then refused after the turn in code's words; FERB used to ask the time)
+#[test]
+fn a_reminder_on_a_day_without_a_time_goes_back_to_the_model_to_ask() {
+    let said = "remind me a day before the quiz";
+    let timer = json!({"when": {"in_minutes": null, "in_days": null, "day": null, "date": "2026-12-24", "time": null},
+                       "message": "The quiz is due tomorrow", "quote": "remind me a day before the quiz",
+                       "when_active": false, "name": "Quiz", "kind": "reminder"});
+    let events = script(
+        &[(
+            "chat.set_reminder".into(),
+            json!({"timers": [timer], "answers_question": false}),
+        )],
+        "",
+    );
+    let (w, _report) = said_through(said, events);
+    let got = results(&w);
+    let refused = got
+        .iter()
+        .find_map(|(_, r)| r.as_ref().err().cloned())
+        .expect("the call is refused while the model can still ask");
+    assert!(refused.contains("ask the owner what time"), "{refused}");
+    assert!(rows(&w, "SELECT message FROM timers").is_empty());
+}
+
 /// The plain_reply scenario's message, its words replaced by `said`, through the front door with `events` as its run.
 fn said_through(said: &str, events: Value) -> (World, Report) {
     let mut w = world_with("plain_reply", |calls| {

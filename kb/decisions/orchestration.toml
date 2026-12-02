@@ -3238,3 +3238,14 @@ date = 2026-12-02
 status = "active"
 rule = "For ORCH-777, ORCH-618. A plan step's earlier_results are resolved as the task's are: a result's tag, FERB's reply's tag, or a result's line (\"Result <id>\", \"Result id: <id>\", RUN-500). Before, a step took only a result's tag, so a step naming FERB's reply (the 2026-11-30 budget list) was refused and repaired."
 paths = ["engine/crates/ferb-supervisor/src/flow/turn.rs"]
+
+[ORCH-787]
+title = "A reminder on a day with no time said: FERB asks what time"
+by = "owner"
+date = 2026-12-02
+status = "active"
+words = "ferb used to ask teh time. why didnt it do this time??? all previous ferb versions have asked. Why The Fuck you have to always imporve but with regressions?"
+words_source = "Owner 2026-12-02, answering whether FERB should use a set time or ask, after the front door's reminders a day before each due date were refused after the turn."
+rule = "For ORCH-736. A reminder or timer whose time code can't set (a day or date with no clock time) is refused when the front door's set_reminder call is made, with the line telling it to ask the owner what time and never pick one; concierge.md and set_reminder's description say a day or date needs the clock time he said, and when he gave none, ask what time."
+why = "The planner asked (2026-11-21: \"a 5 minute 40 second timer, or an alarm at 5:40?\"); since the front door (ORCH-735) the call was accepted, code refused the reminder only after the turn and showed its own error text."
+paths = ["engine/crates/ferb-supervisor/src/flow/turn/front_door.rs", "engine/runtime/orchestrator/prompts/concierge.md", "engine/crates/ferb-gateway/src/catalog_additions.json"]

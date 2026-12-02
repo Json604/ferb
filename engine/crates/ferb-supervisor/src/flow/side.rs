@@ -107,7 +107,7 @@ impl Inner {
     }
 
     /// supervisor.py:293 `_reminder_time`: when a reminder is due, and the return to the Mac it waits for (ORCH-590).
-    fn reminder_time(
+    pub(super) fn reminder_time(
         &self,
         it: &TimerRequest,
         now: &Time,

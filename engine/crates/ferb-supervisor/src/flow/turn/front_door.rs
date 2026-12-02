@@ -693,6 +693,7 @@ impl Inner {
                 .await
                 .map_err(|f| f.message())?,
         );
+        problems.extend(self.timer_time_problems(&part));
         let rid = turn.lock().unwrap().request_id.clone();
         let mut answer = Ok(match tool {
             DISPATCH => ACCEPTED_TASK,
@@ -959,6 +960,27 @@ impl Inner {
         Ok(ACCEPTED_SHOW.to_string())
     }
 
+    /// ORCH-787: each reminder's time worked out when the call is made, as code will set it, so a time code can't
+    /// set (a day with no clock time) goes back to the model while it can still ask the owner; before, the call was
+    /// accepted and the reminder refused only after the turn, in code's words.
+    fn timer_time_problems(&self, part: &SupervisorOutcome) -> Vec<String> {
+        let now = self.deps.clock.now();
+        part.timers
+            .iter()
+            .enumerate()
+            .filter_map(|(i, it)| {
+                self.reminder_time(it, &now, it.when_active).err().map(|e| {
+                    format!(
+                        "timers[{i}] ({}): {}. Their words don't give a time code can set it at: ask the owner what \
+                         time they mean (ask), never pick one yourself.",
+                        ferb_orchestrator::py::repr_str(&it.message),
+                        e.message()
+                    )
+                })
+            })
+            .collect()
+    }
+
     /// ORCH-739: a side call that failed its checks, its entries checked one at a time (each alone, as the whole call
     /// was). Some((the call with only the entries that passed, their names, the refused ones' lines: each name, then
     /// its problems)) when some passed and some didn't; None when the call is checked whole (a hand-off, a question,
@@ -989,6 +1011,7 @@ impl Inner {
                     .await
                     .map_err(|f| f.message())?,
             );
+            found.extend(self.timer_time_problems(&one));
             if found.is_empty() {
                 add(&mut kept, &one);
                 accepted.push(name);

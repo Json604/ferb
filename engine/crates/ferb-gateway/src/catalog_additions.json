@@ -1693,7 +1693,7 @@
    "decision": "ORCH-736",
    "after": "chat.history",
    "name": "chat.set_reminder",
-   "description": "Set or cancel reminders and timers. Pass only what the owner said about when; FERB works out the time and tells the owner.",
+   "description": "Set or cancel reminders and timers. Pass only what the owner said about when; FERB works out the date and time from it and tells the owner. A day or date needs the clock time they said: when they gave none, ask what time first.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
