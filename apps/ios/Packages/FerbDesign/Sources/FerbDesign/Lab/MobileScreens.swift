@@ -423,7 +423,7 @@ public struct MacPage: View {
     var onStopAll: (() -> Void)?
     /// Not from the lab: a card above the rows (FERB may use the Mac's screen until the owner is back, PHN-611).
     var notice: AnyView?
-    /// Not from the lab (HAND-730, PHN-857): the Terminal row, first in the card, when the app gives its words.
+    /// Not from the lab (HAND-730, PHN-857): the Terminal row, above Stop everything, when the app gives its words.
     var terminal: (title: String, detail: String)?
     var onTerminal: (() -> Void)?
 
@@ -466,14 +466,15 @@ public struct MacPage: View {
             Spacer()
             if let notice { notice }
             Card {
-                if let terminal {
-                    CardRow(title: terminal.title, detail: terminal.detail, onClick: onTerminal) { RowIcon(symbol: "apple.terminal") } trailing: { Opens() }
-                    Divide()
-                }
                 CardRow(title: "Your own relay", detail: ownRelay ?? ownRelayUnset, onClick: onOwnRelay) { RowIcon(symbol: "server.rack") } trailing: { Opens() }
                 Divide()
                 CardRow(title: "FERB's settings", detail: settingsDetail, onClick: onSettings) { RowIcon(symbol: "slider.horizontal.3") } trailing: { Opens() }
                 Divide()
+                // the app's own rows go above Stop everything, so the lab's rows keep their places (Android's MacPage `more`)
+                if let terminal {
+                    CardRow(title: terminal.title, detail: terminal.detail, onClick: onTerminal) { RowIcon(symbol: "apple.terminal") } trailing: { Opens() }
+                    Divide()
+                }
                 CardRow(title: "Stop everything on the Mac", danger: true, onClick: onStopAll) { RowIcon(symbol: "stop.circle", danger: true) }
             }
             .padding(.horizontal, 16)

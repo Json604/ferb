@@ -81,6 +81,10 @@ data class TerminalView(
     val menu: Boolean = false,
     /** A change of fit is under way. */
     val fitting: Boolean = false,
+    /** Close's question is up: what runs in the terminal stops, so it asks first (as the iPhone does, PHN-416). */
+    val confirmClose: Boolean = false,
+    /** The session Close asks about when it came from a list row's ⋯ (null: the one shown). */
+    val closeId: String? = null,
     /** Closing the session is under way. */
     val closing: Boolean = false,
     /** A short line over Terminal; it goes by itself. */
@@ -203,6 +207,7 @@ class TerminalModel(
         val v = _view.value ?: return
         when {
             v.newTerminal != null -> cancelNew()
+            v.confirmClose -> cancelClose()
             v.menu -> _view.update { it?.copy(menu = false) }
             v.page is TerminalPage.Session -> toList()
             else -> close()
@@ -560,11 +565,25 @@ class TerminalModel(
         }
     }
 
-    /** Close the terminal: its shell and programs end (a Mac tab's tab closes too). */
+    /**
+     * The menu's Close terminal, or a list row's ⋯ ([id], as the iPhone's): the question first (its shell and programs
+     * end; a Mac tab's tab closes too).
+     */
+    fun askClose(id: String? = null) {
+        val v = _view.value ?: return
+        if (id == null && liveId() == null) return
+        if (id != null && (v.needsUnlock || v.list == null)) return
+        _view.update { it?.copy(menu = false, confirmClose = true, closeId = id) }
+    }
+
+    fun cancelClose() = _view.update { it?.copy(confirmClose = false, closeId = null) }
+
+    /** Close's Yes: the terminal's shell and programs end (a Mac tab's tab closes too). */
     fun closeSession() {
-        val id = liveId() ?: return
-        if (_view.value?.closing == true) return
-        _view.update { it?.copy(menu = false, closing = true) }
+        val v = _view.value ?: return
+        val id = v.closeId?.takeIf { !v.needsUnlock } ?: liveId() ?: return
+        if (v.closing) return
+        _view.update { it?.copy(menu = false, confirmClose = false, closeId = null, closing = true) }
         scope.launch {
             val r = api.closeTerminal(id)
             _view.update { it?.copy(closing = false) }
@@ -611,10 +630,17 @@ class TerminalModel(
 
     fun setCommand(text: String) = _view.update { v -> v?.copy(newTerminal = v.newTerminal?.copy(command = text)) }
 
+    /** A command chip: its command, or empty again when it is the one filled in. */
+    fun chooseCommand(c: String) = _view.update { v -> v?.copy(newTerminal = v.newTerminal?.let { it.copy(command = if (it.command == c) "" else c) }) }
+
+    /** A place chip ([PLACES]): the Mac's home, or a folder in it. */
+    fun goTo(place: String) = browse(if (place == "~") null else place)
+
     /** A folder of the Mac to start in (a key place asks for its own fingerprint, PHN-121). */
     fun browse(path: String?, locked: Boolean = false) {
         if (_view.value?.newTerminal == null) return
-        updateFolder { it.copy(loading = true, problem = null) }
+        // the folder being read shows no rows of the one before (Reading the folders… in their place)
+        updateFolder { it.copy(folders = emptyList(), next = null, loading = true, problem = null) }
         val gen = ++browseGen
         scope.launch {
             val r = folders(path, locked, null)
@@ -623,6 +649,10 @@ class TerminalModel(
                 is Outcome.Ok -> {
                     val f = r.value
                     if (path == null && home == null) home = f.path
+                    // a place chip read first: the home is its real path less the place's own part
+                    if (path != null && path.startsWith("~/") && home == null && f.path.endsWith(path.removePrefix("~"))) {
+                        home = f.path.removeSuffix(path.removePrefix("~"))
+                    }
                     updateFolder { FolderPick(f.path, shown(f.path), f.parent, f.entries.filter { e -> e.dir }, f.locked, f.next, loading = false) }
                 }
                 is Outcome.Failed -> if (r.error !is FerbException.NotSigned) {
@@ -698,6 +728,12 @@ class TerminalModel(
     }
 
     companion object {
+        /** New terminal's place chips: the Mac's home and the Files tab's three (the same on the iPhone). */
+        val PLACES = listOf("~", "~/Desktop", "~/Documents", "~/Downloads")
+
+        /** New terminal's command chips (the owner's three agents); the field stays empty until one is tapped. */
+        val COMMANDS = listOf("claude", "codex", "agy")
+
         const val FIRST_BACKOFF_MS = 1_000L
         const val MAX_BACKOFF_MS = 15_000L
 

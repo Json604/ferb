@@ -6,7 +6,8 @@ import XCTest
 /// Terminal on the phone (HAND-730, PHN-857, T-1367) at the lab's iPhone size, 402 by 874 points at one pixel a point,
 /// against the committed goldens in Screenshots/terminal: the list with the banner of terminals opened before the hook,
 /// the list with no banner and no sessions (the banner only when there are any), New terminal over the list, a
-/// session's terminal (xterm.js is the app's web view; a still stand-in here) and the Mac page with its Terminal row.
+/// session's terminal (xterm.js is the app's web view; a still stand-in here) with its menu and a note, the list
+/// reconnecting, and the Mac page with its Terminal row.
 /// Android draws the same pages under the same names (PHN-416).
 @MainActor
 final class TerminalShotsTests: XCTestCase {
@@ -62,7 +63,7 @@ final class TerminalShotsTests: XCTestCase {
         var keys = TerminalSample.keys
         keys[10].on = true
         keys[16].on = true
-        let page = TerminalPage(detail: "Reconnecting…", connected: false, fit: "Mac Width", keys: keys, scrolls: false, showsDraft: true,
+        let page = TerminalPage(status: "Reconnecting…", connected: false, fit: "Mac Width", keys: keys, scrolls: false, showsDraft: true,
                                 screen: { TerminalStandIn() },
                                 draft: {
                                     TerminalDraft(empty: false) {
@@ -73,7 +74,26 @@ final class TerminalShotsTests: XCTestCase {
         shoot(page, "page-draft")
     }
 
-    /// The Mac page with the Terminal row first in its card (drawn only when the app gives it, so the lab's page stays).
+    /// The session's More menu: FERB's own dark panel under the bar (as the top bar's menu), not the system's sheet.
+    // decision: PHN-416, PHN-857
+    func testASessionsMenu() {
+        shoot(TerminalPage(scrolls: false, menuOpen: true, screen: { TerminalStandIn() }, draft: { EmptyView() }), "page-menu")
+    }
+
+    /// Keys that may not have reached the Mac: the app's note over the page.
+    // decision: PHN-857
+    func testWhatYouTypedMayNotHaveArrived() {
+        shoot(TerminalPage(scrolls: false, notice: "What you typed may not have reached your Mac.", screen: { TerminalStandIn() },
+                           draft: { EmptyView() }), "page-notice")
+    }
+
+    /// The link dropped under the list: the turning mark says it comes again.
+    // decision: PHN-857, PHN-416
+    func testTheListReconnecting() {
+        shoot(TerminalListPage(banner: nil, waiting: "Reconnecting…"), "list-reconnecting")
+    }
+
+    /// The Mac page with the Terminal row above Stop everything in its card (drawn only when the app gives it, so the lab's page stays).
     // decision: HAND-730, PHN-416
     func testTheMacPagesTerminalRow() {
         let view = PhoneScreen(moment: .lab(12.5), glide: false) {

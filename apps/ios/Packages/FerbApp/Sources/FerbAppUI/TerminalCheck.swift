@@ -131,7 +131,7 @@ struct TerminalCheckPage: View {
         }
         .task {
             let m = TerminalModel(api: mac, withWindow: { await $0() }, signer: { StandInSigner() },
-                                  folders: { _ in .failed(.NotFound(detail: "No folders on the stand-in Mac.", linkCode: nil)) },
+                                  folders: { _, _, _ in .failed(.NotFound(detail: "No folders on the stand-in Mac.", linkCode: nil)) },
                                   say: { _ in })
             model = m
             if await m.open(), !UserDefaults.standard.bool(forKey: "FERBUITestTerminalList") { m.show("demo") }

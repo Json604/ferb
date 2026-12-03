@@ -28,33 +28,58 @@ struct TerminalScreensFor: View {
     /// The session Close asks about.
     @State private var closing: String?
 
+    /// The session's More menu is open (its own, as Android's `menu`).
+    @State private var more: Bool
+
+    /// `asking`: Close's question already up for that session; `menuOpen`: the session's menu open (the pictures).
+    init(t: TerminalModel, insets: PhoneInsets, onClose: @escaping () -> Void, asking: String? = nil, menuOpen: Bool = false) {
+        self.t = t
+        self.insets = insets
+        self.onClose = onClose
+        _closing = State(initialValue: asking)
+        _more = State(initialValue: menuOpen)
+    }
+
     var body: some View {
         ZStack {
             // the list and a session's terminal come in as the app's other screens do (kb PHN-623)
             MotionSwitch(t.screen == .closed ? TerminalModel.Screen.list : t.screen, kind: .screen) { screen in
                 switch screen {
                 case .terminal(let id):
-                    TerminalSessionView(t: t, id: id, insets: insets, closing: $closing)
+                    TerminalSessionView(t: t, id: id, insets: insets, closing: $closing, more: $more)
                 default:
                     TerminalListPage(title: L.s("terminal_title"), rows: (t.list?.sessions ?? []).map(Self.row), banner: banner,
                                      empty: L.s("terminal_empty"), note: t.list?.hookInstalled == false ? L.s("terminal_hook_off") : nil,
-                                     newTitle: L.s("terminal_new"), notice: t.notice?.text, insets: insets,
+                                     waiting: t.reconnecting ? L.s("terminal_reconnecting") : nil,
+                                     newTitle: L.s("terminal_new"), notice: t.notice?.text, insets: insets, spoken: Self.spoken,
                                      onClose: onClose,
                                      onRow: { i in if let s = t.list?.sessions[safe: i] { t.show(s.id) } },
                                      onMore: { i in closing = t.list?.sessions[safe: i]?.id },
                                      onNew: { t.startNew() },
-                                     onDismissBanner: { t.dismissBanner() })
+                                     onDismissBanner: { t.dismissBanner() },
+                                     onNotice: { t.clearNotice() })
                 }
             }
             MotionSwitch(t.newTerminal == nil ? nil : 1, kind: .sheet) { _ in NewTerminalView(t: t, insets: insets) }
+            // Close asks first (what runs in it stops): FERB's own sheet, as Android draws it (PHN-416)
+            MotionSwitch(closing, kind: .sheet) { id in
+                let cancel = { closing = nil }
+                Plain(title: L.s("terminal_close_title"), text: L.s("terminal_close_text"), insets: insets, close: cancel) {
+                    Pill(title: L.s("terminal_close"), kind: .black) {
+                        closing = nil
+                        t.closeSession(id)
+                    }
+                    .padding(.top, 18)
+                    Pill(title: L.s("cancel"), kind: .plain, height: 44, onClick: cancel).padding(.top, 4)
+                }
+            }
         }
-        .confirmationDialog(L.s("terminal_close_title"), isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }),
-                            titleVisibility: .visible, presenting: closing) { id in
-            Button(L.s("terminal_close"), role: .destructive) { t.closeSession(id) }
-            Button(L.s("cancel"), role: .cancel) {}
-        } message: { _ in
-            Text(L.s("terminal_close_text"))
-        }
+    }
+
+    /// What a screen reader says for the marks without words: the catalog's, under Android's names (PHN-416).
+    static var spoken: TerminalSpoken {
+        TerminalSpoken(back: L.s("terminal_back"), more: L.s("terminal_more"), smaller: L.s("terminal_smaller"),
+                       larger: L.s("terminal_larger"), send: L.s("terminal_send"))
     }
 
     /// The banner only when some terminal opened before the hook is still there and not put away (HAND-730).
@@ -83,9 +108,11 @@ private struct NewTerminalView: View {
         if let n = t.newTerminal {
             let places = NewTerminal.places
             NewTerminalSheet(title: L.s("terminal_new"), folderLabel: L.s("terminal_folder"),
-                             places: places.map(Self.placeName), place: places.firstIndex(of: n.folder),
-                             folder: n.folder, upTitle: L.s("terminal_up"), canGoUp: n.parent != nil,
+                             places: places.map(Self.placeName), place: places.firstIndex(of: n.shown),
+                             folder: n.shown, upTitle: L.s("terminal_up"), canGoUp: n.parent != nil,
                              folders: n.folders.map(\.name),
+                             locked: Set(n.folders.indices.filter { n.folders[$0].locked }),
+                             moreTitle: L.s("terminal_more_folders"), canMore: n.next != nil && !n.loading,
                              status: n.loading ? L.s("terminal_folders_loading")
                                  : (n.problem?.text ?? (n.folders.isEmpty ? L.s("terminal_no_folders") : nil)),
                              commandLabel: L.s("terminal_command"), commands: NewTerminal.commands, command: n.command,
@@ -94,7 +121,8 @@ private struct NewTerminalView: View {
                              onClose: { t.cancelNew() },
                              onPlace: { i in t.goTo(places[i]) },
                              onUp: { if let p = n.parent { t.goTo(p) } },
-                             onFolder: { i in if let f = n.folders[safe: i] { t.goTo(f.path) } },
+                             onFolder: { i in if let f = n.folders[safe: i] { t.goTo(f.path, locked: f.locked) } },
+                             onMoreFolders: { t.moreFolders() },
                              onCommand: { i in t.chooseCommand(NewTerminal.commands[i]) },
                              onStart: {
                                  typing = false
@@ -146,27 +174,40 @@ private struct TerminalSessionView: View {
     let id: String
     let insets: PhoneInsets
     @Binding var closing: String?
+    @Binding var more: Bool
     @State private var holder = PageHolder()
     @State private var keyboard = KeyboardState()
     @State private var draft = ""
-    @State private var more = false
     @FocusState private var drafting: Bool
 
     private var page: TerminalPageController { holder.page }
 
     var body: some View {
         let s = t.session
-        let size = s.map { "\($0.cols)×\($0.rows)" } ?? ""
-        let place = s?.shortCwd ?? ""
-        TerminalPage(title: s?.title ?? "", detail: t.connected ? [place, size].filter { !$0.isEmpty }.joined(separator: " · ") : L.s("terminal_reconnecting"),
+        TerminalPage(title: s?.title ?? "", place: s?.shortCwd ?? "", size: s.map { "\($0.cols)×\($0.rows)" } ?? "",
+                     status: t.reconnecting ? L.s("terminal_reconnecting") : nil,
                      connected: t.connected, fit: Self.fitWords(s?.fit ?? .auto), keys: keys, notice: t.notice?.text, insets: insets,
-                     showsDraft: t.draftOpen,
-                     onBack: { t.back() }, onFit: { t.cycleFit() },
+                     showsDraft: t.draftOpen, menu: TerminalMenu(scrollEnd: L.s("terminal_scroll_end"), close: L.s("terminal_close")),
+                     menuOpen: more, spoken: TerminalScreensFor.spoken,
+                     onBack: {
+                         more = false
+                         t.back()
+                     },
+                     onFit: { t.cycleFit() },
                      onSmaller: { page.adjustFontSize(-1) }, onBigger: { page.adjustFontSize(1) },
-                     onMore: { more = true }, onKey: key) {
+                     onMore: { more.toggle() }, onKey: key,
+                     onScrollEnd: {
+                         more = false
+                         t.scrollToBottom()
+                     },
+                     onCloseTerminal: {
+                         more = false
+                         closing = id
+                     },
+                     onNotice: { t.clearNotice() }) {
             TerminalWebView(controller: page)
         } draft: {
-            TerminalDraft(empty: draft.isEmpty, onSend: sendDraft) {
+            TerminalDraft(empty: draft.isEmpty, sendLabel: L.s("terminal_send"), onSend: sendDraft) {
                 TextField(L.s("terminal_draft_hint"), text: $draft, axis: .vertical)
                     .lineLimit(1...5)
                     .font(.system(size: 15))
@@ -174,11 +215,6 @@ private struct TerminalSessionView: View {
                     .textInputAutocapitalization(.never)
                     .focused($drafting)
             }
-        }
-        .confirmationDialog("", isPresented: $more, titleVisibility: .hidden) {
-            Button(L.s("terminal_scroll_end")) { t.scrollToBottom() }
-            Button(L.s("terminal_close"), role: .destructive) { closing = id }
-            Button(L.s("cancel"), role: .cancel) {}
         }
         .onAppear(perform: connect)
         .onDisappear {
@@ -197,7 +233,9 @@ private struct TerminalSessionView: View {
             case .draft: t.draftOpen
             default: false
             }
-            return KeyCap(k.label, symbol: k.action == .keyboard ? "keyboard" : nil, on: on, danger: k.danger)
+            // the keyboard key is a symbol: a screen reader says the catalog's word (terminal_keyboard), as Android's
+            let label = k.action == .keyboard ? L.s("terminal_keyboard") : k.label
+            return KeyCap(label, symbol: k.action == .keyboard ? "keyboard" : nil, on: on, danger: k.danger)
         }
     }
 

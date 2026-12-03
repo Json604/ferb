@@ -68,10 +68,11 @@ Built only from the lab's own pieces and numbers, the same set Android built, un
 accessibility labels; `LiveSky` (the sky's clock, once a minute) and `SkyMoment`. Their words are parameters.
 
 Terminal (`Terminal.swift`; HAND-730, PHN-857, T-1367), drawn as `LivePage` draws Watch live, from the lab's pieces
-and the owner's experiment's terminal colours: `TerminalListPage` (the sessions, the banner of terminals opened before
-the hook, New terminal), `NewTerminalSheet`, `TerminalPage` (the terminal's header, the quick keys and the Draft box
-around the app's xterm.js page), `MacPage`'s optional Terminal row. Goldens in `Screenshots/terminal` (Android draws
-the same names). Their words are parameters.
+on FERB's black: `TerminalListPage` (the sessions, the banner of terminals opened before the hook, reconnecting, New
+terminal), `NewTerminalSheet`, `TerminalPage` (the terminal's bar, its More menu on FERB's dark panel, the quick keys
+and the Draft box around the app's xterm.js page), `MacPage`'s optional Terminal row above Stop everything. Goldens in
+`Screenshots/terminal`; Android draws the same screens from the same sample words (PHN-416). Their words are
+parameters.
 
 ## Tests
 

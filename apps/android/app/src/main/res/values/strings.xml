@@ -540,29 +540,27 @@
     <string name="signout_unreachable">You\'re signed out on this phone. FERB couldn\'t reach its sign-in to tell it, but nothing on this phone can use your account anymore.</string>
 
     <!-- Terminal (kb HAND-730, PHN-857; T-1367): the Mac's terminals on the phone, opened with the phone's own unlock.
-         New words, to be shown to the owner before they land. -->
+         The same words on both phones (PHN-416); shown to the owner and approved on 2026-12-03. -->
     <string name="terminal_title">Terminal</string>
     <string name="terminal_row_detail">Opening it asks for your fingerprint</string>
-    <string name="prompt_terminal_subtitle">Opens your Mac\'s terminals on this phone</string>
+    <string name="prompt_terminal_subtitle">Opens your Mac\'s terminals</string>
     <string name="terminal_opening">Opening…</string>
     <string name="terminal_reconnecting">Reconnecting…</string>
-    <string name="terminal_empty">No terminals on your Mac</string>
-    <string name="terminal_empty_hint">Start one here, or open a terminal tab on your Mac.</string>
-    <string name="terminal_empty_hint_here">Start one here.</string>
-    <string name="terminal_hook_off">To see your Mac\'s own terminal tabs here, turn on terminal sessions in FERB\'s settings on your Mac.</string>
-    <string name="terminal_from_phone">started from your phone</string>
-    <plurals name="terminal_banner_title">
-        <item quantity="one">%d terminal on your Mac can\'t be reached</item>
-        <item quantity="other">%d terminals on your Mac can\'t be reached</item>
-    </plurals>
-    <string name="terminal_banner_text">They were open before terminal sessions were on. Open them again on your Mac (or type exec zsh in them) to use them here.</string>
+    <string name="terminal_empty">No terminals are open. Start one here, or open a terminal on your Mac.</string>
+    <string name="terminal_hook_off">Terminals you open on your Mac show up here once Terminal sessions on your phone is on in FERB on your Mac (Settings, Phone).</string>
+    <string name="terminal_from_phone">from your phone</string>
+    <string name="terminal_banner_title">Reopen these to use them here</string>
+    <string name="terminal_banner_text">They were open before Terminal sessions on your phone was turned on. Close and reopen each one, or type exec zsh in it.</string>
     <string name="terminal_new">New terminal</string>
-    <string name="terminal_new_text">Starts a terminal on your Mac in this folder.</string>
+    <string name="terminal_folder">Folder on your Mac</string>
+    <string name="terminal_home">Home</string>
     <string name="terminal_up">Up</string>
     <string name="terminal_more_folders">More folders</string>
-    <string name="terminal_no_folders">No folders here.</string>
-    <string name="terminal_command_hint">Command (empty: a plain terminal)</string>
-    <string name="terminal_start">Start</string>
+    <string name="terminal_folders_loading">Reading the folders…</string>
+    <string name="terminal_no_folders">No folders in here.</string>
+    <string name="terminal_command">Command (optional)</string>
+    <string name="terminal_command_hint">Empty for a plain terminal</string>
+    <string name="terminal_start">Start terminal</string>
     <string name="terminal_starting">Starting…</string>
     <string name="terminal_back">Back</string>
     <string name="terminal_more">More</string>
@@ -572,17 +570,19 @@
     <string name="terminal_fit_auto">Auto Fit</string>
     <string name="terminal_fit_phone">Fit Phone</string>
     <string name="terminal_fit_mac">Mac Width</string>
-    <string name="terminal_bottom">Scroll to the bottom</string>
-    <string name="terminal_close">Close this terminal</string>
+    <string name="terminal_scroll_end">Scroll to the end</string>
+    <string name="terminal_close">Close terminal</string>
+    <string name="terminal_close_title">Close this terminal?</string>
+    <string name="terminal_close_text">What runs in it stops. A terminal tab on your Mac closes too.</string>
     <string name="terminal_keyboard">Keyboard</string>
     <string name="terminal_ctrl">Ctrl</string>
     <string name="terminal_paste">Paste</string>
     <string name="terminal_draft">Draft</string>
-    <string name="terminal_draft_hint">Write here, then send it all at once</string>
+    <string name="terminal_draft_hint">Write it here, then send it as one</string>
     <string name="terminal_send">Send</string>
     <string name="terminal_locked_title">Terminal is locked</string>
     <string name="terminal_locked_text">Your Mac asks for your fingerprint again before Terminal goes on.</string>
     <string name="terminal_unlock">Unlock with fingerprint</string>
     <string name="terminal_leave">Close Terminal</string>
-    <string name="terminal_input_lost">What you just typed may not have reached your Mac.</string>
+    <string name="terminal_input_lost">What you typed may not have reached your Mac.</string>
 </resources>

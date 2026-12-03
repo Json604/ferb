@@ -4338,6 +4338,17 @@
         }
       }
     },
+    "terminal_back": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back"
+          }
+        }
+      }
+    },
     "terminal_banner_text": {
       "extractionState": "manual",
       "localizations": {
@@ -4411,6 +4422,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Empty for a plain terminal"
+          }
+        }
+      }
+    },
+    "terminal_ctrl": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ctrl"
+          }
+        }
+      }
+    },
+    "terminal_draft": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Draft"
           }
         }
       }
@@ -4536,24 +4569,79 @@
         }
       }
     },
-    "terminal_key_draft": {
+    "terminal_keyboard": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Draft"
+            "value": "Keyboard"
           }
         }
       }
     },
-    "terminal_key_paste": {
+    "terminal_larger": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Paste"
+            "value": "Larger text"
+          }
+        }
+      }
+    },
+    "terminal_leave": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close Terminal"
+          }
+        }
+      }
+    },
+    "terminal_locked_text": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your Mac asks for your fingerprint again before Terminal goes on."
+          }
+        }
+      }
+    },
+    "terminal_locked_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminal is locked"
+          }
+        }
+      }
+    },
+    "terminal_more": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More"
+          }
+        }
+      }
+    },
+    "terminal_more_folders": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More folders"
           }
         }
       }
@@ -4576,6 +4664,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "No folders in here."
+          }
+        }
+      }
+    },
+    "terminal_opening": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opening…"
+          }
+        }
+      }
+    },
+    "terminal_paste": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste"
           }
         }
       }
@@ -4613,6 +4723,28 @@
         }
       }
     },
+    "terminal_send": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send"
+          }
+        }
+      }
+    },
+    "terminal_smaller": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smaller text"
+          }
+        }
+      }
+    },
     "terminal_start": {
       "extractionState": "manual",
       "localizations": {
@@ -4642,6 +4774,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Terminal"
+          }
+        }
+      }
+    },
+    "terminal_unlock": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlock with fingerprint"
           }
         }
       }

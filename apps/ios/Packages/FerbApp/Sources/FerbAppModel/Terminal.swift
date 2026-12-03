@@ -18,33 +18,46 @@ public protocol TermDisplay: AnyObject {
 }
 
 /// The New terminal sheet (the owner's experiment's NewTerminalBottomSheet): a folder on the Mac, chosen by going into
-/// folders from the Mac's places (the Files listing, folders only), and an optional command, empty by default.
+/// folders from the Mac's places (the Files listing, folders only, a page at a time; a key place asks for Face ID /
+/// Touch ID, PHN-121), and an optional command, empty by default. The same as Android's (PHN-416).
 public struct NewTerminal: Equatable, Sendable {
     /// One folder inside the one shown.
     public struct Choice: Equatable, Sendable {
         public let name: String
         public let path: String
-        public init(name: String, path: String) {
+        /// One of the Mac's key places: going into it asks for a fresh proof (PHN-121).
+        public let locked: Bool
+        public init(name: String, path: String, locked: Bool = false) {
             self.name = name
             self.path = path
+            self.locked = locked
         }
     }
 
-    /// The folder the terminal starts in (the Mac's path as the listing gives it: `~`, `~/Desktop/FERB`, …).
+    /// The folder the terminal starts in: the Mac's path as its listing gives it, or the place asked for while it is read.
     public var folder: String
+    /// The folder as the sheet names it: the Mac's home is `~` (`~/Desktop/FERB`, …).
+    public var shown: String
     public var parent: String?
     public var folders: [Choice] = []
+    /// The folder is one of the Mac's key places (its listing asked for the proof): its next page asks again.
+    public var locked = false
+    /// More folders: the listing's next page.
+    public var next: String?
     public var loading = true
     public var problem: Note?
     /// What is typed into the shell once it starts; empty: a plain terminal.
     public var command = ""
     public var starting = false
 
-    public init(folder: String, parent: String? = nil, folders: [Choice] = [], loading: Bool = true, problem: Note? = nil,
-                command: String = "", starting: Bool = false) {
+    public init(folder: String, shown: String? = nil, parent: String? = nil, folders: [Choice] = [], locked: Bool = false,
+                next: String? = nil, loading: Bool = true, problem: Note? = nil, command: String = "", starting: Bool = false) {
         self.folder = folder
+        self.shown = shown ?? folder
         self.parent = parent
         self.folders = folders
+        self.locked = locked
+        self.next = next
         self.loading = loading
         self.problem = problem
         self.command = command
@@ -79,6 +92,9 @@ public final class TerminalModel {
     public private(set) var session: TermSession?
     /// The shown session's stream is attached.
     public private(set) var connected = false
+    /// A stream dropped with the link: the list and the terminal come again once it is back (the pages say so, as
+    /// Android's `reconnecting`).
+    public private(set) var reconnecting = false
     /// The prompt and `pty.open` are under way.
     public private(set) var opening = false
     /// The paired Mac's FERB has no terminals (`mac_link_older`): Terminal is hidden until the link connects again.
@@ -107,8 +123,13 @@ public final class TerminalModel {
     /// The signer for `pty.open` (AppModel.freshSigner: the Face ID / Touch ID key where the phone has one); nil when he
     /// cancelled or no key can sign (the app said why).
     @ObservationIgnored private let signer: @MainActor () async -> Signer?
-    /// The Files listing of one folder on the Mac (the New terminal sheet's folders).
-    @ObservationIgnored private let folders: @MainActor (String) async -> Outcome<Folder>
+    /// The Files listing of one folder on the Mac (the New terminal sheet's folders): its path, whether it is a key
+    /// place (asked with a fresh proof), and the page after which to go on (nil: the first).
+    @ObservationIgnored private let folders: @MainActor (String, Bool, String?) async -> Outcome<Folder>
+    /// The Mac's home (learnt from the sheet's first listing), so a folder is shown from `~`.
+    @ObservationIgnored private var home: String?
+    /// Where the last new terminal started: the next sheet starts there.
+    @ObservationIgnored private var lastFolder: (path: String, locked: Bool)?
     /// A line for the app's own note (before the Terminal screens show).
     @ObservationIgnored private let say: @MainActor (Note) -> Void
     /// Terminal closed by itself (the unlock was cancelled, the Mac is older): the app's sheet goes.
@@ -143,7 +164,7 @@ public final class TerminalModel {
     public init(api: TerminalApi,
                 withWindow: @escaping @MainActor (@MainActor () async -> Outcome<TermList>) async -> Outcome<TermList>,
                 signer: @escaping @MainActor () async -> Signer?,
-                folders: @escaping @MainActor (String) async -> Outcome<Folder>, say: @escaping @MainActor (Note) -> Void) {
+                folders: @escaping @MainActor (String, Bool, String?) async -> Outcome<Folder>, say: @escaping @MainActor (Note) -> Void) {
         self.api = api
         self.withWindow = withWindow
         self.signer = signer
@@ -203,6 +224,7 @@ public final class TerminalModel {
         list = nil
         session = nil
         connected = false
+        reconnecting = false
         newTerminal = nil
         draftOpen = false
         ctrlArmed = false
@@ -279,6 +301,7 @@ public final class TerminalModel {
     /// `riding`: the list came on the grant (a watch's frame), so opening again worked: a later refusal may ask again.
     private func listed(_ l: TermList, riding: Bool) {
         list = l
+        reconnecting = false
         if riding { reopened = false }
         // a terminal put away stays away only while it is still there (the experiment's intersect)
         let ttys = Set(l.unwrapped.map(\.tty))
@@ -292,8 +315,10 @@ public final class TerminalModel {
         guard let code else { return }
         if code == "fresh_unlock_required" {
             openAgain { [weak self] in self?.resume() }
+        } else {
+            // the link dropped: watched again when it is back (linkOnline)
+            reconnecting = true
         }
-        // the link dropped: watched again when it is back (linkOnline)
     }
 
     /// The banner's ×: every unwrapped terminal shown now is put away (one opened later shows the banner again).
@@ -448,6 +473,7 @@ public final class TerminalModel {
         let fitChanged = session?.fit != s.fit || (s.fit == .mac && session?.cols != s.cols)
         session = s
         connected = true
+        reconnecting = false
         display?.clear()
         if fitChanged || s.fit == .mac { display?.fixedColumns(s.fit == .mac ? Int(s.cols) : nil) }
     }
@@ -500,8 +526,10 @@ public final class TerminalModel {
             openAgain { [weak self] in self?.resume() }
         } else if code == "not_found" {
             gone()
+        } else {
+            // the link dropped: attached again when it is back (linkOnline); the replay brings the screen back
+            reconnecting = true
         }
-        // the link dropped: attached again when it is back (linkOnline); the replay brings the screen back
     }
 
     // ---- typing --------------------------------------------------------------------------------------------------------
@@ -576,35 +604,85 @@ public final class TerminalModel {
 
     // ---- New terminal --------------------------------------------------------------------------------------------------
 
-    /// New terminal: the sheet, at the Mac's home.
+    /// New terminal: the sheet, in the folder where the last one started, else at the Mac's home (as Android's).
     @discardableResult
     public func startNew() -> Task<Void, Never>? {
         guard screen == .list else { return nil }
-        newTerminal = NewTerminal(folder: "~")
-        return goTo("~")
+        let from = lastFolder ?? (path: "~", locked: false)
+        newTerminal = NewTerminal(folder: from.path, shown: shown(from.path), locked: from.locked)
+        return goTo(from.path, locked: from.locked)
     }
 
-    /// Into a folder (a place, a folder's row, Up): its folders are listed.
+    /// Into a folder (a place, a folder's row, Up): its folders are listed; a key place asks for its proof (PHN-121).
     @discardableResult
-    public func goTo(_ path: String) -> Task<Void, Never>? {
+    public func goTo(_ path: String, locked: Bool = false) -> Task<Void, Never>? {
         guard newTerminal != nil else { return nil }
         newTerminal?.folder = path
+        newTerminal?.shown = shown(path)
+        newTerminal?.locked = locked
+        // the folder being read shows no rows of the one before (Reading the folders… in their place)
+        newTerminal?.folders = []
+        newTerminal?.next = nil
         newTerminal?.loading = true
         newTerminal?.problem = nil
         return Task {
-            let r = await folders(path)
+            let r = await folders(path, locked, nil)
             guard newTerminal?.folder == path else { return }
             newTerminal?.loading = false
             switch r {
             case .ok(let f):
+                learnHome(asked: path, real: f.path)
                 newTerminal?.folder = f.path
+                newTerminal?.shown = shown(f.path)
                 newTerminal?.parent = f.parent
-                newTerminal?.folders = f.entries.filter { $0.dir && !$0.locked }.map { NewTerminal.Choice(name: $0.name, path: $0.path) }
+                newTerminal?.locked = f.locked
+                newTerminal?.next = f.next
+                newTerminal?.folders = Self.choices(f)
             case .failed(let e):
-                newTerminal?.folders = []
                 if case .NotSigned = e {} else { newTerminal?.problem = AppModel.errorNote(e) }
             }
         }
+    }
+
+    /// More folders: the listing's next page, under the folders shown (a key place asks for its proof again).
+    @discardableResult
+    public func moreFolders() -> Task<Void, Never>? {
+        guard let n = newTerminal, let next = n.next, !n.loading else { return nil }
+        newTerminal?.loading = true
+        return Task {
+            let r = await folders(n.folder, n.locked, next)
+            guard newTerminal?.folder == n.folder, newTerminal?.next == next else { return }
+            newTerminal?.loading = false
+            switch r {
+            case .ok(let f):
+                newTerminal?.folders += Self.choices(f)
+                newTerminal?.next = f.next
+            case .failed(let e):
+                if case .NotSigned = e {} else { newTerminal?.problem = AppModel.errorNote(e) }
+            }
+        }
+    }
+
+    private static func choices(_ f: Folder) -> [NewTerminal.Choice] {
+        f.entries.filter(\.dir).map { NewTerminal.Choice(name: $0.name, path: $0.path, locked: $0.locked) }
+    }
+
+    /// The Mac's home from a listing asked as `~` or `~/place` (the Mac gives real paths).
+    private func learnHome(asked: String, real: String) {
+        guard home == nil else { return }
+        if asked == "~" {
+            home = real
+        } else if asked.hasPrefix("~/"), real.hasSuffix(String(asked.dropFirst())) {
+            home = String(real.dropLast(asked.count - 1))
+        }
+    }
+
+    /// A path as the sheet shows it: from `~` when it is in the Mac's home.
+    private func shown(_ path: String) -> String {
+        guard let h = home else { return path }
+        if path == h { return "~" }
+        if path.hasPrefix(h + "/") { return "~" + path.dropFirst(h.count) }
+        return path
     }
 
     public func setCommand(_ text: String) { newTerminal?.command = text }
@@ -632,6 +710,7 @@ public final class TerminalModel {
             switch r {
             case .ok(let made):
                 newTerminal = nil
+                lastFolder = (n.folder, n.locked)
                 if !(list?.sessions.contains { $0.id == made.id } ?? true) { list?.sessions.append(made) }
                 show(made.id)
                 if session == nil { session = made }

@@ -627,8 +627,8 @@ final class TerminalModelTests: XCTestCase {
     }
 
     /// The link dropped under a terminal: when it is back the terminal is attached again (the replay brings the screen
-    /// back); a lost key is said.
-    // decision: PHN-857
+    /// back); a lost key is said; the page says it is reconnecting meanwhile.
+    // decision: PHN-857, PHN-416
     func testTheTerminalAttachesAgainWhenTheLinkIsBack() async {
         fake.list.sessions = [termSession("s1")]
         let (_, t) = await opened()
@@ -641,12 +641,15 @@ final class TerminalModelTests: XCTestCase {
         await eventually("said") { t.notice?.key == "terminal_input_lost" }
         fake.attachEvents?.ended(code: "offline", message: "The link dropped.")
         await eventually("off") { !t.connected }
+        XCTAssertTrue(t.reconnecting, "the page says it is reconnecting, as Android's (PHN-416)")
         rig.phone.link = FakePhone.status(.waiting)
         await settle()
         XCTAssertEqual(fake.calls.filter { $0.hasPrefix("attach") }.count, 1)
         rig.phone.link = FakePhone.status()
         await eventually("attached again") { self.fake.calls.filter { $0 == "attach:s1:53x38" }.count == 2 }
         XCTAssertEqual(prompts.whys, [.terminal], "the grant held: nothing asked")
+        fake.attachEvents?.attached(termSession("s1"))
+        await eventually("drawn again") { t.connected && !t.reconnecting }
     }
 
     /// FERB on the Mac restarted under a Mac tab's terminal (HAND-731): the stream just ends with the link (no
@@ -734,9 +737,9 @@ final class TerminalModelTests: XCTestCase {
         XCTAssertEqual(display.log.filter { $0.hasPrefix("fixed:") }, ["fixed:fit", "fixed:120", "fixed:fit"])
     }
 
-    /// New terminal: the Mac's home first, folders only (no files, no key places), into a folder, a command one tap away
-    /// and empty again on a second tap; Start makes it there and shows it.
-    // decision: HAND-730
+    /// New terminal: the Mac's home first, folders only (no files; a key place with its lock, as on Android), into a
+    /// folder, a command one tap away and empty again on a second tap; Start makes it there and shows it.
+    // decision: HAND-730, PHN-416
     func testNewTerminalStartsInTheChosenFolderWithTheOptionalCommand() async {
         rig.phone.folders["~"] = Folder(path: "~", parent: nil, locked: false, entries: [
             FileEntry(name: "Desktop", path: "~/Desktop", dir: true, link: false, size: 0, modified: 0, locked: false),
@@ -749,7 +752,8 @@ final class TerminalModelTests: XCTestCase {
         let (_, t) = await opened()
         await t.startNew()?.value
         XCTAssertEqual(t.newTerminal?.folder, "~")
-        XCTAssertEqual(t.newTerminal?.folders.map(\.name), ["Desktop"])
+        XCTAssertEqual(t.newTerminal?.folders.map(\.name), ["Desktop", ".ssh"])
+        XCTAssertEqual(t.newTerminal?.folders.map(\.locked), [false, true])
         XCTAssertEqual(t.newTerminal?.command, "", "empty by default: a plain terminal")
         await t.goTo("~/Desktop")?.value
         XCTAssertEqual(t.newTerminal?.parent, "~")
@@ -763,14 +767,47 @@ final class TerminalModelTests: XCTestCase {
         XCTAssertEqual(fake.calls.first { $0.hasPrefix("create") }, "create:~/Desktop:codex:53x40")
         XCTAssertNil(t.newTerminal)
         XCTAssertEqual(t.screen, .terminal("new1"))
-        // plain: no command at all
+        // plain: no command at all, in the folder the last one started in (as on Android)
         t.back()
         await t.startNew()?.value
+        XCTAssertEqual(t.newTerminal?.folder, "~/Desktop")
         await t.create(estimate: (cols: 53, rows: 40))?.value
         XCTAssertEqual(fake.created?.command, nil)
     }
 
-    /// Closing a session from its row or its terminal ends it on the Mac; its terminal goes back to the list.
+    /// The Mac gives real paths: the sheet names them from ~ and a place chip is chosen by them; More folders adds the
+    /// listing's next page; a key place asks for its proof (PHN-121). The same as Android's sheet (PHN-416).
+    // decision: PHN-857, PHN-121, PHN-416
+    func testNewTerminalShowsTheMacsPathsFromHomeAndPagesFolders() async {
+        rig.phone.folders["~"] = Folder(path: "/Users/sam", parent: "/Users", locked: false, entries: [
+            FileEntry(name: "Desktop", path: "/Users/sam/Desktop", dir: true, link: false, size: 0, modified: 0, locked: false),
+            FileEntry(name: ".ssh", path: "/Users/sam/.ssh", dir: true, link: false, size: 0, modified: 0, locked: true),
+        ], total: 2, cut: false, from: 0, next: nil)
+        rig.phone.folders["~/Desktop"] = Folder(path: "/Users/sam/Desktop", parent: "/Users/sam", locked: false, entries: [
+            FileEntry(name: "FERB", path: "/Users/sam/Desktop/FERB", dir: true, link: false, size: 0, modified: 0, locked: false),
+        ], total: 2, cut: false, from: 0, next: "p2")
+        rig.phone.morePages = [Folder(path: "/Users/sam/Desktop", parent: "/Users/sam", locked: false, entries: [
+            FileEntry(name: "garden", path: "/Users/sam/Desktop/garden", dir: true, link: false, size: 0, modified: 0, locked: false),
+        ], total: 2, cut: false, from: 1, next: nil)]
+        let (_, t) = await opened()
+        await t.startNew()?.value
+        XCTAssertEqual(t.newTerminal?.shown, "~")
+        await t.goTo("~/Desktop")?.value
+        XCTAssertEqual(t.newTerminal?.folder, "/Users/sam/Desktop")
+        XCTAssertEqual(t.newTerminal?.shown, "~/Desktop")
+        XCTAssertEqual(NewTerminal.places.firstIndex(of: t.newTerminal!.shown), 1, "the Desktop chip stays chosen")
+        XCTAssertEqual(t.newTerminal?.next, "p2")
+        await t.moreFolders()?.value
+        XCTAssertEqual(t.newTerminal?.folders.map(\.name), ["FERB", "garden"])
+        XCTAssertNil(t.newTerminal?.next)
+        XCTAssertTrue(rig.phone.calls.contains("files-more:/Users/sam/Desktop:p2:false"))
+        // a key place: its listing carries a fresh proof
+        await t.goTo("/Users/sam/.ssh", locked: true)?.value
+        XCTAssertTrue(rig.phone.calls.contains("files:/Users/sam/.ssh:true"))
+    }
+
+    /// Closing a session from its row or its terminal ends it on the Mac (after the question, TerminalScreensFor); its
+    /// terminal goes back to the list.
     // decision: HAND-730
     func testClosingASessionEndsIt() async {
         fake.list.sessions = [termSession("s1"), termSession("s2", title: "Downloads (zsh)")]
@@ -816,6 +853,25 @@ final class TerminalScreensTests: XCTestCase {
             .frame(width: PhoneInsets.labSize.width, height: PhoneInsets.labSize.height)
             .stillMotion()
         AppSnapshot.assert(view, size: PhoneInsets.labSize, path: "terminal-list", at: AppSnapshot.designGolden("terminal/list.png"), allowed: 0.002)
+    }
+
+    /// Close asks first, in FERB's own sheet over the terminal's list (Android draws the same question, PHN-416).
+    // decision: HAND-730, PHN-416
+    func testClosingATerminalAsksFirst() async {
+        let rig = Rig()
+        defer { rig.tearDown() }
+        rig.session.unlocked()
+        let fake = FakeTerminal()
+        fake.list = TermList(sessions: [termSession("s1", title: "claude · FERB", short: "~/Desktop/FERB", app: "VS Code", cols: 120, rows: 40)],
+                             unwrapped: [], hookInstalled: true)
+        let vm = rig.model(terminal: fake)
+        await vm.openTerminal().value
+        let t = try! XCTUnwrap(vm.terminal)
+        let view = TerminalScreensFor(t: t, insets: .lab, onClose: {}, asking: "s1")
+            .frame(width: PhoneInsets.labSize.width, height: PhoneInsets.labSize.height)
+            .stillMotion()
+        AppSnapshot.assert(view, size: PhoneInsets.labSize, path: "app/terminal-close-noon.png")
+        XCTAssertFalse(fake.calls.contains { $0.hasPrefix("close:") }, "nothing closes before the Yes")
     }
 }
 #endif

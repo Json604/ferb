@@ -82,6 +82,8 @@ IOS = {
     # kb PHN-765 on iOS: notifications off is the one thing he changes (no channels, Stay connected or battery setting)
     "cant_notify_off": "Notifications are off for FERB on this iPhone, so its questions can't reach you outside the app.",
     "cant_notify_open_settings": "Open Settings",
+    # Terminal's row on the Mac tab: the phone's own unlock kind (T-1367)
+    "terminal_row_detail": "Opening it asks for %@",
 }
 
 # Plurals (Android <plurals>): the same, with %2$@ where Android says "your fingerprint" (L.plural fills it).
@@ -125,39 +127,6 @@ NEW = {
     "pick_files": "Files",
     # only the iPhone signs in with the system's own Sign in with Apple (kb PHN-841): no browser then
     "signin_finishing_apple": "Finishing sign-in with Apple…",
-    # Terminal (T-1367, HAND-730, PHN-857): built on the iPhone first, before Android's half; these move to Android's
-    # strings.xml under the same names when it lands (then the check below fails until they leave this list). Not yet
-    # shown to the owner.
-    "prompt_terminal_subtitle": "Opens your Mac's terminals",
-    "terminal_title": "Terminal",
-    "terminal_row_detail": "Opening it asks for %@",
-    "terminal_empty": "No terminals are open. Start one here, or open a terminal on your Mac.",
-    "terminal_hook_off": "Terminals you open on your Mac show up here once Terminal sessions on your phone is on in FERB on your Mac (Settings, Phone).",
-    "terminal_new": "New terminal",
-    "terminal_banner_title": "Reopen these to use them here",
-    "terminal_banner_text": "They were open before Terminal sessions on your phone was turned on. Close and reopen each one, or type exec zsh in it.",
-    "terminal_from_phone": "from your phone",
-    "terminal_folder": "Folder on your Mac",
-    "terminal_home": "Home",
-    "terminal_up": "Up",
-    "terminal_folders_loading": "Reading the folders…",
-    "terminal_no_folders": "No folders in here.",
-    "terminal_command": "Command (optional)",
-    "terminal_command_hint": "Empty for a plain terminal",
-    "terminal_start": "Start terminal",
-    "terminal_starting": "Starting…",
-    "terminal_fit_auto": "Auto Fit",
-    "terminal_fit_phone": "Fit Phone",
-    "terminal_fit_mac": "Mac Width",
-    "terminal_reconnecting": "Reconnecting…",
-    "terminal_scroll_end": "Scroll to the end",
-    "terminal_close": "Close terminal",
-    "terminal_close_title": "Close this terminal?",
-    "terminal_close_text": "What runs in it stops. A terminal tab on your Mac closes too.",
-    "terminal_key_paste": "Paste",
-    "terminal_key_draft": "Draft",
-    "terminal_draft_hint": "Write it here, then send it as one",
-    "terminal_input_lost": "What you typed may not have reached your Mac.",
 }
 
 def unescape(text):

@@ -618,9 +618,10 @@ public final class AppModel {
         let opener = unlocker
         terminal = terminalApi.map { t in
             TerminalModel(api: t, withWindow: { block in await opener.run(block) }, signer: { await box.model?.freshSigner(.terminal) },
-                          folders: { path in
+                          folders: { path, locked, after in
                               guard let m = box.model else { return .failed(.Closed(detail: "", linkCode: nil)) }
-                              return await m.unlocker.run { await m.api.files(path: path, signer: nil) }
+                              // a key place asks for its own Face ID / Touch ID, as the Files tab does (PHN-121)
+                              return await m.unlocker.withProof(locked, .file) { signer in await m.api.files(path: path, signer: signer, after: after) }
                           },
                           say: { box.model?.note($0) })
         }

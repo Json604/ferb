@@ -54,14 +54,34 @@ public struct TerminalBanner: Equatable, Sendable {
     }
 }
 
-/// The terminal's own colours (the owner's experiment's index.html: its xterm theme's background and text), so the
-/// page around the web view and the stand-in match what xterm.js draws.
+/// What a screen reader says for the marks that carry no words (the app passes its catalog's, Android's names:
+/// terminal_back, terminal_more, terminal_smaller, terminal_larger, terminal_send); the defaults are the sample's.
+public struct TerminalSpoken: Equatable, Sendable {
+    public var back: String
+    public var more: String
+    public var smaller: String
+    public var larger: String
+    public var send: String
+    public init(back: String = "Back", more: String = "More", smaller: String = "Smaller text", larger: String = "Larger text",
+                send: String = "Send") {
+        self.back = back
+        self.more = more
+        self.smaller = smaller
+        self.larger = larger
+        self.send = send
+    }
+}
+
+/// The terminal's colours: FERB's black ground (as Watch live's page and Android's), the experiment's text, so the page
+/// around the web view and the stand-in match what xterm.js draws (Resources/terminal/index.html has the same).
 public enum TerminalInk {
-    public static let ground = Color(hex: 0x0B0E14)
+    public static let ground = Color.black
     public static let text = Color(hex: 0xE6EDF3)
     public static let dim = Color(hex: 0x8B949E)
-    /// Ctrl+C on the strip (FERB's red on black).
+    /// Ctrl+C on the strip, Close terminal in the menu (FERB's red on black).
     public static let danger = Color(hex: 0xFF6B5E)
+    /// The lines between the bar, the terminal and the strip (FERB's line on black).
+    public static let line = Color.white.opacity(0.12)
 }
 
 // MARK: The list
@@ -74,34 +94,42 @@ public struct TerminalListPage: View {
     var empty: String
     /// Said under the rows (the Mac's tabs show only once its switch is on), or nil.
     var note: String?
+    /// Said with the turning mark over the rows while the list comes again ("Reconnecting…"), or nil.
+    var waiting: String?
     var newTitle: String
-    /// A line over the page (an error while it shows).
+    /// A line over the page (an error while it shows); a tap puts it away.
     var notice: String?
     var insets: PhoneInsets
+    var spoken: TerminalSpoken
     var onClose: (() -> Void)?
     var onRow: ((Int) -> Void)?
     var onMore: ((Int) -> Void)?
     var onNew: (() -> Void)?
     var onDismissBanner: (() -> Void)?
+    var onNotice: (() -> Void)?
 
     public init(title: String = "Terminal", rows: [TerminalRowData] = TerminalSample.rows, banner: TerminalBanner? = TerminalSample.banner,
                 empty: String = "No terminals are open. Start one here, or open a terminal on your Mac.", note: String? = nil,
-                newTitle: String = "New terminal", notice: String? = nil, insets: PhoneInsets = .lab, onClose: (() -> Void)? = nil,
+                waiting: String? = nil, newTitle: String = "New terminal", notice: String? = nil, insets: PhoneInsets = .lab,
+                spoken: TerminalSpoken = TerminalSpoken(), onClose: (() -> Void)? = nil,
                 onRow: ((Int) -> Void)? = nil, onMore: ((Int) -> Void)? = nil, onNew: (() -> Void)? = nil,
-                onDismissBanner: (() -> Void)? = nil) {
+                onDismissBanner: (() -> Void)? = nil, onNotice: (() -> Void)? = nil) {
         self.title = title
         self.rows = rows
         self.banner = banner
         self.empty = empty
         self.note = note
+        self.waiting = waiting
         self.newTitle = newTitle
         self.notice = notice
         self.insets = insets
+        self.spoken = spoken
         self.onClose = onClose
         self.onRow = onRow
         self.onMore = onMore
         self.onNew = onNew
         self.onDismissBanner = onDismissBanner
+        self.onNotice = onNotice
     }
 
     public var body: some View {
@@ -112,9 +140,9 @@ public struct TerminalListPage: View {
                 CloseButton(onClick: onClose)
             }
             .padding(.horizontal, 16)
-            if let notice { TerminalNotice(text: notice).padding(.horizontal, 16).padding(.top, 12) }
             FitOrScroll {
                 VStack(alignment: .leading, spacing: 12) {
+                    if let waiting { TerminalWaiting(text: waiting) }
                     if let banner { TerminalBannerView(banner: banner, onDismiss: onDismissBanner) }
                     if rows.isEmpty {
                         Text(empty).type(15.5, .medium, Ink.onDark).fixedSize(horizontal: false, vertical: true)
@@ -122,8 +150,8 @@ public struct TerminalListPage: View {
                     } else {
                         VStack(spacing: 0) {
                             ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
-                                if i > 0 { Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1).padding(.horizontal, 14) }
-                                TerminalRow(row: r, onClick: onRow.map { f in { f(i) } }, onMore: onMore.map { f in { f(i) } })
+                                if i > 0 { Rectangle().fill(TerminalInk.line).frame(height: 1).padding(.horizontal, 14) }
+                                TerminalRow(row: r, moreLabel: spoken.more, onClick: onRow.map { f in { f(i) } }, onMore: onMore.map { f in { f(i) } })
                             }
                         }
                         .padding(6)
@@ -133,27 +161,44 @@ public struct TerminalListPage: View {
                         Text(note).type(14, .regular, Ink.onDark).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 16)
+                .padding(16)
             }
-            Pill(title: newTitle, kind: .grey, symbol: "plus", height: 50, onClick: onNew)
+            // the lab's grey pill, as Watch live's
+            Pill(title: newTitle, kind: .grey, symbol: "plus", onClick: onNew)
                 .padding(.horizontal, 16)
-                .padding(.top, 8)
         }
         .padding(.top, insets.top + 8)
         .padding(.bottom, insets.bottom + 8)
         .background(Color.black)
+        .overlay(alignment: .top) {
+            if let notice { TerminalNotice(text: notice, onClick: onNotice).padding(.top, insets.top + 56) }
+        }
         .ignoresSafeArea()
+    }
+}
+
+/// The list coming (again): the turning mark and its words, on black.
+struct TerminalWaiting: View {
+    let text: String
+    var body: some View {
+        HStack(spacing: 10) {
+            // Android's RunningArc(16, stroke 2.5): a 9.5 circle inset 3.25
+            RunningArc(color: Ink.onDark, width: 2.5).frame(width: 9.5, height: 9.5).padding(3.25)
+            Text(text).type(15, .medium, Ink.onDark).accessibilityAddTraits(.updatesFrequently)
+        }
+        .padding(.horizontal, 6).padding(.vertical, 4)
     }
 }
 
 /// One session: the terminal's mark, its title and where it is, its size, and a way to its actions.
 public struct TerminalRow: View {
     let row: TerminalRowData
+    var moreLabel: String
     var onClick: (() -> Void)?
     var onMore: (() -> Void)?
-    public init(row: TerminalRowData, onClick: (() -> Void)? = nil, onMore: (() -> Void)? = nil) {
+    public init(row: TerminalRowData, moreLabel: String = "More", onClick: (() -> Void)? = nil, onMore: (() -> Void)? = nil) {
         self.row = row
+        self.moreLabel = moreLabel
         self.onClick = onClick
         self.onMore = onMore
     }
@@ -163,7 +208,7 @@ public struct TerminalRow: View {
                 Image(systemName: "apple.terminal").font(.system(size: 20)).foregroundStyle(Ink.white).frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(row.title).type(16.5, .semibold, Ink.white).lineLimit(1)
-                    Text(row.detail).type(14, .regular, Ink.onDark).lineLimit(1).truncationMode(.middle)
+                    Text(row.detail).type(14, .regular, Ink.onDark).lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 if let value = row.value { Text(value).font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(Ink.faint) }
@@ -174,7 +219,7 @@ public struct TerminalRow: View {
             .accessibilityElement(children: .combine)
             Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold)).foregroundStyle(Ink.onDark)
                 .frame(width: 44, height: 44)
-                .pressable(onMore, label: "More")
+                .pressable(onMore, label: moreLabel)
         }
         .padding(.trailing, 2)
     }
@@ -205,7 +250,7 @@ public struct TerminalBannerView: View {
                         Text(r.tty).font(.system(size: 12, weight: .semibold, design: .monospaced)).foregroundStyle(Ink.amber)
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(Ink.amber.opacity(0.16), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                        Text(r.line).type(13.5, .regular, Ink.white).lineLimit(1).truncationMode(.middle)
+                        Text(r.line).type(13.5, .regular, Ink.white).lineLimit(1)
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -213,26 +258,33 @@ public struct TerminalBannerView: View {
             .padding(.top, 2)
         }
         .padding(16)
-        .background(Ink.darkFill, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(Ink.darkFill, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
 }
 
-/// A line over a Terminal page: the lab's white card, as the app's notes.
+/// A line over a Terminal page: the app's note (the lab's white card, under the page's top), put away with a tap.
 public struct TerminalNotice: View {
     let text: String
-    public init(text: String) { self.text = text }
+    var onClick: (() -> Void)?
+    public init(text: String, onClick: (() -> Void)? = nil) {
+        self.text = text
+        self.onClick = onClick
+    }
     public var body: some View {
-        Text(text).type(15, .regular, Ink.black).frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .background(Ink.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .accessibilityAddTraits(.updatesFrequently)
+        Card(padding: 14) {
+            Text(text).type(15, .regular, Ink.black).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 16)
+        .onTapGesture { onClick?() }
+        .accessibilityAddTraits(.updatesFrequently)
     }
 }
 
 // MARK: New terminal
 
-/// New terminal (the owner's experiment's sheet): a folder on the Mac (a place, then into folders), an optional command
-/// (empty by default; claude, codex and agy one tap away), Start.
+/// New terminal (the owner's experiment's sheet): a folder on the Mac (a place, then into folders, a page at a time; a key
+/// place with a lock), an optional command (empty by default; claude, codex and agy one tap away), Start. Android draws
+/// the same sheet (PHN-416).
 public struct NewTerminalSheet<Field: View>: View {
     var title: String
     var folderLabel: String
@@ -244,7 +296,12 @@ public struct NewTerminalSheet<Field: View>: View {
     var upTitle: String
     var canGoUp: Bool
     var folders: [String]
-    /// Said instead of the folders while they load, when there are none, or why they couldn't be read.
+    /// The folders that are the Mac's key places (drawn with a lock; going in asks for Face ID / Touch ID, PHN-121).
+    var locked: Set<Int>
+    /// More folders: the listing has another page.
+    var moreTitle: String
+    var canMore: Bool
+    /// Said under the folders while they load, when there are none, or why they couldn't be read.
     var status: String?
     var commandLabel: String
     var commands: [String]
@@ -258,17 +315,19 @@ public struct NewTerminalSheet<Field: View>: View {
     var onPlace: ((Int) -> Void)?
     var onUp: (() -> Void)?
     var onFolder: ((Int) -> Void)?
+    var onMoreFolders: (() -> Void)?
     var onCommand: ((Int) -> Void)?
     var onStart: (() -> Void)?
 
     public init(title: String = "New terminal", folderLabel: String = "Folder on your Mac",
                 places: [String] = ["Home", "Desktop", "Documents", "Downloads"], place: Int? = 1, folder: String = "~/Desktop",
-                upTitle: String = "Up", canGoUp: Bool = true, folders: [String] = TerminalSample.folders, status: String? = nil,
+                upTitle: String = "Up", canGoUp: Bool = true, folders: [String] = TerminalSample.folders, locked: Set<Int> = [],
+                moreTitle: String = "More folders", canMore: Bool = false, status: String? = nil,
                 commandLabel: String = "Command (optional)", commands: [String] = ["claude", "codex", "agy"], command: String? = nil,
                 startTitle: String = "Start terminal", starting: Bool = false, problem: String? = nil, insets: PhoneInsets = .lab,
                 onClose: (() -> Void)? = nil, onPlace: ((Int) -> Void)? = nil, onUp: (() -> Void)? = nil,
-                onFolder: ((Int) -> Void)? = nil, onCommand: ((Int) -> Void)? = nil, onStart: (() -> Void)? = nil,
-                @ViewBuilder field: () -> Field) {
+                onFolder: ((Int) -> Void)? = nil, onMoreFolders: (() -> Void)? = nil, onCommand: ((Int) -> Void)? = nil,
+                onStart: (() -> Void)? = nil, @ViewBuilder field: () -> Field) {
         self.title = title
         self.folderLabel = folderLabel
         self.places = places
@@ -277,6 +336,9 @@ public struct NewTerminalSheet<Field: View>: View {
         self.upTitle = upTitle
         self.canGoUp = canGoUp
         self.folders = folders
+        self.locked = locked
+        self.moreTitle = moreTitle
+        self.canMore = canMore
         self.status = status
         self.commandLabel = commandLabel
         self.commands = commands
@@ -290,6 +352,7 @@ public struct NewTerminalSheet<Field: View>: View {
         self.onPlace = onPlace
         self.onUp = onUp
         self.onFolder = onFolder
+        self.onMoreFolders = onMoreFolders
         self.onCommand = onCommand
         self.onStart = onStart
     }
@@ -325,20 +388,16 @@ public struct NewTerminalSheet<Field: View>: View {
                 Rectangle().fill(Ink.line).frame(height: 1)
                 FitOrScroll {
                     VStack(spacing: 0) {
+                        ForEach(Array(folders.enumerated()), id: \.offset) { i, name in
+                            FolderRow(name: name, symbol: locked.contains(i) ? "lock" : "folder", onClick: onFolder.map { f in { f(i) } })
+                        }
+                        if canMore {
+                            FolderRow(name: moreTitle, symbol: "chevron.down", chevron: false, onClick: onMoreFolders)
+                        }
                         if let status {
                             Text(status).type(14.5, .regular, Ink.detail).frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 14).padding(.vertical, 12)
-                        } else {
-                            ForEach(Array(folders.enumerated()), id: \.offset) { i, name in
-                                HStack(spacing: 10) {
-                                    Image(systemName: "folder").font(.system(size: 16)).foregroundStyle(Ink.detail).frame(width: 22)
-                                    Text(name).type(15.5, .regular, Ink.black).lineLimit(1)
-                                    Spacer(minLength: 8)
-                                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Ink.faint)
-                                }
-                                .padding(.horizontal, 14).frame(height: 42)
-                                .pressable(onFolder.map { f in { f(i) } })
-                            }
+                                .accessibilityAddTraits(.updatesFrequently)
                         }
                     }
                 }
@@ -365,6 +424,24 @@ public struct NewTerminalSheet<Field: View>: View {
                 .opacity(starting ? 0.6 : 1)
                 .padding(.top, 16)
         }
+    }
+}
+
+/// A folder inside the one shown (a lock on a key place), or More folders.
+private struct FolderRow: View {
+    let name: String
+    let symbol: String
+    var chevron = true
+    var onClick: (() -> Void)?
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol).font(.system(size: 16)).foregroundStyle(Ink.detail).frame(width: 22)
+            Text(name).type(15.5, .regular, Ink.black).lineLimit(1)
+            Spacer(minLength: 8)
+            if chevron { Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Ink.faint) }
+        }
+        .padding(.horizontal, 14).frame(height: 42)
+        .pressable(onClick, label: name)
     }
 }
 
@@ -404,20 +481,40 @@ struct TermChip: View {
 
 // MARK: One terminal
 
+/// The session's More menu: its words (the app's catalog; the defaults are the sample's).
+public struct TerminalMenu: Equatable, Sendable {
+    public var scrollEnd: String
+    public var close: String
+    public init(scrollEnd: String = "Scroll to the end", close: String = "Close terminal") {
+        self.scrollEnd = scrollEnd
+        self.close = close
+    }
+}
+
 /// One session's terminal, full screen: a way back, its title and where it is, the fit, the text size and its actions
-/// over the terminal; the quick keys and the Draft box under it, above the keyboard.
+/// over the terminal; the quick keys and the Draft box under it, above the keyboard. Android draws the same bar, strip,
+/// menu and box (PHN-416).
 public struct TerminalPage<Screen: View, Draft: View>: View {
     var title: String
-    /// Its folder and size ("~/Desktop/FERB · 57×42"), or that it is reconnecting.
-    var detail: String
+    /// Its folder ("~/Desktop/FERB") and size ("57×42"): the folder gives way, so the size always shows.
+    var place: String
+    var size: String
+    /// Said instead of the folder and size while the terminal comes back ("Reconnecting…"), or nil.
+    var status: String?
+    /// The terminal is drawn (a quiet white dot); otherwise the turning mark.
     var connected: Bool
     var fit: String
+    /// A change of fit is under way (the pill's words go quiet).
+    var fitting: Bool
     var keys: [KeyCap]
     /// The strip scrolls sideways; the pictures draw it unscrolled (ImageRenderer leaves scroll views out).
     var scrolls: Bool
     var notice: String?
     var insets: PhoneInsets
     var showsDraft: Bool
+    var menu: TerminalMenu
+    var menuOpen: Bool
+    var spoken: TerminalSpoken
     var screen: Screen
     var draft: Draft
     var onBack: (() -> Void)?
@@ -426,21 +523,33 @@ public struct TerminalPage<Screen: View, Draft: View>: View {
     var onBigger: (() -> Void)?
     var onMore: (() -> Void)?
     var onKey: ((Int) -> Void)?
+    var onScrollEnd: (() -> Void)?
+    var onCloseTerminal: (() -> Void)?
+    var onNotice: (() -> Void)?
 
-    public init(title: String = "claude · FERB", detail: String = "~/Desktop/FERB · 53×38", connected: Bool = true, fit: String = "Auto Fit",
+    public init(title: String = "claude · FERB", place: String = "~/Desktop/FERB", size: String = "57×42", status: String? = nil,
+                connected: Bool = true, fit: String = "Auto Fit", fitting: Bool = false,
                 keys: [KeyCap] = TerminalSample.keys, scrolls: Bool = true, notice: String? = nil, insets: PhoneInsets = .lab,
-                showsDraft: Bool = false, onBack: (() -> Void)? = nil, onFit: (() -> Void)? = nil, onSmaller: (() -> Void)? = nil,
-                onBigger: (() -> Void)? = nil, onMore: (() -> Void)? = nil, onKey: ((Int) -> Void)? = nil,
+                showsDraft: Bool = false, menu: TerminalMenu = TerminalMenu(), menuOpen: Bool = false,
+                spoken: TerminalSpoken = TerminalSpoken(), onBack: (() -> Void)? = nil, onFit: (() -> Void)? = nil,
+                onSmaller: (() -> Void)? = nil, onBigger: (() -> Void)? = nil, onMore: (() -> Void)? = nil, onKey: ((Int) -> Void)? = nil,
+                onScrollEnd: (() -> Void)? = nil, onCloseTerminal: (() -> Void)? = nil, onNotice: (() -> Void)? = nil,
                 @ViewBuilder screen: () -> Screen, @ViewBuilder draft: () -> Draft) {
         self.title = title
-        self.detail = detail
+        self.place = place
+        self.size = size
+        self.status = status
         self.connected = connected
         self.fit = fit
+        self.fitting = fitting
         self.keys = keys
         self.scrolls = scrolls
         self.notice = notice
         self.insets = insets
         self.showsDraft = showsDraft
+        self.menu = menu
+        self.menuOpen = menuOpen
+        self.spoken = spoken
         self.screen = screen()
         self.draft = draft()
         self.onBack = onBack
@@ -449,39 +558,24 @@ public struct TerminalPage<Screen: View, Draft: View>: View {
         self.onBigger = onBigger
         self.onMore = onMore
         self.onKey = onKey
+        self.onScrollEnd = onScrollEnd
+        self.onCloseTerminal = onCloseTerminal
+        self.onNotice = onNotice
     }
 
     public var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "chevron.left").font(.system(size: 18, weight: .semibold)).foregroundStyle(Ink.white)
-                    .frame(width: 34, height: 44)
-                    .pressable(onBack, label: "Back")
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Circle().fill(connected ? Ink.white : Ink.amber).frame(width: 7, height: 7)
-                        Text(title).type(15, .semibold, Ink.white).lineLimit(1)
-                    }
-                    Text(detail).font(.system(size: 11, weight: .regular, design: .monospaced)).foregroundStyle(Ink.onDark).lineLimit(1)
-                        .truncationMode(.head)
-                }
-                .layoutPriority(1)
-                .accessibilityElement(children: .combine)
-                Spacer(minLength: 2)
-                Text(fit).font(.system(size: 12, weight: .semibold)).foregroundStyle(Ink.white).lineLimit(1).fixedSize()
-                    .padding(.horizontal, 10).frame(height: 30)
-                    .background(Ink.darkFill, in: Capsule())
-                    .pressable(onFit)
-                RoundKey(label: "A−", onClick: onSmaller, spoken: "Smaller text")
-                RoundKey(label: "A+", onClick: onBigger, spoken: "Larger text")
-                Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold)).foregroundStyle(Ink.white)
-                    .frame(width: 30, height: 32)
-                    .pressable(onMore, label: "More")
-            }
-            .padding(.leading, 4).padding(.trailing, 10).padding(.bottom, 6)
-            ZStack(alignment: .top) {
+            bar
+            ZStack(alignment: .topTrailing) {
                 screen.frame(maxWidth: .infinity, maxHeight: .infinity)
-                if let notice { TerminalNotice(text: notice).padding(.horizontal, 12).padding(.top, 8) }
+                if menuOpen {
+                    // a tap anywhere else puts the menu away (the top bar's menu does the same)
+                    Color.black.opacity(0.001).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .onTapGesture { onMore?() }
+                        .accessibilityHidden(true)
+                    TerminalMenuPanel(menu: menu, onScrollEnd: onScrollEnd, onClose: onCloseTerminal)
+                        .padding(.top, 6).padding(.trailing, 8)
+                }
             }
             QuickKeys(keys: keys, scrolls: scrolls, onKey: onKey)
             if showsDraft { draft.padding(.horizontal, 10).padding(.bottom, 8) }
@@ -489,20 +583,103 @@ public struct TerminalPage<Screen: View, Draft: View>: View {
         .padding(.top, insets.top)
         .padding(.bottom, insets.bottom)
         .background(TerminalInk.ground)
+        .overlay(alignment: .top) {
+            if let notice { TerminalNotice(text: notice, onClick: onNotice).padding(.top, insets.top + 56) }
+        }
         .ignoresSafeArea()
+    }
+
+    private var bar: some View {
+        HStack(spacing: 6) {
+            RoundKey(symbol: "chevron.left", spoken: spoken.back, onClick: onBack)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    // drawn: a quiet white dot; attaching or reconnecting: the turning mark (Android's RunningArc(11, 1.8))
+                    if connected && status == nil {
+                        Circle().fill(Ink.white).frame(width: 7, height: 7)
+                    } else {
+                        RunningArc(color: Ink.onDark, width: 1.8).frame(width: 7.2, height: 7.2).padding(1.9)
+                    }
+                    Text(title).type(15, .semibold, Ink.white).lineLimit(1)
+                }
+                Group {
+                    if let status {
+                        Text(status).lineLimit(1)
+                    } else {
+                        HStack(spacing: 0) {
+                            Text(place).lineLimit(1)
+                            Text(" · \(size)").lineLimit(1).fixedSize()
+                        }
+                    }
+                }
+                .font(.system(size: 11.5, weight: .regular, design: .monospaced)).foregroundStyle(Ink.onDark)
+            }
+            .padding(.leading, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            SmallKey(label: fit, ink: fitting ? Ink.onDark : Ink.white, onClick: onFit)
+            SmallKey(label: "A−", ink: Ink.white, spoken: spoken.smaller, onClick: onSmaller)
+            SmallKey(label: "A+", ink: Ink.white, spoken: spoken.larger, onClick: onBigger)
+            RoundKey(symbol: "ellipsis", spoken: spoken.more, onClick: onMore)
+        }
+        .padding(.horizontal, 8).padding(.top, 6).padding(.bottom, 8)
+        .overlay(alignment: .bottom) { Rectangle().fill(TerminalInk.line).frame(height: 1) }
     }
 }
 
-/// A–/A+.
+/// Back and More: a 36 circle on the dark fill (the top bar's round buttons).
 private struct RoundKey: View {
-    let label: String
-    var onClick: (() -> Void)?
+    let symbol: String
     let spoken: String
+    var onClick: (() -> Void)?
     var body: some View {
-        Text(label).font(.system(size: 12, weight: .semibold, design: .monospaced)).foregroundStyle(Ink.white)
-            .frame(width: 30, height: 30)
-            .background(Ink.darkFill, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(Ink.white)
+            .frame(width: 36, height: 36)
+            .background(Ink.darkFill, in: Circle())
             .pressable(onClick, label: spoken)
+    }
+}
+
+/// The fit, A− and A+: words on the dark fill, 30 high.
+private struct SmallKey: View {
+    let label: String
+    let ink: Color
+    var spoken: String?
+    var onClick: (() -> Void)?
+    var body: some View {
+        Text(label).type(12.5, .medium, ink).lineLimit(1).fixedSize()
+            .padding(.horizontal, 9).frame(height: 30)
+            .background(Ink.darkFill, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .pressable(onClick, label: spoken ?? label)
+    }
+}
+
+/// The session's menu: to the end, and Close terminal (asked first). FERB's own dark panel, as the top bar's menu.
+public struct TerminalMenuPanel: View {
+    let menu: TerminalMenu
+    var onScrollEnd: (() -> Void)?
+    var onClose: (() -> Void)?
+    public init(menu: TerminalMenu, onScrollEnd: (() -> Void)? = nil, onClose: (() -> Void)? = nil) {
+        self.menu = menu
+        self.onScrollEnd = onScrollEnd
+        self.onClose = onClose
+    }
+    public var body: some View {
+        VStack(spacing: 0) {
+            row(menu.scrollEnd, Ink.white, onScrollEnd)
+            Rectangle().fill(TerminalInk.line).frame(height: 1).padding(.horizontal, 12)
+            row(menu.close, TerminalInk.danger, onClose)
+        }
+        .padding(6)
+        .frame(width: 240)
+        .background(Ink.darkFill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+    private func row(_ title: String, _ ink: Color, _ action: (() -> Void)?) -> some View {
+        Text(title).type(16, .medium, ink).lineLimit(1)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .padding(.horizontal, 12)
+            .contentShape(Rectangle())
+            .pressable(action, label: title)
     }
 }
 
@@ -525,8 +702,8 @@ public struct QuickKeys: View {
             }
         }
         .frame(height: 48)
-        .background(Color.black)
-        .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1) }
+        .background(TerminalInk.ground)
+        .overlay(alignment: .top) { Rectangle().fill(TerminalInk.line).frame(height: 1) }
     }
     private var row: some View {
         HStack(spacing: 6) {
@@ -537,7 +714,8 @@ public struct QuickKeys: View {
                     .font(.system(size: 13, weight: .semibold, design: .monospaced))
                     .foregroundStyle(k.on ? Ink.black : (k.danger ? TerminalInk.danger : Ink.white))
                     .lineLimit(1).fixedSize()
-                    .padding(.horizontal, 11).frame(height: 34)
+                    .padding(.horizontal, 11)
+                    .frame(minWidth: 40, minHeight: 34)
                     .background(k.on ? Ink.white : Ink.darkFill, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     .pressable(onKey.map { f in { f(i) } }, label: k.label)
                     .accessibilityAddTraits(k.on ? .isSelected : [])
@@ -551,10 +729,12 @@ public struct QuickKeys: View {
 public struct TerminalDraft<Field: View>: View {
     var field: Field
     var empty: Bool
+    var sendLabel: String
     var onSend: (() -> Void)?
-    public init(empty: Bool, onSend: (() -> Void)? = nil, @ViewBuilder field: () -> Field) {
+    public init(empty: Bool, sendLabel: String = "Send", onSend: (() -> Void)? = nil, @ViewBuilder field: () -> Field) {
         self.field = field()
         self.empty = empty
+        self.sendLabel = sendLabel
         self.onSend = onSend
     }
     public var body: some View {
@@ -565,7 +745,7 @@ public struct TerminalDraft<Field: View>: View {
                 .background(Ink.darkFill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             Image(systemName: empty ? "return" : "arrow.up").font(.system(size: 17, weight: .bold)).foregroundStyle(Ink.black)
                 .frame(width: 44, height: 44).background(Ink.white, in: Circle())
-                .pressable(onSend, label: "Send")
+                .pressable(onSend, label: sendLabel)
         }
         .padding(.top, 8)
     }

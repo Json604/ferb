@@ -209,12 +209,12 @@ public struct TermKey: Equatable, Sendable, Identifiable {
         TermKey("→", .send("\u{1b}[C")),
         TermKey("Ctrl+O", .send("\u{0f}")),
         TermKey("Ctrl", .ctrl),
-        TermKey(L.s("terminal_key_paste"), .paste),
+        TermKey(L.s("terminal_paste"), .paste),
         TermKey("/", .send("/")),
         TermKey("@", .send("@")),
         TermKey("F2", .send("\u{1b}OQ")),
         TermKey("Ctrl+D", .send("\u{04}")),
-        TermKey(L.s("terminal_key_draft"), .draft),
+        TermKey(L.s("terminal_draft"), .draft),
     ]
 
     /// A key after which the keyboard starts a fresh word (the experiment's onSendKey: Escape sequences, Enter, Tab,

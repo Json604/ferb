@@ -488,6 +488,88 @@ class TerminalTest {
         assertEquals("create:/Users/sam/Projects:null:57x42", terms.calls.last { it.startsWith("create") })
     }
 
+    /** Close terminal asks first (what runs in it stops); only its Yes ends the session, as on the iPhone (PHN-416). */
+    // decision: HAND-730, PHN-416
+    @Test
+    fun closing_a_terminal_asks_first() {
+        val (vm, _) = attached()
+        val t = vm.terminal
+        t.toggleMenu()
+        t.askClose()
+        idle()
+        assertTrue(t.view.value!!.confirmClose)
+        assertFalse(t.view.value!!.menu)
+        assertFalse("nothing closed before the Yes", terms.calls.any { it.startsWith("close:") })
+        // Back (or Cancel) puts the question away and the terminal stays
+        t.back()
+        assertFalse(t.view.value!!.confirmClose)
+        assertEquals(TerminalPage.Session("s1"), t.view.value!!.page)
+        t.askClose()
+        t.closeSession()
+        idle()
+        assertEquals("close:s1", terms.calls.last { it.startsWith("close:") })
+        assertFalse(t.view.value!!.confirmClose)
+        assertEquals(TerminalPage.List, t.view.value!!.page)
+    }
+
+    /** A list row's ⋯ asks the same question about that row's session, as the iPhone's does (PHN-416). */
+    // decision: HAND-730, PHN-416
+    @Test
+    fun a_list_rows_more_asks_to_close_that_session() {
+        val vm = opened()
+        val t = vm.terminal
+        t.askClose("s2")
+        idle()
+        assertTrue(t.view.value!!.confirmClose)
+        assertFalse("nothing closed before the Yes", terms.calls.any { it.startsWith("close:") })
+        t.cancelClose()
+        assertFalse(t.view.value!!.confirmClose)
+        assertNull(t.view.value!!.closeId)
+        t.askClose("s2")
+        t.closeSession()
+        idle()
+        assertEquals("close:s2", terms.calls.last { it.startsWith("close:") })
+        assertFalse(t.view.value!!.confirmClose)
+        assertEquals(TerminalPage.List, t.view.value!!.page)
+    }
+
+    /** New terminal's places, its command chips (a second tap empties the command) and More folders, as on the iPhone. */
+    // decision: PHN-857, PHN-416
+    @Test
+    fun new_terminal_places_command_chips_and_more_folders() {
+        phone.filesScript += Outcome.Ok(Folder("/Users/sam", "/Users", false, listOf(entry("/Users/sam/Desktop")), 1uL, false, 0uL, null))
+        phone.folders["~/Desktop"] = Folder("/Users/sam/Desktop", "/Users/sam", false, listOf(entry("/Users/sam/Desktop/FERB")), 2uL, false, 0uL, "p2")
+        phone.morePages += Folder("/Users/sam/Desktop", "/Users/sam", false, listOf(entry("/Users/sam/Desktop/garden")), 2uL, false, 1uL, null)
+        val vm = opened()
+        val t = vm.terminal
+        t.newTerminal()
+        idle()
+        assertEquals("~", t.view.value!!.newTerminal!!.folder.shown)
+        t.goTo("~/Desktop")
+        idle()
+        var f = t.view.value!!.newTerminal!!.folder
+        assertEquals("~/Desktop", f.shown)
+        assertEquals(listOf("FERB"), f.folders.map { it.name })
+        assertEquals("p2", f.next)
+        t.moreFolders()
+        idle()
+        f = t.view.value!!.newTerminal!!.folder
+        assertEquals(listOf("FERB", "garden"), f.folders.map { it.name })
+        assertNull(f.next)
+        t.chooseCommand("claude")
+        assertEquals("claude", t.view.value!!.newTerminal!!.command)
+        t.chooseCommand("claude")
+        assertEquals("", t.view.value!!.newTerminal!!.command)
+        t.chooseCommand("codex")
+        phone.filesScript += Outcome.Ok(Folder("/Users/sam", "/Users", false, listOf(entry("/Users/sam/Desktop")), 1uL, false, 0uL, null))
+        t.goTo("~")
+        idle()
+        assertEquals("~", t.view.value!!.newTerminal!!.folder.shown)
+        t.start(60 to 40)
+        idle()
+        assertEquals("create:/Users/sam:codex:60x40", terms.calls.last { it.startsWith("create") })
+    }
+
     // decision: PHN-857
     @Test
     fun input_lost_on_the_way_is_said() {

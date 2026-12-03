@@ -167,7 +167,8 @@ final class TerminalHostView: UIView {
     init(configuration: WKWebViewConfiguration) {
         web = TerminalWebKitView(frame: .zero, configuration: configuration)
         super.init(frame: .zero)
-        backgroundColor = UIColor(red: 0x0B / 255, green: 0x0E / 255, blue: 0x14 / 255, alpha: 1)
+        // FERB's black ground, as the page's xterm theme and Android's (PHN-416)
+        backgroundColor = .black
         web.isOpaque = false
         web.backgroundColor = backgroundColor
         web.scrollView.backgroundColor = backgroundColor

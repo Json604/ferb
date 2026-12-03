@@ -29,6 +29,7 @@ import com.ferb.design.screens.PhoneInsets
 import com.ferb.design.screens.PhoneScreen
 import com.ferb.mobile.FileEntry
 import com.ferb.mobile.Folder
+import com.ferb.mobile.LinkPhase
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import org.junit.Assert.assertTrue
@@ -41,16 +42,31 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Terminal as the owner sees it (kb HAND-730, PHN-857), goldens in app/src/test/screenshots/terminal: the Mac tab's
- * row, the list with the banner of unwrapped terminals, the list with none, New terminal, one session's terminal with
- * the quick keys, and the unlock asked again. The terminal itself is xterm.js in a WebView, which Robolectric doesn't
- * draw: its area is the page's black here (the phone draws the session there).
+ * Terminal as the owner sees it (kb HAND-730, PHN-857), goldens in app/src/test/screenshots/terminal, drawn from the
+ * iPhone's sample words so the two phones' pictures can be laid side by side (PHN-416): the Mac tab's row, the list
+ * with the banner of unwrapped terminals, the list with none, the list reconnecting, New terminal, one session's
+ * terminal with the quick keys, its menu, reconnecting with the Draft box, a note over it, Close's question, and the
+ * unlock asked again. The terminal itself is xterm.js in a WebView, which Robolectric doesn't draw: its area is the
+ * page's black here (the phone draws the session there).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w412dp-h1000dp-port-mdpi")
 class TerminalShotsTest {
     @get:Rule val compose = createComposeRule()
+
+    private companion object {
+        /** The iPhone's sample (FerbDesign TerminalSample), so the two phones' goldens are drawn from the same words. */
+        val SAMPLE = TerminalList(listOf(
+            FakeTerminals.session("s1", "claude · FERB", "/Users/sam/Desktop/FERB", "claude", "claude", "mac", "VS Code", cols = 120, rows = 40),
+            FakeTerminals.session("s2", "codex · garden-app", "/Users/sam/Projects/garden-app", "codex", "codex", "phone", null, cols = 53, rows = 38),
+            FakeTerminals.session("s3", "Downloads (zsh)", "/Users/sam/Downloads", "zsh", "shell", "mac", "Terminal", cols = 80, rows = 24),
+        ), emptyList(), hookInstalled = true)
+        val BANNER = listOf(
+            FakeTerminals.unwrapped("ttys002", "claude --resume", "/Users/sam/Desktop/FERB", "VS Code"),
+            FakeTerminals.unwrapped("ttys005", "zsh", "/Users/sam", "Terminal"),
+        )
+    }
 
     private val phone = FakePhone()
     private val terms = FakeTerminals()
@@ -110,13 +126,10 @@ class TerminalShotsTest {
     }
 
     /** The list: the banner (only because two terminals were open before the hook), Mac tabs and a phone's session. */
-    // decision: HAND-730, PHN-857
+    // decision: HAND-730, PHN-857, PHN-416
     @Test
     fun the_list_with_the_banner_of_terminals_opened_before() {
-        terms.list = terms.list.copy(unwrapped = listOf(
-            FakeTerminals.unwrapped("ttys002", "claude --resume", "/Users/sam/Projects/orchard", "VS Code"),
-            FakeTerminals.unwrapped("ttys004", "zsh", "/Users/sam", "Terminal"),
-        ))
+        terms.list = SAMPLE.copy(unwrapped = BANNER)
         open()
         compose.setContent { Frame() }
         shoot("list.png")
@@ -132,11 +145,26 @@ class TerminalShotsTest {
         shoot("list-empty.png")
     }
 
-    /** New terminal: the Mac's home and its folders, the command blank by default with the three quick fills. */
+    /** The link dropped under the list: the turning mark says it comes again (the iPhone's list-reconnecting). */
+    // decision: PHN-857, PHN-416
+    @Test
+    fun the_list_reconnecting() {
+        terms.list = SAMPLE
+        open()
+        phone.link.value = FakePhone.status(LinkPhase.WAITING)
+        terms.listSink!!.ended("link_closed", "The link dropped.")
+        idle()
+        compose.setContent { Frame() }
+        shoot("list-reconnecting.png")
+    }
+
+    /** New terminal as the iPhone draws it: the places, the Mac's home and its folders, the command empty by default with
+     *  the three quick fills (the iPhone's new-plain). */
     // decision: PHN-857
     @Test
     fun new_terminal_with_the_folder_picker() {
-        phone.filesScript += Outcome.Ok(Folder("/Users/sam", "/Users", false, listOf("Desktop", "Documents", "notes", "Projects").map {
+        terms.list = SAMPLE
+        phone.filesScript += Outcome.Ok(Folder("/Users/sam", "/Users", false, listOf("Desktop", "Documents", "Downloads", "Projects").map {
             FileEntry(it, "/Users/sam/$it", true, false, 0uL, 0L, false)
         }, 4uL, false, 0uL, null))
         open()
@@ -146,36 +174,91 @@ class TerminalShotsTest {
         shoot("new.png")
     }
 
-    /** One session: its bar (program, folder and size, the fit, text size, more), the terminal, and the quick keys. */
-    // decision: PHN-857
+    /** One session: its bar (title, folder and size, the fit, text size, more), the terminal, and the quick keys. */
+    // decision: PHN-857, PHN-416
     @Test
     fun a_session_with_the_quick_keys() {
-        open()
-        vm.terminal.openSession("s1")
-        vm.terminal.surfaceReady(RecordingSurface(), 57, 42)
-        idle()
-        terms.sink!!.attached(FakeTerminals.CLAUDE)
-        idle()
+        attached()
         compose.setContent { Frame() }
         shoot("session.png")
+    }
+
+    /** The session's More menu: FERB's own dark panel under the bar (the iPhone's page-menu). */
+    // decision: PHN-857, PHN-416
+    @Test
+    fun the_sessions_menu() {
+        attached()
+        vm.terminal.toggleMenu()
+        idle()
+        compose.setContent { Frame() }
+        shoot("session-menu.png")
+    }
+
+    /** Reconnecting, Mac Width, Ctrl armed and the Draft box open (the iPhone's page-draft). */
+    // decision: PHN-857, PHN-416
+    @Test
+    fun a_session_reconnecting_with_the_draft_box() {
+        attached()
+        val t = vm.terminal
+        t.cycleFit()
+        idle()
+        t.cycleFit()
+        idle()
+        t.toggleCtrl()
+        t.toggleDraft()
+        phone.link.value = FakePhone.status(LinkPhase.WAITING)
+        terms.sink!!.ended("link_closed", "The link dropped.")
+        idle()
+        compose.setContent { Frame() }
+        shoot("session-draft.png")
+    }
+
+    /** Keys that may not have reached the Mac: the note over the page (the iPhone's page-notice). */
+    // decision: PHN-857, PHN-416
+    @Test
+    fun what_you_typed_may_not_have_arrived() {
+        attached()
+        terms.sink!!.inputFailed("link_closed", "The link dropped.")
+        idle()
+        compose.setContent { Frame() }
+        shoot("session-input-lost.png")
+    }
+
+    /** Close terminal asks first, from a list row's ⋯ (the iPhone's question, words and way in, PHN-416). */
+    // decision: HAND-730, PHN-416
+    @Test
+    fun closing_a_terminal_asks_first() {
+        terms.list = SAMPLE.copy(sessions = SAMPLE.sessions.take(1))
+        open()
+        vm.terminal.askClose("s1")
+        idle()
+        compose.setContent { Frame() }
+        shoot("close.png")
+        assertTrue("nothing closes before the Yes", terms.calls.none { it.startsWith("close:") })
     }
 
     /** The Mac asked for the unlock again and the prompt was cancelled: the way back on the page. */
     // decision: PHN-857
     @Test
     fun the_unlock_asked_again() {
-        open()
-        vm.terminal.openSession("s1")
-        vm.terminal.surfaceReady(RecordingSurface(), 57, 42)
-        idle()
-        terms.sink!!.attached(FakeTerminals.CLAUDE)
-        idle()
+        attached()
         // no window for the prompt (a system sheet over it): the card waits with its button
         vm.windowReady(false)
         terms.sink!!.ended(TerminalApi.FRESH_UNLOCK, "The terminal's unlock ended.")
         idle()
         compose.setContent { Frame() }
         shoot("locked.png")
+    }
+
+    /** The iPhone's sample session (FerbDesign TerminalSample) open and drawn at 57 × 42. */
+    private fun attached() {
+        terms.list = SAMPLE
+        open()
+        vm.terminal.openSession("s1")
+        vm.terminal.surfaceReady(RecordingSurface(), 57, 42)
+        idle()
+        terms.sink!!.attached(SAMPLE.sessions[0].copy(cols = 57, rows = 42))
+        idle()
     }
 
     /** The banner is drawn only while some terminal can't be reached, and goes when none is left (kb HAND-730). */
