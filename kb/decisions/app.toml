@@ -5080,3 +5080,13 @@ rule = "For APP-1159 A. LiveProgress.taskWords: a progress frame neither connect
 why = "One line per turn (APP-1153) and the same source the work row's current line and the phones use, so the Mac and phones can't differ; a connection line left standing would have hidden the task's line for the rest of the task."
 paths = ["apps/mac/FERBNotch/Sources/NotchCore/ConversationArchive.swift", "apps/mac/FERBNotch/Sources/FERBNotch/DaemonConnection.swift", "apps/mac/FERBNotch/Sources/FERBNotch/EntryWatch.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift::LiveLineView"]
 live = ["LIVE-1252"]
+
+[APP-1161]
+title = "The UI redesign's departures approved; the lock screen and card rules kept"
+by = "owner"
+date = 2026-12-03
+status = "active"
+words = "yeah they're all good BUT what is notch not openeing by itself??? / here the redesign is better / ok then lets not show them"
+words_source = "Owner 2026-12-03 on his redesign lab (~/Desktop/ferb-ui-redesign): the departures listed to him, the peek against APP-720, and lock-screen words, answers, the live picture and card digits."
+rule = "Approved for when the redesign is carried in: questions on the composer, answering on Home, the island and Live Activity (without the parts below), several site icons, no Remembered card, the AI tab, Settings as tabs, and arrivals as a peek from the closed notch, the panel opening only when he opens it (APP-720's opening goes). Kept: no money, deletion or account words or answers and no live picture on the lock screen, island or shade (PHN-422, PHN-854, PHN-454); a card shows its saved name, never digits (ORCH-321). Each decision a part replaces is marked superseded as it lands (T-1369)."
+paths = ["apps/mac/FERBNotch", "apps/ios", "apps/android"]

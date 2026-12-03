@@ -828,3 +828,11 @@ kind = "question"
 status = "open"
 why = "Owner 2026-12-03: \"put it in after realase record to discuss on learnigna and proactiveness\". Discussed with him after the release, with T-1280 and T-1325 (proactiveness); nothing built before then."
 ask = "After the release: what should FERB keep from each task, when should it reuse it, and what should you see of it?"
+
+[T-1369]
+title = "Carry the owner's UI redesign into FERB.app and both phones, part by part"
+area = "app"
+kind = "build"
+status = "open"
+why = "APP-1161: his lab ~/Desktop/ferb-ui-redesign, gaps closed on 2026-12-03; a plan per part first (tokens, Settings, window, first run, phones, then the request card and the rest), each superseding the decisions it replaces as it lands."
+decisions = ["APP-1161"]
