@@ -312,7 +312,7 @@ pub const PERMISSION_REASONS: [PermissionReason; 9] = [
         name: "Input Monitoring",
         held_by: "daemon",
         uses: "FERB notices when you're typing, so it waits instead of getting in your way. It also sees text you type in ordinary fields, which goes into its private record of your activity on this Mac.",
-        does_not: "It never reads password fields, anything typed while macOS's Secure Input is on, or the apps you exclude in FERB's Settings → Privacy, and it never blocks or changes your typing.",
+        does_not: "It never reads password fields, anything typed while macOS's Secure Input is on, or the apps you exclude in FERB's Settings → Data → Apps and sites FERB ignores, and it never blocks or changes your typing.",
         shared: "That record stays on this Mac; a task gets a part of it only when the task needs it.",
         turn_off: "System Settings → Privacy & Security → Input Monitoring: switch FERB off.",
         without_it: "FERB can't tell when you're busy typing, and keeps no record of what you type.",

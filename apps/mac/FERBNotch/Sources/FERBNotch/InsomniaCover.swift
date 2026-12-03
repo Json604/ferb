@@ -43,6 +43,7 @@ final class ShieldPanel: NSPanel {
         panel.becomesKeyOnlyIfNeeded = false
         panel.worksWhenModal = true                 // a modal run (an update's alert) never makes Unlock dead
         panel.animationBehavior = .none
+        panel.acceptsMouseMovedEvents = true        // a pointer move at the cover asks for Touch ID (APP-1163)
         panel.title = "FERB cover"
         return panel
     }
@@ -372,6 +373,8 @@ final class InsomniaCoverWindows: InsomniaCoverSurface {
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var monitor: Any?
     private var timer: Timer?
+    /// The Touch ID or password question open now.
+    private var asking: LAContext?
 
     init(controller: InsomniaController, rpc: DaemonRPCTransport, access: PreviewAccess) {
         self.controller = controller
@@ -460,9 +463,12 @@ final class InsomniaCoverWindows: InsomniaCoverSurface {
     func authenticate(_ done: @escaping @MainActor (Bool) -> Void) {
         state.asking = true
         panels.forEach { $0.level = ShieldPanel.askingLevel }
-        LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: InsomniaWords.unlockReason) { ok, _ in
+        let context = LAContext()
+        asking = context
+        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: InsomniaWords.unlockReason) { ok, _ in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
+                    if self.asking === context { self.asking = nil }
                     self.panels.forEach { $0.level = ShieldPanel.coverLevel }
                     self.state.asking = false
                     done(ok)
@@ -470,6 +476,9 @@ final class InsomniaCoverWindows: InsomniaCoverSurface {
             }
         }
     }
+
+    /// Withdraws the question asked now: macOS closes its panel and the evaluation answers false.
+    func cancelAuthentication() { asking?.invalidate() }
 
     func startCamera() { camera.start() }
     func stopCamera() { camera.stop() }
@@ -558,7 +567,8 @@ final class InsomniaCoverWindows: InsomniaCoverSurface {
         }))
         // One gate for every FERB window while the cover is up: no key reaches any of them (nobody types a request or
         // an answer under the cover), and no click reaches one beneath it. At the cover any click or key asks for
-        // Touch ID (the prototype's way); everything else there wakes its look.
+        // Touch ID (the prototype's way); everything else there wakes its look and asks too (APP-1163, the controller's
+        // coverTouched; the tap's person input does the same wherever the pointer is).
         monitor = NSEvent.addLocalMonitorForEvents(matching: Self.gatedEvents) { [weak self] event in
             let verdict = Self.gate(event.type, onCover: event.window is ShieldPanel)
             let passes = MainActor.assumeIsolated { () -> Bool in

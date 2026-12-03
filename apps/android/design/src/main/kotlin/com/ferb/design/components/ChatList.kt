@@ -1,5 +1,11 @@
 package com.ferb.design.components
 
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
@@ -53,9 +59,18 @@ import com.ferb.design.motionAppear
 /** A day's start in the chat: "Today", "Yesterday" or the date, small and centred in the sky's ink. */
 @Composable
 fun DayDivider(text: String, modifier: Modifier = Modifier) {
-    val ink = LocalSkyInk.current
+    // the redesign's DayCapsule: one small capsule of FERB's surface, the same as a divider and when it sticks to the top
     Box(modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp).semantics { heading() }, contentAlignment = Alignment.Center) {
-        PhoneText(text, 13f, FerbType.Semibold, ink.low)
+        DayCapsule(text)
+    }
+}
+
+/** A day on a small capsule of FERB's surface (the redesign's DayCapsule): 26 high, caption in white. */
+@Composable
+private fun DayCapsule(text: String) {
+    Box(Modifier.heightIn(min = 26.dp).background(com.ferb.design.LocalFerb.current.copy(alpha = 0.85f), CircleShape).padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center) {
+        PhoneText(text, com.ferb.design.PhoneInk.CAPTION, Ink.white, maxLines = 1)
     }
 }
 
@@ -72,9 +87,14 @@ fun NewMessagePill(text: String, modifier: Modifier = Modifier, onClick: () -> U
  */
 @Composable
 fun JumpPill(text: String?, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    // the redesign's jump pill: FERB's lifted black with a faint ring and a soft shadow, 40 high (44 to hit)
     Row(
-        modifier.pressable(onClick, label = label).background(Ink.darkFill, CircleShape)
-            .padding(horizontal = if (text == null) 11.dp else 16.dp, vertical = 9.dp)
+        modifier.pressable(onClick, label = label)
+            .shadow(12.dp, CircleShape, clip = false, ambientColor = Color.Black.copy(alpha = 0.35f), spotColor = Color.Black.copy(alpha = 0.35f))
+            .background(com.ferb.design.PhoneTone.ferbLifted, CircleShape)
+            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+            .heightIn(min = 40.dp).widthIn(min = 44.dp)
+            .padding(horizontal = if (text == null) 12.dp else 16.dp, vertical = 9.dp)
             .semantics(mergeDescendants = true) {
                 liveRegion = LiveRegionMode.Polite
                 if (text == null) contentDescription = label
@@ -83,7 +103,7 @@ fun JumpPill(text: String?, label: String, modifier: Modifier = Modifier, onClic
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FerbIcon(FerbIcons.arrowDown, if (text == null) 16f else 13f, Ink.white)
-        if (text != null) PhoneText(text, 14f, FerbType.Semibold, Ink.white, maxLines = 1)
+        if (text != null) PhoneText(text, com.ferb.design.PhoneInk.LABEL, Ink.white, maxLines = 1)
     }
 }
 
@@ -116,9 +136,7 @@ fun chatJump(atEnd: Boolean, unseen: Boolean, shownDay: Long?, endDay: Long?, ea
 @Composable
 fun StickyDay(text: String, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() }, contentAlignment = Alignment.Center) {
-        Box(Modifier.background(Ink.darkFill, CircleShape).padding(horizontal = 12.dp, vertical = 4.dp)) {
-            PhoneText(text, 13f, FerbType.Semibold, Ink.white, maxLines = 1)
-        }
+        DayCapsule(text)
     }
 }
 
@@ -139,13 +157,15 @@ fun StatusLine(text: String, tone: StatusTone, modifier: Modifier = Modifier) {
     val words = if (tone == StatusTone.ATTENTION) Ink.amber else Ink.onDark
     Box(modifier.fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
         Row(
-            Modifier.background(Ink.black, RoundedCornerShape(14.dp)).padding(start = 11.dp, end = 13.dp, top = 6.dp, bottom = 6.dp)
+            // the redesign's StatusChip: the words first on FERB's surface, the mark after them (the spinner while it
+            // works, the amber lamp when it needs him)
+            Modifier.background(com.ferb.design.LocalFerb.current, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 7.dp)
                 .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            PhoneText(text, com.ferb.design.PhoneInk.STATUS, words, Modifier.weight(1f, fill = false), lineSpacing = 1f)
             StatusMark(tone)
-            PhoneText(text, 13f, FerbType.Medium, words, lineSpacing = 1f)
         }
     }
 }
@@ -155,11 +175,7 @@ private fun StatusMark(tone: StatusTone) {
     when (tone) {
         StatusTone.ATTENTION -> LampDot(Ink.amber, 6.dp)
         StatusTone.INFO -> Box(Modifier.size(6.dp).background(Ink.onDark, CircleShape))
-        StatusTone.WORKING -> androidx.compose.foundation.Canvas(Modifier.size(9.dp)) {
-            val w = 1.2.dp.toPx()
-            drawCircle(Ink.onDark, radius = (size.minDimension - w) / 2, style = androidx.compose.ui.graphics.drawscope.Stroke(
-                w, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 2.dp.toPx()))))
-        }
+        StatusTone.WORKING -> Spinner(11.dp, Ink.onDark)
     }
 }
 
@@ -169,19 +185,15 @@ private fun StatusMark(tone: StatusTone) {
  */
 @Composable
 fun ChatWaiting(text: String, modifier: Modifier = Modifier) {
-    val shade = Color.White.copy(alpha = 0.16f)
-    Column(modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Box(Modifier.width(190.dp).height(40.dp).background(shade, RoundedCornerShape(16.dp)))
-        }
-        Box(Modifier.width(250.dp).height(64.dp).background(shade, RoundedCornerShape(16.dp)))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Box(Modifier.width(140.dp).height(40.dp).background(shade, RoundedCornerShape(16.dp)))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(top = 6.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
-            RunningArc(16.dp, LocalSkyInk.current.low)
-            PhoneText(text, 14.5f, FerbType.Medium, LocalSkyInk.current.low)
+    // the redesign's re.phone.opening: the shapes of a few messages (his white, FERB's dark) anchored at the chat's end,
+    // and the Mac being reached on the status capsule with the spinner after the words; never a blank sky
+    Column(modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom)) {
+        ChatShape(true, 180.dp, 40.dp)
+        ChatShape(false, 240.dp, 86.dp)
+        ChatShape(true, 134.dp, 40.dp)
+        ChatShape(false, 206.dp, 64.dp)
+        Box(Modifier.fillMaxWidth().padding(top = 2.dp), contentAlignment = Alignment.Center) {
+            PhoneStatus(text, mark = StatusMark.WORKING)
         }
     }
 }
@@ -322,41 +334,56 @@ fun AttachmentChip(
     thumbnail: androidx.compose.ui.graphics.ImageBitmap? = null,
     removeLabel: String? = null,
     onRemove: (() -> Unit)? = null,
+    /** Inside his white message: the paper's grey tile, the full width. */
+    onPaper: Boolean = false,
 ) {
-    // compact, as FERB.app's composer keeps a file to its icon and name (ChatBody.swift:200-216,
-    // ArtifactPreview.swift:214-250; owner kb PHN-772): a small icon or picture, the name, the cross; its size is said
-    // to TalkBack, not drawn
-    Row(
-        modifier.height(34.dp).background(Ink.darkFill, RoundedCornerShape(10.dp))
-            .padding(start = 5.dp, end = if (onRemove == null) 10.dp else 0.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
+    // the redesign's PhoneGivenTile: what he gives FERB stays a thing, a white tile (it is his) 64 high: a picture its
+    // picture, a document its page with its name and size; its × to take it away at the corner
+    Box(modifier.padding(top = if (onRemove != null) 6.dp else 0.dp, end = if (onRemove != null) 6.dp else 0.dp)) {
         if (thumbnail != null) {
-            androidx.compose.foundation.Image(thumbnail, null, Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            androidx.compose.foundation.Image(thumbnail, null, Modifier.size(64.dp).clip(RoundedCornerShape(com.ferb.design.PhoneRadius.chip))
+                .semantics { contentDescription = "$name, $detail" }, contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         } else {
-            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { FileIcon(name, 18.dp) }
+            Row(
+                Modifier.height(64.dp).then(if (onPaper) Modifier.fillMaxWidth() else Modifier.widthIn(max = 240.dp))
+                    .background(if (onPaper) com.ferb.design.PhoneTone.paperFill else Ink.white, RoundedCornerShape(com.ferb.design.PhoneRadius.chip))
+                    .padding(horizontal = 12.dp).semantics(mergeDescendants = true) { contentDescription = "$name, $detail" },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                FileIcon(name, 30.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    PhoneText(name, com.ferb.design.PhoneInk.LABEL, Ink.black, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    PhoneText(detail, com.ferb.design.PhoneInk.CAPTION, com.ferb.design.PhoneTone.onPaperDim, maxLines = 1)
+                }
+            }
         }
-        PhoneText(name, 13f, FerbType.Medium, Ink.white,
-            Modifier.widthIn(max = 150.dp).semantics(mergeDescendants = true) { contentDescription = "$name, $detail" }, maxLines = 1)
         if (onRemove != null) {
-            Box(Modifier.size(32.dp).pressable(onRemove, label = removeLabel).semantics { removeLabel?.let { contentDescription = it } },
-                contentAlignment = Alignment.Center) { FerbIcon(FerbIcons.close, 11f, Ink.onDark) }
+            Box(Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp).size(32.dp).pressable(onRemove, label = removeLabel)
+                .semantics { removeLabel?.let { contentDescription = it } }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(20.dp).background(com.ferb.design.hexColor(0x3A3A3C), CircleShape).border(2.dp, Ink.black, CircleShape),
+                    contentAlignment = Alignment.Center) { FerbIcon(FerbIcons.close, 9f, Ink.white) }
+            }
         }
     }
 }
 
 /**
- * The files in the message box: compact chips that wrap onto more lines as files are added (the box grows with them,
- * owner kb PHN-772), never big cards in a sideways strip; past four lines the chips scroll inside the box.
+ * The things in the message box (the redesign's PhoneGivenTray): one row above his words that runs past the edge and
+ * fades there, never widening the page.
  */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun AttachmentRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    androidx.compose.foundation.layout.FlowRow(
-        modifier.fillMaxWidth().heightIn(max = 160.dp).verticalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    Row(
+        modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(0.88f to Color.Black, 1f to Color.Transparent),
+                    blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+            },
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Bottom,
     ) { content() }
 }
 

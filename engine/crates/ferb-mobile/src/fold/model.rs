@@ -449,6 +449,54 @@ impl RuntimeSwitch {
     }
 }
 
+// ---- Fix (APP-1165) ------------------------------------------------------------------------------------------------
+
+/// What FERB offers to do about an answer that says something failed or is blocked (the engine's
+/// `ferb_core::fix::Fix`, read as a phone needs it): its kind, the button's words and what the kind needs. A phone
+/// does what is safe from a phone and asks the Mac to open the rest (`setup.open_place`). The pane's address isn't
+/// read: a phone only ever names a pane.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Fix {
+    pub kind: String,
+    pub label: String,
+    /// Also offer Try again beside it.
+    pub retry: bool,
+    pub pane: Option<String>,
+    pub app: Option<String>,
+    pub runtime: Option<String>,
+    pub role: Option<String>,
+    pub choices: Vec<String>,
+    pub labels: Vec<String>,
+    pub tab: Option<String>,
+    pub page: Option<String>,
+    pub browser: Option<String>,
+    pub folder: Option<String>,
+    pub pair: bool,
+}
+
+impl Fix {
+    /// A body's `fix`: None unless it has its kind and words.
+    pub fn read(v: Option<&Value>) -> Option<Fix> {
+        let m = v?.as_object()?;
+        Some(Fix {
+            kind: s(m, "kind")?,
+            label: s(m, "label")?,
+            retry: b(m, "retry").unwrap_or(false),
+            pane: s(m, "pane"),
+            app: s(m, "app"),
+            runtime: s(m, "runtime"),
+            role: s(m, "role"),
+            choices: strs(m, "choices").unwrap_or_default(),
+            labels: strs(m, "labels").unwrap_or_default(),
+            tab: s(m, "tab"),
+            page: s(m, "page"),
+            browser: s(m, "browser"),
+            folder: s(m, "folder"),
+            pair: b(m, "pair").unwrap_or(false),
+        })
+    }
+}
+
 // ---- the card of a multi-part request (ORCH-319) -------------------------------------------------------------------
 
 /// A question FERB asks inside a row.
@@ -838,6 +886,7 @@ pub struct LaterAnswer {
     pub code_lines: Option<Vec<String>>,
     pub cards: Option<Vec<ResultCard>>,
     pub runtime_switch: Option<RuntimeSwitch>,
+    pub fix: Option<Fix>,
 }
 
 impl LaterAnswer {
@@ -857,6 +906,7 @@ impl LaterAnswer {
             code_lines: strs(body, "lines"),
             cards: ResultCard::list(body.get("cards")),
             runtime_switch: RuntimeSwitch::read(body.get("runtime_switch")),
+            fix: Fix::read(body.get("fix")),
         }
     }
     pub fn saved(v: &Value) -> Got<LaterAnswer> {
@@ -871,6 +921,8 @@ impl LaterAnswer {
             code_lines: opt(m, "codeLines", str_list)?,
             cards: lossy_list(m, "cards", ResultCard::saved)?,
             runtime_switch: lossy(m, "runtimeSwitch", RuntimeSwitch::saved),
+            // a saved (pre-entries) answer never had one
+            fix: None,
         })
     }
 }

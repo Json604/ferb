@@ -1685,3 +1685,13 @@ rule = "Refines GATE-634's \"his words\" for a name (save_secret's, show_secret'
 why = "Live probe F7: L01 and W22 asked \"What name should I use for this Wi-Fi password?\" after \"Wi-Fi password\" was refused for \"save my wifi password\"."
 paths = ["engine/crates/ferb-supervisor/src/flow/turn/front_door.rs"]
 evidence = "ferb-supervisor tests/front_door.rs a_secrets_name_in_his_words_passes_whatever_their_order_or_spelling."
+
+[GATE-639]
+title = "fs.delete's one question: every item, counted by code, never routine"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "For HAND-733. A call whose tool describes a permanent delete of the files its facts list (fs.delete) gets one floor:delete_permanent question for all its items instead of per-path and bulk ones: each item on its own line, the item count, its files, folders and size from a metadata count. Asked even for paths the owner named or the task made, never routine (GATE-207), keyed by the sorted items so a retry finds the Yes. A missing or uncountable item is the worker's error, unasked. The tool checks every item before deleting any."
+why = "Rule 5 asks once per concrete action with the exact paths; one question per path would ask N times for one emptying of the Trash."
+paths = ["engine/crates/ferb-gateway/src/gateway.rs", "engine/crates/ferb-policy/src/confirm.rs", "engine/crates/ferb-policy/src/wording.rs", "engine/crates/ferb-fs/src/files.rs"]
+evidence = "ferb-gateway scenarios.rs delete_for_good_* (a count macOS refuses without Full Disk Access returns needs_permission, the blocked line's pane fix, unasked); ferb-orchestrator action_routes.rs every_item_of_one_delete_for_good_is_checked."

@@ -220,7 +220,9 @@ fn the_rust_additions_are_listed_as_written() {
             ("ORCH-776", "mac.media"),
             ("ORCH-776", "mac.volume"),
             ("HAND-727", "mac.focus"),
-            ("HAND-728", "mac.reveal")
+            ("HAND-728", "mac.reveal"),
+            // decision: HAND-733: delete for good, after fs.trash
+            ("HAND-733", "fs.delete")
         ]
     );
     for a in a {
@@ -367,6 +369,7 @@ fn descriptions_that_read_live_facts_are_composed_as_python_does() {
 // decision: HAND-681
 // decision: HAND-724
 // decision: ORCH-753
+// decision: HAND-734
 #[test]
 fn the_deliberate_changes_are_the_only_ones() {
     let raw = catalog::catalog().raw();
@@ -396,6 +399,8 @@ fn the_deliberate_changes_are_the_only_ones() {
             ("ORCH-753", "ferb_browser.snapshot", "description"),
             ("ORCH-753", "mac.snapshot", "input_schema"),
             ("ORCH-753", "mac.snapshot", "description"),
+            ("HAND-734", "mac.apps", "description"),
+            ("HAND-734", "mac.apps", "input_schema"),
         ]
     );
     for c in c.iter().filter(|c| c.part != "validation") {
@@ -412,9 +417,12 @@ fn the_deliberate_changes_are_the_only_ones() {
         // the old text is Python's, once; the new one is what the catalog serves now
         assert_eq!(recorded.matches(c.old.as_str()).count(), 1, "{}", c.part);
         let e = catalog::catalog().entry(&c.tool).unwrap();
+        // a schema as listed: a change may sit next to what the gateway adds (HAND-734's installed before why)
         let now = match c.part.as_str() {
             "description" => e.description.clone(),
-            _ => ferb_py::json::dumps(&e.schema),
+            _ => ferb_py::json::dumps(&ferb_gateway::listing::listed_schema(
+                registry().get(&c.tool).unwrap().as_ref(),
+            )),
         };
         assert!(now.contains(c.new.as_str()), "{}", c.part);
         // taken out again, Python's text (the recorded schema also holds what the gateway adds: compared as listed in
@@ -747,4 +755,34 @@ fn the_small_mac_tools_check_their_arguments() {
         r.get("mac.reveal").unwrap().facts().on_screen,
         "Finder comes forward"
     );
+}
+
+/// HAND-733: fs.delete takes one or more exact items and nothing else; it acts (offered `effect`) in fs:write, after
+/// fs.trash, and its line says it asks the owner first.
+// decision: HAND-733
+#[test]
+fn delete_for_good_checks_its_items() {
+    use ferb_gateway::pydantic::Model;
+    use serde_json::json;
+    let c = catalog::catalog();
+    let e = c.entry("fs.delete").unwrap();
+    let check = |args: Value| Model::of(&e.schema).validate(&args);
+    assert!(check(json!({"paths": ["~/.Trash/a", "/tmp/b"]})).is_ok());
+    for bad in [
+        json!({}),
+        json!({"paths": []}),
+        json!({"paths": [""]}),
+        json!({"paths": "~/.Trash/a"}),
+        json!({"path": "~/.Trash/a"}),
+    ] {
+        assert!(check(bad.clone()).is_err(), "{bad}");
+    }
+    let names: Vec<&str> = c.entries.iter().map(|e| e.name.as_str()).collect();
+    let at = names.iter().position(|n| *n == "fs.trash").unwrap();
+    assert_eq!(names[at + 1], "fs.delete");
+    let r = registry();
+    let t = r.get("fs.delete").unwrap();
+    assert!(ferb_gateway::listing::acts(t.as_ref()));
+    assert_eq!(t.scopes(), BTreeSet::from(["fs:write".to_string()]));
+    assert!(c.line("fs.delete").contains("asks the owner first"));
 }

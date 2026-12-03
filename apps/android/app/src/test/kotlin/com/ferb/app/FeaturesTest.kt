@@ -239,7 +239,10 @@ class FeaturesTest {
         assertTrue("stop-everything" in phone.calls)
         assertTrue("no prompt", signers.isEmpty())
         assertNull(vm.sheet.value)
-        assertEquals(R.string.stop_all_done, vm.ui.value.note?.res)
+        // the Mac in reach: "FERB is stopped." with Let FERB work again, never pressed by itself (APP-1165)
+        assertEquals(R.string.stop_all_stopped, vm.ui.value.note?.res)
+        assertEquals(NoteAction.LiftStop, vm.ui.value.note?.action)
+        assertFalse("never lifted by itself", "lift-stop" in phone.calls)
         assertTrue(vm.ui.value.status!!.stopped)
     }
 

@@ -205,49 +205,62 @@ enum RichMeasure {
     }
 }
 
-/// FERB's black bubble around rich words (FERB.app's FerbBubble).
+/// FERB's bubble around rich words (FERB.app's FerbBubble; the redesign's PhoneFerbBubble): FERB's dark surface, tail at
+/// the lower left, 50 points short of the far side. Inside a request's slip the words sit straight on it, with no bubble.
 public struct FerbRichBubble<Content: View>: View {
     let content: Content
     var copy = ""
+    @Environment(\.inSlip) private var inSlip
+    @Environment(\.ferbSurface) private var surface
     public init(copy: String = "", @ViewBuilder content: () -> Content) { self.copy = copy; self.content = content() }
     public var body: some View {
-        VStack(alignment: .leading, spacing: 8) { content }
-            .padding(.horizontal, 16).padding(.vertical, 11)
-            .background(Ink.black, in: UnevenRoundedRectangle(topLeadingRadius: 22, bottomLeadingRadius: 6, bottomTrailingRadius: 22, topTrailingRadius: 22, style: .continuous))
-            // swipes to reply and lights up as a quoted message when its row says so (kb APP-1146)
-            .modifier(Quotable(shape: UnevenRoundedRectangle(topLeadingRadius: 22, bottomLeadingRadius: 6, bottomTrailingRadius: 22, topTrailingRadius: 22, style: .continuous)))
-            .frame(maxWidth: 320, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        let shape = UnevenRoundedRectangle(topLeadingRadius: PhoneRadius.inner, bottomLeadingRadius: PhoneRadius.tail,
+                                           bottomTrailingRadius: PhoneRadius.inner, topTrailingRadius: PhoneRadius.inner, style: .continuous)
+        if inSlip {
+            VStack(alignment: .leading, spacing: 8) { content }
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            VStack(alignment: .leading, spacing: 8) { content }
+                .padding(.horizontal, 16).padding(.vertical, 11)
+                .background(surface, in: shape)
+                // swipes to reply and lights up as a quoted message when its row says so (kb APP-1146)
+                .modifier(Quotable(shape: shape))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, 50)
+        }
     }
 }
 
 // MARK: The sites row (APP-700)
 
-/// The globe, the first site as a link, "+N" opening the list of all of them.
+/// The sites FERB used (Kit+PhoneChat.swift `PhoneSitesChip`, APP-700, APP-753): the globe (the sites' own icons wait for
+/// their engine work), the first site underlined, "+N" in its own small box; one target, on FERB's capsule.
 public struct SitesChip: View {
     let sites: [String]
     var onOpen: (String) -> Void
     var onAll: () -> Void
+    @Environment(\.ferbSurface) private var surface
     public init(sites: [String], onOpen: @escaping (String) -> Void, onAll: @escaping () -> Void) { self.sites = sites; self.onOpen = onOpen; self.onAll = onAll }
     public var body: some View {
         if let first = sites.first {
             HStack(spacing: 7) {
-                Image(systemName: "globe").font(.system(size: 14)).foregroundStyle(.white.opacity(0.7))
-                Button { onOpen(first) } label: {
-                    Text(first).font(.system(size: 14, weight: .medium)).underline().foregroundStyle(RichLook.onBlack.link).lineLimit(1)
-                }.buttonStyle(.plain).accessibilityLabel("Open \(first)")
+                Image(systemName: "globe").font(.system(size: 14, weight: .medium)).foregroundStyle(PhoneTone.onFerbDim)
+                Text(first).font(.system(size: 14, weight: .medium)).underline().foregroundStyle(.white).lineLimit(1)
                 if sites.count > 1 {
-                    Button(action: onAll) {
-                        Text("+\(sites.count - 1)").font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
-                            .padding(.horizontal, 7).padding(.vertical, 2)
-                            .background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    }.buttonStyle(.plain).accessibilityLabel("Show all \(sites.count) visited sites")
+                    Text("+\(sites.count - 1)").font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
+                        .padding(.horizontal, 6).frame(minHeight: 22)
+                        .background(PhoneTone.ferbFill, in: PhoneRadius.shape(6))
                 }
             }
-            .padding(.horizontal, 12).padding(.vertical, 7)
-            .background(.black.opacity(0.55), in: Capsule())
+            .padding(.horizontal, 12)
+            .frame(minHeight: 36)
+            .background(surface, in: Capsule())
+            .frame(minHeight: PhoneMetric.hitTarget)
             .contentShape(Capsule())
             .onTapGesture { sites.count > 1 ? onAll() : onOpen(first) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(sites.count > 1 ? "Show all \(sites.count) visited sites" : "Open \(first)")
+            .accessibilityAddTraits(.isButton)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -296,6 +309,8 @@ public struct ResultCardView: View {
     @Environment(\.cardsLive) private var live
     @Environment(\.cardClock) private var clock
     @Environment(\.onFerb) private var onFerb
+    @Environment(\.inSlip) private var inSlip
+    @Environment(\.ferbSurface) private var surface
     private var ink: CardInk { CardInk(onFerb) }
     public init(_ card: ResultShown) { self.card = card }
 
@@ -314,83 +329,91 @@ public struct ResultCardView: View {
             case .secret:
                 EmptyView()
             case let .reminder(timer, title, words, due, repeats, countdown):
-                meta(timer ? "timer" : "alarm", timer ? "Timer" : "Reminder")
-                Text(title).type(17, .semibold, ink.primary)
-                if let words { Text(words).type(15, .regular, ink.primary).lineSpacing(2) }
+                meta(timer ? "timer" : "alarm", timer ? "Timer" : "Reminder", timer: timer)
+                Text(title).phone(.heading, ink.primary).fixedSize(horizontal: false, vertical: true)
+                if let words { Text(words).phone(.body, ink.primary).lineSpacing(2) }
                 chips { if let due { chip("clock", due) }; if repeats { repeatsBadge } }
                 if let countdown, live { countdownView(countdown) }
             case let .event(m, symbol, what, day, time, repeats, rule, changes, countdown):
                 meta(symbol, m)
-                Text(what).type(17, .semibold, ink.primary)
-                ForEach(changes, id: \.self) { Text($0).type(13.5, .regular, ink.secondary).lineLimit(3) }
+                Text(what).phone(.heading, ink.primary).fixedSize(horizontal: false, vertical: true)
+                ForEach(changes, id: \.self) { Text($0).phone(.note, ink.secondary).lineLimit(3) }
                 chips { if let day { chip("calendar", day) }; if let time { chip("clock", time) }; if repeats { repeatsBadge } }
-                if let rule { Text(rule).type(13.5, .regular, ink.secondary) }
+                if let rule { Text(rule).phone(.note, ink.secondary) }
                 if let countdown, live { countdownView(countdown) }
             case let .note(m, text, forgotten):
                 meta("brain", m)
-                Text(text).type(15.5, .regular, forgotten ? ink.secondary : ink.primary).strikethrough(forgotten).lineSpacing(2)
+                Text(text).phone(.body, forgotten ? ink.secondary : ink.primary).strikethrough(forgotten).lineSpacing(2)
             case let .payment(title, site, savedCard, amount):
                 HStack(spacing: 12) {
-                    Image(systemName: "creditcard.fill").font(.system(size: 18)).foregroundStyle(ink.primary).frame(width: 40, height: 40)
-                        .background(ink.fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    Image(systemName: "creditcard.fill").font(.system(size: 18)).foregroundStyle(ink.primary).frame(width: 44, height: 44)
+                        .background(ink.fill, in: PhoneRadius.shape(PhoneRadius.chip))
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(title).type(17, .semibold, ink.primary).lineLimit(2)
+                        Text(title).phone(.strong, ink.primary).lineLimit(2)
                         chips { chip("checkmark.seal", "You approved"); if let site { chip("globe", site) }; if let savedCard { chip("creditcard", savedCard) } }
                     }
                     Spacer(minLength: 8)
-                    Text(amount ?? "Amount not read").type(amount == nil ? 13.5 : 22, .semibold, amount == nil ? ink.secondary : ink.primary).lineLimit(1).monospacedDigit()
+                    Text(amount ?? "Amount not read").font(.system(size: amount == nil ? 14 : 22, weight: .semibold, design: amount == nil ? .default : .rounded))
+                        .foregroundStyle(amount == nil ? ink.secondary : ink.primary).lineLimit(1).monospacedDigit()
                 }
             case let .send(initials, title, verb, symbol, account):
                 HStack(alignment: .top, spacing: 12) {
-                    Text(initials).type(15, .semibold, ink.primary).frame(width: 40, height: 40).background(ink.fill, in: Circle())
+                    Text(initials).phone(.label, ink.primary).frame(width: 44, height: 44).background(ink.fill, in: Circle())
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(title).type(17, .semibold, ink.primary).lineLimit(2)
-                        HStack(spacing: 6) { Image(systemName: symbol).font(.system(size: 12)).foregroundStyle(ink.secondary); Text(verb).type(14, .regular, ink.secondary).lineLimit(1) }
-                        if let account { Text("From " + account).type(13.5, .regular, ink.faint) }
+                        Text(title).phone(.strong, ink.primary).lineLimit(2)
+                        HStack(spacing: 6) { Image(systemName: symbol).font(.system(size: 12)).foregroundStyle(ink.secondary); Text(verb).phone(.note, ink.secondary).lineLimit(1) }
+                        if let account { Text("From " + account).phone(.note, ink.faint) }
                     }
                 }
             case let .schedules(m, rows):
                 meta("calendar", m)
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(r.name).type(16, .semibold, ink.primary)
-                        Text(r.rule).type(13.5, .regular, ink.secondary)
+                        Text(r.name).phone(.strong, ink.primary)
+                        Text(r.rule).phone(.note, ink.secondary)
                         chips { if let s = r.state { chip(nil, s) }; if let d = r.day { chip("calendar", d) }; if let t = r.time { chip("clock", t) } }
                     }
                 }
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 14)
+        .padding(inSlip ? 14 : 16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ink.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        // in a slip the thing sits on a quieter box of the slip's own surface; alone it is FERB's card
+        .background(inSlip ? AnyShapeStyle(PhoneTone.ferbFill.opacity(0.6)) : AnyShapeStyle(onFerb ? surface : ink.card),
+                    in: PhoneRadius.shape(inSlip ? PhoneRadius.chip : PhoneRadius.card))
         .accessibilityElement(children: .combine)
     }
 
-    private func meta(_ symbol: String, _ text: String) -> some View {
-        Label { Text(text).type(13, .medium, ink.secondary) } icon: { Image(systemName: symbol).font(.system(size: 12)).foregroundStyle(ink.secondary) }
+    private func meta(_ symbol: String, _ text: String, timer: Bool = false) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
+            Text(text)
+        }
+        .font(PhoneInk.caption.font)
+        .foregroundStyle(timer ? Lamps.orange : ink.secondary)
     }
 
     private func chips<C: View>(@ViewBuilder _ c: () -> C) -> some View { ChipFlow(spacing: 6) { c() } }
 
+    /// Kit+PhoneChat.swift `InfoChip`: a day, a time, "Repeats", a site.
     private func chip(_ symbol: String?, _ text: String) -> some View {
         HStack(spacing: 5) {
-            if let symbol { Image(systemName: symbol).font(.system(size: 12)).foregroundStyle(ink.secondary) }
-            Text(text).type(13.5, .medium, ink.primary).lineLimit(1)
+            if let symbol { Image(systemName: symbol).font(.system(size: 12, weight: .medium)) }
+            Text(text).lineLimit(1)
         }
-        .padding(.horizontal, 10).padding(.vertical, 5).background(ink.fill, in: Capsule())
+        .font(.system(size: 14, weight: .medium))
+        .foregroundStyle(ink.primary)
+        .padding(.horizontal, 10).frame(minHeight: 28).background(ink.fill, in: Capsule())
     }
 
-    private var repeatsBadge: some View {
-        HStack(spacing: 4) { Image(systemName: "repeat").font(.system(size: 11, weight: .semibold)); Text("Repeats").font(.system(size: 12.5, weight: .semibold)) }
-            .foregroundStyle(ink.card).padding(.horizontal, 9).padding(.vertical, 4).background(ink.primary, in: Capsule())
-    }
+    private var repeatsBadge: some View { chip("repeat", "Repeats") }
 
     private func countdownView(_ c: CountdownShown) -> some View {
         TimelineView(.periodic(from: .now, by: 30)) { ctx in
             let now = clock ?? ctx.date
             HStack(alignment: .lastTextBaseline, spacing: 8) {
-                Text(countdownText(to: c.at, now: now)).type(24, .semibold, ink.primary).monospacedDigit()
-                Text(c.at <= now ? c.dueCaption : c.caption).type(13.5, .medium, ink.secondary)
+                Text(countdownText(to: c.at, now: now)).font(.system(size: 24, weight: .semibold, design: .rounded)).foregroundStyle(ink.primary).monospacedDigit()
+                Text(c.at <= now ? c.dueCaption : c.caption).phone(.note, ink.secondary)
             }
         }
     }
@@ -420,8 +443,10 @@ public struct WorkWords: Equatable, Sendable {
     }
 }
 
-/// The work row (FERB.app's WorkRowView): the running mark (a paused glyph when nothing runs), its words (no time,
-/// APP-1156), the round pictures of the first two tasks with their amber ring and dot, "+N", and "View tasks".
+/// The work row (Kit+PhoneChat.swift `PhoneWorkRow`; FERB.app's WorkRowView): on FERB's dark capsule so it reads on every
+/// sky, the round pictures of the first two tasks (their amber ring and dot, APP-900), "+N" in its own small box (APP-753),
+/// the count in words with the spinner after it (what is paused in soft blue, nothing turning when only paused work is
+/// left; no time, APP-1156), and View tasks, 44 points to hit.
 public struct ActiveWorkRow: View {
     let words: WorkWords
     let running: Bool
@@ -430,6 +455,7 @@ public struct ActiveWorkRow: View {
     var onMore: () -> Void
     var onViewTasks: () -> Void
     var viewTasks = "View tasks"
+    @Environment(\.ferbSurface) private var surface
 
     public init(words: WorkWords, running: Bool, tasks: [WorkTask], viewTasks: String = "View tasks",
                 onPicture: @escaping (WorkTask) -> Void, onMore: @escaping () -> Void, onViewTasks: @escaping () -> Void) {
@@ -438,50 +464,63 @@ public struct ActiveWorkRow: View {
     }
 
     public var body: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 8) {
-                if running { Mark(kind: .running, size: 16).colorInvert() } else { Image(systemName: "pause.circle").foregroundStyle(.white.opacity(0.7)) }
-                Text(words.text)
-                    .font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
-                    .layoutPriority(-1)
-                ForEach(tasks.prefix(2)) { t in
-                    Button { onPicture(t) } label: { RoundPicture(task: t, size: 30) }.buttonStyle(.plain)
-                        .accessibilityLabel("Live preview of \(t.title)")
-                }
-                if tasks.count > 2 {
-                    Button(action: onMore) {
-                        Text("+\(tasks.count - 2)").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                            .frame(width: 30, height: 30).background(.black.opacity(0.55), in: Circle())
-                    }.buttonStyle(.plain)
+        HStack(spacing: 10) {
+            if !tasks.isEmpty {
+                HStack(spacing: -8) {
+                    ForEach(tasks.prefix(2)) { t in
+                        Button { onPicture(t) } label: { RoundPicture(task: t, size: PhoneMetric.previewCircle) }.buttonStyle(.plain)
+                            .accessibilityLabel("Live preview of \(t.title)")
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Button(action: onViewTasks) { Text(viewTasks).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).fixedSize() }
-                .buttonStyle(.plain).frame(minHeight: 40)
+            if tasks.count > 2 {
+                Button(action: onMore) {
+                    Text("+\(tasks.count - 2)").font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
+                        .padding(.horizontal, 7).frame(minHeight: 24)
+                        .background(PhoneTone.ferbFill, in: PhoneRadius.shape(7))
+                }.buttonStyle(.plain)
+            }
+            if !running {
+                Image(systemName: "pause.circle").font(.system(size: 15, weight: .medium)).foregroundStyle(PhoneTone.onFerbDim)
+            }
+            HStack(spacing: 6) {
+                countWords.font(PhoneInk.note.font).lineLimit(1)
+                if running { Spin(size: 11, color: PhoneTone.onFerbDim) }
+            }
+            .layoutPriority(-1)
+            Spacer(minLength: 4)
+            Button(action: onViewTasks) { Text(viewTasks).phone(.label, .white).fixedSize().frame(minHeight: PhoneMetric.hitTarget).contentShape(Rectangle()) }
+                .buttonStyle(.plain)
         }
-        .frame(minHeight: 40)
+        .padding(.leading, tasks.isEmpty ? 14 : 7)
+        .padding(.trailing, 14)
+        .frame(minHeight: PhoneMetric.hitTarget)
+        .background(surface, in: Capsule())
+    }
+
+    /// The count in FERB's dim ink, with what is paused in soft blue: the word does the work, nothing moves.
+    private var countWords: Text {
+        let pieces = words.text.components(separatedBy: " · ")
+        return pieces.enumerated().reduce(Text("")) { line, item in
+            line + Text((item.offset > 0 ? " · " : "") + item.element)
+                .foregroundColor(item.element.contains("paused") ? CardTint.updated.phoneAccent : PhoneTone.onFerbDim)
+        }
     }
 }
 
-/// A task's round live picture with its amber ring and dot.
+/// A task's round live picture (Progress.swift `PreviewCircle` at the phone's 30): its amber ring and dot; before the
+/// first frame a black disc with a small spinner.
 public struct RoundPicture: View {
     let task: WorkTask
     let size: CGFloat
     public init(task: WorkTask, size: CGFloat) { self.task = task; self.size = size }
-    public var body: some View {
-        ZStack(alignment: .bottomTrailing) {
-            Group {
-                if let p = task.picture { Image(uiImage: p).resizable().scaledToFill() } else { Ink.darkFill }
-            }
-            .frame(width: size, height: size).clipShape(Circle())
-            .overlay(Circle().stroke(Ink.amber.opacity(0.65), lineWidth: 1))
-            Circle().fill(Ink.amber).frame(width: 7, height: 7).offset(x: 1, y: 1)
-        }
-    }
+    public var body: some View { LiveCircle(picture: task.picture, size: size) }
 }
 
-/// A task's short view (FERB.app's TaskShortView): its larger picture (or why there is none), its title, what it is
-/// doing now, Watch live and Stop.
+/// A task's short view (FERB.app's TaskShortView; the redesign's phonemore.sheet.task): its larger picture on the
+/// paper's grey (or why there is none), what it is doing now with the spinner after it (amber while it waits for him),
+/// its steps and count, Watch live and Stop. Stop is red words on a pale red wash and says it is at work while the Mac
+/// stops the task.
 public struct TaskShortView: View {
     let task: WorkTask
     var empty: String?
@@ -489,31 +528,88 @@ public struct TaskShortView: View {
     var onStop: (() -> Void)?
     /// Draws the larger picture out of screenshots (the app's screenshot shield, as Watch live's frame).
     var shield: (AnyView) -> AnyView = { $0 }
-    public init(task: WorkTask, empty: String?, onWatch: (() -> Void)?, onStop: (() -> Void)?, shield: @escaping (AnyView) -> AnyView = { $0 }) {
+    var stopping: Bool
+    var done: Int?
+    var total: Int?
+    var count: (Int, Int) -> String
+    /// The Mac confirmed the stop: "Stopped" with its tick, then the sheet folds.
+    var stopped: Bool
+    var words: StopWords
+    var watchTitle: String
+    /// Stop asks first, in the sheet itself (phonemore.sheet.task): "Stop this task?" with Keep going beside it.
+    @State private var asking: Bool
+    public init(task: WorkTask, empty: String?, onWatch: (() -> Void)?, onStop: (() -> Void)?, shield: @escaping (AnyView) -> AnyView = { $0 },
+                stopping: Bool = false, stopped: Bool = false, asking: Bool = false, done: Int? = nil, total: Int? = nil,
+                count: @escaping (Int, Int) -> String = { "\($0) of \($1)" }, words: StopWords = StopWords(), watchTitle: String = "Watch live") {
         self.task = task; self.empty = empty; self.onWatch = onWatch; self.onStop = onStop; self.shield = shield
+        self.stopping = stopping; self.stopped = stopped; self.done = done; self.total = total; self.count = count
+        self.words = words; self.watchTitle = watchTitle
+        _asking = State(initialValue: asking)
     }
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 16) {
             ZStack {
-                Ink.darkFill
-                if let p = task.picture { shield(AnyView(Image(uiImage: p).resizable().scaledToFit())) }
-                else if let empty { Text(empty).type(14.5, .medium, Ink.onDark).multilineTextAlignment(.center).padding(20) }
-            }
-            .aspectRatio(16 / 9, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            HStack(spacing: 10) {
-                if task.paused { Image(systemName: "pause.circle").font(.system(size: 18)) } else { Mark(kind: .running, size: 18) }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(task.title).type(16.5, .semibold).lineLimit(2)
-                    Text(task.line).type(14.5, .regular, task.waiting ? CardInk(false).amberText : Ink.detail).lineLimit(2)
+                PhoneRadius.shape(PhoneRadius.inner).fill(PhoneTone.paperFill)
+                if let p = task.picture {
+                    shield(AnyView(Image(uiImage: p).resizable().scaledToFit()))
+                        .clipShape(PhoneRadius.shape(PhoneRadius.inner - 6)).padding(6)
+                } else if let empty {
+                    Text(empty).phone(.note, PhoneTone.onPaperDim).multilineTextAlignment(.center).padding(.horizontal, 24)
                 }
             }
-            .padding(.horizontal, 4)
-            HStack(spacing: 8) {
-                Pill(title: "Watch live", kind: .grey, symbol: "eye", height: 46, onClick: onWatch)
-                Pill(title: "Stop", kind: .black, symbol: "stop.fill", height: 46, onClick: onStop)
+            .aspectRatio(16 / 10, contentMode: .fit)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 7) {
+                    Text(task.line).phone(task.waiting ? .note : .body, task.waiting ? PhoneTone.amberOnPaper : .black)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    if !task.waiting && !task.paused && !task.line.isEmpty { Spin(size: 12, color: .black) }
+                }
+                if let done, let total, total > 1 {
+                    HStack(spacing: 10) {
+                        PhoneTrack(step: done + 1, of: total, ink: .black, running: task.paused || task.waiting ? PhoneTone.paperLine : PhoneTone.amber,
+                                   faint: PhoneTone.paperLine)
+                            .frame(width: 60)
+                        Text(count(done, total)).phone(.caption, PhoneTone.onPaperDim).monospacedDigit()
+                    }
+                }
             }
+            .accessibilityElement(children: .combine)
+            Group {
+                if stopped {
+                    PhonePill(words.stop, look: .grey, phase: .done(words.stopped))
+                } else if stopping {
+                    PhonePill(words.stop, look: .red, phase: .working(words.stopping))
+                } else if asking {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(words.ask).phone(.note, PhoneTone.onPaperDim).fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 10) {
+                            PhonePill(words.keep, look: .grey) { asking = false }
+                            PhonePill(words.yes, symbol: "stop.fill", look: .red, action: onStop.map { f in { asking = false; f() } })
+                        }
+                    }
+                    .transition(.opacity)
+                } else {
+                    HStack(spacing: 10) {
+                        PhonePill(watchTitle, symbol: "eye", look: .grey, action: onWatch)
+                        PhonePill(words.stop, symbol: "stop.fill", look: .red, action: onStop.map { _ in { asking = true } })
+                    }
+                }
+            }
+            .animation(KitMotion.move, value: asking)
+            .sensoryFeedback(.warning, trigger: asking) { _, new in new }
+            .sensoryFeedback(.success, trigger: stopped) { _, new in new }
         }
+    }
+}
+
+/// The words of a task's Stop on the phones (phonemore.sheet.task, phonemore.live): Stop asks first, then says it is at
+/// work and that it stopped. The app passes the catalog's (task_stop_ask, task_keep_going, task_stop_yes, task_stopping,
+/// slip_stopped, live_stop).
+public struct StopWords: Sendable {
+    public var stop: String, ask: String, keep: String, yes: String, stopping: String, stopped: String
+    public init(stop: String = "Stop", ask: String = "Stop this task? What FERB found so far stays in the chat.", keep: String = "Keep going",
+                yes: String = "Stop task", stopping: String = "Stopping", stopped: String = "Stopped") {
+        self.stop = stop; self.ask = ask; self.keep = keep; self.yes = yes; self.stopping = stopping; self.stopped = stopped
     }
 }
 
@@ -621,9 +717,9 @@ public struct PartsCard: View {
         let ink = CardInk(onFerb)
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(headline).type(13, .semibold, ink.secondary).lineLimit(1)
+                Text(headline).phone(.label, ink.secondary).lineLimit(1)
                 Spacer(minLength: 8)
-                Text(progress).type(13, .medium, ink.secondary).monospacedDigit()
+                Text(progress).phone(.status, ink.secondary).monospacedDigit()
             }
             .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 4)
             ForEach(Array(parts.enumerated()), id: \.offset) { i, p in
@@ -647,7 +743,7 @@ public struct PartsCard: View {
             }
             if let status {
                 hairline(ink)
-                Text(status).type(13, .medium, ink.secondary).lineLimit(1).padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 2)
+                Text(status).phone(.status, ink.secondary).lineLimit(1).padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 2)
             }
             if footer != nil || !footerLines.isEmpty {
                 hairline(ink)
@@ -699,11 +795,11 @@ public struct PartsCard: View {
     private func subLine(_ p: PlanPart, _ ink: CardInk, picture: UIImage??, onPicture: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
             subMark(p.kind, ink).frame(width: 14, height: 14)
-            Text(p.title).type(14, p.kind == .running ? .semibold : .regular,
-                               p.kind == .done ? ink.faint : p.kind == .running || p.kind == .asking ? ink.primary : ink.secondary)
+            Text(p.title).phone(p.kind == .running ? .label : .note,
+                                p.kind == .done ? ink.faint : p.kind == .running || p.kind == .asking ? ink.primary : ink.secondary)
                 .lineLimit(1).truncationMode(.tail).layoutPriority(1)
             if let d = p.detail, !d.isEmpty {
-                Text(d).type(13.5, .regular, p.kind == .asking ? ink.amberText : p.kind == .failed ? ink.red : ink.secondary)
+                Text(d).phone(.note, p.kind == .asking ? ink.amberText : p.kind == .failed ? ink.red : ink.secondary)
                     .lineLimit(1).truncationMode(.tail)
             }
             Spacer(minLength: 0)
@@ -733,23 +829,23 @@ public struct PartsCard: View {
     }
 
     private func label(_ p: PlanPart, _ ink: CardInk, _ waiting: Bool) -> some View {
-        Text(p.title).type(15, waiting ? .regular : .semibold, waiting ? ink.secondary : ink.primary).lineLimit(1)
+        Text(p.title).phone(waiting ? .body : .strong, waiting ? ink.secondary : ink.primary).lineLimit(1)
     }
 
     @ViewBuilder private func words(_ p: PlanPart, _ ink: CardInk) -> some View {
-        if let d = p.detail, !d.isEmpty { Text(d).type(14, .regular, p.tone.color(onFerb)).lineLimit(1) }
+        if let d = p.detail, !d.isEmpty { Text(d).phone(.note, p.tone.color(onFerb)).lineLimit(1) }
     }
 
     private func ended(_ p: PlanPart, _ ink: CardInk) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
-                Text(p.title).type(13, .semibold, ink.secondary).lineLimit(2)
+                Text(p.title).phone(.label, ink.secondary).lineLimit(2)
                 if p.updated {
                     Text("UPDATED").font(.system(size: 10, weight: .bold)).tracking(0.5).foregroundStyle(.white)
                         .padding(.horizontal, 5).background(ink.link, in: RoundedRectangle(cornerRadius: 4))
                 }
             }
-            if let d = p.detail { Text(d).type(15, .regular, p.tone == .dim ? ink.primary : p.tone.color(onFerb)).lineSpacing(2) }
+            if let d = p.detail { Text(d).phone(.body, p.tone == .dim ? ink.primary : p.tone.color(onFerb)).lineSpacing(2) }
             if let rich = p.rich {
                 let look = RichLook(size: 15, ink: ink.primary, dim: ink.secondary, link: ink.link, codeFill: ink.fill)
                 RichBlocksView(rich, look: look, key: p.key, fold: .row, more: more, less: less, width: 300)

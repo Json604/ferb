@@ -15,6 +15,8 @@ protocol OrbControlling: AnyObject {
     func dockBesideSettings(dragging urls: [URL], instruction: IntroLine?, showWay: Bool)
     /// The small happy hop when a step succeeds.
     func hop()
+    /// What the guide's bubble says now, where it is: a tick once the step it waited for is done. It stops waiting.
+    func say(_ instruction: IntroLine?)
     /// Flies back and melts into the notch; returns once it is home.
     func flyHome() async
     /// Its motion, tracking and waits stop at once and the orb is gone; safe mid-flight and safe twice. Sounds already
@@ -27,6 +29,7 @@ protocol OrbControlling: AnyObject {
 }
 
 extension OrbControlling {
+    func say(_ instruction: IntroLine?) {}
     var holdsHomecoming: Bool { get { false } set {} }
     var onDropAccepted: (() -> Void)? { get { nil } set {} }
     func dockBesideSettings(dragging url: URL) { dockBesideSettings(dragging: url, instruction: nil) }

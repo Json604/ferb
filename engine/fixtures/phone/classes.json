@@ -2,7 +2,7 @@
   "counts": {
     "plain": 70,
     "private": 45,
-    "sensitive": 55,
+    "sensitive": 56,
     "never": 31
   },
   "methods": {
@@ -1655,6 +1655,15 @@
       "refused_params": [],
       "owner_to_confirm": false,
       "why": "changes FERB's setup"
+    },
+    "setup.open_place": {
+      "class": "sensitive",
+      "locked": "refused",
+      "stream": false,
+      "on_mac_screen": true,
+      "refused_params": [],
+      "owner_to_confirm": false,
+      "why": "opens a settings window on the Mac"
     },
     "setup.permission_request": {
       "class": "sensitive",

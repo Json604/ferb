@@ -841,7 +841,15 @@ fn result_of(row: &Map<String, Value>) -> Value {
         "verification".into(),
         recorded.get("verification").cloned().unwrap_or(json!([])),
     );
-    for key in ["card", "note", "lines", "runtime_switch", "checklist"] {
+    // APP-1165: a failed result's fix, as its live outcome carried it
+    for key in [
+        "card",
+        "note",
+        "lines",
+        "runtime_switch",
+        "checklist",
+        "fix",
+    ] {
         if let Some(v) = recorded.get(key).filter(|v| ferb_py::value::truthy(v)) {
             out.insert(key.into(), v.clone());
         }

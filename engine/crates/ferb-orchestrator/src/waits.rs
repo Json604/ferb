@@ -65,6 +65,8 @@ pub const NOT_WAITED: &[&str] = &[
     "attention.acked",
     // DMN-623: a security change the owner didn't make, for his alert: never a plan's to wait on
     "security.alert",
+    // APP-1165: a phone's fix opening a settings window on the Mac: FERB.app's to act on, never a plan's to wait on
+    "setup.open_place",
     "tool.called",
     "tool.finished",
     "trail.event",

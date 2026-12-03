@@ -12,11 +12,11 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 
 /**
- * The terminal's keyboard (kb PHN-857; the owner's experiment's LiveTerminalInputView, unchanged in what it does): a
- * 1 by 1 transparent EditText the keyboard types into as into any text field, so its suggestions, autocorrect, glide
+ * The terminal's keyboard (kb PHN-857; the owner's experiment's LiveTerminalInputView, with one addition: a selection
+ * the keyboard makes over the tail is kept, see onSelectionChanged): a 1 by 1 transparent EditText the keyboard types into as into any text field, so its suggestions, autocorrect, glide
  * typing, clipboard chips and dictation all work, while [LiveTyping] sends every change to the terminal at once. Not
- * capitalised (commands are lower case); the cursor is kept at the end so the keyboard always edits the tail. The
- * WebView above it never takes the keyboard (TerminalWebView), so this field keeps it.
+ * capitalised (commands are lower case); the cursor is kept at the end so the keyboard always edits the tail
+ * (a tap anywhere never moves it: the Mac's cursor moves only by the arrow keys). The WebView above it never takes the keyboard (TerminalWebView), so this field keeps it.
  */
 @SuppressLint("ViewConstructor", "AppCompatCustomView")
 class LiveTerminalInputView(context: Context) : EditText(context) {
@@ -68,14 +68,19 @@ class LiveTerminalInputView(context: Context) : EditText(context) {
 
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
-        // the cursor stays at the end, so the keyboard appends and corrects at the tail
         val len = text?.length ?: 0
-        if (!internalChange && len >= LiveTyping.SENTINEL.length && (selStart != len || selEnd != len)) {
-            internalChange = true
-            setSelection(len)
-            internalChange = false
-        }
+        if (internalChange || len < LiveTyping.SENTINEL.length) return
+        // The cursor stays at the end, where the Mac's cursor is: the field never holds a caret of its own that could
+        // drift from the terminal's (the cursor moves on the Mac only through the arrow keys, which start the field
+        // over). Kept: a selection that ends at the end and stays out of the zero-width spaces (the keyboard's swipe
+        // left from Backspace over the last words), so deleting it is a tail edit, sent as DELs.
+        if (keeps(minOf(selStart, selEnd), maxOf(selStart, selEnd), len)) return
+        internalChange = true
+        setSelection(len)
+        internalChange = false
     }
+
+    private fun keeps(start: Int, end: Int, len: Int): Boolean = end == len && start >= LiveTyping.SENTINEL.length
 
     fun focusAndShowKeyboard() {
         requestFocus()

@@ -49,8 +49,35 @@ fn spec() -> Value {
         "app",
         json!({}),
         json!({"AXRole": "AXApplication", "AXChildren": {"els": ["win"]}, "AXWindows": {"els": ["win"]},
-               "AXFocusedWindow": {"el": "win"}, "AXMainWindow": {"el": "win"}, "AXFocusedUIElement": {"el": "send"}}),
+               "AXFocusedWindow": {"el": "win"}, "AXMainWindow": {"el": "win"}, "AXFocusedUIElement": {"el": "send"},
+               "AXMenuBar": {"el": "bar"}}),
         vec![],
+    );
+    // HAND-733: the menu bar's Edit menu, whose Select All has the key equivalent cmd+A
+    add(
+        "bar",
+        json!({}),
+        json!({"AXRole": "AXMenuBar", "AXChildren": {"els": ["edit_top"]}}),
+        vec![],
+    );
+    add(
+        "edit_top",
+        json!({}),
+        json!({"AXRole": "AXMenuBarItem", "AXTitle": "Edit", "AXChildren": {"els": ["edit_menu"]}}),
+        vec!["AXPress"],
+    );
+    add(
+        "edit_menu",
+        json!({}),
+        json!({"AXRole": "AXMenu", "AXChildren": {"els": ["mi_all"]}}),
+        vec![],
+    );
+    add(
+        "mi_all",
+        json!({}),
+        json!({"AXRole": "AXMenuItem", "AXTitle": "Select All", "AXEnabled": true,
+               "AXMenuItemCmdChar": "A", "AXMenuItemCmdModifiers": 0}),
+        vec!["AXPress"],
     );
     add(
         "win",
@@ -1903,4 +1930,74 @@ async fn a_snapshot_of_the_same_window_keeps_the_earlier_ids_and_says_which() {
             .await;
         assert!(r.is_error, "{old}: {:?}", r.content);
     }
+}
+
+/// HAND-733 (background first): a mac.act asking for the foreground whose target offers a background route gets that
+/// route back as a fact, before any question: a key a unique enabled menu item has as its key equivalent (pressed
+/// through Accessibility), an element listing the press action, a route that is Accessibility already. The same
+/// request made again goes on to the owner's question; a target with no background route, or a browser, goes on at
+/// once. Nothing is sent to the app by the check.
+// decision: HAND-733
+#[tokio::test]
+async fn a_foreground_request_with_a_background_route_gets_that_route_first() {
+    let m = mac();
+    let snap = m.snapshot().await;
+    let send = Mac::id(&snap["elements"], "Send");
+    let before = (m.calls().len(), m.posted.lock().unwrap().len());
+    let key = json!({"app": "Chat", "action": "key", "text": "cmd+a", "mechanism": "foreground",
+                     "allow_foreground": true, "why": "select everything"});
+    let fact = m.tools.background_route("mac.act", &key).await.unwrap();
+    assert_eq!(fact["code"], "background_route");
+    assert_eq!(fact["performed"], false);
+    assert_eq!(fact["asked_owner"], false);
+    assert!(fact["detail"].as_str().unwrap().contains("Edit"), "{fact}");
+    assert_eq!(
+        fact["use"],
+        json!({"app": "Chat", "action": "key", "text": "cmd+a", "mechanism": "ax", "why": "select everything"})
+    );
+    // the same request again (the worker's words may differ): it goes on to the question
+    let mut again = key.clone();
+    again["why"] = json!("the background route didn't select it");
+    assert_eq!(m.tools.background_route("mac.act", &again).await, None);
+    // a click on a button that lists press
+    let click = json!({"app": "Chat", "action": "click", "element": send, "mechanism": "foreground",
+                       "allow_foreground": true});
+    let fact = m.tools.background_route("mac.act", &click).await.unwrap();
+    assert_eq!(
+        fact["use"],
+        json!({"app": "Chat", "action": "press", "element": send, "mechanism": "ax"})
+    );
+    // an AX route asked with allow_foreground: the question adds nothing
+    let press =
+        json!({"app": "Chat", "action": "press", "element": send, "allow_foreground": true});
+    let fact = m.tools.background_route("mac.act", &press).await.unwrap();
+    assert_eq!(
+        fact["use"],
+        json!({"app": "Chat", "action": "press", "element": send, "mechanism": "ax"})
+    );
+    // no menu item has the key; a background request; another tool: nothing
+    for (tool, args) in [
+        (
+            "mac.act",
+            json!({"app": "Chat", "action": "key", "text": "cmd+z", "mechanism": "foreground", "allow_foreground": true}),
+        ),
+        (
+            "mac.act",
+            json!({"app": "Chat", "action": "key", "text": "cmd+a", "mechanism": "ax"}),
+        ),
+        (
+            "mac.click",
+            json!({"app": "Chat", "mechanism": "foreground", "allow_foreground": true}),
+        ),
+    ] {
+        assert_eq!(m.tools.background_route(tool, &args).await, None, "{args}");
+    }
+    // a browser: its pages have their own route, and the question stays
+    m.apps.browser.store(true, Ordering::SeqCst);
+    assert_eq!(m.tools.background_route("mac.act", &key).await, None);
+    assert_eq!(
+        (m.calls().len(), m.posted.lock().unwrap().len()),
+        before,
+        "the check sends nothing"
+    );
 }

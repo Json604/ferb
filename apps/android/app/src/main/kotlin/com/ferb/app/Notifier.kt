@@ -224,6 +224,9 @@ class Notifier(
             insomniaShown[key] = w.text
             val b = builder(CH_INSOMNIA, context.getString(R.string.n_insomnia_warning), w.text, open(null), public = R.string.n_public_mac)
             if (known) b.setOnlyAlertOnce(true).setGroup(SILENT_GROUP).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+            // the cover is down and the words say he can lock his Mac from here: Lock my Mac does it (APP-1165)
+            if (w.kind == SHIELD_DOWN) b.addAction(Notification.Action.Builder(null, context.getString(R.string.insomnia_lock_mac),
+                insomniaIntent(InsomniaReceiver.LOCK, w.id, warning = true)).build())
             notifyTagged(keyOf(key), b.build())
         }
         // what the status no longer has goes (answered on the Mac or here, gone, the mode ended)
@@ -262,12 +265,17 @@ class Notifier(
         notify(keyOf(KEY_ASLEEP), b.build())
     }
 
-    /** A notice's answer from here: gone at once on success (the status removes it too), else what stopped it. */
-    fun insomniaAnswered(noticeId: String, problem: String?) {
-        val id = keyOf("in:$noticeId")
+    /**
+     * A notice's answer from here (or a warning's Lock my Mac, [warning]): gone at once on success (the status removes it
+     * too), else what stopped it, with Try again when the same tap may go through ([again]: its action, APP-1165).
+     */
+    fun insomniaAnswered(noticeId: String, problem: String?, warning: Boolean = false, again: String? = null) {
+        val id = keyOf((if (warning) "iw:" else "in:") + noticeId)
         if (problem == null) { nm.cancel(TAG_INSOMNIA, id); return }
-        notifyTagged(id, builder(CH_INSOMNIA, context.getString(R.string.n_not_answered_title), problem, open(null),
-            public = R.string.n_public_mac).build())
+        val b = builder(CH_INSOMNIA, context.getString(R.string.n_not_answered_title), problem, open(null), public = R.string.n_public_mac)
+        if (again != null) b.addAction(Notification.Action.Builder(null, context.getString(R.string.try_again),
+            insomniaIntent(again, noticeId, warning)).build())
+        notifyTagged(id, b.build())
     }
 
     /** Show me: the app opens on the camera view (after its own unlock, PHN-835). */
@@ -276,9 +284,10 @@ class Notifier(
         return PendingIntent.getActivity(context, "camera".hashCode(), i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
-    private fun insomniaIntent(action: String, noticeId: String): PendingIntent {
+    private fun insomniaIntent(action: String, noticeId: String, warning: Boolean = false): PendingIntent {
         val i = Intent(context, InsomniaReceiver::class.java).setAction(action).putExtra(InsomniaReceiver.NOTICE, noticeId)
-        return PendingIntent.getBroadcast(context, "$action:$noticeId".hashCode(), i,
+            .putExtra(InsomniaReceiver.WARNING, warning)
+        return PendingIntent.getBroadcast(context, "$action:$noticeId${if (warning) ":w" else ""}".hashCode(), i,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
@@ -381,12 +390,35 @@ class Notifier(
     /** The request was answered in the app: its notification goes. */
     fun locationAnswered() = nm.cancel(keyOf(KEY_LOCATION))
 
-    /** After an answer from the notification: gone, or replaced by what stopped it (PHN-302). */
-    fun answered(approvalId: String, problem: String?, needsApp: Boolean) {
+    /**
+     * A typed answer from the shade's reply field is on its way (the redesign's re.phone.android): the question's
+     * notification says "Sending to your Mac…" in place, with no buttons and no sound, until [answered] takes it away or
+     * says what stopped it.
+     */
+    fun sending(approvalId: String) {
+        val q = posted[approvalId] ?: return
+        val title = headline(q) ?: context.getString(R.string.n_question_title)
+        val b = builder(if (q.ownCheck) CH_CHECKS else CH_QUESTIONS, title, context.getString(R.string.n_reply_sending), open(null, approvalId))
+            .setOnlyAlertOnce(true).setGroup(SILENT_GROUP).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+        notify(keyOf("q:$approvalId"), b.build())
+    }
+
+    /**
+     * After an answer from the notification: gone, or replaced by what stopped it (PHN-302), with Try again when the same
+     * button's answer may go through now ([again]: its choice; a typed answer's words aren't kept, APP-1165). Its Yes
+     * asks for the phone's unlock first, as the button did (PHN-854).
+     */
+    fun answered(approvalId: String, problem: String?, needsApp: Boolean, again: Int? = null) {
         val key = keyOf("q:$approvalId")
         if (problem == null) { nm.cancel(key); posted.remove(approvalId); return }
         val title = context.getString(if (needsApp) R.string.n_needs_fingerprint_title else R.string.n_not_answered_title)
-        notify(key, builder(CH_QUESTIONS, title, problem, open(null, approvalId)).build())
+        val b = builder(CH_QUESTIONS, title, problem, open(null, approvalId))
+        if (again != null) {
+            val plainNo = posted[approvalId]?.choices?.getOrNull(again)?.let { AnswerReceiver.plainNo(it.input) } == true
+            b.addAction(Notification.Action.Builder(null, context.getString(R.string.try_again), answerIntent(approvalId, again, null))
+                .unlocked(!plainNo).build())
+        }
+        notify(key, b.build())
     }
 
     private fun post(key: String, channel: String, title: String, text: String, tap: PendingIntent) =
@@ -464,6 +496,8 @@ class Notifier(
         /** Insomnia mode's notifications carry this tag (each removed when the Mac's status no longer has it). */
         const val TAG_INSOMNIA = "insomnia"
         const val TAG_INSOMNIA_END = "insomnia_end"
+        /** The warning whose words say he can lock his Mac from here (the Mac's `shield_down`): Lock my Mac beside it. */
+        const val SHIELD_DOWN = "shield_down"
         const val KEY_LINK = "link"
         const val KEY_LOCATION = "location"
         /** The Mac may be asleep while insomnia mode was on (APP-981). */

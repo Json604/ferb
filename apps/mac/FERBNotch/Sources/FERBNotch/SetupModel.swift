@@ -567,7 +567,7 @@ final class SetupModel: ObservableObject {
             claudeSigningIn = status?.waiting == true
             aiMessage = claudeSigningIn ? "Finish signing in to Claude in the browser window that opened."
                 : (status?.why ?? "FERB couldn't start the Claude sign-in.")
-        } catch { aiMessage = error.localizedDescription }
+        } catch { aiMessage = ErrorWords.shown(error, otherwise: ErrorWords.noAnswer) }
         await refreshAI()
     }
 
@@ -577,7 +577,7 @@ final class SetupModel: ObservableObject {
         let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         do { _ = try await rpc.call("runtimes.sign_in", params: ["runtime": "claude", "code": trimmed]) }
-        catch { aiMessage = error.localizedDescription }
+        catch { aiMessage = ErrorWords.shown(error, otherwise: ErrorWords.noAnswer) }
     }
 
     func cancelClaudeSignIn() async {
@@ -592,17 +592,20 @@ final class SetupModel: ObservableObject {
         if let url = claudeSignIn?.url { system.open(url) }
     }
 
-    func saveAPIKey(_ provider: APIProvider, key: String) async {
+    /// False only when the Keychain didn't take it: the same key can be tried again (MAC-21).
+    @discardableResult
+    func saveAPIKey(_ provider: APIProvider, key: String) async -> Bool {
         guard APIKeyEntry.isStorable(key) else {
             aiMessage = "That doesn't look like an API key (it has spaces, quotes or other characters)."
-            return
+            return true
         }
         aiMessage = "Saving the key in your Keychain…"
         guard await keys.store(provider: provider, key: key) else {
             aiMessage = "The key wasn't saved in your Keychain."
-            return
+            return false
         }
         await use(provider.rawValue, check: true)
+        return true
     }
 
     /// The models a connection can use (RUN-429), nil when the daemon didn't answer.
@@ -630,7 +633,7 @@ final class SetupModel: ObservableObject {
             let tried = [chosen, effort.isEmpty ? "" : "\(effort) effort"].filter { !$0.isEmpty }.joined(separator: " at ")
             return "\(tried.isEmpty ? "That" : tried) didn't work, so FERB keeps what it had: "
                 + (reply["detail"] as? String ?? "no answer")
-        } catch { return error.localizedDescription }
+        } catch { return ErrorWords.shown(error, otherwise: ErrorWords.noAnswer) }
     }
 
     /// FERB uses `runtime` from its next call. `check`: one tiny call first; when it fails, the service in use stays
@@ -651,7 +654,7 @@ final class SetupModel: ObservableObject {
             }
             _ = try await rpc.call("runtimes.use", params: ["runtime": runtime])
             aiMessage = check ? "\(name) answered. FERB uses it now." : "FERB uses \(name) now."
-        } catch { aiMessage = error.localizedDescription }
+        } catch { aiMessage = ErrorWords.shown(error, otherwise: ErrorWords.noAnswer) }
         await refreshAI()
     }
 
@@ -899,7 +902,7 @@ final class SetupModel: ObservableObject {
         do {
             _ = try await rpc.call("setup.browser_open", params: ["browser": profile.browser, "folder": profile.folder])
         } catch {
-            message = error.localizedDescription
+            message = ErrorWords.shown(error, otherwise: ErrorWords.noAnswer)
             return false
         }
         if watch { watchForExtension(profile) }
@@ -958,7 +961,7 @@ final class SetupModel: ObservableObject {
             let reply = try await rpc.call("setup.browser_pair", params: ["browser": profile.browser,
                                                                           "folder": profile.folder], wait: 90)
             message = reply["paired"] as? Bool == true ? nil : (reply["why"] as? String ?? "That profile didn't pair.")
-        } catch { message = error.localizedDescription }
+        } catch { message = ErrorWords.shown(error, otherwise: ErrorWords.noAnswer) }
         await refreshBrowsers()
     }
 
@@ -988,7 +991,7 @@ final class SetupModel: ObservableObject {
                 if received == 0 { (once, note) = await pairAllOnce() } else { note = Self.pairAllEnded }
             }
         } catch {
-            if received == 0 { (once, note) = await pairAllOnce() } else { note = error.localizedDescription }
+            if received == 0 { (once, note) = await pairAllOnce() } else { note = ErrorWords.shown(error, otherwise: ErrorWords.noAnswer) }
         }
         message = nil
         await refreshBrowsers()
@@ -1011,7 +1014,7 @@ final class SetupModel: ObservableObject {
     /// why there is none.
     private func pairAllOnce() async -> ([String: Any]?, String?) {
         do { return (try await rpc.call("setup.browsers_pair_all", params: [:], wait: 90), nil) }
-        catch { return (nil, error.localizedDescription) }
+        catch { return (nil, ErrorWords.shown(error, otherwise: ErrorWords.noAnswer)) }
     }
 
     static let pairAllEnded = "Pair all ended before it said how it went. Try again."
@@ -1050,7 +1053,7 @@ final class SetupModel: ObservableObject {
             identity = state
             if identityAddress.isEmpty && !state.address.isEmpty { identityAddress = state.address }
             clearNotAnswering()
-        } catch { identityLine = error.localizedDescription }
+        } catch { identityLine = ErrorWords.shown(error, otherwise: ErrorWords.noAnswer) }
     }
 
     /// The owner's pick of the profile holding FERB's account: written by the daemon (it checks the profile holds only
@@ -1065,7 +1068,7 @@ final class SetupModel: ObservableObject {
                                                                "folder": candidate.folder])
             identityLine = "Pairing \(ProfileName(name: candidate.name, email: candidate.email).quoted): turn FERB's extension on there if the browser asks…"
             await pairIdentity(confirm: identity?.paired == true)
-        } catch { identityLine = error.localizedDescription }
+        } catch { identityLine = ErrorWords.shown(error, otherwise: ErrorWords.noAnswer) }
         await refreshIdentity()
     }
 
@@ -1074,7 +1077,7 @@ final class SetupModel: ObservableObject {
             let reply = try await rpc.call("identity.pair", params: ["confirm": confirm], wait: 90)
             identityLine = reply["paired"] as? Bool == true ? "FERB's own account is set up and paired."
                 : "Not paired yet: \(reply["hint"] as? String ?? "no answer from FERB's extension in that profile")."
-        } catch { identityLine = error.localizedDescription }
+        } catch { identityLine = ErrorWords.shown(error, otherwise: ErrorWords.noAnswer) }
     }
 
     /// FERB stops using an account of its own (its profile's pairing stays in Browsers until unpaired there).
@@ -1083,7 +1086,7 @@ final class SetupModel: ObservableObject {
             _ = try await rpc.call("identity.choose", params: ["clear": true])
             identityAddress = ""
             identityLine = "FERB has no account of its own now."
-        } catch { identityLine = error.localizedDescription }
+        } catch { identityLine = ErrorWords.shown(error, otherwise: ErrorWords.noAnswer) }
         await refreshIdentity()
     }
 
@@ -1092,7 +1095,7 @@ final class SetupModel: ObservableObject {
         do {
             _ = try await rpc.call("settings.set", params: ["key": "browsing.owner_profile", "value": profile])
             identityLine = profile.isEmpty ? nil : "FERB browses as you in that profile."
-        } catch { identityLine = error.localizedDescription }
+        } catch { identityLine = ErrorWords.shown(error, otherwise: ErrorWords.noAnswer) }
         await refreshIdentity()
     }
 

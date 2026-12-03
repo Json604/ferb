@@ -35,12 +35,24 @@ class LabNumbersTest {
         }
     }
 
-    // decision: PHN-416, PHN-457
+    /**
+     * The phone's ink is the owner's redesign's (kb APP-1161; ~/Desktop/ferb-ui-redesign tokens.json `color.phone`, copied
+     * to lab/redesign-tokens.json): the names the screens use, each the redesign's colour. RedesignTokensTest holds the rest.
+     */
+    // decision: PHN-416, PHN-457, APP-1161
     @Test
-    fun thePhonesInkIsTheLabsInk() = checkColours("ink", mapOf(
-        "black" to Ink.black, "white" to Ink.white, "detail" to Ink.detail, "faint" to Ink.faint, "fill" to Ink.fill,
-        "line" to Ink.line, "darkFill" to Ink.darkFill, "onDark" to Ink.onDark, "amber" to Ink.amber, "red" to Ink.red,
-    ))
+    fun thePhonesInkIsTheLabsInk() {
+        val phone = MiniJson.resource("lab/redesign-tokens.json").obj()["color"].obj()["phone"].obj()
+        val want = mapOf(
+            "black" to "ferb", "white" to "paper", "detail" to "onPaperDim", "faint" to "onPaperFaint", "fill" to "paperFill",
+            "line" to "paperLine", "darkFill" to "ferbFill", "onDark" to "onFerbDim", "amber" to "amber", "red" to "red",
+        )
+        val ours = mapOf(
+            "black" to Ink.black, "white" to Ink.white, "detail" to Ink.detail, "faint" to Ink.faint, "fill" to Ink.fill,
+            "line" to Ink.line, "darkFill" to Ink.darkFill, "onDark" to Ink.onDark, "amber" to Ink.amber, "red" to Ink.red,
+        )
+        for ((name, token) in want) assertEquals("ink.$name is the redesign's $token", phone[token] as String, ours.getValue(name).hex())
+    }
 
     @Test
     fun theWarmRampAndLampsAreTheLabs() {
@@ -112,8 +124,10 @@ class LabNumbersTest {
     @Test
     fun theFaceIsTheSystemsAndTrackingFollowsTheLab() {
         assertEquals(FontFamily.Default, FerbType.style(16f).fontFamily)
-        assertEquals(-0.4f, FerbType.style(20f).letterSpacing.value)
-        assertEquals(-0.1f, FerbType.style(19.9f).letterSpacing.value)
+        // the redesign's tracking (Phone.swift PhoneInk.tracking): -0.8 from 28, -0.3 from 20, none below
+        assertEquals(-0.8f, FerbType.style(28f).letterSpacing.value)
+        assertEquals(-0.3f, FerbType.style(20f).letterSpacing.value)
+        assertEquals(0f, FerbType.style(19.9f).letterSpacing.value)
         val type = lab["type"].obj()
         assertEquals(-0.3, type["title"].obj()["tracking"].num(), 0.0)
         assertEquals(-0.3f, FerbType.ink(22f).letterSpacing.value)

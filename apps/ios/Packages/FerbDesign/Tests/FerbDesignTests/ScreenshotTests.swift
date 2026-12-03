@@ -59,14 +59,15 @@ final class ScreenshotTests: XCTestCase {
     /// adds touch.
     // decision: PHN-509
     func testCallbacksDoNotChangeTheDrawing() throws {
-        try XCTSkipIf(Snapshot.recording, "checked against the recorded chat golden, never recorded itself")
+        try XCTSkipIf(Snapshot.recording, "checked against the recorded tasks golden, never recorded itself")
         let moment = SkyMoment.lab(12.5)
+        // (the sample chat is the redesign's request now, with nothing to tap; the Tasks page keeps the lab's callbacks)
         let view = PhoneScreen(moment: moment, glide: false) {
-            ChatPage(onTab: { _ in }, onProfile: {}, onWatch: { _ in }, onStop: { _ in })
+            TasksPage(onTab: { _ in }, onProfile: {})
         }
         .frame(width: PhoneInsets.labSize.width, height: PhoneInsets.labSize.height)
         .stillMotion()
-        Snapshot.assert(view, size: PhoneInsets.labSize, path: "screens/chat-noon.png")
+        Snapshot.assert(view, size: PhoneInsets.labSize, path: "screens/tasks-noon.png")
     }
 }
 #endif

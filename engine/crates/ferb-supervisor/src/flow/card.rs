@@ -583,9 +583,16 @@ impl Inner {
         final_.insert("resources".into(), Value::Array(resources));
         final_.insert("stop_reason".into(), json!(stop_reason));
         final_.insert("card".into(), Value::Object(payload));
+        if status == "failed" {
+            // decision: APP-1166 — as a single task's end (tree.rs)
+            let blocker = self.last_blocker(&tree.id);
+            let fix = crate::fixes::for_task(runtime_switch.as_ref(), blocker.as_ref());
+            final_.insert("fix".into(), fix.to_value());
+        }
         if let Some(sw) = runtime_switch.filter(|_| status == "failed") {
             final_.insert("runtime_switch".into(), sw);
         }
+        let cards = self.sends_done_only(&tree.id, cards, &status); // ORCH-805
         if !cards.is_empty() {
             final_.insert("cards".into(), Value::Array(cards));
         }

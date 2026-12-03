@@ -94,13 +94,21 @@ fn truthy(v: Option<&Value>) -> bool {
 
 /// cards.py:75 `_calls`: the tree's tool calls that ran and finished without an error.
 pub fn calls(db: &Db, tree_id: &str) -> Result<Vec<Map<String, Value>>> {
+    calls_in(db, tree_id, "")
+}
+
+/// ORCH-805: a step's task row status that says the step ended done (its worker's report was accepted).
+pub const DONE_STEP: &[&str] = &["done", "done_unverified", "done_with_gaps"];
+
+/// `calls`, kept to the spans `also` admits (an SQL condition on the span's own columns; "" for every call).
+fn calls_in(db: &Db, tree_id: &str, also: &str) -> Result<Vec<Map<String, Value>>> {
     let (where_, args) = tree_args(tree_id);
     let mut out = Vec::new();
     for row in sql::rows(
         db.conn(),
         &format!(
             "SELECT input_json, output_json FROM spans WHERE kind = 'tool.call' AND ended_at IS NOT NULL AND error IS NULL \
-             AND {where_} ORDER BY started_at, rowid"
+             AND {where_}{also} ORDER BY started_at, rowid"
         ),
         &args,
     )? {
@@ -370,8 +378,28 @@ pub fn payments(db: &Db, policy: &dyn Policy, tree_id: &str) -> Result<Vec<Value
 
 /// cards.py:179 `sends`: one contact card per recipient and channel a send-class call reached.
 pub fn sends(db: &Db, tree_id: &str) -> Result<Vec<Value>> {
+    Ok(send_cards(calls(db, tree_id)?))
+}
+
+/// ORCH-805 (not Python's): `sends`, of only the calls made in a step whose task row ended done (`DONE_STEP`). A send
+/// card says "Sent"; in a task that didn't end done, only a step whose report was accepted stands behind one (a send
+/// pressed in a step that then stopped, failed or waited on the owner was never confirmed).
+pub fn done_step_sends(db: &Db, tree_id: &str) -> Result<Vec<Value>> {
+    let done = DONE_STEP
+        .iter()
+        .map(|s| format!("'{s}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Ok(send_cards(calls_in(
+        db,
+        tree_id,
+        &format!(" AND task_id IN (SELECT id FROM tasks WHERE status IN ({done}))"),
+    )?))
+}
+
+fn send_cards(calls: Vec<Map<String, Value>>) -> Vec<Value> {
     let mut out: Vec<((String, String), Value)> = Vec::new();
-    for c in calls(db, tree_id)? {
+    for c in calls {
         let found: BTreeSet<String> = kinds(&c)
             .into_iter()
             .filter(|k| SEND_KINDS.contains(&k.as_str()))
@@ -433,7 +461,7 @@ pub fn sends(db: &Db, tree_id: &str) -> Result<Vec<Value>> {
             out.push((key, Value::Object(card)));
         }
     }
-    Ok(out.into_iter().map(|(_, v)| v).collect())
+    out.into_iter().map(|(_, v)| v).collect()
 }
 
 /// cards.py:204 `ran`.

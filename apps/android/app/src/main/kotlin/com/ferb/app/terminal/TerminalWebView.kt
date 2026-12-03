@@ -28,8 +28,11 @@ interface TerminalSurface {
     /** The replay is in: to the bottom, and fit. */
     fun replayed()
 
-    /** Mac Width: the terminal keeps [cols] columns and scrolls sideways; 0 fits the phone again. */
-    fun setFixedCols(cols: Int)
+    /**
+     * Mac Width: the terminal keeps the Mac's [cols] columns and [rows] rows and scrolls over them (a program that
+     * places its lines by row number, as Claude Code does, draws them where the Mac does); 0, 0 fits the phone again.
+     */
+    fun setFixedSize(cols: Int, rows: Int)
     fun scrollToBottom()
 }
 
@@ -108,7 +111,8 @@ class XtermSurface : TerminalSurface {
 
     override fun replayed() = js("window.TermApi && window.TermApi.replayed();")
 
-    override fun setFixedCols(cols: Int) = js("window.TermApi && window.TermApi.setFixedCols(${cols.coerceIn(0, 1000)});")
+    override fun setFixedSize(cols: Int, rows: Int) =
+        js("window.TermApi && window.TermApi.setFixedSize(${cols.coerceIn(0, 1000)}, ${rows.coerceIn(0, 1000)});")
 
     override fun scrollToBottom() = js("window.TermApi && window.TermApi.scrollToBottom();")
 

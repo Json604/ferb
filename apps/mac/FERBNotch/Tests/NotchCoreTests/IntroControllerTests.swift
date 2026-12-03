@@ -938,7 +938,7 @@ final class IntroControllerTests: XCTestCase {
         await eventually { t.progress.done }
         XCTAssertEqual(t.orb.launches.count, 0)
         XCTAssertLessThanOrEqual(t.orb.flyHomes, 1)                             // only Home's own call
-        XCTAssertFalse(t.lines.all.contains { $0.text.hasPrefix("I'm working in") })
+        XCTAssertFalse(t.lines.all.contains { $0.text.hasPrefix("I'm working in") || $0.text.hasPrefix("I’m working in") })
     }
 
     /// APP-511: the orb flies to a browser only where that browser has a step for the owner (FERB turned off there: its
@@ -986,7 +986,7 @@ final class IntroControllerTests: XCTestCase {
                         "why": "Google Chrome took the pairing, but its FERB extension didn't connect with it in time."])
         let line = IntroCopy.notPaired(progress, message: "")
         XCTAssertFalse(line.detail?.contains("step from you") ?? true, line.detail ?? "")
-        XCTAssertEqual(line.detail, "One didn't take: Try again pairs it.")
+        XCTAssertEqual(line.detail, "One didn’t take: Try again pairs it.")
         XCTAssertEqual(line.checklist.first { $0.id == "chrome/Profile 1" }?.status, "Try again")
         progress.apply(["type": "result", "browser": "chrome", "folder": "Profile 1", "name": "Work",
                         "label": "Google Chrome", "paired": false, "reason": "off", "why": "turn FERB on there"])
@@ -1057,7 +1057,9 @@ final class IntroControllerTests: XCTestCase {
         t.rig.rpc.replies["setup.browsers"] = browsers("removed")
         t.controller.start(beats: [.browsers, .home])
         await t.pick("pairAll")
-        await eventually { t.notch.introLine?.checklist.contains { $0.actionID == "add.chrome/Profile 1" } == true }
+        // the result's way on: Add to <browser> for the profile that needs it (its row offers it too)
+        await eventually { t.notch.introLine?.choices.contains { $0.id == "add.chrome/Profile 1" } == true }
+        XCTAssertTrue(t.notch.introLine?.checklist.contains { $0.actionID == "add.chrome/Profile 1" } == true)
         let live = t.lines.all.filter { !$0.checklist.isEmpty && $0.choices.isEmpty }
         XCTAssertFalse(live.isEmpty)                                            // the live pairing line, with its rows
         XCTAssertTrue(live.allSatisfy { $0.since != nil })

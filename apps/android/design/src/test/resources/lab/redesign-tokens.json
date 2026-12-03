@@ -1,0 +1,69 @@
+{
+  "note": "FERB's look in numbers. Sources/FerbKit/Theme.swift, Motion.swift and Phone.swift are the source; this file mirrors them for the Android app and for tools.",
+  "color": {
+    "ink": { "ink0": "#080706", "ink1": "#110F0D", "ink2": "#1B1916", "ink3": "#272521", "ink4": "#383531", "line": "#45423E" },
+    "text": { "primary": "#F4EFE7", "dim": "#C1BDB7", "faint": "#95928B" },
+    "fill": { "quiet": "#F4EFE7 @ 5%", "rest": "#F4EFE7 @ 8%", "card": "#F4EFE7 @ 10%", "hover": "#F4EFE7 @ 17%", "hairline": "#F4EFE7 @ 8%", "floating": "#2B2927" },
+    "lamp": {
+      "amber": { "value": "#F5AE4B", "job": "FERB is working, or asks the owner" },
+      "green": { "value": "#60DB89", "job": "done" },
+      "red": { "value": "#F66D62", "job": "couldn't do it" },
+      "redSoft": { "value": "#FFA69E", "job": "failure words on a red card" },
+      "orange": { "value": "#FA8A3C", "job": "timers only" },
+      "blue": { "value": "system accent", "job": "the owner's: their message, a switch that is on, a paused row" }
+    },
+    "cardTint": { "asks": "amber @ 17%", "failed": "red @ 17%", "paused": "blue @ 20%" },
+    "phone": {
+      "ferb": "#000000", "ferbLifted": "#1A1917", "ferbFill": "#2C2C2E", "onFerbDim": "#A3A19D",
+      "paper": "#FFFFFF", "onPaperDim": "#666666", "onPaperFaint": "#8E8E8E", "paperFill": "#F2F2F2", "paperLine": "#E8E8E8",
+      "amber": "#F5AE4B", "amberOnPaper": "#B06A00", "red": "#C4291D", "redOnFerb": "#FFA69E", "blueOnFerb": "#9CC7FF",
+      "cardWash": { "asks": "amber @ 22% on ferb", "failed": "red @ 22% on ferb", "paused": "#3B82F6 @ 13% on ferb" }
+    }
+  },
+  "type": {
+    "mac": {
+      "display": { "size": 24, "weight": "semibold", "tracking": -0.3 },
+      "title": { "size": 17, "weight": "semibold", "tracking": -0.3 },
+      "heading": { "size": 15, "weight": "semibold" },
+      "body": { "size": 13, "weight": "regular" },
+      "strong": { "size": 13, "weight": "medium" },
+      "label": { "size": 12, "weight": "medium" },
+      "note": { "size": 12, "weight": "regular" },
+      "caption": { "size": 11, "weight": "regular" },
+      "micro": { "size": 10, "weight": "medium" }
+    },
+    "phone": {
+      "greeting": { "size": 40, "weight": "medium", "tracking": -0.8 },
+      "title": { "size": 28, "weight": "semibold", "tracking": -0.8 },
+      "heading": { "size": 20, "weight": "semibold", "tracking": -0.3 },
+      "body": { "size": 16, "weight": "regular" },
+      "strong": { "size": 16, "weight": "semibold" },
+      "note": { "size": 14, "weight": "regular" },
+      "label": { "size": 14, "weight": "semibold" },
+      "caption": { "size": 12, "weight": "medium" }
+    }
+  },
+  "radius": {
+    "mac": { "window": 16, "surface": 14, "group": 12, "inner": 10, "control": 9, "chip": 6 },
+    "phone": { "sheet": 38, "card": 28, "inner": 20, "chip": 12 },
+    "rule": "inner = outer - padding; all corners continuous"
+  },
+  "space": { "xxs": 2, "xs": 4, "s": 8, "m": 12, "l": 16, "xl": 24, "xxl": 32 },
+  "metric": { "chatWidth": 440, "chatSide": 24, "control": 28, "controlCompact": 22, "previewCircle": 27, "phoneHitTarget": 44, "phonePill": 52 },
+  "motion": {
+    "easeOut": [0.22, 1, 0.36, 1],
+    "press": { "spring": { "duration": 0.16, "bounce": 0 }, "scale": 0.97, "phoneOpacity": 0.85 },
+    "hover": { "easeOut": 0.12 },
+    "quick": { "curve": "easeOut", "duration": 0.18, "use": "a label, glyph or tick changing in place" },
+    "enter": { "curve": "easeOut", "duration": 0.22, "rise": 6, "blur": 4, "use": "a row, bubble, card or toast arriving" },
+    "exit": { "linear": 0.12 },
+    "move": { "spring": { "duration": 0.30, "bounce": 0 }, "use": "a list making room, a card growing" },
+    "panel": { "spring": { "duration": 0.30, "bounce": 0.08 }, "use": "the notch opening and closing, a sheet rising, a switch" },
+    "arrival": { "spring": { "duration": 0.46, "bounce": 0.19 }, "use": "a reminder coming out of the notch" },
+    "progress": { "spring": { "duration": 0.6, "bounce": 0 }, "use": "a bar or ring catching up" },
+    "settle": { "spring": { "duration": 0.4, "bounce": 0.3 }, "use": "the tick when something is done; the only bounce" },
+    "stagger": 0.04,
+    "spinner": { "arc": 0.7, "turn": 0.9 },
+    "reduceMotion": "travel, scale and bounce are dropped; fades and colour changes stay; the spinner becomes a still dot"
+  }
+}

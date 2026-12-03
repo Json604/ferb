@@ -1,6 +1,7 @@
 import XCTest
 @testable import FERBNotch
 import NotchCore
+import FerbKit
 
 @MainActor
 final class NotchYieldModelTests: XCTestCase {
@@ -97,7 +98,7 @@ final class NotchYieldModelTests: XCTestCase {
 
 @MainActor
 private final class SilentMicrophone: VoiceCapturing {
-    func start(update: @escaping (String) -> Void, level: @escaping ([Double], TimeInterval) -> Void,
+    func start(update: @escaping (String) -> Void, level: @escaping ([VoiceFrame]) -> Void,
                completion: @escaping (Result<String, Error>) -> Void) {}
     func finish() {}
     func cancel() {}

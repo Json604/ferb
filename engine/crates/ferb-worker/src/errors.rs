@@ -21,7 +21,7 @@ pub const BUG: &str = "That's a bug in FERB, not something you asked wrong.";
 /// worker.py:74 `ACCOUNT_PROBLEMS`: the account facts no model can change (step 8b, ORCH-315).
 pub const ACCOUNT_PROBLEMS: [&str; 2] = ["usage_limit", "signed_out"];
 /// RUN-474 (T-1045): the ChatGPT plan doesn't include the model FERB asked Codex for (ferb-runtimes' `codex`
-/// `PLAN_LACKS_MODEL`, the same word). Not a refusal Settings → Thinking keeps (RUN-424 reads only
+/// `PLAN_LACKS_MODEL`, the same word). Not a refusal Settings → AI keeps (RUN-424 reads only
 /// [`ACCOUNT_PROBLEMS`]), but like them no model can change it, so the owner is offered another service.
 pub const PLAN_LACKS_MODEL: &str = "model_not_in_plan";
 
@@ -507,50 +507,70 @@ pub fn label(name: &str) -> String {
 }
 
 /// worker.py:91 `service_problem`: a failure reaching the service while this Mac has no network route says the Mac
-/// seems offline, not "try again shortly".
-pub fn service_problem(message: &str, runtime: &str, network: bool, route: Route<'_>) -> String {
+/// seems offline, not "try again shortly". Otherwise the line names the service and says it had a problem; the
+/// service's own words never reach the owner (RUN-507; Python told them whole). They stay in the records (the
+/// attempt's failure, chat.failed), and the fix beside the line offers Try Again and another service (APP-1166).
+pub fn service_problem(runtime: &str, network: bool, route: Route<'_>) -> String {
     if network && route() == Some(false) {
         return format!(
             "This Mac seems to be offline (it has no network route), so I couldn't reach the service I think with ({runtime}). Ask again once it's back online."
         );
     }
-    format!("The service I think with ({runtime}) reported an error: {message}")
+    format!(
+        "{} had a problem with this request.",
+        capitalised(&service_named(runtime))
+    )
 }
 
-/// worker.py:101 `problem_of`.
+/// RUN-507: the service as the owner knows it (the name FERB's buttons use, ferb-core `fix::service_name`), or FERB's
+/// general words when no runtime is named.
+fn service_named(runtime: &str) -> String {
+    if runtime.is_empty() {
+        "the service I think with".into()
+    } else {
+        ferb_core::fix::service_name(runtime)
+    }
+}
+
+/// The first letter in capitals, for a name that starts the sentence ("the Anthropic API" → "The Anthropic API").
+fn capitalised(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// worker.py:101 `problem_of`. The error's message stays in the records, never in the line (RUN-507).
 pub fn problem_of(e: &ServiceError, route: Route<'_>) -> String {
-    service_problem(&e.message, &e.runtime, e.network, route)
+    service_problem(&e.runtime, e.network, route)
 }
 
-/// worker.py:105 `retry_stall_problem`: a run that did nothing but retry for `stall_s`.
-pub fn retry_stall_problem(runtime: &str, message: &str, stall_s: f64, route: Route<'_>) -> String {
+/// worker.py:105 `retry_stall_problem`: a run that did nothing but retry for `stall_s`. The retries' last words stay
+/// in the records (each `model.retry` span), never in the line (RUN-507).
+pub fn retry_stall_problem(runtime: &str, stall_s: f64, route: Route<'_>) -> String {
     if route() == Some(false) {
-        return service_problem(message, runtime, true, &|| Some(false));
+        return service_problem(runtime, true, &|| Some(false));
     }
     format!(
-        "The service I think with ({runtime}) only kept retrying for {} s, so I stopped this attempt. Its last word: {}.",
-        ferb_clock::py::fmt_g(stall_s),
-        message.trim_end_matches('.')
+        "The service I think with ({runtime}) only kept retrying for {} s, so I stopped this attempt.",
+        ferb_clock::py::fmt_g(stall_s)
     )
 }
 
 /// worker.py:116 `connection_lost`: the owner's line the moment a run's connection drops and its runtime retries
-/// it itself (fix wave 7). `task`: a task's run carries on; a chat turn with no task yet answers when it's back.
-pub fn connection_lost(runtime: &str, message: &str, task: bool, route: Route<'_>) -> String {
+/// it itself (fix wave 7). `task`: a task's run carries on; a chat turn with no task yet answers when it's back. The
+/// runtime's own words for the drop stay in the records (the `model.retry` span), never in the line (RUN-507).
+pub fn connection_lost(runtime: &str, task: bool, route: Route<'_>) -> String {
     if route() == Some(false) {
         return "Your Mac seems to be offline: I'll carry on when it's back.".to_string();
     }
-    let said = if message.is_empty() {
-        String::new()
-    } else {
-        format!(" It said: {}.", message.trim_end_matches('.'))
-    };
     let goes_on = if task {
         "it's retrying and the task carries on"
     } else {
         "it's retrying, and I'll answer when it's back"
     };
-    format!("Lost the connection to the service I think with ({runtime}); {goes_on}.{said}")
+    format!("Lost the connection to the service I think with ({runtime}); {goes_on}.")
 }
 
 /// worker.py:152 `too_large_problem`: a call FERB didn't send, over the runtime's per-input character cap (L28).

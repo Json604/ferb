@@ -40,6 +40,8 @@ task_evidence call, and judge from what you have once they are spent; a conditio
   - A run that checks for something and acts only when it's available (a slot, a price) is judged on two things: the
     check covered everything asked and reported what it found, and the action was taken if the thing was available.
     "Not available yet" is a finished check.
+  - A file in the worker's report's artifacts is shown to the owner in this chat, as a file they can open on the Mac or
+    download on their phone: a file they asked for "here" is delivered once it exists and is listed there.
   - FERB's own safety records (recovery snapshots, backup copies) are never a change by the task. A safeguard the
     planner added, not one the owner stated, is judged on the end state: a side effect that was fully undone and
     disclosed meets it.

@@ -1,6 +1,6 @@
 //! RUN-474 (owner, 2026-11-24, T-1045: "Do now"): when the ChatGPT plan doesn't include FERB's model, FERB offers
 //! another service he's already signed in to, with one tap, as its own question; his tap points that role at it the
-//! way Settings → Thinking does and the message or task is tried again once. With no other service signed in, no
+//! way Settings → AI does and the message or task is tried again once. With no other service signed in, no
 //! question: the plain line says how to get one. Run on the one-step task (one_step_task) with a planner or worker
 //! call that fails for the plan put in front of its recorded one (invented: no recording has it).
 
@@ -17,7 +17,7 @@ fn plan_error(calls: &[Value], key: &str) -> Value {
     let mut call = calls.iter().find(|c| c["key"] == key).unwrap().clone();
     call["events"] = json!([{"kind": "error", "data": {
         "message": "Your ChatGPT plan doesn't include gpt-test right now: renew the plan, or pick another service in \
-                    Settings → Thinking: model not found (modelNotFound)",
+                    Settings → AI: model not found (modelNotFound)",
         "account": ferb_worker::errors::PLAN_LACKS_MODEL}}]);
     call
 }
@@ -94,14 +94,12 @@ fn calls_of(w: &World, role: &str) -> usize {
         .count()
 }
 
-/// Every frame of the message's stream, as sent.
+/// Every frame of the message's stream, as sent (with the fix it offers, APP-1165).
 fn frames(report: &support_control::Report) -> Vec<Value> {
     report
-        .streams
+        .sent
         .iter()
-        .flat_map(|(_, lines)| lines.iter())
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .map(|l| l["params"].clone())
+        .flat_map(|(_, frames)| frames.iter().cloned())
         .collect()
 }
 
@@ -110,7 +108,7 @@ fn frames(report: &support_control::Report) -> Vec<Value> {
 fn the_plan_lacking_the_model_says_so_plainly() {
     use ferb_worker::errors::{account_problem, offers_switch, ACCOUNT_PROBLEMS, PLAN_LACKS_MODEL};
     assert!(offers_switch(PLAN_LACKS_MODEL) && offers_switch("usage_limit") && !offers_switch(""));
-    // Settings → Thinking keeps only the two refusals it always kept (RUN-424)
+    // Settings → AI keeps only the two refusals it always kept (RUN-424)
     assert!(!ACCOUNT_PROBLEMS.contains(&PLAN_LACKS_MODEL));
     assert_eq!(
         account_problem("codex", PLAN_LACKS_MODEL),
@@ -174,6 +172,12 @@ fn not_now_ends_the_message_with_the_plain_line() {
         reply["text"],
         "Your ChatGPT plan doesn't include the model FERB uses with fake, so I couldn't go on with this."
     );
+    // decision: APP-1166 — the failed line keeps the offer as its fix: Use Claude, then the message again
+    assert_eq!(
+        reply["fix"],
+        json!({"kind": "use_runtime_and_continue", "label": "Use Claude", "runtime": "fake",
+               "role": "orchestrator", "choices": ["claude"], "labels": ["Use Claude"]})
+    );
 }
 
 /// No other service signed in: no question; the plain line says how to sign in to one.
@@ -190,9 +194,14 @@ fn with_no_other_service_signed_in_nothing_is_asked() {
     assert_eq!(
         reply["text"],
         "Your ChatGPT plan doesn't include the model FERB uses with fake, so I couldn't go on with this. No other \
-         service is signed in for FERB. To use another, sign in to Claude or add an API key in Settings → Thinking."
+         service is signed in for FERB. To use another, sign in to Claude or add an API key in Settings → AI."
     );
     assert!(reply.get("runtime_switch").is_none());
+    // decision: APP-1166 — with no other service: where to sign in to one, and Try Again after
+    assert_eq!(reply["fix"]["kind"], "open_ferb_settings");
+    assert_eq!(reply["fix"]["label"], "Choose Another AI…");
+    assert_eq!(reply["fix"]["tab"], "ai");
+    assert_eq!(reply["fix"]["retry"], true);
 }
 
 /// A task's worker stops on the plan: the step's own question offers the signed-in services; the tap points the
@@ -243,14 +252,12 @@ fn a_task_step_with_no_other_service_ends_plainly() {
             |r| r.get(0),
         )
         .unwrap_or_default();
-    let summary = serde_json::from_str::<Value>(&outcome).unwrap()["summary"]
-        .as_str()
-        .unwrap_or("")
-        .to_string();
+    let outcome = serde_json::from_str::<Value>(&outcome).unwrap();
+    let summary = outcome["summary"].as_str().unwrap_or("").to_string();
     assert!(
-        summary.ends_with(
-            "To use another, sign in to Claude or add an API key in Settings → Thinking."
-        ),
+        summary.ends_with("To use another, sign in to Claude or add an API key in Settings → AI."),
         "{summary}"
     );
+    // decision: APP-1166 — the task's end offers where to sign in to another service
+    assert_eq!(outcome["fix"]["label"], "Choose Another AI…", "{outcome}");
 }

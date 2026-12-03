@@ -1,5 +1,6 @@
 package com.ferb.design.components
 
+import com.ferb.design.FerbIcon
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,41 +53,44 @@ fun SecretCard(
     modifier: Modifier = Modifier,
 ) {
     val ink = CardInk.current()
+    // the redesign's PhoneSecretCard: FERB's card, "Saved secret" small, the name as a headline, Show with the
+    // fingerprint mark in white (its own progress while the prompt is up), the value in a fixed-width face beside the
+    // ring that drains over its thirty seconds (a real expiry), Copy that says "Copied", and Hide
     ResultSurface(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                CardMeta(FerbIcons.key, "Saved secret")
-                PhoneText(name, 17f, FerbType.Semibold, ink.primary)
-                when (phase) {
-                    is SecretPhase.Shown -> {
-                        androidx.compose.foundation.text.BasicText(phase.value,
-                            style = FerbType.style(17f, FerbType.Semibold, ink.primary).copy(fontFamily = FontFamily.Monospace))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Pill(if (copied) "Copied" else "Copy", kind = PillKind.GREY, icon = if (copied) FerbIcons.check else FerbIcons.copy,
-                                height = 36.dp, fill = false, onClick = onCopy)
-                            Pill("Hide", kind = PillKind.GREY, height = 36.dp, fill = false, onClick = onHide)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            FerbIcon(FerbIcons.key, 12f, ink.secondary)
+            PhoneText("Saved secret", com.ferb.design.PhoneInk.CAPTION, ink.secondary)
+        }
+        PhoneText(name, com.ferb.design.PhoneInk.HEADING, ink.primary)
+        when (phase) {
+            is SecretPhase.Shown -> {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    androidx.compose.foundation.text.BasicText(phase.value, Modifier.weight(1f),
+                        style = FerbType.style(20f, FerbType.Medium, ink.primary).copy(fontFamily = FontFamily.Monospace), maxLines = 1)
+                    val left = (phase.untilMs - now).coerceAtLeast(0)
+                    val seconds = ((left + 999) / 1000).toInt()
+                    Box(Modifier.size(48.dp).semantics { contentDescription = "Hides in $seconds seconds" }, contentAlignment = Alignment.Center) {
+                        val fraction = (left.toFloat() / SECRET_SHOW_MS).coerceIn(0f, 1f)
+                        Canvas(Modifier.fillMaxSize()) {
+                            val w = 3.5.dp.toPx()
+                            val box = Size(size.width - w, size.height - w)
+                            drawArc(ink.primary.copy(alpha = 0.2f), 0f, 360f, false, Offset(w / 2, w / 2), box, style = Stroke(w))
+                            drawArc(ink.primary, -90f, 360f * fraction, false, Offset(w / 2, w / 2), box, style = Stroke(w, cap = StrokeCap.Round))
                         }
+                        PhoneText("$seconds", 15f, FerbType.Semibold, ink.primary)
                     }
-                    else -> {
-                        PhoneText(place?.let { "For $it · in your Mac's Keychain" } ?: "In your Mac's Keychain", 13.5f, color = ink.secondary)
-                        if (phase is SecretPhase.Failed) PhoneText("Couldn't show it: ${phase.why}", 13.5f, color = ink.amberText)
-                        Pill("Show", kind = PillKind.GREY, icon = FerbIcons.fingerprint, height = 36.dp, fill = false, onClick = onShow)
-                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("Copy", Modifier.weight(1f), PillKind.WHITE, FerbIcons.copy, 44.dp,
+                        phase = if (copied) ActionPhase.Done("Copied") else ActionPhase.Idle, onClick = onCopy)
+                    Pill("Hide", kind = PillKind.GREY, height = 44.dp, fill = false, onClick = onHide)
                 }
             }
-            if (phase is SecretPhase.Shown) {
-                val left = (phase.untilMs - now).coerceAtLeast(0)
-                val seconds = ((left + 999) / 1000).toInt()
-                Box(Modifier.size(48.dp).semantics { contentDescription = "Hides in $seconds seconds" }, contentAlignment = Alignment.Center) {
-                    val fraction = (left.toFloat() / SECRET_SHOW_MS).coerceIn(0f, 1f)
-                    Canvas(Modifier.fillMaxSize()) {
-                        val w = 3.5.dp.toPx()
-                        val box = Size(size.width - w, size.height - w)
-                        drawArc(ink.line, 0f, 360f, false, Offset(w / 2, w / 2), box, style = Stroke(w))
-                        drawArc(ink.primary, -90f, 360f * fraction, false, Offset(w / 2, w / 2), box, style = Stroke(w, cap = StrokeCap.Round))
-                    }
-                    PhoneText("$seconds", 15f, FerbType.Semibold, ink.primary)
-                }
+            else -> {
+                PhoneText(place?.let { "For $it · in your Mac's Keychain" } ?: "In your Mac's Keychain", com.ferb.design.PhoneInk.NOTE, ink.secondary)
+                if (phase is SecretPhase.Failed) PhoneText("Couldn't show it: ${phase.why}", com.ferb.design.PhoneInk.NOTE, ink.red)
+                Pill(if (phase is SecretPhase.Failed) "Try again" else "Show", kind = PillKind.WHITE, icon = FerbIcons.fingerprint, height = 44.dp,
+                    onClick = onShow)
             }
         }
     }

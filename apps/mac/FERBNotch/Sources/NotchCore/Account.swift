@@ -553,7 +553,7 @@ public enum AccountWords {
     }
 }
 
-/// FERB.app's account: what the tour's account step and Settings → Account show and do (APP-1138, APP-1139).
+/// FERB.app's account: what the tour's account step and Settings → General → Account show and do (APP-1138, APP-1139).
 /// - Signed out blocks FERB.app (the tour's account step, which has no skip). A definite No from the server (the
 ///   refresh token revoked, reused or expired, the account deleted) signs out and says why (`ended`); the phones
 ///   paired with this Mac stay paired (REL-453): signing in again to the same account keeps them.
@@ -805,13 +805,13 @@ public final class AccountSession: ObservableObject {
         if case .rejected = await server.me(accessToken: access) { await refresh(force: true) }
     }
 
-    /// Settings → Account → Sign out: the server ends this sign-in (when it can be reached), the Keychain item goes.
+    /// Settings → General → Account → Sign out: the server ends this sign-in (when it can be reached), the Keychain item goes.
     public func signOut() async {
         if let refresh = tokens?.refresh { await server.signOut(refreshToken: refresh) }
         await signedOutHere(ended: nil)
     }
 
-    /// Settings → Account → Delete account: only once the site says it is deleted (REL-453). An access token the site
+    /// Settings → General → Account → Delete account: only once the site says it is deleted (REL-453). An access token the site
     /// refuses is refreshed and the delete asked once more; a refresh the site refuses because the account is already
     /// deleted counts as deleted; any other No asks the owner to sign in again first.
     public func deleteAccount() async -> Bool {

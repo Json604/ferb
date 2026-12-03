@@ -2323,6 +2323,66 @@
     ],
     "file_paths": "<method>"
    }
+  },
+  {
+   "decision": "HAND-733",
+   "after": "fs.trash",
+   "name": "fs.delete",
+   "description": "Delete files or folders for good, skipping the Trash, in the background (no Finder, no script, no screen): items in the Trash, or any path FERB may change. paths are the exact items (absolute or ~/…); a folder goes with everything in it, a link goes itself (not what it points to). FERB asks the owner once first, showing every path, how many files and their size; nothing is copied, and No deletes nothing. Use it only when the owner wants them gone for good or emptied from the Trash; otherwise use fs.trash.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "paths": {
+      "description": "the exact files or folders to delete for good: absolute or ~/… (a relative path is inside FERB's workspace)",
+      "items": {
+       "minLength": 1,
+       "type": "string"
+      },
+      "minItems": 1,
+      "title": "Paths",
+      "type": "array"
+     },
+     "effect": {
+      "type": "string",
+      "enum": [
+       "navigate",
+       "edit",
+       "send",
+       "pay",
+       "destroy",
+       "account_security"
+      ],
+      "description": "The kind of change this action makes, declared truthfully: the kinds are under Effects in your instructions."
+     },
+     "why": {
+      "type": "string",
+      "description": "Optional short explanation of what this action does toward the owner's request."
+     }
+    },
+    "required": [
+     "paths"
+    ],
+    "title": "Input",
+    "type": "object"
+   },
+   "added_by_gateway": [
+    "effect",
+    "why"
+   ],
+   "acts": true,
+   "scopes": [
+    "fs:write"
+   ],
+   "identities": [
+    "ferb",
+    "owner"
+   ],
+   "facts": {
+    "risk": 3,
+    "reversible": false,
+    "file_paths": "<method>",
+    "locks": "<method>"
+   }
   }
  ]
 }

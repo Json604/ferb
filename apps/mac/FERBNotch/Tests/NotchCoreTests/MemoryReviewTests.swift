@@ -256,7 +256,7 @@ final class MemoryReviewTests: XCTestCase {
         let store = FERBWindowStore(rpc: rpc)
         await store.loadMemory()
         await store.memoryReview.load()
-        try draw(MemoryPage(store: store), width: 760, name: "mac-review-memory-page.png")
+        try draw(MemoryBoard(store: store), width: 760, name: "mac-review-memory-page.png")
     }
 
     func testDrawAGroupedNoticeForLooking() throws {

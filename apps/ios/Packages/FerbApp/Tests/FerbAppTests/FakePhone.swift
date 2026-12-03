@@ -164,6 +164,40 @@ final class FakePhone: PhoneApi {
     func lockByHand() async -> Outcome<Bool> { calls.append("lock:hand"); return .ok(true) }
     func unlocked() async -> Outcome<Void> { calls.append("unlocked"); return .ok(()) }
     func stopEverything() async -> Outcome<Void> { calls.append("stop-everything"); return .ok(()) }
+
+    /// A fix's calls (APP-1165): each recorded with what it named, signed like any sensitive call; `fixRefusal` answers
+    /// the next one instead, `browserWhy` is the Mac's words for a profile that didn't pair, and `fixGate` holds a call
+    /// (after its signature) until the test lets it go.
+    @ObservationIgnored var fixRefusal: FerbError?
+    @ObservationIgnored var browserWhy: String?
+    @ObservationIgnored var fixGate: Latch?
+    private func fixCall(_ name: String, _ payload: String, _ signer: Signer) async -> Outcome<Void> {
+        calls.append(name)
+        guard let sig = signer.sign(payload: payload) else { return .failed(.NotSigned(detail: "Nothing was sent.", linkCode: nil)) }
+        signed.append(sig)
+        if let g = fixGate { await g.wait() }
+        if let e = fixRefusal { fixRefusal = nil; return .failed(e) }
+        return .ok(())
+    }
+    func openPlace(pane: String?, tab: String?, page: String?, signer: Signer) async -> Outcome<Void> {
+        await fixCall("open-place:\(pane ?? "-"):\(tab ?? "-"):\(page ?? "-")", "setup.open_place", signer)
+    }
+    func useRuntime(runtime: String, roles: [String], signer: Signer) async -> Outcome<Void> {
+        await fixCall("use-runtime:\(runtime):\(roles.joined(separator: ","))", "runtimes.use", signer)
+    }
+    func openBrowser(browser: String, folder: String, pair: Bool, signer: Signer) async -> Outcome<String?> {
+        switch await fixCall("browser:\(browser):\(folder):\(pair)", pair ? "setup.browser_pair" : "setup.browser_open", signer) {
+        case .ok: return .ok(browserWhy)
+        case .failed(let e): return .failed(e)
+        }
+    }
+    func liftStop(signer: Signer) async -> Outcome<Void> {
+        let r = await fixCall("lift-stop", "stop.lift", signer)
+        if case .ok = r { status?.stopped = false }
+        return r
+    }
+    /// The link dials now (the connection sheet's and a toast's Try again).
+    func retryLink() { calls.append("retry-link") }
     /// "Until I'm back" (PHN-611): what the Mac says about screen use, and what "Ask me again" gets.
     var screenUseNow = ScreenUse(active: false, since: nil, phone: nil, phoneName: nil, canOffer: true)
     func screenUse() async -> Outcome<ScreenUse> { calls.append("screen-use"); return .ok(screenUseNow) }

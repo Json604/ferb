@@ -59,8 +59,8 @@ struct UpdatesSection: View {
             }
         case .check: Button(updates.button.title) { updates.check() }
         }
-        Text("FERB asks only GitHub's public release list; nothing about you is sent. An update installs when no task " +
-             "is running, then FERB's background service restarts.")
+        Text("FERB asks its own update site, and GitHub’s public releases if that doesn’t answer; nothing about you is " +
+             "sent. An update installs when no task is running, then FERB’s background service restarts.")
             .font(.caption).foregroundStyle(.secondary)
     }
 }

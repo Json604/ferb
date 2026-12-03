@@ -71,22 +71,21 @@ object CardIcons {
 @Composable
 fun SitesChip(sites: List<String>, onOpen: (String) -> Unit, onAll: () -> Unit, modifier: Modifier = Modifier) {
     if (sites.isEmpty()) return
-    val ink = LocalSkyInk.current
+    val inSlip = LocalInSlip.current
+    val dim = com.ferb.design.PhoneTone.onFerbDim
     Row(
-        modifier.background(Ink.black.copy(alpha = 0.55f), CircleShape)
+        modifier.background(if (inSlip) com.ferb.design.PhoneTone.ferbFill else com.ferb.design.LocalFerb.current, CircleShape)
             .pressable({ if (sites.size > 1) onAll() else onOpen(sites[0]) }, label = if (sites.size > 1) "Show all ${sites.size} visited sites" else "Open ${sites[0]}")
             .heightIn(min = 36.dp).padding(horizontal = 12.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FerbIcon(CardIcons.globe, 15f, ink.low)
+        FerbIcon(CardIcons.globe, 15f, dim)
         Box(Modifier.pressable({ onOpen(sites[0]) }, label = "Open ${sites[0]}")) {
-            androidx.compose.foundation.text.BasicText(
-                sites[0], style = FerbType.style(14f, FerbType.Medium, onBlack.link).copy(textDecoration = TextDecoration.Underline), maxLines = 1,
-            )
+            PhoneText(sites[0], com.ferb.design.PhoneInk.CAPTION, dim, maxLines = 1)
         }
         if (sites.size > 1) {
-            Box(Modifier.background(Ink.white.copy(alpha = 0.14f), RoundedCornerShape(6.dp)).pressable(onAll, label = "Show all ${sites.size} visited sites")
+            Box(Modifier.background(Ink.white.copy(alpha = 0.14f), RoundedCornerShape(7.dp)).pressable(onAll, label = "Show all ${sites.size} visited sites")
                 .padding(horizontal = 7.dp, vertical = 2.dp)) {
                 PhoneText("+${sites.size - 1}", 13f, FerbType.Semibold, Ink.white)
             }
@@ -115,7 +114,7 @@ fun CardChip(icon: ImageVector?, text: String) {
     Row(Modifier.background(ink.fill, CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) FerbIcon(icon, 13f, ink.secondary)
-        PhoneText(text, 13.5f, FerbType.Medium, ink.primary, maxLines = 1)
+        PhoneText(text, com.ferb.design.PhoneInk.STATUS, ink.primary, maxLines = 1)
     }
 }
 
@@ -126,7 +125,7 @@ fun RepeatsBadge() {
     Row(Modifier.background(ink.primary, CircleShape).padding(horizontal = 9.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         FerbIcon(CardIcons.repeat, 12f, ink.card)
-        PhoneText("Repeats", 12.5f, FerbType.Semibold, ink.card)
+        PhoneText("Repeats", com.ferb.design.PhoneInk.CAPTION, ink.card)
     }
 }
 
@@ -136,16 +135,25 @@ fun CardMeta(icon: ImageVector, text: String) {
     val ink = CardInk.current()
     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
         FerbIcon(icon, 13f, ink.secondary)
-        PhoneText(text, 13f, FerbType.Medium, ink.secondary)
+        PhoneText(text, com.ferb.design.PhoneInk.CAPTION, ink.secondary)
     }
 }
 
-/** A card's surface: the phone's white card with room around its words. */
+/**
+ * A card's surface: a card on the sky (radius 28, 16 inside); inside a request's slip a box of FERB's quiet fill
+ * (radius 12) so the thing reads as part of the slip (the lab's LetterThing).
+ */
 @Composable
 fun ResultSurface(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val ink = CardInk.current()
-    Column(modifier.fillMaxWidth().background(ink.card, RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+    val inSlip = LocalInSlip.current
+    Column(
+        modifier.fillMaxWidth()
+            .background(if (inSlip) com.ferb.design.PhoneTone.ferbFill.copy(alpha = 0.6f) else ink.card,
+                RoundedCornerShape(if (inSlip) com.ferb.design.PhoneRadius.chip else com.ferb.design.PhoneRadius.card))
+            .padding(horizontal = if (inSlip) 14.dp else 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) { content() }
 }
 
 /** One result card's words, as the app read them from the card (FERB.app's views by `type`). */
@@ -179,55 +187,63 @@ fun ResultCard(card: ResultShown, modifier: Modifier = Modifier) {
     ResultSurface(modifier.semantics(mergeDescendants = true) {}) {
         when (card) {
             is ResultShown.Reminder -> {
-                CardMeta(if (card.timer) CardIcons.timer else CardIcons.reminder, if (card.timer) "Timer" else "Reminder")
-                PhoneText(card.title, 17f, FerbType.Semibold, ink.primary)
-                card.words?.let { PhoneText(it, 15f, color = ink.primary, lineSpacing = 2f) }
-                ChipRow {
-                    card.due?.let { CardChip(CardIcons.clock, it) }
-                    if (card.repeats) RepeatsBadge()
+                // a reminder or timer going off, as its one box (the redesign's ArrivalBox, APP-769): the bell or the timer
+                // in its tile (the timer's orange), what kind, the title as a headline, when
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(44.dp).background(ink.fill, RoundedCornerShape(com.ferb.design.PhoneRadius.chip)), contentAlignment = Alignment.Center) {
+                        FerbIcon(if (card.timer) CardIcons.timer else CardIcons.reminder, 18f, if (card.timer) com.ferb.design.Lamps.orange else ink.primary)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        PhoneText(if (card.timer) "Timer" else "Reminder", com.ferb.design.PhoneInk.CAPTION, if (card.timer) com.ferb.design.Lamps.orange else ink.secondary)
+                        PhoneText(card.title, com.ferb.design.PhoneInk.HEADING, ink.primary)
+                        card.due?.let { PhoneText(it, com.ferb.design.PhoneInk.NOTE, ink.secondary) }
+                    }
                 }
+                card.words?.let { PhoneText(it, com.ferb.design.PhoneInk.BODY, ink.primary, lineSpacing = 2f) }
+                if (card.repeats) ChipRow { RepeatsBadge() }
                 card.countdown?.let { Countdown(it) }
             }
             is ResultShown.Event -> {
                 CardMeta(card.icon, card.meta)
-                PhoneText(card.what, 17f, FerbType.Semibold, ink.primary)
-                for ((label, text) in card.changes) PhoneText("$label: $text", 13.5f, color = ink.secondary, maxLines = 3)
+                PhoneText(card.what, com.ferb.design.PhoneInk.STRONG, ink.primary)
+                for ((label, text) in card.changes) PhoneText("$label: $text", com.ferb.design.PhoneInk.NOTE, ink.secondary, maxLines = 3)
                 ChipRow {
                     card.day?.let { CardChip(CardIcons.calendar, it) }
                     card.time?.let { CardChip(CardIcons.clock, it) }
                     if (card.repeats) RepeatsBadge()
                 }
-                card.rule?.let { PhoneText(it, 13.5f, color = ink.secondary) }
+                card.rule?.let { PhoneText(it, com.ferb.design.PhoneInk.NOTE, ink.secondary) }
                 card.countdown?.let { Countdown(it) }
             }
             is ResultShown.Note -> {
                 CardMeta(CardIcons.note, card.meta)
                 Box {
-                    androidx.compose.foundation.text.BasicText(card.text, style = FerbType.style(15.5f, color = if (card.forgotten) ink.secondary else ink.primary, lineSpacing = 2f)
+                    androidx.compose.foundation.text.BasicText(card.text, style = FerbType.role(com.ferb.design.PhoneInk.BODY, if (card.forgotten) ink.secondary else ink.primary, lineSpacing = 2f)
                         .copy(textDecoration = if (card.forgotten) TextDecoration.LineThrough else null))
                 }
             }
             is ResultShown.Payment -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp).background(ink.fill, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) { FerbIcon(CardIcons.card, 19f, ink.primary) }
+                Box(Modifier.size(44.dp).background(ink.fill, RoundedCornerShape(com.ferb.design.PhoneRadius.chip)), contentAlignment = Alignment.Center) { FerbIcon(CardIcons.card, 19f, ink.primary) }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PhoneText(card.title, 17f, FerbType.Semibold, ink.primary, maxLines = 2)
+                    PhoneText(card.title, com.ferb.design.PhoneInk.STRONG, ink.primary, maxLines = 2)
                     ChipRow {
                         CardChip(CardIcons.approved, "You approved")
                         card.site?.let { CardChip(CardIcons.globe, it) }
                         card.savedCard?.let { CardChip(CardIcons.card, it) }
                     }
                 }
-                PhoneText(card.amount ?: "Amount not read", if (card.amount == null) 13.5f else 22f, FerbType.Semibold, if (card.amount == null) ink.secondary else ink.primary, maxLines = 1)
+                if (card.amount == null) PhoneText("Amount not read", com.ferb.design.PhoneInk.NOTE, ink.secondary, maxLines = 1)
+                else PhoneText(card.amount, com.ferb.design.PhoneInk.HEADING, ink.primary, maxLines = 1)
             }
             is ResultShown.Send -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-                Box(Modifier.size(40.dp).background(ink.fill, CircleShape), contentAlignment = Alignment.Center) { PhoneText(card.initials, 15f, FerbType.Semibold, ink.primary) }
+                Box(Modifier.size(44.dp).background(ink.fill, CircleShape), contentAlignment = Alignment.Center) { PhoneText(card.initials, com.ferb.design.PhoneInk.STRONG, ink.primary) }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    PhoneText(card.title, 17f, FerbType.Semibold, ink.primary, maxLines = 2)
+                    PhoneText(card.title, com.ferb.design.PhoneInk.STRONG, ink.primary, maxLines = 2)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         FerbIcon(card.icon, 13f, ink.secondary)
-                        PhoneText(card.verb, 14f, color = ink.secondary, maxLines = 1)
+                        PhoneText(card.verb, com.ferb.design.PhoneInk.NOTE, ink.secondary, maxLines = 1)
                     }
-                    card.account?.let { PhoneText("From $it", 13.5f, color = ink.faint) }
+                    card.account?.let { PhoneText("From $it", com.ferb.design.PhoneInk.NOTE, ink.faint) }
                 }
             }
             is ResultShown.Secret -> Unit
@@ -235,8 +251,8 @@ fun ResultCard(card: ResultShown, modifier: Modifier = Modifier) {
                 CardMeta(CardIcons.calendar, card.meta)
                 card.rows.forEach { r ->
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        PhoneText(r.name, 16f, FerbType.Semibold, ink.primary)
-                        PhoneText(r.rule, 13.5f, color = ink.secondary)
+                        PhoneText(r.name, com.ferb.design.PhoneInk.STRONG, ink.primary)
+                        PhoneText(r.rule, com.ferb.design.PhoneInk.NOTE, ink.secondary)
                         ChipRow {
                             r.state?.let { CardChip(null, it) }
                             r.day?.let { CardChip(CardIcons.calendar, it) }
@@ -284,8 +300,9 @@ private fun Countdown(c: CountdownShown) {
     val due = c.at <= now
     val ink = CardInk.current()
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
-        PhoneText(countdownText(c.at, now), 24f, FerbType.Semibold)
-        PhoneText(if (due) c.dueCaption else c.caption, 13.5f, FerbType.Medium, ink.secondary, Modifier.padding(bottom = 3.dp))
+        // the timer's orange (Theme.swift Lamp.orange: timers only, APP-763)
+        PhoneText(countdownText(c.at, now), com.ferb.design.PhoneInk.TITLE, if (ink.onFerb) com.ferb.design.Lamps.orange else ink.primary)
+        PhoneText(if (due) c.dueCaption else c.caption, com.ferb.design.PhoneInk.CAPTION, ink.secondary, Modifier.padding(bottom = 4.dp))
     }
 }
 

@@ -303,6 +303,69 @@ final class InsomniaTests: XCTestCase {
         XCTAssertTrue(controller.coverUp)
     }
 
+    /// A person's pointer move, scroll, gesture or key at the cover starts Touch ID, as a click does: once while it is
+    /// open, not during a step's real input, not in the moment after the cover rose or Touch ID answered; a question
+    /// nobody answers is withdrawn and the next touch asks again. The touch is still told to the owner (APP-983).
+    // decision: APP-1163, APP-983, APP-993
+    func testAnyTouchAtTheCoverAsksForTouchIDOnce() async {
+        var timeouts: [AsyncStream<Void>.Continuation] = []
+        let controller = controller()
+        controller.askTimeout = { @MainActor in
+            let wait = AsyncStream<Void>.makeStream()
+            timeouts.append(wait.continuation)
+            for await _ in wait.stream { break }
+        }
+        rpc.replies["insomnia.end"] = ["on": false, "line": "", "ended": true, "by": "mac"]
+        controller.sawInput(eventType: 5, sourcePID: 0, sourceStateID: 1)             // the hand that started it
+        XCTAssertEqual(surface.asks, 0)
+        advance(1)
+        controller.sawInput(eventType: 5, sourcePID: Int64(Self.ferb), sourceStateID: 99)  // FERB's own move: nothing
+        XCTAssertEqual(surface.asks, 0)
+        controller.sawInput(eventType: 5, sourcePID: 0, sourceStateID: 1)             // a person moves the pointer
+        XCTAssertEqual(surface.asks, 1)
+        controller.sawInput(eventType: 22, sourcePID: 0, sourceStateID: 1)            // scrolls: one is open already
+        controller.coverTouched()
+        XCTAssertEqual(surface.asks, 1)
+        await controller.settled()
+        XCTAssertEqual(events("person_input").count, 1, "the touch is still told to the owner")
+        // cancelled: the click's release just after doesn't ask; the next touch does
+        surface.finishAuth(false)
+        controller.sawInput(eventType: 2, sourcePID: 0, sourceStateID: 1)
+        XCTAssertEqual(surface.asks, 1)
+        advance(1)
+        controller.coverTouched()                                                      // a move the cover itself got
+        XCTAssertEqual(surface.asks, 2)
+        // nobody answers: withdrawn, the cover alone again; the next touch asks again
+        for _ in 0..<100 where timeouts.count < 2 { await Task.yield() }
+        timeouts.last?.yield()
+        for _ in 0..<100 where surface.asking { await Task.yield() }
+        XCTAssertEqual(surface.cancels, 1)
+        XCTAssertTrue(controller.coverUp)
+        advance(1)
+        controller.sawInput(eventType: 10, sourcePID: 0, sourceStateID: 1)            // a key
+        XCTAssertEqual(surface.asks, 3)
+        surface.finishAuth(false)
+        // during a step's real input nothing asks
+        advance(1)
+        controller.receive(topic: "insomnia.step", data: ["step": "s-1", "phase": "begin", "bundle": "com.x"])
+        controller.sawInput(eventType: 5, sourcePID: 0, sourceStateID: 1)
+        XCTAssertEqual(surface.asks, 3)
+        controller.receive(topic: "insomnia.step", data: ["step": "s-1", "phase": "end"])
+        // the owner's Touch ID: the cover goes; ended from elsewhere while asking, macOS's panel goes with it
+        surface.authResult = true
+        controller.sawInput(eventType: 5, sourcePID: 0, sourceStateID: 1)
+        XCTAssertFalse(controller.coverUp)
+        for _ in 0..<1000 where controller.status?.on != false { await Task.yield() }   // the daemon heard "back"
+        surface.authResult = nil
+        controller.apply(Self.on(since: "2026-11-20T19:00:00+05:30"))
+        advance(1)
+        controller.sawInput(eventType: 5, sourcePID: 0, sourceStateID: 1)
+        XCTAssertTrue(surface.asking)
+        controller.apply(["on": false, "line": ""])
+        XCTAssertFalse(surface.asking)
+        XCTAssertFalse(controller.coverUp)
+    }
+
     // MARK: The warning and the menu
 
     // decision: APP-980, APP-984
@@ -501,8 +564,8 @@ final class PowerHelperTests: XCTestCase {
         XCTAssertEqual(said, .needsApproval)                                     // the warning still shows
         XCTAssertEqual(states, ["failed"])
         let words = reports.first?["error"] as? String
-        XCTAssertEqual(words, "The operation couldn’t be completed. (SMAppServiceErrorDomain error 1.) (SMAppServiceErrorDomain 1)")
-        XCTAssertTrue(logged.first?.contains("SMAppServiceErrorDomain 1") ?? false)
+        XCTAssertEqual(words, "The operation couldn’t be completed. (SMAppServiceErrorDomain error 2.) (SMAppServiceErrorDomain 2)")
+        XCTAssertTrue(logged.first?.contains("SMAppServiceErrorDomain 2") ?? false)
         // the daemon's plain words come back in its status, and the warning and the menu show them
         let status = Self.status(["on": false, "lid_line": "The lid line.",
                                   "helper": ["state": "failed", "error": words ?? "", "problem": "FERB couldn't add its helper."]])
@@ -583,6 +646,77 @@ final class PowerHelperTests: XCTestCase {
         XCTAssertNotNil(failed)
     }
 
+    /// macOS refusing the helper (the owner turned FERB's background permission off: EPERM, "Operation not permitted";
+    /// or the launch denied by him) is a wait for his OK, never a failure with the error's words.
+    // decision: APP-1162
+    func testARefusedRegisterIsAWaitForTheOwnersOKNeverRawText() async {
+        let refusals: [NSError] = [
+            NSError(domain: "SMAppServiceErrorDomain", code: Int(EPERM)),
+            NSError(domain: NSPOSIXErrorDomain, code: Int(EPERM)),
+            NSError(domain: "SMAppServiceErrorDomain", code: PowerHelperPlan.launchDeniedByUser),
+            NSError(domain: "SMAppServiceErrorDomain", code: 2,
+                    userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(EPERM))]),
+        ]
+        for refusal in refusals {
+            XCTAssertTrue(PowerHelperPlan.refused(refusal), "\(refusal)")
+            let macOS = HelperStandIn(.notRegistered)
+            macOS.registerFails = true
+            macOS.registerError = refusal
+            let said = await helper(macOS).prepare()
+            XCTAssertEqual(said, .needsApproval)                                    // the warning offers Login Items
+            XCTAssertEqual(states.last, "requires_approval")
+            XCTAssertNotNil(reports.last?["error"])                                 // kept for the journal only
+        }
+        XCTAssertFalse(PowerHelperPlan.refused(NSError(domain: "SMAppServiceErrorDomain", code: 2)))
+        XCTAssertFalse(PowerHelperPlan.refused(NSError(domain: "Other", code: Int(EPERM))))
+        // the daemon's plain line comes back (never the error) and every Mac surface shows it with Login Items
+        let status = Self.status(["on": false, "waiting": true, "waiting_since": "2026-12-03T10:00:00+05:30",
+                                  "helper": ["state": "requires_approval",
+                                             "error": "Operation not permitted (SMAppServiceErrorDomain 1)",
+                                             "problem": "Your Mac needs your OK first."]])
+        XCTAssertTrue(status.waiting)
+        XCTAssertEqual(status.waitingSince, "2026-12-03T10:00:00+05:30")
+        let text = InsomniaDialog.informative(minutes: 10, lidLine: "The lid line.", problem: status.helper?.problem)
+        XCTAssertFalse(text.contains("Operation not permitted"))
+        XCTAssertEqual(InsomniaDialog.buttons(.needsApproval).last, InsomniaWords.openLoginItems)
+        XCTAssertFalse(InsomniaWords.waitingLine.contains("Operation"))
+    }
+
+    /// The owner's start waiting for his OK opens Login Items once by itself, and FERB.app watches macOS until he allows
+    /// it (and looks again when it becomes active); the daemon hears `enabled` and starts the mode.
+    // decision: APP-1164, APP-1162
+    func testAWaitingStartOpensLoginItemsOnceAndTellsTheDaemonWhenHeAllowsIt() async {
+        let macOS = HelperStandIn(.requiresApproval)
+        let helper = helper(macOS)
+        var reads = 0
+        let allowed = AsyncStream<Void>.makeStream()
+        helper.pollPause = { @MainActor in
+            reads += 1
+            if reads == 2 { macOS.status = .enabled }                               // he turned FERB on
+            if reads > 2 { allowed.continuation.yield(); try? await Task.sleep(for: .seconds(60)) }
+        }
+        let waiting = Self.status(["on": false, "waiting": true, "waiting_since": "2026-12-03T10:00:00+05:30",
+                                   "closed_lid": "absent"])
+        await helper.modeChanged(waiting)
+        await helper.modeChanged(waiting)                                          // the same start: not again
+        XCTAssertEqual(macOS.calls, ["open login items"])
+        for await _ in allowed.stream { break }
+        XCTAssertEqual(states.last, "enabled")                                     // the daemon starts the mode
+        // the mode on: the watch stops; a new waiting start opens Login Items again
+        await helper.modeChanged(Self.status(["on": true, "closed_lid": "ready"]))
+        await helper.modeChanged(Self.status(["on": false, "waiting": true, "waiting_since": "2026-12-03T11:00:00+05:30",
+                                              "closed_lid": "absent"]))
+        XCTAssertEqual(macOS.calls.filter { $0 == "open login items" }.count, 2)
+        // FERB.app active again while it waits: macOS is asked at once
+        macOS.status = .notRegistered
+        let before = macOS.calls.filter { $0 == "register" }.count
+        await helper.appBecameActive()
+        XCTAssertEqual(macOS.calls.filter { $0 == "register" }.count, before + 1)
+        await helper.modeChanged(Self.status(["on": false, "closed_lid": "absent"]))   // he ended it: no more watching
+        await helper.appBecameActive()
+        XCTAssertEqual(macOS.calls.filter { $0 == "register" }.count, before + 1)
+    }
+
     // decision: APP-986, APP-996
     func testTheStatusSaysWhetherTheHelperAnswers() {
         XCTAssertEqual(InsomniaStatus(["on": true, "closed_lid": "ready"])?.closedLid, "ready")
@@ -597,6 +731,8 @@ private final class HelperStandIn: PowerHelperRegistering {
     private let afterRegister: ServiceStatus?
     private let afterUnregister: ServiceStatus?
     var registerFails = false
+    /// What a failing register() throws: by default an internal failure (not a refusal).
+    var registerError = NSError(domain: "SMAppServiceErrorDomain", code: 2)
     var unregisterFails = false
     var calls: [String] = []
 
@@ -608,7 +744,7 @@ private final class HelperStandIn: PowerHelperRegistering {
 
     func register() throws {
         calls.append("register")
-        if registerFails { throw NSError(domain: "SMAppServiceErrorDomain", code: 1) }
+        if registerFails { throw registerError }
         if let afterRegister { status = afterRegister }
     }
 
@@ -742,9 +878,19 @@ private final class CoverStandIn: InsomniaCoverSurface {
     var lines: [String] = []
     func show(line: String) { lines.append(line) }
     func authenticate(_ done: @escaping @MainActor (Bool) -> Void) {
+        asks += 1
         if let authResult { done(authResult) } else { pending = done }
     }
     func finishAuth(_ ok: Bool) { pending?(ok); pending = nil }
+    var asks = 0
+    var cancels = 0
+    var asking: Bool { pending != nil }
+    func cancelAuthentication() {
+        cancels += 1
+        let done = pending
+        pending = nil
+        done?(false)
+    }
     func startCamera() { calls.append("camera on") }
     func stopCamera() { calls.append("camera off") }
     var cameraAccess: String { "allowed" }

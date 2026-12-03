@@ -140,6 +140,20 @@
       "part": "description",
       "old": "Ids are valid until the next snapshot of that app.",
       "new": "Ids are valid until the next snapshot of that app; one of the same window keeps the ids of the elements it finds again."
+    },
+    {
+      "decision": "HAND-734",
+      "tool": "mac.apps",
+      "part": "description",
+      "old": "List the apps running on the owner's Mac (name, bundle id; frontmost = where the owner is — FERB works in apps without bringing them forward).",
+      "new": "List the apps running on the owner's Mac (name, bundle id; frontmost = where the owner is — FERB works in apps without bringing them forward). With installed: true, also every app installed on the Mac (name and bundle id): look it up before using a service's website, because the service's installed app is used instead unless the owner names the website."
+    },
+    {
+      "decision": "HAND-734",
+      "tool": "mac.apps",
+      "part": "input_schema",
+      "old": "{\"properties\": {\"why\": {",
+      "new": "{\"properties\": {\"installed\": {\"default\": false, \"description\": \"true also lists every app installed on the Mac (name and bundle id)\", \"title\": \"Installed\", \"type\": \"boolean\"}, \"why\": {"
     }
   ]
 }

@@ -1,7 +1,7 @@
 import Foundation
 
 // Step 12c (DMN-6, APP-1, APP-2, STORE-402): the models behind Settings → About, Settings →
-// Data (Restore, saved secrets and cards, the one-time clean-up) and FERB's own account. Each is read from a daemon reply
+// Data (Put back a file FERB changed, saved secrets and cards, the one-time clean-up) and FERB's own account. Each is read from a daemon reply
 // or a `ferb` command's JSON; nothing here decides anything. Functional only: the owner polishes the screens later.
 
 private func text(_ value: Any?) -> String { value as? String ?? "" }
@@ -21,7 +21,7 @@ public func shownBytes(_ bytes: Int) -> String {
 public enum AppGuide {
     public struct HowTo: Equatable { public let title: String; public let steps: String }
 
-    /// A shortcut, declared once: Settings → Notch & Shortcuts, Settings → About and FERB's guide all read it. A
+    /// A shortcut, declared once: Settings → Notch, Settings → About and FERB's guide all read it. A
     /// shortcut the owner can change reads its keys from the declared settings (`read`); otherwise its keys are the
     /// fixed `standard` ones.
     public struct Shortcut {
@@ -72,45 +72,46 @@ public enum AppGuide {
         HowTo(title: "Talk to FERB",
               steps: "Type in the notch, or hold right Command + Option to dictate. FERB always replies in text in the chat; it never speaks aloud"),
         HowTo(title: "Open FERB in a window instead of the notch",
-              steps: "Settings → Notch & Shortcuts → Where FERB opens → Window (Hide the pill is there too)"),
-        HowTo(title: "Stop everything FERB is doing", steps: "FERB window → Tasks → Stop everything (Resume FERB undoes it)"),
-        HowTo(title: "Stop one task", steps: "FERB window → Tasks → the task → Stop"),
+              steps: "Settings → Notch → Where FERB opens → Window (Hide the pill is there too)"),
+        HowTo(title: "Stop everything FERB is doing", steps: "FERB window → Today → Stop everything (Resume FERB undoes it)"),
+        HowTo(title: "Stop one task", steps: "FERB window → Today → the task → Stop"),
         HowTo(title: "See or change what FERB remembers", steps: "FERB window → Memory: Always on, Not right, Forget…"),
         HowTo(title: "Watch FERB work", steps: "In the notch, click a circular task preview beside the active tasks row"),
         HowTo(title: "Import memory from ChatGPT, Claude, Gemini, Claude Code or Codex",
-              steps: "FERB window → Memory → Import from other assistants"),
-        HowTo(title: "Change schedules and reminders", steps: "FERB window → Schedules & Reminders"),
-        HowTo(title: "Choose the service FERB thinks with", steps: "Settings → Thinking"),
+              steps: "FERB window → Memory → Bring in what other assistants know"),
+        HowTo(title: "Change schedules and reminders", steps: "FERB window → Week ahead"),
+        HowTo(title: "Choose the AI FERB uses", steps: "Settings → AI"),
         HowTo(title: "Grant or check permissions", steps: "Settings → Permissions"),
         HowTo(title: "Connect a browser profile", steps: "Settings → Browsers → Add to… / Pair"),
         HowTo(title: "Give FERB its own Google account", steps: "Settings → Browsers → FERB's own account"),
         HowTo(title: "Use FERB from a phone", steps: "Settings → Phone → Pair a phone: scan the code with FERB on the phone, then Pair it on the Mac"),
-        HowTo(title: "Rename or remove a paired phone", steps: "Settings → Phone → Paired phones → Rename / Remove…"),
+        HowTo(title: "Rename or remove a paired phone", steps: "Settings → Phone → the phone → Rename / Remove…"),
         HowTo(title: "Set up your own relay for the phone",
-              steps: "Settings → Phone → Use my own relay (paste the line the relay's setup printed, Test, Use this relay); the steps are under Set up your own relay"),
-        HowTo(title: "Choose which notifications FERB posts", steps: "Settings → Sounds & Notifications"),
-        HowTo(title: "Make FERB ignore an app or a site", steps: "Settings → Privacy → Apps / Sites FERB ignores"),
-        HowTo(title: "Pause recording what happens on this Mac", steps: "Settings → Privacy → Pause recording"),
-        HowTo(title: "Change how long FERB keeps records", steps: "Settings → Privacy → How long FERB keeps records"),
-        HowTo(title: "Put back a file FERB changed or moved to the Trash", steps: "Settings → Data → Restore"),
+              steps: "Settings → Phone → Your own relay (paste the line the relay's setup printed, Test, Use this relay); the steps are under Setting one up"),
+        HowTo(title: "Choose which notifications FERB posts", steps: "Settings → Sound"),
+        HowTo(title: "Make FERB ignore an app or a site", steps: "Settings → Data → Apps and sites FERB ignores"),
+        HowTo(title: "Pause recording what happens on this Mac", steps: "Settings → Data → Record what happens on this Mac (switch it off)"),
+        HowTo(title: "Change how long FERB keeps records", steps: "Settings → Data → How long FERB keeps things"),
+        HowTo(title: "Put back a file FERB changed or moved to the Trash", steps: "Settings → Data → Put back a file FERB changed"),
         HowTo(title: "Delete a saved secret or card", steps: "Settings → Data → Saved secrets and cards"),
         HowTo(title: "Clean up data FERB no longer uses", steps: "Settings → Data → Clean up"),
-        HowTo(title: "Check FERB's health or send diagnostics", steps: "Settings → Advanced → Health / Diagnostic file"),
-        HowTo(title: "Uninstall FERB", steps: "Settings → Advanced → Uninstall FERB…"),
-        HowTo(title: "See what FERB is and what it records about you", steps: "Settings → About"),
+        HowTo(title: "See everything FERB keeps in its database", steps: "Settings → Data → Everything FERB stores"),
+        HowTo(title: "Check FERB's health or send diagnostics", steps: "Settings → About → Advanced → Health / Diagnostic file"),
+        HowTo(title: "Uninstall FERB", steps: "Settings → About → Advanced → Uninstall FERB…"),
+        HowTo(title: "See what FERB is and what it records about you", steps: "Settings → About → What FERB knows about itself"),
     ] + MenuBarGuide.howtos
 
     /// Where each setting the daemon lists (`settings.get`) is changed in this app.
     public static let places: [String: String] = [
-        "privacy.exclude_apps": "Settings → Privacy → Apps FERB ignores",
-        "privacy.exclude_domains": "Settings → Privacy → Sites FERB ignores",
-        "sense.window_titles": "Settings → Privacy → Record window titles",
-        "sense.trail_retention_days": "Settings → Privacy → How long FERB keeps records → Activity trail",
-        "retention.trace_days": "Settings → Privacy → How long FERB keeps records → Task traces",
-        "retention.evidence_days": "Settings → Privacy → How long FERB keeps records → Screenshots and evidence",
-        "retention.recovery_days": "Settings → Privacy → How long FERB keeps records → Recovery copies",
-        "retention.resource_days": "Settings → Privacy → How long FERB keeps records → Resource log",
-        "retention.operational_days": "Settings → Privacy → How long FERB keeps records → Operational records",
+        "privacy.exclude_apps": "Settings → Data → Apps and sites FERB ignores → Apps FERB ignores",
+        "privacy.exclude_domains": "Settings → Data → Apps and sites FERB ignores → Sites FERB ignores",
+        "sense.window_titles": "Settings → Data → Record window titles",
+        "sense.trail_retention_days": "Settings → Data → How long FERB keeps things → Activity trail",
+        "retention.trace_days": "Settings → Data → How long FERB keeps things → Task traces",
+        "retention.evidence_days": "Settings → Data → How long FERB keeps things → Screenshots and evidence",
+        "retention.recovery_days": "Settings → Data → How long FERB keeps things → Recovery copies",
+        "retention.resource_days": "Settings → Data → How long FERB keeps things → Resource log",
+        "retention.operational_days": "Settings → Data → How long FERB keeps things → Operational records",
         "browsing.owner_profile": "Settings → Browsers → FERB's own account (when FERB has none)",
     ]
 

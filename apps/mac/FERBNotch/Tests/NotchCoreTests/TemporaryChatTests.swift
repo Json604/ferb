@@ -229,6 +229,51 @@ final class TemporaryChatTests: XCTestCase {
         XCTAssertFalse(historyText(rpc).contains("2+2"), "nothing temporary reached the chat history")
     }
 
+    // Ending a temporary chat that holds messages asks first, in the banner's place: they aren't kept (the owner,
+    // 2026-12-03, APP-1168). Keep chatting leaves it on; End chat ends it. An empty one ends at once.
+    // decision: APP-1168
+    func testEndingATemporaryChatWithMessagesAsksFirst() async throws {
+        let rpc = TemporaryRPC()
+        let model = try connected(rpc, "TempAsk")
+        await until { rpc.params(of: "logs.subscribe").count == 1 }
+        // empty: the tap ends it at once
+        model.tapTemporaryChat()
+        await until { model.inTemporaryChat }
+        model.tapTemporaryChat()
+        await until { !model.inTemporaryChat }
+        XCTAssertNil(model.askingFirst)
+        // with messages: the question first
+        model.tapTemporaryChat()
+        await until { model.inTemporaryChat }
+        rpc.keep("message", request: "temporary-p1", body: ["text": "What's 2+2?", "attachments": [], "hidden": []])
+        rpc.keep("answer", request: "temporary-p1", body: ["text": "4", "status": "done"])
+        await until { self.shown(model) == ["What's 2+2?", "4"] }
+        let sets = rpc.params(of: "chat.temporary.set").count
+        model.tapTemporaryChat()
+        XCTAssertEqual(model.askingFirst, .endTemporary)
+        model.answerAsk(false)
+        XCTAssertNil(model.askingFirst)
+        XCTAssertTrue(model.inTemporaryChat, "Keep chatting leaves it on")
+        XCTAssertEqual(rpc.params(of: "chat.temporary.set").count, sets, "nothing went to FERB")
+        model.tapTemporaryChat()
+        model.answerAsk(true)
+        await until { !model.inTemporaryChat }
+        XCTAssertEqual(rpc.params(of: "chat.temporary.set").last?["on"] as? Bool, false)
+    }
+
+    // Stop everything and a schedule's Cancel ask in the window's question; only its act does it (APP-1168).
+    // decision: APP-1168
+    func testTheWindowsQuestionsDoNothingUntilTheAct() async {
+        var stopped = 0
+        let stop = TodayBoard.stopQuestion { stopped += 1 }
+        XCTAssertEqual(stop.title, "Stop everything?")
+        XCTAssertEqual(stop.keep, "Keep going")
+        XCTAssertEqual(stop.act, "Stop everything")
+        XCTAssertEqual(stopped, 0, "asking does nothing")
+        await stop.run()
+        XCTAssertEqual(stopped, 1)
+    }
+
     // A tap FERB couldn't carry out says so and changes nothing.
     // decision: APP-1122
     func testAFailedTapSaysSoAndChangesNothing() async throws {

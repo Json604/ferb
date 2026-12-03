@@ -31,10 +31,12 @@ final class FieldLookTests: XCTestCase {
     // decision: APP-897
     func testAFieldInAChatRowIsNeverDarkerThanThePanelWhileTypedIn() async throws {
         let model = NotchModel(rpc: ScriptedRPC(), preferences: scratchDefaults("FieldLook"))
-        let approval = DaemonApproval(["approval_id": "pay", "kind": "owner_question", "reason": "Pay $12?",
-                                       "options": ["Pay", "Don't pay"], "corrects": true, "from_task": true])!
+        // A question's words are typed in the composer now (APP-1161); the field left in a question is a hidden
+        // input's own sealed field.
+        let approval = DaemonApproval(["approval_id": "code", "kind": "owner_login_code", "reason": "Enter the code.",
+                                       "field_label": "Code", "decline_label": "Don't enter", "send_label": "Enter code"])!
         let cases: [(String, AnyView)] = [
-            ("a safety check's correction box", AnyView(ApprovalView(model: model, approval: approval))),
+            ("a hidden input's sealed field", AnyView(ApprovalView(model: model, approval: approval))),
             ("a multi-line field", AnyView(TextField("In your words…", text: .constant(""), axis: .vertical)
                 .font(.system(size: 12)).ferbField(inset: 7).padding(20))),
         ]

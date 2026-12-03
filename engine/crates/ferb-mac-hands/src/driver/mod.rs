@@ -2893,7 +2893,9 @@ pub fn file_facts(path: &str) -> (String, String, String) {
 
 mod act;
 pub use act::{advertised, PERFORM_NEEDS_NAME};
+mod background;
 mod terminal;
+pub use background::BackgroundRoute;
 
 #[cfg(test)]
 mod carried_tests {

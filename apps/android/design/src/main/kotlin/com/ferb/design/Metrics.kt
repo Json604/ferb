@@ -58,28 +58,34 @@ object Phone {
      * button, the lab's 46 at most and never under 36. The connection's state is a badge on the profile button (no second
      * round button). The same on iPhone.
      */
-    val tabHeight = 42.dp
+    val tabHeight = 40.dp
     val tabMinWidth = 46.dp
     val tabNarrowest = 36.dp
-    val tabPadding = 12.dp
+    val tabPadding = 14.dp
     val tabNameGap = 6.dp
     val tabSpacing = 0.dp
     val tabBarPadding = 4.dp
     val barButtonGap = 8.dp
-    val linkBadge = 14.dp
-    val profileButton = 42.dp
+    val linkBadge = 20.dp
+    val profileButton = 48.dp
 
-    /** Bubbles: 22 corners with a 6 tail corner, 16 by 11 inside, at most 310 (owner) and 320 (FERB) wide. */
-    val bubbleCorner = 22.dp
+    /**
+     * Bubbles (the redesign's PhoneOwnerBubble and PhoneFerbBubble): 20 corners with a 6 tail corner, 16 by 11 inside;
+     * the owner's keeps 60 free at its left, FERB's 50 at its right ([bubbleMaxOwner] and [bubbleMaxFerb] are those on
+     * the lab's 412-wide Android frame, for the pieces that need a number).
+     */
+    val bubbleCorner = 20.dp
     val bubbleTail = 6.dp
-    val bubbleMaxOwner = 310.dp
-    val bubbleMaxFerb = 320.dp
+    val bubbleMaxOwner = 320.dp
+    val bubbleMaxFerb = 330.dp
+    val bubbleFreeOwner = 60.dp
+    val bubbleFreeFerb = 50.dp
 
-    /** The task card: 26 corners, 8 inside; a running part on a 18-corner fill. */
-    val taskCorner = 26.dp
+    /** The task card: a card on the sky (PhoneRadius.card, 28); a running part on a 18-corner fill. */
+    val taskCorner = 28.dp
     val partCorner = 18.dp
 
-    /** Pill: 16 corners, 52 high (46 in the task card, 44 for Cancel). */
+    /** Pill: a capsule 52 high (Phone.swift PhonePill; 44 for a verb). [pillCorner] is for the few square-ish pieces left. */
     val pillCorner = 16.dp
     val pillHeight = 52.dp
 
@@ -87,8 +93,8 @@ object Phone {
     val composerHeight = 56.dp
     val composerButton = 40.dp
 
-    /** Sheet: 44 corners at the bottom (32 lifted over a keypad), inset 8, 22 inside, grabber 38 by 5. */
-    val sheetCorner = 44.dp
+    /** Sheet (Phone.swift PhoneSheet): 38 corners all round, inset 8 from the screen, 22 inside, grabber 36 by 5. */
+    val sheetCorner = 38.dp
     val sheetCornerLifted = 32.dp
     val sheetInset = 8.dp
     val sheetPadding = 22.dp
@@ -109,9 +115,9 @@ object Phone {
     val keyHeight = 50.dp
     val keyCorner = 12.dp
 
-    /** Switch: 52 by 32 with a 24 knob. */
-    val switchWidth = 52.dp
-    val switchHeight = 32.dp
+    /** Switch (Phone.swift PhoneSwitch): 50 by 30 with a 24 knob. */
+    val switchWidth = 50.dp
+    val switchHeight = 30.dp
 
     /** The smallest touch target (Android's accessibility guidance), reached without changing what is drawn. */
     val touchTarget = 48.dp

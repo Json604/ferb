@@ -20,6 +20,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
@@ -106,11 +108,17 @@ fun PhoneScreen(
     val ink = moment.ink
     val backdrop = remember(moment) { SkyBackdrop(moment.sun.elevation, moment.across, moment.moon) }
     val seasonAlpha by animateFloatAsState(if (season) 1f else 0f, Motion.seasonFade(), label = "season")
-    CompositionLocalProvider(LocalSkyInk provides ink, LocalSkyBackdrop provides backdrop) {
+    // FERB's surface for this sky: black, lifted one step over a dark sky (the redesign's SkyTime.ferb)
+    val ferb = remember(moment) { com.ferb.design.ferbFor(moment.look.lightTop) }
+    // the empty sky a page leaves for the season (Home: between the greeting and the shelves), in this screen's own
+    // coordinates; the season keeps to it and fades before its edges, so it never lands on words or a control (the
+    // redesign's season band). None given: the whole sky.
+    val band = remember { androidx.compose.runtime.mutableStateOf<Pair<Float, Float>?>(null) }
+    CompositionLocalProvider(LocalSkyInk provides ink, LocalSkyBackdrop provides backdrop, com.ferb.design.LocalFerb provides ferb, LocalSeasonBand provides band) {
         Box(modifier.fillMaxSize().background(Ink.black)) {
             Sky(moment, Modifier.fillMaxSize().skyBackdropHost(backdrop), glide = glide)
             if (seasonAlpha > 0f) {
-                SeasonLayer(moment.season, moment.night, Modifier.fillMaxSize().alpha(seasonAlpha), seasonTime)
+                SeasonLayer(moment.season, moment.night, Modifier.fillMaxSize().alpha(seasonAlpha).seasonBand(band.value), seasonTime)
             }
             Box(Modifier.fillMaxSize().padding(top = insets.top)) { page() }
             sheet?.invoke()
@@ -153,4 +161,35 @@ fun LabAndroidChrome(modifier: Modifier = Modifier) {
         Box(Modifier.align(Alignment.TopCenter).padding(top = 13.dp).size(22.dp).background(Ink.black, CircleShape))
         Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 9.dp).size(108.dp, 4.dp).background(ink.low, CircleShape))
     }
+}
+
+/** Where the page leaves empty sky for the season, top and bottom in the screen's pixels ([PhoneScreen]). */
+val LocalSeasonBand = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.MutableState<Pair<Float, Float>?>?> { null }
+
+/** Keeps what is drawn to [band] (top and bottom), fading over its first and last 18 %. */
+private fun Modifier.seasonBand(band: Pair<Float, Float>?): Modifier {
+    if (band == null) return this
+    return this
+        .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val (top, bottom) = band
+            val h = size.height
+            if (bottom - top < 30f || h <= 0f) {
+                drawRect(androidx.compose.ui.graphics.Color.Transparent, blendMode = androidx.compose.ui.graphics.BlendMode.Clear)
+                return@drawWithContent
+            }
+            val edge = (bottom - top) * 0.18f
+            drawRect(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to androidx.compose.ui.graphics.Color.Transparent,
+                    (top / h).coerceIn(0f, 1f) to androidx.compose.ui.graphics.Color.Transparent,
+                    ((top + edge) / h).coerceIn(0f, 1f) to androidx.compose.ui.graphics.Color.Black,
+                    ((bottom - edge) / h).coerceIn(0f, 1f) to androidx.compose.ui.graphics.Color.Black,
+                    (bottom / h).coerceIn(0f, 1f) to androidx.compose.ui.graphics.Color.Transparent,
+                    1f to androidx.compose.ui.graphics.Color.Transparent,
+                ),
+                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+            )
+        }
 }

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -118,6 +119,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import com.ferb.design.components.Fold
 import com.ferb.design.components.FerbRichBubble
 import com.ferb.design.components.LocalCardsLive
@@ -146,6 +149,13 @@ import com.ferb.mobile.LinkPhase
 import com.ferb.mobile.OlderState
 import com.ferb.mobile.RelayStatus
 
+/** A note's button (APP-1165): Android's own pages through the screen, every other fix by the model. */
+internal fun runNoteAction(vm: FerbViewModel, host: Host, a: com.ferb.app.NoteAction) = when (a) {
+    com.ferb.app.NoteAction.AppSettings -> { vm.note(null); host.openAppSettings() }
+    is com.ferb.app.NoteAction.Notifications -> { vm.note(null); host.fixNotifications(a.blocker) }
+    else -> vm.noteAction(a)
+}
+
 @Composable
 fun noteText(n: Note): String = stringResource(n.res, n.inner?.let { noteText(it) } ?: n.words.orEmpty())
 
@@ -172,23 +182,47 @@ fun Main(vm: FerbViewModel, ui: UiState, tab: PhoneTab, home: Boolean, insets: P
                 home -> ChatPage.HOME
                 else -> ChatPage.TODAY
             }
-            MotionSwitch(tab to page, Modifier.fillMaxSize(), MotionKind.TAB, direction = { a, b -> b.first.ordinal.compareTo(a.first.ordinal) }) { (t, p) ->
+            val pageOf: @Composable (PhoneTab, ChatPage) -> Unit = { t, p ->
                 when (t) {
-                    PhoneTab.CHAT -> if (p == ChatPage.HOME) Home(vm, ui, draft, insets, moment, onTab, onProfile, host)
+                    PhoneTab.CHAT -> if (p == ChatPage.HOME) HomeDay(vm, ui, draft, insets, moment, onTab, onProfile, host)
                     else Chat(vm, ui, draft, insets, waiting, onTab, onProfile, host)
                     PhoneTab.TASKS -> Tasks(vm, ui, onTab, onProfile)
                     PhoneTab.FILES -> Files(vm, ui, insets, waiting, onTab, onProfile, host)
                     PhoneTab.MAC -> Mac(vm, ui, waiting, onTab, onProfile)
                 }
             }
+            // swipe left and right between the tabs (the owner, 2026-12-03); a swipe that landed switches at once (its
+            // page is already in place), a tap on a tab still slides in from its side (kb PHN-622)
+            var swiped by remember { mutableStateOf<PhoneTab?>(null) }
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            val typing = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+            com.ferb.design.TabSwipe(tab, enabled = !typing, onSwiped = { swiped = it; vm.choose(it) },
+                neighbour = { t -> pageOf(t, if (t == PhoneTab.CHAT && home && ui.temporary == null && !earlier) ChatPage.HOME else ChatPage.TODAY) }) {
+                MotionSwitch(tab to page, Modifier.fillMaxSize(), MotionKind.TAB, instant = { it.first == swiped },
+                    direction = { a, b -> b.first.ordinal.compareTo(a.first.ordinal) }) { (t, p) -> pageOf(t, p) }
+            }
+            LaunchedEffect(tab) { if (swiped != tab) swiped = null }
         }
         ui.note?.let { n ->
-            // a short line over the page; it goes by itself after a few seconds (and on a tap)
+            // one toast at the foot for what FERB says in passing (the redesign's phone.toast): FERB's dark toast over
+            // the page's foot, its words and ×; without a button it goes by itself after six seconds, on ×, or on a tap
             val text = noteText(n)
-            LaunchedEffect(n) { kotlinx.coroutines.delay(5_000); vm.note(null) }
-            Card(Modifier.align(Alignment.TopCenter).padding(start = 16.dp, end = 16.dp, top = 64.dp).pressable({ vm.note(null) }), padding = 14.dp) {
-                PhoneText(text, 15f, color = Ink.black, modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite })
+            // its fix, when it has one (APP-1165): one button beside the words; Android's own pages are opened from here
+            val action = n.action
+            if (n.lapses) {
+                LaunchedEffect(n) { kotlinx.coroutines.delay(Note.LAPSE_MS); vm.note(null) }
+            } else if (action != null) {
+                // with a button it stays until he presses it, closes it, or what it is about ends while it shows
+                val ended = action.resolved(ui)
+                var waited by remember(n) { mutableStateOf(false) }
+                LaunchedEffect(n, ended) { if (!ended) waited = true else if (waited) vm.note(null) }
             }
+            NoteToast(text, com.ferb.app.model.NoteKinds.of(n.res), { vm.note(null) },
+                Modifier.align(Alignment.BottomCenter).paddingOverBottom(insets, if (tab == PhoneTab.CHAT) 76.dp else 16.dp, start = 16.dp, end = 16.dp),
+                action = action?.let { stringResource(it.label) },
+                onAction = action?.let { a -> {
+                    runNoteAction(vm, host, a)
+                } })
         }
     }
 }
@@ -199,8 +233,19 @@ fun Main(vm: FerbViewModel, ui: UiState, tab: PhoneTab, home: Boolean, insets: P
  * from the Files tab beside them; the microphone, held, puts the owner's spoken words in the box (PHN-603).
  */
 @Composable
-private fun Composer(vm: FerbViewModel, draft: String, placeholder: String, modifier: Modifier, host: Host, running: com.ferb.app.model.RunningUi? = null,
-                     alerts: UiState? = null, temporary: Boolean = false) {
+internal fun Composer(vm: FerbViewModel, draft: String, placeholder: String, modifier: Modifier, host: Host, running: com.ferb.app.model.RunningUi? = null,
+                     alerts: UiState? = null, temporary: Boolean = false, questions: List<com.ferb.app.model.Question> = emptyList(),
+                     docked: androidx.compose.runtime.MutableState<String?>? = null) {
+    // FERB's question takes over the composer (the owner's redesign, kb APP-1161): one at a time, the one a notification
+    // or the Tasks tab chose, else the first; the field under it takes his words for it
+    val asked = if (questions.isEmpty()) null else docked?.value?.let { id -> questions.firstOrNull { it.approvalId == id } } ?: questions.first()
+    // answered: the amber lets go and one line keeps what he said for a moment, until the field returns (the lab's
+    // phonechat.question.play · Answered)
+    var answered by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val stillAsked = answered?.let { (id, _) -> questions.any { it.approvalId == id } } == true
+    LaunchedEffect(answered, stillAsked) {
+        if (answered != null && !stillAsked) { kotlinx.coroutines.delay(2_500); answered = null }
+    }
     val chips by vm.outgoing.chips.collectAsState()
     val ready by vm.transfers.ready.collectAsState()
     val ink = LocalSkyInk.current
@@ -218,6 +263,7 @@ private fun Composer(vm: FerbViewModel, draft: String, placeholder: String, modi
         val listening by vm.listening.collectAsState()
         val mic by vm.mic.collectAsState()
         val level by vm.micLevel.collectAsState()
+        val heard by vm.voiceSignal.collectAsState()
         // PHN-643: what the microphone is doing, in words above the box, and a tick when it starts and stops hearing
         val view = LocalView.current
         var was by remember { mutableStateOf(MicState.IDLE) }
@@ -240,6 +286,47 @@ private fun Composer(vm: FerbViewModel, draft: String, placeholder: String, modi
         running?.let { WorkRowFor(vm, it) }
         val onMacText = stringResource(R.string.attach_on_mac)
         val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+        val said = answered?.takeIf { !stillAsked && it.second.isNotEmpty() }
+        if (said != null && asked == null) {
+            com.ferb.design.components.AskDock(Modifier.testTag("ask-dock-answered"), answered = said.second,
+                answeredWords = stringResource(R.string.question_answered, "").trimEnd(), field = {
+                    PhoneComposer(Modifier, placeholder = placeholder, typed = draft, onValueChange = vm::typed, onSend = { vm.send() },
+                        onAttach = null, attach = false, surface = false)
+                }) {}
+            return@Column
+        }
+        if (asked != null) {
+            val field = dockField(asked)
+            val count = if (questions.size > 1) stringResource(R.string.question_count, questions.indexOf(asked) + 1, questions.size) else null
+            com.ferb.design.components.AskDock(Modifier.testTag("ask-dock"), field = {
+                Column {
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.1f)))
+                    PhoneComposer(
+                        Modifier, placeholder = field.hint ?: stringResource(R.string.question_instead),
+                        typed = draft, onValueChange = vm::typed,
+                        onSend = {
+                            val words = draft.trim()
+                            when (field.sends) {
+                                DockField.Sends.CORRECTION -> if (words.isNotEmpty()) { vm.answer(asked.approvalId, com.ferb.mobile.AnswerInput.Correct(words)); vm.typed("") }
+                                DockField.Sends.ANSWER -> if (words.isNotEmpty()) { vm.answer(asked.approvalId, com.ferb.mobile.AnswerInput.Words(words)); vm.typed("") }
+                                DockField.Sends.MESSAGE -> vm.send()
+                            }
+                        },
+                        onAttach = null, attach = false, surface = false,
+                        onMicDown = { if (vm.voicePress() == VoicePress.ASK_MICROPHONE) host.allowMicrophone(null) },
+                        onMicUp = { vm.voiceRelease() },
+                        listening = listening, listeningText = micText ?: stringResource(R.string.voice_listening), micLabel = stringResource(R.string.voice_speak),
+                        mic = mic, micLevel = level, voice = heard, focus = focus,
+                    )
+                }
+            }) {
+                CompositionLocalProvider(LocalQuestions provides questions, LocalBusy provides (alerts?.busy ?: vm.ui.collectAsState().value.busy),
+                    LocalAnswered provides { id, label -> answered = id to label }) {
+                    QuestionBox(vm, asked.approvalId, asked.title, null, docked = true, count = count)
+                }
+            }
+            return@Column
+        }
         val focusAsk by vm.focusAsk.collectAsState()
         LaunchedEffect(focusAsk) {
             if (focusAsk) { androidx.compose.runtime.withFrameNanos { }; runCatching { focus.requestFocus() }; vm.focusTaken() }
@@ -265,43 +352,24 @@ private fun Composer(vm: FerbViewModel, draft: String, placeholder: String, modi
             onMicDown = { if (vm.voicePress() == VoicePress.ASK_MICROPHONE) host.allowMicrophone(null) },
             onMicUp = { vm.voiceRelease() },
             listening = listening, listeningText = micText ?: stringResource(R.string.voice_listening), micLabel = stringResource(R.string.voice_speak),
-            mic = mic, micLevel = level, focus = focus,
+            mic = mic, micLevel = level, voice = heard, focus = focus,
             quote = quote?.let { q ->
                 {
                     com.ferb.design.components.ComposerQuote(quoteText(q), Modifier.testTag("composer-quote"), description = quoteDescription(q),
                         onShow = { vm.showQuoted(q) }, onDrop = { vm.dropReplyQuote() }, dropLabel = stringResource(R.string.reply_drop))
                 }
             },
+            // while FERB works and nothing is typed, Stop holds the send button's place (the redesign's composer): it opens
+            // the running task's short view, whose Stop asks first (several running: the Tasks tab)
+            onStop = running?.takeIf { it.running }?.let { r ->
+                {
+                    val live = r.tasks.filter { !it.paused && it.taskId != null }
+                    if (live.size == 1) vm.showTask(live[0].taskId) else vm.choose(PhoneTab.TASKS)
+                }
+            },
+            stopLabel = stringResource(R.string.live_stop),
         )
     }
-}
-
-@Composable
-private fun Home(vm: FerbViewModel, ui: UiState, draft: String, insets: PhoneInsets, moment: SkyMoment, onTab: (PhoneTab) -> Unit, onProfile: () -> Unit, host: Host) {
-    val words = remember(moment.epochSeconds.toLong() / 60, ui.work, ui.link?.path) { vm.homeWords(moment) }
-    val texts = words?.let { HomeTexts(it.greeting, it.subline, it.away, it.placeholder, it.chat) } ?: HomeTexts("Hello", "")
-    val away = awayRows(ui)
-    val asking = stringResource(R.string.question_default_title)
-    // the memory import's live card shows on the home page too while one runs (the owner, kb MEM-457), as in the chat
-    val memoryImport = ui.status?.memoryImport
-    val importCard = remember(memoryImport) { ChatModel.importRow(memoryImport) }
-    HomePage(
-        texts, away.map { WorkRow(it.kind, it.title.ifEmpty { asking }, it.detail) }, insets,
-        onTab = onTab, onProfile = onProfile,
-        onRow = { i -> away.getOrNull(i)?.let { open(vm, it) } },
-        onMore = { vm.choose(PhoneTab.TASKS) },
-        composer = { m -> Composer(vm, draft, texts.placeholder, m, host, ui.running, ui) },
-        temporary = temporaryToggle(vm, ui),
-        // a new day with nothing said yet: earlier days are one tap away (kb PHN-626)
-        earlier = if (ui.rows.any { it !is ChatRow.Older }) stringResource(R.string.older_available) else null,
-        onEarlier = { vm.openChat() },
-        live = importCard?.let { card -> { m ->
-            // on FERB's dark surface, as everything FERB says (kb PHN-734)
-            androidx.compose.runtime.CompositionLocalProvider(com.ferb.design.components.LocalOnFerb provides true) {
-                com.ferb.design.components.ImportCard(card.title, card.rows, m.testTag("memory-import"))
-            }
-        } } ?: if (fingerprintCardShows(ui)) ({ m -> FingerprintCard(vm, ui, m) }) else null,
-    )
 }
 
 /** The fingerprints changed and the Mac can take a new key, or an update started here is under way. */
@@ -313,32 +381,32 @@ internal fun fingerprintCardShows(ui: UiState): Boolean = ui.keys?.updateFingerp
  * in the link's words. Done is said once as a note, and the card goes with the changed fingerprints.
  */
 @Composable
-private fun FingerprintCard(vm: FerbViewModel, ui: UiState, modifier: Modifier = Modifier) {
+internal fun FingerprintCard(vm: FerbViewModel, ui: UiState, modifier: Modifier = Modifier) {
     // while this update runs: the link's word, or reaching the Mac until it gives one (an earlier update's outcome isn't this one's)
     val update = if (!ui.fingerprintUpdating) null
         else ui.link?.fingerprintUpdate as? com.ferb.mobile.FingerprintUpdate.Waiting ?: com.ferb.mobile.FingerprintUpdate.Waiting(null)
-    Card(modifier.testTag("fingerprint-card"), padding = 16.dp) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            when (update) {
-                is com.ferb.mobile.FingerprintUpdate.Waiting -> {
-                    val code = update.code
-                    if (code != null) {
-                        PhoneText(stringResource(R.string.fingerprint_compare), 15f, color = Ink.detail, lineSpacing = 2f)
-                        com.ferb.design.components.PairingCode(code, Modifier.padding(vertical = 6.dp))
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Mark(MarkKind.RUNNING, 20.dp)
-                        PhoneText(stringResource(if (code != null) R.string.fingerprint_waiting else R.string.pair_reaching), 15f, color = Ink.detail)
-                    }
-                }
-                else -> {
-                    PhoneText(stringResource(R.string.fingerprint_changed), 15f, color = Ink.detail, lineSpacing = 2f)
-                    ui.fingerprintNote?.let { PhoneText(noteText(it), 15f, FerbType.Medium, Ink.red, lineSpacing = 2f) }
-                    Pill(stringResource(R.string.scan_title), icon = FerbIcons.qrScan,
-                        onClick = if ("fingerprint" in ui.busy) null else ({ vm.scanForFingerprint() }))
+    // the redesign's NeedCard: the deep amber card, white words, one white button (PHN-645)
+    when (update) {
+        is com.ferb.mobile.FingerprintUpdate.Waiting -> {
+            val code = update.code
+            com.ferb.design.components.NeedCard(
+                stringResource(R.string.fingerprint_changed_title),
+                if (code != null) stringResource(R.string.fingerprint_compare) else null, null, modifier.testTag("fingerprint-card"),
+            ) {
+                if (code != null) com.ferb.design.components.PairingCode(code, Modifier.padding(vertical = 6.dp), onFerb = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PhoneText(stringResource(if (code != null) R.string.fingerprint_waiting else R.string.pair_reaching), com.ferb.design.PhoneInk.NOTE,
+                        com.ferb.design.Tint.ASKS.inkDim)
+                    com.ferb.design.components.Spinner(12.dp, com.ferb.design.Tint.ASKS.inkDim)
                 }
             }
+        }
+        else -> com.ferb.design.components.NeedCard(
+            stringResource(R.string.fingerprint_changed_title), stringResource(R.string.fingerprint_changed), stringResource(R.string.scan_title),
+            modifier.testTag("fingerprint-card"), FerbIcons.qrScan,
+            onClick = if ("fingerprint" in ui.busy) null else ({ vm.scanForFingerprint() }),
+        ) {
+            ui.fingerprintNote?.let { PhoneText(noteText(it), com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.redOnFerb) }
         }
     }
 }
@@ -364,10 +432,11 @@ internal fun AlertToast(vm: FerbViewModel, ui: UiState, modifier: Modifier = Mod
     androidx.compose.animation.AnimatedVisibility(ui.alerts.isNotEmpty(), modifier, enter, exit) {
         val alerts = held[0].orEmpty()
         val open = ui.alertsOpen && alerts.size > 1
+        // the redesign's alert toast: FERB's dark toast (a step lighter at night), the amber lamp, words, "N alerts" and ×
         Column(
             Modifier.fillMaxWidth().testTag("alert-toast")
-                .shadow(10.dp, RoundedCornerShape(12.dp), clip = false)
-                .background(Ink.darkFill, RoundedCornerShape(12.dp))
+                .shadow(16.dp, RoundedCornerShape(com.ferb.design.PhoneRadius.inner), clip = false)
+                .background(toastSurface(), RoundedCornerShape(com.ferb.design.PhoneRadius.inner))
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
@@ -376,9 +445,8 @@ internal fun AlertToast(vm: FerbViewModel, ui: UiState, modifier: Modifier = Mod
                         vm.alertHeld(false)
                     }
                 }
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
                 .animateContentSize(if (reduced) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow)),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (open) for (a in alerts.dropLast(1)) AlertRow(vm, a, count = 0, open = true)
             alerts.lastOrNull()?.let { AlertRow(vm, it, count = if (alerts.size > 1) alerts.size else 0, open = open) }
@@ -386,27 +454,63 @@ internal fun AlertToast(vm: FerbViewModel, ui: UiState, modifier: Modifier = Mod
     }
 }
 
-/** One alert: the mark, its words, and on their first line the count (on the newest, with more waiting) and ×. */
+/** The toast's surface: FERB's black, lifted a step when the sky is dark (the lab's #2B2927 at dusk and night). */
+@Composable
+private fun toastSurface(): androidx.compose.ui.graphics.Color =
+    if (com.ferb.design.LocalFerb.current == com.ferb.design.PhoneTone.ferbLifted) com.ferb.design.hexColor(0x2B2927) else Ink.black
+
+/** One alert: the amber lamp, its words, and on their line the count (on the newest, with more waiting) and ×. */
 @Composable
 private fun AlertRow(vm: FerbViewModel, alert: com.ferb.mobile.StatusAlert, count: Int, open: Boolean) {
     val dismiss = stringResource(R.string.alert_dismiss)
-    // the icon, the count and × sit on the text's first line: each is one line of 13 sp text tall, top-aligned with it
-    Row(Modifier.fillMaxWidth().testTag("alert-row"), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.height(18.dp), contentAlignment = Alignment.Center) { FerbIcon(FerbIcons.alert, 14f, Ink.amber) }
-        PhoneText(alert.text, 13.5f, FerbType.Regular, Ink.white, Modifier.weight(1f), maxLines = if (open) 4 else 2)
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("alert-row"), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        com.ferb.design.components.LampDot(Ink.amber, 7.dp)
+        PhoneText(alert.text, com.ferb.design.PhoneInk.NOTE, Ink.white, Modifier.weight(1f), maxLines = if (open) 4 else 2)
         if (count > 1) {
             val label = if (open) stringResource(R.string.alerts_fewer) else stringResource(R.string.alerts_all, count)
             Row(
-                Modifier.height(20.dp).background(Tone.fill2, CircleShape).clickable(onClickLabel = label) { vm.toggleAlerts() }
-                    .semantics(mergeDescendants = true) { contentDescription = label }.padding(horizontal = 8.dp).testTag("alert-count"),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
+                Modifier.heightIn(min = 28.dp).background(com.ferb.design.PhoneTone.ferbFill, CircleShape).clickable(onClickLabel = label) { vm.toggleAlerts() }
+                    .semantics(mergeDescendants = true) { contentDescription = label }.padding(horizontal = 10.dp).testTag("alert-count"),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                PhoneText(stringResource(R.string.alerts_count, count), 12f, FerbType.Medium, Ink.onDark, maxLines = 1)
-                FerbIcon(if (open) FerbIcons.chevronDown else FerbIcons.chevronUp, 12f, Ink.onDark)
+                PhoneText(stringResource(R.string.alerts_count, count), com.ferb.design.PhoneInk.CAPTION, Ink.white, maxLines = 1)
+                FerbIcon(if (open) FerbIcons.chevronDown else FerbIcons.chevronUp, 12f, Ink.white)
             }
         }
-        Box(Modifier.size(20.dp).clickable(onClickLabel = dismiss) { vm.dismissAlert(alert.id) }.semantics { contentDescription = dismiss }
-            .testTag("alert-dismiss"), contentAlignment = Alignment.Center) { FerbIcon(FerbIcons.close, 13f, Ink.onDark) }
+        Box(Modifier.size(44.dp).clickable(onClickLabel = dismiss) { vm.dismissAlert(alert.id) }.semantics { contentDescription = dismiss }
+            .testTag("alert-dismiss"), contentAlignment = Alignment.Center) { FerbIcon(FerbIcons.close, 13f, com.ferb.design.PhoneTone.onFerbDim) }
+    }
+}
+
+/**
+ * A note as the one toast at the foot (the redesign's PhoneToast): its mark (a green tick when something is done, a red
+ * dot for a problem, none for plain information: [com.ferb.app.model.NoteKinds]), its words and ×.
+ */
+@Composable
+internal fun NoteToast(text: String, kind: com.ferb.app.model.NoteKind, onDismiss: () -> Unit, modifier: Modifier,
+                       action: String? = null, onAction: (() -> Unit)? = null) {
+    val dismiss = stringResource(R.string.alert_dismiss)
+    Row(
+        modifier.fillMaxWidth().shadow(16.dp, RoundedCornerShape(com.ferb.design.PhoneRadius.inner), clip = false)
+            .background(toastSurface(), RoundedCornerShape(com.ferb.design.PhoneRadius.inner)).pressable(onDismiss)
+            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp).testTag("note-toast"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        when (kind) {
+            com.ferb.app.model.NoteKind.DONE -> com.ferb.design.components.Tick(13.dp, com.ferb.design.Lamp.green, Modifier.testTag("note-done"))
+            com.ferb.app.model.NoteKind.PROBLEM -> Box(Modifier.size(7.dp).background(com.ferb.design.Lamp.red, CircleShape).testTag("note-problem"))
+            com.ferb.app.model.NoteKind.PLAIN -> Unit
+        }
+        PhoneText(text, com.ferb.design.PhoneInk.NOTE, Ink.white, Modifier.weight(1f).padding(vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            maxLines = 3)
+        // the fix beside the words (APP-1165): one button, white on the toast's dark
+        if (action != null && onAction != null) {
+            com.ferb.design.components.VerbPill(action, Modifier.testTag("note-action"), look = com.ferb.design.components.VerbLook.MAIN, onClick = onAction)
+        }
+        Box(Modifier.size(44.dp).clickable(onClickLabel = dismiss) { onDismiss() }.semantics { contentDescription = dismiss }, contentAlignment = Alignment.Center) {
+            FerbIcon(FerbIcons.close, 13f, com.ferb.design.PhoneTone.onFerbDim)
+        }
     }
 }
 
@@ -427,6 +531,9 @@ private fun WorkRowFor(vm: FerbViewModel, r: com.ferb.app.model.RunningUi) {
         vm.workRowShown(ids)
         onDispose { vm.workRowShown(emptyList()) }
     }
+    // the row sits above the composer while running work is out of sight (the redesign's phonechat.workrow): a task whose
+    // slip is on screen is in sight there
+    if (shown.isEmpty()) return
     ActiveWorkRow(
         r.words, r.running,
         shown.map { t -> WorkTask(t.entry, t.title, t.line, t.waiting, t.paused, t.taskId?.let { pictures[it] }) },
@@ -438,22 +545,20 @@ private fun WorkRowFor(vm: FerbViewModel, r: com.ferb.app.model.RunningUi) {
     )
 }
 
-/** What happened while the owner was away: questions first, then failures, then what finished (HomePage). */
-private fun awayRows(ui: UiState): List<WorkItem> =
-    ui.work.waiting + ui.away.filter { it.kind == MarkKind.FAILED } + ui.away.filter { it.kind != MarkKind.FAILED }
-
 private fun open(vm: FerbViewModel, item: WorkItem) {
     if (item.approvalId != null) vm.goToQuestion(item.approvalId) else vm.openChat()
 }
 
 /** The temporary chat's dashed bubble for the chat tab's top bar: the same tap turns it on and off. */
 @Composable
-private fun temporaryToggle(vm: FerbViewModel, ui: UiState): com.ferb.design.components.TemporaryToggle {
+internal fun temporaryToggle(vm: FerbViewModel, ui: UiState): com.ferb.design.components.TemporaryToggle {
     val on = ui.temporary != null
     return com.ferb.design.components.TemporaryToggle(
         on, stringResource(if (on) R.string.temporary_chat_end else R.string.temporary_chat), busy = "temporary" in ui.busy,
         more = stringResource(R.string.top_bar_more),
-    ) { vm.toggleTemporary() }
+        // the folded menu says what it does, or that it is on (the redesign's BarMenu)
+        detail = stringResource(if (on) R.string.temporary_chat_on_detail else R.string.temporary_chat_detail),
+    ) { if (on) vm.ask(com.ferb.app.Ask.EndTemporary) else vm.toggleTemporary() }
 }
 
 /**
@@ -501,7 +606,11 @@ private fun ChatOf(vm: FerbViewModel, ui: UiState, temporary: com.ferb.app.Tempo
     val memoryImport = ui.status?.memoryImport?.takeIf { temporary == null }
     val importCard = remember(memoryImport) { ChatModel.importRow(memoryImport) }
     // today's chat (the way to earlier days at its top when there are any) or the earlier days (kb PHN-696, PHN-698)
-    val rows = remember(places, earlier, loose, importCard) { ChatModel.shown(places, earlier, loose, importCard) }
+    val shownRows = remember(places, earlier, loose, importCard) { ChatModel.shown(places, earlier, loose, importCard) }
+    // a request as one slip under his words, and FERB's questions out of the scroll: they are answered on the composer
+    // (the owner's redesign, kb APP-1161)
+    val requests = temporary?.requests ?: ui.requests
+    val rows = remember(shownRows, requests) { com.ferb.app.model.Requests.group(shownRows, requests) }
     // its end followed while he is at it: a new row, a reply growing as it streams, the keyboard; his own message
     // always; a pill when he scrolled up (kb PHN-628). Before, only a change in the number of rows scrolled, to the
     // top of the last row: a reply that replaced "typing" or grew never moved the list.
@@ -520,13 +629,14 @@ private fun ChatOf(vm: FerbViewModel, ui: UiState, temporary: com.ferb.app.Tempo
     LaunchedEffect(atTop, ui.older, earlier) { if (earlier && atTop && ui.older is OlderState.Available) vm.loadOlder() }
     // the Chat tab tapped on today's chat: to its end (kb PHN-662; in the earlier days it goes back to today, PHN-698)
     LaunchedEffect(follow) { vm.chatToEnd.collect { follow.toEnd(animate = true) } }
-    // a notification's tap or the Tasks tab's row: the question's box in view (kb PHN-770)
-    val rowsNow by androidx.compose.runtime.rememberUpdatedState(rows)
+    // a notification's tap or the Tasks tab's row: that question on the composer, and the chat at its end (kb PHN-770,
+    // APP-1161: the question is answered where he types)
+    val docked = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(list) {
         vm.toQuestion.collect { id ->
+            docked.value = id
             androidx.compose.runtime.withFrameNanos { }
-            val at = rowsNow.indexOfFirst { it is ChatRow.Asking && it.approvalId == id }
-            if (at >= 0) list.animateScrollToItem(at) else follow.toEnd(animate = true)
+            follow.toEnd(animate = true)
         }
     }
     // a tapped quote (kb APP-1146): its message into view, a little below the top, then it lights up; this chat may be
@@ -581,11 +691,13 @@ private fun ChatOf(vm: FerbViewModel, ui: UiState, temporary: com.ferb.app.Tempo
                 ChatWaiting(stringResource(R.string.chat_loading))
             }
             LazyColumn(
-                Modifier.fillMaxSize().testTag("chat-list"),
+                Modifier.fillMaxSize().skyStripFade().testTag("chat-list"),
                 state = list,
-                // with the way to today always there, the end keeps room for it (kb PHN-698)
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = (if (earlier) 64.dp else 12.dp) + room),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                // with the way to today always there, the end keeps room for it (kb PHN-698); the conversation is anchored
+                // to its newest row, and keeps the sun's strip under the tab bar clear (the redesign's chat page: 40 above
+                // its first row, the rows fading into it)
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 40.dp + 16.dp, bottom = (if (earlier) 64.dp else 12.dp) + room),
+                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom),
             ) {
                 // a row that arrives fades in where it lands, the others glide (kb PHN-624); a row that was there already
                 // is drawn at once, whatever the list does (kb PHN-670)
@@ -601,7 +713,7 @@ private fun ChatOf(vm: FerbViewModel, ui: UiState, temporary: com.ferb.app.Tempo
           }
         }
         Composer(vm, draft, stringResource(R.string.chat_placeholder), Modifier.paddingOverBottom(insets, 8.dp, start = 16.dp, end = 16.dp), host, running,
-            temporary = temporary != null)
+            temporary = temporary != null, questions = questions, docked = docked)
     }
 }
 
@@ -683,17 +795,18 @@ private fun statusLine(ui: UiState): Pair<Int, StatusTone>? = when {
  */
 @Composable
 private fun MacNeedCard(need: com.ferb.app.MacNeed, busy: Boolean, onUnlock: () -> Unit) {
-    Card(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), padding = 16.dp) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            PhoneText(stringResource(R.string.mac_needs_title), 17f, FerbType.Semibold)
-            PhoneText(stringResource(when (need) {
-                com.ferb.app.MacNeed.LAPSED -> R.string.mac_needs_lapsed
-                com.ferb.app.MacNeed.CANCELLED -> R.string.mac_needs_cancelled
-                com.ferb.app.MacNeed.OLD -> R.string.mac_needs_old
-            }), 15f, color = Ink.detail, lineSpacing = 2f)
-            Pill(stringResource(R.string.mac_needs_unlock), icon = FerbIcons.fingerprint, onClick = if (busy) null else onUnlock)
-        }
-    }
+    // the redesign's NeedCard: the deep amber card with white words and one white button that becomes its own progress
+    com.ferb.design.components.NeedCard(
+        stringResource(R.string.mac_needs_title),
+        stringResource(when (need) {
+            com.ferb.app.MacNeed.LAPSED -> R.string.mac_needs_lapsed
+            com.ferb.app.MacNeed.CANCELLED -> R.string.mac_needs_cancelled
+            com.ferb.app.MacNeed.OLD -> R.string.mac_needs_old
+        }),
+        stringResource(R.string.mac_needs_unlock), Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), FerbIcons.fingerprint,
+        phase = if (busy) com.ferb.design.components.ActionPhase.Working(stringResource(R.string.pair_reaching).trimEnd('…')) else com.ferb.design.components.ActionPhase.Idle,
+        onClick = if (busy) null else onUnlock,
+    )
 }
 
 @Composable
@@ -743,7 +856,7 @@ private fun TaskRow(vm: FerbViewModel, row: ChatRow.Task) {
 }
 
 @Composable
-private fun ChatRowContent(vm: FerbViewModel, today: Long, olderLoading: Boolean, row: ChatRow, host: Host) {
+internal fun ChatRowContent(vm: FerbViewModel, today: Long, olderLoading: Boolean, row: ChatRow, host: Host) {
     val ink = LocalSkyInk.current
     when (row) {
         is ChatRow.Owner -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -797,6 +910,8 @@ private fun ChatRowContent(vm: FerbViewModel, today: Long, olderLoading: Boolean
         // the phone opens the answer sheet, since some answers need the fingerprint (kb PHN-729)
         // FERB.app's question card in the chat, answered in place (kb PHN-770)
         is ChatRow.Asking -> QuestionBox(vm, row.approvalId, row.title, row.reason)
+        // a request as one slip (the owner's redesign, kb APP-1161)
+        is ChatRow.Slip -> SlipView(vm, today, olderLoading, row, host)
         is ChatRow.Outbox -> OutboxRow(vm, row)
         is ChatRow.WithFiles -> WithFilesRow(vm, row.item)
         is ChatRow.EarlierLink -> com.ferb.design.components.EarlierLink(stringResource(R.string.older_available), Modifier.testTag("earlier-link")) { vm.openChat() }
@@ -845,7 +960,8 @@ private fun AnswerRow(vm: FerbViewModel, row: ChatRow.Answer, host: Host) {
         if (a.below.isNotEmpty()) Column(Modifier.padding(end = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (c in a.below) if (c is com.ferb.design.components.ResultShown.Secret) SecretRow(vm, c) else ResultCard(c)
         }
-        if (a.sites.isNotEmpty()) SitesChip(a.sites, onOpen = { h -> com.ferb.app.model.Present.siteLink(h)?.let { runCatching { uri.openUri(it) } } },
+        // inside a request's slip the sites are at the slip's foot
+        if (a.sites.isNotEmpty() && !com.ferb.design.components.LocalInSlip.current) SitesChip(a.sites, onOpen = { h -> com.ferb.app.model.Present.siteLink(h)?.let { runCatching { uri.openUri(it) } } },
             onAll = { vm.show(Sheet.Sites(row.key)) })
         // FERB.app's page buttons (Memory, Settings → Phone) open pages the phone doesn't have: not drawn, never a
         // control that does nothing (kb PHN-656)
@@ -855,6 +971,9 @@ private fun AnswerRow(vm: FerbViewModel, row: ChatRow.Answer, host: Host) {
                 TaskFileRow(vm, c, host)
             }
         }
+        // what FERB offers to fix it (APP-1165), whatever the answer's status: buttons, never only words
+        val fix = remember(a.fix, row.again) { com.ferb.app.model.Fixes.of(a.fix, row.again != null) }
+        if (fix != null) FixButtons(vm, row.key, fix, row.again, Modifier.padding(end = 28.dp))
     }
 }
 
@@ -877,8 +996,9 @@ private fun NoticeRow(vm: FerbViewModel, row: ChatRow.Notice) {
             // MEM-485: the day's note opens the review (the phone's page for it is a sheet); other page buttons are
             // FERB.app's pages, which the phone doesn't have (kb PHN-656)
             row.ui.review?.let { label ->
-                com.ferb.design.components.Pill(label, Modifier.padding(top = 4.dp).testTag("review:open"),
-                    height = 40.dp, fill = false, onClick = { vm.openReview() })
+                // the day's memory note opens the review (the redesign: its one white verb)
+                com.ferb.design.components.VerbPill(label, Modifier.padding(top = 4.dp).testTag("review:open"),
+                    look = com.ferb.design.components.VerbLook.MAIN, onClick = { vm.openReview() })
             }
             for ((quote, origin) in row.quotes) {
                 Column(Modifier.drawBehind { drawRect(Ink.onDark, size = androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height)) }.padding(start = 10.dp),
@@ -928,8 +1048,11 @@ private fun OutboxRow(vm: FerbViewModel, row: ChatRow.Outbox) {
     val ink = LocalSkyInk.current
     val failed = o.state == "failed"
     val ui by vm.ui.collectAsState()
+    // the Mac's or the link's own reason is raw text: the log has it, once per message, the row doesn't (ORCH-789)
+    if (failed) LaunchedEffect(o.id, o.reason) { com.ferb.app.AppLog.i("not sent ${o.id}: ${o.reason.orEmpty().take(200)}") }
     val status = when {
-        failed -> stringResource(R.string.outbox_failed, o.reason.orEmpty())
+        // Try again is beside it (APP-1165)
+        failed -> stringResource(R.string.outbox_not_sent)
         o.state == "sending" -> stringResource(R.string.outbox_sending)
         // the Mac asleep (insomnia mode was on, APP-981, or it said so, SENSE-430) says so; else what it waits for
         else -> stringResource(com.ferb.app.model.MacAsleep.waitingLine(o.waitingFor, com.ferb.app.model.MacAsleep.waiting(ui.status, ui.link, ui.linkLost)))
@@ -939,13 +1062,23 @@ private fun OutboxRow(vm: FerbViewModel, row: ChatRow.Outbox) {
         // the quote keeps the sent message's colour: only the waiting words are dimmed (owner, 2026-11-28)
         o.replyTo?.let { q -> SentQuoteFor(vm, q) }
         Box(Modifier.alpha(if (failed) 1f else 0.7f)) { OwnerBubble(o.text) }
-        Row(Modifier.padding(horizontal = 6.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            PhoneText(status, 13.5f, FerbType.Medium, if (failed) Ink.red else ink.low, Modifier.widthIn(max = 240.dp))
+        // each state on FERB's dark status capsule (the redesign's phonechat.owner): grey while it goes or waits, with the
+        // spinner while it is on its way, the soft red of "Not sent"; what he can do as a quiet verb beside it
+        Row(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            com.ferb.design.components.PhoneStatus(status, Modifier.widthIn(max = 260.dp),
+                mark = if (o.state == "sending") com.ferb.design.components.StatusMark.WORKING else com.ferb.design.components.StatusMark.NONE,
+                tone = if (failed) com.ferb.design.PhoneTone.redOnFerb else null)
+            if (failed) {
+                // what the Mac didn't take goes again as a new message (APP-1165); its working state while it goes
+                val again = stringResource(R.string.try_again)
+                com.ferb.design.components.VerbPill(again, Modifier.testTag("outbox-retry"), look = com.ferb.design.components.VerbLook.MAIN,
+                    phase = if ("cancel:${o.id}" in ui.busy) com.ferb.design.components.ActionPhase.Working(again) else com.ferb.design.components.ActionPhase.Idle,
+                    onClick = { vm.retryOutbox(o) })
+            }
             if (o.state != "sending") {
-                Box(Modifier.pressable({ vm.cancelOutbox(o.id) }).heightIn(min = Phone.touchTarget), contentAlignment = Alignment.Center) {
-                    PhoneText(stringResource(if (failed) R.string.outbox_remove else R.string.outbox_cancel), 13.5f, FerbType.Semibold, ink.top)
-                }
+                com.ferb.design.components.VerbPill(stringResource(if (failed) R.string.outbox_remove else R.string.outbox_cancel),
+                    look = com.ferb.design.components.VerbLook.QUIET, onClick = { vm.ask(com.ferb.app.Ask.RemoveUnsent(o.id)) })
             }
         }
     }
@@ -977,36 +1110,54 @@ private fun WithFilesRow(vm: FerbViewModel, m: Sending) {
             SendPhase.SENDING -> Unit
             SendPhase.WAITING_PATH -> {
                 if (m.text.isNotBlank()) add(R.string.send_text_only to { vm.sendTextOnly(m.id) })
-                add(R.string.outbox_remove to { vm.removeSending(m.id) })
+                add(R.string.outbox_remove to { vm.ask(com.ferb.app.Ask.RemoveSending(m.id)) })
             }
             SendPhase.STOPPED, SendPhase.CLOSED -> {
                 add(R.string.send_try_again to { vm.retrySending(m.id) })
-                add(R.string.outbox_remove to { vm.removeSending(m.id) })
+                add(R.string.outbox_remove to { vm.ask(com.ferb.app.Ask.RemoveSending(m.id)) })
             }
             SendPhase.FAILED -> {
                 if (m.note?.res != R.string.send_files_gone) add(R.string.send_try_again to { vm.retrySending(m.id) })
-                add(R.string.outbox_remove to { vm.removeSending(m.id) })
+                add(R.string.outbox_remove to { vm.ask(com.ferb.app.Ask.RemoveSending(m.id)) })
             }
-            SendPhase.WAITING_LINK, SendPhase.LOCKED -> add(R.string.outbox_remove to { vm.removeSending(m.id) })
+            SendPhase.WAITING_LINK, SendPhase.LOCKED -> add(R.string.outbox_remove to { vm.ask(com.ferb.app.Ask.RemoveSending(m.id)) })
         }
     }
     Column(Modifier.fillMaxWidth().testTag("sending"), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // the quote keeps the sent message's colour: only the waiting message is dimmed (owner, 2026-11-28)
         m.replyTo?.let { q -> SentQuoteFor(vm, q) }
-        Column(Modifier.alpha(if (bad) 1f else 0.85f), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (c in m.chips.take(4)) {
-                AttachmentChip(c.name, android.text.format.Formatter.formatShortFileSize(context, c.size), thumbnail = rememberThumbnail(c.path, c.name))
-            }
-            if (m.chips.size > 4) PhoneText("+${m.chips.size - 4}", 13.5f, FerbType.Medium, ink.low, Modifier.padding(horizontal = 6.dp))
-            if (m.text.isNotBlank()) OwnerBubble(m.text)
-        }
-        Row(Modifier.padding(horizontal = 6.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            PhoneText(status, 13.5f, FerbType.Medium, if (bad) Ink.red else ink.low, Modifier.weight(1f, fill = false))
-            for ((label, act) in actions) {
-                Box(Modifier.pressable(act).heightIn(min = Phone.touchTarget), contentAlignment = Alignment.Center) {
-                    PhoneText(stringResource(label), 13.5f, FerbType.Semibold, ink.top)
+        // his message with its things (the redesign's PhoneGivenBubble): one white bubble, the pictures in a row, a document
+        // a line each, his words under them; a little dim while it goes
+        Box(Modifier.fillMaxWidth().padding(start = 40.dp), contentAlignment = Alignment.CenterEnd) {
+            Column(
+                Modifier.alpha(if (bad) 1f else 0.85f).background(Ink.white, com.ferb.design.components.OwnerBubbleShape).padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val shown = m.chips.take(4)
+                val pictures = shown.filter { isPicture(it.name) }
+                for (c in shown - pictures.toSet()) {
+                    AttachmentChip(c.name, android.text.format.Formatter.formatShortFileSize(context, c.size), onPaper = true)
                 }
+                if (pictures.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (c in pictures) AttachmentChip(c.name, android.text.format.Formatter.formatShortFileSize(context, c.size), thumbnail = rememberThumbnail(c.path, c.name),
+                        onPaper = true)
+                }
+                if (m.chips.size > 4) PhoneText("+${m.chips.size - 4}", com.ferb.design.PhoneInk.LABEL, com.ferb.design.PhoneTone.onPaperDim, Modifier.padding(horizontal = 8.dp))
+                if (m.text.isNotBlank()) PhoneText(m.text, com.ferb.design.PhoneInk.BODY, Ink.black, Modifier.padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 4.dp),
+                    lineSpacing = 2f)
+            }
+        }
+        // a measured thing gets a bar that glides (the redesign's phonechat.files), its words on the status capsule, and
+        // what he can do under it, the one way on in white
+        if (m.phase == SendPhase.UPLOADING) com.ferb.design.components.MeasuredBar(m.fraction, Modifier.size(150.dp, 4.dp))
+        com.ferb.design.components.PhoneStatus(status, Modifier.widthIn(max = 300.dp),
+            mark = if (m.phase == SendPhase.UPLOADING || m.phase == SendPhase.SENDING) com.ferb.design.components.StatusMark.WORKING else com.ferb.design.components.StatusMark.NONE,
+            tone = if (bad) com.ferb.design.PhoneTone.redOnFerb else null)
+        if (actions.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for ((label, act) in actions) {
+                val quiet = label == R.string.outbox_remove || label == R.string.outbox_cancel
+                com.ferb.design.components.VerbPill(stringResource(label),
+                    look = if (quiet) com.ferb.design.components.VerbLook.QUIET else com.ferb.design.components.VerbLook.MAIN, onClick = act)
             }
         }
     }
@@ -1045,6 +1196,9 @@ private fun Modifier.replyOn(vm: FerbViewModel, quote: com.ferb.mobile.ReplyQuot
         litTint = if (owner) androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.06f) else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.16f))
 }
 
+/** A photo by its name (the sent message lays pictures in a row). */
+private fun isPicture(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "webp", "heic", "heif", "gif", "bmp")
+
 /** A small picture of a photo in the phone's own copy, made off the main thread; null for other files. */
 @Composable
 private fun rememberThumbnail(path: String, name: String): androidx.compose.ui.graphics.ImageBitmap? {
@@ -1076,11 +1230,15 @@ private fun Tasks(vm: FerbViewModel, ui: UiState, onTab: (PhoneTab) -> Unit, onP
     val ink = LocalSkyInk.current
     TasksPage(
         groups.map { (label, items) ->
-            WorkGroup(label, items.map { WorkRow(it.kind, it.title.ifEmpty { asking }, it.detail, it.progress?.let { (d, t) -> stringResource(R.string.progress, d, t) }) })
+            WorkGroup(label, items.map { WorkRow(it.kind, it.title.ifEmpty { asking }, it.detail, it.progress?.let { (d, t) -> stringResource(R.string.progress, d, t) },
+                progress = it.progress) })
         },
         waiting = null, onTab = onTab, onProfile = onProfile,
         onRow = { g, r -> groups.getOrNull(g)?.second?.getOrNull(r)?.let { open(vm, it) } },
-        empty = { PhoneText(stringResource(R.string.tasks_empty), 15.5f, FerbType.Medium, ink.low, Modifier.padding(start = 8.dp, end = 8.dp, top = 22.dp)) },
+        empty = { com.ferb.design.components.SkyNote(stringResource(R.string.tasks_empty), Modifier.padding(top = 40.dp)) },
+        // before the Mac's first word, rows in the shape of tasks; never "Nothing yet" while it is being reached
+        loading = w.isEmpty && ui.status == null && ui.link?.phase != LinkPhase.ONLINE && !ui.linkLost,
+        note = if (ui.linkLost && !w.isEmpty) stringResource(R.string.tasks_last_heard) else null,
     )
 }
 
@@ -1089,7 +1247,9 @@ private fun Mac(vm: FerbViewModel, ui: UiState, waiting: PhoneTab?, onTab: (Phon
     val l = ui.link
     val online = l?.phase == LinkPhase.ONLINE
     val kind = when {
-        !online -> LinkKind.SEARCH
+        // connecting travels a light along the way; out of reach keeps the Mac he paired, dimmed (the redesign's phonemore.mac)
+        l?.phase == LinkPhase.CONNECTING -> LinkKind.CONNECTING
+        !online -> LinkKind.OFFLINE
         l?.path == LinkPath.DIRECT -> LinkKind.DIRECT
         else -> LinkKind.RELAY
     }
@@ -1099,22 +1259,27 @@ private fun Mac(vm: FerbViewModel, ui: UiState, waiting: PhoneTab?, onTab: (Phon
         online && l?.path == LinkPath.OWN_RELAY -> stringResource(R.string.mac_own_relay)
         online -> null // the lab's own words: "Connected directly", "Through the shared relay"
         l?.phase == LinkPhase.CONNECTING -> stringResource(R.string.mac_connecting)
-        l?.retryInS != null -> stringResource(R.string.mac_retry_in, l.retryInS!!.toInt())
+        // between tries no countdown (the redesign; APP-1156: no timers)
+        l?.retryInS != null -> stringResource(R.string.mac_retry_soon)
         else -> stringResource(R.string.mac_offline)
     }
     val note = when {
         ui.status?.stopped == true -> stringResource(R.string.mac_stopped)
-        l?.relay is RelayStatus.OwnFallback -> (l.relay as RelayStatus.OwnFallback).problem?.detail
-            ?: stringResource(R.string.mac_own_fallback)
+        // the phone's own words: the link's carry its raw reason in brackets (ORCH-789)
+        l?.relay is RelayStatus.OwnFallback -> stringResource(R.string.mac_own_fallback)
         l?.macOlder == true -> stringResource(R.string.mac_mac_older)
         l?.macNewer == true -> stringResource(R.string.mac_mac_newer)
-        !online -> l?.problem?.detail
+        // out of reach: what would bring it back ("Open FERB on the Mac"), never the link's raw reason (ORCH-789)
+        !online -> l?.problem?.allow?.takeIf { it.isNotBlank() }
         else -> null
     }
     // Terminal (kb HAND-730, PHN-857): while this build and the Mac's FERB have it
     val terminal by vm.terminal.available.collectAsState()
+    val stopped = ui.status?.stopped == true
     MacPage(
-        kind, macName = name, ownRelay = l?.ownRelayUrl?.let(::host), status = status, note = note, name = if (!online) name else null,
+        kind, macName = name, ownRelay = l?.ownRelayUrl?.let(::host), status = status,
+        // FERB stopped is said by the stop row itself (the redesign); the other notes on FERB's dark surface
+        note = note.takeUnless { stopped && it == stringResource(R.string.mac_stopped) }, name = if (!online) name else null,
         waiting = waiting, onTab = onTab, onProfile = onProfile,
         onLink = { if (online && l?.path == LinkPath.PUBLIC_RELAY) vm.show(Sheet.Relay) },
         onOwnRelay = { vm.show(Sheet.OwnRelay) },
@@ -1122,6 +1287,23 @@ private fun Mac(vm: FerbViewModel, ui: UiState, waiting: PhoneTab?, onTab: (Phon
         onStopAll = { vm.show(Sheet.StopAll) },
         notice = macNotices(vm, ui),
         more = if (terminal) ({ TerminalRow(vm::openTerminal) }) else null,
+        relayRow = if (online && l?.path == LinkPath.PUBLIC_RELAY) stringResource(R.string.conn_shared) to stringResource(R.string.mac_relay_row) else null,
+        // FERB stopped: with the Mac in reach the phone lifts the stop itself, so the row says only that, beside Let FERB
+        // work again; out of reach it keeps the Mac's words and offers nothing (APP-1165)
+        stopped = when {
+            !stopped -> null
+            online -> stringResource(R.string.mac_stopped_row) to null
+            else -> stringResource(R.string.mac_stopped_title) to stringResource(R.string.mac_stopped_line)
+        },
+        unreachable = if (!online) stringResource(R.string.mac_stop_needs_mac) else null,
+        working = l?.phase == LinkPhase.CONNECTING,
+        // out of reach and not dialling now: Try again dials at once, as the connection sheet's (APP-1165, PHN-752)
+        noteAction = if (!online && l?.phase != LinkPhase.CONNECTING) stringResource(R.string.try_again) else null,
+        onNoteAction = { vm.retryLink() },
+        // FERB stopped and the Mac in reach: Let FERB work again, signed, on his own press (APP-1165)
+        liftStop = if (stopped && online) stringResource(R.string.mac_lift_stop) else null,
+        onLiftStop = { vm.liftStop() },
+        lifting = "lift-stop" in ui.busy,
     )
 }
 
@@ -1209,3 +1391,24 @@ private fun copySecret(context: android.content.Context, value: String) {
         if (still) board.clearPrimaryClip()
     }, 30_000)
 }
+
+/**
+ * The chat keeps the sun's strip under the tab bar clear (the redesign's chat page): nothing of the conversation shows in
+ * its first 40, and the rows fade in over the 24 under it as they scroll up into it.
+ */
+private fun Modifier.skyStripFade(): Modifier = this
+    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val strip = 40.dp.toPx()
+        val fade = 24.dp.toPx()
+        drawRect(
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                0f to androidx.compose.ui.graphics.Color.Transparent,
+                strip / size.height to androidx.compose.ui.graphics.Color.Transparent,
+                (strip + fade) / size.height to androidx.compose.ui.graphics.Color.Black,
+                1f to androidx.compose.ui.graphics.Color.Black,
+            ),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+    }

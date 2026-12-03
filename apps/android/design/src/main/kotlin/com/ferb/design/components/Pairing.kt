@@ -19,6 +19,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -37,21 +39,28 @@ import com.ferb.design.FerbType
 import com.ferb.design.Ink
 import com.ferb.design.Phone
 
-/** MobileScreens.swift LinkPicture.Kind. */
-enum class LinkKind { DIRECT, RELAY, SEARCH }
+/**
+ * MobileScreens.swift LinkPicture.Kind, with the redesign's two (phonemore.mac): [CONNECTING] travels a light along the
+ * way; [OFFLINE] keeps the Mac he paired, dimmed, with an amber mark (never [SEARCH]'s dashed "not paired yet").
+ */
+enum class LinkKind { DIRECT, RELAY, SEARCH, CONNECTING, OFFLINE }
 
 /**
  * MobileScreens.swift LinkPicture: the phone and the Mac side by side, joined by a still line of dots (through the
  * relay's cloud when there is one), with the Mac's name and how it is reached underneath. Nothing moves.
  */
 @Composable
-fun LinkPicture(kind: LinkKind, macName: String = "MacBook Pro", modifier: Modifier = Modifier, status: String? = null, name: String? = null) {
-    val ink = LocalSkyInk.current.low
+fun LinkPicture(kind: LinkKind, macName: String = "MacBook Pro", modifier: Modifier = Modifier, status: String? = null, name: String? = null,
+                working: Boolean = false) {
+    val sky = LocalSkyInk.current
+    val ink = sky.low
     // [status] and [name] let the app say what the lab's three pictures don't (your own relay, a Mac that can't be reached)
     val status = status ?: when (kind) {
         LinkKind.SEARCH -> "Not paired yet"
         LinkKind.RELAY -> "Through the shared relay"
         LinkKind.DIRECT -> "Connected directly"
+        LinkKind.CONNECTING -> "Connecting to your Mac…"
+        LinkKind.OFFLINE -> "Can’t reach your Mac"
     }
     val name = name ?: if (kind == LinkKind.SEARCH) "Your Mac" else macName
     Column(
@@ -61,7 +70,12 @@ fun LinkPicture(kind: LinkKind, macName: String = "MacBook Pro", modifier: Modif
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Disc(FerbIcons.phone, 58.dp, white = false)
-            Dots(if (kind == LinkKind.RELAY) 3 else 6, ink)
+            // while it connects one dot travels along the way (a loader, never an error, PHN-750; the iPhone's the same)
+            when {
+                kind == LinkKind.CONNECTING || (working && kind != LinkKind.RELAY) -> TravellingDots(6, ink)
+                kind == LinkKind.OFFLINE -> Dots(6, ink.copy(alpha = 0.25f))
+                else -> Dots(if (kind == LinkKind.RELAY) 3 else 6, ink)
+            }
             if (kind == LinkKind.RELAY) {
                 Box(Modifier.size(38.dp).background(Ink.black, CircleShape), contentAlignment = Alignment.Center) {
                     FerbIcon(FerbIcons.cloud, 15f, Ink.white)
@@ -77,13 +91,46 @@ fun LinkPicture(kind: LinkKind, macName: String = "MacBook Pro", modifier: Modif
                     }
                     FerbIcon(FerbIcons.laptop, 26f, ink)
                 }
+            } else if (kind == LinkKind.OFFLINE) {
+                Box(Modifier.size(76.dp)) {
+                    Box(Modifier.size(76.dp).background(Ink.white.copy(alpha = 0.55f), CircleShape), contentAlignment = Alignment.Center) {
+                        FerbIcon(FerbIcons.laptop, 30f, Ink.black.copy(alpha = 0.45f))
+                    }
+                    Box(Modifier.align(Alignment.TopEnd).size(27.dp).background(com.ferb.design.LocalFerb.current, CircleShape).padding(2.5.dp)
+                        .background(com.ferb.design.PhoneTone.amber, CircleShape), contentAlignment = Alignment.Center) {
+                        BasicText("!", style = FerbType.style(13f, androidx.compose.ui.text.font.FontWeight.Black, Ink.black))
+                    }
+                }
             } else {
                 Disc(FerbIcons.laptop, 76.dp, white = true)
             }
         }
+        // the Mac's name as a card's headline, how it is reached in the sky's quieter ink, the spinner while it connects
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            PhoneText(name, 24f, FerbType.Semibold, ink)
-            PhoneText(status, 15.5f, FerbType.Medium, ink)
+            PhoneText(name, com.ferb.design.PhoneInk.HEADING, ink)
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                PhoneText(status, com.ferb.design.PhoneInk.NOTE, sky.dim, align = TextAlign.Center)
+                if (working) Spinner(12.dp, sky.dim)
+            }
+        }
+    }
+}
+
+/**
+ * The way while it connects (the redesign's phonemore.mac, the iPhone's LinkPicture): the dots at a third, one lit, the
+ * light moving one dot every 0.22 s with two still beats at the end of each pass. Still (all at a third) with motion
+ * reduced.
+ */
+@Composable
+private fun TravellingDots(count: Int, color: Color) {
+    val lit = if (com.ferb.design.rememberReducedMotion()) null else {
+        val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "way")
+        t.animateFloat(0f, (count + 2).toFloat(), androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween((count + 2) * 220, easing = androidx.compose.animation.core.LinearEasing)), label = "lit")
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        for (i in 0 until count) {
+            Box(Modifier.size(5.dp).graphicsLayer { alpha = run { if (lit != null && lit.value.toInt() - 1 == i) 1f else 0.35f } }.background(color, CircleShape))
         }
     }
 }
@@ -97,7 +144,7 @@ private fun Dots(count: Int, color: Color) {
 
 @Composable
 private fun Disc(icon: ImageVector, size: Dp, white: Boolean) {
-    Box(Modifier.size(size).background(if (white) Ink.white else Ink.black, CircleShape), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size).background(if (white) Ink.white else com.ferb.design.LocalFerb.current, CircleShape), contentAlignment = Alignment.Center) {
         FerbIcon(icon, size.value * 0.4f, if (white) Ink.black else Ink.white)
     }
 }
@@ -107,7 +154,7 @@ private fun Disc(icon: ImageVector, size: Dp, white: Boolean) {
  * digits of PHN-142's pairing). Fixed-width digits so the pairs line up.
  */
 @Composable
-fun PairingCode(code: String, modifier: Modifier = Modifier) {
+fun PairingCode(code: String, modifier: Modifier = Modifier, onFerb: Boolean = false) {
     val pairs = code.filter(Char::isDigit).chunked(2)
     Row(
         modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "Code ${code.toList().joinToString(" ")}" },
@@ -116,12 +163,12 @@ fun PairingCode(code: String, modifier: Modifier = Modifier) {
         for (pair in pairs) {
             Box(
                 Modifier.sizeIn(minWidth = Phone.codeBox, minHeight = Phone.codeBox)
-                    .background(Ink.fill, RoundedCornerShape(Phone.codeCorner)),
+                    .background(if (onFerb) com.ferb.design.PhoneTone.ferbFill else Ink.fill, RoundedCornerShape(Phone.codeCorner)),
                 contentAlignment = Alignment.Center,
             ) {
                 BasicText(
                     pair,
-                    style = FerbType.style(42f, FerbType.Semibold).copy(fontFeatureSettings = "tnum", textAlign = TextAlign.Center),
+                    style = FerbType.style(42f, FerbType.Semibold, if (onFerb) Ink.white else Ink.black).copy(fontFeatureSettings = "tnum", textAlign = TextAlign.Center),
                 )
             }
         }

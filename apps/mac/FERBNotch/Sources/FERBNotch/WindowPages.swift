@@ -1,445 +1,534 @@
 import AppKit
+import Combine
 import SwiftUI
 import NotchCore
+import FerbKit
 
-private func when(_ date: Date?) -> String { date?.formatted(date: .abbreviated, time: .shortened) ?? "" }
-private func words(_ status: String) -> String { status.replacingOccurrences(of: "_", with: " ") }
+// History and Week ahead (the redesign's re.window.history and re.window.week, T-1369): what ended, by day, and what
+// will happen, by day. Their data and actions are the store's (`tasks.list`, `schedules.*`, `reminders.*`).
 
-struct TasksPage: View {
-    @ObservedObject var store: FERBWindowStore
+// MARK: - History
 
-    var body: some View {
-        WindowPage {
-            HStack {
-                WindowSectionLabel(title: "Activity", count: store.tasks.count)
-                Spacer()
-                if store.stopped {
-                    Button("Resume FERB") { Task { await store.resumeEverything() } }
-                } else {
-                    Button("Stop everything") { Task { await store.stopEverything() } }
-                }
-                Button { Task { await store.loadTasks() } } label: {
-                    Image(systemName: "arrow.clockwise")
-                }.help("Refresh tasks").accessibilityLabel("Refresh tasks")
-            }.padding(.bottom, 4)
-            if store.stopped { Text("FERB is stopped").foregroundStyle(.secondary) }
-            if store.tasks.isEmpty { Text("No tasks yet.").foregroundStyle(.secondary) }
-            ForEach(store.tasks) { row in WindowCard { TaskHistoryRowView(row: row, store: store) } }
-            if store.moreTasks { Button("Show older tasks") { Task { await store.loadTasks(more: true) } } }
+/// The requests that ended before today, by the day they ended, newest first.
+enum HistoryDays {
+    struct Day: Identifiable, Equatable {
+        let id: Date
+        let rows: [TaskHistoryRow]
+    }
+
+    static func group(_ tasks: [TaskHistoryRow], now: Date = Date(), calendar: Calendar = .current) -> [Day] {
+        let today = calendar.startOfDay(for: now)
+        var byDay: [Date: [TaskHistoryRow]] = [:]
+        for row in tasks where !PlaceRequest.isOngoing(row) {
+            guard let end = PlaceRequest.ended(row) else { continue }
+            let day = calendar.startOfDay(for: end)
+            if day < today { byDay[day, default: []].append(row) }
+        }
+        return byDay.keys.sorted(by: >).map { day in
+            Day(id: day, rows: (byDay[day] ?? []).sorted {
+                (PlaceRequest.ended($0) ?? .distantPast) > (PlaceRequest.ended($1) ?? .distantPast)
+            })
         }
     }
 }
 
-struct TaskHistoryRowView: View {
+/// History: a ledger of what ended, one line each (its name, what came of it, when), by day; one opens its page. Refresh
+/// reads the list again; Show older tasks reads the next page (`tasks.list` `before`). The lab's search is left out:
+/// FERB has no call that finds requests by their words (`data.search` finds rows of the store's tables).
+struct HistoryBoard: View {
+    @ObservedObject var store: FERBWindowStore
+    @ObservedObject var selection: FERBWindowSelection
+    var now = Date()
+    @State private var showingOlder: Bool
+    @State private var refreshing = false
+
+    init(store: FERBWindowStore, selection: FERBWindowSelection, now: Date = Date(), showingOlder: Bool = false) {
+        self.store = store
+        self.selection = selection
+        self.now = now
+        _showingOlder = State(initialValue: showingOlder)
+    }
+
+    private var days: [HistoryDays.Day] { HistoryDays.group(store.tasks, now: now) }
+    private var loading: Bool { store.answeredAt[.today] == nil && store.tasks.isEmpty && store.problem == nil }
+
+    var body: some View {
+        PlacePage("History", "Everything FERB did, by day. Open one to see its whole story.", trailing: { refresh }) {
+            VStack(alignment: .leading, spacing: Space.l) {
+                WindowNotes(store: store)
+                if loading {
+                    ForEach(0..<2, id: \.self) { index in
+                        PlaceLoadingShelf(title: [190, 140][index]) {
+                            ForEach(0..<3, id: \.self) { row in skeletonRow(row) }
+                        }
+                    }
+                } else {
+                    if days.isEmpty && !store.moreTasks {
+                        PlaceEmptyCard(store.tasks.isEmpty ? "No tasks yet." : "Nothing before today yet.")
+                    }
+                    ForEach(days) { day in
+                        VStack(alignment: .leading, spacing: Space.s) {
+                            PlaceShelfHead(PlaceTime.heading(day.id, now: now))
+                            PlaceLedger {
+                                ForEach(day.rows) { row in
+                                    HistoryRow(row: row) {
+                                        withAnimation(Motion.enter) {
+                                            selection.opened = OpenedRequest(taskID: row.id, from: .history)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        .transition(.arrive)
+                    }
+                    if store.moreTasks {
+                        HStack {
+                            Spacer(minLength: 0)
+                            ActionButton("Show older tasks", phase: showingOlder ? .working("Showing older tasks") : .idle,
+                                         compact: true) {
+                                showingOlder = true
+                                Task {
+                                    await store.loadTasks(more: true)
+                                    showingOlder = false
+                                }
+                            }
+                            Spacer(minLength: 0)
+                        }
+                    }
+                }
+            }
+            .animation(Motion.move, value: days.map(\.id))
+        }
+    }
+
+    /// Today's Refresh, kept: the list is read again.
+    private var refresh: some View {
+        Button {
+            refreshing = true
+            Task {
+                await store.loadTasks()
+                refreshing = false
+            }
+        } label: {
+            Image(systemName: "arrow.clockwise").font(.system(size: 12, weight: .semibold))
+        }
+        .buttonStyle(.ferb(.quiet, compact: true))
+        .disabled(refreshing)
+        .help("Refresh tasks")
+        .accessibilityLabel("Refresh tasks")
+    }
+
+    private func skeletonRow(_ index: Int) -> some View {
+        HStack(spacing: Space.m) {
+            SkeletonRow(title: [170, 220, 150][index % 3], line: [240, 200, 260][index % 3])
+            Spacer()
+            Skeleton(width: 36, height: 9)
+        }
+        .padding(.vertical, Space.s)
+    }
+}
+
+/// One thing FERB did: its name, what came of it in one line (red when it couldn't, quiet when the owner stopped it),
+/// and when it ended. A click opens its page.
+struct HistoryRow: View {
     let row: TaskHistoryRow
-    @ObservedObject var store: FERBWindowStore
-    @State private var open = false
+    let open: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                // T-1055: the heading is the task's short name; opening the row shows the full instruction
-                OpenableHeading(text: row.name.isEmpty ? row.id : row.name, open: $open,
-                                canOpen: !row.goal.isEmpty && row.goal != row.name) { $0.bold().lineLimit(2) }
-                Spacer()
-                Text(row.statusLine).foregroundStyle(.secondary)           // APP-894: "working · 2 of 4"
-            }
-            if open { FullInstruction(text: row.goal) }
-            Text(when(row.createdAt)).font(.caption).foregroundStyle(.secondary)
-            if !row.answer.isEmpty { ExpandableAnswer(text: row.answer, lines: 4).id(row.answer) }
-            HStack {
-                Button("Inspect") { Task { await store.inspect(row) } }
-                if row.isRunning {
-                    Button("Stop") { Task { await store.stop(row) } }
-                } else {
-                    Button("Pass") { Task { await store.setVerdict(row, "pass") } }
-                    Button("Fail") { Task { await store.setVerdict(row, "fail") } }
-                    if let verdict = row.verdict { Text("Your verdict: \(verdict)").foregroundStyle(.secondary) }
+        let end = PlaceRequest.endLine(row)
+        Button(action: open) {
+            HStack(spacing: Space.m) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.name.isEmpty ? row.id : row.name).ink(.strong).lineLimit(1)
+                    Text(end.words).ink(.note, color: end.color).lineLimit(1)
+                }
+                Spacer(minLength: Space.s)
+                if let at = PlaceRequest.ended(row) {
+                    Text(PlaceTime.clock(at)).ink(.caption, .faint).monospacedDigit().frame(minWidth: 44, alignment: .trailing)
                 }
             }
+            .padding(.vertical, Space.s)
+            .contentShape(Rectangle())
         }
-        .padding(.vertical, 4)
+        .buttonStyle(SinkOnly())
+        .pointingHand()
+        .accessibilityLabel((row.name.isEmpty ? row.id : row.name) + ", " + end.words)
     }
 }
 
-struct SchedulesPage: View {
-    @ObservedObject var store: FERBWindowStore
+// MARK: - Week ahead
 
-    var body: some View {
-        WindowPage {
-            WindowSectionLabel(title: "Schedules", count: store.schedules.count)
-            if store.schedules.isEmpty {
-                WindowCard { Text("Ask FERB to do something regularly, like a morning brief every weekday.").foregroundStyle(.secondary) }
-            }
-            ForEach(store.schedules) { schedule in
-                WindowCard { ScheduleCardView(schedule: schedule, store: store) }
-            }
-            WindowSectionLabel(title: "Reminders", count: store.reminders.count).padding(.top, 14)
-            if store.reminders.isEmpty { Text("No reminders waiting.").foregroundStyle(.secondary) }
-            ForEach(store.reminders) { reminder in
-                WindowCard { ReminderRowView(reminder: reminder, store: store) }
+/// One thing that will happen: a schedule's next run, or a reminder or a timer.
+enum WeekThing: Identifiable, Equatable {
+    case schedule(ScheduleRow)
+    case reminder(ReminderRow)
+
+    var id: String {
+        switch self {
+        case .schedule(let row): return "schedule " + row.id
+        case .reminder(let row): return "reminder " + row.id
+        }
+    }
+
+    /// Its next time.
+    var at: Date? {
+        switch self {
+        case .schedule(let row): return row.nextRun
+        case .reminder(let row): return row.at
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .schedule(let row): return row.name.isEmpty ? row.request : row.name
+        case .reminder(let row): return row.name.isEmpty ? row.message : row.name
+        }
+    }
+}
+
+/// The week as one list by day: Today, Tomorrow, the days after, then Later and Paused. Each thing appears once, at
+/// its next time.
+enum WeekDays {
+    struct Day: Identifiable, Equatable {
+        enum Kind: Equatable { case day, later, paused }
+        let id: String
+        let kind: Kind
+        let things: [WeekThing]
+    }
+
+    static func group(schedules: [ScheduleRow], reminders: [ReminderRow], now: Date = Date(),
+                      calendar: Calendar = .current) -> [Day] {
+        let today = calendar.startOfDay(for: now)
+        var dated: [WeekThing] = reminders.map(WeekThing.reminder)
+        var later: [WeekThing] = []
+        var paused: [WeekThing] = []
+        for row in schedules {
+            switch row.state {
+            case "active" where row.nextRun != nil: dated.append(.schedule(row))
+            case "paused": paused.append(.schedule(row))
+            default: later.append(.schedule(row))
             }
         }
+        var days: [Date: [WeekThing]] = [:]
+        for thing in dated {
+            guard let at = thing.at else { later.append(thing); continue }
+            let offset = calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: at)).day ?? 0
+            if offset < 7 { days[max(today, calendar.startOfDay(for: at)), default: []].append(thing) }
+            else { later.append(thing) }
+        }
+        var out: [Day] = days.keys.sorted().map { day in
+            let offset = calendar.dateComponents([.day], from: today, to: day).day ?? 0
+            let title = offset == 0 ? "Today"
+                : offset == 1 ? "Tomorrow · " + PlaceTime.day(day, now: now, calendar: calendar)
+                : PlaceTime.day(day, now: now, calendar: calendar)
+            return Day(id: title, kind: .day, things: (days[day] ?? []).sorted { ($0.at ?? .distantFuture) < ($1.at ?? .distantFuture) })
+        }
+        if !later.isEmpty {
+            out.append(Day(id: "Later", kind: .later, things: later.sorted { ($0.at ?? .distantFuture) < ($1.at ?? .distantFuture) }))
+        }
+        if !paused.isEmpty { out.append(Day(id: "Paused", kind: .paused, things: paused)) }
+        return out
+    }
+
+    /// The first thing still to come, for the page's subtitle: a running timer shows its own countdown, so it isn't it.
+    static func next(_ days: [Day], now: Date = Date()) -> WeekThing? {
+        days.filter { $0.kind != .paused }.flatMap(\.things)
+            .filter { thing in
+                if case .reminder(let row) = thing, row.isTimer { return false }
+                return (thing.at ?? .distantPast) > now
+            }
+            .min { $0.at! < $1.at! }
+    }
+}
+
+/// Week ahead: schedules, reminders and timers by day, each at its next time, with every control the Schedules &
+/// Reminders page had: a schedule's Pause and Resume (its switch) and Cancel, its end, how often it failed in a row and
+/// why; a reminder's or a timer's Cancel. The full instruction opens under its name (T-1055).
+struct WeekBoard: View {
+    @ObservedObject var store: FERBWindowStore
+    var now = Date()
+    /// FERB's answer to the owner's last change of a thing, said in its row (by the thing's id), and the switch as he
+    /// set it until FERB has answered: kept here, as a row moves to another day when it is paused or resumed.
+    @State private var answers: [String: String]
+    @State private var switched: [String: Bool] = [:]
+    @State private var working: Set<String> = []
+    /// A schedule's Cancel asks first: it won't run again (APP-1168).
+    @State private var asking: PlaceConfirmation?
+
+    init(store: FERBWindowStore, now: Date = Date(), answers: [String: String] = [:]) {
+        self.store = store
+        self.now = now
+        _answers = State(initialValue: answers)
+    }
+
+    private var days: [WeekDays.Day] { WeekDays.group(schedules: store.schedules, reminders: store.reminders, now: now) }
+    private var loading: Bool {
+        store.answeredAt[.week] == nil && store.schedules.isEmpty && store.reminders.isEmpty && store.problem == nil
+    }
+
+    var body: some View {
+        PlacePage("Week ahead", subtitle) {
+            VStack(alignment: .leading, spacing: Space.l) {
+                if let problem = store.problem { Problem(problem).textSelection(.enabled).transition(.arrive) }
+                if loading {
+                    ForEach(0..<3, id: \.self) { index in
+                        PlaceLoadingShelf(title: [60, 190, 150][index]) {
+                            ForEach(0..<(index == 1 ? 2 : 1), id: \.self) { row in
+                                HStack(spacing: Space.m) {
+                                    Skeleton(width: 56, height: 10)
+                                    SkeletonRow(title: [180, 220][row], line: [140, 200][row])
+                                    Spacer()
+                                    Skeleton(width: 34, height: 20, radius: 10)
+                                }
+                                .padding(.vertical, Space.s)
+                            }
+                        }
+                    }
+                } else if days.isEmpty {
+                    empty
+                } else {
+                    ForEach(days) { day in
+                        VStack(alignment: .leading, spacing: Space.s) {
+                            PlaceShelfHead(day.id)
+                            PlaceLedger {
+                                ForEach(day.things) { thing in
+                                    WeekRow(thing: thing, kind: day.kind, now: now, answer: answers[thing.id],
+                                            switched: switched[thing.id], working: working.contains(thing.id),
+                                            change: { row, action, on in
+                                                if action == "cancel" {
+                                                    asking = Self.cancelQuestion(row) { change(thing.id, row, action, on) }
+                                                } else {
+                                                    change(thing.id, row, action, on)
+                                                }
+                                            },
+                                            cancel: { row in cancel(thing.id, row) })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .animation(Motion.move, value: days)
+        }
+        .overlay { PlaceConfirmLayer(asking: $asking) }
         // APP-884: a timer set, cancelled or fired, or a run ended elsewhere shows here without reopening the page
         .onReceive(NotificationCenter.default.publisher(for: .ferbSchedulesChanged)) { _ in
             Task { await store.loadSchedules() }
         }
     }
-}
 
-/// A heading the owner can open (T-1055): tapping it shows the item's full instruction below; nothing else does.
-private struct OpenableHeading<Styled: View>: View {
-    let text: String
-    @Binding var open: Bool
-    var canOpen = true
-    let style: (Text) -> Styled
+    /// A schedule's Cancel's question (APP-1168): pausing is the switch beside it, so this is for good.
+    static func cancelQuestion(_ row: ScheduleRow, _ run: @escaping () -> Void) -> PlaceConfirmation {
+        PlaceConfirmation(title: "Cancel “\(row.name.isEmpty ? row.request : row.name)”?",
+                          message: "It won’t run again. To pause it instead, use its switch.",
+                          act: "Cancel schedule", keep: "Keep it") { run() }
+    }
 
-    var body: some View {
-        if canOpen {
-            Button { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    style(Text(text)).multilineTextAlignment(.leading)
-                    Image(systemName: open ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
-                }
-                .contentShape(Rectangle())
+    /// A schedule paused, resumed or cancelled (`schedules.change`): FERB's own line about it is said in its row.
+    private func change(_ id: String, _ row: ScheduleRow, _ action: String, _ on: Bool?) {
+        switched[id] = on
+        working.insert(id)
+        Task {
+            await store.change(row, action)
+            withAnimation(Motion.enter) { answers[id] = store.problem == nil ? store.note : nil }
+            switched[id] = nil
+            working.remove(id)
+        }
+    }
+
+    private func cancel(_ id: String, _ row: ReminderRow) {
+        working.insert(id)
+        Task {
+            await store.cancel(row)
+            working.remove(id)
+        }
+    }
+
+    private var subtitle: String {
+        guard !days.isEmpty else { return "What FERB will do for you, and when." }
+        var words = ""
+        if let next = WeekDays.next(days, now: now), let at = next.at {
+            let today = Calendar.current.isDate(at, inSameDayAs: now)
+            let day = CardTime.day(at, now: now)
+            words = "Next: \(next.title)" + (today ? " at " : ", " + (day == "Tomorrow" ? "tomorrow" : day) + " at ")
+                + PlaceTime.clock(at) + "."
+        }
+        let failing = store.schedules.filter { $0.failures > 0 }.count
+        if failing > 0 {
+            words += (words.isEmpty ? "" : " ") + (failing == 1 ? "One keeps failing." : "\(PlaceCount.words(failing).capitalized) keep failing.")
+        }
+        return words.isEmpty ? "What FERB will do for you, and when." : words
+    }
+
+    private var empty: some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text("Nothing is planned this week.").ink(.title)
+                Text("Ask FERB to do something regularly or to remind you of something, and it appears here on the day it will happen, with a switch to pause it.")
+                    .ink(.body, .dim).fixedSize(horizontal: false, vertical: true)
             }
-            .buttonStyle(.plain)
-            .accessibilityHint(open ? "Hides the full instruction" : "Shows the full instruction")
-        } else {
-            style(Text(text))
+            VStack(alignment: .leading, spacing: Space.s) {
+                Text("For example").ink(.caption, .faint).padding(.leading, Space.xs)
+                PlaceLedger {
+                    ForEach(["“Give me a morning brief every weekday at 8.”", "“Remind me to call Maya at 6.”",
+                             "“Check the flight price every morning and tell me if it drops.”"], id: \.self) { words in
+                        HStack {
+                            Text(words).ink(.body, .dim)
+                            Spacer()
+                        }
+                        .padding(.vertical, Space.s + 2)
+                    }
+                }
+            }
         }
     }
 }
 
-/// The item's full instruction, shown only while the owner has it open (T-1055).
-private struct FullInstruction: View {
-    let text: String
-    var body: some View {
-        Text(text).font(.system(size: 12)).foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-    }
-}
-
-/// A waiting reminder or timer: its short name, when, and (opened) what FERB will tell the owner.
-private struct ReminderRowView: View {
-    let reminder: ReminderRow
-    @ObservedObject var store: FERBWindowStore
+/// One thing in the week at its next time: when, what, how it repeats (or that it happens once), and its control. A
+/// schedule's switch is on while it will run and off while paused, with Cancel beside it; a reminder has Cancel; a
+/// running timer counts down in the timer's orange with its ring and ✕. A schedule that keeps failing says so in red,
+/// with FERB's reason.
+struct WeekRow: View {
+    let thing: WeekThing
+    let kind: WeekDays.Day.Kind
+    var now = Date()
+    /// FERB's answer to the owner's last change of it.
+    var answer: String?
+    /// The switch as the owner set it, until FERB has answered.
+    var switched: Bool?
+    var working = false
+    let change: (ScheduleRow, String, Bool?) -> Void
+    let cancel: (ReminderRow) -> Void
     @State private var open = false
 
     var body: some View {
-        HStack(alignment: .center, spacing: 18) {
-            Image(systemName: reminder.isTimer ? "timer" : "bell").font(.system(size: 17)).foregroundStyle(.white.opacity(0.4))
-            VStack(alignment: .leading, spacing: 7) {
-                OpenableHeading(text: reminder.name, open: $open, canOpen: reminder.hasDetail) {
-                    $0.font(.system(size: 14, weight: .medium))
-                }
-                if open { FullInstruction(text: reminder.message) }
-                if let date = reminder.at {
-                    Label((reminder.isTimer ? "Timer · " : "") + when(date), systemImage: "clock")
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 0)
-            Button("Cancel") { Task { await store.cancel(reminder) } }
-        }
-    }
-}
-
-/// A schedule: its short name and rule; opening it shows its full run instruction (T-1055).
-private struct ScheduleCardView: View {
-    let schedule: ScheduleRow
-    @ObservedObject var store: FERBWindowStore
-    @State private var open = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 14) {
-                VStack(alignment: .leading, spacing: 8) {
-                    OpenableHeading(text: schedule.name, open: $open,
-                                    canOpen: !schedule.request.isEmpty && schedule.request != schedule.name) {
-                        $0.font(.system(size: 16, weight: .semibold)).tracking(-0.2)
-                    }
-                    if open { FullInstruction(text: schedule.request) }
-                    Label(schedule.rule, systemImage: "repeat")
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                Text(schedule.state.capitalized).font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.white.opacity(schedule.state == "active" ? 0.8 : 0.45))
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(.white.opacity(0.06), in: Capsule())
-            }
-            if let last = schedule.lastResult {
-                HStack(alignment: .top, spacing: 7) {
-                    Image(systemName: last.status == "failed" ? "exclamationmark.circle" : (last.status == "done" ? "checkmark.circle" : "clock"))
-                        .padding(.top, 1)
-                    ExpandableAnswer(text: words(last.status).capitalized + " · " + last.answer, lines: 3).id(last.answer)
-                }
-                .font(.system(size: 12)).foregroundStyle(last.status == "failed" ? Color.red.opacity(0.85) : Color.white.opacity(0.5))
-            }
-            if schedule.failures > 0 {
-                Text("Failed \(schedule.failures) time(s) in a row").font(.system(size: 11)).foregroundStyle(.red.opacity(0.85))
-            }
-            HStack(alignment: .center, spacing: 8) {
-                VStack(alignment: .leading, spacing: 5) {
-                    if let next = schedule.nextRun {
-                        Text("Next · " + when(next)).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.67))
-                    }
-                    if let end = schedule.until {
-                        Text("Ends: " + (CountdownTarget.lastDay(of: end).map { "end of " + $0.formatted(date: .abbreviated, time: .omitted) } ?? when(end)))
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer(minLength: 8)
-                ForEach(schedule.actions, id: \.self) { action in
-                    Button(action.capitalized) { Task { await store.change(schedule, action) } }
-                }
-            }
-        }
-    }
-}
-
-struct NoticedPage: View {
-    @ObservedObject var store: FERBWindowStore
-
-    var body: some View {
-        WindowPage {
-            if store.notices.isEmpty { Text("FERB hasn't noticed anything yet.").foregroundStyle(.secondary) }
-            ForEach(store.notices) { n in
-                WindowCard { VStack(alignment: .leading, spacing: 4) {
-                    Text(n.text).textSelection(.enabled)
-                    // Outside text FERB quotes is data, shown as a quote (MP2)
-                    ForEach(Array(n.quotes.enumerated()), id: \.offset) { _, quote in
-                        Text("“\(quote.text)”").italic().foregroundStyle(.secondary).textSelection(.enabled)
-                    }
-                    Text(when(n.at)).font(.caption).foregroundStyle(.secondary)
-                }
-                }
-            }
-        }
-    }
-}
-
-struct MemoryPage: View {
-    @ObservedObject var store: FERBWindowStore
-    var correctMemory: ((String) -> Void)? = nil
-    @State private var forgetting: MemoryRow?
-    @State private var willDelete: [String] = []
-    /// The memory whose project the owner is naming (MEM-443), and the name typed.
-    @State private var scoping: MemoryRow?
-    @State private var projectName = ""
-
-    var body: some View {
-        WindowPage {
-            // MEM-456: the import going on now, as the chat shows it
-            if let live = store.importLive {
-                WindowCard { MemoryImportCardView(card: live, onPage: true).padding(.horizontal, -12).padding(.vertical, -10) }
-                    .transition(.opacity)
-            }
-            Text("Correct a memory by telling FERB in chat. “Not right” stops using it and keeps its history; “Forget” deletes it permanently.")
-                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            MemoryReviewSection(model: store.memoryReview) { await store.loadMemory() }
-            WindowSectionLabel(title: "Always on")
-            Text("Core profile · \(store.coreProfile.usedTokens) of \(store.coreProfile.budgetTokens) tokens")
-                .font(.system(size: 11)).foregroundStyle(.secondary)
-            WindowCard { VStack(alignment: .leading, spacing: 12) {
-                if store.coreProfile.sections.isEmpty { Text("Nothing yet.").foregroundStyle(.secondary) }
-                ForEach(store.coreProfile.sections, id: \.title) { section in
-                    Text(section.title).font(.headline)
-                    ForEach(section.ids, id: \.self) { id in
-                        if let item = store.activeMemory.first(where: { $0.id == id }) { row(item) }
-                    }
-                }
-            } }
-            // MEM-478: paused by the owner: no switches or import controls (what came in stays below)
-            if !store.importPaused { importSection }
-            if let source = store.memoryFilter {
-                Section {
-                    HStack {
-                        Text("Showing what FERB imported from \(MemoryImportSource(rawValue: source)?.title.replacingOccurrences(of: "…", with: "") ?? source)")
-                        Spacer()
-                        Button("Show everything") { store.memoryFilter = nil; Task { await store.loadMemory() } }
+        switch thing {
+        case .reminder(let row) where row.isTimer:
+            TimelineView(.periodic(from: now, by: 1)) { context in
+                line(time: Self.left(row, at: context.date), timeColor: Lamp.orange, title: thing.title,
+                     words: Self.timerWords(row), detail: nil) {
+                    HStack(spacing: Space.s) {
+                        ProgressRing(Self.fraction(row, at: context.date), tint: Lamp.orange, line: 2).frame(width: 14, height: 14)
+                        IconButton("xmark", label: "Cancel the timer", size: 20) { cancel(row) }.disabled(working)
                     }
                 }
             }
-            WindowSectionLabel(title: "Everything FERB remembers").padding(.top, 12)
-            if store.activeMemory.isEmpty { Text("FERB doesn't know anything about you yet.").foregroundStyle(.secondary) }
-            ForEach(store.activeMemory.filter { !$0.inProfile }) { item in WindowCard { row(item) } }
-        }
-        .alert("Forget this for good?", isPresented: Binding(get: { forgetting != nil },
-                                                               set: { if !$0 { forgetting = nil } }),
-               presenting: forgetting) { item in
-            Button("Forget", role: .destructive) { Task { await store.forget(item); forgetting = nil } }
-            Button("Cancel", role: .cancel) { forgetting = nil }
-        } message: { _ in
-            Text(willDelete.isEmpty ? "FERB deletes this memory." : "FERB deletes: " + willDelete.joined(separator: "; "))
-        }
-        .alert("Only in which project?", isPresented: Binding(get: { scoping != nil },
-                                                             set: { if !$0 { scoping = nil } }),
-               presenting: scoping) { item in
-            TextField("Project name", text: $projectName)
-            Button("Save") {
-                let name = projectName.trimmingCharacters(in: .whitespacesAndNewlines)
-                Task { if !name.isEmpty { await store.setScope(item, name) }; scoping = nil; projectName = "" }
+        case .reminder(let row):
+            line(time: time(row.at), timeColor: Tone.textDim, title: thing.title, words: row.repeats.map(Self.sentence) ?? "Once",
+                 detail: row.hasDetail ? row.message : nil) {
+                Button("Cancel") { cancel(row) }.buttonStyle(.ferb(.quiet, compact: true)).disabled(working)
             }
-            Button("Cancel", role: .cancel) { scoping = nil; projectName = "" }
-        } message: { _ in
-            Text("FERB will use this only when you're working on that project.")
-        }
-    }
-
-    /// Import from other assistants: pick a source (an export file or folder for the account exports), read the
-    /// estimate, Start; progress while it runs, Cancel. The facts arrive as FERB's understanding (DMN-6).
-    @ViewBuilder private var importSection: some View {
-        WindowCard { VStack(alignment: .leading, spacing: 12) {
-            WindowSectionLabel(title: "Import from other assistants")
-            // MEM-459: the same two switches as in Settings
-            MemoryImportSwitches(store: store)
-            HStack {
-                Menu("Import from…") {
-                    ForEach(MemoryImportSource.allCases) { source in
-                        Button(source.title) { Task { await choose(source) } }
+        case .schedule(let row):
+            VStack(alignment: .leading, spacing: Space.s) {
+                line(time: time(row.nextRun), timeColor: row.state == "paused" ? Tone.textFaint : Tone.textDim,
+                     title: thing.title, words: scheduleWords(row),
+                     detail: !row.request.isEmpty && row.request != row.name ? row.request : nil,
+                     dimmed: row.state == "paused") {
+                    HStack(spacing: Space.s) {
+                        if ["active", "paused"].contains(row.state) {
+                            let on = switched ?? (row.state == "active")
+                            SavedNote(shown: answer != nil, words: on ? "On" : "Paused")
+                            FerbSwitch(thing.title, isOn: Binding(get: { on }, set: { change(row, $0 ? "resume" : "pause", $0) }))
+                                .disabled(working)
+                        }
+                        Button("Cancel") { change(row, "cancel", nil) }.buttonStyle(.ferb(.quiet, compact: true)).disabled(working)
                     }
                 }
-                .disabled(store.importStatus?.running ?? false)
-                // MEM-466: his coding sessions are read again only when he asks
-                Button(MemoryImportSwitch.bringInWhatsNew) { Task { await store.bringInWhatsNew() } }
-                    .disabled(store.importStatus?.running ?? false)
-                Spacer()
-            }
-            if let estimate = store.importEstimate {
-                Text(estimate.line).font(.caption)
-                HStack {
-                    Button("Start import") { Task { await store.startImport() } }
-                    Button("Cancel") { store.importEstimate = nil }
-                }
-            }
-            // MEM-456: each source's last import, in plain words; the one going on now is the card at the top
-            ForEach(store.importRuns) { run in
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(run.name).font(.caption.weight(.semibold))
-                    Text(run.line).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                }
-            }
-            if store.importStatus?.running ?? false {
-                HStack {
-                    Spacer()
-                    Button("Cancel import") { Task { await store.cancelImport() } }
-                }
-            }
-        } }
-        .task {
-            await store.loadSettings()
-            await store.loadImportStatus()
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                if (store.importStatus?.running ?? false) || store.importLive != nil { await store.loadImportStatus() }
+                if row.failures > 0 { failing(row) }
             }
         }
     }
 
-    private func choose(_ source: MemoryImportSource) async {
-        guard source.needsFile else { await store.estimateImport(source); return }
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.message = "Choose the \(source.title.replacingOccurrences(of: "…", with: "")) file or its unzipped folder"
-        guard AppWindowPresentation.runModal(panel) == .OK, let url = panel.url else { return }
-        await store.estimateImport(source, path: url.path)
+    /// The row's one line: when, what, how, its control; FERB's answer to the last change under it.
+    private func line<Control: View>(time: String, timeColor: Color, title: String, words: String?, detail: String?,
+                                     dimmed: Bool = false, @ViewBuilder control: () -> Control) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.m) {
+            Text(time).ink(.body, color: timeColor).monospacedDigit().frame(width: 70, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                if let detail {
+                    Button { withAnimation(Motion.move) { open.toggle() } } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Text(title).ink(.body, dimmed ? .dim : .primary).multilineTextAlignment(.leading)
+                            Image(systemName: open ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 8, weight: .bold)).foregroundStyle(Tone.textFaint)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .pointingHand()
+                    .accessibilityHint(open ? "Hides the full instruction" : "Shows the full instruction")
+                } else {
+                    Text(title).ink(.body, dimmed ? .dim : .primary)
+                }
+                if let words { Text(words).ink(.caption, .faint).fixedSize(horizontal: false, vertical: true) }
+                if open, let detail {
+                    Text(detail).ink(.caption, .dim).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        .transition(.arrive)
+                }
+                if let answer { Text(answer).ink(.caption, .dim).fixedSize(horizontal: false, vertical: true).transition(.arrive) }
+            }
+            Spacer(minLength: Space.m)
+            control().alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+        }
+        .padding(.vertical, Space.s + 2)
     }
 
-    /// One memory: its words, where it came from, what it is about; Always on / Not always on, Not right (stops using
-    /// it, kept as history), Forget… (asks with the daemon's list first). Correct it by telling FERB.
-    @ViewBuilder private func row(_ item: MemoryRow) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(item.content).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                Text([item.label, item.about].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(.secondary)
+    private func failing(_ row: ScheduleRow) -> some View {
+        let reason = row.lastResult.flatMap { $0.status == "failed" ? PlaceRequest.firstLine($0.answer) : nil } ?? ""
+        return VStack(alignment: .leading, spacing: 2) {
+            Text("Failed \(row.failures) time(s) in a row").ink(.note, color: Lamp.redSoft)
+            if !reason.isEmpty {
+                Text(reason).ink(.note, color: Lamp.redSoft).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
-            if let correctMemory {
-                Button("Correct in chat…") {
-                    correctMemory(item.content)
-                }
-                .buttonStyle(.plain).font(.system(size: 12, weight: .medium))
-            }
-            // MEM-443, MEM-444: what FERB brought in from another assistant: where it applies, and its offer
-            if let line = store.importedLines[item.id] {
-                HStack(spacing: 8) {
-                    Text(line.whereLine).font(.caption).foregroundStyle(.secondary)
-                    Menu("Change") {
-                        Button("Everywhere") { Task { await store.setScope(item, "general") } }
-                        Button("Only in a project…") { projectName = line.scope; scoping = item }
-                    }
-                    .menuStyle(.borderlessButton).fixedSize()
-                }
-                if !line.offerLine.isEmpty {
-                    Text(line.offerLine).font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 8) {
-                        Button("Still on") { Task { await store.answerOffer(item, "open") } }
-                        Button("Done") { Task { await store.answerOffer(item, "done") } }
-                        Button("No thanks") { Task { await store.answerOffer(item, "not interested") } }
-                    }
-                }
-            }
-            HStack(spacing: 8) {
-                // MEM-489: an imported line is never always on, so it offers no Always on
-                if item.offersAlwaysOn {
-                    Button(item.inProfile ? "Not always on" : "Always on") {
-                        Task { await store.setInProfile(item, !item.inProfile) }
-                    }
-                }
-                Button("Not right") { Task { await store.retract(item) } }
-                Button("Forget…") {
-                    Task {
-                        if let list = await store.forgetPreview(item) { willDelete = list; forgetting = item }
-                    }
-                }
-            }
+        }
+        .padding(.leading, 70 + Space.m)
+        .padding(.bottom, Space.s)
+    }
+
+    /// When, in the row's own column: the time on a day of the week, the date further on, the weekday when paused.
+    private func time(_ date: Date?) -> String {
+        guard let date else { return "" }
+        switch kind {
+        case .day: return PlaceTime.clock(date)
+        case .later: return date.formatted(.dateTime.day().month(.abbreviated))
+        case .paused: return date.formatted(.dateTime.weekday(.abbreviated))
         }
     }
-}
 
-private struct AnswerHeight: PreferenceKey {
-    static var defaultValue: [Bool: CGFloat] = [:]
-    static func reduce(value: inout [Bool: CGFloat], nextValue: () -> [Bool: CGFloat]) {
-        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    /// A schedule's rule (FERB's words) and its end, as the Schedules page said it.
+    private func scheduleWords(_ row: ScheduleRow) -> String? {
+        var words = row.rule.isEmpty ? nil : Self.sentence(row.rule)
+        if let end = row.until {
+            let said = "Ends: " + (CountdownTarget.lastDay(of: end).map { "end of " + $0.formatted(date: .abbreviated, time: .omitted) }
+                ?? end.formatted(date: .abbreviated, time: .shortened))
+            words = words.map { $0 + " · " + said } ?? said
+        }
+        return words
     }
-}
 
-/// Keep the compact preview, with an in-place way to read the entire result.
-struct ExpandableAnswer: View {
-    let text: String
-    let lines: Int
-    @State private var expanded = false
-    @State private var truncated = false
+    // MARK: Words and numbers
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(text).lineLimit(expanded ? nil : lines).textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .background(GeometryReader { proxy in
-                    Color.clear.preference(key: AnswerHeight.self, value: [false: proxy.size.height])
-                })
-                .background(alignment: .topLeading) {
-                    Text(text).fixedSize(horizontal: false, vertical: true)
-                        .background(GeometryReader { proxy in
-                            Color.clear.preference(key: AnswerHeight.self, value: [true: proxy.size.height])
-                        })
-                        .hidden().accessibilityHidden(true)
-                }
-            if truncated || expanded {
-                Button(expanded ? "Show less" : "Show full answer") { expanded.toggle() }
-                    .buttonStyle(.plain).font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.8))
-            }
-        }
-        .onPreferenceChange(AnswerHeight.self) { heights in
-            if !expanded, let full = heights[true], let visible = heights[false] { truncated = full > visible + 1 }
-        }
+    static func sentence(_ words: String) -> String { words.prefix(1).uppercased() + words.dropFirst() }
+
+    /// "A 12-minute timer", from when it started and when it ends.
+    static func timerWords(_ row: ReminderRow) -> String {
+        guard let started = row.started, let at = row.at, at > started else { return "Timer" }
+        let seconds = Int(at.timeIntervalSince(started).rounded())
+        if seconds < 60 { return "A \(seconds)-second timer" }
+        if seconds % 3600 == 0 { return "A \(seconds / 3600)-hour timer" }
+        return "A \(Int((Double(seconds) / 60).rounded()))-minute timer"
+    }
+
+    /// What is left of a timer: "6:42", "1:02:03".
+    static func left(_ row: ReminderRow, at now: Date) -> String {
+        let seconds = max(0, Int((row.at ?? now).timeIntervalSince(now).rounded(.up)))
+        let (h, m, s) = (seconds / 3600, seconds % 3600 / 60, seconds % 60)
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+
+    /// How much of a timer has run.
+    static func fraction(_ row: ReminderRow, at now: Date) -> Double {
+        guard let started = row.started, let at = row.at, at > started else { return 0 }
+        return min(1, max(0, now.timeIntervalSince(started) / at.timeIntervalSince(started)))
     }
 }

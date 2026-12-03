@@ -22,7 +22,7 @@ extension IntroController {
             guard case .choice(let id)? = await ask(line) else { return }
             let provider: AccountProvider = id == Pick.accountApple ? .apple : .google
             let done = await signingIn(account, provider)
-            line = done ? IntroCopy.account : IntroCopy.accountFailed(account.line)
+            line = done ? IntroCopy.account : IntroCopy.accountFailed(account.line, provider: provider)
         }
         guard live, let info = account.account else { return }
         let removed = account.removedPhones
@@ -32,6 +32,7 @@ extension IntroController {
     }
 
     /// One sign-in with the waiting line and its Cancel; Cancel (or the tour ending) stops the wait for the browser.
+    /// Until the browser has the sign-in page the pressed button itself says so ("Opening your browser").
     private func signingIn(_ account: AccountSession, _ provider: AccountProvider) async -> Bool {
         final class Outcome { var done: Bool? }
         let outcome = Outcome()
@@ -43,8 +44,10 @@ extension IntroController {
         let since = Date()
         var copied = false
         while true {
-            let picked = await wait(showing: { IntroCopy.accountWaiting(copied: copied).waiting(since: since) },
-                                    until: { outcome.done != nil })
+            let picked = await wait(showing: {
+                account.pendingLink == nil && outcome.done == nil ? IntroCopy.accountOpening(provider)
+                    : IntroCopy.accountWaiting(copied: copied).waiting(since: since)
+            }, until: { outcome.done != nil })
             // Copy link: the sign-in page's address for a browser that didn't open or got lost; the wait goes on.
             guard case .choice(Pick.copyLink)? = picked, outcome.done == nil else { break }
             if let link = account.pendingLink { copyText(link.absoluteString) }
@@ -64,7 +67,9 @@ extension IntroController {
         while live && !Self.connected(setup.ai) {
             guard let picked = await ask(line) else { return }
             let tried = await connect(picked)
-            line = tried ? IntroCopy.signInFailed(setup.aiMessage) : IntroCopy.signIn
+            // Try again goes the same way again (ChatGPT, Claude or a key); the other ways stay beside it
+            let way: String? = { if case .choice(let id) = picked { return id }; return nil }()
+            line = tried ? IntroCopy.signInFailed(setup.aiMessage, retry: way) : IntroCopy.signIn
         }
         guard live else { return }
         await working(IntroCopy.checking(nil)) { await setup.refreshPersona() }
@@ -109,10 +114,19 @@ extension IntroController {
         case Pick.otherWays:
             guard case .choice(let key)? = await ask(IntroCopy.otherWays),
                   let provider = APIProvider.allCases.first(where: { Pick.key($0) == key }) else { return false }
-            // The key goes straight to the Keychain (SetupModel.saveAPIKey); no line ever holds it.
-            guard case .entry(let secret)? = await ask(IntroCopy.pasteKey(provider)) else { return false }
-            await working(IntroCopy.checking(nil)) { await setup.saveAPIKey(provider, key: secret) }
-            return true
+            // The key goes straight to the Keychain (SetupModel.saveAPIKey); no line ever holds it. What can't be a key
+            // (spaces, quotes or other characters) is said in the field before FERB tries it.
+            var keyLine = IntroCopy.pasteKey(provider)
+            while live {
+                guard case .entry(let secret)? = await ask(keyLine) else { return false }
+                guard APIKeyEntry.isStorable(secret) else {
+                    keyLine = IntroCopy.pasteKey(provider, problem: IntroCopy.notStorable)
+                    continue
+                }
+                await working(IntroCopy.checking(nil)) { await setup.saveAPIKey(provider, key: secret) }
+                return true
+            }
+            return false
         default:
             return false
         }

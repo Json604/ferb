@@ -106,7 +106,7 @@ final class MemoryImportTests: XCTestCase {
         XCTAssertNil(homeImportCard(ImportCard(title: "t", rows: [])))
         for (hour, name) in [(12.5, "noon"), (22.5, "night")] {
             let page = PhoneScreen(moment: .lab(hour), glide: false) {
-                HomePage(texts: HomeTexts(greeting: "Hello", subline: ""), away: [], insets: .lab, earlier: L.s("older_available"),
+                HomePage(texts: HomeTexts(greeting: "Hello", subline: ""), back: [], insets: .lab, earlier: L.s("older_available"),
                          live: homeImportCard(card))
             }
             .frame(width: PhoneInsets.labSize.width, height: PhoneInsets.labSize.height)

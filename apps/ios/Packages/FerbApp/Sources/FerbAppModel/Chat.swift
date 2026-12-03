@@ -106,12 +106,16 @@ public enum ChatRow: Equatable, Identifiable {
     /// The memory import's live card at the end of today's chat while one runs (kb MEM-456): live state from the Mac's
     /// status, never an entry of the chat; its notice takes its place when it ends.
     case importProgress(key: String, card: ImportCard)
+    /// A request as one slip (the owner's redesign, kb APP-1161): FERB's rows for one turn of his that became a task,
+    /// gathered by `Requests.group` under his words. Drawn only: `ChatModel.rows` never makes one.
+    case slip(key: String, slip: SlipRow)
 
     public var key: String {
         switch self {
         case .owner(let k, _, _, _), .ferb(let k, _), .line(let k, _, _, _), .small(let k, _, _), .cards(let k, _), .typing(let k),
              .asking(let k, _, _, _, _), .outbox(let k, _), .older(let k, _), .day(let k, _), .withFiles(let k, _), .earlierLink(let k),
-             .rich(let k, _, _, _, _), .answer(let k, _), .notice(let k, _, _, _), .results(let k, _), .importProgress(let k, _):
+             .rich(let k, _, _, _, _), .answer(let k, _), .notice(let k, _, _, _), .results(let k, _), .importProgress(let k, _),
+             .slip(let k, _):
             return k
         case .task(let t):
             return t.key
@@ -350,13 +354,17 @@ public enum ChatModel {
                     out.append(.line(key: "\(r.entry):quote", text: "↩ " + (quote.map(oneLine) ?? "A task from earlier"), quotes: []))
                 }
                 if let said = r.said {
-                    answer(r.entry, said, card: false, hidden: r.hidden, &out, taskId: turn?.taskId, status: nil)
+                    answer(r.entry, said, card: false, hidden: r.hidden, &out, taskId: turn?.taskId, status: nil, resend: resend(turn))
                 } else if r.part == "question", let turn, let q = turn.question {
                     out.append(rich("\(r.entry):q", q))
                     let below = view.items.contains { if case .reply(let x) = $0 { return x.answers == r.answers && x.part == "answer" } else { return false } }
-                    if !below, let a = turn.answer { answer(r.entry, a, card: turn.card != nil, hidden: turn.hidden, &out, taskId: turn.taskId, status: turn.statusWords, gapped: turn.status == gaps) }
+                    if !below, let a = turn.answer {
+                        answer(r.entry, a, card: turn.card != nil, hidden: turn.hidden, &out, taskId: turn.taskId, status: turn.statusWords,
+                               gapped: turn.status == gaps, resend: resend(turn))
+                    }
                 } else if let turn, let a = turn.answer {
-                    answer(r.entry, a, card: turn.card != nil, hidden: turn.hidden, &out, taskId: turn.taskId, status: turn.statusWords, gapped: turn.status == gaps)
+                    answer(r.entry, a, card: turn.card != nil, hidden: turn.hidden, &out, taskId: turn.taskId, status: turn.statusWords,
+                           gapped: turn.status == gaps, resend: resend(turn))
                 }
             case .notice(let n), .reminder(let n):
                 out.append(.notice(key: n.entry, text: n.text, quotes: n.quotes, ui: Present.notice(n.text, quotes: n.quotes.count, cards: n.cards ?? [], hidden: n.hidden)))
@@ -398,7 +406,7 @@ public enum ChatModel {
         if t.card == nil, let c = t.checklist { out.append(.task(checklist(e, t, c, first?.planLine, live))) }
         if let c = t.card {
             out.append(.task(card(e, t, c, first?.planLine, live)))
-            if let a = t.answer { answer("\(e):card", a, card: true, hidden: t.hidden, &out, taskId: t.taskId, status: nil) }
+            if let a = t.answer { answer("\(e):card", a, card: true, hidden: t.hidden, &out, taskId: t.taskId, status: nil, resend: resend(t)) }
         }
         for (i, p) in t.parts.enumerated() where !p.isBlank { out.append(rich("\(e):parts:\(i)", p)) }
         // FERB.app's typing dots while FERB works out its reply, with no words under them: a planning line (a lookup's,
@@ -418,7 +426,7 @@ public enum ChatModel {
                     out.append(.small(key: "\(e):draft", text: "Draft · still responding", amber: false))
                 }
             } else if let a = t.answer {
-                answer(e, a, card: false, hidden: t.hidden, &out, taskId: t.taskId, status: nil)
+                answer(e, a, card: false, hidden: t.hidden, &out, taskId: t.taskId, status: nil, resend: resend(t))
             }
         }
         if let n = live?.replyNotice { out.append(.small(key: "\(e):reply-notice", text: n, amber: false)) }
@@ -433,10 +441,20 @@ public enum ChatModel {
     /// ORCH-651's status: delivered with parts not done, said in amber (FERB.app ConversationTranscript.swift:678-683).
     private static let gaps = "done_with_gaps"
 
+    /// His message a fix may send again (APP-1165): his own turn's words and the quote they carried. Nil for FERB's own
+    /// turn (a task from earlier, a schedule's run), for words that weren't kept, and for a message that carried files:
+    /// a phone sends only its own uploads, never the Mac's files again, and a retry without them is another request.
+    static func resend(_ t: TurnItem?) -> Resend? {
+        guard let t, t.from == "owner", let w = t.words, !w.text.isBlank, w.files.isEmpty else { return nil }
+        return Resend(w.text, replyTo: t.replyTo)
+    }
+
     private static func answer(_ key: String, _ a: AnswerView, card: Bool, hidden: [String], _ out: inout [ChatRow], taskId: String?, status: String?,
-                               gapped: Bool = false) {
-        let ui = Present.answer(a, card: card, hidden: hidden, taskId: taskId)
-        if ui.bubble || !ui.above.isEmpty || !ui.below.isEmpty || !ui.sites.isEmpty || !ui.files.isEmpty || !ui.pages.isEmpty {
+                               gapped: Bool = false, resend: Resend? = nil) {
+        var ui = Present.answer(a, card: card, hidden: hidden, taskId: taskId)
+        // FERB's way out of what stopped it, under the words whatever the answer's status (APP-1165)
+        ui.fix = FixShown.of(a.fix, resend: resend)
+        if ui.bubble || !ui.above.isEmpty || !ui.below.isEmpty || !ui.sites.isEmpty || !ui.files.isEmpty || !ui.pages.isEmpty || ui.fix != nil {
             out.append(.answer(key: "\(key):answer", ui: ui))
         }
         if let w = status ?? ui.statusWords { out.append(.small(key: "\(key):status", text: w, amber: status != nil ? gapped : a.status == gaps)) }
@@ -452,6 +470,9 @@ public enum ChatModel {
                 .filter { !$0.isEmpty }.joined(separator: "\n")
         case .notice(_, let text, _, _): return text
         case .task(let t): return t.headline + "\n" + t.parts.map(\.title).joined(separator: "\n")
+        case .slip(_, let s):
+            return ([s.request.title] + [s.task.map { words(.task($0)) }].compactMap { $0 } + s.outcome.map(words) + s.foot.map(words))
+                .filter { !$0.isEmpty }.joined(separator: "\n")
         case .importProgress(_, let c):
             return ([c.title] + c.rows.flatMap { r in [c.rows.count > 1 ? r.name : "", r.line, r.count, r.foundLine, r.detail, r.note] })
                 .filter { !$0.isEmpty }.joined(separator: "\n")
@@ -521,6 +542,7 @@ public enum ChatModel {
         if let chosen = row.chosen { p.notes.append(PartNote(text: "You chose " + chosen, tone: .dim)) }
         if let q = row.question, display == "needsYou" || display == "paused" { p.notes.append(PartNote(text: q.text, tone: .dim)) }
         p.updated = display == "updated"
+        p.display = display
         return p
     }
 

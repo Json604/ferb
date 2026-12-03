@@ -30,14 +30,14 @@ import org.robolectric.annotation.Config
 class BarLayoutTest {
     @get:Rule val compose = createComposeRule()
 
-    /** "Chat" as the bar measures it (15, semibold) at each font scale (one composition per test). */
+    /** "Chat" as the bar measures it (the redesign's label: 14, semibold) at each font scale (one composition per test). */
     private fun chatNames(vararg fontScales: Float): List<Dp> {
         val out = ArrayList<Dp>()
         compose.setContent {
             for (scale in fontScales) {
                 CompositionLocalProvider(LocalDensity provides Density(1f, scale)) {
                     val m = rememberTextMeasurer()
-                    out += m.measure(PhoneTab.CHAT.title, FerbType.style(15f, FerbType.Semibold)).size.width.dp
+                    out += m.measure(PhoneTab.CHAT.title, FerbType.role(PhoneInk.LABEL, androidx.compose.ui.graphics.Color.Black)).size.width.dp
                 }
             }
         }
@@ -105,5 +105,18 @@ class BarLayoutTest {
         assertEquals(BarFit.NORMAL, barLayout(room(412), big, 2).fit)
         assertEquals(BarFit.FOLDED, barLayout(room(320), big, 2).fit)
         assertEquals(BarFit.CONTRACTED, barLayout(room(300), bigger, 2).fit)
+    }
+
+    /** At 360, the common Android width, nothing folds and the other tabs keep about 41 (PHN-801, PHN-825); at 375 about 45. */
+    // decision: PHN-801, PHN-825
+    @Test
+    fun at_360_nothing_folds() {
+        val name = chatName(1f)
+        val at360 = barLayout(room(360), name, 2)
+        assertEquals(BarFit.NORMAL, at360.fit)
+        assertTrue("about 41 at 360: ${at360.tabWidth}", at360.tabWidth.value in 39f..43f)
+        val at375 = barLayout(room(375), name, 2)
+        assertTrue("about 44 at 375: ${at375.tabWidth}", at375.tabWidth.value in 43f..46f)
+        assertEquals(Phone.tabMinWidth, barLayout(room(393), name, 2).tabWidth)
     }
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import FerbKit
 
 /// A chat bubble with its tail at the lower left, drawn as one outline: the temporary chat's icon strokes it dashed
 /// (the same shape on the Mac and both phones).
@@ -36,9 +37,9 @@ struct DashedBubbleGlyph: View {
 
     var body: some View {
         ZStack {
-            if on { DashedBubbleShape().fill(Palette.chatBlue.opacity(0.85)) }
+            if on { DashedBubbleShape().fill(Lamp.blue) }
             DashedBubbleShape()
-                .stroke(on ? Color.white : Color.white.opacity(0.65),
+                .stroke(on ? Color.white : Tone.textDim,
                         style: StrokeStyle(lineWidth: 1.4, lineCap: .round, dash: [2.6, 2.2]))
         }
         .frame(width: size, height: size * 0.9)
@@ -50,15 +51,25 @@ struct DashedBubbleGlyph: View {
 /// off").
 struct TemporaryChatButton: View {
     @ObservedObject var model: NotchModel
+    @State private var hovered = false
 
     var body: some View {
         let on = model.inTemporaryChat
-        Button(action: model.toggleTemporaryChat) {
-            DashedBubbleGlyph(on: on)
-                .frame(width: 26, height: 26)
-                .contentShape(Rectangle())
+        Button(action: model.tapTemporaryChat) {
+            // the kit's round control: brightens under the pointer; while FERB starts or ends it, its own spinner
+            ZStack {
+                if model.temporaryToggling { Spinner(size: 11, color: Tone.textDim).transition(.swap) }
+                else { DashedBubbleGlyph(on: on, size: 15).transition(.swap) }
+            }
+            .frame(width: 24, height: 24)
+            .background(Tone.text.opacity(hovered ? 0.10 : 0), in: Circle())
+            .frame(width: 26, height: 26)
+            .contentShape(Circle().inset(by: -2))
+            .animation(Motion.quick, value: model.temporaryToggling)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SinkOnly())
+        .ferbHover(pointing: true, label: "temporary") { hovered = $0 }
+        .animation(Motion.hover, value: hovered)
         .disabled(model.temporaryToggling)
         .help(on ? NotchModel.endTemporaryChatLabel : NotchModel.temporaryChatLabel)
         .accessibilityLabel(on ? NotchModel.endTemporaryChatLabel : NotchModel.temporaryChatLabel)
@@ -72,11 +83,11 @@ struct TemporaryChatBanner: View {
         HStack(spacing: 6) {
             DashedBubbleGlyph(on: true, size: 11)
             Text(NotchModel.temporaryChatBanner)
-                .font(.system(size: 11, weight: .medium))
+                .ink(.label)
                 .lineLimit(1).minimumScaleFactor(0.75)
             Spacer(minLength: 0)
         }
-        .foregroundStyle(Palette.ink)
+        .frame(minHeight: Metric.controlCompact)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(NotchModel.temporaryChatBanner)
     }

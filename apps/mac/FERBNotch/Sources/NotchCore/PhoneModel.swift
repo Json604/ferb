@@ -994,17 +994,17 @@ public enum PhoneWords {
     /// A daemon error in plain words: FERB not running says so (its own words), an older service says it can't yet.
     public static func daemonProblem(_ error: Error) -> String {
         if let rpc = error as? DaemonRPCError, rpc.code == PhoneCodes.noSuchMethod { return serviceTooOld }
-        return error.localizedDescription
+        return ErrorWords.shown(error, otherwise: ErrorWords.noAnswer)
     }
 
     /// A link error in plain words: the helper's own message without its code, or that it isn't answering.
     public static func linkProblem(_ error: Error) -> String {
         if let service = error as? PhoneServiceError { return service.localizedDescription }
-        guard let rpc = error as? DaemonRPCError else { return error.localizedDescription }
+        guard let rpc = error as? DaemonRPCError else { return ErrorWords.shown(error, otherwise: linkNotAnswering) }
         switch rpc {
         case .unavailable, .disconnected: return linkNotAnswering
         case .remote(let message, _): return linkMessage(message, allow: nil) ?? linkNotAnswering
-        default: return rpc.localizedDescription
+        default: return ErrorWords.shown(rpc, otherwise: linkNotAnswering)
         }
     }
 

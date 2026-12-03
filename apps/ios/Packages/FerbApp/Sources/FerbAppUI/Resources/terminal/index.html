@@ -49,6 +49,12 @@
     (function () {
       let currentFontSize = 12;
       let fixedCols = null; // null = auto-fit phone width; number = preserve Mac width
+      // Mac Width keeps the Mac's rows as well as its columns: Claude Code and other full-screen programs place
+      // their lines by row number (ESC[H, ESC[54B, ESC[55;44H), so a screen with fewer rows than the Mac's draws
+      // every line they redraw in the wrong place (the owner's gap, 2026-12-03). The page scrolls over it instead.
+      let fixedRows = null;
+      // the owner's finger was on the terminal just now: the page doesn't scroll itself to the cursor
+      let touchedUntil = 0;
 
       const term = new Terminal({
         fontFamily: "Menlo, ui-monospace, 'JetBrains Mono', 'Droid Sans Mono', monospace, 'Apple Symbols', 'Noto Sans Symbols 2', 'Noto Sans Symbols', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif",
@@ -113,18 +119,40 @@
         try {
           if (fixedCols && fixedCols > 0) {
             const dims = fitAddon.proposeDimensions();
-            const rows = (dims && dims.rows) ? Math.max(10, dims.rows) : 28;
+            const rows = (fixedRows && fixedRows > 0) ? fixedRows : ((dims && dims.rows) ? Math.max(10, dims.rows) : 28);
             const charWidth = Math.max(6, currentFontSize * 0.62);
             container.style.width = Math.ceil(fixedCols * charWidth + 24) + 'px';
+            container.style.height = fixedRows ? 'auto' : '100%';
+            wrap.style.overflowY = fixedRows ? 'auto' : 'hidden';
             term.resize(fixedCols, rows);
+            showCursor();
           } else {
             container.style.width = '100%';
+            container.style.height = '100%';
+            wrap.style.overflowY = 'hidden';
+            wrap.scrollTop = 0;
             fitAddon.fit();
           }
           if (window.AndroidBridge && (forceNotify || !fixedCols)) {
             window.AndroidBridge.onTerminalResize(term.cols, term.rows);
           }
         } catch (e) {}
+      }
+
+      // Mac Width's screen is taller than the phone's: the row with the cursor stays in sight as the program draws
+      function showCursor() {
+        if (!fixedRows || Date.now() < touchedUntil) return;
+        const screen = container.querySelector('.xterm-screen');
+        const buf = term.buffer.active;
+        if (!screen || buf.viewportY !== buf.baseY) return;
+        const cell = screen.offsetHeight / term.rows;
+        if (!(cell > 0)) return;
+        const top = container.offsetTop + buf.cursorY * cell;
+        if (top < wrap.scrollTop) {
+          wrap.scrollTop = Math.max(0, top - cell);
+        } else if (top + cell > wrap.scrollTop + wrap.clientHeight) {
+          wrap.scrollTop = top + 2 * cell - wrap.clientHeight;
+        }
       }
 
       let resizeTimer = null;
@@ -145,6 +173,7 @@
       let tapMoved = false;
 
       wrap.addEventListener('touchstart', (e) => {
+        touchedUntil = Date.now() + 2500;
         if (e.touches.length === 2) {
           altSwipeY = null;
           tapStartX = null;
@@ -167,6 +196,7 @@
       }, { passive: true });
 
       wrap.addEventListener('touchmove', (e) => {
+        touchedUntil = Date.now() + 2500;
         if (e.touches.length === 1 && tapStartX !== null) {
           const moveDist = Math.hypot(e.touches[0].clientX - tapStartX, e.touches[0].clientY - tapStartY);
           if (moveDist > 12) {
@@ -225,7 +255,7 @@
         },
         writeB64: function (b64) {
           if (!b64) return;
-          term.write(b64ToUint8Array(b64));
+          term.write(b64ToUint8Array(b64), showCursor);
         },
         setFontSize: function (sz) {
           currentFontSize = Math.max(8, Math.min(20, sz));
@@ -237,12 +267,16 @@
           term.options.fontSize = currentFontSize;
           recomputeFit(true);
         },
-        setFixedCols: function (colsOrZero) {
+        // Mac Width: the Mac's columns and rows (0, 0 fits the phone again)
+        setFixedSize: function (colsOrZero, rowsOrZero) {
           fixedCols = (colsOrZero && colsOrZero > 0) ? colsOrZero : null;
+          fixedRows = (fixedCols && rowsOrZero && rowsOrZero > 0) ? rowsOrZero : null;
           recomputeFit(true);
         },
         scrollToBottom: function () {
           term.scrollToBottom();
+          touchedUntil = 0;
+          showCursor();
         },
         fitNow: function () {
           recomputeFit(true);

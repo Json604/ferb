@@ -149,6 +149,36 @@ class InsomniaTest {
         assertTrue("no prompt for any of them", signers.isEmpty())
     }
 
+    /**
+     * Ending Keep my Mac working asks first only while a task runs (the Mac's own count): the Mac may sleep and the task
+     * stop (APP-1168). Keep it on ends nothing; Turn off ends it. With nothing running it ends at once.
+     */
+    // decision: APP-1168, APP-980
+    @Test
+    fun ending_it_while_a_task_runs_asks_first() {
+        phone.insomnia = on().copy(working = 2u)
+        phone.status = status(phone.insomnia)
+        val vm = vm()
+        vm.ask(Ask.EndInsomnia)
+        assertEquals(Sheet.Confirming(Ask.EndInsomnia), vm.sheet.value)
+        vm.show(null)
+        assertTrue("insomnia-end" !in phone.calls)
+        assertTrue(vm.ui.value.status!!.insomnia!!.on)
+        vm.ask(Ask.EndInsomnia)
+        vm.confirmed(Ask.EndInsomnia)
+        assertNull(vm.sheet.value)
+        assertTrue("insomnia-end" in phone.calls)
+        assertFalse(vm.ui.value.status!!.insomnia!!.on)
+        // nothing running: no question
+        phone.calls.clear()
+        phone.insomnia = on().copy(working = 0u)
+        phone.status = status(phone.insomnia)
+        val idleVm = vm()
+        idleVm.ask(Ask.EndInsomnia)
+        assertNull(idleVm.sheet.value)
+        assertTrue("insomnia-end" in phone.calls)
+    }
+
     /** How it ended is the Mac's alert on every device (kb APP-1108, APP-1109): the app adds no note of its own. */
     // decision: APP-980, APP-1152
     @Test
@@ -224,6 +254,27 @@ class InsomniaTest {
         started()
         macSays(on(touched))
         assertEquals(1, mine.size)
+    }
+
+    /**
+     * The cover down says he can lock his Mac from here: its warning carries Lock my Mac, answered from the notification
+     * as the notice's is (APP-1165); the other warnings keep a tap that opens the app.
+     */
+    // decision: APP-1165, APP-981, PHN-860
+    @Test
+    fun the_cover_down_warning_offers_lock_my_mac() {
+        shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        session.foreground(false)
+        started()
+        val down = InsomniaWarning("w-3", Notifier.SHIELD_DOWN, "The cover over your Mac's screen is down; you can lock your Mac from here.", null)
+        macSays(on(warnings = listOf(down)))
+        val w = mine.single()
+        assertEquals(listOf("Lock my Mac"), w.actions.map { it.title.toString() })
+        val lock = shadowOf(w.actions[0].actionIntent)
+        assertTrue(lock.isBroadcastIntent)
+        assertEquals(InsomniaReceiver.LOCK, lock.savedIntent.action)
+        assertEquals("w-3", lock.savedIntent.getStringExtra(InsomniaReceiver.NOTICE))
+        assertTrue(lock.savedIntent.getBooleanExtra(InsomniaReceiver.WARNING, false))
     }
 
     // decision: APP-981

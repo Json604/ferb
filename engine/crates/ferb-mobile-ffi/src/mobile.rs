@@ -1060,6 +1060,62 @@ impl Mobile {
         })
     }
 
+    /// A fix's place on the Mac (APP-1165, `setup.open_place`): one of FERB's named System Settings panes (`pane`),
+    /// or a tab of FERB's Settings (`tab`, `page`). Signed by `signer` (PHN-117). Network and the prompt.
+    pub fn open_place(
+        &self,
+        pane: Option<String>,
+        tab: Option<String>,
+        page: Option<String>,
+        signer: Arc<dyn Signer>,
+    ) -> Result<(), FerbError> {
+        guard(|| {
+            Ok(self.core()?.open_place(
+                pane.as_deref(),
+                tab.as_deref(),
+                page.as_deref(),
+                signer_of(signer),
+            )?)
+        })
+    }
+
+    /// A fix's other service (APP-1165, `runtimes.use`): `runtime` for `roles` from now on. Signed by `signer`.
+    /// Network and the prompt.
+    pub fn use_runtime(
+        &self,
+        runtime: String,
+        roles: Vec<String>,
+        signer: Arc<dyn Signer>,
+    ) -> Result<(), FerbError> {
+        guard(|| {
+            Ok(self
+                .core()?
+                .use_runtime(&runtime, &roles, signer_of(signer))?)
+        })
+    }
+
+    /// A fix's browser profile (APP-1165): opened on the Mac at FERB's extension (`setup.browser_open`), or paired
+    /// (`setup.browser_pair`) when `pair`. Signed by `signer`. None when it was done; else the Mac's own words for why
+    /// not, for the toast. Network and the prompt.
+    pub fn open_browser(
+        &self,
+        browser: String,
+        folder: String,
+        pair: bool,
+        signer: Arc<dyn Signer>,
+    ) -> Result<Option<String>, FerbError> {
+        guard(|| {
+            Ok(self
+                .core()?
+                .open_browser(&browser, &folder, pair, signer_of(signer))?)
+        })
+    }
+
+    /// Lifts FERB's stop (`stop.lift`): only on the owner's own press. Signed by `signer`. Network and the prompt.
+    pub fn lift_stop(&self, signer: Arc<dyn Signer>) -> Result<(), FerbError> {
+        guard(|| Ok(self.core()?.lift_stop(signer_of(signer))?))
+    }
+
     /// One saved secret's value for its card (`secrets.show`, GATE-634): signed by `signer` after the phone's own
     /// prompt. Held by the app only while the card shows it, stored nowhere. Network and the prompt.
     pub fn show_secret(

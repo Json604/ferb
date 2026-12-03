@@ -11,8 +11,10 @@ let package = Package(
     ],
     targets: [
         .target(name: "NotchCore"),
+        // The design kit (T-1369): the redesign lab's FerbKit, FERB.app's one set of tokens, motion, glass and controls.
+        .target(name: "FerbKit"),
         .target(name: "AudioCapture"),
-        .executableTarget(name: "FERBNotch", dependencies: ["NotchCore", "AudioCapture",
+        .executableTarget(name: "FERBNotch", dependencies: ["NotchCore", "FerbKit", "AudioCapture",
                                                             .product(name: "Sparkle", package: "Sparkle")],
                           resources: [.copy("Resources/ferb-mark.svg"), .copy("Resources/Sounds")],
                           // The intro playground (Sources/FERBNotch/Playground, PLAYGROUND.md) is compiled into debug
@@ -23,7 +25,7 @@ let package = Package(
         .executableTarget(name: "SettingsKeyScan", path: "Tools/SettingsKeyScan"),
         .plugin(name: "SettingsKeysPlugin", capability: .buildTool(), dependencies: ["SettingsKeyScan"],
                 path: "Plugins/SettingsKeysPlugin"),
-        .testTarget(name: "NotchCoreTests", dependencies: ["NotchCore", "FERBNotch", "AudioCapture"],
+        .testTarget(name: "NotchCoreTests", dependencies: ["NotchCore", "FerbKit", "FERBNotch", "AudioCapture"],
                     // Archives as released builds saved them (APP-801, STORE-403), read from the test bundle
                     resources: [.copy("Fixtures")],
                     swiftSettings: [.define("FERB_PLAYGROUND", .when(configuration: .debug))],

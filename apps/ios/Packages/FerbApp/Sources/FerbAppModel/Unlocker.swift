@@ -11,6 +11,10 @@ public enum Why: Sendable, CaseIterable {
     case secret
     /// Opening Terminal (PHN-857: "as a saved secret does"): the Mac's signed `pty.open`, the Face ID key where it has one.
     case terminal
+    /// A fix that opens a settings window on the Mac (APP-1165): the Mac's signed `setup.open_place`.
+    case openPlace
+    /// A fix that opens a browser profile on the Mac at FERB's extension (APP-1165): signed `setup.browser_open`/`_pair`.
+    case browser
 
     public var subtitleKey: String {
         switch self {
@@ -23,6 +27,8 @@ public enum Why: Sendable, CaseIterable {
         case .lockOff: "prompt_lock_off_subtitle"
         case .secret: "prompt_secret_subtitle"
         case .terminal: "prompt_terminal_subtitle"
+        case .openPlace: "prompt_open_place_subtitle"
+        case .browser: "prompt_browser_subtitle"
         }
     }
 

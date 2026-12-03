@@ -68,6 +68,54 @@ final class TranscriptJumpTests: XCTestCase {
         XCTAssertEqual(stuck.jump(unseen: false, pill: nil, at: t0.addingTimeInterval(1.2)), .latest)
     }
 
+    /// The follow rules behind the chat's end: the owner's message goes to the end whatever he did; the chat's own rows
+    /// taking or giving room never count as his scrolling; FERB's glide to the end never stops the following on the way.
+    // decision: APP-1170, APP-722, APP-1148
+    func testTheOwnersMessageGoesToTheEndAndRoomChangesAreNeverHisScrolling() {
+        var follow = TranscriptFollow()
+        follow.observe(offset: 700, contentHeight: 1000, viewport: 300, at: t0)
+        follow.observe(offset: 200, contentHeight: 1000, viewport: 300, at: t0.addingTimeInterval(1))
+        XCTAssertFalse(follow.following, "he scrolled up")
+        let sent = TranscriptScrollRequest(target: TranscriptTarget.entry(UUID()), reason: .sent, generation: 1,
+                                           revealing: false)
+        XCTAssertEqual(follow.decide(sent, target: nil, viewport: 300, reduceMotion: false, at: t0.addingTimeInterval(2)),
+                       .end(animated: true), "his message: the end, even right after he scrolled")
+        XCTAssertEqual(follow.decide(sent, target: nil, viewport: 300, reduceMotion: true, at: t0), .end(animated: false))
+
+        // at the end, following: the view getting shorter (the work row, a question's band) pins it to the end again
+        var room = TranscriptFollow()
+        room.observe(offset: 700, contentHeight: 1000, viewport: 300, at: t0)
+        XCTAssertTrue(room.observe(offset: 700, contentHeight: 1000, viewport: 260, at: t0.addingTimeInterval(1)),
+                      "a shorter view at the end keeps the end")
+        room.scrolledByFERB(at: t0.addingTimeInterval(1), settle: 0.1, toEnd: true)      // the transcript pins it there
+        room.observe(offset: 740, contentHeight: 1000, viewport: 260, at: t0.addingTimeInterval(1.05))
+        XCTAssertNil(room.ownerScrolledAt, "neither change was the owner's scrolling")
+        XCTAssertTrue(room.following)
+
+        // FERB's glide to the end: its frames on the way never stop the following, nor count as the owner's
+        var glide = TranscriptFollow()
+        glide.observe(offset: 100, contentHeight: 1000, viewport: 300, at: t0)
+        glide.observe(offset: 50, contentHeight: 1000, viewport: 300, at: t0.addingTimeInterval(1))
+        let scrolledAt = glide.ownerScrolledAt
+        glide.follow()
+        glide.scrolledByFERB(at: t0.addingTimeInterval(2), settle: 0.6, toEnd: true)
+        glide.observe(offset: 400, contentHeight: 1000, viewport: 300, at: t0.addingTimeInterval(2.1))
+        XCTAssertTrue(glide.following, "on the way down it still follows")
+        XCTAssertTrue(glide.observe(offset: 400, contentHeight: 1100, viewport: 300, at: t0.addingTimeInterval(2.2)),
+                      "what grows on the way is followed")
+        glide.observe(offset: 800, contentHeight: 1100, viewport: 300, at: t0.addingTimeInterval(2.35))
+        XCTAssertTrue(glide.following)
+        XCTAssertEqual(glide.ownerScrolledAt, scrolledAt, "none of the glide's frames was the owner's")
+
+        // the owner scrolling up while it glides: his
+        var away = TranscriptFollow()
+        away.observe(offset: 100, contentHeight: 1000, viewport: 300, at: t0)
+        away.scrolledByFERB(at: t0, settle: 0.6, toEnd: true)
+        away.observe(offset: 500, contentHeight: 1000, viewport: 300, at: t0.addingTimeInterval(0.1))
+        away.observe(offset: 380, contentHeight: 1000, viewport: 300, at: t0.addingTimeInterval(0.2))
+        XCTAssertFalse(away.following, "a move up on the way down is the owner's: no longer following")
+    }
+
     // MARK: - The real chat body, offscreen
 
     /// The chat body as the notch and the window host it, a long day's chat: at the end no control; scrolled up the
@@ -101,7 +149,8 @@ final class TranscriptJumpTests: XCTestCase {
             XCTAssertTrue((0..<30).contains(foot), "\(place): just above the composer (\(foot) pt over the chat's foot)")
             try shot(host, "\(place)-scrolled-up.png")
 
-            // something arrives below while he is up: words beside the arrow
+            // something arrives below while he is up (a turn another device sent: never this Mac's composer, whose own
+            // messages go to the end, APP-1170): words beside the arrow
             model.conversation.begin(id: UUID(), request: "And which of them open on Sunday?", sources: [])
             try await settleLong(host, probe)
             let words = try XCTUnwrap(control(in: host), "\(place): something new below")
@@ -134,6 +183,128 @@ final class TranscriptJumpTests: XCTestCase {
             XCTAssertNil(control(in: host), "\(place): at the end again, no control")
             withExtendedLifetime(window) {}
         }
+    }
+
+    // MARK: - Sending, arrivals and the arrow (owner 2026-12-03)
+
+    /// Owner 2026-12-03: "when i enter a message in mac ap then it deosnt auto scrill to down. it used ot but notafter
+    /// the scroll on arrow click feature". A message he sends here takes the chat to its end and shows it: at the end
+    /// (the window's work row and the composer give their room back as it goes, and the end stays in view), and
+    /// scrolled up (where it showed "New message" instead). From there FERB's next words are followed.
+    // decision: APP-1170, APP-722, APP-1148
+    func testTheOwnersMessageTakesTheChatToItsEndWhereverHeWas() async throws {
+        for inWindow in [false, true] {
+            let place = inWindow ? "window" : "notch"
+            let (model, host, scroll, window) = try await longChat(inWindow: inWindow)
+            XCTAssertLessThanOrEqual(gap(scroll), 1, "\(place): opens at the end")
+
+            model.session.draft = "Which of them open on Sunday?"
+            model.startWork()
+            try await settleLong(host, probe)
+            XCTAssertLessThanOrEqual(gap(scroll), 1, "\(place): sent at the end, the end stays in view")
+
+            // a long draft (the window's composer grows into the chat), sent
+            model.session.draft = (1...6).map { "Line \($0) of a long message that wraps in the composer" }
+                .joined(separator: "\n")
+            try await settleLong(host, probe)
+            XCTAssertLessThanOrEqual(gap(scroll), 1, "\(place): the composer growing keeps the end in view")
+            model.startWork()
+            try await settleLong(host, probe)
+            XCTAssertLessThanOrEqual(gap(scroll), 1, "\(place): a long message sent at the end")
+
+            scrollUp(scroll, by: 900)
+            try await settleLong(host, probe)
+            XCTAssertNotNil(control(in: host), "\(place): scrolled up, the arrow")
+            model.session.draft = "And on Monday?"
+            model.startWork()
+            try await settleLong(host, probe)
+            XCTAssertLessThanOrEqual(gap(scroll), 1, "\(place): sent while scrolled up, the chat is at its end")
+            XCTAssertNil(control(in: host), "\(place): no arrow and no \"New message\" for his own message")
+
+            model.conversation.addNotice(id: "after-send", text: "The museum opens at ten on Sundays.")
+            try await settleLong(host, probe)
+            XCTAssertLessThanOrEqual(gap(scroll), 1, "\(place): FERB's next words are followed")
+            withExtendedLifetime(window) {}
+        }
+    }
+
+    /// FERB's news while the owner reads further up never moves him: the arrow says something is new; a click takes him
+    /// to the end, and from there the newest is followed again.
+    // decision: APP-1170, APP-1148, APP-722
+    func testNewsWhileScrolledUpStaysPutAndTheArrowResumesFollowing() async throws {
+        for inWindow in [false, true] {
+            let place = inWindow ? "window" : "notch"
+            let (model, host, scroll, window) = try await longChat(inWindow: inWindow)
+            scrollUp(scroll, by: 900)
+            try await settleLong(host, probe)
+            let reading = scroll.contentView.bounds.minY
+            model.conversation.addNotice(id: "while-up", text: "Your parcel was delivered.")
+            try await settleLong(host, probe)
+            XCTAssertEqual(scroll.contentView.bounds.minY, reading, accuracy: 0.5, "\(place): the view stays where he reads")
+            let arrow = try XCTUnwrap(control(in: host), "\(place): the way back to the latest")
+            XCTAssertNotNil(arrow.title, "\(place): it says something is new")
+
+            arrow.press()
+            try await settleLong(host, probe)
+            XCTAssertLessThanOrEqual(gap(scroll), 1, "\(place): the arrow took him to the end")
+            XCTAssertNil(control(in: host), "\(place): at the end, no arrow")
+            model.conversation.addNotice(id: "after-arrow", text: "The parcel is at your door.")
+            try await settleLong(host, probe)
+            XCTAssertLessThanOrEqual(gap(scroll), 1, "\(place): following again after the arrow")
+            XCTAssertNil(control(in: host), "\(place): still no arrow")
+            withExtendedLifetime(window) {}
+        }
+    }
+
+    /// A question docked on the composer: its band takes the chat's room without hiding the newest lines, and the
+    /// owner's answer takes the chat to its end, as a message he sends does.
+    // decision: APP-1170, APP-1161, APP-722
+    func testADockedQuestionKeepsTheEndAndItsAnswerTakesTheChatThere() async throws {
+        for inWindow in [false, true] {
+            let place = inWindow ? "window" : "notch"
+            let (model, host, scroll, window) = try await longChat(inWindow: inWindow)
+            model.receiveBusEvent(["topic": "approval.requested", "data": [
+                "approval_id": "q-seat", "kind": "owner_question", "capability": "owner.ask", "from_task": true,
+                "reason": "Window or aisle?", "options": ["Window", "Aisle"]] as [String: Any]])
+            try await settleLong(host, probe)
+            let question = try XCTUnwrap(model.dockedQuestion, "\(place): the question is on the composer")
+            XCTAssertLessThanOrEqual(gap(scroll), 1, "\(place): the band came and the end is still in view")
+
+            scrollUp(scroll, by: 900)
+            try await settleLong(host, probe)
+            model.dockChoose(question, index: 1)
+            try await settleLong(host, probe)
+            XCTAssertLessThanOrEqual(gap(scroll), 1, "\(place): answered, the chat is at its end")
+            XCTAssertNil(control(in: host), "\(place): no arrow after his answer")
+            withExtendedLifetime(window) {}
+        }
+    }
+
+    private let probe = TranscriptScrollProbeTests()
+
+    /// A long day's chat in the open notch or the window, settled at its end.
+    private func longChat(inWindow: Bool) async throws -> (NotchModel, NSView, NSScrollView, NSWindow) {
+        let model = NotchModel(rpc: ScriptedRPC(), preferences: scratchDefaults("TranscriptSend"))
+        model.onPresentationChange = { _ in }
+        model.onBackgroundChange = { _ in }
+        model.conversation = try TranscriptScrollProbeTests.archive(day: Date(), entries: 40)
+        let (host, window) = Self.host(model: model, inWindow: inWindow)
+        try await settleLong(host, probe)
+        let scroll = try XCTUnwrap(probe.scrollView(in: host), "the transcript's scroll view")
+        return (model, host, scroll, window)
+    }
+
+    /// How far the view is above the end of the chat.
+    private func gap(_ scroll: NSScrollView) -> CGFloat {
+        let clip = scroll.contentView
+        return max(0, (scroll.documentView?.frame.height ?? 0) - clip.bounds.height) - clip.bounds.minY
+    }
+
+    /// The owner's scroll up (as the trackpad moves the view).
+    private func scrollUp(_ scroll: NSScrollView, by distance: CGFloat) {
+        let clip = scroll.contentView
+        clip.scroll(to: CGPoint(x: 0, y: max(0, clip.bounds.minY - distance)))
+        scroll.reflectScrolledClipView(clip)
     }
 
     /// The open notch (NotchView over black, where the panel's own glass backdrop stands) or the sticky window

@@ -68,6 +68,7 @@ public final class AppShell: ObservableObject {
         poster.answer = { [weak self] id, choice, typed in await self?.notifier.answer(id, choice: choice, typed: typed) }
         poster.open = { [weak self] tap in self?.open(tap) }
         poster.insomnia = { [weak self] notice, lock in _ = await self?.notifier.insomniaAnswer(notice, lock: lock) }
+        poster.warningLock = { [weak self] warning in _ = await self?.notifier.lockFromWarning(warning) }
         Task {
             let began = Date()
             let s = await phone.start()

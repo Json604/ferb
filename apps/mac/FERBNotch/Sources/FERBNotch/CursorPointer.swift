@@ -1,4 +1,5 @@
 import SwiftUI
+import FerbKit
 
 /// The macOS-cursor-proportioned arrow, drawn with its tip at the view's top-left corner.
 struct CursorArrow: Shape {
@@ -21,9 +22,11 @@ struct CursorPointerView: View {
     let hue: Double
 
     var body: some View {
+        // FERB's working amber with a thin dark edge, so it reads on white pages and dark apps alike (cards.pointer);
+        // a second task's pointer still turns its hue, so two at once are told apart
         CursorArrow()
-            .fill(Color.accentColor)
-            .overlay(CursorArrow().stroke(Color.white, lineWidth: 1.5))
+            .fill(Lamp.amber)
+            .overlay(CursorArrow().stroke(Color.black.opacity(0.7), lineWidth: 1))
             .hueRotation(.degrees(hue * 360))
             .frame(width: 17, height: 24)
             .shadow(color: .black.opacity(0.35), radius: 3)

@@ -782,6 +782,24 @@ pub const FS_TRASH: ToolInfo = ToolInfo {
     target_args: &["path"],
     identities: BOTH,
 };
+/// HAND-733 (a Rust addition, after fs.trash): exact items deleted for good, in the background. The model's description
+/// is the catalog's (`catalog_additions.json`); the gateway always asks the owner first, once for all the items.
+pub const FS_DELETE: ToolInfo = ToolInfo {
+    name: "fs.delete",
+    description: "Delete files or folders for good (no Trash, no copy kept), in the background.",
+    scopes: &["fs:write"],
+    risk: RiskLevel::High,
+    reversible: false,
+    access: "remove",
+    target_args: &[],
+    identities: BOTH,
+};
+
+/// fs.delete's arguments: the exact items.
+#[derive(Clone, Debug, Deserialize)]
+pub struct DeleteArgs {
+    pub paths: Vec<String>,
+}
 
 /// `_Base.describe_path`: the path as given, `~` expanded (pathlib's spelling).
 pub fn describe_path(path: &str, home: &str) -> Result<String, Fail> {
@@ -869,6 +887,31 @@ pub mod declared {
     pub fn trash_describe(a: &PathArgs, home: &str) -> Result<ActionSpec, Fail> {
         let p = describe_path(&a.path, home)?;
         Ok(spec("trash", p.clone(), vec![], vec![p], None))
+    }
+    /// HAND-733: fs.delete deletes every named item for good: the target is the first, `deletes` lists them all (the
+    /// gateway's one question reads them).
+    pub fn delete_describe(a: &DeleteArgs, home: &str) -> Result<ActionSpec, Fail> {
+        let paths = a
+            .paths
+            .iter()
+            .map(|p| describe_path(p, home))
+            .collect::<Result<Vec<_>, _>>()?;
+        let first = paths.first().cloned().unwrap_or_default();
+        Ok(spec("delete_permanent", first, vec![], paths, None))
+    }
+    /// fs.delete's files: each named item, removed.
+    pub fn delete_file_paths(a: &DeleteArgs) -> Vec<(String, &'static str)> {
+        a.paths
+            .iter()
+            .map(|p| (p.clone(), FS_DELETE.access))
+            .collect()
+    }
+    /// fs.delete's locks: each named item, keyed as fs.trash keys its one.
+    pub fn delete_locks(a: &DeleteArgs, home: &str) -> Result<Vec<String>, Fail> {
+        a.paths
+            .iter()
+            .map(|p| Ok(format!("file:{}", describe_path(p, home)?)))
+            .collect()
     }
 
     /// `file_paths` for a one-path tool: the path as given and the tool's access.
@@ -1422,6 +1465,218 @@ fn trash_work(a: &PathArgs, ctx: &ToolContext, env: &FsEnv) -> Result<ToolResult
     d.insert("device".into(), json!(t.device));
     d.insert("inode".into(), json!(t.inode));
     Ok(result(d))
+}
+
+// ---------- deleting for good (HAND-733) ----------
+
+/// What fs.delete removed: regular files and links, folders, and the files' bytes.
+#[derive(Default)]
+struct Removed {
+    files: i64,
+    folders: i64,
+    bytes: i64,
+}
+
+/// fs.delete: each named item for good, in the background (no Finder, no script): a folder with everything in it, a
+/// link itself (never what it points to). Every item is checked before anything goes: one that doesn't exist, a Trash
+/// folder itself, an item named twice or inside another named one, or one the protection lists close stops the call
+/// with nothing deleted. Then each goes in turn, held by its open folder, every folder inside checked again by the
+/// lists as opened. The owner was asked by the gateway before this runs; nothing is copied.
+pub fn fs_delete(a: &DeleteArgs, ctx: &ToolContext, env: &FsEnv) -> Out {
+    guarded(delete_work(a, ctx, env), "nothing was deleted", env)
+}
+
+/// A Trash folder itself (`.Trash`, `.Trashes` or a user's folder in `.Trashes`), never an item fs.delete takes: the
+/// worker names the items in it.
+pub fn trash_folder_itself(path: &str) -> bool {
+    let p = path.trim_end_matches('/');
+    TRASH_DIRS.contains(&pp::name(p).as_str()) || pp::name(&pp::parent(p)) == ".Trashes"
+}
+
+/// fs.delete's check before the gateway asks anything: a Trash folder itself is refused at once.
+pub fn delete_precheck(a: &DeleteArgs) -> Option<String> {
+    a.paths.iter().find(|p| trash_folder_itself(p)).map(|p| {
+        format!("{p} is a Trash folder itself: name the items in it (fs.list shows them); nothing was deleted")
+    })
+}
+
+fn inside(inner: &str, outer: &str) -> bool {
+    let o = outer.trim_end_matches('/');
+    inner.len() > o.len() && inner.starts_with(o) && inner[o.len()..].starts_with('/')
+}
+
+fn delete_work(a: &DeleteArgs, ctx: &ToolContext, env: &FsEnv) -> Result<ToolResult, Fail> {
+    if a.paths.is_empty() {
+        return Ok(err("name at least one item; nothing was deleted", env));
+    }
+    let mut items: Vec<String> = Vec::new();
+    for given in &a.paths {
+        let item = link_path(given, &ctx.workspace, &env.home)?;
+        let name = pp::name(&item);
+        if name.is_empty() || item == "/" {
+            return Ok(err(
+                &format!("{given} names no item FERB can delete; nothing was deleted"),
+                env,
+            ));
+        }
+        if !pp::lexists(&item) {
+            return Ok(err(
+                &format!("{given} does not exist; nothing was deleted"),
+                env,
+            ));
+        }
+        if trash_folder_itself(&item) {
+            return Ok(err(
+                &format!(
+                    "{item} is a Trash folder itself: name the items in it (fs.list shows them); nothing was deleted"
+                ),
+                env,
+            ));
+        }
+        if let Some(other) = items
+            .iter()
+            .find(|o| **o == item || inside(&item, o) || inside(o, &item))
+        {
+            return Ok(err(
+                &format!(
+                    "{given} and {other} name the same items: name each once; nothing was deleted"
+                ),
+                env,
+            ));
+        }
+        items.push(item);
+    }
+    let closed = ctx
+        .path_closed
+        .as_ref()
+        .map(|c| move |path: &str, access: &str| (c.0)(Path::new(path), access));
+    let closed_ref = closed
+        .as_ref()
+        .map(|c| c as &dyn Fn(&str, &str) -> Option<String>);
+    if let Some(c) = closed_ref {
+        for item in &items {
+            if let Some(refusal) = c(item, FS_DELETE.access).filter(|r| !r.is_empty()) {
+                return Ok(err(&format!("{refusal}; nothing was deleted"), env));
+            }
+        }
+    }
+    let mut removed = Removed::default();
+    let mut deleted: Vec<String> = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        if let Err(why) = delete_item(item, closed_ref, &mut removed) {
+            // what stopped it, with the Full Disk Access fix when macOS refused (err), and what is already gone
+            let none = deleted.is_empty() && removed.files == 0 && removed.folders == 0;
+            let mut r = err(
+                &format!(
+                    "{why}; {}",
+                    if none {
+                        "nothing was deleted"
+                    } else {
+                        "what was deleted before it is gone"
+                    }
+                ),
+                env,
+            );
+            r.content.insert("deleted".into(), json!(deleted));
+            r.content
+                .insert("not_deleted".into(), json!(items[i..].to_vec()));
+            r.content.insert("files".into(), json!(removed.files));
+            r.content.insert("folders".into(), json!(removed.folders));
+            r.content.insert("bytes".into(), json!(removed.bytes));
+            return Ok(r);
+        }
+        deleted.push(item.clone());
+    }
+    let mut d = Dict::new();
+    d.insert("deleted".into(), json!(deleted));
+    d.insert("files".into(), json!(removed.files));
+    d.insert("folders".into(), json!(removed.folders));
+    d.insert("bytes".into(), json!(removed.bytes));
+    Ok(result(d))
+}
+
+/// One named item, held by its open folder: the lists' check on it as opened, then the item itself (a folder emptied
+/// first). The error names what stopped it.
+fn delete_item(item: &str, closed: AccessCheck, removed: &mut Removed) -> Result<(), String> {
+    let name = pp::name(item);
+    let why = |e: OsError| format!("couldn't delete {item} ({})", e.strerror_or_str());
+    let folder = sys::open(
+        At::Cwd,
+        &pp::parent(item),
+        sys::O_SEARCH | sys::O_DIRECTORY | sys::O_CLOEXEC,
+        0,
+    )
+    .map_err(why)?;
+    let where_ = opened_path(folder.raw())
+        .map(|w| pp::join(&w, &name))
+        .map_err(why)?;
+    if let Some(c) = closed {
+        if let Some(refusal) = c(&where_, FS_DELETE.access).filter(|r| !r.is_empty()) {
+            return Err(refusal);
+        }
+    }
+    let st = sys::stat_at(At::Dir(folder.raw()), &name, false).map_err(why)?;
+    if st.is_dir() {
+        let held = sys::open(
+            At::Dir(folder.raw()),
+            &name,
+            sys::O_RDONLY | sys::O_DIRECTORY | sys::O_NOFOLLOW | sys::O_CLOEXEC,
+            0,
+        )
+        .map_err(why)?;
+        if sys::fstat(held.raw()).map_err(why)?.id() != st.id() {
+            return Err(format!("{item} changed while FERB opened it"));
+        }
+        empty_folder(held.raw(), &where_, closed, removed)?;
+        drop(held);
+        sys::rmdir_at(At::Dir(folder.raw()), &name).map_err(why)?;
+        removed.folders += 1;
+    } else {
+        sys::unlink_at(At::Dir(folder.raw()), &name).map_err(why)?;
+        removed.files += 1;
+        removed.bytes += st.size;
+    }
+    Ok(())
+}
+
+/// Everything inside an open folder, deepest first; each folder inside checked by the lists as opened.
+fn empty_folder(
+    fd: RawFd,
+    where_: &str,
+    closed: AccessCheck,
+    removed: &mut Removed,
+) -> Result<(), String> {
+    let entries = sys::scandir(fd)
+        .map_err(|e| format!("couldn't read {where_} ({})", e.strerror_or_str()))?;
+    for entry in entries {
+        let at = pp::join(where_, &entry.name);
+        let why = |e: OsError| format!("couldn't delete {at} ({})", e.strerror_or_str());
+        let st = sys::stat_at(At::Dir(fd), &entry.name, false).map_err(why)?;
+        if st.is_dir() {
+            let child = sys::open(
+                At::Dir(fd),
+                &entry.name,
+                sys::O_RDONLY | sys::O_DIRECTORY | sys::O_NOFOLLOW | sys::O_CLOEXEC,
+                0,
+            )
+            .map_err(why)?;
+            let child_where = opened_path(child.raw()).map_err(why)?;
+            if let Some(c) = closed {
+                if let Some(refusal) = c(&child_where, FS_DELETE.access).filter(|r| !r.is_empty()) {
+                    return Err(refusal);
+                }
+            }
+            empty_folder(child.raw(), &child_where, closed, removed)?;
+            drop(child);
+            sys::rmdir_at(At::Dir(fd), &entry.name).map_err(why)?;
+            removed.folders += 1;
+        } else {
+            sys::unlink_at(At::Dir(fd), &entry.name).map_err(why)?;
+            removed.files += 1;
+            removed.bytes += st.size;
+        }
+    }
+    Ok(())
 }
 
 // ---------- the Trash ----------

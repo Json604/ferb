@@ -488,7 +488,7 @@ enum PlayScript {
                        step: "order", done: 4, total: 6)
                 p.host?.closeNotch()
             }),
-            PlayBeat(caption: "It opens itself and scrolls to the answer: index, file card, sites chip with a boxed +2",
+            PlayBeat(caption: "It peeks out of the closed notch with the answer (APP-1161): index, file card, sites chip with a boxed +2",
                      wait: 1.6, run: { p in
                 var card: [String: Any] = ["request_id": p.ids.request, "rows": [[String: Any]](), "done": 4, "total": 6,
                                            "line": "4 of 6 done", "lines": [String]()]
@@ -515,7 +515,8 @@ enum PlayScript {
                 if card.total != card.shownRows.count { return "the footer's count doesn't match the rows" }
                 let sites = VisitedSites(hosts: CardLayout.links(probe.turn?.cards ?? []).compactMap(\.host))
                 if HoverLook.overflow(sites.remainingCount) != "+2" { return "the sites chip isn't \"+2\"" }
-                if !probe.model.expanded && !probe.model.chatInWindow { return "the notch didn't open itself" }
+                // APP-1161: the closed notch peeks with the answer; the panel opens only when the owner opens it
+                if !probe.model.peekShows && !probe.model.expanded && !probe.model.chatInWindow { return "the answer didn't peek" }
                 return nil
             }),
             PlayBeat(caption: "A long chat answer shows half the chat with Show all", wait: 3.0, run: { p in

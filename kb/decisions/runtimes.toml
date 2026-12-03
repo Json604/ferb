@@ -329,7 +329,7 @@ status = "active"
 words = "i want a better model not sonnet. and i can tchange it in settings. cant we give option to users to change the model??? i think we shoudl, also ifwe have to amke sure we store the correct model name and if its wrong and its shipped nad user selects that, they shoudld be able to tyoe the model correct anem to use in APIs"
 words_source = "Owner 2026-11-07/08 in chat, after the Anthropic API ran claude-sonnet-5-5"
 rule = "Settings → AI offers a model for each connection (ChatGPT, Claude, each API key), from the models it can use, and lets the owner type any model id; FERB checks a model before using it and keeps the working one when it fails."
-paths = ["ferb/daemon/areas/runtimes.py::Runtimes._runtimes_model", "ui/mac/FERBNotch/Sources/FERBNotch/SetupView.swift::ModelRow"]
+paths = ["ferb/daemon/areas/runtimes.py::Runtimes._runtimes_model", "apps/mac/FERBNotch/Sources/FERBNotch/SettingsAI.swift::ModelEffortRows"]
 
 [RUN-432]
 title = "One model per connection, a model per role optional; the owner's run uses Claude Opus 5.5"
@@ -339,7 +339,7 @@ status = "active"
 words = "One model, roles optional (Recommended)"
 words_source = "Owner 2026-11-08, asked how models are chosen (one model per connection, or per role), and which model his own run uses: \"Claude Opus 5.5\""
 rule = "A connection runs one model; an optional per-role model (planner, worker, checker) sits under Advanced, empty meaning the connection's model. Claude's sign-in defaults to Claude Opus 5.5 (claude-opus-5-5)."
-paths = ["ferb/runtimes/catalog.py::role_model", "ui/mac/FERBNotch/Sources/FERBNotch/SetupView.swift::RoleModelsView"]
+paths = ["ferb/runtimes/catalog.py::role_model", "apps/mac/FERBNotch/Sources/FERBNotch/SettingsAI.swift::StepsPage"]
 
 [RUN-433]
 title = "Settings shows a saved API key and each connection's model; Claude works after sign-in"
@@ -349,7 +349,7 @@ status = "active"
 words = "we are not giving correct settings ot users imo. theres no save for teh api i entered on claude previously so have to enter again, theres still no model selection on codex/cc or APIs"
 words_source = "Owner 2026-11-08 07:24, with a screenshot: Claude sign-in failed \"I couldn't start that: no model is chosen for Claude.\""
 rule = "Settings → AI shows \"<provider> key saved\" for a key the Keychain holds (read for presence, never shown), gives it its own card (APP-792), never asks again for a saved key, and shows the model each connection uses with its picker. A Claude sign-in runs with its default model."
-paths = ["ui/mac/FERBNotch/Sources/FERBNotch/SetupView.swift::AIStepView"]
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/SettingsAI.swift::AITab"]
 
 [RUN-434]
 title = "Settings → AI's Check sends the call shapes FERB really makes, one line each"
@@ -1018,3 +1018,13 @@ rule = "For RUN-405, RUN-505. Every Codex program FERB starts turns Codex's own 
 why = "Live probe 2026-12-02: 14 of 209 front-door turns made 6-13 model calls FERB never saw; W07 asked through Codex's own request_user_input, which Codex answers itself, then said a reminder was set that wasn't."
 paths = ["engine/crates/ferb-runtimes/src/codex/mod.rs", "engine/crates/ferb-runtimes/src/codex/stream.rs", "engine/crates/ferb-worker/src/worker.rs"]
 evidence = "Measured on the pinned Codex 0.166.0 (journal 347's lab, no model call); ferb-runtimes codex_spare and codex tests, ferb-worker close_after (journal 352)."
+
+[RUN-507]
+title = "A service's fault names the service, never its words; they stay in the records"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "For ORCH-789, APP-1166. A fault on the service's side (not an account fact, an overflow or an offline Mac) is told as \"<service> had a problem with this request.\", the service by the name FERB's buttons use; a run that only retried and a dropped connection keep their lines without the service's last words. The words stay in the attempt's failure, chat.failed and the model.retry span. The fix beside it offers Try Again and another signed-in service."
+why = "The owner's rule of 2026-12-03 (code's error words never reach him); the blocker inventory: the line told the service's message whole (\"… reported an error: it had a problem on its side (HTTP 529: Overloaded)\"), unredacted on the turn's path; the stall and lost-connection lines added theirs."
+paths = ["engine/crates/ferb-worker/src/errors.rs", "engine/crates/ferb-worker/src/runs.rs", "engine/crates/ferb-worker/src/worker.rs"]
+evidence = "ferb-worker tests/replay.rs a_service_fault_names_the_service_never_its_words; worker.json compared through the named difference support `run_507` (journal 358)."

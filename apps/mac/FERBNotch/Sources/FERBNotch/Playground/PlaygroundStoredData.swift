@@ -1,7 +1,7 @@
 #if FERB_PLAYGROUND
 import Foundation
 
-/// Settings → Stored data in the playground (STORE-423): FERB's `data.*` calls answered from a small invented database
+/// Settings → Data → Everything FERB stores in the playground (STORE-423): FERB's `data.*` calls answered from a small invented database
 /// (a conversation turn, its task and trace, a memory, an audit row and a safety record), changed only here.
 @MainActor
 final class PlaygroundStoredData {

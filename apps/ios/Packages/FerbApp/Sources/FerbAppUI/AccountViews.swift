@@ -109,10 +109,15 @@ struct SignInView: View {
     let insets: PhoneInsets
 
     var body: some View {
+        // the button pressed carries the work in its own words (the redesign's phone.signin); a cancelled or ended
+        // sign-in is a calm notice, anything else a problem in red
+        let notice = account.problem.map { $0.key == "signin_cancelled" || $0.key.hasPrefix("signin_ended") } ?? false
         SignInPage(title: L.s("signin_title"), text: L.s("signin_text"), google: L.s("signin_google"),
-                   apple: L.s("signin_apple"), footnote: L.s("signin_footnote"), line: account.line,
+                   apple: L.s("signin_apple"), footnote: L.s("signin_footnote"), line: account.phase == .idle ? account.line : nil,
                    working: account.phase != .idle, insets: insets,
-                   onGoogle: { account.signIn(.google) }, onApple: { account.signIn(.apple) })
+                   onGoogle: { account.signIn(.google) }, onApple: { account.signIn(.apple) }, notice: notice,
+                   googlePhase: account.phase == .browser || account.phase == .finishing ? .working(L.s("signin_finishing")) : .idle,
+                   applePhase: account.phase == .apple ? .working(L.s("signin_finishing_apple")) : .idle)
     }
 }
 
@@ -128,7 +133,8 @@ struct MacFirstView: View {
                      address: L.s("macfirst_site"), pairTitle: L.s("macfirst_pair"),
                      signedInAs: L.s("signin_signed_in_as", email), otherTitle: L.s("account_other"),
                      signingOut: model.signingOut ? L.s("account_signing_out") : nil, insets: insets,
-                     onPair: { model.choosePair() }, onAccount: { model.show(.account) }, onOther: { model.signOut() })
+                     onPair: { model.choosePair() }, onAccount: { model.show(.account) }, onOther: { model.signOut() },
+                     onAddress: { if let u = URL(string: L.s("mac_app_url")) { UIApplication.shared.open(u) } })
     }
 }
 
@@ -144,7 +150,7 @@ struct AccountSheet: View {
         Sheet(bottomInset: insets.bottom, onDismiss: close) {
             SheetTitle(L.s("account_title"), onClose: close)
             if a.checkFailed {
-                Text(L.s("account_check_failed")).type(15, .regular, Ink.detail).fixedSize(horizontal: false, vertical: true)
+                Text(L.s("account_check_failed")).phone(.body, Ink.detail).fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 6)
             }
             Card {
@@ -169,10 +175,8 @@ struct SignOutSheet: View {
 
     var body: some View {
         let busy = model.ui.busy.contains("account")
-        Plain(title: L.s("signout_title"), text: L.s("signout_text"), insets: insets, close: close) {
-            Pill(title: L.s("signout_yes"), kind: .black, onClick: busy ? nil : { model.signOut() }).padding(.top, 18)
-            Pill(title: L.s("cancel"), kind: .plain, height: 44, onClick: close).padding(.top, 4)
-        }
+        Confirm(title: L.s("signout_title"), text: L.s("signout_text"), act: L.s("signout_yes"), insets: insets, busy: busy,
+                working: L.s("account_signing_out"), close: close) { model.signOut() }
     }
 }
 
@@ -183,13 +187,13 @@ struct DeleteAccountSheet: View {
 
     var body: some View {
         let busy = model.ui.busy.contains("account")
-        Plain(title: L.s("delete_title"), text: L.s("delete_text", model.account.account?.email ?? ""),
-              insets: insets, close: close) {
+        Confirm(title: L.s("delete_title"), text: L.s("delete_text", model.account.account?.email ?? ""), act: L.s("delete_yes"),
+                insets: insets, busy: busy, close: close) {
             if let p = model.ui.accountProblem {
-                Text(p.text).type(15, .medium, Ink.red).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
+                PaperLine(p.text, .problem).padding(.top, 12)
             }
-            Pill(title: L.s("delete_yes"), kind: .black, onClick: busy ? nil : { model.deleteAccount() }).padding(.top, 18)
-            Pill(title: L.s("cancel"), kind: .plain, height: 44, onClick: close).padding(.top, 4)
+        } onAct: {
+            model.deleteAccount()
         }
     }
 }

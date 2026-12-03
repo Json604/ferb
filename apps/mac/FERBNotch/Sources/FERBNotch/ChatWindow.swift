@@ -4,6 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import Quartz
 import NotchCore
+import FerbKit
 
 /// The sticky window (APP-745, owner's item 8 "Sticky window, like ChatGPT old app"): FERB's chat in a black-glass
 /// window that stays open until the owner closes it (close button, ⌘W or Esc). A non-activating panel, so FERB never
@@ -191,8 +192,9 @@ final class ChatWindowController: NSObject, NSWindowDelegate, WindowDragOwner {
         panel.onClose = { [weak self] in self?.onClose?() }
         panel.onEscapeFirst = { [weak model] in
             guard let model else { return false }
-            // APP-889, APP-1144, then the composer's quote (a reply)
+            // APP-889, APP-1144, then the composer's quote (a reply), then the docked question's safe answer (APP-1161)
             return model.closeEnlargedPicture() || model.closeShownPaste() || model.dropReplyQuote()
+                || model.dockEscape()
         }
         controls.close = { [weak self] in self?.onClose?() }
         let hosting = NSHostingView(rootView: ChatWindowView(model: model, controls: controls))
@@ -519,7 +521,9 @@ struct ChatWindowView: View {
         .foregroundStyle(Palette.ink)
         .preferredColorScheme(.dark)
         .onDrop(of: ChatFileDrop.types, delegate: ChatFileDrop(session: model.drops))
-        .onExitCommand { if !model.closeEnlargedPicture() && !model.dropReplyQuote() { controls.close() } }   // APP-889
+        .onExitCommand {   // APP-889, the reply's quote, then the docked question's safe answer (APP-1161)
+            if !model.closeEnlargedPicture() && !model.dropReplyQuote() && !model.dockEscape() { controls.close() }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("FERB window")
     }
@@ -534,11 +538,9 @@ struct ChatWindowView: View {
             Spacer(minLength: 0)
             TemporaryChatButton(model: model)           // the temporary chat's icon, in the notch header's place
             ProfileMenuButton(model: model).frame(width: 26, height: 26)
-            Button(action: controls.close) {
-                Image(systemName: "xmark").font(.system(size: 11, weight: .medium)).frame(width: 24, height: 26)
-            }
-            .buttonStyle(.plain).foregroundStyle(Palette.secondary)
-            .help("Close · Esc or ⌘W").accessibilityLabel("Close FERB window")
+            // the kit's round control (notch.chat.window): brightens under the pointer with the hand
+            IconButton("xmark", label: "Close · Esc or ⌘W", size: 24, action: controls.close)
+                .accessibilityLabel("Close FERB window")
         }
         .padding(.horizontal, 18)
         .frame(height: Self.headerHeight)

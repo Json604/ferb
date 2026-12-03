@@ -4,35 +4,19 @@ import SwiftUI
 // as ChatGPT's and Claude's apps): one chat the Mac holds in memory only, with no prior context. The same dashed
 // bubble on FERB.app and both phones, in the chat tab's top bar beside the profile button. Words are the app's.
 
-/// A chat bubble with its tail at the lower left, drawn as one outline: stroked with dashes it is the temporary chat's
-/// mark. FERB.app's DashedBubbleShape, point for point (the same shape on the Mac and both phones): the body is the
-/// frame's full width and 0.8 of its height with corners of 0.38 of its shorter side; the tail leaves the body's foot
-/// at 0.42 of its width, reaches the frame's foot at 0.14 and comes back at 0.2. Drawn in a frame 0.9 as high as wide.
+/// The temporary chat's mark (the redesign's top bar exhibit, as Android's Temporary.kt draws it): a dashed rounded
+/// square 20 by 16 in a 22 box, its corners 7 but the lower left 2, a hint of a bubble's tail. Drawn in any square frame
+/// at that scale.
 public struct DashedBubbleShape: Shape {
     public init() {}
     public func path(in rect: CGRect) -> Path {
-        let body = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height * 0.8)
-        let radius = min(body.width, body.height) * 0.38
-        var path = Path()
-        path.move(to: CGPoint(x: body.minX + radius, y: body.minY))
-        path.addLine(to: CGPoint(x: body.maxX - radius, y: body.minY))
-        path.addArc(center: CGPoint(x: body.maxX - radius, y: body.minY + radius), radius: radius,
-                    startAngle: .degrees(-90), endAngle: .degrees(0), clockwise: false)
-        path.addLine(to: CGPoint(x: body.maxX, y: body.maxY - radius))
-        path.addArc(center: CGPoint(x: body.maxX - radius, y: body.maxY - radius), radius: radius,
-                    startAngle: .degrees(0), endAngle: .degrees(90), clockwise: false)
-        // the tail, down to the lower left
-        path.addLine(to: CGPoint(x: body.minX + body.width * 0.42, y: body.maxY))
-        path.addLine(to: CGPoint(x: body.minX + body.width * 0.14, y: rect.maxY))
-        path.addLine(to: CGPoint(x: body.minX + body.width * 0.2, y: body.maxY))
-        path.addLine(to: CGPoint(x: body.minX + radius, y: body.maxY))
-        path.addArc(center: CGPoint(x: body.minX + radius, y: body.maxY - radius), radius: radius,
-                    startAngle: .degrees(90), endAngle: .degrees(180), clockwise: false)
-        path.addLine(to: CGPoint(x: body.minX, y: body.minY + radius))
-        path.addArc(center: CGPoint(x: body.minX + radius, y: body.minY + radius), radius: radius,
-                    startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
-        path.closeSubpath()
-        return path
+        let k = min(rect.width, rect.height) / 22
+        let line = 1.6 * k
+        let w = 20 * k - line, h = 16 * k - line
+        let box = CGRect(x: rect.midX - w / 2, y: rect.midY - h / 2, width: w, height: h)
+        let r = 7 * k - line / 2, tail = max(0, 2 * k - line / 2)
+        return Path(roundedRect: box, cornerRadii: RectangleCornerRadii(topLeading: r, bottomLeading: tail, bottomTrailing: r, topTrailing: r),
+                    style: .continuous)
     }
 }
 
@@ -49,13 +33,14 @@ public struct DashedBubble: View {
         self.ink = ink
         self.fill = fill
     }
-    public static let dash: [CGFloat] = [2.6, 2.2]
+    public static let dash: [CGFloat] = [3, 3.2]
     public var body: some View {
+        let k = size / 22
         ZStack {
             if on { DashedBubbleShape().fill(fill) }
-            DashedBubbleShape().stroke(ink, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: Self.dash))
+            DashedBubbleShape().stroke(ink, style: StrokeStyle(lineWidth: 1.6 * k, lineCap: .round, dash: Self.dash.map { $0 * k }))
         }
-        .frame(width: size, height: size * 0.9)
+        .frame(width: size, height: size)
     }
 }
 
@@ -79,44 +64,52 @@ public struct TemporaryToggle {
     }
 }
 
-/// The dashed bubble's button (42 round, the profile button's size).
+/// The dashed bubble's button (44 round, the profile button's size; Phone.swift PhoneTopBar): off, the dashed outline on
+/// FERB's surface; on, a white circle with the bubble's dashes in black; while a toggle is on its way, the spinner.
 public struct TemporaryButton: View {
     let on: Bool
-    public init(on: Bool) { self.on = on }
+    var busy = false
+    @Environment(\.ferbSurface) private var surface
+    public init(on: Bool, busy: Bool = false) { self.on = on; self.busy = busy }
 
     public var body: some View {
-        DashedBubble(on: on, size: 20)
-            .frame(width: 42, height: 42)
-            .background(on ? Ink.white : Ink.darkFill, in: Circle())
+        ZStack {
+            if busy {
+                Spin(size: 16, color: on ? Ink.black : Ink.white).transition(.opacity)
+            } else {
+                DashedBubble(on: false, size: 22, ink: on ? Ink.black : Ink.white).transition(.opacity)
+            }
+        }
+        .frame(width: TopBar.height, height: TopBar.height)
+        .background(on ? Ink.white : surface, in: Circle())
+        .animation(KitMotion.quick, value: on)
+        .animation(KitMotion.quick, value: busy)
     }
 }
 
-/// The line at the top of a temporary chat: what it is, on the black capsule of the app's status line.
+/// The line at the top of a temporary chat: what it is, on FERB's small dark capsule (PHN-660's size and place).
 public struct TemporaryBanner: View {
     let text: String
+    @Environment(\.ferbSurface) private var surface
     public init(_ text: String) { self.text = text }
     public var body: some View {
         HStack(spacing: 8) {
             DashedBubble(on: false, size: 15)
-            Text(text).type(13, .medium, Ink.white).lineSpacing(1).fixedSize(horizontal: false, vertical: true)
+            Text(text).phone(.status, Ink.white).lineSpacing(1).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.leading, 11).padding(.trailing, 13).padding(.vertical, 7)
-        .background(Ink.black, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.leading, 12).padding(.trailing, 14).padding(.vertical, 8)
+        .background(surface, in: PhoneRadius.shape(17))
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 16)
         .accessibilityElement(children: .combine)
     }
 }
 
-/// An empty temporary chat: one quiet line where the conversation will be.
+/// An empty temporary chat: one quiet line where the conversation will be, in the sky's own ink.
 public struct TemporaryEmpty: View {
     let text: String
-    @Environment(\.skyInk) private var ink
     public init(_ text: String) { self.text = text }
-    public var body: some View {
-        Text(text).type(15, .regular, ink.low).multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity).padding(.horizontal, 40)
-    }
+    public var body: some View { SkyNote(text) }
 }
 
 // MARK: the top bar giving way (the owner, 2026-11-23, kb PHN-820: "jsut pack them in a good looking hamburger icon if
@@ -138,11 +131,11 @@ public struct TopBarLayout: Equatable, Sendable {
 
     public static let minTab: CGFloat = 36
     public static let maxTab: CGFloat = 46
-    /// A round button and the gap before it.
-    public static let button: CGFloat = 42 + 8
-    /// The pill's padding (4 each side) and the chosen tab without and with its name (12 each side, a 17 icon, 6, name).
+    /// A round button and the gap before it (44 and 8, Phone.swift PhoneTopBar).
+    public static let button: CGFloat = 44 + 8
+    /// The pill's padding (4 each side) and the chosen tab without and with its name (14 each side, a 16 icon, 6, name).
     public static let pillPadding: CGFloat = 8
-    public static func chosenWidth(name: CGFloat?) -> CGFloat { 12 * 2 + 17 + (name.map { 6 + $0 } ?? 0) }
+    public static func chosenWidth(name: CGFloat?) -> CGFloat { name.map { 14 * 2 + 16 + 6 + $0 } ?? 44 }
 
     public init(mode: Mode, tabWidth: CGFloat, menu: Bool) {
         self.mode = mode
@@ -182,89 +175,101 @@ public struct HamburgerShape: Shape {
     }
 }
 
-/// The folded bar's one round button: the three lines white on the dark circle, the connection's badge where the
-/// profile button has it, and while the temporary chat is on the dashed bubble's small mark at its top left.
+/// The folded bar's one round button (Kit+Phone.swift ShellBar's menu button): three lines on FERB's surface (black on
+/// white while the temporary chat is on), with the link's badge where the profile button has it.
 public struct TopBarMenuButton: View {
     let temporaryOn: Bool
     let mark: LinkMark?
+    @Environment(\.ferbSurface) private var surface
     public init(temporaryOn: Bool, mark: LinkMark?) {
         self.temporaryOn = temporaryOn
         self.mark = mark
     }
     public var body: some View {
-        HamburgerShape().stroke(Ink.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-            .frame(width: 42, height: 42)
-            .background(Ink.darkFill, in: Circle())
+        HamburgerShape().stroke(temporaryOn ? Ink.black : Ink.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            .frame(width: TopBar.height, height: TopBar.height)
+            .background(temporaryOn ? Ink.white : surface, in: Circle())
             .overlay(alignment: .bottomTrailing) {
-                if let mark {
-                    LinkMarkView(mark, size: 7).frame(width: 14, height: 14).background(Ink.darkFill, in: Circle())
-                        .offset(x: -2, y: -2)
-                }
+                if let mark { LinkBadge(mark).offset(x: 2, y: 2) }
             }
             .overlay(alignment: .topLeading) {
-                // a 16 white circle holding the 12 dashed bubble, dark (as Android's)
-                if temporaryOn {
-                    DashedBubble(on: false, size: 12, ink: Ink.black)
-                        .frame(width: 16, height: 16)
-                        .background(Ink.white, in: Circle())
-                        .offset(x: 1, y: 1)
-                        .accessibilityIdentifier("top-bar-menu-temporary")
-                }
+                if temporaryOn { Color.clear.frame(width: 1, height: 1).accessibilityIdentifier("top-bar-menu-temporary") }
             }
     }
 }
 
-/// The folded bar's menu, on FERB's dark panel under its button (corner 20, padding 6, at least 240 wide, as Android's):
-/// the temporary chat (its words and a check while on) and the profile with the connection's state.
+/// What the folded menu button opens (Kit+Phone.swift `BarMenu`): the temporary chat and this phone, each a full-width
+/// row with its state in words, on FERB's dark card.
 public struct TopBarMenu: View {
     let temporary: TemporaryToggle
     let profile: String
     let connection: String?
+    var mark: LinkMark?
     let onTemporary: () -> Void
     let onProfile: (() -> Void)?
+    @Environment(\.ferbSurface) private var surface
 
-    public init(temporary: TemporaryToggle, profile: String, connection: String?, onTemporary: @escaping () -> Void,
+    public init(temporary: TemporaryToggle, profile: String, connection: String?, mark: LinkMark? = nil, onTemporary: @escaping () -> Void,
                 onProfile: (() -> Void)?) {
         self.temporary = temporary
         self.profile = profile
         self.connection = connection
+        self.mark = mark
         self.onTemporary = onTemporary
         self.onProfile = onProfile
     }
 
     public var body: some View {
         VStack(spacing: 0) {
-            row(icon: AnyView(DashedBubble(on: temporary.on, size: 18)), title: temporary.label, detail: nil, check: temporary.on,
+            row(icon: AnyView(temporaryIcon), title: temporary.label, detail: nil, detailTone: PhoneTone.onFerbDim,
                 action: temporary.busy ? nil : onTemporary)
                 .accessibilityIdentifier("top-bar-menu-temporary-row")
-            Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1).padding(.leading, 46)
-            row(icon: AnyView(Image(systemName: "person.fill").font(.system(size: 16)).foregroundStyle(Ink.white)), title: profile,
-                detail: connection, check: false, action: onProfile)
+            Rectangle().fill(PhoneTone.ferbLine).frame(height: 1).padding(.leading, 66)
+            row(icon: AnyView(profileIcon), title: profile, detail: connection,
+                detailTone: mark == .unreachable ? PhoneTone.amber : PhoneTone.onFerbDim, action: onProfile)
                 .accessibilityIdentifier("top-bar-menu-profile-row")
         }
         .padding(6)
-        .frame(minWidth: 240)
-        .fixedSize()
-        .background(Ink.black, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
-        .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
+        .frame(width: 280)
+        .background(surface, in: PhoneRadius.shape(PhoneRadius.card))
+        .shadow(color: .black.opacity(0.3), radius: 22, y: 10)
     }
 
-    private func row(icon: AnyView, title: String, detail: String?, check: Bool, action: (() -> Void)?) -> some View {
-        HStack(spacing: 12) {
-            icon.frame(width: 24, height: 24)
+    private var temporaryIcon: some View {
+        ZStack {
+            if temporary.busy {
+                Spin(size: 14, color: temporary.on ? Ink.black : Ink.white)
+            } else {
+                DashedBubble(on: false, size: 20, ink: temporary.on ? Ink.black : Ink.white)
+            }
+        }
+        .frame(width: 40, height: 40)
+        .background(temporary.on ? Ink.white : PhoneTone.ferbFill, in: Circle())
+    }
+
+    private var profileIcon: some View {
+        Image(systemName: "person.fill").font(.system(size: 16, weight: .medium)).foregroundStyle(Ink.white)
+            .frame(width: 40, height: 40).background(PhoneTone.ferbFill, in: Circle())
+            .overlay(alignment: .bottomTrailing) {
+                if let mark { LinkBadge(mark, size: 16).offset(x: 3, y: 3) }
+            }
+    }
+
+    private func row(icon: AnyView, title: String, detail: String?, detailTone: Color, action: (() -> Void)?) -> some View {
+        HStack(spacing: 14) {
+            icon
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).type(15.5, .medium, Ink.white).lineLimit(1)
-                if let detail { Text(detail).type(13, .regular, Ink.onDark).lineLimit(1) }
+                Text(title).phone(.strong, Ink.white).lineLimit(1)
+                if let detail { Text(detail).phone(.note, detailTone).fixedSize(horizontal: false, vertical: true) }
             }
             Spacer(minLength: 0)
-            if check { Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(Ink.white) }
         }
-        .padding(.horizontal, 10)
-        .frame(minHeight: 50)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(minHeight: 60)
         .contentShape(Rectangle())
         .pressable(action)
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(check ? [.isSelected, .isButton] : .isButton)
+        .accessibilityAddTraits(.isButton)
     }
 }

@@ -303,6 +303,18 @@ public enum CountdownTarget: Equatable {
     }
 }
 
+/// How long ago an arrival was due, at the minute and never in seconds (cards.arrival.reminder, PHN-595): "Now" for
+/// its first minute, then "2 min ago", "3 h ago", "2 d ago".
+public enum SinceDue {
+    public static func text(since due: Date, now: Date) -> String {
+        let minutes = Int(now.timeIntervalSince(due) / 60)
+        if minutes < 1 { return "Now" }
+        if minutes < 60 { return "\(minutes) min ago" }
+        if minutes < 24 * 60 { return "\(minutes / 60) h ago" }
+        return "\(minutes / (24 * 60)) d ago"
+    }
+}
+
 /// A countdown in FERB's short words: "in 2h 59m", "in 3d 4h", "in 12m", "in 40s"; "now" once it is due.
 public enum Countdown {
     public static func text(to date: Date, now: Date) -> String {

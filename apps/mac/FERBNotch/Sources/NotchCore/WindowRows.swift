@@ -30,6 +30,8 @@ public struct TaskHistoryRow: Identifiable, Equatable {
     public let createdAt: Date?
     /// The daemon's own `created_at`, sent back as `before` for the next page.
     public let createdAtText: String
+    /// The task's last change (`updated_at`): for a task that ended, when it ended.
+    public let updatedAt: Date?
     public let answer: String
     public let verdict: String?
     /// APP-894: a single ask's checklist count ("2 of 4"), as its card shows it; nil without a checklist.
@@ -37,8 +39,8 @@ public struct TaskHistoryRow: Identifiable, Equatable {
 
     public static func == (a: TaskHistoryRow, b: TaskHistoryRow) -> Bool {
         a.id == b.id && a.goal == b.goal && a.name == b.name && a.status == b.status && a.createdAt == b.createdAt
-            && a.createdAtText == b.createdAtText && a.answer == b.answer && a.verdict == b.verdict
-            && a.steps?.done == b.steps?.done && a.steps?.total == b.steps?.total
+            && a.createdAtText == b.createdAtText && a.updatedAt == b.updatedAt && a.answer == b.answer
+            && a.verdict == b.verdict && a.steps?.done == b.steps?.done && a.steps?.total == b.steps?.total
     }
 
     /// The status as the row says it: "working · 2 of 4", "done · 4 of 4".
@@ -56,6 +58,7 @@ public struct TaskHistoryRow: Identifiable, Equatable {
         status = text(row["status"])
         createdAtText = text(row["created_at"])
         createdAt = WindowTime.parse(row["created_at"])
+        updatedAt = WindowTime.parse(row["updated_at"])
         answer = text(row["answer"])
         verdict = row["verdict"] as? String
         if let counted = row["steps"] as? [String: Any], let done = (counted["done"] as? NSNumber)?.intValue,
@@ -128,6 +131,10 @@ public struct ReminderRow: Identifiable, Equatable {
     public let message: String
     /// The heading (T-1055): the daemon's short name, else the message's first clause, cut.
     public let name: String
+    /// A timer's start (`started`): with `at` it gives how much of the timer has run (the Week ahead's ring).
+    public let started: Date?
+    /// How a repeating reminder repeats, and until when, in the daemon's words (ORCH-795, ORCH-803); nil for a one-off.
+    public let repeats: String?
 
     public init?(_ row: [String: Any]) {
         guard let id = row["id"] as? String, !id.isEmpty else { return nil }
@@ -136,6 +143,8 @@ public struct ReminderRow: Identifiable, Equatable {
         at = WindowTime.parse(row["at"])
         message = text(row["message"])
         name = ShortName.of(row, fallback: "message")
+        started = WindowTime.parse(row["started"])
+        repeats = (row["repeats"] as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
 
     /// A timer says it is one (its kind), anything else is a reminder.
@@ -297,7 +306,7 @@ public struct SettingsSnapshot: Equatable {
     public func strings(_ key: String) -> [String] { if case .strings(let v)? = values[key] { return v }; return [] }
 }
 
-/// One line of Settings → Advanced → Check FERB (`doctor.check` with its self-test).
+/// One line of Settings → About → Advanced → Check FERB (`doctor.check` with its self-test).
 public struct HealthLine: Identifiable, Equatable {
     public var id: String { name }
     public let name: String

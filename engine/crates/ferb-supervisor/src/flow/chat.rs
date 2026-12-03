@@ -574,7 +574,9 @@ impl Inner {
                     json!({"session_id": session, "request_id": request_id, "text": said}),
                     Some(ferb_sanitize::origin::FERB),
                 );
-                let frame = stamp(json!({"type": "reply", "text": said, "status": "failed"}));
+                // decision: APP-1166 — FERB's own failure: Try again sends the message again
+                let frame = stamp(json!({"type": "reply", "text": said, "status": "failed",
+                                         "fix": ferb_core::fix::retry().to_value()}));
                 self.log_frame(&session, &request_id, &frame);
                 let _ = out.send(frame);
             }

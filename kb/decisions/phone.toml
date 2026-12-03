@@ -2774,7 +2774,7 @@ title = "The microphone shows getting ready, listening with its level, finishing
 by = "agent"
 date = 2026-11-17
 status = "active"
-rule = "For PHN-642, PHN-603. A lighter circle on touch-down; Getting ready… until the recogniser takes the sound; Listening… with a ring by its level; a tick at start and stop. A finger sliding off keeps it; a press while finishing keeps those words and listens again; busy or client errors retry once quietly; music pauses."
+rule = "For PHN-642, PHN-603. A lighter circle on touch-down; Getting ready… until the recogniser takes the sound; Listening… with Silk in the composer (APP-1172, which replaced the ring by its level); a tick at start and stop. A finger sliding off keeps it; a press while finishing keeps those words and listens again; busy or client errors retry once quietly; music pauses."
 why = "Each failure is said: nothing heard, the speech service unreachable, the microphone busy, recognition busy, no on-device speech for the language (how to add it). Log tag ferb-app: start, ready ms, partial count, end, error code; never the words."
 evidence = "Android VoiceTest 3 new, SpeechOnPhoneTest on the emulator (ready, level, code 13 = no language pack); iPhone VoiceTests 3 new. Not heard by a real recogniser with a voice: the owner's phone."
 
@@ -3626,7 +3626,7 @@ title = "The work row above the message box"
 by = "agent"
 date = 2026-11-18
 status = "active"
-rule = "For PHN-730. On the home page and today's chat: spinner, \"1 active task · 0:42 · 1 paused\", the first two tasks' round pictures, +N, View tasks (FERB.app's WorkRowView). Its line is LiveView.current: the stream's newest step line, summary or Checking the result, else Starting task…; its time from the plan. A circle opens the short view: picture, title, line, Watch live, Stop."
+rule = "For PHN-730. In the phones' chat only, never on Home (PHN-864), and only while running work is out of sight: spinner, \"1 active task · 0:42 · 1 paused\", the first two tasks' round pictures, +N, View tasks (FERB.app's WorkRowView). Its line is LiveView.current: the stream's newest step line, summary or Checking the result, else Starting task…; its time from the plan. A circle opens the short view: picture, title, line, Watch live, Stop."
 why = "FERB.app's running box is its work row, not a transcript row; the stream already carries the line."
 
 [PHN-726]
@@ -3776,7 +3776,8 @@ evidence = "Android FirstRunTest a_yes_to_notifications_keeps_ferb_connected_and
 title = "Files in the message box are compact chips that wrap, as on the Mac"
 by = "owner"
 date = 2026-11-18
-status = "active"
+status = "superseded"
+superseded_by = "PHN-863"
 words = "why is the file attached taking so much space, why not like mac app?? exapnd this box if want but fix this UI"
 words_source = "Owner 2026-11-18 with a screenshot of two large thumbnail cards scrolling sideways above the message box (relayed by the coordinator)."
 rule = "A file waiting in the message box is a compact chip inside the box: a small icon or picture (24 points), its name on one line, the cross; its size is told to the screen reader, not drawn. Chips wrap onto more lines and the box grows with them, scrolling inside past four lines. FERB.app keeps a file to its icon and name (ChatBody.swift:200-216, ArtifactPreview.swift:214-250), in small 116 by 84 point cards in a strip."
@@ -4604,3 +4605,61 @@ rule = "For PHN-857; supersedes PHN-444 for terminals only. pty.* works on a dir
 why = "A terminal is mostly keystrokes and text; the times match the phone's other unlock windows (PHN-15, PHN-141)."
 paths = ["engine/crates/ferb-daemon", "engine/crates/ferb-link", "engine/crates/ferb-mobile"]
 live = ["LIVE-1261"]
+
+[PHN-859]
+title = "A phone's fix opens a place on the Mac through setup.open_place, signed"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "For APP-1165, PHN-117, PHN-465. setup.open_place {pane} or {tab, page}: one of FERB's named System Settings panes or a tab of FERB's Settings, never an address; sensitive and on the Mac's screen, else FERB.app's own (app_only). The daemon checks the name, publishes setup.open_place and FERB.app opens it. A phone's other fixes are signed calls by their own classes: runtimes.use, setup.browser_open or browser_pair, stop.lift only on his press. Restart FERB has no phone button. APP-1162's rejected phone button now has its method."
+why = "The owner's rule of 2026-12-03 wants the fix where he is; PHN-117 keeps whatever comes up on the Mac's screen behind his signed Yes."
+paths = ["engine/crates/ferb-rpc/src/classes.rs", "engine/crates/ferb-rpc/src/auth.rs", "engine/crates/ferbd/src/areas_c/setup.rs", "engine/crates/ferb-core/src/bus.rs", "engine/crates/ferb-orchestrator/src/waits.rs", "engine/crates/ferb-mobile/src/remote.rs", "engine/crates/ferb-mobile-ffi/src/mobile.rs", "engine/fixtures/phone/classes.json"]
+
+[PHN-860]
+title = "The cover-down warning's notification offers Lock my Mac"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "For PHN-655, APP-1165; supersedes PHN-776's \"warnings notify without actions\" only for the warning that the cover is down: its words say he can lock his Mac from the phone, so its notification and its row on the Insomnia card carry Lock my Mac (insomnia.lock, plain). A failed Lock my Mac or answer from the shade says why with Try again. The other warnings stay without actions."
+why = "The owner's rule of 2026-12-03 (the fix shown where the problem is) and PHN-655 (a line that says what he can do offers it); the inventory of 2026-12-03 found the warning saying he could lock his Mac with nothing to press."
+paths = ["apps/android/app/src/main/kotlin/com/ferb/app/Notifier.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/Notifications.swift"]
+
+[PHN-861]
+title = "The phone's terminal holds no cursor of its own; Mac Width keeps the Mac's rows as well as columns"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "For PHN-857 and the owner's report of 2026-12-03 (the phone and the Mac disagreed after a tap mid-line and Backspaces in claude). The hidden field's caret stays at its end on both phones; a selection the keyboard makes is kept only when it ends at the end and stays out of the zero-width spaces (sent as DELs); the Mac's cursor moves only by arrow keys. In Mac Width the page's xterm takes the session's columns and rows (setFixedSize) and the page scrolls over it, following the cursor unless his finger was on it in the last 2.5 s; Auto Fit and Fit Phone are unchanged."
+why = "Claude Code 2.1 draws by absolute rows (ESC[H, ESC[54B, ESC[55;44H, from its PTY, 2026-12-03): a screen with fewer rows than the Mac's (about 20 of 57 with the keyboard up) clamps each redraw to its last row, the gap he saw. The caret was already pinned."
+paths = ["apps/android/app/src/main/assets/terminal/index.html", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Resources/terminal/index.html", "apps/android/app/src/main/kotlin/com/ferb/app/terminal/LiveTerminalInputView.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/TerminalWeb.swift", "apps/android/app/src/main/kotlin/com/ferb/app/terminal/TerminalModel.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/Terminal.swift"]
+
+[PHN-862]
+title = "The iPhone first run never waits on iOS: its buttons come back after a short wait"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "For PHN-636 (iPhone). iOS's notification settings answer is waited for at most answerWait (1 s); without it notifications count as not decided yet. Each of iOS's questions is waited for however long it takes, but the buttons wait only answerWait: then both work. Not now skips; Continue, which FERB can only get with nothing of iOS's over it, opens FERB's page in iOS Settings and keeps every ask as asked. An answer that comes later is kept and asks nothing more."
+why = "On some simulators iOS never answered and the page never came (journal 358). iOS 27's permission prompts leave FERB active, so a question can't be given up on a timer without cutting him off mid-prompt; a tap on FERB shows no prompt is over it."
+evidence = "FirstRunAskerTests 6 on a fake iOS; a temporary UI test answering the real notifications, location, microphone and speech prompts 3 s after each (in order, then pairing); the first-run UI test 3 of 3 (journal 358)."
+paths = ["apps/ios/Packages/FerbApp/Sources/FerbAppUI/FirstRunAsker.swift"]
+
+[PHN-863]
+title = "A file waiting in the phones' message box is the lab's 64-point tile, in one row"
+by = "owner"
+date = 2026-12-03
+status = "active"
+supersedes = ["PHN-772"]
+words = "The lab's tiles"
+words_source = "Owner 2026-12-03, answering \"File chips\": PHN-772's 24-point chips that wrap, or the redesign lab's 64-point tiles in one row."
+rule = "Supersedes PHN-772. On both phones a file waiting in the message box is the redesign lab's 64-point tile, in one row that runs past the edge and fades there; the same on Android and the iPhone."
+paths = ["apps/android/design/src/main/kotlin/com/ferb/design/components/ChatList.kt", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/ChatList.swift"]
+
+[PHN-864]
+title = "Home on the phones has no work row; the chat keeps it"
+by = "owner"
+date = 2026-12-03
+status = "active"
+words = "Yes, as the lab draws it"
+words_source = "Owner 2026-12-03, asked whether Home on both phones drops the work row as his redesign lab draws it (running work on Home's own shelf)."
+rule = "Narrows PHN-725. Home on Android and the iPhone shows no work row above the message box; running work shows on Home as the lab draws it. The chat keeps the work row (PHN-725)."
+paths = ["apps/android/app/src/main/kotlin/com/ferb/app/ui/Main.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Tabs.swift"]

@@ -158,7 +158,10 @@ final class FeaturesTests: XCTestCase {
         XCTAssertTrue(phone.calls.contains("stop-everything"))
         XCTAssertTrue(prompts.signers.isEmpty, "no prompt")
         XCTAssertNil(vm.sheet)
-        XCTAssertEqual(vm.ui.note?.key, "stop_all_done")
+        // the Mac in reach: "FERB is stopped." with Let FERB work again, never pressed by itself (APP-1165)
+        XCTAssertEqual(vm.ui.note?.key, "stop_all_stopped")
+        XCTAssertEqual(vm.ui.note?.action, .liftStop)
+        XCTAssertFalse(phone.calls.contains("lift-stop"), "never lifted by itself")
         XCTAssertEqual(vm.ui.status?.stopped, true)
     }
 

@@ -399,10 +399,13 @@ public struct TabBarHost<Content: View>: View {
     let onProfile: (() -> Void)?
     /// The temporary chat's dashed bubble (the chat tab only; nil: none).
     let temporary: TemporaryToggle?
+    /// Where the pages are while dragged (TabPager's): the bar's pill follows it.
+    let progress: PagerProgress?
     let content: Content
 
     public init(chosen: PhoneTab, waiting: PhoneTab?, onTab: ((PhoneTab) -> Void)?, onProfile: (() -> Void)?,
-                temporary: TemporaryToggle? = nil, @ViewBuilder content: () -> Content) {
+                temporary: TemporaryToggle? = nil, progress: PagerProgress? = nil, @ViewBuilder content: () -> Content) {
+        self.progress = progress
         self.chosen = chosen
         self.waiting = waiting
         self.onTab = onTab
@@ -414,7 +417,7 @@ public struct TabBarHost<Content: View>: View {
     public var body: some View {
         ZStack(alignment: .top) {
             content.environment(\.tabBarHosted, true)
-            TopBar(chosen: chosen, waiting: waiting, onTab: onTab, onProfile: onProfile, temporary: temporary)
+            TopBar(chosen: chosen, waiting: waiting, onTab: onTab, onProfile: onProfile, temporary: temporary, pager: progress)
                 .environment(\.tabBarHosted, false)
         }
     }

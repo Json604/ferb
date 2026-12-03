@@ -88,15 +88,16 @@ final class MotionRestTests: XCTestCase {
     }
 
     // decision: PHN-623
-    func testASheetShownByTheSwitchAtRestIsTheQuestionGolden() {
+    // (a question is no longer a sheet: it docks on the composer, APP-1161; the relay sheet stands in for every sheet)
+    func testASheetShownByTheSwitchAtRestIsTheRelayGolden() {
         let view = PhoneScreen(moment: .lab(12.5), glide: false) {
-            MotionSwitch("question", kind: .sheet) { _ in QuestionSheet(insets: .lab) }
+            MotionSwitch("relay", kind: .sheet) { _ in RelaySheet(insets: .lab) }
         } page: {
-            ChatPage(insets: .lab)
+            MacPage(link: .relay)
         }
         .frame(width: PhoneInsets.labSize.width, height: PhoneInsets.labSize.height)
         .stillMotion()
-        Snapshot.assert(view, size: PhoneInsets.labSize, path: "screens/question-noon.png")
+        Snapshot.assert(view, size: PhoneInsets.labSize, path: "screens/relay-noon.png")
     }
 }
 #endif

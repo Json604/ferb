@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import NotchCore
+import FerbKit
 
 /// Typed cards (step 8e, owner 2026-10-31). The look follows Shapeshift's intent cards (MIT, Copyright (c) 2026
 /// Shapeshift contributors; ThirdPartyNotices.txt): a title in semibold, soft capsule chips for the filled fields, a
@@ -66,16 +67,17 @@ struct ResultCardView: View {
     }
 }
 
-/// The surface every card sits on: the notch's bubble tint with a hairline, rounded like the turn card.
+/// The surface every card sits on: the kit's card (one fill, one continuous corner, no outline, APP-551, APP-621).
+/// Inside a request's slip (APP-1161) a card is an inner surface, one step up from the slip's own fill.
 struct CardSurface<Content: View>: View {
     @ViewBuilder let content: Content
+    @Environment(\.inSlip) private var inSlip
 
     var body: some View {
         content
-            .padding(.horizontal, 12).padding(.vertical, 10)
+            .padding(.horizontal, Space.m).padding(.vertical, inSlip ? Space.s + 2 : Space.m)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.06)))
+            .background(inSlip ? Tone.fill1 : Tone.fill2, in: Radius.shape(inSlip ? Radius.inner : Radius.surface))
     }
 }
 
@@ -87,32 +89,72 @@ struct CardChip: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            if let icon { Image(systemName: icon).font(.system(size: 9.5)).foregroundStyle(Palette.secondary) }
+            if let icon { Image(systemName: icon).font(.system(size: 9.5, weight: .medium)).foregroundStyle(Tone.textFaint) }
             Text(verbatim: text).lineLimit(1)
         }
-        .font(.system(size: 11, weight: .medium))
+        .font(Ink.caption.font).monospacedDigit()
         .foregroundStyle(tint)
-        .padding(.horizontal, 8).frame(height: 22)
-        .background(.white.opacity(0.08), in: Capsule())
+        .padding(.horizontal, Space.s).frame(height: Metric.controlCompact)
+        .background(Tone.fill1, in: Radius.shape(Radius.chip))
     }
 }
 
-/// The card's title (Shapeshift's 17 pt / 550 weight, at notch scale).
+/// The card's title: the kit's strong line (13, semibold here, as the kit's ThingCard).
 private struct CardTitle: View {
     let text: String
     var body: some View {
         // chat text draws through FERB's own text view (APP-788)
-        NativeMessageText(text, size: 13.5, bold: true).fixedSize(horizontal: false, vertical: true)
+        NativeMessageText(text, size: Ink.strong.size, bold: true).fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// A small label above a title: what kind of card this is.
+/// A small label above a title: what kind of card this is (the kit's ThingCard head: its symbol and its kind).
 private struct CardMeta: View {
     let icon: String
     let text: String
+    var color: Color = Tone.textFaint
     var body: some View {
-        Label(text, systemImage: icon).font(.system(size: 10, weight: .medium)).foregroundStyle(Palette.secondary)
+        HStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 10, weight: .semibold))
+            Text(text).font(.system(size: Ink.caption.size, weight: .medium))
+        }
+        .foregroundStyle(color)
+        .accessibilityElement(children: .combine)
     }
+}
+
+/// How long ago an arrival was due over its time (the lab's DueIn): "Now", then "2 min ago", changing at the minute.
+private struct DueAgo: View {
+    let due: Date
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            VStack(alignment: .trailing, spacing: Space.xxs) {
+                Text(SinceDue.text(since: due, now: context.date))
+                    .font(.system(size: Ink.display.size, weight: .semibold)).tracking(-0.3).monospacedDigit()
+                    .foregroundStyle(Tone.text)
+                    .contentTransition(.numericText())
+                Text(CardTime.time(due)).ink(.caption, .faint)
+            }
+        }
+    }
+}
+
+/// A repeating arrival's series in one line under its title, in the countdown's words ("3d 4h until it ends, last day
+/// Mon 3 Nov"), at the minute.
+private struct SeriesLine: View {
+    let target: CountdownTarget
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            let left = Countdown.text(to: target.date, now: context.date)
+            Text(left == "now" ? CountdownLine.caption(target, due: true).capitalizedFirst
+                 : String(left.dropFirst(3)) + " " + CountdownLine.caption(target, due: false))
+                .ink(.body, .dim).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private extension String {
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
 
 /// When, as Shapeshift's `formatWhen` says it: Today, Tomorrow, a weekday within the week, else a short date.
@@ -154,51 +196,51 @@ struct ReminderCard: View {
     /// says Reminder. The title is the short name, never the instruction.
     private var meta: (icon: String, text: String) { card.isTimer ? ("timer", "Timer") : ("bell.fill", "Reminder") }
 
-    /// The arrival fills the notch (APP-762, as the timer's alert does): a tinted icon, the title large, when it was
-    /// due, the Repeats badge and the countdown when recorded (APP-627), and Done, which dismisses it (the chat keeps
-    /// its message, APP-622).
+    /// The arrival fills the notch (APP-762, as the timer's alert does), as the lab draws it (cards.arrival.reminder):
+    /// the bell (a repeating one's repeat mark) in a neutral disc, what it is in small words with a repeating one's rule
+    /// as FERB writes it, the title large, its own words (or how long its series has left) under it, Done, which
+    /// dismisses it (the chat keeps its message, APP-622), and at the right how long ago it was due over its time
+    /// (APP-627's details).
     private var arrivalDetails: some View {
-        HStack(alignment: .top, spacing: 16) {
-            Image(systemName: meta.icon)
-                .font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.chatBlue)
-                .frame(width: 40, height: 40)
-                .background(Palette.chatBlue.opacity(0.18), in: Circle())
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    CardMeta(icon: meta.icon, text: meta.text)
-                    Spacer()
-                    if card.repeatRule != nil { RepeatsBadge(rule: card.repeatRule) }
-                }
-                HStack(alignment: .top, spacing: 20) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(card.title ?? "Scheduled reminder")
-                            .font(.system(size: 24, weight: .semibold)).tracking(-0.5)
-                            .foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
-                        if let due = card.dueDate {
-                            Text("Due " + CardTime.day(due) + ", " + CardTime.time(due))
-                                .font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Button("Done") { model?.stopTimerAlert(card.timerID) }
-                            .buttonStyle(FerbButtonStyle(primary: true))
-                            .accessibilityLabel("Dismiss the reminder")
-                            .padding(.top, 2)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                    if let target = card.countdown {
-                        CountdownLine(target: target, prominent: true).frame(width: 132, alignment: .trailing)
-                    }
-                }
+        let repeats = card.repeatRule != nil
+        return HStack(alignment: .top, spacing: Space.l) {
+            ZStack {
+                Circle().fill(Tone.fill2)
+                Image(systemName: repeats ? "repeat" : meta.icon)
+                    .font(.system(size: Self.tile * 0.42, weight: .semibold)).foregroundStyle(Tone.text)
             }
+            .frame(width: Self.tile, height: Self.tile)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Space.s) {
+                CardMeta(icon: repeats ? "repeat" : "bell", text: meta.text + (card.repeatRule.map { " · " + $0 } ?? ""),
+                         color: Tone.textDim)
+                Text(card.title ?? "Scheduled reminder")
+                    .ink(.display).fixedSize(horizontal: false, vertical: true)
+                if let target = card.countdown {
+                    SeriesLine(target: target)
+                } else if let words {
+                    Text(words).ink(.body, .dim).fixedSize(horizontal: false, vertical: true)
+                }
+                Button("Done") { model?.stopTimerAlert(card.timerID) }
+                    .buttonStyle(.ferb(.primary))
+                    .accessibilityLabel("Dismiss the reminder")
+                    .padding(.top, Space.xs)
+            }
+            Spacer(minLength: Space.s)
+            if let due = card.dueDate { DueAgo(due: due) }
         }
-        .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
+
+    /// The arrival's subject disc (the lab's SubjectTile at its arrival size).
+    private static let tile: CGFloat = 44
 
     private var details: some View {
             VStack(alignment: .leading, spacing: 7) {
                 CardMeta(icon: meta.icon, text: meta.text)
                 CardTitle(text: card.title ?? "Scheduled reminder")
                 if let words {
-                    NativeMessageText(words, size: 12).fixedSize(horizontal: false, vertical: true)
+                    NativeMessageText(words, size: Ink.note.size, secondary: true).fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 5) {
                     if let due = card.dueDate {
@@ -226,10 +268,11 @@ private struct CountdownLine: View {
             layout {
                 Text(verbatim: left == "now" ? "Now" : String(left.dropFirst(3)))
                     .font(.system(size: prominent ? 29 : 22, weight: .semibold)).monospacedDigit()
-                    .tracking(prominent ? -0.7 : 0)
-                    .foregroundStyle(Palette.ink)
+                    .tracking(prominent ? -0.7 : -0.3)
+                    .foregroundStyle(Tone.text)
+                    .contentTransition(.numericText(countsDown: true))
                 Text(Self.caption(target, due: left == "now"))
-                    .font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.secondary)
+                    .ink(.caption, .dim)
                     .multilineTextAlignment(prominent ? .trailing : .leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -257,10 +300,10 @@ private struct RepeatsBadge: View {
             Image(systemName: "repeat").font(.system(size: 9, weight: .semibold))
             Text("Repeats")
         }
-        .font(.system(size: 10, weight: .semibold))
+        .font(.system(size: Ink.micro.size, weight: .semibold))
         .foregroundStyle(.white)
-        .padding(.horizontal, 7).frame(height: 20)
-        .background(Palette.chatBlue, in: Capsule())
+        .padding(.horizontal, 7).frame(height: 18)
+        .background(Lamp.blue, in: Capsule())
         .help(rule ?? "")
         .accessibilityLabel("Repeats " + (rule ?? ""))
     }
@@ -288,10 +331,10 @@ struct EventCard: View {
                 }
                 if let rule = card.repeatRule {
                     Text(verbatim: rule.prefix(1).capitalized + rule.dropFirst() + (card.watch.map { ", " + $0 } ?? ""))
-                        .font(.system(size: 10.5)).foregroundStyle(Palette.secondary)
+                        .ink(.caption, .dim)
                 } else if let watch = card.watch {
                     Text(verbatim: watch.prefix(1).capitalized + watch.dropFirst())
-                        .font(.system(size: 10.5)).foregroundStyle(Palette.secondary)
+                        .ink(.caption, .dim)
                 }
                 if live, let target = card.countdown { CountdownLine(target: target) }
             }
@@ -318,7 +361,7 @@ private struct ScheduleChangeLines: View {
 
     private func line(_ label: String, _ text: String) -> some View {
         (Text(verbatim: label + ": ").fontWeight(.semibold) + Text(verbatim: text))
-            .font(.system(size: 10.5)).foregroundStyle(Palette.secondary).lineLimit(3)
+            .font(Ink.caption.font).foregroundStyle(Tone.textDim).lineLimit(3)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -339,7 +382,7 @@ struct SchedulesCard: View {
                         CardTitle(text: row.name)
                         Text(verbatim: row.repeatRule.prefix(1).capitalized + row.repeatRule.dropFirst()
                              + (row.watch.map { ", " + $0 } ?? ""))
-                            .font(.system(size: 10.5)).foregroundStyle(Palette.secondary)
+                            .ink(.caption, .dim)
                             .fixedSize(horizontal: false, vertical: true)
                         HStack(spacing: 5) {
                             if row.state != "active" { CardChip(icon: "pause.circle", text: row.state) }
@@ -373,12 +416,9 @@ struct NoteCard: View {
                     CardMeta(icon: "brain", text: Self.label(card.state))
                     Spacer(minLength: 0)
                     if Self.actionable(card.state) {
-                        Button { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } } label: {
-                            Image(systemName: "ellipsis").font(.system(size: 11, weight: .semibold))
-                                .frame(width: 20, height: 16)
+                        IconButton("ellipsis", label: "Correct or forget this", size: 20) {
+                            withAnimation(Motion.move) { open.toggle() }
                         }
-                        .buttonStyle(.plain).foregroundStyle(Palette.secondary)
-                        .help("Correct or forget this").accessibilityLabel("Correct or forget this")
                     }
                 }
                 NativeMessageText(said).fixedSize(horizontal: false, vertical: true)
@@ -392,7 +432,7 @@ struct NoteCard: View {
     /// Its words in FERB's own text view (APP-788): a forgotten fact secondary and struck through.
     private var said: NSAttributedString {
         let forgotten = card.state == "forgotten"
-        let text = NSMutableAttributedString(attributedString: NativeMessageText(card.text ?? "", size: 12.5,
+        let text = NSMutableAttributedString(attributedString: NativeMessageText(card.text ?? "", size: Ink.body.size,
                                                                                  secondary: forgotten).text)
         if forgotten {
             text.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue,
@@ -405,7 +445,7 @@ struct NoteCard: View {
         if let words = editing {
             VStack(alignment: .leading, spacing: 6) {
                 TextField("In your words…", text: Binding(get: { words }, set: { editing = $0 }), axis: .vertical)
-                    .font(.system(size: 12)).ferbField(inset: 7)
+                    .font(Ink.body.font).ferbField(inset: 7)
                     .onSubmit(save)
                 HStack(spacing: 6) {
                     Button("Save", action: save).buttonStyle(FerbButtonStyle(primary: true))
@@ -415,18 +455,20 @@ struct NoteCard: View {
             }
         } else if let going = forgetting {
             VStack(alignment: .leading, spacing: 5) {
-                Text("Forget this? FERB deletes:").font(.system(size: 11, weight: .semibold))
+                // a delete for good asks first, saying exactly what goes (the kit's ConfirmSheet: the act red, no Return)
+                Text("Forget this? FERB deletes:").ink(.label)
                 ForEach(Array(going.enumerated()), id: \.offset) { _, line in
-                    Text(verbatim: "• " + line).font(.system(size: 10.5)).foregroundStyle(Palette.secondary)
+                    Text(verbatim: "• " + line).ink(.caption, .dim)
                 }
                 HStack(spacing: 6) {
+                    Button("Keep it") { forgetting = nil }.buttonStyle(.ferb(.regular, compact: true))
                     Button("Forget") {
                         busy = true
                         model.forgetMemory(itemID: card.itemID ?? "") { _ in busy = false; forgetting = nil; open = false }
                     }
-                    .buttonStyle(FerbButtonStyle(primary: true)).disabled(busy)
-                    Button("Keep it") { forgetting = nil }.buttonStyle(FerbButtonStyle(quiet: true))
+                    .buttonStyle(.ferb(.destructive, compact: true)).disabled(busy)
                 }
+                .padding(.top, 2)
             }
         } else {
             HStack(spacing: 6) {
@@ -470,9 +512,9 @@ struct ExpenseRow: View {
     var body: some View {
         CardSurface {
             HStack(alignment: .center, spacing: 10) {
-                Image(systemName: "creditcard.fill").font(.system(size: 15)).foregroundStyle(Palette.ink)
+                Image(systemName: "creditcard.fill").font(.system(size: 15)).foregroundStyle(Tone.text)
                     .frame(width: 34, height: 34)
-                    .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background(Tone.fill1, in: Radius.shape(Radius.chip + 2))
                 VStack(alignment: .leading, spacing: 4) {
                     CardTitle(text: card.merchant ?? card.site ?? "Payment")
                     FlowRow(spacing: 5) {
@@ -484,8 +526,10 @@ struct ExpenseRow: View {
                 .layoutPriority(1)
                 Spacer(minLength: 8)
                 Text(verbatim: card.amount ?? "Amount not read")
-                    .font(.system(size: card.amount == nil ? 11 : 20, weight: .semibold)).monospacedDigit()
-                    .foregroundStyle(card.amount == nil ? Palette.secondary : Palette.ink)
+                    .font(.system(size: card.amount == nil ? Ink.caption.size : Ink.title.size,
+                                  weight: card.amount == nil ? .regular : .semibold)).monospacedDigit()
+                    .tracking(card.amount == nil ? 0 : Ink.title.tracking)
+                    .foregroundStyle(card.amount == nil ? Tone.textFaint : Tone.text)
                     .lineLimit(1).minimumScaleFactor(0.6).fixedSize()
             }
         }
@@ -500,17 +544,17 @@ struct ContactCard: View {
     var body: some View {
         CardSurface {
             HStack(alignment: .top, spacing: 10) {
-                Text(card.initials).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
-                    .frame(width: 34, height: 34).background(.white.opacity(0.12), in: Circle())
+                Text(card.initials).font(.system(size: 13, weight: .semibold)).foregroundStyle(Tone.text)
+                    .frame(width: 34, height: 34).background(Tone.fill2, in: Circle())
                 VStack(alignment: .leading, spacing: 5) {
                     CardTitle(text: card.recipient ?? place)
                     HStack(spacing: 6) {
-                        Image(systemName: Self.icon(card.kind)).font(.system(size: 10.5)).foregroundStyle(Palette.secondary)
+                        Image(systemName: Self.icon(card.kind)).font(.system(size: 10.5)).foregroundStyle(Tone.textFaint)
                         Text(verbatim: Self.verb(card.kind) + (card.recipient == nil ? "" : " · " + place))
-                            .font(.system(size: 11)).foregroundStyle(Palette.secondary).lineLimit(1)
+                            .ink(.caption, .dim).lineLimit(1)
                     }
                     if let account = card.account {
-                        Text(verbatim: "From " + account).font(.system(size: 10.5)).foregroundStyle(.tertiary)
+                        Text(verbatim: "From " + account).ink(.caption, .faint)
                     }
                 }
             }
@@ -568,13 +612,14 @@ struct FileChip: View {
                 HStack(spacing: 6) {
                     Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().scaledToFit()
                         .frame(width: 16, height: 16)
-                    SelectableName(text: url.lastPathComponent, size: 11, weight: .medium, click: reveal,
+                    SelectableName(text: url.lastPathComponent, size: Ink.label.size, weight: .medium, click: reveal,
                                    actions: CardAction.file(url, model: model, card: card))
                 }
-                .foregroundStyle(Palette.ink)
-                .padding(.horizontal, 9).frame(height: 28)
-                .cardHover($hovered, link: true, label: "file")
-                .contentShape(RoundedRectangle(cornerRadius: 9))
+                .foregroundStyle(Tone.text)
+                .padding(.horizontal, Space.s).frame(height: Metric.control)
+                .background(hovered ? Tone.fill3 : Tone.fill1, in: Radius.shape(Radius.control))
+                .cardHover($hovered, link: true, drawsFill: false, label: "file")
+                .contentShape(Radius.shape(Radius.control))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Show \(url.lastPathComponent) in Finder")
@@ -639,7 +684,7 @@ extension NotchModel {
                 saveConversation()
                 done(true)
             } catch {
-                promptError = error.localizedDescription
+                showProblem(error, otherwise: FixWords.memoryNotChanged)
                 done(false)
             }
         }
@@ -652,7 +697,7 @@ extension NotchModel {
                 let plan = try await rpc.call("memory.forget", params: ["id": itemID, "confirm": false])
                 done(plan["will_delete"] as? [String] ?? [])
             } catch {
-                promptError = error.localizedDescription
+                showProblem(error, otherwise: FixWords.memoryNotChanged)
                 done(nil)
             }
         }
@@ -667,7 +712,7 @@ extension NotchModel {
                 saveConversation()
                 done(true)
             } catch {
-                promptError = error.localizedDescription
+                showProblem(error, otherwise: FixWords.memoryNotChanged)
                 done(false)
             }
         }

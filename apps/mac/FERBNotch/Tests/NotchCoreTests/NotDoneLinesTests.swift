@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+import FerbKit
 @testable import FERBNotch
 @testable import NotchCore
 
@@ -45,12 +46,14 @@ final class NotDoneLinesTests: XCTestCase {
             XCTAssertNotEqual(range.location, NSNotFound, line)
             let label = text.attributes(at: range.location, effectiveRange: nil)
             let font = try XCTUnwrap(label[.font] as? NSFont)
-            XCTAssertEqual(font.pointSize, 11.5, "11.5 under the body's 12, as the note")
+            // the design kit's caveat (T-1369): the note size under the body's 13, as "Couldn't confirm:"
+            XCTAssertEqual(font.pointSize, Ink.note.size, "the note's size under the body, as the note")
+            XCTAssertLessThan(font.pointSize, Ink.body.size, "smaller than the answer")
             XCTAssertTrue(font.fontDescriptor.symbolicTraits.contains(.bold), "the label bold")
             XCTAssertEqual(label[.foregroundColor] as? NSColor, NSColor(Palette.amber), "the label amber")
             let reason = text.attributes(at: range.location + GapLines.label.count + 2, effectiveRange: nil)
-            XCTAssertEqual((reason[.font] as? NSFont)?.pointSize, 11.5)
-            XCTAssertEqual(reason[.foregroundColor] as? NSColor, NSColor.secondaryLabelColor, "the reason secondary")
+            XCTAssertEqual((reason[.font] as? NSFont)?.pointSize, Ink.note.size)
+            XCTAssertEqual(reason[.foregroundColor] as? NSColor, Palette.secondaryText, "the reason in the secondary ink")
         }
         // the answer's words no longer carry them
         let answer = MarkdownTextAttributes.make(GapLines(Self.two).body, size: 12).string
@@ -66,9 +69,9 @@ final class NotDoneLinesTests: XCTestCase {
             return 0.2126 * lin(c.redComponent) + 0.7152 * lin(c.greenComponent) + 0.0722 * lin(c.blueComponent)
         }
         let surface = NSColor(srgbRed: 0.10, green: 0.10, blue: 0.10, alpha: 1)       // black glass and the bubble's fill
-        var secondary = NSColor.secondaryLabelColor
+        var secondary = Palette.secondaryText
         NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance {
-            let c = NSColor.secondaryLabelColor.usingColorSpace(.sRGB)!
+            let c = Palette.secondaryText.usingColorSpace(.sRGB)!
             // its alpha over the surface
             secondary = NSColor(srgbRed: c.redComponent * c.alphaComponent + 0.10 * (1 - c.alphaComponent),
                                 green: c.greenComponent * c.alphaComponent + 0.10 * (1 - c.alphaComponent),
@@ -86,7 +89,7 @@ final class NotDoneLinesTests: XCTestCase {
     /// has no pixel goldens; fonts differ between Macs).
     func testDrawTheAnswerForLooking() throws {
         guard let folder = ProcessInfo.processInfo.environment["FERB_GOLDEN_DIR"] else { throw XCTSkip("FERB_GOLDEN_DIR") }
-        let view = FerbBubble {
+        let view = FERBNotch.FerbBubble {
             MarkdownContent(Self.two + "\n\nI couldn't confirm part of this.", note: nil, lines: ["Sites contacted: 5 sites"])
         }
         .frame(width: 390).padding(20).background(Color.black).environment(\.colorScheme, .dark)

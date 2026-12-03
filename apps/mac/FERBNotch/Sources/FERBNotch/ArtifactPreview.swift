@@ -1,5 +1,6 @@
 import AppKit
 import NotchCore
+import FerbKit
 import SwiftUI
 
 // File cards and links in the chat (APP-715, owner 2026-11-05): nothing opens on hover; a click reveals the file in
@@ -38,7 +39,7 @@ final class FileCardState: ObservableObject {
 
 struct FileUnavailableLine: View {
     var body: some View {
-        Text(FileCardState.unavailableLine).font(.system(size: 10)).foregroundStyle(Palette.secondary)
+        Text(FileCardState.unavailableLine).ink(.caption, .faint)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -194,13 +195,15 @@ struct ArtifactRow: View {
         VStack(alignment: .leading, spacing: 2) {
             Button(action: reveal) {
                 HStack(spacing: 6) {
-                    Image(systemName: "doc")
-                    SelectableName(text: url.lastPathComponent, size: 12, weight: .medium, click: reveal,
+                    Image(systemName: "doc").font(.system(size: 11, weight: .medium)).foregroundStyle(Tone.textDim)
+                    SelectableName(text: url.lastPathComponent, size: Ink.label.size, weight: .medium, click: reveal,
                                    actions: CardAction.file(url, model: model, card: card))
                 }
-                .padding(.horizontal, 9).frame(height: 28)
-                .cardHover($hovered, link: true, label: "file")
-                .contentShape(RoundedRectangle(cornerRadius: 9))
+                .padding(.horizontal, Space.s).frame(height: Metric.control)
+                .background(hovered ? Tone.fill3 : Tone.fill1, in: Radius.shape(Radius.control))
+                .cardHover($hovered, link: true, drawsFill: false, label: "file")
+                .contentShape(Radius.shape(Radius.control))
+                .opacity(card.unavailable ? 0.45 : 1)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Show \(url.lastPathComponent) in Finder")
@@ -230,22 +233,23 @@ struct ComposerAttachmentCard: View {
                 SelectableName(text: url.lastPathComponent, size: 11, click: reveal,
                                actions: CardAction.file(url, model: model, card: card))
             }
-            .padding(10).frame(width: 116, height: 84)
-            .background(.background.opacity(0.7), in: RoundedRectangle(cornerRadius: 10))
-            .cardHover($hovered, link: true, cornerRadius: 10, label: "attachment")
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+            .padding(Space.m - 2).frame(width: 116, height: 84)
+            .background(hovered ? Tone.fill3 : Tone.fill2, in: Radius.shape(Radius.inner))
+            .cardHover($hovered, link: true, cornerRadius: Radius.inner, drawsFill: false, label: "attachment")
+            .contentShape(Radius.shape(Radius.inner))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Show \(url.lastPathComponent) in Finder")
         .modifier(FileCardMenu(url: url, model: model, card: card))
         .overlay(alignment: .topTrailing) {
+            // the kit's way to take a given thing away again: a small ivory disc with its ✕
             Button { model.removeAttachment(url) } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(.secondary, .background)
-                    .font(.system(size: 14)).frame(width: 24, height: 24)
+                Image(systemName: "xmark").font(.system(size: 7, weight: .heavy)).foregroundStyle(.black)
+                    .frame(width: 15, height: 15).background(Tone.text, in: Circle())
+                    .frame(width: 24, height: 24)
             }
             .buttonStyle(.plain)
+            .pointingHand("button")
             .accessibilityLabel("Remove \(url.lastPathComponent)")
         }
     }
@@ -301,13 +305,13 @@ struct OverflowBadge: View {
     @State private var hovered = false
     var body: some View {
         if let text = HoverLook.overflow(count) {
+            // the kit's "+N" in its own small box (SitesChip, APP-753)
             Text(text).fixedSize()
-                .font(.system(size: 9.5, weight: .semibold)).monospacedDigit()
-                .foregroundStyle(hovered ? Palette.ink : Palette.secondary)
-                .padding(.horizontal, 5).frame(height: 15)
-                .background(.white.opacity(HoverLook.badgeFill(hovered: hovered)),
-                            in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 4.5))
+                .font(.system(size: Ink.micro.size, weight: .semibold)).monospacedDigit()
+                .foregroundStyle(hovered ? Tone.text : Tone.textDim)
+                .padding(.horizontal, 5).frame(minHeight: 16)
+                .background(hovered ? Tone.fill3 : Tone.fill2, in: Radius.shape(5))
+                .contentShape(Radius.shape(5))
                 .cardHover($hovered, link: true, drawsFill: false, label: "more")
         }
     }
@@ -316,13 +320,15 @@ struct OverflowBadge: View {
 struct VisitedSitesView: View {
     let sites: VisitedSites
     @ObservedObject var model: NotchModel
-    var leading: CGFloat = 10
+    var leading: CGFloat = 0
     @State private var listOpen = false
     @State private var hovered = false
     var body: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "globe").foregroundStyle(hovered ? Palette.ink : Palette.secondary)
-            SiteLink(host: sites.inline, model: model, hovered: hovered)
+        // The kit's SitesChip (re.sites, in Bundle 1 without the sites' own icons): one site, then "+N" (APP-700)
+        HStack(spacing: 6) {
+            Image(systemName: "globe").font(.system(size: 11, weight: .medium))
+                .foregroundStyle(hovered ? Tone.text : Tone.textDim)
+            SiteLink(host: sites.inline, model: model, size: Ink.label.size, color: Palette.inkText, hovered: hovered)
             if sites.remainingCount > 0 {
                 Button { listOpen = true } label: { OverflowBadge(count: sites.remainingCount) }
                 .buttonStyle(.plain)
@@ -330,13 +336,14 @@ struct VisitedSitesView: View {
                 .popover(isPresented: $listOpen) { list }
             }
         }
-        .font(.system(size: 10))
-        .padding(.horizontal, 8).padding(.vertical, 4)
+        .padding(.horizontal, Space.s).frame(minHeight: Metric.control)
+        .background(hovered ? Tone.fill3 : Tone.fill1, in: Radius.shape(Radius.control))
         // APP-780: the whole box is one target: the hand anywhere on it, and a click on it (not on the name or "+N",
         // which keep their own) opens the one site, or the list of all
-        .contentShape(Capsule())
+        .contentShape(Radius.shape(Radius.control))
         .onTapGesture { open() }
-        .cardHover($hovered, link: true, capsule: true, label: "sites")
+        .cardHover($hovered, link: true, drawsFill: false, label: "sites")
+        .animation(Motion.hover, value: hovered)
         .padding(.leading, leading)
         .onChange(of: model.expanded) { _, visible in if !visible { listOpen = false } }
         .onChange(of: model.previewDismissalRevision) { _, _ in listOpen = false }
@@ -352,12 +359,12 @@ struct VisitedSitesView: View {
     private var list: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Sites visited").font(.headline).padding(.bottom, 12)
+                Text("Sites visited").ink(.heading).padding(.bottom, Space.m)
                 ForEach(Array(sites.all.enumerated()), id: \.offset) { index, host in
-                    if index > 0 { Divider().padding(.vertical, 10) }
+                    if index > 0 { Hairline().padding(.vertical, Space.s) }
                     HStack(spacing: 6) {
-                        Image(systemName: "globe")
-                        SiteLink(host: host, model: model, size: 13)
+                        Image(systemName: "globe").foregroundStyle(Tone.textDim)
+                        SiteLink(host: host, model: model, size: Ink.body.size, color: Palette.inkText)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }

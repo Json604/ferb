@@ -1,5 +1,6 @@
 import SwiftUI
 import NotchCore
+import FerbKit
 
 // Timers that flow like Apple's (owner, 2026-11-06, APP-762): set (in chat) → running (the closed notch's live
 // activity) → done (the arrival's alert). Apple's Clock app and Live Activities are the model: the timer's name, a
@@ -10,8 +11,8 @@ import NotchCore
 // draining animation, cross-fades only.
 
 extension Palette {
-    /// The timer's one accent: Apple's timer orange.
-    static let timer = Color(.sRGB, red: 1, green: 0.58, blue: 0, opacity: 1)
+    /// The timer's one accent (APP-763): the kit's orange, for timers only (Lamp.orange).
+    static let timer = Lamp.orange
 }
 
 /// The ring: a faint track and the timer's orange from the top, clockwise, as long as `fraction` (1 full, 0 empty).
@@ -22,7 +23,7 @@ struct TimerRing: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(.white.opacity(0.12), lineWidth: lineWidth)
+            Circle().stroke(Palette.timer.opacity(0.2), lineWidth: lineWidth)
             Circle()
                 .trim(from: 0, to: max(0, min(1, fraction)))
                 .stroke(Palette.timer, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
@@ -53,7 +54,12 @@ struct TimerDigits: View {
 private struct TimerMeta: View {
     let text: String
     var body: some View {
-        Label(text, systemImage: "timer").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.timer)
+        HStack(spacing: 5) {
+            Image(systemName: "timer").font(.system(size: 10, weight: .semibold))
+            Text(text).font(.system(size: Ink.caption.size, weight: .medium))
+        }
+        .foregroundStyle(Palette.timer)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -91,11 +97,11 @@ struct TimerSetCard: View {
         VStack(alignment: .leading, spacing: 6) {
             TimerMeta(text: "Timer")
             Text(verbatim: card.what ?? card.title ?? "Timer")
-                .font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Palette.ink)
+                .font(Ink.strong.font).foregroundStyle(Tone.text)
                 .fixedSize(horizontal: false, vertical: true)
             if let ends = card.timerEnds {
                 Label((ends > Date() ? "Ends " : "Ended ") + CardTime.time(ends), systemImage: "bell.fill")
-                    .font(.system(size: 10.5, weight: .medium)).foregroundStyle(Palette.secondary)
+                    .font(Ink.caption.font).foregroundStyle(Tone.textDim)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -113,16 +119,16 @@ struct TimerSetCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 TimerMeta(text: cancelled ? "Timer cancelled" : "Timer")
                 Text(verbatim: card.what ?? card.title ?? "Timer")
-                    .font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Palette.ink)
+                    .font(Ink.strong.font).foregroundStyle(Tone.text)
                     .fixedSize(horizontal: false, vertical: true)
                 if let ends, !cancelled {
                     Label(running ? "Ends " + CardTime.time(ends) : "Ended " + CardTime.time(ends),
                           systemImage: "bell.fill")
-                        .font(.system(size: 10.5, weight: .medium)).foregroundStyle(Palette.secondary)
+                        .font(Ink.caption.font).foregroundStyle(Tone.textDim)
                 }
                 if running, let id = card.timerID {
                     Button("Cancel") { model.cancelTimer(id) }
-                        .buttonStyle(FerbButtonStyle(quiet: true))
+                        .buttonStyle(.ferb(.quiet, compact: true))
                         .accessibilityLabel("Cancel the timer")
                 }
             }
@@ -183,11 +189,10 @@ struct TimerDoneView: View {
             VStack(alignment: .leading, spacing: framed ? 6 : 10) {
                 TimerMeta(text: "Timer")
                 Text(verbatim: name)
-                    .font(.system(size: framed ? 15 : 24, weight: .semibold)).tracking(framed ? 0 : -0.5)
-                    .foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                    .ink(framed ? .heading : .display).fixedSize(horizontal: false, vertical: true)
                 if let due {
                     Label("Due " + CardTime.time(due), systemImage: "bell.fill")
-                        .font(.system(size: framed ? 10.5 : 12, weight: .medium)).foregroundStyle(Palette.secondary)
+                        .font(framed ? Ink.caption.font : Ink.label.font).foregroundStyle(Tone.textDim)
                 }
                 if let model, let id = timerID {
                     TimerAlertButtons(id: id, repeatable: repeatable, framed: framed, model: model)
@@ -198,7 +203,8 @@ struct TimerDoneView: View {
                 TimerRing(fraction: 1, lineWidth: framed ? 5 : 7)
                 VStack(spacing: 2) {
                     TimerDigits(text: "0:00", size: framed ? 17 : 26, tint: Palette.timer)
-                    Text("Done").font(.system(size: framed ? 10 : 11.5, weight: .semibold)).foregroundStyle(Palette.timer)
+                    Text("Done").font(.system(size: framed ? Ink.micro.size : Ink.caption.size, weight: .semibold))
+                        .foregroundStyle(Palette.timer)
                 }
             }
             .frame(width: framed ? 78 : 118, height: framed ? 78 : 118)
@@ -227,15 +233,16 @@ private struct TimerAlertButtons: View {
 
     var body: some View {
         if model.timerAlertOpen(id) {
-            HStack(spacing: 8) {
-                Button("Stop") { model.stopTimerAlert(id) }
-                    .buttonStyle(FerbButtonStyle(quiet: true))
-                    .accessibilityLabel("Stop the timer alert")
+            // the kit's TimerCard: Repeat, then Stop as the one ivory answer
+            HStack(spacing: 6) {
                 if repeatable {
                     Button("Repeat") { model.repeatTimer(id) }
-                        .buttonStyle(FerbButtonStyle(primary: true))
+                        .buttonStyle(.ferb(.regular))
                         .accessibilityLabel("Repeat the timer")
                 }
+                Button("Stop") { model.stopTimerAlert(id) }
+                    .buttonStyle(.ferb(.primary))
+                    .accessibilityLabel("Stop the timer alert")
             }
             .padding(.top, framed ? 2 : 4)
         }
@@ -269,7 +276,28 @@ struct TimerActivityView: View {
 
     var body: some View {
         TimelineView(.periodic(from: Date(), by: 1)) { context in
-            if let timer = model.soonestTimer(now: context.date) {
+            if model.soonestTimer(now: context.date) == nil, !pill, let ears = model.closedEars {
+                // re.notch.closed: FERB at work with the notch closed, the lamp and the count in the same black shape
+                HStack(spacing: 0) {
+                    // steady, never breathing: the ears show for the whole of a task, and an endless animation there
+                    // would draw all day for nothing (APP-504: decorative motion ends within 2 s); the count moves
+                    // when the work does
+                    LampDot(Lamp.amber, size: 7, glow: true)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Color.clear.frame(width: gap)
+                    Group {
+                        if let words = ears.words {
+                            Text(words).ink(.caption, weight: .medium, .dim).monospacedDigit().lineLimit(1)
+                                .minimumScaleFactor(0.7).contentTransition(.numericText())
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .padding(.horizontal, Self.shoulder(height: height))
+                .background { Self.shape(height: height).fill(.black) }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(ears.asks ? "FERB needs you" : "FERB is working" + (ears.words.map { ", " + $0 } ?? ""))
+            } else if let timer = model.soonestTimer(now: context.date) {
                 let left = TimerClock.countdown(timer.ends.timeIntervalSince(context.date))
                 HStack(spacing: 0) {
                     Image(systemName: "timer")

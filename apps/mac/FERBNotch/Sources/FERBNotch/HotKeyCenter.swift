@@ -101,8 +101,10 @@ final class CarbonHotKeys: HotKeyRegistering {
         let status = RegisterEventHotKey(combo.keyCode, combo.modifiers, EventHotKeyID(signature: Self.signature, id: 1),
                                          GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &ref)
         guard status == noErr, let ref else {
-            return status == eventHotKeyExistsErr ? "Another app already uses \(combo.display)."
-                                                  : "macOS refused \(combo.display) (error \(status))."
+            if status == eventHotKeyExistsErr { return "Another app already uses \(combo.display)." }
+            // MAC-26 (APP-1165): macOS's code goes to the log; the owner reads what to do
+            NSLog("FERB shortcut: RegisterEventHotKey %@ failed: %d", combo.display, status)
+            return "macOS didn’t take \(combo.display). Choose another shortcut."
         }
         reference = ref
         return nil

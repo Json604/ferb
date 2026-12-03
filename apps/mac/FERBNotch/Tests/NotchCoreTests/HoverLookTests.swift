@@ -3,6 +3,7 @@ import SwiftUI
 import XCTest
 @testable import FERBNotch
 @testable import NotchCore
+import FerbKit
 
 /// One hover look for file cards, site chips, their "+N" box and links in answers (APP-753). Structure, not wording.
 @MainActor

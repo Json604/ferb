@@ -127,6 +127,11 @@ final class OrbController: OrbControlling {
         t.start()
     }
 
+    func say(_ instruction: IntroLine?) {
+        surface.setWaiting(false)
+        surface.setInstruction(instruction)
+    }
+
     func hop() {
         guard out, !hiddenForDock, surface.isVisible else { return }
         sound.play(.orbHop, at: position)

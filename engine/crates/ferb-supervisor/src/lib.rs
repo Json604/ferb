@@ -22,6 +22,8 @@
 pub mod chat_line;
 #[cfg(feature = "store")]
 pub mod endings;
+/// What FERB offers beside a failure it tells the owner (APP-1165).
+pub mod fixes;
 #[cfg(feature = "store")]
 pub mod flow;
 pub mod history;

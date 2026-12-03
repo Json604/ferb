@@ -134,7 +134,7 @@ class TemporaryChatTest {
         compose.onNodeWithContentDescription("End temporary chat").assertIsDisplayed()
     }
 
-    // decision: PHN-837
+    // decision: PHN-837, APP-1168
     @Test
     fun the_same_bubble_turns_it_off_and_the_normal_chat_returns() {
         phone.temporaryOn = true
@@ -144,6 +144,11 @@ class TemporaryChatTest {
         show(vm)
         compose.onNodeWithText("An answer from the temporary chat.").assertIsDisplayed()
         compose.onNodeWithContentDescription("End temporary chat").performClick()
+        compose.waitForIdle()
+        // it holds messages: the bubble asks first (APP-1168), then his End chat ends it
+        assertEquals(Sheet.Confirming(Ask.EndTemporary), vm.sheet.value)
+        assertFalse(phone.calls.contains("temporary:false"))
+        vm.confirmed(Ask.EndTemporary)
         compose.waitForIdle()
         assertTrue(phone.calls.contains("temporary:false"))
         assertNull(vm.ui.value.temporary)
@@ -212,6 +217,37 @@ class TemporaryChatTest {
         phone.temporaryOn = true
         vm.toggleTemporary()
         assertEquals(R.string.temporary_start_failed, vm.ui.value.note?.res)
+    }
+
+    /**
+     * Ending a temporary chat that holds messages asks first: they aren't kept (APP-1168). Keep chatting leaves it on;
+     * End chat ends it. An empty one ends at once.
+     */
+    // decision: APP-1168
+    @Test
+    fun ending_a_temporary_chat_with_messages_asks_first() {
+        val c = Fixtures.conversations().first { it.scenario == "question_left_open" }
+        phone.temporaryOn = true
+        phone.temporaryView = FixtureMac.transcript(FixtureMac(c))
+        val vm = vm()
+        session.unlocked()
+        assertTrue(vm.ui.value.temporary!!.rows.isNotEmpty())
+        vm.ask(Ask.EndTemporary)
+        assertEquals(Sheet.Confirming(Ask.EndTemporary), vm.sheet.value)
+        vm.show(null)
+        assertNotNull("Keep chatting leaves it on", vm.ui.value.temporary)
+        vm.ask(Ask.EndTemporary)
+        vm.confirmed(Ask.EndTemporary)
+        assertNull(vm.sheet.value)
+        assertNull("End chat ends it", vm.ui.value.temporary)
+        // an empty temporary chat ends at once
+        phone.temporaryView = null
+        vm.toggleTemporary()
+        assertNotNull(vm.ui.value.temporary)
+        assertTrue(vm.ui.value.temporary!!.rows.isEmpty())
+        vm.ask(Ask.EndTemporary)
+        assertNull(vm.sheet.value)
+        assertNull(vm.ui.value.temporary)
     }
 
     // The owner's live case (2026-11-23): in the temporary chat FERB's questions sat above his newest message and stayed

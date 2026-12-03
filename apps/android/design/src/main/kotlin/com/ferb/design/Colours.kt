@@ -2,14 +2,19 @@ package com.ferb.design
 
 import androidx.compose.ui.graphics.Color
 
-// Colours. The phone's colours are Mobile.swift's `Ink` (black, white and neutral greys only where something is
-// secondary): on the phone they are the authority over tokens.json's warm ramp, which is the Mac's (Theme.swift Tone,
-// Lamp) and is kept here for the glass surfaces. Every colour literal in the lab's phone files is here or in
-// LabColors.notOnAndroid with its reason; LabNumbersTest checks both against tools/lab_numbers.py's copy.
+// Colours. The phone's colours are the owner's redesign's (kb APP-1161, T-1369; ~/Desktop/ferb-ui-redesign
+// Sources/FerbKit/Phone.swift PhoneTone, tokens.json `color.phone`): black, white and neutral greys only where something
+// is secondary, amber and red as the Mac has them. `Ink` keeps the names the screens use; Kit.kt has the rest of the
+// redesign's tokens (PhoneTone, Tint, PhoneInk, PhoneRadius). The glass lab's other literals (the sky, the file icons,
+// the seasons) are still the glass lab's: every colour literal in its phone files is here or in LabColors.notOnAndroid
+// with its reason; LabNumbersTest checks both against tools/lab_numbers.py's copy, RedesignTokensTest the redesign's.
 
 internal fun hex(rgb: Long, alpha: Float = 1f): Color = Color(0xFF000000 or rgb).copy(alpha = alpha)
 
-/** Mobile.swift `enum Ink`: the phone's palette. */
+/** [hex] for the app's few literal colours that are the lab's (the toast's lifted surface). */
+fun hexColor(rgb: Long, alpha: Float = 1f): Color = hex(rgb, alpha)
+
+/** The phone's palette by the names the screens use: the redesign's PhoneTone values (Kit.kt). */
 object Ink {
     val black = Color.Black
     val white = Color.White
@@ -23,12 +28,12 @@ object Ink {
     val line = hex(0xE8E8E8)
     /** A quiet surface on black. */
     val darkFill = hex(0x2C2C2E)
-    /** Secondary text on black. */
-    val onDark = hex(0x9A9A9A)
-    /** FERB wants you. */
-    val amber = hex(0xFFB020)
-    /** Stop, forget, failed. */
-    val red = hex(0xE5281B)
+    /** Secondary text on black (PhoneTone.onFerbDim). */
+    val onDark = hex(0xA3A19D)
+    /** FERB wants you (PhoneTone.amber: the Mac's amber, one colour on every device). */
+    val amber = hex(0xF5AE4B)
+    /** Stop, forget, failed, on white paper (PhoneTone.red). On FERB's dark surface: PhoneTone.redOnFerb. */
+    val red = hex(0xC4291D)
 }
 
 /** Theme.swift `enum Tone`: the Mac's warm ramp (OKLCH hue 80). On the phone only the glass surfaces use it. */
@@ -108,5 +113,8 @@ object LabColors {
         "#CFE0FF" to "Weather.swift lightning(): storms are weather; paused (PHN-412)",
         "#1E1D1B" to "Mobile.swift Device: the iPhone frame's body (iPhone hardware, not drawn on Android)",
         "#6E6A63" to "Mobile.swift Device: the iPhone frame's edge (iPhone hardware, not drawn on Android)",
+        "#FFB020" to "Mobile.swift Ink.amber: the owner's redesign (APP-1161) makes the phone's amber the Mac's, #F5AE4B (Ink.amber)",
+        "#E5281B" to "Mobile.swift Ink.red: the redesign's red on paper is #C4291D (Ink.red), #FFA69E on FERB's dark surface",
+        "#9A9A9A" to "Mobile.swift Ink.onDark: the redesign's quieter ink on FERB's surface is #A3A19D (Ink.onDark)",
     )
 }

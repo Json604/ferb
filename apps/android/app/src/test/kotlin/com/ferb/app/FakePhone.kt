@@ -105,7 +105,10 @@ class FakePhone : PhoneApi {
         return Outcome.Ok(item)
     }
     override suspend fun cancel(outboxId: String): Outcome<Cancelled> { calls += "cancel:$outboxId"; outbox.removeAll { it.id == outboxId }; return Outcome.Ok(Cancelled(false)) }
+    /** Held answers wait here until it completes (a picture of an answer on its way). */
+    var heldAnswer: CompletableDeferred<Unit>? = null
     override suspend fun answer(approvalId: String, input: AnswerInput, signer: Signer?): Outcome<String> {
+        heldAnswer?.await()
         calls += "answer:$approvalId:${signer != null}"
         answers += input to signer
         signer?.sign("payload")
@@ -336,6 +339,44 @@ class FakePhone : PhoneApi {
         signed += sig
         settingsValues[key] = valueJson
         return Outcome.Ok(valueJson)
+    }
+    /**
+     * A fix's calls (APP-1165): each signed, then what the Mac said ([openBrowserWhy]: a profile that didn't pair);
+     * [fixGate] holds an open place until it completes (a button's working state).
+     */
+    var fixRefusal: Outcome.Failed? = null
+    var openBrowserWhy: String? = null
+    var fixGate: CompletableDeferred<Unit>? = null
+    override fun retryLink() { calls += "retry-link" }
+    override suspend fun openPlace(pane: String?, tab: String?, page: String?, signer: Signer): Outcome<Unit> {
+        fixGate?.await()
+        calls += "open-place:${pane ?: ""}:${tab ?: ""}:${page ?: ""}"
+        val sig = signer.sign("setup.open_place") ?: return Outcome.Failed(FerbException.NotSigned("Nothing was sent.", null))
+        signed += sig
+        fixRefusal?.let { fixRefusal = null; return it }
+        return Outcome.Ok(Unit)
+    }
+    override suspend fun useRuntime(runtime: String, roles: List<String>, signer: Signer): Outcome<Unit> {
+        calls += "use-runtime:$runtime:${roles.joinToString(",")}"
+        val sig = signer.sign("runtimes.use") ?: return Outcome.Failed(FerbException.NotSigned("Nothing was sent.", null))
+        signed += sig
+        fixRefusal?.let { fixRefusal = null; return it }
+        return Outcome.Ok(Unit)
+    }
+    override suspend fun openBrowser(browser: String, folder: String, pair: Boolean, signer: Signer): Outcome<String?> {
+        calls += "open-browser:$browser:$folder:$pair"
+        val sig = signer.sign("setup.browser") ?: return Outcome.Failed(FerbException.NotSigned("Nothing was sent.", null))
+        signed += sig
+        fixRefusal?.let { fixRefusal = null; return it }
+        return Outcome.Ok(openBrowserWhy)
+    }
+    override suspend fun liftStop(signer: Signer): Outcome<Unit> {
+        calls += "lift-stop"
+        val sig = signer.sign("stop.lift") ?: return Outcome.Failed(FerbException.NotSigned("Nothing was sent.", null))
+        signed += sig
+        fixRefusal?.let { fixRefusal = null; return it }
+        status = status?.copy(stopped = false)
+        return Outcome.Ok(Unit)
     }
     /** The saved secrets [showSecret] gives back, by (place, name) (kb GATE-634). */
     val secrets = mutableMapOf<Pair<String, String>, String>()

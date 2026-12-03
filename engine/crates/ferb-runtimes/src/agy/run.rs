@@ -715,7 +715,7 @@ pub async fn start(
         let Some(model_id) = pick_model(&offered, &rt.model, rt.effort.as_deref()) else {
             return Err(RuntimeError::Protocol {
                 message: format!(
-                    "agy doesn't offer {} to this Google account: pick another model in Settings → Thinking",
+                    "agy doesn't offer {} to this Google account: pick another model in Settings → AI",
                     rt.model
                 ),
                 overflow: false,

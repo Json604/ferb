@@ -29,17 +29,19 @@ struct SheetsView: View {
         case nil, .scan, .fingerprintScan:
             EmptyView()   // the scanner is a page of its own (Root's ScanPage)
         case .relay:
-            RelaySheet(copy: LabSample.relay, insets: insets, onClose: close)
+            // the link's real state: trying for a direct path only while it is on the shared relay; direct again said
+            // with a tick (phonemore.sheet.relay)
+            let link = model.ui.link
+            RelaySheet(copy: LabSample.relay, insets: insets, trying: link?.phase == .online && link?.path == .publicRelay,
+                       direct: link?.phase == .online && link?.path == .direct ? L.s("conn_direct") : nil, onClose: close)
         case .connection:
             ConnectionSheetFor(model: model, insets: insets, close: close)
         case .profile:
             Profile(model: model, shell: shell, insets: insets, close: close)
         case .stopAll:
-            Plain(title: L.s("stop_all_title"), text: L.s("stop_all_text"), insets: insets, close: close) {
-                Pill(title: L.s("stop_all_yes"), kind: .black, symbol: "stop.fill",
-                     onClick: model.ui.busy.contains("stop-all") ? nil : { model.stopEverything() }).padding(.top, 18)
-                Pill(title: L.s("cancel"), kind: .plain, height: 44, onClick: close).padding(.top, 4)
-            }
+            // the redesign's confirm (phonemore.sheet.stop)
+            Confirm(title: L.s("stop_all_title"), text: L.s("stop_all_text"), act: L.s("stop_all_yes"), insets: insets,
+                    busy: model.ui.busy.contains("stop-all"), symbol: "stop.fill", close: close) { model.stopEverything() }
         case .settings:
             SettingsView(model: model, insets: insets, close: close)
         case .days(let key):
@@ -54,14 +56,28 @@ struct SheetsView: View {
         case .task(let taskId, _):
             let r = ((model.ui.running?.tasks ?? []) + (model.temporaryRunning?.tasks ?? [])).first { $0.taskId == taskId }
             let shown = model.live.view
+            // its steps, from the request's card or checklist in the chat (the same count as its slip, PHN-856)
+            let steps = Requests.group(model.rows, model.requests).lazy.compactMap { row -> (Int, Int)? in
+                if case .slip(_, let slip) = row, slip.request.taskId == taskId, slip.total > 0 { return (slip.done, slip.total) }
+                return nil
+            }.first
             Sheet(bottomInset: insets.bottom, onDismiss: close) {
                 SheetTitle(r?.title ?? L.s("question_default_title"), onClose: close)
                 TaskShortView(task: WorkTask(id: taskId, title: r?.title ?? "", line: shown?.line ?? r?.line ?? "", waiting: r?.waiting ?? false,
                                              paused: r?.paused ?? false, picture: shown?.frame.flatMap { UIImage(data: $0) }),
                               empty: shown?.ended?.text ?? shown?.empty,
                               onWatch: { model.watchLive(taskId) }, onStop: { model.stop(taskId) },
-                              shield: { AnyView($0.screenshotShielded()) })
-                    .padding(.top, 8)
+                              shield: { AnyView($0.screenshotShielded()) },
+                              stopping: model.ui.busy.contains("stop:\(taskId)"), stopped: model.stoppedTasks.contains(taskId),
+                              done: steps?.0, total: steps?.1, count: { L.s("progress", $0, $1) }, words: stopWords,
+                              watchTitle: L.s("live_title"))
+                    .padding(.top, 4)
+            }
+            // "Stopped" with its tick a moment, then the sheet folds (phonemore.sheet.task)
+            .task(id: model.stoppedTasks.contains(taskId)) {
+                guard model.stoppedTasks.contains(taskId) else { return }
+                try? await Task.sleep(for: .seconds(1.2))
+                if case .task(taskId, _)? = model.sheet { close() }
             }
         case .review:
             ReviewSheet(model: model, insets: insets, close: close)
@@ -76,16 +92,19 @@ struct SheetsView: View {
                         if i > 0 { Divide() }
                         CardRow(title: h, onClick: { if let u = Present.siteLink(h) { openURL(u) } }) {
                             Image(systemName: "globe").font(.system(size: 20))
-                        } trailing: { Opens() }
+                        } trailing: {
+                            // it opens in Safari: the arrow says it leaves FERB (the redesign's phonemore.sheet.sites)
+                            Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(PhoneTone.onPaperFaint)
+                        }
                     }
                 }
                 .padding(.top, 8)
             }
         case .forget:
-            Plain(title: L.s("forget_title"), text: L.s("forget_text"), insets: insets, close: close) {
-                Pill(title: L.s("forget_yes"), kind: .black) { model.forget() }.padding(.top, 18)
-                Pill(title: L.s("cancel"), kind: .plain, height: 44, onClick: close).padding(.top, 4)
-            }
+            Confirm(title: L.s("forget_title"), text: L.s("forget_text"), act: L.s("forget_yes"), insets: insets,
+                    busy: model.ui.busy.contains("forget"), close: close) { model.forget() }
+        case .confirming(let ask):
+            AskSheet(model: model, ask: ask, insets: insets, close: close)
         case .typeCode:
             TypeCode(model: model, insets: insets, close: close)
         case .fingerprintTypeCode:
@@ -107,7 +126,7 @@ struct SheetsView: View {
                     }
                 }
                 .padding(.top, 18)
-                Pill(title: L.s("cancel"), kind: .plain, height: 44) { shell.prefs.notificationsExplained = true; close() }.padding(.top, 4)
+                Pill(title: L.s("cancel"), kind: .grey, height: 48) { shell.prefs.notificationsExplained = true; close() }.padding(.top, 8)
             }
         case .voice(let kind):
             let text = L.s(kind == .onDevice ? "voice_text_device" : "voice_text_service")
@@ -118,15 +137,16 @@ struct SheetsView: View {
                     else { Task { model.microphoneAnswered(await AppleSpeech.ask()) } }
                 }
                 .padding(.top, 18)
-                Pill(title: L.s("cancel"), kind: .plain, height: 44, onClick: close).padding(.top, 4)
+                Pill(title: L.s("cancel"), kind: .grey, height: 48, onClick: close).padding(.top, 8)
             }
         case .location(let id):
             let busy = model.ui.busy.contains("location")
             Plain(title: L.s("exact_title"), text: L.s(busy ? "exact_reading" : "exact_text"), insets: insets, close: { model.declineLocation(id) }) {
-                Pill(title: L.s("exact_share"), kind: .black, onClick: busy ? nil : {
+                Pill(title: L.s("exact_share"), kind: .black, phase: busy ? .working(L.s("exact_reading")) : .idle, onClick: {
                     shell.sensors.ask { granted in model.shareLocation(id, granted: granted) }
                 }).padding(.top, 18)
-                Pill(title: L.s("exact_no"), kind: .plain, height: 44, onClick: busy ? nil : { model.declineLocation(id) }).padding(.top, 4)
+                Pill(title: L.s("exact_no"), kind: .grey, height: 48, onClick: busy ? nil : { model.declineLocation(id) }).padding(.top, 8)
+                    .unavailable(busy)
             }
         case .city:
             Plain(title: L.s("city_title"), text: L.s("city_text"), insets: insets, close: close) {
@@ -139,7 +159,7 @@ struct SheetsView: View {
                     }
                 }
                 .padding(.top, 18)
-                Pill(title: L.s("cancel"), kind: .plain, height: 44) { model.show(.profile) }.padding(.top, 4)
+                Pill(title: L.s("cancel"), kind: .grey, height: 48) { model.show(.profile) }.padding(.top, 8)
             }
         case .help:
             Plain(title: L.s("help_title"), text: L.s("help_text"), insets: insets, close: close)
@@ -166,7 +186,7 @@ struct Plain<More: View>: View {
     var body: some View {
         Sheet(bottomInset: insets.bottom, onDismiss: close) {
             SheetTitle(title, onClose: close)
-            Text(text).type(15.5, .regular, Ink.detail).lineSpacing(2).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+            Text(text).phone(.body, Ink.detail).lineSpacing(2).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
             more
         }
     }
@@ -175,6 +195,85 @@ struct Plain<More: View>: View {
 extension Plain where More == EmptyView {
     init(title: String, text: String, insets: PhoneInsets, close: @escaping () -> Void) {
         self.init(title: title, text: text, insets: insets, close: close) { EmptyView() }
+    }
+}
+
+/// The question before something the owner presses that is hard to undo (the owner, 2026-12-03: "a confirmation to
+/// close terminal and other things that do these hard-to-undo things"; kb APP-1168): one look for every such question on
+/// this phone, the redesign's ConfirmSheet (phonemore.sheet.stop). Its title asks and its line says what goes; the act is
+/// red words on a pale red wash that becomes its own progress while it runs (`busy`); the safe answer under it in grey
+/// (Cancel, or a "Keep …" that says it better), gone while the act runs. Never for what is easily undone (hiding,
+/// folding, switching tabs). The same as Android's Confirm.
+struct Confirm<Problem: View>: View {
+    let title: String
+    let text: String
+    let act: String
+    let insets: PhoneInsets
+    var keep = L.s("cancel")
+    var busy = false
+    var working: String? = nil
+    var symbol: String? = nil
+    let close: () -> Void
+    @ViewBuilder var problem: Problem
+    let onAct: () -> Void
+
+    init(title: String, text: String, act: String, insets: PhoneInsets, keep: String = L.s("cancel"), busy: Bool = false,
+         working: String? = nil, symbol: String? = nil, close: @escaping () -> Void, @ViewBuilder problem: () -> Problem,
+         onAct: @escaping () -> Void) {
+        self.title = title
+        self.text = text
+        self.act = act
+        self.insets = insets
+        self.keep = keep
+        self.busy = busy
+        self.working = working
+        self.symbol = symbol
+        self.close = close
+        self.problem = problem()
+        self.onAct = onAct
+    }
+
+    var body: some View {
+        Plain(title: title, text: text, insets: insets, close: close) {
+            problem
+            Pill(title: act, kind: .red, symbol: symbol, phase: busy ? .working(working ?? act) : .idle,
+                 onClick: busy ? nil : onAct).padding(.top, 18).accessibilityIdentifier("confirm-act")
+            if !busy { Pill(title: keep, kind: .grey, height: 48, onClick: close).padding(.top, 8).accessibilityIdentifier("confirm-keep") }
+        }
+    }
+}
+
+extension Confirm where Problem == EmptyView {
+    init(title: String, text: String, act: String, insets: PhoneInsets, keep: String = L.s("cancel"), busy: Bool = false,
+         working: String? = nil, symbol: String? = nil, close: @escaping () -> Void, onAct: @escaping () -> Void) {
+        self.init(title: title, text: text, act: act, insets: insets, keep: keep, busy: busy, working: working, symbol: symbol,
+                  close: close, problem: { EmptyView() }, onAct: onAct)
+    }
+}
+
+/// The questions of `Ask`, in Confirm's look; the Yes goes to the model, which does the act.
+struct AskSheet: View {
+    let model: AppModel
+    let ask: Ask
+    let insets: PhoneInsets
+    let close: () -> Void
+
+    var body: some View {
+        let yes: () -> Void = { _ = model.confirmed(ask) }
+        switch ask {
+        case .removeUnsent:
+            Confirm(title: L.s("confirm_unsent_title"), text: L.s("confirm_unsent_text"), act: L.s("outbox_remove"), insets: insets,
+                    keep: L.s("confirm_keep_it"), close: close, onAct: yes)
+        case .removeSending:
+            Confirm(title: L.s("confirm_unsent_title"), text: L.s("confirm_sending_text"), act: L.s("outbox_remove"), insets: insets,
+                    keep: L.s("confirm_keep_it"), close: close, onAct: yes)
+        case .endTemporary:
+            Confirm(title: L.s("confirm_temporary_title"), text: L.s("confirm_temporary_text"), act: L.s("confirm_temporary_end"),
+                    insets: insets, keep: L.s("confirm_temporary_keep"), close: close, onAct: yes)
+        case .endInsomnia:
+            Confirm(title: L.s("confirm_insomnia_title"), text: L.s("confirm_insomnia_text"), act: L.s("confirm_insomnia_end"),
+                    insets: insets, keep: L.s("confirm_insomnia_keep"), close: close, onAct: yes)
+        }
     }
 }
 
@@ -299,14 +398,23 @@ struct LiveView: View {
                          closeTitle: L.s("live_close"), stopTitle: L.s("live_stop"), insets: insets,
                          onClose: { model.closeLive() }, onStop: { model.stop(v.taskId) },
                          // the picture of the Mac out of screenshots while the owner's switch is on (PHN-810, PHN-811)
-                         shieldFrame: { AnyView($0.screenshotShielded()) })
+                         shieldFrame: { AnyView($0.screenshotShielded()) },
+                         waiting: v.ended == nil && v.empty == nil, stopping: model.ui.busy.contains("stop:\(v.taskId)"),
+                         stopped: model.stoppedTasks.contains(v.taskId), words: stopWords)
                 if v.ended != nil {
-                    Pill(title: L.s("live_again"), kind: .grey, symbol: "eye", height: 46) { model.watchAgain() }
-                        .padding(.horizontal, 16).padding(.bottom, insets.bottom + 62)
+                    PhonePill(L.s("live_again"), symbol: "eye", look: .grey) { model.watchAgain() }
+                        .environment(\.onFerb, true)
+                        .padding(.horizontal, 16).padding(.bottom, insets.bottom + 72)
                 }
             }
             // opened over the page, it rises and fades in, and fades out (kb PHN-623)
             .presenceFade()
+            // "Stopped" a moment, then the page closes (phonemore.live)
+            .task(id: model.stoppedTasks.contains(v.taskId)) {
+                guard model.stoppedTasks.contains(v.taskId) else { return }
+                try? await Task.sleep(for: .seconds(1.2))
+                if model.live.view?.taskId == v.taskId { model.closeLive() }
+            }
         }
     }
 }
@@ -357,8 +465,14 @@ struct DaysView: View {
                 Pill(title: L.s("set_days_save"), kind: .black,
                      onClick: model.ui.busy.contains("setting:\(key)") || value.wrappedValue.isEmpty ? nil : { model.setDays(key, text: value.wrappedValue) })
                     .padding(.top, 14)
-                Pill(title: L.s("cancel"), kind: .plain, height: 44, onClick: back).padding(.top, 4)
+                Pill(title: L.s("cancel"), kind: .grey, height: 48, onClick: back).padding(.top, 8)
             }
         }
     }
+}
+
+/// The words of a task's Stop (phonemore.sheet.task, phonemore.live): it asks first, then says it is at work.
+@MainActor var stopWords: StopWords {
+    StopWords(stop: L.s("live_stop"), ask: L.s("task_stop_ask"), keep: L.s("task_keep_going"), yes: L.s("task_stop_yes"),
+              stopping: L.s("task_stopping"), stopped: L.s("slip_stopped"))
 }

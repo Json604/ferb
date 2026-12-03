@@ -2889,3 +2889,38 @@ words_source = "Owner 2026-12-03, choosing between FERB's service holding a Mac 
 rule = "Refines HAND-730. A wrapped Mac tab's `ferb pty-wrap` opens the PTY and runs the tab's shell as its child, keeps its own replay, and streams to FERB's service; when FERB stops the tab carries on and rejoins FERB's next start with the same session id. Phone-started sessions live in FERB's service and end when it stops. Closing a tab still ends its session at once."
 why = "Every FERB update or crash would have closed his Mac tabs, and their programs would have run under FERB.app's macOS permissions instead of Terminal's or VS Code's."
 paths = ["engine/crates/ferbd/src/pty"]
+
+[HAND-732]
+title = "FERB uses a service's installed Mac app, not its website"
+by = "owner"
+date = 2026-12-03
+status = "active"
+words = "ALWAYS prefer installed app on mac rather tahtn teh site of that app"
+words_source = "Owner 2026-12-03 (relayed), after FERB used open.spotify.com while the Spotify app ran (task 4df78616) and gave a Spotify Wrap task the site spotify.com (11-27)."
+rule = "When a service the owner names has an app installed on his Mac, FERB works in that app, not on its website. The website is used when he names the website, when no app for the service is installed, or when the app can't do the step, and the answer says so. Which apps are installed is read from the Mac, never from a list of services in code. Consistent with HAND-240, HAND-429 and intro.md's \"preferring an app the facts show they use\"; ORCH-514 (no installed-apps list in the planner's facts) is kept."
+why = "FERB went to the website of a service whose Mac app the owner uses (Spotify twice), and he had to correct it each time."
+paths = ["engine/runtime/orchestrator/prompts/interaction.md"]
+untestable = "Built by HAND-734 (mac.apps installed: true and every role's prompt paragraph); which site or app a model picks is shown by the replay in the journal and the owner's live check, not an offline test."
+
+[HAND-733]
+title = "A real delete for good, asked once; background first in mac.act's reply"
+by = "owner"
+date = 2026-12-03
+status = "active"
+words = "yes"
+words_source = "Owner 2026-12-03 (relayed), to the proposal \"A real 'delete for good' action … asks once … Background first…\", after task eedaa7e9 found no file tool to empty items from the Trash."
+rule = "FERB has a file action that permanently deletes exact paths in the background (no Finder, script or screen): Trash items and any path the file scope rules allow, with fs.trash's and fs.move's protections. Code always asks once first with the exact paths, the item count and size, saying no copy is kept; No deletes nothing. When mac.act is asked for the foreground and the same target offers a background route, FERB offers that route before any screen question, decided from the target's structure, never intent, for every app."
+why = "The worker could only move items to the Trash or drive Finder on the screen; emptying chosen items from the Trash needed the owner's hands."
+paths = ["engine/runtime/orchestrator/prompts/interaction.md"]
+evidence = "ferb-gateway scenarios.rs delete_for_good_*, catalog.rs delete_for_good_checks_its_items; ferb-mac-hands element_actions.rs a_foreground_request_with_a_background_route_gets_that_route_first; ferbd every_tool_through_the_program.rs."
+
+[HAND-734]
+title = "FERB looks up the Mac's installed apps; every AI's prompt says to, and to use the app over the site"
+by = "owner"
+date = 2026-12-03
+status = "active"
+words = "ofc dumbass lawyas lookit up. BUT heavilly mentioned in all teh AI promtps that we have this list and to refer that and prefer installed apps over sites IF otherwise instructed by user"
+words_source = "Owner 2026-12-03 (relayed), answering whether installed apps go into Layer 1 (ORCH-514) or are looked up; \"IF otherwise\" read as \"unless otherwise\"."
+rule = "Refines HAND-732; ORCH-514 stands (no installed-apps list in Layer 1). mac.apps with installed: true also lists every app installed on the Mac (name and bundle id), read by code from the app folders at each call. Every AI's prompt says FERB has this list, to look it up before choosing a service's website, to use the installed app, else the website, and that the owner's words naming the website or another way win. In a hand-off the front door and the architect (no Mac tools) name the service, not its website, and the worker settles it."
+why = "FERB went to websites of services whose Mac apps the owner uses; no role could tell which apps are installed."
+paths = ["engine/runtime/orchestrator/prompts/interaction.md", "engine/runtime/orchestrator/prompts/concierge.md", "engine/runtime/orchestrator/prompts/architect.md", "engine/runtime/orchestrator/prompts/worker.md", "engine/crates/ferb-mac-hands/src/tools.rs"]

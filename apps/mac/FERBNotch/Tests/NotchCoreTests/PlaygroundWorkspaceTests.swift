@@ -15,7 +15,7 @@ final class PlaygroundWorkspaceTests: XCTestCase {
     func testWindowMutationsOnlyChangeTheSelectedSample() async throws {
         let services = try make()
         let store = FERBWindowStore(rpc: services.daemon)
-        await store.refresh(.schedules)
+        await store.refresh(.week)
         XCTAssertGreaterThan(store.schedules.count, 1)
         XCTAssertGreaterThan(store.reminders.count, 1)
         let schedule = try XCTUnwrap(store.schedules.first)
@@ -28,11 +28,10 @@ final class PlaygroundWorkspaceTests: XCTestCase {
         await store.cancel(reminder)
         XCTAssertEqual(store.reminders.count, count - 1)
         XCTAssertFalse(store.reminders.contains { $0.id == reminder.id })
-        await store.refresh(.tasks)
+        await store.refresh(.today)
         XCTAssertFalse(store.tasks.isEmpty)
-        await store.refresh(.memory)
+        await store.refresh(.memory)                        // Memory holds what FERB noticed along the way too
         XCTAssertFalse(store.activeMemory.isEmpty)
-        await store.refresh(.noticed)
         XCTAssertFalse(store.notices.isEmpty)
         XCTAssertNil(store.problem)
     }

@@ -161,6 +161,8 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
     private var statusItem: NSStatusItem?
     /// The menu bar state the status item's image shows, so an unchanged state doesn't redraw it.
     private(set) var statusItemShows: MenuBarState?
+    /// The dot's colour the menu bar icon was last drawn with (nil: the template image).
+    private var statusItemTint: StatusTint?
     /// The pending hover open or hover-out fold (tests await it).
     private(set) var hoverTask: Task<Void, Never>?
     /// Where the pointer is, in screen coordinates (tests place it).
@@ -389,12 +391,22 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
         model.onOpenDocument = { [weak self] url in
             if HandOff.open(url) { self?.model.dismissAutomatically() }
             else {
+                // MAC-14 (APP-1165): the two ways round it are the alert's buttons
                 let alert = NSAlert()
                 alert.messageText = "The artifact couldn’t be opened."
-                alert.informativeText = "Try Quick Look, or reveal the file in Finder."
-                _ = AppWindowPresentation.runModal(alert)
+                alert.informativeText = "Look at it with Quick Look, or show it in Finder."
+                alert.addButton(withTitle: "Quick Look")
+                alert.addButton(withTitle: "Show in Finder")
+                alert.addButton(withTitle: "Cancel")
+                switch AppWindowPresentation.runModal(alert) {
+                case .alertFirstButtonReturn: self?.quickLook(url)
+                case .alertSecondButtonReturn: NSWorkspace.shared.activateFileViewerSelecting([url])
+                default: break
+                }
             }
         }
+        // APP-1165: a fix's Restart FERB is the menu's
+        model.fixActions.restart = { [weak self] in self?.restartDaemon() }
         model.onQuickLook = { [weak self] url in self?.quickLook(url) }
         model.onSettings = { [weak self] in self?.showSettings() }
         model.onOpenWindow = { [weak self] in self?.onOpenWindow?() }
@@ -614,8 +626,9 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
         // APP-889: Esc first makes an enlarged picture small again; APP-1144: then closes a pasted text's editor; then
         // drops the composer's quote (a reply)
         panel.onEscape = { [weak self] in
+            // ... then the question on the composer takes its safe answer (APP-1161, QuestionDock)
             guard let self, !self.model.closeEnlargedPicture(), !self.model.closeShownPaste(),
-                  !self.model.dropReplyQuote() else { return }
+                  !self.model.dropReplyQuote(), !self.model.dockEscape() else { return }
             self.model.collapse(keyboard: true)
         }
         let hosting = TrackingHostingView(rootView: NotchView(model: model, presentation: presentation))
@@ -1476,6 +1489,8 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
             Self.spacesLog.debug("\(line, privacy: .public)")
         }
         presentation.compactSize = isDocked ? cutoutFrame.size : CGSize(width: 58, height: 30)
+        // the chat shows: what the peek held is in it now (APP-1161), however it was opened
+        if notchBodyVisible { model.clearPeek() }
         model.noteTextPresentation(expanded: model.surfaceVisible)
         let wasExpanded = presentedExpanded
         presentedExpanded = notchSurfaceVisible
@@ -1771,7 +1786,8 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
     }
 
     private func beginInteraction() {
-        if model.compactPlanText != nil {
+        if model.peekShows { model.openPeek(model.peekItem) }      // the owner reached for FERB: the peek's item opens
+        else if model.compactPlanText != nil {
             if model.compactReminderCard != nil { model.openReminderChat() }
             else { model.expand() }
         }
@@ -1848,6 +1864,12 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
         indicatorRestTask?.cancel()
         indicatorRestTask = nil
         setIndicatorResting(false)
+        // APP-1161: the peek stays while the pointer is over it, so its answers can be pressed: a question's peek opens
+        // nothing on hover; a result's opens the chat at it, as a reminder arrival does (APP-624)
+        if let item = model.peekItem, model.peekShows {
+            if item.kind != .question && item.kind != .followUp { model.openPeek(item) }
+            return
+        }
         if model.compactPlanText != nil && model.compactReminderCard != nil {
             model.openReminderChat()
             return
@@ -1900,7 +1922,10 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
     }
 
     /// The notch is in front of the owner: open, not stepped back, and the displays awake.
-    private var notchShowing: Bool { (model.bodyVisible || model.compactPlanText != nil) && !model.isYielded && !screensAsleep }
+    private var notchShowing: Bool {
+        (model.bodyVisible || model.compactPlanText != nil || model.peekShows || model.voiceDropShows) && !model.isYielded
+            && !screensAsleep
+    }
 
     /// A clicked notification: the owner reached for FERB, so it comes forward at that item.
     func open(_ target: NotificationTarget) {
@@ -1933,7 +1958,10 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
     /// the ears and the housing (APP-771): exactly the housing's height, flush with its bottom edge, widened on each
     /// side by an ear and the shape's top shoulder.
     func timerActivityPlace() -> (frame: CGRect, gap: CGFloat, housing: CGRect)? {
-        guard model.soonestTimer() != nil, !model.expanded, model.compactContent == nil, !model.isYielded,
+        // A timer's countdown, or (docked only) the ears that say FERB works or a question waits (re.notch.closed)
+        let timer = model.soonestTimer() != nil
+        guard timer || (isDocked && model.closedEars != nil), !model.expanded, model.compactContent == nil,
+              !model.peekShows, !model.voiceDropShows, !model.isYielded,
               !screensAsleep, !pillHidden, indicatorDragPointer == nil, dockingRevision == nil, geometry != nil
         else { return nil }
         let ear = Self.timerEarWidth
@@ -2030,22 +2058,20 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
 
     private func updateStatusItem() {
         let state = model.menuBarState
-        if let button = statusItem?.button, statusItemShows != state {
+        let tint = statusTint
+        if let button = statusItem?.button, statusItemShows != state || statusItemTint != tint {
             statusItemShows = state
-            button.image = MenuBarIcon.image(for: state)      // FERB's "f." with the state in its dot (APP-961)
+            statusItemTint = tint
+            // FERB's "f." with the state in its dot (APP-961); with the pill hidden the dot alone in FERB's lamp
+            // colour, the f in the bar's own ink (APP-747)
+            button.image = MenuBarIcon.image(for: state, tint: tint)
             button.toolTip = state.statusLine
         }
-        statusItem?.button?.contentTintColor = statusTint.map { tint in
-            switch tint {
-            case .amber: NSColor.systemYellow
-            case .red: NSColor.systemRed
-            case .green: NSColor.systemGreen
-            }
-        }
+        statusItem?.button?.contentTintColor = nil
     }
 
-    /// With the pill hidden the menu bar icon carries the pill's status colour (D21), from the same phase.
-    var statusTint: StatusTint? { StatusTint.of(model.indicatorPhase, pillHidden: pillHidden) }
+    /// With the pill hidden the menu bar icon's dot carries the status colour (D21, APP-747): MenuBarState.dotTint.
+    var statusTint: StatusTint? { model.menuBarState.dotTint(phase: model.indicatorPhase, pillHidden: pillHidden) }
 
     func menuNeedsUpdate(_ menu: NSMenu) { rebuildMenu(menu) }
     /// The menu bar icon's menu opens on the Space showing, with or without FERB's other windows open (APP-796).
@@ -2053,16 +2079,18 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
 
     private func rebuildMenu(_ menu: NSMenu) {
         menu.removeAllItems()
+        var headed = false
         for entry in StatusMenu.entries(state: model.menuBarState, paused: model.daemonPaused,
                                         stopped: model.daemonStopped, appName: AppName.current,
                                         canSetUp: onSetUp != nil, hasWindow: hasWindow, updateOffer: updateOffer,
                                         updateAsks: updateAsks, keepingAwake: model.insomniaStatus.map(\.on),
-                                        helperProblem: model.insomniaStatus?.helper?.problem) {
+                                        helperProblem: model.insomniaStatus?.helper?.problem,
+                                        helperFix: model.insomniaStatus?.helper?.fix) {
             switch entry {
             case .status(let text):
-                let line = NSMenuItem(title: text, action: nil, keyEquivalent: "")
-                line.isEnabled = false
-                menu.addItem(line)
+                // the first line is the state with its lamp; later ones are quiet notes
+                menu.addItem(headed ? StatusMenuLook.note(text) : StatusMenuLook.heading(model.menuBarState))
+                headed = true
             case .separator:
                 menu.addItem(.separator())
             case .item(let title, let action, let key):
@@ -2090,6 +2118,10 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
         case .resume: setPaused(false)
         case .liftStop: liftStop()
         case .restart: restartDaemon()
+        case .helperFix:
+            if let button = model.insomniaStatus?.helper?.fix?.buttons(resends: false).first {
+                model.perform(button, key: "menu|helper", message: nil)
+            }
         case .settings: showSettings()
         case .setUp: onSetUp?()
         case .quit: NSApp.terminate(nil)
@@ -2110,7 +2142,7 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
                     self.model.feedback.play(.paused)
                     self.introControls.saw(.pause)
                 }
-            } catch { self.model.promptError = error.localizedDescription }
+            } catch { self.model.showProblem(error, otherwise: paused ? FixWords.notPaused : FixWords.notResumed) }
         }
     }
 
@@ -2120,7 +2152,7 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
             do {
                 _ = try await self.model.rpc.call("stop.lift", params: [:])
                 self.model.daemonStopped = false
-            } catch { self.model.promptError = error.localizedDescription }
+            } catch { self.model.showProblem(error, otherwise: FixWords.notLifted) }
         }
     }
 

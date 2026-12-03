@@ -253,9 +253,15 @@ fun FerbRichBubble(
     bubble: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    androidx.compose.foundation.layout.Box(modifier.fillMaxWidth()) {
+    // inside a request's slip FERB's words sit straight on the slip, with no bubble of their own (the redesign)
+    if (LocalInSlip.current) {
+        Column(modifier.fillMaxWidth().then(bubble).semantics { if (copy.isNotEmpty()) contentDescription = "FERB: $copy" },
+            verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+        return
+    }
+    androidx.compose.foundation.layout.Box(modifier.fillMaxWidth().padding(end = Phone.bubbleFreeFerb)) {
         Column(
-            bubble.widthIn(max = maxWidth).background(Ink.black, RoundedFerb)
+            bubble.widthIn(max = maxWidth).background(com.ferb.design.LocalFerb.current, RoundedFerb)
                 .semantics { if (copy.isNotEmpty()) contentDescription = "FERB: $copy" }
                 .padding(horizontal = 16.dp, vertical = 11.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),

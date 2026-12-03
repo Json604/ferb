@@ -10,9 +10,13 @@ use serde_json::Value;
 /// (stream frames, replies, stored JSON, at any depth and inside JSON text) before it is compared; nothing else
 /// changes, and a checklist of three or more is compared as recorded. Text that loses one is written again as Python's
 /// json.dumps would (ASCII-escaped when it was, else as UTF-8).
-// decision: APP-1159
+///
+/// APP-1165 (a deliberate difference, journal 358): a failed answer or task end carries the fix FERB offers (`fix`, an
+/// object with its `kind` and `label`); the recordings have none, so it is taken out the same way, at any depth and
+/// inside JSON text. A `fix` that is a string (runtimes.status's words for a runtime) is compared as recorded.
+// decision: APP-1159, APP-1165
 pub fn app_1159_text(text: &str) -> String {
-    if !text.contains("checklist") {
+    if !text.contains("checklist") && !text.contains("fix") {
         return text.to_string();
     }
     match serde_json::from_str::<Value>(text) {
@@ -33,6 +37,12 @@ pub fn app_1159_text(text: &str) -> String {
 /// APP-1159's difference on a stored chat entry (ferb-core chat_entry): a plan's two-step checklist is `null`, as the
 /// entries projected from the recordings have it.
 pub fn app_1159_entry(entry: &mut Value) {
+    // APP-1165: an answer's fix is left out, as the recordings have none
+    if let Some(body) = entry.get_mut("body").and_then(Value::as_object_mut) {
+        if body.get("fix").is_some_and(offered_fix) {
+            body.remove("fix");
+        }
+    }
     if let Some(c) = entry
         .get_mut("body")
         .and_then(|b| b.get_mut("checklist"))
@@ -57,6 +67,7 @@ pub fn app_1159(v: &Value) -> Value {
         Value::Object(m) => Value::Object(
             m.iter()
                 .filter(|(k, x)| !(k.as_str() == "checklist" && two_steps(x)))
+                .filter(|(k, x)| !(k.as_str() == "fix" && offered_fix(x)))
                 .map(|(k, x)| (k.clone(), app_1159(x)))
                 .collect(),
         ),
@@ -64,6 +75,11 @@ pub fn app_1159(v: &Value) -> Value {
         Value::String(s) => Value::String(app_1159_text(s)),
         other => other.clone(),
     }
+}
+
+/// APP-1165: a fix FERB offers (ferb-core `fix::Fix`): an object with its kind and words.
+fn offered_fix(x: &Value) -> bool {
+    x.get("kind").is_some_and(Value::is_string) && x.get("label").is_some_and(Value::is_string)
 }
 
 fn s(v: &Value) -> String {
@@ -706,11 +722,9 @@ fn recheck_scopes(cols: &[String], python: &mut [Value], rust: &[Value]) {
 
 // decision: APP-926
 /// APP-926 (owner, 2026-11-16, and the owner's "ya change it" of 2026-11-17 for the older strings): the one named
-/// difference in these Python recordings. Owner-facing words don't speak of AI, and Settings' "AI" tab is "Thinking":
-/// each pair is a phrase Python said and the words the Rust engine says instead. Nothing else in a recording changes.
+/// difference in these Python recordings. Owner-facing words don't speak of AI: each pair is a phrase Python said and
+/// the words the Rust engine says instead. Nothing else in a recording changes.
 pub const APP_926: &[(&str, &str)] = &[
-    ("Settings → AI", "Settings → Thinking"),
-    ("Settings \\u2192 AI", "Settings \\u2192 Thinking"),
     ("unknown AI service ", "unknown service "),
     ("the AI service (", "the service FERB thinks with ("),
     ("the AI service I use", "the service I think with"),
@@ -749,7 +763,7 @@ pub const APP_926: &[(&str, &str)] = &[
     ("shown to the AI", "read by FERB"),
     (
         "sign in to its AI service if it says signed out",
-        "sign in again in Settings → Thinking if it says signed out",
+        "sign in again in Settings → AI if it says signed out",
     ),
 ];
 

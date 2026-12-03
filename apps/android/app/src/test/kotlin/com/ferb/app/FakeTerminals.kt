@@ -128,6 +128,6 @@ class RecordingSurface : TerminalSurface {
     override fun reset() { ops += "reset" }
     override fun write(b64: String) { ops += "write:$b64" }
     override fun replayed() { ops += "replayed" }
-    override fun setFixedCols(cols: Int) { ops += "cols:$cols" }
+    override fun setFixedSize(cols: Int, rows: Int) { ops += "size:${cols}x$rows" }
     override fun scrollToBottom() { ops += "bottom" }
 }

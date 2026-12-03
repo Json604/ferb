@@ -75,6 +75,14 @@ notifications), T-1350 (a profile hint). Dropped: T-1269 (APP-1155).
 ## After the release, to discuss with the owner (owner, 2026-12-03)
 - How FERB learns by doing (T-1368): what it keeps from each task, when it reuses it, and what he sees of it.
 - Proactiveness: check-ins from what he's doing (T-1280) and reusing the paused import and session tracking (T-1325).
+- Memory import run by a free, small, open-source model ("memory import by a free small opensource model like
+  sentient OS", owner 2026-12-03), and how FERB learns from his tasks and usage.
+- Snapshots again, only when he says yes: the question shows how many FERB's snapshots there are and how much
+  space they take, all worked out by code (owner, 2026-12-03; FERB takes none now, HAND-726).
+- A busy Mac: a warning that FERB's replies will be slower while the Mac is under heavy load, or a choice to turn off
+  what leans on the Mac's resources (screenshots and the like) (owner, 2026-12-03).
+- A warm browser profile the front door can search the web in for better answers, using any profile that's open
+  (owner, 2026-12-03). Today the front door has no web search; anything on the web goes to a task.
 
 ## Last, in this order
 

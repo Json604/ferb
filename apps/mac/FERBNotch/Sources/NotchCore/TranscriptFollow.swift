@@ -82,6 +82,10 @@ public struct TranscriptScrollRequest: Equatable {
         case needsYou
         /// The owner asked for the item himself (a quote's line clicked): it comes into view, a pill never stands in.
         case asked
+        /// The owner sent a message or answered a question on the composer: the chat goes to its end and follows the
+        /// newest again, wherever he had scrolled (owner 2026-12-03: "when i enter a message in mac ap then it deosnt
+        /// auto scrill to down").
+        case sent
 
         public static func < (lhs: Reason, rhs: Reason) -> Bool { lhs.rawValue < rhs.rawValue }
     }
@@ -117,7 +121,7 @@ public struct TranscriptPill: Equatable {
         case .needsYou: return count > 1 ? "FERB asks you · \(count)" : "FERB asks you"
         case .taskDone: return "Task done"
         case .answer: return "New answer"
-        case .quietFill, .collapse, .asked: return label.isEmpty ? "A part is done" : "\(label) is done"
+        case .quietFill, .collapse, .asked, .sent: return label.isEmpty ? "A part is done" : "\(label) is done"
         }
     }
 
@@ -202,6 +206,8 @@ public struct TranscriptEnd: Equatable {
 public enum TranscriptDecision: Equatable {
     case none
     case scroll(target: String, animated: Bool)
+    /// To the end, following the newest from there (the owner's own message).
+    case end(animated: Bool)
     case pill(TranscriptPill)
 }
 
@@ -219,24 +225,39 @@ public struct TranscriptFollow: Equatable {
     public private(set) var ownerScrolledAt: Date?
     private var offset: CGFloat?
     private var height: CGFloat?
+    private var viewport: CGFloat?
     private var settlingUntil: Date?
+    /// FERB's own scroll goes to the end: the places on the way there never stop the following.
+    private var settlingToEnd = false
 
     public init() {}
 
-    /// A new measurement: `offset` is how far the content's top is above the view's top, `contentHeight` its height.
-    /// Returns true when the view should be pinned to the bottom (it grew while following).
+    /// A new measurement: `offset` is how far the content's top is above the view's top, `contentHeight` its height,
+    /// `viewport` the view's own height. Returns true when the view should be pinned to the bottom (it grew, or the view
+    /// changed height, while following).
     @discardableResult
     public mutating func observe(offset: CGFloat, contentHeight: CGFloat, viewport: CGFloat, at now: Date) -> Bool {
-        defer { self.offset = offset; self.height = contentHeight }
+        defer { self.offset = offset; self.height = contentHeight; self.viewport = viewport }
         guard let lastOffset = self.offset, let lastHeight = self.height else { return false }
         let moved = abs(offset - lastOffset) > 0.5
         let grew = abs(contentHeight - lastHeight) > 0.5
+        // The chat's own rows took or gave back room (the work row, a docked question's band, the composer growing with
+        // a long draft): never the owner's scroll; at the end the end stays in view
+        let resized = self.viewport.map { abs(viewport - $0) > 0.5 } ?? false
         let atBottom = offset + viewport >= contentHeight - Self.bottomSlack
         if let until = settlingUntil, now < until {
-            if moved { following = atBottom }
-            return false
+            // FERB's own scroll: on the way to an item the following ends unless it lands at the bottom; on the way to
+            // the end (only ever down) it stays, and what grows or takes room meanwhile is followed; a move up then is
+            // the owner's
+            if moved {
+                if !settlingToEnd || offset < lastOffset { following = atBottom }
+                return false
+            }
+            return (grew || resized) && following && !atBottom
         }
         settlingUntil = nil
+        settlingToEnd = false
+        if resized { return following && !atBottom }
         if moved && !grew {
             ownerScrolledAt = now
             following = atBottom
@@ -250,8 +271,10 @@ public struct TranscriptFollow: Equatable {
     }
 
     /// FERB is about to scroll (to the bottom, or to an item): offset changes until it settles aren't the owner's.
-    public mutating func scrolledByFERB(at now: Date, settle: TimeInterval = 0.6) {
+    /// `toEnd`: it goes to the end, so the following holds on the way.
+    public mutating func scrolledByFERB(at now: Date, settle: TimeInterval = 0.6, toEnd: Bool = false) {
         settlingUntil = now.addingTimeInterval(settle)
+        settlingToEnd = toEnd
     }
 
     /// The owner tapped the jump control or a pill: from here the view follows again.
@@ -286,6 +309,8 @@ public struct TranscriptFollow: Equatable {
             return topVisible ? .none : .scroll(target: request.target, animated: !reduceMotion)
         case .asked:
             return topVisible ? .none : .scroll(target: request.target, animated: !reduceMotion && !request.revealing)
+        case .sent:
+            return .end(animated: !reduceMotion && !request.revealing)
         case .answer, .taskDone, .needsYou:
             if request.revealing { return .scroll(target: request.target, animated: false) }
             if ownerScrolledRecently(at: now) { return topVisible ? .none : .pill(pill) }

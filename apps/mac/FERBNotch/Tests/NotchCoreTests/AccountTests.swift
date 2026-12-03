@@ -635,7 +635,7 @@ extension IntroControllerTests {
         t.controller.onFinished = { finished += 1 }
         t.controller.start(beats: [.account, .home])
         await t.pick(IntroCopy.Pick.accountGoogle)
-        await eventually { t.notch.introLine?.text == AccountWords.cancelled }
+        await eventually { t.notch.introLine?.reason == AccountWords.cancelled }   // the reason, under the short line
         XCTAssertEqual(t.controller.beat, .account)
         XCTAssertFalse(t.notch.introSkippable)
         t.notch.introAction(.skipTour)
@@ -689,7 +689,7 @@ extension IntroControllerTests {
         XCTAssertTrue(copied.first?.contains("redirect=http://127.0.0.1:52345/callback") == true)
         XCTAssertEqual(web.cancels, 0, "still waiting")
         await t.pick(IntroCopy.Pick.cancel)
-        await eventually { t.notch.introLine?.text == AccountWords.cancelled }
+        await eventually { t.notch.introLine?.reason == AccountWords.cancelled }   // the reason, under the short line
         XCTAssertEqual(web.cancels, 1)
     }
 
@@ -706,7 +706,7 @@ extension IntroControllerTests {
         await eventually { t.notch.introLine?.text == AccountWords.waiting }
         XCTAssertEqual(t.notch.introLine?.choices.map(\.id), [IntroCopy.Pick.copyLink, IntroCopy.Pick.cancel])
         await t.pick(IntroCopy.Pick.cancel)
-        await eventually { t.notch.introLine?.text == AccountWords.cancelled }
+        await eventually { t.notch.introLine?.reason == AccountWords.cancelled }   // the reason, under the short line
         XCTAssertEqual(web.cancels, 1)
         XCTAssertEqual(t.controller.beat, .account)
         XCTAssertFalse(account.signedIn)

@@ -217,7 +217,8 @@ async fn the_class_of_a_call_decides_what_the_mac_checks() {
         0
     );
     assert!(p.sensitive("stop.lift", json!({})).await.is_ok());
-    // the six that open something on the Mac's screen: callable (signed), and the reply says a click is needed there
+    // the seven that open something on the Mac's screen (the seventh a fix's settings window, PHN-859): callable
+    // (signed), and the reply says a click is needed there
     for m in ferb_rpc::classes::PHONE_METHODS
         .iter()
         .filter(|r| r.on_mac_screen)
@@ -238,7 +239,7 @@ async fn the_class_of_a_call_decides_what_the_mac_checks() {
             .iter()
             .filter(|r| r.on_mac_screen)
             .count(),
-        6
+        7
     );
     // a key (a secret) sent through a sensitive call is in no audit line and no state file
     p.sensitive(

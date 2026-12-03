@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
 import com.ferb.design.sheetPanelMotion
@@ -69,16 +70,20 @@ fun Sheet(
                     else Modifier.clickable(interactionSource = null, indication = null, onClickLabel = "Close", role = Role.Button, onClick = onDismiss),
                 ),
         )
+        // the redesign's PhoneSheet: white, inset 8 from the screen, 38 corners all round, one soft shadow, a 36 by 5
+        // grabber, 22 inside
         Column(
             Modifier.then(if (presence != null) Modifier.sheetPanelMotion(presence, onDismiss) else Modifier)
                 .padding(start = Phone.sheetInset, end = Phone.sheetInset, bottom = Phone.sheetInset + lift)
                 .fillMaxWidth()
-                .background(Ink.white, RoundedCornerShape(if (lift > 0.dp) Phone.sheetCornerLifted else Phone.sheetCorner))
+                .shadow(30.dp, RoundedCornerShape(Phone.sheetCorner), clip = false, ambientColor = Color.Black.copy(alpha = 0.25f),
+                    spotColor = Color.Black.copy(alpha = 0.25f))
+                .background(Ink.white, RoundedCornerShape(Phone.sheetCorner))
                 .semantics { paneTitle = title }
                 .padding(start = Phone.sheetPadding, end = Phone.sheetPadding, bottom = if (lift > 0.dp) 22.dp else bottomInset + 4.dp),
         ) {
             Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 16.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(38.dp, 5.dp).background(LabColors.grabber, CircleShape))
+                Box(Modifier.size(36.dp, 5.dp).background(LabColors.grabber, CircleShape))
             }
             content()
         }
@@ -90,7 +95,7 @@ fun Sheet(
 fun FingerprintNote(text: String = "Yes asks for your fingerprint.", modifier: Modifier = Modifier) {
     Row(modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         FerbIcon(FerbIcons.fingerprint, 14f, Ink.detail)
-        PhoneText(text, 14f, color = Ink.detail)
+        PhoneText(text, com.ferb.design.PhoneInk.NOTE, Ink.detail)
     }
 }
 
@@ -190,11 +195,13 @@ fun SecretKeypad(modifier: Modifier = Modifier, bottomInset: Dp = Phone.gestureA
     }
 }
 
-/** A sheet's title row: a title, and the close button when it can be dismissed (RelaySheet, ProfileSheet). */
+/**
+ * A sheet's title (Phone.swift PhoneSheet): 28 semibold on the white sheet. The redesign's sheets carry no close button:
+ * a sheet that can be closed goes by a drag down, a tap on the dimmed page or back ([onClose] is kept for the callers).
+ */
 @Composable
-fun SheetTitle(title: String, onClose: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        PhoneText(title, 22f, FerbType.Semibold, Ink.black, Modifier.weight(1f).semantics { heading() })
-        if (onClose != null) CloseButton(onClose)
+fun SheetTitle(title: String, @Suppress("UNUSED_PARAMETER") onClose: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.Top) {
+        PhoneText(title, com.ferb.design.PhoneInk.TITLE, Ink.black, Modifier.weight(1f).semantics { heading() })
     }
 }

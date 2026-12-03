@@ -70,17 +70,19 @@ public extension EnvironmentValues {
 
 // MARK: Colour: black, white, and neutral greys only where something is secondary
 
+/// The phone's palette by the names the screens use: the redesign's PhoneTone values (Kit/Tokens.swift; kb APP-1161).
+/// Amber is the Mac's (one "wants you" on every device), red the deep red that reads as a warning on white.
 public enum Ink {
     public static let black = Color.black
     public static let white = Color.white
-    public static let detail = Color(hex: 0x666666)      // secondary text on white
-    public static let faint = Color(hex: 0x8E8E8E)       // the quietest text on white
-    public static let fill = Color(hex: 0xF2F2F2)        // a quiet surface on white
-    public static let line = Color(hex: 0xE8E8E8)        // a line on white
-    public static let darkFill = Color(hex: 0x2C2C2E)    // a quiet surface on black
-    public static let onDark = Color(hex: 0x9A9A9A)      // secondary text on black
-    public static let amber = Color(hex: 0xFFB020)       // FERB wants you
-    public static let red = Color(hex: 0xE5281B)         // stop, forget, failed
+    public static let detail = PhoneTone.onPaperDim      // secondary text on white
+    public static let faint = PhoneTone.onPaperFaint     // the quietest text on white
+    public static let fill = PhoneTone.paperFill         // a quiet surface on white
+    public static let line = PhoneTone.paperLine         // a line on white
+    public static let darkFill = PhoneTone.ferbFill      // a quiet surface on black
+    public static let onDark = PhoneTone.onFerbDim       // secondary text on black
+    public static let amber = PhoneTone.amber            // FERB wants you
+    public static let red = PhoneTone.red                // stop, forget, failed (on white)
 }
 
 /// The other literal colours the lab's phone draws, named by where it draws them.
@@ -95,9 +97,9 @@ public enum LabColors {
     public static let keypad = Color(hex: 0xD1D1D6)
 }
 
-/// Mobile.swift `View.type`'s tracking: -0.4 from 20 points up, -0.1 below.
+/// The redesign's tracking (Phone.swift PhoneInk.tracking): only large type is tightened, -0.8 from 28, -0.3 from 20.
 public enum PhoneType {
-    public static func tracking(_ size: CGFloat) -> CGFloat { size >= 20 ? -0.4 : -0.1 }
+    public static func tracking(_ size: CGFloat) -> CGFloat { size >= 28 ? -0.8 : (size >= 20 ? -0.3 : 0) }
 }
 
 public extension View {
@@ -146,26 +148,45 @@ public extension View {
 }
 
 // MARK: Pieces
+//
+// Redrawn in the owner's redesign (kb APP-1161, T-1369; ~/Desktop/ferb-ui-redesign Sources/FerbKit/Phone.swift and its
+// phone exhibits): the same pieces and parameters, the redesign's numbers (Kit/Tokens.swift) and its look.
 
-/// Mobile.swift `Tab`: the four pages.
+/// Mobile.swift `Tab`: the four pages (PHN-825), with the redesign's symbols (Phone.swift PhoneTab).
 public enum PhoneTab: CaseIterable, Hashable, Sendable {
     case chat, tasks, files, mac
     public var title: String { ["Chat", "Tasks", "Files", "Mac"][PhoneTab.allCases.firstIndex(of: self)!] }
-    public var symbol: String { ["bubble.left", "checklist", "folder", "laptopcomputer"][PhoneTab.allCases.firstIndex(of: self)!] }
+    public var symbol: String { ["bubble.left.fill", "checklist", "folder.fill", "laptopcomputer"][PhoneTab.allCases.firstIndex(of: self)!] }
 }
 
-/// The top of every page: a short black pill of tabs (the chosen one shows its name, PHN-801) and the profile button
-/// with the link's state as its badge.
+/// Each tab's place in the bar, for the pill that follows a drag of the pages.
+struct TabFramesKey: PreferenceKey {
+    static let defaultValue: [PhoneTab: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [PhoneTab: Anchor<CGRect>], nextValue: () -> [PhoneTab: Anchor<CGRect>]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+/// The top of every page (Phone.swift `PhoneTopBar`, PHN-801): a capsule of four tabs on FERB's surface with a white pill
+/// that slides to the chosen one and names it; on Chat the temporary chat's dashed bubble (PHN-819); the profile button
+/// with the link's state as its badge. The tabs not chosen share what is left, 46 at most and never under 36 (PHN-825:
+/// nothing folds at 360); where even that doesn't fit, the round buttons fold into one menu button (PHN-820).
 public struct TopBar: View {
     let chosen: PhoneTab
     var waiting: PhoneTab? = .tasks
     var onTab: ((PhoneTab) -> Void)?
     var onProfile: (() -> Void)?
-    /// Not from the lab: the temporary chat's dashed bubble beside the profile button, on the chat tab only (nil: none).
+    /// The temporary chat's dashed bubble beside the profile button, on the chat tab only (nil: none).
     var temporary: TemporaryToggle?
+    /// Where the pages are while they are dragged, as a fractional tab index (TabPager): the pill follows it.
+    var progress: CGFloat?
+    /// The same, written by the pager on each frame and read here only, so a drag redraws only the bar.
+    var pager: PagerProgress?
 
     public init(chosen: PhoneTab, waiting: PhoneTab? = .tasks, onTab: ((PhoneTab) -> Void)? = nil, onProfile: (() -> Void)? = nil,
-                temporary: TemporaryToggle? = nil, menuOpen: Bool = false) {
+                temporary: TemporaryToggle? = nil, menuOpen: Bool = false, progress: CGFloat? = nil, pager: PagerProgress? = nil) {
+        self.progress = progress
+        self.pager = pager
         _menuOpen = State(initialValue: menuOpen)
         self.chosen = chosen
         self.waiting = waiting
@@ -178,11 +199,15 @@ public struct TopBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
     /// The safe area's sides the bar keeps clear of (kb PHN-820).
     @Environment(\.phoneInsets) private var insets
+    @Environment(\.ferbSurface) private var surface
     /// The folded bar's menu is open (kb PHN-820).
     @State private var menuOpen = false
     @Namespace private var pill
-    /// Not from the lab (kb PHN-751): the connection control beside the profile button, when the app gives one.
+    /// The link's state for the profile button's badge (kb PHN-751), when the app gives one.
     @Environment(\.connection) private var connection
+
+    /// The bar's height: the capsule of tabs and the round buttons (Phone.swift PhoneTopBar).
+    public static let height: CGFloat = 44
 
     public var body: some View {
         if hosted {
@@ -195,15 +220,14 @@ public struct TopBar: View {
         }
     }
 
-    /// The bar: the white pill slides between tabs on PairIt's tab spring (overshoot cut by the bar's round ends, as
-    /// PairIt's iPhone bar); the tabs' widths, names and colours follow on the enter curve (kb PHN-622).
+    /// The bar: the white pill slides between tabs on PairIt's tab spring (PHN-621), cut by the bar's round ends; the
+    /// tabs' widths and the chosen name follow on the enter curve (kb PHN-622).
     private func bar(onTab: ((PhoneTab) -> Void)?, onProfile: (() -> Void)?, temporary: TemporaryToggle?) -> some View {
         GeometryReader { geo in
             let width = geo.size.width - 32 - insets.left - insets.right
             let layout = TopBarLayout.of(width: width, nameWidth: Self.nameWidth(chosen), temporary: temporary != nil)
             barRow(layout: layout, onTab: onTab, onProfile: onProfile, temporary: temporary)
                 .padding(.leading, 16 + insets.left).padding(.trailing, 16 + insets.right)
-                // the menu closes when the bar stops folding
                 .onChange(of: layout.menu) { _, folded in if !folded { menuOpen = false } }
                 // the folded bar's menu: under its button, right-aligned; a tap anywhere else closes it
                 .overlay {
@@ -215,17 +239,19 @@ public struct TopBar: View {
                 }
                 .overlay(alignment: .topTrailing) {
                     if menuOpen && layout.menu, let temporary {
-                        TopBarMenu(temporary: temporary, profile: profileWords, connection: connection?.label,
+                        TopBarMenu(temporary: temporary, profile: profileWords, connection: connection?.label, mark: connection?.mark,
                                    onTemporary: { menuOpen = false; temporary.action() },
                                    onProfile: onProfile.map { f in { menuOpen = false; f() } })
                             .padding(.trailing, 16 + insets.right)
-                            .offset(y: 42 + 8)
-                            .transition(.opacity)
+                            .offset(y: Self.height + 8)
+                            .transition(.asymmetric(insertion: .scale(scale: 0.96, anchor: .topTrailing).combined(with: .opacity)
+                                                        .animation(FerbMotion.enter.animation),
+                                                    removal: .opacity.animation(FerbMotion.exit.animation)))
                     }
                 }
         }
-        .frame(height: 42)
-        .padding(.top, 6)
+        .frame(height: Self.height)
+        .padding(.top, 4)
     }
 
     /// The profile button's words (and the menu's row for it).
@@ -241,42 +267,37 @@ public struct TopBar: View {
         #endif
     }
 
-    // decision: PHN-801 — the chosen tab's name in the pill; the tabs share what is left (the lab's 46 at most, never
-    // under 36); the link's state is a badge on the profile button, whose page holds the connection. As Android's.
-    // The temporary chat's bubble (chat tab only) takes its 42 and a gap of 8 from that room. Where that leaves a tab
-    // under 36, the bar gives way (TopBarLayout, kb PHN-820).
+    // decision: PHN-801 — the chosen tab's name in the pill; the tabs share what is left (46 at most, never under 36);
+    // the link's state is a badge on the profile button, whose page holds the connection. As Android's.
     private func barRow(layout: TopBarLayout, onTab: ((PhoneTab) -> Void)?, onProfile: (() -> Void)?, temporary: TemporaryToggle?) -> some View {
         let tabW = layout.tabWidth
         let label = connection.map { "\(profileWords). \($0.label)" } ?? profileWords
-        return HStack(spacing: 0) {
-            HStack(spacing: 0) {
-                ForEach(PhoneTab.allCases, id: \.self) { tab in
-                    let on = tab == chosen
-                    HStack(spacing: 6) {
-                        Image(systemName: tab.symbol + (on && tab != .tasks && tab != .mac ? ".fill" : ""))
-                            .font(.system(size: 17, weight: .medium))
-                        if on && layout.named { Text(tab.title).font(.system(size: 15, weight: .semibold)).lineLimit(1).fixedSize() }
-                    }
-                    .foregroundStyle(on ? Ink.black : Ink.white)
-                    .padding(.horizontal, on ? 12 : 0)
-                    .frame(width: on ? nil : tabW)
-                    .frame(height: 42)
-                    .animation(reduce ? FerbMotion.reduced.animation : FerbMotion.enter.animation, value: on)
-                    .background { if on { Capsule().fill(Ink.white).matchedGeometryEffect(id: "pill", in: pill) } }
-                    .overlay(alignment: .topTrailing) {
-                        if waiting == tab, !on {
-                            Circle().fill(Ink.amber).frame(width: 8, height: 8)
-                                .overlay(Circle().stroke(.black, lineWidth: 2)).offset(x: -8, y: 8)
+        // while the pages are dragged (`progress` between two tabs) the pill follows the finger: it is drawn over the
+        // tabs between their places, and the tabs under it are drawn again in black, cut by it
+        let index = CGFloat(PhoneTab.allCases.firstIndex(of: chosen) ?? 0)
+        let progress = pager?.value ?? self.progress
+        let moving = progress.map { abs($0 - index) > 0.001 } ?? false
+        return HStack(spacing: 8) {
+            tabs(tabW: tabW, layout: layout, onTab: onTab, moving: moving, black: false)
+                .overlayPreferenceValue(TabFramesKey.self) { frames in
+                    if moving, let progress {
+                        GeometryReader { g in
+                            let r = Self.pillRect(progress, frames.mapValues { g[$0] })
+                            ZStack(alignment: .topLeading) {
+                                Capsule().fill(Ink.white).frame(width: r.width, height: r.height).offset(x: r.minX, y: r.minY)
+                                tabs(tabW: tabW, layout: layout, onTab: nil, moving: true, black: true)
+                                    .frame(width: g.size.width, height: g.size.height)
+                                    .mask(alignment: .topLeading) {
+                                        Capsule().frame(width: r.width, height: r.height).offset(x: r.minX, y: r.minY)
+                                    }
+                            }
                         }
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                     }
-                    .pressable(onTab.map { f in { f(tab) } })
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Text(tab.title))
-                    .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
                 }
-            }
             .padding(4)
-            .background(Ink.black, in: Capsule())
+            .background(surface, in: Capsule())
             // an overshooting pill is cut at the bar's round ends; a point outside them, so the bar's own edge is untouched
             .clipShape(Capsule().inset(by: -1))
             .animation(reduce ? nil : FerbMotion.tab.animation, value: chosen)
@@ -295,41 +316,94 @@ public struct TopBar: View {
         }
     }
 
+    /// The four tabs (the chosen one named, on the white pill). `moving`: the pill is drawn by the drag instead, every
+    /// tab in one ink: white over the bar, or `black` for the copy cut by the moving pill.
+    private func tabs(tabW: CGFloat, layout: TopBarLayout, onTab: ((PhoneTab) -> Void)?, moving: Bool, black: Bool) -> some View {
+        HStack(spacing: 0) {
+            ForEach(PhoneTab.allCases, id: \.self) { tab in
+                let on = tab == chosen
+                HStack(spacing: 6) {
+                    Image(systemName: tab.symbol).font(.system(size: 16, weight: .medium))
+                    if on && layout.named {
+                        Text(tab.title).font(.system(size: 15, weight: .semibold)).lineLimit(1).fixedSize().transition(.opacity)
+                    }
+                }
+                .foregroundStyle(black ? Ink.black : (on && !moving ? Ink.black : Ink.white))
+                .padding(.horizontal, on ? 14 : 0)
+                .frame(minWidth: on ? 44 : tabW, maxWidth: on ? nil : tabW, minHeight: 36)
+                .animation(reduce ? FerbMotion.reduced.animation : FerbMotion.enter.animation, value: on)
+                .background { if on && !moving && !black { Capsule().fill(Ink.white).matchedGeometryEffect(id: "pill", in: pill) } }
+                .anchorPreference(key: TabFramesKey.self, value: .bounds) { black ? [:] : [tab: $0] }
+                .overlay(alignment: .topTrailing) {
+                    if waiting == tab, !on, !black {
+                        Circle().fill(PhoneTone.amber).frame(width: 8, height: 8)
+                            .overlay(Circle().stroke(surface, lineWidth: 2)).offset(x: -6, y: 5)
+                    }
+                }
+                .contentShape(Capsule())
+                .pressable(onTab.map { f in { f(tab) } })
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(tab.title))
+                .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
+            }
+        }
+    }
+
+    /// Where the pill is at `progress` (a fractional tab index): between the two tabs' places, its width between theirs.
+    static func pillRect(_ progress: CGFloat, _ frames: [PhoneTab: CGRect]) -> CGRect {
+        let all = PhoneTab.allCases
+        let p = min(max(progress, 0), CGFloat(all.count - 1))
+        let i = min(Int(p.rounded(.down)), all.count - 1), j = min(i + 1, all.count - 1)
+        let f = p - CGFloat(i)
+        guard let a = frames[all[i]], let b = frames[all[j]] else { return .zero }
+        let x = a.minX + (b.minX - a.minX) * f, w = a.width + (b.width - a.width) * f
+        return CGRect(x: x, y: a.minY, width: w, height: a.height)
+    }
+
     @ViewBuilder
     private func roundButtons(onProfile: (() -> Void)?, temporary: TemporaryToggle?, label: String) -> some View {
         if let temporary {
-            TemporaryButton(on: temporary.on)
-                .opacity(temporary.busy ? 0.6 : 1)
+            TemporaryButton(on: temporary.on, busy: temporary.busy)
                 .pressable(temporary.busy ? nil : temporary.action)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(temporary.label))
                 .accessibilityAddTraits(temporary.on ? [.isSelected, .isButton] : .isButton)
                 .accessibilityIdentifier("temporary-chat")
-                .padding(.trailing, 8)
         }
-        ZStack(alignment: .bottomTrailing) {
-            Image(systemName: "person.fill")
-                .font(.system(size: 17))
-                .foregroundStyle(Ink.white)
-                .frame(width: 42, height: 42)
+        Image(systemName: "person.fill")
+            .font(.system(size: 16, weight: .medium))
+            .foregroundStyle(Ink.white)
+            .frame(width: TopBar.height, height: TopBar.height)
+            .background(surface, in: Circle())
             // the link's state as a badge on the profile button (PHN-801; its sheet is a row on the profile page)
-            if let connection {
-                LinkMarkView(connection.mark, size: 7).frame(width: 14, height: 14).background(Ink.darkFill, in: Circle())
-                    .offset(x: -2, y: -2)
+            .overlay(alignment: .bottomTrailing) {
+                if let connection { LinkBadge(connection.mark).offset(x: 2, y: 2) }
             }
-        }
-        .background(Ink.darkFill, in: Circle())
-        .pressable(onProfile)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(label))
+            .pressable(onProfile)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(label))
     }
 }
 
-/// A white card holding rows, PairIt's settings card; on FERB's surface (`onFerb`, kb PHN-734) FERB's dark card.
+/// The link's state where the eye can read it (the top bar exhibit's 20-point badge, PHN-801): each of the five states
+/// with its own shape as well as its colour, on a ring of FERB's surface.
+public struct LinkBadge: View {
+    let mark: LinkMark
+    var size: CGFloat
+    @Environment(\.ferbSurface) private var surface
+    public init(_ mark: LinkMark, size: CGFloat = 18) { self.mark = mark; self.size = size }
+    public var body: some View {
+        LinkMarkView(mark, size: size).background(surface, in: Circle())
+    }
+}
+
+/// A white card holding rows (Phone.swift `paperCard`); on FERB's surface (`onFerb`, kb PHN-734) FERB's dark card in the
+/// sky's own FERB black (lifted on a dark sky).
 public struct Card<Content: View>: View {
     var padding: CGFloat = 6
     var content: Content
     @Environment(\.onFerb) private var onFerb
+    @Environment(\.ferbSurface) private var surface
     public init(padding: CGFloat = 6, @ViewBuilder content: () -> Content) {
         self.padding = padding
         self.content = content()
@@ -337,7 +411,7 @@ public struct Card<Content: View>: View {
     public var body: some View {
         VStack(spacing: 0) { content }
             .padding(padding)
-            .background(CardInk(onFerb).card, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .background(onFerb ? surface : PhoneTone.paper, in: PhoneRadius.shape(PhoneRadius.card))
     }
 }
 
@@ -348,7 +422,7 @@ public struct Divide: View {
 }
 
 /// FERB's surface (kb PHN-734, the owner: "why not maintain its dark color??/ it consisten - like in mac app"):
-/// everything FERB shows in the chat sits on its bubble's black with the on-dark inks; the owner's own messages and
+/// everything FERB shows in the chat sits on its dark surface with the on-dark inks; the owner's own messages and
 /// the sheets stay white. Pieces read it from the environment (`onFerb`), so no card picks a colour of its own.
 private struct OnFerbKey: EnvironmentKey { static let defaultValue = false }
 public extension EnvironmentValues {
@@ -359,23 +433,24 @@ public extension View {
     func ferbSurface() -> some View { environment(\.onFerb, true) }
 }
 
-/// The inks of a card: the lab's white card, or FERB's dark surface. Text contrast on black: white 21:1, secondary
-/// #9A9A9A 7.4:1, faint #8E8E8E 6.4:1, amber #FFB020 11:1, red #FF6B5E 6.9:1, link #9CC7FF 12:1.
+/// The inks of a card: white paper, or FERB's dark surface (Phone.swift PhoneTone). On black: white 21:1, secondary
+/// #A3A19D 7.9:1, red #FFA69E 10.5:1, link #9CC7FF 12:1.
 public struct CardInk: Sendable {
     public let onFerb: Bool
     public init(_ onFerb: Bool) { self.onFerb = onFerb }
-    public var card: Color { onFerb ? Ink.black : Ink.white }
-    public var primary: Color { onFerb ? .white : Ink.black }
-    public var secondary: Color { onFerb ? Ink.onDark : Ink.detail }
-    public var faint: Color { onFerb ? Color(hex: 0x8E8E8E) : Ink.faint }
-    public var fill: Color { onFerb ? Ink.darkFill : Ink.fill }
-    public var line: Color { onFerb ? Color.white.opacity(0.12) : Ink.line }
-    public var red: Color { onFerb ? Color(hex: 0xFF6B5E) : Ink.red }
-    public var link: Color { onFerb ? Color(hex: 0x9CC7FF) : Color(hex: 0x1F6FEB) }
-    public var amberText: Color { onFerb ? Ink.amber : Color(hex: 0xB86E00) }
+    public var card: Color { onFerb ? PhoneTone.ferb : PhoneTone.paper }
+    public var primary: Color { onFerb ? PhoneTone.onFerb : PhoneTone.onPaper }
+    public var secondary: Color { onFerb ? PhoneTone.onFerbDim : PhoneTone.onPaperDim }
+    public var faint: Color { onFerb ? PhoneTone.onFerbDim : PhoneTone.onPaperFaint }
+    public var fill: Color { onFerb ? PhoneTone.ferbFill : PhoneTone.paperFill }
+    public var line: Color { onFerb ? PhoneTone.ferbLine : PhoneTone.paperLine }
+    public var red: Color { onFerb ? PhoneTone.redOnFerb : PhoneTone.red }
+    public var link: Color { onFerb ? PhoneTone.blueOnFerb : Color(hex: 0x1F6FEB) }
+    public var amberText: Color { onFerb ? PhoneTone.amber : PhoneTone.amberOnPaper }
+    public var chevron: Color { onFerb ? PhoneTone.onFerbDim : PhoneTone.chevron }
 }
 
-/// One row of a card: an icon or a mark, a title and its detail, and what is on the right.
+/// One row of a card (Phone.swift `PhoneRow`): an icon or a mark, a title and its line, and what is at its end.
 public struct CardRow<Leading: View, Trailing: View>: View {
     @Environment(\.onFerb) private var onFerb
     let title: String
@@ -397,16 +472,20 @@ public struct CardRow<Leading: View, Trailing: View>: View {
 
     public var body: some View {
         HStack(spacing: 14) {
-            leading.frame(width: 28)
+            leading.frame(width: 26)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).type(16.5, .semibold, danger ? CardInk(onFerb).red : CardInk(onFerb).primary).lineLimit(2)
-                if let detail { Text(detail).type(14, .regular, CardInk(onFerb).secondary).lineLimit(1) }
+                Text(title).phone(.strong, danger ? CardInk(onFerb).red : CardInk(onFerb).primary).lineLimit(2)
+                if let detail {
+                    Text(detail).phone(.note, CardInk(onFerb).secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: 8)
             trailing
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 13)
+        .padding(.vertical, 8)
+        .frame(minHeight: 56)
+        .contentShape(Rectangle())
         .pressable(onClick)
         .accessibilityElement(children: .combine)
     }
@@ -423,17 +502,20 @@ public struct RowIcon: View {
     var danger = false
     @Environment(\.onFerb) private var onFerb
     public init(symbol: String, danger: Bool = false) { self.symbol = symbol; self.danger = danger }
-    public var body: some View { Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(danger ? CardInk(onFerb).red : CardInk(onFerb).primary) }
+    public var body: some View {
+        Image(systemName: symbol).font(.system(size: 17, weight: .medium)).foregroundStyle(danger ? CardInk(onFerb).red : CardInk(onFerb).primary)
+    }
 }
 
+/// What is at a row's end when it opens something: its value, and the chevron (Phone.swift PhoneRow's).
 public struct Opens: View {
     var value: String? = nil
     @Environment(\.onFerb) private var onFerb
     public init(value: String? = nil) { self.value = value }
     public var body: some View {
-        HStack(spacing: 5) {
-            if let value { Text(value).type(15, .medium, CardInk(onFerb).faint) }
-            Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(CardInk(onFerb).faint)
+        HStack(spacing: 6) {
+            if let value { Text(value).phone(.note, CardInk(onFerb).faint).monospacedDigit() }
+            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(CardInk(onFerb).chevron)
         }
     }
 }
@@ -453,7 +535,9 @@ public enum MarkKind: Sendable {
     }
 }
 
-/// The state of a task or a part: solid shapes, so colour is never the only sign.
+/// The state of a task or a part as a small disc with a shape (Kit+Phone.swift `StateDisc`): a deep amber disc with its
+/// "?" in amber that asks, a deep red one with its "!" that failed, a tick that is done, the spinner while it runs, a
+/// dashed ring while it waits. The words carry the state; nothing glows.
 public struct Mark: View {
     public typealias Kind = MarkKind
     let kind: Kind
@@ -467,18 +551,18 @@ public struct Mark: View {
             switch kind {
             case .done:
                 Circle().fill(onFerb ? Color.white : Ink.black)
-                Image(systemName: "checkmark").font(.system(size: size * 0.45, weight: .bold)).foregroundStyle(onFerb ? Ink.black : .white)
+                Tick(size: size * 0.5, color: onFerb ? Ink.black : .white)
             case .asking:
-                Circle().fill(Ink.amber)
-                Text("?").font(.system(size: size * 0.55, weight: .bold)).foregroundStyle(.black)
+                Circle().fill(PhoneTone.amber.opacity(onFerb ? 0.22 : 0.18))
+                Text("?").font(.system(size: size * 0.58, weight: .heavy)).foregroundStyle(onFerb ? PhoneTone.amber : PhoneTone.amberOnPaper)
             case .failed:
-                Circle().fill(Ink.red)
-                Text("!").font(.system(size: size * 0.55, weight: .bold)).foregroundStyle(.white)
+                Circle().fill(Lamp.red.opacity(onFerb ? 0.22 : 0.14))
+                Text("!").font(.system(size: size * 0.58, weight: .heavy)).foregroundStyle(CardInk(onFerb).red)
             case .running:
-                // FERB.app's sweep and speed (RunningArc); the lab's width at this size
-                RunningArc(color: onFerb ? Color.white : Ink.black, width: 2.5).padding(2)
+                Spin(size: size * 0.72, color: onFerb ? PhoneTone.amber : Ink.black)
             case .waiting:
-                Circle().strokeBorder(LabColors.waitingRing, style: StrokeStyle(lineWidth: 2, dash: [3, 3]))
+                Circle().strokeBorder(onFerb ? PhoneTone.onFerbDim : PhoneTone.chevron, style: StrokeStyle(lineWidth: 1.6, dash: [3, 3]))
+                    .padding(size * 0.12)
             }
         }
         .frame(width: size, height: size)
@@ -487,90 +571,103 @@ public struct Mark: View {
     }
 }
 
-/// Mobile.swift Pill.Kind.
-public enum PillKind: Sendable { case black, grey, plain }
+/// Mobile.swift Pill.Kind, with the redesign's red (red words on a pale red wash, never a solid red block).
+public enum PillKind: Sendable { case black, grey, plain, red }
 
-/// A big button. Black is the one thing to do; grey is the other choice; plain is a way out.
+/// A big button (Phone.swift `PhonePill`): a capsule that sinks under the finger. Black is the one thing to do (white on
+/// FERB's dark surface); grey is the other choice; plain is a way out; red stops or deletes. While its work is under
+/// way it says so in its own words with the spinner after them (`phase`): it never just goes dead.
 public struct Pill: View {
     public typealias Kind = PillKind
     let title: String
     var kind: Kind = .black
     var symbol: String? = nil
-    var height: CGFloat = 52
-    /// Not from the lab: false lets the pill take only its words' width (28 each side, Android's Pill(fill = false)).
+    var height: CGFloat = PhoneMetric.pill
+    /// False lets the pill take only its words' width (Android's Pill(fill = false)).
     var fill = true
+    var phase: ActionPhase = .idle
     var onClick: (() -> Void)?
 
-    public init(title: String, kind: Kind = .black, symbol: String? = nil, height: CGFloat = 52, fill: Bool = true,
-                onClick: (() -> Void)? = nil) {
+    public init(title: String, kind: Kind = .black, symbol: String? = nil, height: CGFloat = PhoneMetric.pill, fill: Bool = true,
+                phase: ActionPhase = .idle, onClick: (() -> Void)? = nil) {
         self.title = title
         self.kind = kind
         self.symbol = symbol
         self.height = height
         self.fill = fill
+        self.phase = phase
         self.onClick = onClick
     }
 
     @Environment(\.onFerb) private var onFerb
 
+    private var look: PillLook {
+        switch kind {
+        case .black: return onFerb ? .white : .black
+        case .grey: return onFerb ? .onColour : .grey
+        case .plain: return .plain
+        case .red: return onFerb ? .redOnFerb : .red
+        }
+    }
+
     public var body: some View {
-        // on FERB's surface the one thing to do is white on black's inverse, the other choice the dark fill
-        let primary = onFerb ? (kind == .black ? Ink.black : Ink.white) : (kind == .black ? Ink.white : Ink.black)
-        return HStack(spacing: 9) {
-            if let symbol { Image(systemName: symbol).font(.system(size: 17, weight: .medium)) }
-            Text(title).font(.system(size: 16, weight: .semibold))
-        }
-        .foregroundStyle(primary)
-        .fixedSize(horizontal: !fill, vertical: false)
-        .padding(.horizontal, fill ? 0 : 28)
-        .frame(maxWidth: fill ? .infinity : nil)
-        .frame(height: height)
-        .background {
-            switch kind {
-            case .black: RoundedRectangle(cornerRadius: 16, style: .continuous).fill(onFerb ? Ink.white : Ink.black)
-            case .grey: RoundedRectangle(cornerRadius: 16, style: .continuous).fill(onFerb ? Ink.darkFill : Ink.fill)
-            case .plain: EmptyView()
-            }
-        }
-        .pressable(onClick)
+        PhonePill(title, symbol: symbol, look: look, phase: phase, height: height, fill: fill, action: onClick)
     }
 }
 
 /// The microphone's state as the composer draws it (kb PHN-643; Android's MicState).
 public enum MicState: Sendable { case idle, readying, listening, finishing }
 
+/// The phone's composer (Phone.swift `PhoneComposer`): FERB's dark capsule with + , the field, the microphone and, only
+/// when there is something to send, Send; while FERB works and nothing is typed, Stop in Send's place. It grows to four
+/// lines and becomes a card at the card's radius; files wait inside it above the words.
 public struct PhoneComposer: View {
-    var placeholder = "Ask FERB"
+    var placeholder = "Ask anything…"
     /// What the owner has typed so far, shown with its caret; nil shows the placeholder.
     var typed: String? = nil
-    /// Not from the lab: with a binding the composer is a working text field (Android's onValueChange).
+    /// With a binding the composer is a working text field (Android's onValueChange).
     var text: Binding<String>?
     var onSend: (() -> Void)?
     var onAttach: (() -> Void)?
     var onMic: (() -> Void)?
-    /// Not from the lab, hold to speak (kb PHN-603; Android's onMicDown/onMicUp): with `onMicDown` the microphone works
-    /// while it is held, `onMicUp` when the finger lifts or the touch is taken away; `onMic` is then unused. While
-    /// `listening` the microphone sits in a white circle (the send button's) and an empty box reads `listeningText`.
-    /// The defaults draw as before.
+    /// Hold to speak (kb PHN-603; Android's onMicDown/onMicUp): with `onMicDown` the microphone works while it is held,
+    /// `onMicUp` when the finger lifts or the touch is taken away; `onMic` is then unused.
     var onMicDown: (() -> Void)?
     var onMicUp: (() -> Void)?
     var listening = false
     var listeningText: String?
     var micLabel = "Speak"
-    /// Not from the lab (kb PHN-643): getting ready, listening (with a ring that grows with `micLevel`, 0...1), finishing.
+    /// kb PHN-643: getting ready, listening, finishing.
     var micState: MicState = .idle
     var micLevel: Float = 0
-    /// Not from the lab (kb PHN-690): files waiting in the box, drawn inside it above the words; the capsule becomes a card.
+    /// What the microphone hears while listening: Silk lies on the box's bottom edge behind the words (VOICE.md), drawn
+    /// from it alone, so it is still in silence.
+    var voice: VoiceSignal? = nil
+    /// kb PHN-690: files waiting in the box, drawn inside it above the words; the capsule becomes a card.
     var attachments: AnyView? = nil
-    /// Not from the lab: lets the app put the cursor in the box (a tap on FERB's question's notification, kb PHN-739).
+    /// Lets the app put the cursor in the box (a tap on FERB's question's notification, kb PHN-739).
     var focus: FocusState<Bool>.Binding? = nil
+    /// Files wait in the box: Send shows with nothing typed.
+    var sendable = false
+    /// FERB works on something of this chat: Stop in Send's place while nothing is typed (phonechat.composer).
+    var onStop: (() -> Void)? = nil
+    var stopLabel = "Stop"
+    var sendLabel = "Send"
+    /// No + (the box under a docked question types an answer: nothing to attach to it).
+    var attach = true
+    /// The box sits under a docked question as one surface with it: its top corners are square.
+    var docked = false
     @GestureState private var held = false
+    @Environment(\.ferbSurface) private var surface
 
-    public init(placeholder: String = "Ask FERB", typed: String? = nil, text: Binding<String>? = nil,
+    public init(placeholder: String = "Ask anything…", typed: String? = nil, text: Binding<String>? = nil,
                 onSend: (() -> Void)? = nil, onAttach: (() -> Void)? = nil, onMic: (() -> Void)? = nil,
                 onMicDown: (() -> Void)? = nil, onMicUp: (() -> Void)? = nil, listening: Bool = false,
                 listeningText: String? = nil, micLabel: String = "Speak", micState: MicState? = nil, micLevel: Float = 0,
-                attachments: AnyView? = nil, focus: FocusState<Bool>.Binding? = nil) {
+                attachments: AnyView? = nil, focus: FocusState<Bool>.Binding? = nil, sendable: Bool = false,
+                onStop: (() -> Void)? = nil, stopLabel: String = "Stop", sendLabel: String = "Send", attach: Bool = true,
+                docked: Bool = false, voice: VoiceSignal? = nil) {
+        self.voice = voice
         self.focus = focus
         self.placeholder = placeholder
         self.typed = typed
@@ -586,31 +683,53 @@ public struct PhoneComposer: View {
         self.micState = micState ?? (listening ? .listening : .idle)
         self.micLevel = micLevel
         self.attachments = attachments
+        self.sendable = sendable
+        self.onStop = onStop
+        self.stopLabel = stopLabel
+        self.sendLabel = sendLabel
+        self.attach = attach
+        self.docked = docked
+    }
+
+    /// FERB's ivory (VOICE.md): the microphone while listening, the words heard before the newest.
+    static let ivory = Color(hex: 0xF4EFE7)
+
+    /// The words heard so far: the newest word white, the rest ivory at 78 % (VOICE.md).
+    static func heard(_ words: String) -> Text {
+        let trimmed = words.trimmingCharacters(in: .whitespaces)
+        guard let cut = trimmed.lastIndex(of: " ") else { return Text(trimmed).font(PhoneInk.body.font).foregroundColor(.white) }
+        return Text(String(trimmed[..<cut]) + " ").font(PhoneInk.body.font).foregroundColor(ivory.opacity(0.78))
+            + Text(String(trimmed[trimmed.index(after: cut)...])).font(PhoneInk.body.font).foregroundColor(.white)
+    }
+
+    /// Something to send: words typed, or files waiting.
+    private var hasWords: Bool {
+        if let text { return !text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return !(typed ?? "").isEmpty
     }
 
     @ViewBuilder private var mic: some View {
-        if let onMicDown {
-            // a lighter circle the moment the finger goes down (before FERB answers), then the state FERB says
-            let shown: MicState = micState == .idle && held ? .readying : micState
-            let level = shown == .listening ? CGFloat(min(max(micLevel, 0), 1)) : 0
-            let grow: CGFloat = shown == .idle ? 1 : 1.12
-            Image(systemName: "mic").font(.system(size: 19)).foregroundStyle(shown == .idle ? .white : .black)
-                // the circle and its ring sit behind the icon, so the composer's layout is the lab's in every state
-                .background {
-                    ZStack {
-                        switch shown {
-                        case .idle: EmptyView()
-                        case .readying: Circle().fill(Ink.white.opacity(0.55)).frame(width: 40 * grow, height: 40 * grow)
-                        case .listening:
-                            Circle().fill(Ink.white.opacity(0.22 + 0.2 * level)).frame(width: 40 * (grow + 0.08 + 0.25 * level),
-                                                                                       height: 40 * (grow + 0.08 + 0.25 * level))
-                            Circle().fill(Ink.white).frame(width: 40 * grow, height: 40 * grow)
-                        case .finishing: Circle().fill(Ink.white.opacity(0.8)).frame(width: 40, height: 40)
-                        }
+        // a lighter circle the moment the finger goes down (before FERB answers), then the state FERB says (PHN-642)
+        let shown: MicState = micState == .idle && held ? .readying : micState
+        let voice = shown != .idle
+        let glyph = Image(systemName: voice ? "mic.fill" : "mic").font(.system(size: 19, weight: .medium))
+            .foregroundStyle(voice ? Ink.black : Ink.white)
+            .frame(width: PhoneMetric.composerButton, height: PhoneMetric.composerButton)
+            // the circle sits behind the icon, so the composer's layout is the same in every state; while listening it
+            // is filled ivory (VOICE.md: no ring by its level any more, Silk behind the words says what is heard)
+            .background {
+                ZStack {
+                    switch shown {
+                    case .idle: EmptyView()
+                    case .readying: Circle().fill(Self.ivory.opacity(0.5)).frame(width: 40, height: 40)
+                    case .listening: Circle().fill(Self.ivory).frame(width: 40, height: 40)
+                    case .finishing: Circle().fill(Self.ivory.opacity(0.8)).frame(width: 40, height: 40)
                     }
-                    .animation(.easeOut(duration: 0.09), value: level)
-                    .animation(.easeOut(duration: 0.12), value: shown)
                 }
+                .animation(KitMotion.quick, value: shown)
+            }
+        if let onMicDown {
+            glyph
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0)
                     .updating($held) { _, state, _ in state = true })
@@ -619,80 +738,108 @@ public struct PhoneComposer: View {
                 .accessibilityLabel(Text(micLabel))
                 .accessibilityAddTraits(.isButton)
         } else {
-            Image(systemName: "mic").font(.system(size: 19)).foregroundStyle(.white)
-                .pressable(onMic, label: micLabel)
+            glyph.pressable(onMic, label: micLabel)
         }
     }
 
     public var body: some View {
-        if let attachments {
-            VStack(spacing: 0) {
-                attachments.padding(.horizontal, 8).padding(.top, 8)
-                row.padding(.horizontal, 8).padding(.vertical, 8).frame(minHeight: 56)
-            }
-            .background(Ink.black, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        } else {
-            row
-                .padding(.horizontal, 8)
-                .padding(.vertical, text == nil ? 0 : 8)
-                .frame(minHeight: 56)
-                .frame(height: text == nil ? 56 : nil)
-                .background(Ink.black, in: Capsule())
+        let tall = attachments != nil
+        let bottom = UnevenRoundedRectangle(topLeadingRadius: docked ? 0 : PhoneRadius.card, bottomLeadingRadius: PhoneRadius.card,
+                                            bottomTrailingRadius: PhoneRadius.card, topTrailingRadius: docked ? 0 : PhoneRadius.card,
+                                            style: .continuous)
+        VStack(spacing: 0) {
+            if let attachments { attachments.padding(.horizontal, 8).padding(.top, 8) }
+            row.padding(.horizontal, 8).padding(.vertical, text == nil ? 0 : 8).frame(minHeight: PhoneMetric.composer)
         }
+        .frame(height: text == nil && !tall ? PhoneMetric.composer : nil)
+        .background {
+            // Silk on the box's bottom edge, behind the words (W = width − 52, H = 24, the whole at 85 %); the box clips it
+            ZStack(alignment: .bottom) {
+                bottom.fill(surface)
+                if listening || micState == .listening {
+                    VoiceSilk(voice ?? .silent, height: 24, anchor: .bottom)
+                        .padding(.horizontal, 26)
+                        .opacity(0.85)
+                }
+            }
+            .clipShape(bottom)
+        }
+        .animation(KitMotion.quick, value: hasWords)
     }
 
     private var row: some View {
         HStack(spacing: 10) {
-            Image(systemName: "plus").font(.system(size: 18, weight: .medium)).foregroundStyle(.white)
-                .frame(width: 40, height: 40).background(Ink.darkFill, in: Circle())
-                .pressable(onAttach, label: "Attach")
-            if let text {
-                ZStack(alignment: .leading) {
-                    if text.wrappedValue.isEmpty {
-                        Text(listening ? listeningText ?? placeholder : placeholder).type(16.5, .regular, Ink.onDark).lineLimit(1)
-                    }
-                    Group {
-                        if let focus {
-                            TextField("", text: text, axis: .vertical).focused(focus)
-                        } else {
-                            TextField("", text: text, axis: .vertical)
-                        }
-                    }
-                    .lineLimit(1...4).type(16.5, .regular, .white).tint(Ink.onDark)
-                    .accessibilityLabel(Text(placeholder))
-                }
-            } else if let typed, !typed.isEmpty {
-                (Text(typed) + Text("|").foregroundColor(Ink.onDark)).type(16.5, .regular, .white).lineLimit(1).truncationMode(.head)
-            } else {
-                Text(placeholder).type(16.5, .regular, Ink.onDark).lineLimit(1)
+            if attach {
+                Image(systemName: "plus").font(.system(size: 18, weight: .medium)).foregroundStyle(.white)
+                    .frame(width: PhoneMetric.composerButton, height: PhoneMetric.composerButton).background(PhoneTone.ferbFill, in: Circle())
+                    .pressable(onAttach, label: "Attach")
             }
-            Spacer()
+            Group {
+                if let text {
+                    ZStack(alignment: .leading) {
+                        if text.wrappedValue.isEmpty {
+                            Text(listening ? listeningText ?? placeholder : placeholder).phone(.body, PhoneTone.onFerbDim).lineLimit(1)
+                                .accessibilityAddTraits(listening ? .updatesFrequently : [])
+                        }
+                        let spoken = listening && !text.wrappedValue.isEmpty
+                        Group {
+                            if let focus {
+                                TextField("", text: text, axis: .vertical).focused(focus)
+                            } else {
+                                TextField("", text: text, axis: .vertical)
+                            }
+                        }
+                        .lineLimit(1...4).phone(.body, spoken ? .clear : .white).tint(PhoneTone.onFerbDim)
+                        .accessibilityLabel(Text(placeholder))
+                        // while he speaks the words are drawn over the field: the newest white, the rest ivory at 78 %
+                        if spoken { Self.heard(text.wrappedValue).lineLimit(1...4).allowsHitTesting(false).accessibilityHidden(true) }
+                    }
+                } else if let typed, !typed.isEmpty {
+                    Group { if listening { Self.heard(typed) } else { Text(typed).phone(.body, .white) } }
+                        .lineLimit(4).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(listening ? listeningText ?? placeholder : placeholder).phone(.body, PhoneTone.onFerbDim).lineLimit(1)
+                                .accessibilityAddTraits(listening ? .updatesFrequently : [])
+                }
+            }
+            .padding(.leading, attach ? 0 : 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
             mic
-            Image(systemName: "arrow.up").font(.system(size: 17, weight: .semibold)).foregroundStyle(.black)
-                .frame(width: 40, height: 40).background(Ink.white, in: Circle())
-                .pressable(onSend, label: "Send")
+            if hasWords || sendable {
+                Image(systemName: "arrow.up").font(.system(size: 17, weight: .semibold)).foregroundStyle(.black)
+                    .frame(width: PhoneMetric.composerButton, height: PhoneMetric.composerButton).background(Ink.white, in: Circle())
+                    .pressable(onSend, label: sendLabel)
+                    .transition(.opacity.combined(with: .scale(scale: 0.86)))
+            } else if let onStop {
+                Image(systemName: "stop.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
+                    .frame(width: PhoneMetric.composerButton, height: PhoneMetric.composerButton).background(Ink.white, in: Circle())
+                    .pressable(onStop, label: stopLabel)
+                    .transition(.opacity.combined(with: .scale(scale: 0.86)))
+            }
         }
     }
 }
 
-/// A label that sits straight on the sky.
+/// A section's name written straight on the sky (Phone.swift `SkyLabel`).
 public struct SkyLabel: View {
     @Environment(\.skyInk) private var ink
     let text: String
     public init(text: String) { self.text = text }
     public var body: some View {
-        Text(text).type(15, .semibold, ink.low).padding(.horizontal, 8).padding(.top, 22).padding(.bottom, 8)
+        Text(text).phone(.label, ink.low.opacity(ink.low == .black ? 0.62 : 0.72))
+            .padding(.horizontal, 8).padding(.top, 14).padding(.bottom, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
     }
 }
 
-/// What slides up: a white sheet, inset from the screen's edges, over a dimmed page.
+/// What slides up (Phone.swift `PhoneSheet`): white, inset 8 from the screen, with a grabber, over a dimmed page. It
+/// rises in 0.30 s and drags down to close (PHN-623).
 public struct Sheet<Content: View>: View {
     var lift: CGFloat = 0
-    /// The lab's os.bottom: the home indicator's area.
+    /// The home indicator's area.
     var bottomInset: CGFloat = PhoneInsets.lab.bottom
-    /// Not from the lab: a tap on the dimmed page closes a sheet that can be closed.
+    /// A tap on the dimmed page closes a sheet that can be closed.
     var onDismiss: (() -> Void)?
     var content: Content
 
@@ -724,13 +871,15 @@ public struct Sheet<Content: View>: View {
                 .accessibilityHidden(onDismiss == nil)
                 .accessibilityAddTraits(.isButton)
             VStack(alignment: .leading, spacing: 0) {
-                Capsule().fill(LabColors.grabber).frame(width: 38, height: 5).frame(maxWidth: .infinity).padding(.top, 10).padding(.bottom, 16)
+                Capsule().fill(PhoneTone.grabber).frame(width: 36, height: 5).frame(maxWidth: .infinity).padding(.top, 10).padding(.bottom, 14)
                     .accessibilityHidden(true)
                 content
             }
             .padding(.horizontal, 22)
-            .padding(.bottom, lift > 0 ? 22 : bottomInset + 4)
-            .background(Ink.white, in: RoundedRectangle(cornerRadius: lift > 0 ? 32 : 44, style: .continuous))
+            .padding(.bottom, lift > 0 ? 22 : max(22, bottomInset - 4))
+            .background(PhoneTone.paper, in: PhoneRadius.shape(PhoneRadius.sheet))
+            .compositingGroup()
+            .shadow(color: .black.opacity(0.25), radius: 30, y: 10)
             .padding(.horizontal, 8)
             .padding(.bottom, 8 + lift)
             .opacity(still ? min(1, max(0, p)) : 1)
@@ -756,6 +905,7 @@ public struct Sheet<Content: View>: View {
     }
 }
 
+/// A sheet's leading icon: the thing it is about, in a quiet tile (an amber dot while it asks).
 public struct SheetIcon: View {
     let symbol: String
     var asking = true
@@ -763,9 +913,9 @@ public struct SheetIcon: View {
     public var body: some View {
         Image(systemName: symbol).font(.system(size: 20, weight: .medium)).foregroundStyle(.black)
             .frame(width: 46, height: 46)
-            .background(Ink.fill, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .background(PhoneTone.paperFill, in: PhoneRadius.shape(PhoneRadius.chip + 2))
             .overlay(alignment: .topTrailing) {
-                if asking { Circle().fill(Ink.amber).frame(width: 12, height: 12).overlay(Circle().stroke(.white, lineWidth: 3)).offset(x: 3, y: -3) }
+                if asking { Circle().fill(PhoneTone.amber).frame(width: 12, height: 12).overlay(Circle().stroke(.white, lineWidth: 3)).offset(x: 3, y: -3) }
             }
     }
 }
@@ -774,16 +924,19 @@ public struct CloseButton: View {
     var onClick: (() -> Void)?
     public init(onClick: (() -> Void)? = nil) { self.onClick = onClick }
     public var body: some View {
-        Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).foregroundStyle(.black)
-            .frame(width: 36, height: 36).background(Ink.fill, in: Circle())
+        Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(.black)
+            .frame(width: 32, height: 32).background(PhoneTone.paperFill, in: Circle())
+            .frame(width: PhoneMetric.hitTarget, height: PhoneMetric.hitTarget)
+            .contentShape(Circle())
             .pressable(onClick, label: "Close")
     }
 }
 
-/// Mobile.swift Switch (PhoneSwitch: Android's name).
+/// Phone.swift `PhoneSwitch`: black when on (the phone has no blue), a white knob with a soft shadow, on the panel's
+/// spring (PHN-621).
 public struct PhoneSwitch: View {
     var on = true
-    /// Not from the lab: with it the switch turns on a tap, on Theme.swift GlassSwitch's spring.
+    /// With it the switch turns on a tap.
     var onChange: ((Bool) -> Void)?
     var label: String?
     public init(on: Bool = true, onChange: ((Bool) -> Void)? = nil, label: String? = nil) {
@@ -792,18 +945,18 @@ public struct PhoneSwitch: View {
         self.label = label
     }
     public var body: some View {
-        ZStack(alignment: on ? .trailing : .leading) {
-            Capsule().fill(on ? Ink.black : LabColors.switchOff)
-            Circle().fill(.white).frame(width: 24, height: 24).padding(4)
-        }
-        .frame(width: 52, height: 32)
-        .animation(.spring(duration: 0.25, bounce: 0.2), value: on)
-        .contentShape(Capsule())
-        .onTapGesture { onChange?(!on) }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(label ?? ""))
-        .accessibilityValue(Text(on ? "On" : "Off"))
-        .accessibilityAddTraits(onChange == nil ? [] : .isButton)
+        Capsule().fill(on ? Ink.black : PhoneTone.switchOff)
+            .frame(width: 50, height: 30)
+            .overlay(alignment: on ? .trailing : .leading) {
+                Circle().fill(.white).padding(3).shadow(color: .black.opacity(0.15), radius: 2, y: 1)
+            }
+            .animation(KitMotion.panel, value: on)
+            .contentShape(Capsule())
+            .onTapGesture { onChange?(!on) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(label ?? ""))
+            .accessibilityValue(Text(on ? "On" : "Off"))
+            .accessibilityAddTraits(onChange == nil ? [] : .isButton)
     }
 }
 

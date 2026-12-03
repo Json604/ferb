@@ -3,6 +3,7 @@ import SwiftUI
 import XCTest
 @testable import FERBNotch
 @testable import NotchCore
+import FerbKit
 
 /// L9, L20 and spec §4.7: questions inline with typing enabled, no paste dialog, notices in chat and acknowledged,
 /// shown results acknowledged, recovered tasks never shown as the owner's words, no stored drafts, `bus.dropped`.
@@ -767,7 +768,7 @@ private final class ScriptedMicrophone: VoiceCapturing {
     let text: String
     private var completion: ((Result<String, Error>) -> Void)?
     init(text: String) { self.text = text }
-    func start(update: @escaping (String) -> Void, level: @escaping ([Double], TimeInterval) -> Void,
+    func start(update: @escaping (String) -> Void, level: @escaping ([VoiceFrame]) -> Void,
                completion: @escaping (Result<String, Error>) -> Void) {
         update(text)
         self.completion = completion

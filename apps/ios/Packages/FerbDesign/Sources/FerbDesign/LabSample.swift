@@ -30,8 +30,8 @@ public enum LabScreen: String, CaseIterable, Identifiable, Sendable {
     public var note: String {
         switch self {
         case .home: return "Opening FERB: the sky over you right now, its colour from the sun's real height where you are. The sun is FERB's amber dot, where it really is."
-        case .chat: return "Tabs at the top. Your words on white, FERB's on black, a task's parts in one white card with Watch live and Stop."
-        case .question: return "A question slides up over whatever is open and shows the exact thing. Yes asks for Face ID."
+        case .chat: return "Tabs at the top. Your words on white; a request FERB works on is one dark slip under them, with Stop in the composer."
+        case .question: return "A question docks on the composer and shows the exact thing. Yes asks for Face ID."
         case .secret: return "A private answer goes straight to the Mac, encrypted, and is not kept on the phone."
         case .tasks: return "What waits for you, what runs, what finished: one white card per group."
         case .files: return "Your Mac's files: search, places, recent, and sending files to the Mac."
@@ -67,6 +67,9 @@ public enum LabSample {
     }
 
     public static let away: [WorkRow] = awayRows()
+
+    /// Home's Came back: what finished while he was away (the lab's default: one done).
+    public static let back: [HomeRow] = [HomeRow(kind: .done, title: done[0].0, detail: done[0].1)]
 
     /// ChatPage.
     public static let chat: [ChatItem] = [
@@ -190,8 +193,6 @@ public struct LabScreenView: View {
     public var body: some View {
         PhoneScreen(moment: moment, insets: insets, season: screen == .home, glide: glide) {
             switch screen {
-            case .question: QuestionSheet(insets: insets)
-            case .secret: SecretSheet(insets: insets)
             case .relay: RelaySheet(insets: insets)
             case .profile: ProfileSheet(insets: insets)
             default: EmptyView()
@@ -199,7 +200,10 @@ public struct LabScreenView: View {
         } page: {
             switch screen {
             case .home, .profile: HomePage(insets: insets)
-            case .chat, .question, .secret: ChatPage(insets: insets)
+            // the redesign's request: one slip under his words; a question docks on the composer, never a sheet
+            case .chat: RequestSamples.working
+            case .question: RequestSamples.needsYou()
+            case .secret: RequestSamples.privateCode
             case .tasks: TasksPage()
             case .files: FilesPage(insets: insets)
             case .mac: MacPage(link: .direct)

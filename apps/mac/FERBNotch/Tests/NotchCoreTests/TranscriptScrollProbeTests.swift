@@ -1,4 +1,5 @@
 import AppKit
+import ObjectiveC
 import SwiftUI
 import XCTest
 @testable import FERBNotch
@@ -50,6 +51,55 @@ final class TranscriptScrollProbeTests: XCTestCase {
             XCTAssertLessThan(probe.p95, 20, "a scroll step that builds a row (95th percentile)")
         }
         withExtendedLifetime(window) {}
+    }
+
+    /// A long day's rows already in view are laid out again only when they change, never on every scroll step. In
+    /// Bundle 1 a finished step's tick drew itself in as each card row was built, and each frame of it laid the row out,
+    /// the chat's root, and so every row in view with it: about three row layouts a step (596 in 200 steps), where the
+    /// rows coming into view need about one in two (88 once fixed; the build before Bundle 1: 106).
+    // decision: APP-806, APP-800
+    func testScrollingLaysOutOnlyTheRowsThatComeIntoView() async throws {
+        let (model, host, window) = try await mixedDay()
+        model.selectDay(Self.day, focus: false)
+        await settle(host)
+        let scroll = try XCTUnwrap(scrollView(in: host), "the transcript's scroll view")
+        let clip = scroll.contentView
+        var steps = 0
+        let layouts = try await Self.rowLayouts(excluding: host) {
+            while steps < 200, clip.bounds.minY > 0.5 {
+                clip.scroll(to: CGPoint(x: 0, y: max(0, clip.bounds.minY - 60)))
+                scroll.reflectScrolledClipView(clip)
+                await settle(host)
+                steps += 1
+            }
+        }
+        XCTAssertGreaterThan(steps, 100, "a day long enough to scroll")
+        XCTAssertLessThan(layouts, steps, "rows are laid out as they come into view, not on every step (\(layouts) in \(steps) steps)")
+        withExtendedLifetime(window) {}
+    }
+
+    /// Layout passes of SwiftUI hosts other than `root` (the list's rows) while `body` runs: NSHostingView<AnyView>'s own
+    /// layout is swapped for one that counts, and put back.
+    static func rowLayouts(excluding root: NSView, during body: () async throws -> Void) async throws -> Int {
+        let selector = #selector(NSView.layout)
+        guard let method = class_getInstanceMethod(NSHostingView<AnyView>.self, selector),
+              let viewMethod = class_getInstanceMethod(NSView.self, selector),
+              method_getImplementation(method) != method_getImplementation(viewMethod) else {
+            throw XCTSkip("NSHostingView's own layout isn't there to count")
+        }
+        final class Count { var value = 0 }
+        typealias Layout = @convention(c) (AnyObject, Selector) -> Void
+        let original = method_getImplementation(method)
+        let call = unsafeBitCast(original, to: Layout.self)
+        let count = Count()
+        let counting: @convention(block) (AnyObject) -> Void = { view in
+            if view !== root { count.value += 1 }
+            call(view, selector)
+        }
+        method_setImplementation(method, imp_implementationWithBlock(counting))
+        defer { method_setImplementation(method, original) }
+        try await body()
+        return count.value
     }
 
     /// Owner 2026-11-09: "i still saw blank screen whiel usign teh scroll indicato to go fastly to top or bottom". With

@@ -45,8 +45,8 @@ extension NotchModel {
         shownTranscript = (day, entries)
         return entries
     }
-    /// Open questions, shown at the end of today's chat; one that belongs to a card row shown here is in that row instead
-    /// (APP-300).
+    /// Open questions that belong to no card row shown here (APP-300's placement, kept for what reads it). Every open
+    /// question is answered on the composer now (APP-1161, `dockQuestions`), none in the transcript.
     var inlineQuestions: [DaemonApproval] {
         guard viewingToday || inTemporaryChat else { return [] }
         let approvals = shownApprovals
@@ -59,11 +59,11 @@ extension NotchModel {
     }
     /// The memory import's card at the end of today's chat (MEM-456): live state, after the open questions.
     var inlineMemoryImport: MemoryImportCard? { viewingToday ? memoryImport : nil }
-    /// Whether the chat draws its transcript (entries, open questions, the memory import's live card): the one test the
-    /// body's layout, its greeting and its height all read. A day sized as empty while it draws a transcript pushed the
-    /// chat's rows and the composer out of the panel (owner 2026-11-23: "its blank after i approved all the memory
-    /// messages": the import's card with nothing else to show).
-    var showsTranscript: Bool { !visibleEntries.isEmpty || !inlineQuestions.isEmpty || inlineMemoryImport != nil }
+    /// Whether the chat draws its transcript (entries, the memory import's live card; the open questions wait on the
+    /// composer, APP-1161): the one test the body's layout, its greeting and its height all read. A day sized as empty
+    /// while it draws a transcript pushed the chat's rows and the composer out of the panel (owner 2026-11-23: "its
+    /// blank after i approved all the memory messages": the import's card with nothing else to show).
+    var showsTranscript: Bool { !visibleEntries.isEmpty || inlineMemoryImport != nil }
     /// The open questions shown inside this turn's card, by part (APP-300). Live state: only in today's chat.
     func rowQuestions(_ turn: ConversationTurn) -> [String: [DaemonApproval]] {
         let approvals = shownApprovals
@@ -93,14 +93,19 @@ extension NotchModel {
         if !isSelected {
             guard let work = workSessions[id], work.activeTaskID != nil else { return }
             session = work
+            // what shows is the window's: an arrival in the frame peeks or not by the chat as the owner sees it, never
+            // by the snapshot's own (APP-1161)
+            if foreground.isExpanded { session.expand() } else { session.collapse() }
         }
         defer {
             if session.activeTaskID != nil { workSessions[id] = session }
             else { workSessions.removeValue(forKey: id) }
             if !isSelected { session = foreground }
             session.draft = foreground.draft
-            // Presentation belongs to the window, never a background work snapshot.
-            if foreground.isExpanded || attentionBefore != attentionStartedAt { session.expand() } else { session.collapse() }
+            // Presentation belongs to the window, never a background work snapshot. An arrival during the frame opens
+            // the chat only where arrivals still open it (window mode, the tour); in the notch it peeks (APP-1161).
+            let arrivalOpens = attentionBefore != attentionStartedAt && (chatInWindow || introLine != nil || tourRunning)
+            if foreground.isExpanded || arrivalOpens { session.expand() } else { session.collapse() }
             onBackgroundChange?(true)
         }
         action()
@@ -128,7 +133,7 @@ extension NotchModel {
             return
         }
         do { preferences.set(try JSONEncoder().encode(conversation.forStorage()), forKey: "FERBConversationArchive") }
-        catch { promptError = "Conversation history could not be saved: " + error.localizedDescription }
+        catch { showProblem(error, otherwise: FixWords.historyNotSaved) }     // MAC-29: the encoder's words to the log
     }
 
     /// `focus: false`: FERB itself shows the day (the intro), without taking focus (rule 10).

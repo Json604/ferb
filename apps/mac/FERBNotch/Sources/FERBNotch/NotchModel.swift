@@ -43,6 +43,8 @@ final class NotchModel: ObservableObject {
         didSet {
             taskListSessionChanged(from: oldValue)
             if !waitingForComposer.isEmpty && canCompose { scheduleWaitingForComposer() }
+            // re.ask.draft: once the owner's draft is sent or cleared, the waiting question has the composer again
+            if session.draft.isEmpty, dockState.mode != .open { dockState.draftEmptied() }
         }
     }
     @Published private(set) var textRenderGeneration = 0
@@ -129,6 +131,8 @@ final class NotchModel: ObservableObject {
     func inChat(_ source: ChatSource, _ body: () -> Void) { inChat(source, otherwise: (), body) }
     /// The temporary chat's icon was tapped and FERB hasn't answered yet.
     @Published var temporaryToggling = false
+    /// The notch's question before something hard to undo he pressed (APP-1168), drawn in place of the line it is about.
+    @Published var askingFirst: NotchAsk?
     let temporary = TemporaryChatState()
     /// The shown day's entries as last built (`visibleEntries`): the chat, the notch's size on every pointer move and
     /// frame, and the questions all read them, so they are built once per change of the conversation or the day.
@@ -165,7 +169,10 @@ final class NotchModel: ObservableObject {
     @Published var stoppingTaskIDs = Set<String>()
     @Published var focusRequest = UUID()
     /// The microphone's loudness while dictating (APP-674), observed by the meter alone.
-    let voiceMeter = VoiceMeter()
+    /// What the listening shape draws (VOICE.md, Silk): the microphone's last second. Only the shape observes it.
+    let voiceSignal = ListeningSignal()
+    /// Where the voice is drawn while FERB listens (VOICE.md): set when listening begins.
+    @Published private(set) var listeningPlace = ListeningPlace.panel
     @Published var voiceIsHeld = false
     @Published private(set) var completionTraceVisible = false
     @Published private(set) var completionStartedAt: Date?
@@ -188,7 +195,7 @@ final class NotchModel: ObservableObject {
     @Published var voiceTranscript = ""
     @Published var voiceFinishing = false
     private var voiceDraft = ""
-    /// Settings → Notch & Shortcuts: a held dictation sends its draft when the keys are released.
+    /// Settings → Notch: a held dictation sends its draft when the keys are released.
     static let sendOnReleaseKey = AppSettings.sendOnRelease.key
     /// FERB's guide (`about.guide`) follows FERB.app's settings: the declared values last sent, a pending re-send after
     /// a change (debounced by `guideDebounce`), and the defaults observer that notices one.
@@ -239,8 +246,36 @@ final class NotchModel: ObservableObject {
             guard pendingApprovals != oldValue else { return }
             taskListCache.invalidate()
             paymentPictures.keep(Set(pendingApprovals.map(\.id)))    // GATE-579: an answered question's picture goes
+            dockPressed = dockPressed.filter { id, _ in pendingApprovals.contains { $0.id == id } }
+            refreshDock()
+            refreshPeek()
         }
     }
+    /// Which waiting question is on the composer and how it stands against the draft (APP-1161: questions are answered
+    /// where the owner types; QuestionDock.swift). Live state only.
+    @Published var dockState = DockState()
+    /// The answer the owner pressed on the dock, by approval id, while it is on its way: that button shows its spinner.
+    @Published var dockPressed: [String: Int] = [:]
+    /// The docked question's band, as tall as it is drawn: the chat's rows make room for it. Kept in an object of its
+    /// own, read only where the chat's transcript is sized (DockBandReader), so a band that grows or settles never
+    /// redraws the chat and every row in it, as a change to this model does (2026-12-03).
+    let dockBand = DockBandHeight()
+    var dockBandHeight: CGFloat {
+        get { dockBand.height }
+        set {
+            guard newValue != dockBand.height else { return }
+            dockBand.height = newValue
+            if expanded { onBackgroundChange?(true) }
+        }
+    }
+    /// What the closed notch's peek shows (APP-1161: arrivals as a peek, the panel opening only when the owner opens it;
+    /// PeekModel.swift). Live state only.
+    @Published var peekItems: [PeekItem] = []
+    /// The peek's height as last measured, by its content.
+    var measuredPeek: (key: String, width: CGFloat, height: CGFloat)?
+    /// A result's words at peek size, by its turn, kept while its answer is the same: the notch reads the peek's size
+    /// on every frame (a drag, the spring), so its Markdown is read once, not once a frame.
+    var peekWordsMade: [UUID: (answer: String, status: String, words: String)] = [:]
     /// GATE-579, APP-828: the payment questions' one-time pictures, in memory only.
     let paymentPictures: PaymentPictures
     /// MEM-460: FERB's review of what an import brought in, one model for the chat's card and the Memory page.
@@ -331,8 +366,12 @@ final class NotchModel: ObservableObject {
     var archiveBlocked = false
     /// Send to developer (L35): each answer's report, by turn id (live state, never saved).
     @Published var reports: [UUID: ReportState] = [:]
-    /// A runtime switch the owner chose on a failed answer (ORCH-315), by turn: what it says now. Live state only.
-    @Published var runtimeChoices: [UUID: String] = [:]
+    /// APP-1165: what pressing a fix's button has done so far, by the answer or line it is under. Live state only.
+    @Published var fixPresses: [String: FixPress] = [:]
+    /// The acts a fix's buttons reach outside the chat (FERB's window, Settings → AI, Restart FERB): wired at launch.
+    var fixActions = FixActions()
+    /// The fix beside the amber line above the composer, while that line says its words (APP-1165).
+    @Published var promptFix: PromptFix?
     /// Each card row's live line (APP-718), by its step's task id: what that step is doing now. Live state only.
     @Published var stepLive: [String: LiveProgress] = [:]
     /// The collapsed texts the owner opened (APP-719), by (turn, part or answer). Kept until FERB.app quits.
@@ -536,7 +575,9 @@ final class NotchModel: ObservableObject {
     /// What the owner is typing into the intro line's field. Emptied whenever the line changes (or goes), so a key
     /// pasted for one line can never show in, or be sent from, the next line's field.
     @Published var introTyped = ""
-    var surfaceVisible: Bool { expanded || compactPlanText != nil || introLine != nil || introPulsing }
+    var surfaceVisible: Bool {
+        expanded || compactPlanText != nil || introLine != nil || introPulsing || peekShows || voiceDropShows
+    }
     var compactPlanHeight: CGFloat {
         guard let compactPlanText else { return 0 }
         if let card = compactReminderCard {
@@ -583,7 +624,7 @@ final class NotchModel: ObservableObject {
         let measured = ((session.draft + "\u{200B}") as NSString).boundingRect(
             with: CGSize(width: textWidth, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: [.font: NSFont.systemFont(ofSize: 14)])
+            attributes: [.font: NSFont.systemFont(ofSize: 13)])
         let height = min(72, max(18, ceil(measured.height))) + 18
         composerMeasure = (session.draft, textWidth, height)
         return height
@@ -596,8 +637,11 @@ final class NotchModel: ObservableObject {
     }
     static let shownPasteHeight: CGFloat = 190
     var shownHeldPaste: HeldPaste? { shownPaste.flatMap { id in heldPastes.first { $0.id == id } } }
+    /// The chat's rows other than the transcript: the days row (the kit's compact controls, 22 points), the composer and
+    /// the question docked on it (APP-1161), the work and keep-awake rows, the history strip, the error line.
     var conversationChromeHeight: CGFloat {
-        composerHeight + 58 + (showsWorkRow ? 22 : 0) + (showsInsomniaLine ? 22 : 0)
+        composerHeight + 66 + (showsWorkRow ? 31 : 0) + (showsInsomniaLine ? 31 : 0)
+            + (dockedQuestion != nil ? dockBandHeight : 0)
             + ((showingHistory || !viewingToday) && !inTemporaryChat ? 36 : 0)
             + (promptError == nil ? 0 : 48) + attachmentStripHeight + replyQuoteHeight + (introLine.map { introContentHeight($0, width: bodyWidth - 50, inset: IntroNarrationView.chatInset) + 9 } ?? 0)
     }
@@ -656,7 +700,8 @@ final class NotchModel: ObservableObject {
         // under the pointer (a hover-out closed it)
         if showingTasks { return chatTranscriptHeight + conversationChromeHeight }
         if showingSources { return 250 }
-        if session.phase != .listening && !showingActivity {
+        // Dictating into the composer keeps the chat as it was: the words fill the field, nothing moves (VOICE.md)
+        if (session.phase != .listening || listeningPlace == .composer) && !showingActivity {
             // A day whose first page is on its way keeps the chat's height and shows the loader in it, so the chat never
             // opens short and grows (owner 2026-11-09: "on opeening a new chat its height get short the first time")
             let empty = !showsTranscript && !shownDayLoading
@@ -665,7 +710,7 @@ final class NotchModel: ObservableObject {
         if showingActivity { return 204 }
         switch session.phase {
         case .ready, .draft: return composerHeight + 26 + 31 + attachmentStripHeight + replyQuoteHeight
-        case .listening: return 124
+        case .listening: return 148
         case .working: return 118
         case .result: return 220
         case .stopped, .attention: return session.result == nil ? 116 : 220
@@ -674,12 +719,17 @@ final class NotchModel: ObservableObject {
     /// The drawn surface: header, plus the body when it shows. The panel adds a transparent margin around it.
     var surfaceSize: CGSize {
         if !expanded, let height = introSurfaceHeight(introLine) { return CGSize(width: bodyWidth, height: height) }
+        // the drop draws its own glass around the camera; the notch's backdrop stays the housing under it
+        if voiceDropShows { return CGSize(width: handleWidth, height: cutoutHeight) }
+        if peekShows { return CGSize(width: Self.peekWidth, height: peekHeight) }
         if compactPlanText != nil && !bodyVisible { return CGSize(width: bodyWidth, height: compactPlanHeight) }
         if introPulsing && !expanded { return introPulseSize }
         return CGSize(width: expanded ? bodyWidth : handleWidth, height: cutoutHeight + (bodyVisible ? bodyHeight : 0))
     }
     var panelSize: CGSize {
         if !expanded, let height = introSurfaceHeight(introLine) { return CGSize(width: bodyWidth + 16, height: height + 12) }
+        if voiceDropShows { return Self.dropPanelSize }
+        if peekShows { return CGSize(width: Self.peekWidth + 16, height: peekHeight + 12) }
         if compactPlanText != nil && !bodyVisible { return CGSize(width: bodyWidth + 16, height: compactPlanHeight + 12) }
         if introPulsing && !expanded { return CGSize(width: introPulseSize.width + 16, height: introPulseSize.height + 12) }
         if expanded { return CGSize(width: bodyWidth + 16, height: cutoutHeight + (bodyVisible ? bodyHeight : 0) + 12) }
@@ -693,6 +743,7 @@ final class NotchModel: ObservableObject {
         if !expanded { openedByPress = false }
         session.expand()
         acknowledgement.dismiss()
+        clearPeek()                             // what the peek held is in the open chat now (APP-1161)
         if focus { onPresentationChange?(!keyboard); ownerOpened() } else { onBackgroundChange?(true) }
     }
 
@@ -813,9 +864,11 @@ final class NotchModel: ObservableObject {
 
     /// A press in another FERB window (Settings, Tasks…) closes only what shows (the open notch, a compact line, a
     /// reminder's arrival: APP-624 unchanged). A closed notch has nothing to close: closing it anyway reordered FERB's
-    /// notch windows during the press, and the window server then refused that window's title-bar drag (APP-798).
+    /// notch windows during the press, and the window server then refused that window's title-bar drag (APP-798). A
+    /// peek (it stays until he hovers or opens it) and the listening drop are no closing either: they are left as they
+    /// are, so the press reorders nothing.
     func pressedInAnotherFERBWindow() {
-        if surfaceVisible { dismissAutomatically() }
+        if expanded || compactPlanText != nil || introLine != nil || introPulsing { dismissAutomatically() }
     }
 
     /// Starts yielding for a reason. Yielding to an app under FERB's surface applies only while the tour's line shows
@@ -887,6 +940,9 @@ final class NotchModel: ObservableObject {
 
     private func beginVoice(held: Bool) {
         guard canCompose else { expand(keyboard: held); return }
+        listeningPlace = ListeningPlace.choose(held: held, open: session.isExpanded, inWindow: chatInWindow,
+                                               inHardwareNotch: isNotchDocked && hasHardwareNotch,
+                                               tour: tourRunning || introLine != nil)
         showingSources = false
         showingHistory = false
         showingActivity = false
@@ -902,7 +958,9 @@ final class NotchModel: ObservableObject {
             session = composer
         }
         session.beginVoicePreview()
-        voiceMeter.reset()
+        // The drop alone, at the camera: the panel opens with the words when the keys are let go (VOICE.md).
+        if listeningPlace == .drop { session.collapse() }
+        voiceSignal.reset()
         feedback.play(.listeningStart)
         if !held { onInteraction?() }
         onPresentationChange?(!held)
@@ -912,8 +970,8 @@ final class NotchModel: ObservableObject {
         promptError = nil
         microphone.start(update: { [weak self] text in
             self?.voiceTranscript = text
-        }, level: { [weak self] rms, duration in
-            self?.voiceMeter.add(rms, each: duration)
+        }, level: { [weak self] frames in
+            self?.voiceSignal.add(frames)
         }, completion: { [weak self] result in
             guard let self, self.session.phase == .listening else { return }
             self.voiceIsHeld = false
@@ -927,8 +985,10 @@ final class NotchModel: ObservableObject {
                 if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     send = held && self.preferences.bool(forKey: Self.sendOnReleaseKey)
                 }
-            case .failure(let error): self.promptError = error.localizedDescription
+            case .failure(let error): self.showVoiceProblem(error)       // with the pane that fixes it (APP-1165)
             }
+            // From the drop, the panel opens now, with the words in the composer (or the request they sent).
+            if self.listeningPlace == .drop { self.session.expand() }
             self.onPresentationChange?(true)
             self.focusRequest = UUID()
             if send { self.startWork() }
@@ -950,7 +1010,9 @@ final class NotchModel: ObservableObject {
     }
 
     /// Sends the draft. An open question never blocks this (spec §4.7): a typed message can answer it or be new
-    /// work. Pasted parts go marked; the daemon counts them as the owner's words (ORCH-518).
+    /// work. Pasted parts go marked; the daemon counts them as the owner's words (ORCH-518). While a question that takes
+    /// words has the composer (APP-1161, QuestionDockModel.swift), the words go to it instead: a check's correction or
+    /// a task's typed answer, as its card's own box sent them.
     func startWork() {
         guard canCompose else { return }
         if introHoldsWork {
@@ -968,6 +1030,7 @@ final class NotchModel: ObservableObject {
         let whole = pasteProvenance.expanded(session.draft)
         let outgoing = PastedRequest(text: whole.text, provenance: whole.provenance).markedText
         if handleLocalNotchCommand(session.draft) { return }
+        if sendDraftToDock() { return }
         // The bubble shows the words without leaked paste markers until the ack brings the daemon's text (APP-713)
         begin(request: PasteMarkers.removed(from: whole.text), outgoing: outgoing, sources: session.attachments,
               keepComposer: false, replyTo: takeComposerQuote())
@@ -986,6 +1049,18 @@ final class NotchModel: ObservableObject {
         }
     }
 
+    /// APP-1165: a message a fix's button sends again (Try Again, a switch of service): its own words, its files and
+    /// its quote, the same way as `send`; whatever the owner typed stays in the composer. Not sent (nil) when one of
+    /// its files is gone: without it, it would be another request.
+    func sendAgain(_ message: FixMessage, started: @escaping (UUID?) -> Void) {
+        guard message.sources.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) else { started(nil); return }
+        whenComposerFree { [weak self] in
+            guard let self else { started(nil); return }
+            started(self.begin(request: message.text, outgoing: message.text, sources: message.sources,
+                               keepComposer: true, replyTo: message.replyTo))
+        }
+    }
+
     /// Stop exactly this turn's task (the tour's Stop on the task it started), through the same `task.stop` as the
     /// task list's Stop task; a turn whose task id hasn't come yet is stopped as soon as it does.
     func stopTurn(_ id: UUID) {
@@ -996,7 +1071,7 @@ final class NotchModel: ObservableObject {
         stoppingTaskIDs.insert(backend)
         Task {
             do { _ = try await rpc.call("task.stop", params: ["task_ids": [backend]]) }
-            catch { promptError = error.localizedDescription }
+            catch { showProblem(error, otherwise: FixWords.notStopped) }
             stoppingTaskIDs.remove(backend)
             await refreshDaemonStatus()
         }
@@ -1068,6 +1143,9 @@ final class NotchModel: ObservableObject {
         // memory (L20).
         conversation.begin(id: id, request: session.draft, sources: session.attachments, unredacted: true)
         conversation.quote(id: id, replyTo)
+        // The chat goes to the end and shows it, wherever the owner had scrolled (every message he sends here: typed,
+        // spoken, a suggestion, a fix's Try again; owner 2026-12-03)
+        requestScroll(TranscriptTarget.entry(id), .sent)
         session.clearComposer()
         if keepComposer {
             session.draft = held.draft
@@ -1362,6 +1440,7 @@ final class NotchModel: ObservableObject {
     func focusQuestion(_ id: String) {
         guard pendingApprovals.contains(where: { $0.id == id }) else { return }
         if !viewingToday { selectDay(Date()) }
+        showDockQuestion(id)                    // it comes to the composer (APP-1161)
         questionFocus = QuestionFocus(id: id)
     }
 
@@ -1440,27 +1519,52 @@ final class NotchModel: ObservableObject {
         // Questions are shown inline in today's chat; arriving never moves keyboard focus.
         followsToday = true
         selectedDay = Calendar.current.startOfDay(for: Date())
-        // The question comes forward: its row when it belongs to one, else its card at the end (APP-720), in the chat
-        // it belongs to.
+        // The question waits on the composer (APP-1161); the chat brings forward the request it belongs to: its row
+        // when it belongs to one, else its slip, in the chat it belongs to.
         let source: ChatSource = isTemporaryApproval(approval) ? .temporary : .saved
-        let target = inChat(source, otherwise: nil) { conversation.rowPlacements([approval])[approval.id] }
-            .map { TranscriptTarget.row(turn: $0.turnID, part: $0.part) } ?? TranscriptTarget.question(approval.id)
-        requestScroll(target, .needsYou)
-        announceAttention(key, item: approval.id)
+        let target = inChat(source, otherwise: nil) { () -> String? in
+            if let place = conversation.rowPlacements([approval])[approval.id] {
+                return TranscriptTarget.row(turn: place.turnID, part: place.part)
+            }
+            guard let task = approval.taskID, !task.isEmpty,
+                  let turn = conversation.turns.last(where: { $0.backendTaskID == task }) else { return nil }
+            return TranscriptTarget.entry(turn.id)
+        }
+        if let target { requestScroll(target, .needsYou) }
+        refreshDock()
+        announceAttention(key, item: approval.id, peek: .question(approval.id))
     }
 
-    /// Something waits on the owner (a question, an approval, FERB's own question): the notch opens and needs you
-    /// plays. `item` is what a banner of it would name (an approval's id), so the two sound once.
-    func announceAttention(_ identity: String, item: String? = nil) {
+    /// Something waits on the owner (a question, an approval, FERB's own question): needs you plays, the camera edge
+    /// lights amber, and the closed notch peeks with it (APP-1161; `peek`, else a notice); the chat opens only when the
+    /// owner opens it. In window mode the window comes forward without focus as before (D22). `item` is what a banner
+    /// of it would name (an approval's id), so the two sound once.
+    func announceAttention(_ identity: String, item: String? = nil, peek arrival: PeekItem? = nil) {
         guard announcedAttentionIDs.insert(identity).inserted else { return }
         preferences.set(Array(announcedAttentionIDs), forKey: "FERBAnnouncedAttentionIDs")
-        showingTasks = false
-        showingSources = false
-        showingHistory = false
-        showingActivity = false
-        session.expand()
-        acknowledgement.dismiss()
+        if chatInWindow || !arrivalsPeek && !bodyVisible {
+            showingTasks = false
+            showingSources = false
+            showingHistory = false
+            showingActivity = false
+            session.expand()
+            acknowledgement.dismiss()
+            onAttentionArrival?()
+        } else if !bodyVisible {
+            // a pending hover-open stays the owner's: the peek doesn't cancel it
+            peek(arrival ?? .notice(identity))
+        } else {
+            onAttentionArrival?()                     // the open chat stays for it: a pending hover-out is cancelled
+        }
         attentionStartedAt = Date()
+        showAttentionTrace()
+        feedback.play(.needsYou, for: item ?? identity)
+        onBackgroundChange?(true)
+        onStatusChange?()
+    }
+
+    /// The camera edge's attention glow (APP-586), for as long as the completion glow lasts.
+    private func showAttentionTrace() {
         attentionTraceVisible = true
         attentionTask?.cancel()
         attentionTask = Task { [weak self] in
@@ -1468,10 +1572,6 @@ final class NotchModel: ObservableObject {
             self?.attentionTraceVisible = false
             self?.onStatusChange?()
         }
-        feedback.play(.needsYou, for: item ?? identity)
-        onAttentionArrival?()
-        onBackgroundChange?(true)
-        onStatusChange?()
     }
 
     /// Typed reminder arrivals share the existing compact surface and spring. The full chat stays as the owner left it.
@@ -1504,18 +1604,41 @@ final class NotchModel: ObservableObject {
         expand()
     }
 
-    /// A scheduled result has a typed reminder card. Other task results retain their normal full-chat arrival.
-    func presentResult(_ event: [String: Any]) {
+    /// A scheduled result has a typed reminder card. Other task results peek out of the closed notch (APP-1161).
+    /// `turn`: the request it ends, when the caller knows it (else found by the event's task or request).
+    func presentResult(_ event: [String: Any], turn known: UUID? = nil) {
         if let card = CardLayout.above(ResultCard.list(event["cards"]) ?? []).first {
             presentReminder(card: card, text: event["display_text"] as? String
                 ?? event["answer"] as? String ?? event["summary"] as? String ?? event["text"] as? String ?? card.title ?? "Reminder")
         } else {
-            presentTerminalAnswer()
+            let status = event["status"] as? String ?? "done"
+            presentTerminalAnswer(turn: known ?? resultTurn(event), failed: status == "failed")
         }
     }
 
-    /// Fresh terminal results reveal the chat independently of the temporary glow, without taking focus.
-    func presentTerminalAnswer() {
+    /// The turn an outcome or a reply ends: by its task, else by its request, else the session's own result's.
+    private func resultTurn(_ event: [String: Any]) -> UUID? {
+        let task = event["task_id"] as? String ?? ""
+        if !task.isEmpty, let turn = shownArchive.turns.last(where: { $0.backendTaskID == task }) { return turn.id }
+        if let request = event["request_id"] as? String, !request.isEmpty,
+           let turn = shownArchive.turn(requestID: request) { return turn.id }
+        if let receipt = session.result, !task.isEmpty, receipt.backendTaskID == task { return receipt.id }
+        return nil
+    }
+
+    /// A fresh result: in the notch it peeks out of the closed housing (APP-1161), in window mode the window comes
+    /// forward (D22); never taking focus. `turn`: the request it ends, `failed` when it couldn't finish.
+    func presentTerminalAnswer(turn: UUID? = nil, failed: Bool = false) {
+        if !chatInWindow, arrivalsPeek || bodyVisible {
+            if bodyVisible { onAttentionArrival?() }      // the open chat stays for it: a pending hover-out is cancelled
+            else if let turn { peek(.result(turn, failed: failed)) }
+            attentionStartedAt = Date()
+            followsToday = true
+            selectedDay = Date()
+            onBackgroundChange?(true)
+            onStatusChange?()
+            return
+        }
         showingTasks = false
         showingSources = false
         showingHistory = false
@@ -1530,8 +1653,18 @@ final class NotchModel: ObservableObject {
         onStatusChange?()
     }
 
-    /// The first streamed answer chunk is visible attention, but keeps the owner's active app and keyboard focus.
-    func presentIncomingAnswer() {
+    /// The first streamed answer chunk is visible attention, but keeps the owner's active app and keyboard focus: in
+    /// the notch the answer peeks as it streams (APP-1161), in window mode the window comes forward (D22).
+    func presentIncomingAnswer(turn: UUID? = nil) {
+        if !chatInWindow, arrivalsPeek || bodyVisible {
+            if bodyVisible { onAttentionArrival?() }      // the open chat stays for it: a pending hover-out is cancelled
+            else if let turn { peek(.result(turn, failed: false)) }
+            attentionStartedAt = Date()
+            showAttentionTrace()                          // the camera edge glows as before (APP-1161 keeps it)
+            onBackgroundChange?(true)
+            onStatusChange?()
+            return
+        }
         showingTasks = false
         showingSources = false
         showingHistory = false
@@ -1539,13 +1672,7 @@ final class NotchModel: ObservableObject {
         session.expand()
         acknowledgement.dismiss()
         attentionStartedAt = Date()
-        attentionTraceVisible = true
-        attentionTask?.cancel()
-        attentionTask = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(CompletionGlow.duration)) } catch { return }
-            self?.attentionTraceVisible = false
-            self?.onStatusChange?()
-        }
+        showAttentionTrace()
         onAttentionArrival?()
         onBackgroundChange?(true)
         onStatusChange?()

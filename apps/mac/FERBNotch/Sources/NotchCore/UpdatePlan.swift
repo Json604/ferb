@@ -58,6 +58,8 @@ public enum UpdatePlan {
     public static let checkFailedLine = "FERB couldn't check for updates just now. It will try again later."
     /// Settings' line, and one chat message, when an update the owner chose to install didn't install (APP-947).
     public static let installFailedLine = "FERB couldn't install the update just now. It will try again later."
+    /// The chat's alert for it (`update-failed-<time>`), which offers Try Again (APP-1165).
+    public static let installFailedID = "update-failed-"
     public static let checkingLine = "Checking for updates…"
 
     /// Sparkle's reason, as the small last-result line keeps it: the underlying error when Sparkle wrapped one (its own

@@ -267,16 +267,31 @@ final class EntryFoldTranscriptTests: XCTestCase {
     }
 
     private static func answer(_ turn: ConversationTurn) -> [String: Any] {
-        ["text": turn.answer, "display_text": turn.displayText ?? NSNull(), "verified": turn.isVerified,
-         "artifacts": turn.artifacts.map(\.relativePath), "note": turn.note ?? NSNull(), "lines": turn.codeLines ?? NSNull(),
-         "cards": cards(turn.cards), "runtime_switch": snake(turn.runtimeSwitch)]
+        var out: [String: Any] = [
+            "text": turn.answer, "display_text": turn.displayText ?? NSNull(), "verified": turn.isVerified,
+            "artifacts": turn.artifacts.map(\.relativePath), "note": turn.note ?? NSNull(),
+            "lines": turn.codeLines ?? NSNull(), "cards": cards(turn.cards), "runtime_switch": snake(turn.runtimeSwitch)]
+        if let fix = turn.fix { out["fix"] = Self.fix(fix) }      // APP-1165: left out when there is none
+        return out
     }
 
     /// A later answer's own words (APP-914).
     private static func said(_ later: LaterAnswer) -> [String: Any] {
-        ["text": later.answer, "display_text": later.displayText ?? NSNull(), "status": later.status,
-         "verified": later.verified, "artifacts": later.artifacts.map(\.relativePath), "note": later.note ?? NSNull(),
-         "lines": later.codeLines ?? NSNull(), "cards": cards(later.cards), "runtime_switch": snake(later.runtimeSwitch)]
+        var out: [String: Any] = [
+            "text": later.answer, "display_text": later.displayText ?? NSNull(), "status": later.status,
+            "verified": later.verified, "artifacts": later.artifacts.map(\.relativePath), "note": later.note ?? NSNull(),
+            "lines": later.codeLines ?? NSNull(), "cards": cards(later.cards), "runtime_switch": snake(later.runtimeSwitch)]
+        if let fix = later.fix { out["fix"] = Self.fix(fix) }
+        return out
+    }
+
+    /// A fix as the phone's transcript writes it (ferb-mobile `fold::model::Fix`): no address, a missing flag false
+    /// and a missing list empty.
+    static func fix(_ fix: Fix) -> [String: Any] {
+        ["kind": fix.kind, "label": fix.label, "retry": fix.retry ?? false, "pane": fix.pane ?? NSNull(),
+         "app": fix.app ?? NSNull(), "runtime": fix.runtime ?? NSNull(), "role": fix.role ?? NSNull(),
+         "choices": fix.choices ?? [], "labels": fix.labels ?? [], "tab": fix.tab ?? NSNull(), "page": fix.page ?? NSNull(),
+         "browser": fix.browser ?? NSNull(), "folder": fix.folder ?? NSNull(), "pair": fix.pair ?? false]
     }
 
     /// A card (ORCH-319): its rows with what each shows once read from history (`RowDisplay`: no live step states,

@@ -20,6 +20,8 @@ public final class TerminalSessionsModel: ObservableObject {
     @Published public private(set) var busy = false
     /// Why the last command didn't do it: its own last line, or the runner's refusal.
     @Published public private(set) var problem: String?
+    /// The command that didn't do it (`on`, `off`, `status`), for Try Again (MAC-28, APP-1165).
+    @Published public private(set) var failed: String?
 
     private let run: Runner?
 
@@ -46,11 +48,22 @@ public final class TerminalSessionsModel: ObservableObject {
         }
     }
 
+    /// The command that didn't do it, run again.
+    public func tryAgain() {
+        switch failed {
+        case "on"?: set(true)
+        case "off"?: set(false)
+        case "status"?: load()
+        default: break
+        }
+    }
+
     private func perform(_ action: String, then: @escaping ([String: Any]?) -> Void) {
         guard let run else { return }
         guard !busy else { return }
         busy = true
         problem = nil
+        failed = nil
         var lines: [String] = []
         let started = run(Self.arguments(action), { line in lines.append(line) }) { [weak self] status in
             guard let self else { return }
@@ -66,11 +79,13 @@ public final class TerminalSessionsModel: ObservableObject {
                 // the command's own words: its `{"error": …}` line (exit 1), else its last plain line
                 self.problem = (reply?["error"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? Self.lastWords(lines)
                     ?? TerminalSessionsWords.failed
+                self.failed = action
             }
         }
         if !started {
             busy = false
             problem = TerminalSessionsWords.alreadyRunning
+            failed = action
         }
     }
 

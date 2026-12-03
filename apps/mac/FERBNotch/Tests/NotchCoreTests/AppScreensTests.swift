@@ -11,8 +11,8 @@ final class AppScreensTests: XCTestCase {
             "version": ["ferb": "0.27.0"], "models": ["planner": "Codex gpt-x", "worker": "Claude sonnet"],
             "account": ["email": "", "note": "FERB has no Google account of its own"],
             "permissions": [["id": "screen_recording", "status": "granted"]],
-            "settings": [["key": "sense.window_titles", "value": true, "where": "Settings → Privacy"],
-                         ["key": "privacy.exclude_domains", "value": [String](), "where": "Settings → Privacy"]],
+            "settings": [["key": "sense.window_titles", "value": true, "where": "Settings → Data"],
+                         ["key": "privacy.exclude_domains", "value": [String](), "where": "Settings → Data"]],
             "records": [["records": "each task's full trace", "where": "FERB's database", "kept": "30 days after it ends"]],
             "health": ["database_bytes": 1_700_000_000, "cleanup_waiting_for_ok": true, "cpu_share_last_day": 0.092],
             "cost": ["last_7_days_usd": 1.5, "last_30_days_usd": 4.25, "basis": "API-equivalent"]])

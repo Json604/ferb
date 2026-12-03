@@ -30,7 +30,7 @@ import com.ferb.design.components.pressable
 data class AskRow(val icon: ImageVector, val title: String, val why: String)
 
 /**
- * The first run's asks (kb PHN-636; not from the lab, built from its pair page's pieces: the white card at the bottom
+ * The first run's asks (kb PHN-636; the redesign's phone.firstrun: the title and intro on the sky, the white card at the bottom
  * over the sky, PairStep's grey circles, the black pill): what FERB will ask the phone for and why, a line each, one
  * Continue that brings the system's questions one after another, and Not now. Stateless: the app passes its words.
  */
@@ -45,16 +45,22 @@ fun PermissionsPage(
     onContinue: (() -> Unit)? = {},
     onNotNow: (() -> Unit)? = {},
 ) {
+    val sky = com.ferb.design.components.LocalSkyInk.current
+    // the redesign's phone.firstrun: the title and the intro on the sky above, the card holding only the asks
     Column(Modifier.fillMaxSize()) {
-        Spacer(Modifier.weight(1f))
+        Column(Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = insets.top + 72.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            PhoneText(title, com.ferb.design.PhoneInk.TITLE, sky.top, Modifier.semantics { heading() },
+                align = androidx.compose.ui.text.style.TextAlign.Center)
+            PhoneText(intro, com.ferb.design.PhoneInk.BODY, sky.topDim, align = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+        Spacer(Modifier.weight(1f).padding(top = 16.dp))
         Card(Modifier.paddingOverBottom(insets, 8.dp, start = 16.dp, end = 16.dp), padding = 20.dp) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                PhoneText(title, 24f, FerbType.Semibold, modifier = Modifier.semantics { heading() })
-                PhoneText(intro, 15.5f, color = Ink.detail, lineSpacing = 2f)
                 for (row in rows) AskLine(row)
                 Pill(continueTitle, Modifier.padding(top = 4.dp), onClick = onContinue)
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    PhoneText(notNowTitle, 15f, FerbType.Medium, Ink.detail,
+                    PhoneText(notNowTitle, com.ferb.design.PhoneInk.STRONG, com.ferb.design.PhoneTone.onPaperDim,
                         Modifier.pressable(onNotNow, label = notNowTitle).padding(horizontal = 16.dp, vertical = 6.dp))
                 }
             }

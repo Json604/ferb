@@ -21,6 +21,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -57,7 +60,11 @@ import com.ferb.design.MotionSwitch
 import com.ferb.design.heldWhileLeaving
 import com.ferb.design.motionAppear
 import com.ferb.design.components.Card
+import com.ferb.design.components.CardInk
 import com.ferb.design.components.CardRow
+import com.ferb.design.components.Spinner
+import com.ferb.design.Phone
+import androidx.compose.ui.platform.testTag
 import com.ferb.design.components.Divide
 import com.ferb.design.components.FileIcon
 import com.ferb.design.components.FileKind
@@ -111,11 +118,20 @@ fun Files(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, waiting: PhoneTab
             if (ui.link?.phase == LinkPhase.ONLINE && ui.link.bulkAllowed == false) {
                 PhoneText(stringResource(R.string.files_needs_better_path), 14f, FerbType.Medium, ink.low, Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 12.dp))
             }
-            ui.files.problem?.let { PhoneText(noteText(it), 14f, FerbType.Medium, ink.low, Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 12.dp)) }
+            ui.files.problem?.let { p ->
+                PhoneText(noteText(p), 14f, FerbType.Medium, ink.low, Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 12.dp))
+                // its words' fix beside it, as in the toast (APP-1165): the unlock, the link dialling again, the own relay
+                p.action?.let { a ->
+                    com.ferb.design.components.VerbPill(stringResource(a.label), Modifier.padding(start = 8.dp, top = 8.dp).testTag("files-problem-action"),
+                        look = com.ferb.design.components.VerbLook.MAIN, onClick = { runNoteAction(vm, host, a) })
+                }
+            }
             // a folder opened comes in from the right, going up from the left; the one going shows what it showed (PHN-623)
             val view = when {
                 search != null -> FilesView("search", 0)
-                folder == null -> FilesView("places", 0)
+                // a place opening shows its page at once, with rows in their shape (the redesign's phonemore.files.folder)
+                folder == null && ui.files.loading == null -> FilesView("places", 0)
+                folder == null -> FilesView(ui.files.loading!!, 1 + ui.files.loading.count { it == '/' })
                 else -> FilesView(folder.path, 1 + folder.path.count { it == '/' })
             }
             MotionSwitch(view, Modifier.fillMaxWidth(), MotionKind.TAB, direction = { a, b -> b.depth.compareTo(a.depth) }) { v ->
@@ -159,12 +175,20 @@ private const val REVEAL_STEP = 40
 
 /** A folder's row, a composable of its own: rows already there are skipped when more come (kb PHN-715). */
 @Composable
-private fun EntryRow(vm: FerbViewModel, e: FileEntry) {
+private fun EntryRow(vm: FerbViewModel, e: FileEntry, opening: Boolean = false) {
     val context = LocalContext.current
+    // a file tapped says "Opening…" with the spinner in place of its chevron until it is here (the redesign's
+    // phonemore.files.folder "Opening a file")
     CardRow(
-        e.name, detail(context, e), onClick = { vm.openEntry(e) },
+        e.name, if (opening) stringResource(R.string.files_opening) else detail(context, e), onClick = { vm.openEntry(e) },
         leading = { if (e.dir) RowIcon(FerbIcons.folder) else FileIcon(e.name, 26.dp) },
-        trailing = { if (e.locked) FerbIcon(FerbIcons.lockFill, 15f, Ink.faint) else Opens() },
+        trailing = {
+            when {
+                opening -> Spinner(15.dp, CardInk.current().secondary)
+                e.locked -> FerbIcon(FerbIcons.lockFill, 15f, Ink.faint)
+                else -> Opens()
+            }
+        },
     )
 }
 
@@ -262,9 +286,11 @@ private fun Places(vm: FerbViewModel, ui: UiState) {
     Card {
         places.forEachIndexed { i, (path, title, icon) ->
             if (i > 0) Divide()
-            CardRow(stringResource(title), if (ui.files.loading == path) stringResource(R.string.files_opening) else null,
+            val opening = ui.files.loading == path
+            CardRow(stringResource(title), if (opening) stringResource(R.string.files_opening) else null,
                 onClick = { vm.openFolder(path) }, leading = { RowIcon(icon) },
-                trailing = { Opens(ui.files.counts[path]?.toString()) })
+                // the redesign's phonemore.files: the spinner in place of the chevron while it opens, so the tap visibly took
+                trailing = { if (opening) Spinner(15.dp, CardInk.current().secondary) else Opens(ui.files.counts[path]?.toString()) })
         }
     }
     SkyLabel(stringResource(R.string.files_recent))
@@ -288,25 +314,52 @@ private fun Places(vm: FerbViewModel, ui: UiState) {
 
 @Composable
 private fun FolderView(vm: FerbViewModel, ui: UiState) {
-    val f = ui.files.folder ?: return
+    val folder = ui.files.folder
     val ink = LocalSkyInk.current
     val context = LocalContext.current
-    Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.pressable({ vm.folderUp() }, label = stringResource(R.string.files_back)).padding(end = 6.dp)) {
-            FerbIcon(Icons.AutoMirrored.Rounded.ArrowBack, 18f, ink.top)
+    // a folder opening: its name at once and rows in their shape until its list arrives (the redesign's
+    // phonemore.files.folder "Loading")
+    val opening = ui.files.loading?.takeIf { it != folder?.path }
+    if (folder == null && opening == null) return
+    // the folder's head (the lab's FolderHead): the back chevron and the folder's name as a heading on the sky
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp).offset(x = (-8).dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(44.dp).pressable({ vm.folderUp() }, label = stringResource(R.string.files_back)), contentAlignment = Alignment.Center) {
+            FerbIcon(Icons.AutoMirrored.Rounded.ArrowBackIos, 18f, ink.top, Modifier.offset(x = 3.dp))
         }
-        PhoneText(nameOf(f.path), 15f, FerbType.Semibold, ink.low, Modifier.weight(1f).padding(vertical = 8.dp), maxLines = 1)
-        if (f.locked) FerbIcon(FerbIcons.lockFill, 14f, ink.low)
+        PhoneText(nameOf(opening ?: folder!!.path), com.ferb.design.PhoneInk.HEADING, ink.top, Modifier.weight(1f, fill = false), maxLines = 1)
+        if (folder?.locked == true && opening == null) FerbIcon(FerbIcons.lockFill, 14f, ink.topDim)
     }
+    if (opening != null) {
+        Card(Modifier.padding(top = 4.dp).testTag("folder-loading")) {
+            for ((i, w) in listOf(120, 170, 140, 110).withIndex()) {
+                if (i > 0) Divide()
+                Row(Modifier.fillMaxWidth().padding(horizontal = Phone.rowPaddingH, vertical = Phone.rowPaddingV),
+                    horizontalArrangement = Arrangement.spacedBy(Phone.rowGap), verticalAlignment = Alignment.CenterVertically) {
+                    com.ferb.design.components.PhoneSkeleton(width = 26.dp, height = 30.dp, onPaper = true)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        com.ferb.design.components.PhoneSkeleton(width = w.dp, onPaper = true)
+                        com.ferb.design.components.PhoneSkeleton(width = (w - 40).dp, height = 10.dp, onPaper = true)
+                    }
+                }
+            }
+        }
+        return
+    }
+    val f = folder ?: return
     if (f.entries.isEmpty()) {
         PhoneText(stringResource(R.string.files_empty), 15f, FerbType.Medium, ink.low, Modifier.padding(start = 8.dp, top = 8.dp))
         return
+    }
+    val moving by vm.transfers.list.collectAsState()
+    val fetching = remember(moving) {
+        moving.filter { it.way == com.ferb.app.model.Way.FETCH && it.batch == null && it.phase == com.ferb.app.model.Phase.RUNNING }.mapNotNull { it.macPath }.toSet()
     }
     Card(Modifier.padding(top = 4.dp)) {
         val n = revealed(f.path, f.entries.size)
         f.entries.take(n).forEachIndexed { i, e ->
             if (i > 0) Divide()
-            EntryRow(vm, e)
+            EntryRow(vm, e, opening = !e.dir && e.path in fetching)
         }
     }
     if (f.cut) PhoneText(stringResource(R.string.files_cut, f.entries.size, f.total.toInt()), 14f, FerbType.Medium, ink.low, Modifier.padding(start = 8.dp, top = 10.dp))

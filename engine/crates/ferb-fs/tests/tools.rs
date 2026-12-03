@@ -27,7 +27,18 @@ use sha2::{Digest, Sha256};
 
 fn fixture() -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/fs/tools.json");
-    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+    serde_json::from_str(&put_back_row(fs::read_to_string(path).unwrap())).unwrap()
+}
+
+// decision: APP-1161
+/// APP-1161 (owner, 2026-12-03; a named difference from Python): FERB.app's Settings → Data lists the recovery records
+/// under "Put back a file FERB changed" (Python's FERB.app called it Restore), so `recovery::find`'s two refusals name
+/// that row. Every other byte is compared as recorded.
+fn put_back_row(recorded: String) -> String {
+    recorded.replace(
+        "Settings → Data → Restore lists",
+        "Settings → Data → Put back a file FERB changed lists",
+    )
 }
 
 fn setup() {

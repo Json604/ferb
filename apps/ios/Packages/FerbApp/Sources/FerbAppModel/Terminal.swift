@@ -13,8 +13,25 @@ public protocol TermDisplay: AnyObject {
     /// The replay is complete: to the bottom, and fit now.
     func replayed()
     func scrollToBottom()
-    /// Mac Width shows the Mac's columns (scrolling sideways); nil fits the phone.
-    func fixedColumns(_ cols: Int?)
+    /// Mac Width shows the Mac's whole screen, its columns and its rows (scrolling over it): a program that places its
+    /// lines by row number, as Claude Code does, then draws them where the Mac does (the owner's gap, 2026-12-03). nil
+    /// fits the phone.
+    func fixedSize(_ size: TermSize?)
+}
+
+/// A terminal's size in cells.
+public struct TermSize: Equatable, Sendable {
+    public let cols: Int
+    public let rows: Int
+    public init(cols: Int, rows: Int) {
+        self.cols = cols
+        self.rows = rows
+    }
+    /// Mac Width's size for [s]: the Mac's columns and rows; nil in the other fits (the phone's own).
+    init?(fixedFor s: TermSession) {
+        guard s.fit == .mac else { return nil }
+        self.init(cols: Int(s.cols), rows: Int(s.rows))
+    }
 }
 
 /// The New terminal sheet (the owner's experiment's NewTerminalBottomSheet): a folder on the Mac, chosen by going into
@@ -45,7 +62,11 @@ public struct NewTerminal: Equatable, Sendable {
     /// More folders: the listing's next page.
     public var next: String?
     public var loading = true
+    /// Why the folder couldn't be read (said in the folder's box, with Try again).
     public var problem: Note?
+    /// Why the terminal didn't start (said right above Start, where the finger was: the redesign's
+    /// phonemore.terminal.new).
+    public var startProblem: Note?
     /// What is typed into the shell once it starts; empty: a plain terminal.
     public var command = ""
     public var starting = false
@@ -106,6 +127,10 @@ public final class TerminalModel {
     public private(set) var newTerminal: NewTerminal?
     /// A line over the Terminal screens (they cover the tabs, so the app's own note can't show there).
     public private(set) var notice: Note?
+    /// What he typed may not have reached the Mac: the line above the keys with its amber dot stays until a key typed
+    /// after it is answered by the Mac's screen (phonemore.terminal.session).
+    public private(set) var inputLost = false
+    @ObservationIgnored private var typedSinceLost = false
 
     /// The unwrapped terminals the banner lists; the banner shows only when this is not empty (HAND-730).
     public var banner: [TermUnwrapped] { Self.banner(list?.unwrapped ?? [], dismissed: dismissed) }
@@ -356,6 +381,7 @@ public final class TerminalModel {
         attaching = false
         screen = .list
         session = nil
+        inputLost = false
         connected = false
         ctrlArmed = false
         draftOpen = false
@@ -470,17 +496,19 @@ public final class TerminalModel {
         guard gen == attachGen, screen == .terminal(s.id) else { return }
         reopened = false
         rejoinTries = 0
-        let fitChanged = session?.fit != s.fit || (s.fit == .mac && session?.cols != s.cols)
+        let fitChanged = session?.fit != s.fit || (s.fit == .mac && (session?.cols != s.cols || session?.rows != s.rows))
         session = s
         connected = true
         reconnecting = false
         display?.clear()
-        if fitChanged || s.fit == .mac { display?.fixedColumns(s.fit == .mac ? Int(s.cols) : nil) }
+        if fitChanged || s.fit == .mac { display?.fixedSize(TermSize(fixedFor: s)) }
     }
 
     fileprivate func output(_ gen: Int, _ b64: String) {
         guard gen == attachGen else { return }
         display?.write(base64: b64)
+        // the Mac's screen answered a key typed after the loss: the keys reach it again
+        if inputLost && typedSinceLost { inputLost = false; typedSinceLost = false }
     }
 
     fileprivate func replayed(_ gen: Int) {
@@ -495,9 +523,9 @@ public final class TerminalModel {
 
     fileprivate func changed(_ gen: Int, _ s: TermSession) {
         guard gen == attachGen, screen == .terminal(s.id) else { return }
-        let fitChanged = session?.fit != s.fit || (s.fit == .mac && session?.cols != s.cols)
+        let fitChanged = session?.fit != s.fit || (s.fit == .mac && (session?.cols != s.cols || session?.rows != s.rows))
         session = s
-        if fitChanged { display?.fixedColumns(s.fit == .mac ? Int(s.cols) : nil) }
+        if fitChanged { display?.fixedSize(TermSize(fixedFor: s)) }
     }
 
     /// The session ended (its Mac tab closed, a phone closed it, the shell exited, FERB stopped): back to the list.
@@ -512,7 +540,7 @@ public final class TerminalModel {
         switch code {
         case "fresh_unlock_required": openAgain { [weak self] in self?.resume() }
         case "not_found": gone()
-        default: tell(Note("terminal_input_lost"))
+        default: inputLost = true; typedSinceLost = false
         }
     }
 
@@ -546,12 +574,14 @@ public final class TerminalModel {
             }
         }
         api.terminalInput(id: id, text: out)
+        if inputLost { typedSinceLost = true }
     }
 
     /// Text pasted (the strip's Paste, several lines from the keyboard): one paste, bracketed when the program asks.
     public func paste(_ text: String) {
         guard case .terminal(let id) = screen, !text.isEmpty else { return }
         api.terminalPaste(id: id, text: text, submit: false)
+        if inputLost { typedSinceLost = true }
         display?.scrollToBottom()
     }
 
@@ -563,6 +593,7 @@ public final class TerminalModel {
             type("\r")
         } else {
             api.terminalPaste(id: id, text: text, submit: true)
+            if inputLost { typedSinceLost = true }
         }
         display?.scrollToBottom()
     }
@@ -581,7 +612,7 @@ public final class TerminalModel {
             case .ok(let changed):
                 guard screen == .terminal(changed.id) else { return }
                 session = changed
-                display?.fixedColumns(changed.fit == .mac ? Int(changed.cols) : nil)
+                display?.fixedSize(TermSize(fixedFor: changed))
             case .failed(let e): streamFailed(e, attach: true)
             }
         }
@@ -701,6 +732,7 @@ public final class TerminalModel {
     public func create(estimate: (cols: UInt16, rows: UInt16)) -> Task<Void, Never>? {
         guard var n = newTerminal, !n.starting else { return nil }
         n.starting = true
+        n.startProblem = nil
         newTerminal = n
         let command = n.command.trimmingCharacters(in: .whitespacesAndNewlines)
         let s = size ?? estimate
@@ -719,7 +751,7 @@ public final class TerminalModel {
                     newTerminal = nil
                     openAgain { [weak self] in self?.resume() }
                 } else {
-                    newTerminal?.problem = AppModel.errorNote(e)
+                    newTerminal?.startProblem = AppModel.errorNote(e)
                 }
             }
         }

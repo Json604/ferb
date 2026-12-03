@@ -193,6 +193,27 @@ interface PhoneApi {
      */
     suspend fun setLockOff(off: Boolean, signer: Signer?): Outcome<Boolean> =
         Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
+
+    /**
+     * A fix's place on the Mac (APP-1165, `setup.open_place`, signed, on the Mac's screen, PHN-117): one of FERB's named
+     * System Settings panes ([pane]), or a tab of FERB's Settings ([tab], [page]).
+     */
+    suspend fun openPlace(pane: String?, tab: String?, page: String?, signer: Signer): Outcome<Unit> =
+        Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
+
+    /** A fix's other service (APP-1165, `runtimes.use`, signed): [runtime] for [roles] from now on. */
+    suspend fun useRuntime(runtime: String, roles: List<String>, signer: Signer): Outcome<Unit> =
+        Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
+
+    /**
+     * A fix's browser profile (APP-1165, signed, on the Mac's screen): opened at FERB's extension, or paired when [pair].
+     * Null when it opened or paired; else the Mac's own words for why it didn't pair.
+     */
+    suspend fun openBrowser(browser: String, folder: String, pair: Boolean, signer: Signer): Outcome<String?> =
+        Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
+
+    /** Lifts FERB's stop (`stop.lift`, signed): only on the owner's own press. */
+    suspend fun liftStop(signer: Signer): Outcome<Unit> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
     suspend fun cachedMacInfo(): Outcome<MacInfo?>
 
     /** Keys made after pairing the Mac doesn't hold (a fingerprint enrolled later), and registering them (PHN-133). */
@@ -322,6 +343,11 @@ class LibraryPhone(private val phone: FerbPhone) : PhoneApi {
     override suspend fun dismissAlert(id: String) = phone.call { it.dismissAlert(id) }
     override suspend fun macInfo() = phone.call { it.macInfo() }
     override suspend fun setLockOff(off: Boolean, signer: Signer?) = phone.call { it.setLockOff(off, signer) }
+    override suspend fun openPlace(pane: String?, tab: String?, page: String?, signer: Signer) = phone.call { it.openPlace(pane, tab, page, signer) }
+    override suspend fun useRuntime(runtime: String, roles: List<String>, signer: Signer) = phone.call { it.useRuntime(runtime, roles, signer) }
+    override suspend fun openBrowser(browser: String, folder: String, pair: Boolean, signer: Signer) =
+        phone.call { it.openBrowser(browser, folder, pair, signer) }
+    override suspend fun liftStop(signer: Signer) = phone.call { it.liftStop(signer) }
     override suspend fun cachedMacInfo() = phone.call { it.cachedMacInfo() }
     override suspend fun unregisteredKeys() = phone.unregisteredKeys()
     override suspend fun registerKeys(signer: (KeyKind) -> Signer) = phone.registerKeys(signer)

@@ -1,7 +1,8 @@
 import AppKit
 
-/// APP-600 (owner): FERB shows in the Dock only while one of its windows is open (setup, Settings, the preview player,
-/// What FERB saw); with none open it is notch-only again. The notch, the orb and other floating panels never count.
+/// APP-600 (owner): FERB shows in the Dock only while one of its windows is open (the FERB window, Settings, an alert,
+/// the preview player) or the keep-awake cover is up; with none it is notch-only again. The notch, the guide and other
+/// floating panels never count (setup.dock).
 @MainActor
 final class DockPresence {
     /// Whether these windows put FERB in the Dock: a titled, non-panel window that is shown or minimized (a minimized

@@ -514,11 +514,11 @@ status = "open"
 why = "DMN-599 left the per-call spawns in ferbd/spawns.txt: the global stop's jobs, the approval, window and secret.refused notices, task paused/resumed. Python journaled their failures; here an Err is dropped and a panic only reaches daemon.unhandled. Also _macos_events (mainloop.rs) is unsupervised."
 
 [T-1219]
-title = "Three tests fail only when the Mac is busy: a replay's row order and two window tests"
+title = "Tests that fail only when the Mac is busy: a replay's row order and a window test"
 area = "tests"
 kind = "bug"
 status = "open"
-why = "What journal 197 left (PROJ-519). Open since 2026-11-16: ferbd chat_replay mention_paused once gave plan.answer before question.answered; Swift WindowHeaderClickTests and TimerPillTests each failed once in a full run. And 197's unexplained --test link and silent --lib failures."
+why = "What journal 197 left (PROJ-519). Open since 2026-11-16: ferbd chat_replay mention_paused once gave plan.answer before question.answered; Swift WindowHeaderClickTests failed once in a full run (TimerPillTests: fixed, journal 358). And 197's unexplained --test link and silent --lib failures."
 decisions = ["PROJ-519"]
 
 [T-1220]

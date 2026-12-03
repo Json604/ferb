@@ -557,38 +557,34 @@ fn owner_words_match_python() {
             &json!(errors::couldnt(what, &e, Some(&redact_text), &online)),
         );
     }
+    // RUN-507: Python's three lines took the service's words (each case's message argument); the Rust lines never
+    // get them, and the recorded text is compared through the named difference (support `run_507`)
     let lines = &fx["lines"];
     for c in lines["service_problem"].as_array().unwrap() {
         let a = &c["args"];
         let route = c["route"].as_bool().unwrap();
-        let text = errors::service_problem(
-            a[0].as_str().unwrap(),
-            a[1].as_str().unwrap(),
-            a[2].as_bool().unwrap(),
-            &|| Some(route),
-        );
+        let text =
+            errors::service_problem(a[1].as_str().unwrap(), a[2].as_bool().unwrap(), &|| {
+                Some(route)
+            });
         d.eq("service_problem", &c["text"], &json!(text));
     }
     for c in lines["retry_stall_problem"].as_array().unwrap() {
         let a = &c["args"];
         let route = c["route"].as_bool().unwrap();
-        let text = errors::retry_stall_problem(
-            a[0].as_str().unwrap(),
-            a[1].as_str().unwrap(),
-            a[2].as_f64().unwrap(),
-            &|| Some(route),
-        );
+        let text =
+            errors::retry_stall_problem(a[0].as_str().unwrap(), a[2].as_f64().unwrap(), &|| {
+                Some(route)
+            });
         d.eq("retry_stall_problem", &c["text"], &json!(text));
     }
     for c in lines["connection_lost"].as_array().unwrap() {
         let a = &c["args"];
         let route = c["route"].as_bool().unwrap();
-        let text = errors::connection_lost(
-            a[0].as_str().unwrap(),
-            a[1].as_str().unwrap(),
-            a[2].as_bool().unwrap(),
-            &|| Some(route),
-        );
+        let text =
+            errors::connection_lost(a[0].as_str().unwrap(), a[2].as_bool().unwrap(), &|| {
+                Some(route)
+            });
         d.eq("connection_lost", &c["text"], &json!(text));
     }
     for c in lines["account_problem"].as_array().unwrap() {
@@ -642,6 +638,33 @@ fn owner_words_match_python() {
         &json!(errors::ACCOUNT_PROBLEMS),
     );
     d.finish("owner words");
+}
+
+/// RUN-507: a fault on the service's side reaches the owner as which service had a problem, never in the service's own
+/// words (they stay in the records); a name that starts the sentence starts with a capital.
+// decision: RUN-507
+#[test]
+fn a_service_fault_names_the_service_never_its_words() {
+    let online = || Some(true);
+    let words = "it had a problem on its side (HTTP 529: Overloaded) req_0123";
+    for (runtime, name) in [
+        ("codex", "Codex"),
+        ("anthropic", "The Anthropic API"),
+        ("agy", "Antigravity"),
+        ("", "The service I think with"),
+    ] {
+        let e = Error::Service(errors::ServiceError::new(words, runtime, false, ""));
+        for said in [
+            errors::reason(&e, None, &online),
+            errors::couldnt("finish the step", &e, None, &online),
+        ] {
+            assert!(said.starts_with(name), "{said}");
+            assert!(
+                !said.contains("529") && !said.contains("req_0123"),
+                "{said}"
+            );
+        }
+    }
 }
 
 /// The supervisor runs attempts and calls on spawned tasks: both futures must be `Send` (checked when this compiles).

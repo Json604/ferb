@@ -224,7 +224,7 @@ final class MemoryImportCardTests: XCTestCase {
         XCTAssertFalse(store.importPaused, "resumed: the controls come back")
     }
 
-    // decision: MEM-459 — the two switches as Settings → Privacy and the Memory page draw them
+    // decision: MEM-459 — the two switches as Settings → Data and the Memory page draw them
     func testTheSwitchesDraw() async throws {
         let rpc = ScriptedRPC()
         rpc.replies["settings.get"] = ["values": ["memory.local_import": true, "memory.sites_import": false]]

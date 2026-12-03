@@ -613,10 +613,8 @@ final class ParityTests: XCTestCase {
         let m = rig.model()
         for (name, body) in kinds {
             let q = question("q-\(name)", body)
-            // the box in the chat (kb PHN-770), as the chat draws it
-            let box = QuestionBox(model: m, approvalId: q.approvalId, title: q.title, reason: nil)
-                .environment(\.questions, [q])
-            shot(box, "question-\(name)", height: 874)
+            // the question on the composer (the redesign's re.phone.request; PHN-770's reason kept), as the chat draws it
+            shot(docked(m, q), "question-\(name)", height: 874)
         }
     }
 
@@ -632,9 +630,8 @@ final class ParityTests: XCTestCase {
         let q = question("q-link", #"{"approval_id":"q-link","capability":"ferb.confirm","kind":"owner_question","reason":"FERB: this opens www.overleaf.com with “ceae41” in its address. Go ahead?","options":["Yes","No"],"summary":"Open www.overleaf.com? The link includes “ceae41”","why":"Open the report template from Ana's email so I can start the draft.","detail":"Opening this link shows it to www.overleaf.com. Yes also lets FERB open www.overleaf.com in later tasks.","basis":"FERB treats “ceae41” as yours because it read it in your signed-in mail.google.com page.","exact":"https://www.overleaf.com/latex/templates/ceae41","title":"Check before FERB goes on","labels":["Open it","Don't open"],"corrects":true}"#)
         XCTAssertEqual(q.shown?.basis, "FERB treats “ceae41” as yours because it read it in your signed-in mail.google.com page.")
         XCTAssertEqual(q.shown?.detail, "Opening this link shows it to www.overleaf.com. Yes also lets FERB open www.overleaf.com in later tasks.")
-        shot(QuestionBox(model: m, approvalId: q.approvalId, title: q.title, reason: nil).environment(\.questions, [q]), "question-link")
-        shot(QuestionBox(model: m, approvalId: q.approvalId, title: q.title, reason: nil, basisShownAtFirst: true).environment(\.questions, [q]),
-             "question-link-open")
+        shot(docked(m, q), "question-link")
+        shot(docked(m, q, basisShown: true), "question-link-open")
     }
 
     /// kb PHN-855 (owner 2026-12-01, the password card: "Why tf you cant keep these devices aligned???"): the private
@@ -649,8 +646,18 @@ final class ParityTests: XCTestCase {
         for name in ["secret", "code", "sink"] {
             let q = QuestionCards.question(QuestionCards.named(name))
             XCTAssertFalse(q.lines.isEmpty, name)
-            shot(QuestionBox(model: m, approvalId: q.approvalId, title: q.title, reason: nil).environment(\.questions, [q]),
-                 "question-card-\(name)", height: name == "code" ? 1000 : 874)
+            shot(docked(m, q), "question-card-\(name)", height: name == "code" ? 1000 : 874)
+        }
+    }
+
+    /// The question as the chat's composer carries it: the card docked on the box, the box's field under it.
+    @MainActor
+    private func docked(_ m: AppModel, _ q: Question, basisShown: Bool = false) -> some View {
+        AskDock {
+            QuestionCard(model: m, approvalId: q.approvalId, title: q.title, reason: nil, basisShownAtFirst: basisShown)
+                .environment(\.questions, [q])
+        } field: {
+            PhoneComposer(placeholder: QuestionCard.fieldHint(q) ?? L.s("question_instead"), attach: false, docked: true)
         }
     }
 

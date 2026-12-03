@@ -1,13 +1,15 @@
 import AppKit
 import SwiftUI
 import NotchCore
+import FerbKit
 
 /// The orb's window: a transparent canvas centred on the orb, above the menu bar on every Space. It never takes a
 /// click (the drag card is its own small window above it), never becomes key and never activates FERB, so the owner's
 /// focus stays where it was (AGENTS.md rule 10).
 final class OrbPanel: NSPanel, OrbSurface {
     static let canvas = CGSize(width: 600, height: 220)
-    static let bubbleWidth: CGFloat = 240
+    /// The most the bubble beside the guide takes; it is sized to its words.
+    static let bubbleWidth: CGFloat = 250
     static let orbLevel = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 2)
     /// As PanelCoordinator's overlay windows: every Space, beside full-screen apps, never in the window cycle.
     static let overlayBehavior: NSWindow.CollectionBehavior = [
@@ -17,7 +19,14 @@ final class OrbPanel: NSPanel, OrbSurface {
 
     let state = OrbViewState()
     private let card = OrbCardPanel()
-    private lazy var demo = DragDemoPanel(image: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+    private lazy var demo = DragDemoPanel(image: Self.mark)
+
+    /// FERB's mark as the faded copy that shows the drag (APP-639): the guide's own face, not the app's icon.
+    @MainActor static let mark: NSImage = {
+        let renderer = ImageRenderer(content: FerbMark(size: OrbController.size.width, mood: .ready))
+        renderer.scale = 2
+        return renderer.nsImage ?? NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+    }()
     private var center = CGPoint.zero
     var onDropAccepted: (() -> Void)? {
         get { card.cardView.onDropAccepted }
@@ -41,6 +50,7 @@ final class OrbPanel: NSPanel, OrbSurface {
         let hosting = NSHostingView(rootView: OrbCanvas(state: state))
         hosting.sizingOptions = []
         contentView = hosting
+        card.cardView.showFace(state)
         card.cardView.onDragBegan = { [weak self] in self?.demo.stop() }
     }
 

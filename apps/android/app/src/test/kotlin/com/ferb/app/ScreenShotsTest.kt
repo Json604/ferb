@@ -125,6 +125,7 @@ class ScreenShotsTest {
         compose.mainClock.autoAdvance = false
         compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithTag(PHONE).captureRoboImage("src/test/screenshots/$path", roborazziOptions = options)
+        ParityPictures.shot(compose, path)
     }
 
     /**

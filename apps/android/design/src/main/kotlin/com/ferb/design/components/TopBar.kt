@@ -59,6 +59,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -111,7 +114,8 @@ private class TabBarState {
 private val LocalBarMenu = staticCompositionLocalOf<androidx.compose.runtime.MutableState<Boolean>?> { null }
 
 /** What the folded bar's menu offers (PHN-820), handed to the host that draws it. */
-private class MenuValue(val temporary: TemporaryToggle, val onProfile: (() -> Unit)?, val connection: String?, val sideEnd: Dp)
+private class MenuValue(val temporary: TemporaryToggle, val onProfile: (() -> Unit)?, val connection: String?, val sideEnd: Dp,
+                        val mark: LinkMark? = null)
 
 private val LocalBarMenuValue = staticCompositionLocalOf<androidx.compose.runtime.MutableState<MenuValue?>?> { null }
 
@@ -145,8 +149,8 @@ data class BarLayout(val fit: BarFit, val tabWidth: Dp, val showName: Boolean, v
  */
 fun barLayout(barWidth: Dp, nameWidth: Dp, buttons: Int): BarLayout {
     val others = PhoneTab.entries.size - 1
-    val named = Phone.tabPadding * 2 + 17.dp + Phone.tabNameGap + nameWidth
-    val iconOnly = Phone.tabPadding * 2 + 17.dp
+    val named = Phone.tabPadding * 2 + 16.dp + Phone.tabNameGap + nameWidth
+    val iconOnly = Phone.tabPadding * 2 + 16.dp
     fun tabs(round: Int, chosen: Dp) = (barWidth - Phone.tabBarPadding * 2 - (Phone.profileButton + Phone.barButtonGap) * round - chosen) / others
     val normal = tabs(buttons, named)
     if (normal >= Phone.tabNarrowest) return BarLayout(BarFit.NORMAL, normal.coerceAtMost(Phone.tabMinWidth), true, false)
@@ -154,12 +158,19 @@ fun barLayout(barWidth: Dp, nameWidth: Dp, buttons: Int): BarLayout {
         val folded = tabs(1, named)
         if (folded >= Phone.tabNarrowest) return BarLayout(BarFit.FOLDED, folded.coerceAtMost(Phone.tabMinWidth), true, true)
     }
-    // the icon (17) always keeps a little room around it, however narrow
+    // the icon (16) always keeps a little room around it, however narrow
     val contracted = tabs(1, iconOnly).coerceIn(21.dp, Phone.tabMinWidth)
     return BarLayout(BarFit.CONTRACTED, contracted, false, buttons > 1)
 }
 
 private val LocalTabBar = staticCompositionLocalOf<TabBarState?> { null }
+
+/**
+ * How far a swipe between the pages has gone (the owner's 2026-12-03 addition: swipe left and right between the tabs):
+ * -1..1, a whole page toward the tab before (negative) or after (positive); 0 at rest. The page swipe writes it each
+ * drag frame; the bar's pill reads it while it draws, so nothing recomposes as the finger moves.
+ */
+val LocalTabSwipe = staticCompositionLocalOf<androidx.compose.runtime.MutableFloatState?> { null }
 
 /**
  * One tab bar that stays while the pages under it change (kb PHN-622): each page's own TopBar keeps its room, draws
@@ -175,12 +186,13 @@ fun TabBarHost(
     content: @Composable () -> Unit,
 ) {
     val state = remember { TabBarState() }
+    val swipe = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     Box(modifier) {
-        CompositionLocalProvider(LocalTabBar provides state, content = content)
+        CompositionLocalProvider(LocalTabBar provides state, LocalTabSwipe provides swipe, content = content)
         val menuValue = remember { mutableStateOf<MenuValue?>(null) }
         state.bar?.let { b ->
             CompositionLocalProvider(LocalTabBar provides null, LocalMotionPresence provides null, LocalBarMenu provides state.menu,
-                LocalBarMenuValue provides menuValue) {
+                LocalBarMenuValue provides menuValue, LocalTabSwipe provides swipe) {
                 TopBar(b.chosen, waiting = b.waiting, onTab = b.onTab ?: onTab, onProfile = b.onProfile ?: onProfile, temporary = b.temporary)
             }
         }
@@ -188,7 +200,7 @@ fun TabBarHost(
         if (state.menu.value && m != null) {
             // a tap anywhere else closes it
             Box(Modifier.fillMaxSize().pressable({ state.menu.value = false }).testTag("topbar-menu-scrim"))
-            BarMenu(m, Modifier.align(Alignment.TopEnd).padding(top = 6.dp + Phone.profileButton + 8.dp, end = 16.dp + m.sideEnd)) { state.menu.value = false }
+            BarMenu(m, Modifier.align(Alignment.TopEnd).padding(top = 2.dp + Phone.profileButton + 10.dp, end = 16.dp + m.sideEnd)) { state.menu.value = false }
         }
     }
 }
@@ -237,6 +249,7 @@ private fun Bar(
     val pill = remember { Pill() }
     val reduced = rememberReducedMotion()
     val now by rememberUpdatedState(chosen)
+    val swipe = LocalTabSwipe.current
     LaunchedEffect(pill) {
         snapshotFlow { pill.cells[now.ordinal] }.collect { target ->
             if (target == null) return@collect
@@ -261,21 +274,22 @@ private fun Bar(
         val dir = androidx.compose.ui.platform.LocalLayoutDirection.current
         with(density) { BarSides(ins.getLeft(this, dir).toDp(), ins.getRight(this, dir).toDp()) }
     }
-    BoxWithConstraints(modifier.fillMaxWidth().padding(start = 16.dp + sides.start, end = 16.dp + sides.end, top = 6.dp)) {
-        val name = with(density) { measurer.measure(chosen.title, FerbType.style(15f, FerbType.Semibold)).size.width.toDp() }
+    BoxWithConstraints(modifier.fillMaxWidth().padding(start = 16.dp + sides.start, end = 16.dp + sides.end, top = 2.dp, bottom = 2.dp)) {
+        val name = with(density) { measurer.measure(chosen.title, FerbType.role(com.ferb.design.PhoneInk.LABEL, Ink.black)).size.width.toDp() }
         val fit = barLayout(maxWidth, name, if (temporary != null) 2 else 1)
         val tabW = fit.tabWidth
         val menuOpen = LocalBarMenu.current
         val menuValue = LocalBarMenuValue.current
         if (fit.menu && temporary != null) {
-            val value = MenuValue(temporary, onProfile, conn?.label, sides.end)
+            val value = MenuValue(temporary, onProfile, conn?.label, sides.end, conn?.mark)
             SideEffect { menuValue?.value = value }
         } else {
             SideEffect { menuValue?.value = null; menuOpen?.value = false }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.background(Ink.black, CircleShape).drawBehind { drawPill(pill, chosen) }.padding(Phone.tabBarPadding).selectableGroup(),
+                Modifier.background(com.ferb.design.LocalFerb.current, CircleShape).drawBehind { drawPill(pill, chosen, swipe?.floatValue ?: 0f) }
+                    .padding(Phone.tabBarPadding).selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(Phone.tabSpacing),
             ) {
                 for (tab in PhoneTab.entries) {
@@ -300,14 +314,15 @@ private fun Bar(
                             horizontalArrangement = Arrangement.spacedBy(Phone.tabNameGap, Alignment.CenterHorizontally),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            FerbIcon(if (on) tab.chosenIcon else tab.icon, 17f, ink)
-                            if (on && fit.showName) PhoneText(tab.title, 15f, FerbType.Semibold, ink, maxLines = 1)
+                            FerbIcon(if (on) tab.chosenIcon else tab.icon, 16f, ink)
+                            if (on && fit.showName) PhoneText(tab.title, com.ferb.design.PhoneInk.LABEL, ink, maxLines = 1)
                         }
                         if (dot) {
-                            // An 8 amber dot with a 2-wide black ring centred on its edge, offset (-8, 8) from the corner.
+                            // A 9 amber dot with a 2-wide ring of FERB's surface on its edge, offset (-9, 7) from the
+                            // corner (the top bar exhibit's waiting dot).
                             Box(
-                                Modifier.align(Alignment.TopEnd).offset((-7).dp, 7.dp).size(10.dp)
-                                    .background(Ink.black, CircleShape).padding(2.dp).background(Ink.amber, CircleShape),
+                                Modifier.align(Alignment.TopEnd).offset((-8).dp, 6.dp).size(11.dp)
+                                    .background(com.ferb.design.LocalFerb.current, CircleShape).padding(1.dp).background(Ink.amber, CircleShape),
                             )
                         }
                     }
@@ -325,18 +340,13 @@ private fun Bar(
             val label = if (conn != null) "This phone. ${conn.label}" else "This phone"
             Box(
                 Modifier.pressable(onProfile, label = label).semantics { contentDescription = label }
-                    .size(Phone.profileButton).background(Ink.darkFill, CircleShape),
+                    .size(Phone.profileButton).background(com.ferb.design.LocalFerb.current, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 FerbIcon(FerbIcons.person, 17f, Ink.white)
-                // the link's state as a badge on the profile button (PHN-801; its sheet is a row on the profile page)
-                if (conn != null) {
-                    Box(
-                        Modifier.align(Alignment.BottomEnd).offset((-2).dp, (-2).dp).size(Phone.linkBadge)
-                            .background(Ink.darkFill, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) { LinkMarkView(conn.mark, 7.dp) }
-                }
+                // the link's state as a badge on the profile button (PHN-801; its sheet is a row on the profile page): 20
+                // across, a shape as well as a colour, on a disc of FERB's surface at (3, 3) past the corner
+                if (conn != null) LinkBadge(conn.mark, Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp))
             }
         }
     }
@@ -347,11 +357,18 @@ private fun Bar(
  * round ends (PairIt's iPhone bar, ReceiverView.swift:322: `.clipShape(Capsule())`). Before the spring has a place it is
  * drawn at the chosen tab, so the first frame is never without it.
  */
-private fun DrawScope.drawPill(pill: Pill, chosen: PhoneTab) {
+private fun DrawScope.drawPill(pill: Pill, chosen: PhoneTab, swipe: Float = 0f) {
     val target = pill.cells[chosen.ordinal] ?: return
     val pad = Phone.tabBarPadding.toPx()
-    val x = if (pill.placed) pill.x.value else target.left
-    val w = if (pill.placed) pill.w.value else target.width
+    var x = if (pill.placed) pill.x.value else target.left
+    var w = if (pill.placed) pill.w.value else target.width
+    // a page swipe under way: the pill goes with it toward the next tab's place, as far as the page has gone
+    val toward = if (swipe > 0f) chosen.ordinal + 1 else if (swipe < 0f) chosen.ordinal - 1 else -1
+    pill.cells.getOrNull(toward)?.let { next ->
+        val f = kotlin.math.abs(swipe).coerceIn(0f, 1f)
+        x += (next.left - x) * f
+        w += (next.width - w) * f
+    }
     val pillOutline = { drawOutline(CircleShape.createOutline(Size(w, target.height), layoutDirection, this), Ink.white) }
     if (x >= 0f && x + w <= size.width - 2 * pad) {
         translate(pad + x, pad + target.top) { pillOutline() }
@@ -366,103 +383,126 @@ private fun DrawScope.drawPill(pill: Pill, chosen: PhoneTab) {
 fun ConnectionButton(c: Connection, modifier: Modifier = Modifier) {
     Box(
         modifier.pressable(c.onClick, label = c.label).semantics { contentDescription = c.label }
-            .size(Phone.profileButton).background(Ink.darkFill, CircleShape),
+            .size(Phone.profileButton).background(com.ferb.design.LocalFerb.current, CircleShape),
         contentAlignment = Alignment.Center,
-    ) { LinkMarkView(c.mark, 9.dp) }
+    ) { LinkBadge(c.mark, size = 40.dp) }
 }
 
-/** The link's mark at [size] (the dot's size): the arc, a dot, a dot in a ring, or the amber lamp. */
+/**
+ * The link's badge (the top bar exhibit's LinkMark): a disc of FERB's surface [size] across with the state as a shape
+ * as well as a colour, so the five read at a glance and without colour: a green dot (direct), a green dot in a ring (his
+ * own relay), a green ring (the shared relay: it works, big files wait), the spinner (connecting), an amber "!" (can't
+ * reach).
+ */
+@Composable
+fun LinkBadge(mark: LinkMark, modifier: Modifier = Modifier, size: Dp = Phone.linkBadge) {
+    Box(modifier.size(size).background(com.ferb.design.LocalFerb.current, CircleShape), contentAlignment = Alignment.Center) {
+        LinkMarkView(mark, size)
+    }
+}
+
+/** The link's mark inside a badge [size] across. */
 @Composable
 fun LinkMarkView(mark: LinkMark, size: Dp, modifier: Modifier = Modifier) {
+    val green = com.ferb.design.Lamp.green
     when (mark) {
-        LinkMark.CONNECTING -> RunningArc(size * 1.8f, Ink.onDark, modifier)
-        LinkMark.DIRECT -> Box(modifier.size(size).background(Ink.white, CircleShape))
-        LinkMark.OWN_RELAY -> Box(modifier.size(size * 1.9f).border(1.2.dp, Ink.white.copy(alpha = 0.55f), CircleShape), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(size * 0.9f).background(Ink.white, CircleShape))
+        LinkMark.DIRECT -> Box(modifier.size(size * 0.5f).background(green, CircleShape))
+        LinkMark.OWN_RELAY -> Box(modifier.size(size * 0.72f).border(1.5.dp, green, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(size * 0.32f).background(green, CircleShape))
         }
-        LinkMark.SHARED_RELAY -> Box(modifier.size(size).background(Ink.onDark, CircleShape))
-        LinkMark.UNREACHABLE -> LampDot(Ink.amber, size, modifier)
+        LinkMark.SHARED_RELAY -> Box(modifier.size(size * 0.52f).border(2.dp, green, CircleShape))
+        LinkMark.CONNECTING -> Spinner(size * 0.56f, Ink.white, modifier)
+        LinkMark.UNREACHABLE -> Box(modifier.size(size * 0.66f).background(Ink.amber, CircleShape), contentAlignment = Alignment.Center) {
+            androidx.compose.foundation.text.BasicText("!", style = FerbType.style(0f, FontWeight.Black, Ink.black)
+                .copy(fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (size * 0.5f).toSp() }, letterSpacing = 0.sp,
+                    lineHeight = with(androidx.compose.ui.platform.LocalDensity.current) { (size * 0.5f).toSp() }))
+        }
     }
 }
 
 /**
- * The folded bar's one round button (PHN-820): three lines, 18 wide and 2 thick with round caps, 5 apart, centred, white
- * on the dark circle; the link's badge where the profile button has it; while the temporary chat is on, the dashed
- * bubble's mark at its top left (on white, as the bubble's own on state), so the on state always shows.
+ * The folded bar's one round button (PHN-820; the top bar exhibit): three lines 17 wide and 2 thick, 4 apart, on FERB's
+ * surface; while the temporary chat is on the round turns white and the lines black, as the bubble does (instead of a
+ * second badge); the link's badge where the profile button has it.
  */
 @Composable
 private fun MenuButton(temporary: TemporaryToggle, conn: Connection?, open: Boolean, onClick: () -> Unit) {
     val label = if (conn != null) "${temporary.more}. ${conn.label}" else temporary.more
     Box(
         Modifier.pressable(onClick, label = label).semantics { contentDescription = label; selected = open }
-            .size(Phone.profileButton).background(Ink.darkFill, CircleShape).testTag("topbar-menu"),
+            .size(Phone.profileButton).background(if (temporary.on) Ink.white else com.ferb.design.LocalFerb.current, CircleShape)
+            .testTag("topbar-menu"),
         contentAlignment = Alignment.Center,
     ) {
-        androidx.compose.foundation.Canvas(Modifier.size(18.dp)) { drawHamburger() }
-        if (temporary.on) {
-            Box(
-                Modifier.align(Alignment.TopStart).offset(1.dp, 1.dp).size(16.dp).background(Ink.white, CircleShape).testTag("topbar-menu-temporary"),
-                contentAlignment = Alignment.Center,
-            ) { DashedBubble(true, size = 12.dp) }
+        // the on look (a white round, black lines) is what the tag marks
+        androidx.compose.foundation.Canvas(Modifier.size(17.dp, 14.dp).then(if (temporary.on) Modifier.testTag("topbar-menu-temporary") else Modifier)) {
+            drawHamburger(if (temporary.on) Ink.black else Ink.white)
         }
-        if (conn != null) {
-            Box(
-                Modifier.align(Alignment.BottomEnd).offset((-2).dp, (-2).dp).size(Phone.linkBadge).background(Ink.darkFill, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) { LinkMarkView(conn.mark, 7.dp) }
-        }
+        if (conn != null) LinkBadge(conn.mark, Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp))
     }
 }
 
-/** Three lines 18 wide, 2 thick, round caps, 5 apart (a 5 gap between them: 16 tall), centred in an 18 box. */
-private fun DrawScope.drawHamburger() {
+/** Three lines 17 wide and 2 thick with round caps, 4 apart (6 between centres), centred. */
+private fun DrawScope.drawHamburger(ink: androidx.compose.ui.graphics.Color) {
     val w = 2.dp.toPx()
-    val step = 7.dp.toPx()
+    val step = 6.dp.toPx()
     val cy = size.height / 2
     val half = w / 2
     for (i in -1..1) {
         val y = cy + i * step
-        drawLine(Ink.white, androidx.compose.ui.geometry.Offset(half, y), androidx.compose.ui.geometry.Offset(size.width - half, y), w,
+        drawLine(ink, androidx.compose.ui.geometry.Offset(half, y), androidx.compose.ui.geometry.Offset(size.width - half, y), w,
             cap = androidx.compose.ui.graphics.StrokeCap.Round)
     }
 }
 
 /**
- * The folded bar's menu (PHN-820): a dark panel under the menu button, right-aligned: the temporary chat (its bubble,
- * its words as the bubble's label says them, a check while on), then this phone (its icon, "This phone" and the link's
- * state), which opens the profile page as the profile button does.
+ * The folded bar's menu (PHN-820; the top bar exhibit's BarMenu): a card of FERB's surface 280 wide under the menu
+ * button, two full rows with their state in words: the temporary chat (its bubble on a quiet round, the spinner while it
+ * starts or ends; what it does or that it is on), then this phone (its icon with the link's badge, "This phone" and the
+ * link's state, amber when it can't reach), which opens the profile page as the profile button does.
  */
 @Composable
 private fun BarMenu(m: MenuValue, modifier: Modifier, close: () -> Unit) {
     val t = m.temporary
     androidx.compose.foundation.layout.Column(
-        modifier.widthIn(min = 240.dp, max = 300.dp).background(Ink.black, androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+        modifier.width(280.dp).shadow(22.dp, androidx.compose.foundation.shape.RoundedCornerShape(com.ferb.design.PhoneRadius.card), clip = false,
+            ambientColor = Ink.black.copy(alpha = 0.3f), spotColor = Ink.black.copy(alpha = 0.3f))
+            .background(com.ferb.design.LocalFerb.current, androidx.compose.foundation.shape.RoundedCornerShape(com.ferb.design.PhoneRadius.card))
             .padding(6.dp).testTag("topbar-menu-panel"),
     ) {
         Row(
             Modifier.fillMaxWidth().pressable(if (t.busy) null else ({ close(); t.onClick() }), label = t.label)
-                .semantics { contentDescription = t.label; selected = t.on }.heightIn(min = 48.dp).padding(horizontal = 12.dp)
-                .testTag("topbar-menu-temporary-row"),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                .semantics(mergeDescendants = true) { contentDescription = t.label; selected = t.on }.heightIn(min = 60.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp).testTag("topbar-menu-temporary-row"),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) { DashedBubble(false, size = 20.dp) }
-            PhoneText(t.label, 16f, FerbType.Medium, Ink.white, maxLines = 1, modifier = Modifier.weight(1f))
-            if (t.on) FerbIcon(FerbIcons.check, 18f, Ink.white)
+            Box(Modifier.size(40.dp).background(if (t.on) Ink.white else Ink.darkFill, CircleShape), contentAlignment = Alignment.Center) {
+                if (t.busy) Spinner(14.dp, if (t.on) Ink.black else Ink.white) else DashedBubble(t.on)
+            }
+            androidx.compose.foundation.layout.Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                PhoneText(t.label, com.ferb.design.PhoneInk.STRONG, Ink.white, maxLines = 1)
+                t.detail?.let { PhoneText(it, com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onFerbDim) }
+            }
         }
-        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(1.dp).background(Ink.white.copy(alpha = 0.12f)))
+        Box(Modifier.fillMaxWidth().padding(start = 66.dp).height(1.dp).background(Ink.white.copy(alpha = 0.1f)))
         val label = if (m.connection != null) "This phone. ${m.connection}" else "This phone"
         Row(
             Modifier.fillMaxWidth().pressable(m.onProfile?.let { f -> { close(); f() } }, label = label)
-                .semantics(mergeDescendants = true) { contentDescription = label }.heightIn(min = 52.dp).padding(horizontal = 12.dp)
-                .testTag("topbar-menu-profile-row"),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                .semantics(mergeDescendants = true) { contentDescription = label }.heightIn(min = 60.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp).testTag("topbar-menu-profile-row"),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) { FerbIcon(FerbIcons.person, 17f, Ink.white) }
-            androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
-                PhoneText("This phone", 16f, FerbType.Medium, Ink.white, maxLines = 1)
-                m.connection?.let { PhoneText(it, 13f, color = Ink.onDark, maxLines = 1) }
+            Box(Modifier.size(40.dp).background(Ink.darkFill, CircleShape), contentAlignment = Alignment.Center) {
+                FerbIcon(FerbIcons.person, 16f, Ink.white)
+                m.mark?.let { LinkBadge(it, Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp), size = 18.dp) }
+            }
+            androidx.compose.foundation.layout.Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                PhoneText("This phone", com.ferb.design.PhoneInk.STRONG, Ink.white, maxLines = 1)
+                m.connection?.let {
+                    PhoneText(it, com.ferb.design.PhoneInk.NOTE, if (m.mark == LinkMark.UNREACHABLE) Ink.amber else com.ferb.design.PhoneTone.onFerbDim, maxLines = 1)
+                }
             }
         }
     }

@@ -407,6 +407,30 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(vm.ui.note, Note("forget_mac_kept"))
     }
 
+    /// Remove (or Cancel) on a message that wasn't sent asks first: its words go (the owner, 2026-12-03, APP-1168). Keep it
+    /// leaves the message where it is and sends nothing to the Mac; Remove removes it. The same as Android's.
+    // decision: APP-1168
+    func testRemovingAMessageThatWasNotSentAsksFirst() async {
+        session.unlocked()
+        phone.view = emptyView()
+        let vm = rig.model()
+        vm.typed("Water the plants at 6")
+        await vm.send().value
+        guard case .outbox(_, let item)? = vm.rows.last else { return XCTFail("the outbox row: \(vm.rows)") }
+        let ask = Ask.removeUnsent(id: item.id)
+        XCTAssertNil(vm.ask(ask))
+        XCTAssertEqual(vm.sheet, .confirming(ask))
+        // Keep it: the sheet goes, nothing else
+        vm.show(nil)
+        XCTAssertFalse(phone.calls.contains("cancel:\(item.id)"))
+        XCTAssertTrue(vm.rows.contains { if case .outbox = $0 { return true } else { return false } })
+        // Remove
+        vm.ask(ask)
+        await vm.confirmed(ask)?.value
+        XCTAssertNil(vm.sheet)
+        XCTAssertFalse(vm.rows.contains { if case .outbox = $0 { return true } else { return false } })
+    }
+
     // decision: PHN-401, PHN-476
     func testAMessageWithTheMacOffWaitsInTheOutboxAndCanBeCancelled() async {
         session.unlocked()
@@ -453,6 +477,22 @@ final class AppModelTests: XCTestCase {
         await vm.stop("t-9").value
         XCTAssertEqual(phone.calls.filter { $0.hasPrefix("stop") }, ["stop:t-9"])
         XCTAssertTrue(rig.prompts.signers.isEmpty, "no prompt for Stop")
+        // the Mac confirmed it: the short view and Watch live say "Stopped", then fold (phonemore.sheet.task)
+        XCTAssertTrue(vm.stoppedTasks.contains("t-9"))
+    }
+
+    /// The one toast's mark (the redesign's phonechat.toasts): a tick when something is done, a red dot for a problem,
+    /// none for plain information; by the note's key, the same list as Android's NoteKinds.
+    // decision: APP-1161
+    func testEachNoteCarriesItsToastsMark() {
+        XCTAssertEqual(Note("stop_all_done").kind, .done)
+        XCTAssertEqual(Note("stop_all_stopped").kind, .done)
+        XCTAssertEqual(Note("fingerprint_done").kind, .done)
+        XCTAssertEqual(Note("err_offline").kind, .problem)
+        XCTAssertEqual(Note("pair_wrong_code").kind, .problem)
+        XCTAssertEqual(Note("terminal_input_lost").kind, .problem)
+        XCTAssertEqual(Note("still_working").kind, .plain)
+        XCTAssertEqual(Note("voice_hold").kind, .plain)
     }
 
     // decision: PHN-442, PHN-302

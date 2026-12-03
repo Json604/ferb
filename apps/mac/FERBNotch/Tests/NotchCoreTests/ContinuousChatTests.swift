@@ -37,8 +37,9 @@ final class ContinuousChatTests: XCTestCase {
         model.disconnectDaemon()
     }
 
-    // In both chats alike: the saved one and the temporary one (APP-1126).
-    // decision: APP-571, APP-1126
+    // In both chats alike: the saved one and the temporary one (APP-1126). The first streamed words peek out of the
+    // closed notch (APP-1161, superseding APP-571's opening by itself), with the glow and no focus.
+    // decision: APP-571, APP-1126, APP-1161
     func testFirstStreamedAnswerReopensFERBAndShowsAttentionWithoutTakingFocus() {
         for source in bothChats {
             let (model, _, _) = chatModel(source, "FirstStreamed")
@@ -48,7 +49,8 @@ final class ContinuousChatTests: XCTestCase {
 
             model.receiveChatEvent(["type": "reply_delta", "text": "First words"], localID: turnID)
 
-            XCTAssertTrue(model.expanded, "\(source)")
+            XCTAssertFalse(model.expanded, "\(source): the chat opens only when the owner opens it")
+            XCTAssertEqual(model.peekItem?.turnID, turnID, "\(source): the answer peeks as it streams")
             XCTAssertTrue(model.showsTraceGlow, "\(source)")
             XCTAssertEqual(model.focusRequest, focusRequest, "\(source)")
             XCTAssertEqual(model.shownTurn(turnID)?.answer, "First words", "\(source)")

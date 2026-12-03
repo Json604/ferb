@@ -694,10 +694,10 @@ fn model_not_found_said(rt: Option<&CodexRuntime>) -> (&'static str, String) {
         _ => "",
     };
     let said = match cause {
-        "plan" => format!("Your ChatGPT plan doesn't include {model} right now: renew the plan, or pick another service in Settings → Thinking"),
+        "plan" => format!("Your ChatGPT plan doesn't include {model} right now: renew the plan, or pick another service in Settings → AI"),
         "codex" => format!("Codex {CODEX_VERSION} can't run {model}: it needs a newer Codex, which comes with a FERB update"),
         _ => format!(
-            "ChatGPT didn't run {} for FERB's ChatGPT account: try again, or pick another service in Settings → Thinking",
+            "ChatGPT didn't run {} for FERB's ChatGPT account: try again, or pick another service in Settings → AI",
             if model.is_empty() { "this model" } else { &model }
         ),
     };

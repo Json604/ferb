@@ -78,7 +78,10 @@ extension IntroController {
                 await visit.task?.value
                 visit.task = nil
                 visit.result = nil
-                if granted && visit.guided { orb.hop() }
+                if granted && visit.guided {
+                    if let id = visit.active { orb.say(IntroCopy.grantOn(id)) }   // the guide says so, then hops
+                    orb.hop()
+                }
                 if granted { visit.active = nil; visit.added = false }
             }
             guard case .choice(let id)? = answer else { continue }
@@ -105,13 +108,21 @@ extension IntroController {
         if visit.result == nil, let active = visit.active,
            setup.setupRows.contains(where: { $0.id == active && $0.status == .granted }) {
             await visit.task?.value
-            if visit.result == true && visit.guided { orb.hop() }
+            if visit.result == true && visit.guided {
+                orb.say(IntroCopy.grantOn(active))
+                orb.hop()
+            }
         }
         visit.task?.cancel()
         await visit.task?.value
-        if visit.guided { await orb.flyHome() }
+        if visit.guided {
+            await dwell(Timing.line / 2)              // "… is on" beside System Settings a moment, then home
+            guard live else { return }
+            await orb.flyHome()
+        }
         guard live else { return }
         say(IntroCopy.allAllowed)
+        notch.showCompletionTrace()                       // everything allowed: the camera edge's two green pulses
         sound.play(.allAllowed, at: nil)
         await dwell(Timing.line)
     }
@@ -157,8 +168,8 @@ extension IntroController {
         let switchOn = both ? "Turn both FERB switches on" : "Turn FERB on"
         let instruction = added
             ? IntroLine(text: "Added to the list", detail: row.restartToCheck
-                ? "\(switchOn), then choose Quit & Reopen if macOS asks. I'll pick up here."
-                : "\(switchOn). I'll check when macOS confirms it.")
+                ? "\(switchOn), then choose Quit & Reopen if macOS asks. I’ll pick up here."
+                : "\(switchOn). I’ll check when macOS confirms it.", done: true)
             : isList ? (both ? IntroCopy.dragBoth : IntroCopy.dragMe) : IntroLine(text: "Switch FERB on here")
         orb.dockBesideSettings(dragging: isList && !target.isEmpty ? Self.dragItems(target, both: both) : [],
                                instruction: instruction, showWay: !added)

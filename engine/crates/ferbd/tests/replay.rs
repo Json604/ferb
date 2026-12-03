@@ -80,12 +80,18 @@ mod agy;
 
 // decision: APP-926, APP-941
 /// A recorded answer with the named differences applied (and insomnia mode's settings, T-1274): the owner-facing words that spoke of AI
-/// (`named_diffs::APP_926`), and Jev's days, which FERB no longer lists as a setting (in `settings.get`'s values and in
-/// the settings `about.get` shows), with `memory.local_import` (MEM-447). Nothing else of a recording changes.
+/// (`named_diffs::APP_926`), ChatGPT's sign-in where Settings → AI has it now (APP-1161), and Jev's days, which FERB no
+/// longer lists as a setting (in `settings.get`'s values and in the settings `about.get` shows), with
+/// `memory.local_import` (MEM-447). Nothing else of a recording changes.
 fn as_named(line: String) -> String {
     let line = named_diffs::APP_926
         .iter()
         .fold(line, |s, (python, rust)| s.replace(python, rust));
+    // decision: APP-1161 — ChatGPT's sign-in is one step into Settings → AI, under ChatGPT (b_runtimes.rs `app_1161`)
+    let line = line.replace(
+        "with Settings \\u2192 AI \\u2192 Sign in with ChatGPT",
+        "with Settings \\u2192 AI \\u2192 ChatGPT \\u2192 Sign in with ChatGPT",
+    );
     // decision: RUN-492 — agy, a runtime Python never had, in the runtimes' list and status
     let line = agy::agy_added(&line).unwrap_or(line);
     if !line.contains("retention.decision_days") {

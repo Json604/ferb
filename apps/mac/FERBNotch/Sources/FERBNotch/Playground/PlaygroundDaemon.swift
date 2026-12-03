@@ -78,7 +78,7 @@ final class PlaygroundDaemon: DaemonRPCTransport, @unchecked Sendable {
         case "chat.entries.mark":
             return ["ok": true]
         case "chat.attach":
-            // Settings → Stored data's fresh conversation (STORE-425) starts another sample conversation
+            // Settings → Data's fresh conversation (STORE-425) starts another sample conversation
             return ["session_id": params["new"] as? Bool == true ? "playground-fresh" : "playground",
                     "capabilities": ["input_paths", "entries"]]
         case "chat.status":

@@ -103,7 +103,7 @@ fun DaysSheet(vm: FerbViewModel, ui: UiState, key: String, insets: PhoneInsets) 
             KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done))
         Pill(stringResource(R.string.set_days_save), Modifier.padding(top = 14.dp),
             onClick = if ("setting:$key" in ui.busy || text.isBlank()) null else ({ vm.setDays(key, text) }))
-        Pill(stringResource(R.string.cancel), Modifier.padding(top = 4.dp), PillKind.PLAIN, height = 44.dp, onClick = back)
+        Pill(stringResource(R.string.cancel), Modifier.padding(top = 8.dp), PillKind.GREY, onClick = back)
     }
 }
 

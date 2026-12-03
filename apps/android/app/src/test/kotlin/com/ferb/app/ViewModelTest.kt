@@ -584,6 +584,34 @@ class ViewModelTest {
         assertNull(vm.ui.value.note)
     }
 
+    /**
+     * Remove (or Cancel) on a message that wasn't sent asks first: its words go (the owner, 2026-12-03, APP-1168). Keep it
+     * leaves the message where it is and sends nothing to the Mac; Remove removes it.
+     */
+    // decision: APP-1168
+    @Test
+    fun removing_a_message_that_was_not_sent_asks_first() {
+        session.unlocked()
+        phone.view = view()
+        val vm = vm()
+        vm.typed("Water the plants at 6")
+        vm.send()
+        val id = (vm.ui.value.rows.last() as com.ferb.app.model.ChatRow.Outbox).item.id
+        val ask = Ask.RemoveUnsent(id)
+        vm.ask(ask)
+        assertEquals(Sheet.Confirming(ask), vm.sheet.value)
+        // Keep it: the sheet goes, nothing else
+        vm.show(null)
+        assertTrue("cancel:$id" !in phone.calls)
+        assertTrue(vm.ui.value.rows.any { it is com.ferb.app.model.ChatRow.Outbox })
+        // Remove
+        vm.ask(ask)
+        vm.confirmed(ask)
+        assertNull(vm.sheet.value)
+        assertTrue("cancel:$id" in phone.calls)
+        assertTrue(vm.ui.value.rows.none { it is com.ferb.app.model.ChatRow.Outbox })
+    }
+
     // decision: PHN-401, PHN-476
     @Test
     fun a_message_with_the_mac_off_waits_in_the_outbox_and_can_be_cancelled() {

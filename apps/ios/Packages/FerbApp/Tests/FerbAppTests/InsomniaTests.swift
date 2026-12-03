@@ -81,6 +81,39 @@ final class InsomniaTests: XCTestCase {
         XCTAssertTrue(rig.prompts.signers.isEmpty, "no prompt for any of them")
     }
 
+    /// Ending Keep my Mac working asks first only while a task runs (the Mac's own count): the Mac may sleep and the task
+    /// stop (APP-1168). Keep it on ends nothing; Turn off ends it. With nothing running it ends at once.
+    // decision: APP-1168, APP-980
+    func testEndingItWhileATaskRunsAsksFirst() async {
+        var running = on()
+        running.working = 2
+        phone.insomnia = running
+        phone.status = status(running)
+        let vm = rig.model()
+        await vm.refresh()?.value
+        XCTAssertNil(vm.ask(.endInsomnia))
+        XCTAssertEqual(vm.sheet, .confirming(.endInsomnia))
+        vm.show(nil)
+        XCTAssertFalse(phone.calls.contains("insomnia-end"))
+        XCTAssertEqual(vm.ui.status?.insomnia?.on, true)
+        vm.ask(.endInsomnia)
+        await vm.confirmed(.endInsomnia)?.value
+        XCTAssertNil(vm.sheet)
+        XCTAssertTrue(phone.calls.contains("insomnia-end"))
+        XCTAssertEqual(vm.ui.status?.insomnia?.on, false)
+        // nothing running: no question
+        var idle = on()
+        idle.working = 0
+        phone.insomnia = idle
+        phone.status = status(idle)
+        phone.calls = []
+        let idleVm = rig.model()
+        await idleVm.refresh()?.value
+        await idleVm.ask(.endInsomnia)?.value
+        XCTAssertNil(idleVm.sheet)
+        XCTAssertTrue(phone.calls.contains("insomnia-end"))
+    }
+
     /// How it ended is the Mac's alert on every device (kb APP-1108, APP-1109): the app adds no note of its own.
     // decision: APP-980, APP-1152
     func testHowItEndedIsNotSaidAgainByTheApp() async {

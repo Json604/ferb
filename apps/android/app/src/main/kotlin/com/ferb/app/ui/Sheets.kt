@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -82,6 +83,9 @@ interface Host {
     /** The one tap that lets FERB's questions reach this phone again (kb PHN-765): Android's page, or Stay connected. */
     fun fixNotifications(b: com.ferb.app.NotifyBlocker) {}
 
+    /** Android's page for FERB, where a permission he said no to is turned on (a toast's Open settings, APP-1165). */
+    fun openAppSettings() {}
+
     /** The system's picker for files to send to the Mac ([forChat]: they go with the next message). */
     fun pickFiles(forChat: Boolean)
 
@@ -116,11 +120,9 @@ fun Sheets(vm: FerbViewModel, ui: UiState, sheet: Sheet?, insets: PhoneInsets, h
         Sheet.Relay -> RelaySheet(labRelay, insets, onClose = close)
         Sheet.Connection -> ConnectionSheetFor(vm, ui, insets, close)
         Sheet.Profile -> Profile(vm, ui, insets, host, close)
-        Sheet.StopAll -> Plain(stringResource(R.string.stop_all_title), stringResource(R.string.stop_all_text), insets, close) {
-            Pill(stringResource(R.string.stop_all_yes), Modifier.padding(top = 18.dp), icon = FerbIcons.stop,
-                onClick = if ("stop-all" in ui.busy) null else ({ vm.stopEverything() }))
-            Pill(stringResource(R.string.cancel), Modifier.padding(top = 4.dp), PillKind.PLAIN, height = 44.dp, onClick = close)
-        }
+        // the redesign's confirm (phonemore.sheet.stop)
+        Sheet.StopAll -> Confirm(stringResource(R.string.stop_all_title), stringResource(R.string.stop_all_text), stringResource(R.string.stop_all_yes),
+            insets, close, busy = "stop-all" in ui.busy, icon = FerbIcons.stop) { vm.stopEverything() }
         Sheet.Settings -> SettingsSheet(vm, ui, insets, close)
         is Sheet.Days -> DaysSheet(vm, ui, sheet.key, insets)
         is Sheet.Live -> LiveScreen(vm, insets)
@@ -133,10 +135,15 @@ fun Sheets(vm: FerbViewModel, ui: UiState, sheet: Sheet?, insets: PhoneInsets, h
             val picture = shown?.frame?.let { androidx.compose.runtime.remember(it) { it.asImageBitmap() } }
             SheetFrame(title = r?.title ?: "", bottomInset = insets.bottom, onDismiss = close) {
                 SheetTitle(r?.title ?: stringResource(R.string.question_default_title), close)
+                val asking = androidx.compose.runtime.remember(sheet.taskId) { androidx.compose.runtime.mutableStateOf(false) }
+                val progress = ui.work.running.firstOrNull { it.taskId == sheet.taskId }?.progress
                 com.ferb.design.components.TaskShortView(
                     com.ferb.design.components.WorkTask(sheet.taskId, r?.title ?: "", shown?.line ?: r?.line ?: "", r?.waiting == true, r?.paused == true, picture),
                     empty = shown?.ended?.let { noteText(it) } ?: shown?.empty,
-                    onWatch = { vm.watchLive(sheet.taskId) }, onStop = { vm.stop(sheet.taskId) },
+                    onWatch = { vm.watchLive(sheet.taskId) }, onStop = { asking.value = false; vm.stop(sheet.taskId) },
+                    watchLive = stringResource(R.string.live_title), words = stopWords(),
+                    stage = stopStage(vm, ui, sheet.taskId, asking.value), onAsk = { asking.value = it },
+                    progress = progress, count = progressCount(),
                 )
             }
         }
@@ -156,10 +163,9 @@ fun Sheets(vm: FerbViewModel, ui: UiState, sheet: Sheet?, insets: PhoneInsets, h
                 }
             }
         }
-        Sheet.Forget -> Plain(stringResource(R.string.forget_title), stringResource(R.string.forget_text), insets, close) {
-            Pill(stringResource(R.string.forget_yes), Modifier.padding(top = 18.dp), onClick = { vm.forget() })
-            Pill(stringResource(R.string.cancel), Modifier.padding(top = 4.dp), PillKind.PLAIN, height = 44.dp, onClick = close)
-        }
+        Sheet.Forget -> Confirm(stringResource(R.string.forget_title), stringResource(R.string.forget_text), stringResource(R.string.forget_yes),
+            insets, close, busy = "forget" in ui.busy) { vm.forget() }
+        is Sheet.Confirming -> AskSheet(vm, sheet.ask, insets, close)
         Sheet.TypeCode -> TypeCodeSheet(vm, ui.gate == com.ferb.app.Gate.MAIN, insets, close)
         Sheet.Scan -> Unit // a page of its own (Root's Pair), not a sheet
         Sheet.OwnRelay -> {
@@ -169,20 +175,22 @@ fun Sheets(vm: FerbViewModel, ui: UiState, sheet: Sheet?, insets: PhoneInsets, h
         }
         is Sheet.CantNotify -> Plain(stringResource(R.string.cant_notify_title), stringResource(sheet.blocker.words), insets, close) {
             Pill(stringResource(sheet.blocker.fix), Modifier.padding(top = 18.dp), onClick = { close(); host.fixNotifications(sheet.blocker) })
-            Pill(stringResource(R.string.first_run_not_now), Modifier.padding(top = 4.dp), PillKind.PLAIN, height = 44.dp, onClick = close)
+            Pill(stringResource(R.string.first_run_not_now), Modifier.padding(top = 8.dp), PillKind.GREY, onClick = close)
         }
         Sheet.Notifications -> {
             Plain(stringResource(R.string.notify_title), stringResource(R.string.notify_text), insets, close) {
                 Pill(stringResource(R.string.notify_allow), Modifier.padding(top = 18.dp), onClick = host::askNotifications)
-                Pill(stringResource(R.string.cancel), Modifier.padding(top = 4.dp), PillKind.PLAIN, height = 44.dp, onClick = close)
+                Pill(stringResource(R.string.cancel), Modifier.padding(top = 8.dp), PillKind.GREY, onClick = close)
             }
         }
         is Sheet.Voice -> {
             val text = stringResource(if (sheet.kind == SpeechKind.ON_DEVICE) R.string.voice_text_device else R.string.voice_text_service)
-            val ask = if (host.microphoneAllowed()) "" else "\n\n" + stringResource(R.string.voice_ask_next)
-            Plain(stringResource(R.string.voice_title), text + ask, insets, close) {
+            // what Android asks next is the sheet's small print, under the words (the redesign's phonemore.android.voice)
+            val ask = if (host.microphoneAllowed()) null else stringResource(R.string.voice_ask_next)
+            Plain(stringResource(R.string.voice_title), text, insets, close) {
+                ask?.let { PhoneText(it, 13f, color = Ink.faint, modifier = Modifier.padding(top = 12.dp)) }
                 Pill(stringResource(R.string.voice_continue), Modifier.padding(top = 18.dp), icon = FerbIcons.mic, onClick = { host.allowMicrophone(sheet.kind) })
-                Pill(stringResource(R.string.cancel), Modifier.padding(top = 4.dp), PillKind.PLAIN, height = 44.dp, onClick = close)
+                Pill(stringResource(R.string.cancel), Modifier.padding(top = 8.dp), PillKind.GREY, onClick = close)
             }
         }
         is Sheet.Location -> {
@@ -190,13 +198,13 @@ fun Sheets(vm: FerbViewModel, ui: UiState, sheet: Sheet?, insets: PhoneInsets, h
             Plain(stringResource(R.string.exact_title), stringResource(if (busy) R.string.exact_reading else R.string.exact_text), insets,
                 onClose = { vm.declineLocation(sheet.requestId) }) {
                 Pill(stringResource(R.string.exact_share), Modifier.padding(top = 18.dp), onClick = if (busy) null else ({ host.shareExact(sheet.requestId) }))
-                Pill(stringResource(R.string.exact_no), Modifier.padding(top = 4.dp), PillKind.PLAIN, height = 44.dp,
+                Pill(stringResource(R.string.exact_no), Modifier.padding(top = 8.dp), PillKind.GREY,
                     onClick = if (busy) null else ({ vm.declineLocation(sheet.requestId) }))
             }
         }
         Sheet.City -> Plain(stringResource(R.string.city_title), stringResource(R.string.city_text), insets, close) {
             Pill(stringResource(R.string.city_continue), Modifier.padding(top = 18.dp), onClick = { host.shareCity(true) })
-            Pill(stringResource(R.string.cancel), Modifier.padding(top = 4.dp), PillKind.PLAIN, height = 44.dp, onClick = { vm.show(Sheet.Profile) })
+            Pill(stringResource(R.string.cancel), Modifier.padding(top = 8.dp), PillKind.GREY, onClick = { vm.show(Sheet.Profile) })
         }
         Sheet.Help -> Plain(stringResource(R.string.help_title), stringResource(R.string.help_text), insets, close)
         Sheet.Account -> AccountSheet(vm, ui, insets, close)
@@ -214,6 +222,51 @@ internal fun Plain(title: String, text: String, insets: PhoneInsets, onClose: ()
         SheetTitle(title, onClose)
         PhoneText(text, 15.5f, color = Ink.detail, lineSpacing = 2f, modifier = Modifier.padding(top = 6.dp))
         more()
+    }
+}
+
+/**
+ * The question before something the owner presses that is hard to undo (the owner, 2026-12-03: "a confirmation to close
+ * terminal and other things that do these hard-to-undo things"; kb APP-1168): one look for every such question on this
+ * phone, the redesign's ConfirmSheet (phonemore.sheet.stop). Its title asks and its line says what goes; the act is red
+ * words on a pale red wash that becomes its own progress while it runs ([busy]); the safe answer under it in grey
+ * (Cancel, or a "Keep …" that says it better), gone while the act runs. Never for what is easily undone (hiding,
+ * folding, switching tabs).
+ */
+@Composable
+internal fun Confirm(
+    title: String,
+    text: String,
+    act: String,
+    insets: PhoneInsets,
+    onCancel: () -> Unit,
+    keep: String = stringResource(R.string.cancel),
+    busy: Boolean = false,
+    working: String = act,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    onAct: () -> Unit,
+) {
+    Plain(title, text, insets, onCancel) {
+        Pill(act, Modifier.padding(top = 18.dp).testTag("confirm-act"), PillKind.RED, icon,
+            phase = if (busy) com.ferb.design.components.ActionPhase.Working(working) else com.ferb.design.components.ActionPhase.Idle,
+            onClick = if (busy) null else onAct)
+        if (!busy) Pill(keep, Modifier.padding(top = 8.dp).testTag("confirm-keep"), PillKind.GREY, height = 48.dp, onClick = onCancel)
+    }
+}
+
+/** The questions of [com.ferb.app.Ask], in [Confirm]'s look; the Yes goes to the view model, which does the act. */
+@Composable
+private fun AskSheet(vm: FerbViewModel, ask: com.ferb.app.Ask, insets: PhoneInsets, close: () -> Unit) {
+    val yes = { vm.confirmed(ask) }
+    when (ask) {
+        is com.ferb.app.Ask.RemoveUnsent -> Confirm(stringResource(R.string.confirm_unsent_title), stringResource(R.string.confirm_unsent_text),
+            stringResource(R.string.outbox_remove), insets, close, keep = stringResource(R.string.confirm_keep_it), onAct = yes)
+        is com.ferb.app.Ask.RemoveSending -> Confirm(stringResource(R.string.confirm_unsent_title), stringResource(R.string.confirm_sending_text),
+            stringResource(R.string.outbox_remove), insets, close, keep = stringResource(R.string.confirm_keep_it), onAct = yes)
+        com.ferb.app.Ask.EndTemporary -> Confirm(stringResource(R.string.confirm_temporary_title), stringResource(R.string.confirm_temporary_text),
+            stringResource(R.string.confirm_temporary_end), insets, close, keep = stringResource(R.string.confirm_temporary_keep), onAct = yes)
+        com.ferb.app.Ask.EndInsomnia -> Confirm(stringResource(R.string.confirm_insomnia_title), stringResource(R.string.confirm_insomnia_text),
+            stringResource(R.string.confirm_insomnia_end), insets, close, keep = stringResource(R.string.confirm_insomnia_keep), onAct = yes)
     }
 }
 
@@ -323,4 +376,30 @@ private fun ReviewSheet(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, clo
             }
         }
     }
+}
+
+/** Stop's words on both phones (strings.xml task_stop_*), for the short view and Watch live. */
+@Composable
+internal fun stopWords() = com.ferb.design.components.StopWords(
+    stop = stringResource(R.string.live_stop), ask = stringResource(R.string.task_stop_ask), keepGoing = stringResource(R.string.task_keep_going),
+    stopTask = stringResource(R.string.task_stop_yes), stopping = stringResource(R.string.task_stopping), stopped = stringResource(R.string.slip_stopped),
+)
+
+/** Where [taskId]'s Stop stands: stopped (a moment, then the sheet folds), at work, asking first, or at rest. */
+@Composable
+internal fun stopStage(vm: FerbViewModel, ui: UiState, taskId: String, asking: Boolean): com.ferb.design.components.StopStage {
+    val stopped by vm.stoppedTask.collectAsState()
+    return when {
+        stopped == taskId -> com.ferb.design.components.StopStage.STOPPED
+        "stop:$taskId" in ui.busy -> com.ferb.design.components.StopStage.STOPPING
+        asking -> com.ferb.design.components.StopStage.ASKING
+        else -> com.ferb.design.components.StopStage.IDLE
+    }
+}
+
+/** "%1$d of %2$d" as a function for a count. */
+@Composable
+internal fun progressCount(): (Int, Int) -> String {
+    val res = androidx.compose.ui.platform.LocalContext.current.resources
+    return remember(res) { { a, b -> res.getString(R.string.progress, a, b) } }
 }

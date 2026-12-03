@@ -741,13 +741,16 @@ impl Driver {
                 if !br.came(Duration::from_secs_f64(WINDOWLESS_WAIT_S)).await {
                     let reason = self.hub.refused(&br.binding.install_id);
                     if reason.is_none() && self.hub.unpaired().iter().any(|(_, b)| *b == browser) {
-                        return Err(Error::driver(format!(
-                            "{}'s FERB extension is connected but not paired with FERB (a reinstall gives it a new \
-                             identity): pair it with browser_pair profile={browser}/{folder} (FERB asks the owner once). \
-                             Never work around this through Mac tools (the browser's menus, address bar or clicks): that \
-                             takes over the owner's screen.",
-                            br.name()
-                        )));
+                        return Err(Error::driver_with(
+                            format!(
+                                "{}'s FERB extension is connected but not paired with FERB (a reinstall gives it a new \
+                                 identity): pair it with browser_pair profile={browser}/{folder} (FERB asks the owner \
+                                 once). Never work around this through Mac tools (the browser's menus, address bar or \
+                                 clicks): that takes over the owner's screen.",
+                                br.name()
+                            ),
+                            not_reached(ferb_core::fix::EXTENSION_UNPAIRED, &browser, &folder),
+                        ));
                     }
                     if let Some(reason) = reason {
                         return Err(Error::driver(format!(
@@ -757,17 +760,25 @@ impl Driver {
                     }
                     wake.start(&browser, &folder, true);
                     if !br.came(Duration::from_secs_f64(WINDOW_WAIT_S)).await {
+                        let off = not_reached(ferb_core::fix::EXTENSION_OFF, &browser, &folder);
                         if let Some(known) = self.hub.problem(&br.binding) {
-                            return Err(Error::driver(format!(
-                                "{} didn't connect, even with its window open: {known}. Tell the owner; only they can fix this.",
-                                br.name()
-                            )));
+                            return Err(Error::driver_with(
+                                format!(
+                                    "{} didn't connect, even with its window open: {known}. Tell the owner; only they can \
+                                     fix this.",
+                                    br.name()
+                                ),
+                                off,
+                            ));
                         }
-                        return Err(Error::driver(format!(
-                            "{} didn't connect, even with its window open: its FERB extension may be turned off there; ask \
-                             the owner to reload the FERB extension in that profile.",
-                            br.name()
-                        )));
+                        return Err(Error::driver_with(
+                            format!(
+                                "{} didn't connect, even with its window open: its FERB extension may be turned off there; \
+                                 ask the owner to reload the FERB extension in that profile.",
+                                br.name()
+                            ),
+                            off,
+                        ));
                     }
                 }
             }
@@ -3170,4 +3181,14 @@ impl TabDriver for Driver {
             }
         })
     }
+}
+
+/// APP-1166: a profile FERB couldn't reach, as structural facts on the tool's result (`code`, the profile), so code
+/// offers the owner its fix (`ferb_core::fix::from_tool_result`): pair it, or open it at FERB's extension.
+fn not_reached(code: &str, browser: &str, folder: &str) -> ferb_core::types::Dict {
+    let mut facts = ferb_core::types::Dict::new();
+    facts.insert("code".into(), code.into());
+    facts.insert("browser".into(), browser.into());
+    facts.insert("folder".into(), folder.into());
+    facts
 }

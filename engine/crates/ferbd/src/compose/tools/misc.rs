@@ -168,6 +168,7 @@ pub fn first(p: &Parts) -> Vec<Arc<dyn Tool>> {
         fs(ferb_fs::files::FS_WRITE),
         fs(ferb_fs::files::FS_EDIT),
         fs(ferb_fs::files::FS_TRASH),
+        fs(ferb_fs::files::FS_DELETE),
         fs(ferb_fs::files::FS_COPY),
         fs(ferb_fs::files::FS_MOVE),
         Arc::new(Catalogued {

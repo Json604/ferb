@@ -50,4 +50,18 @@ object QuestionCards {
         val status = PhoneStatus(false, true, false, listOf(asked), running, emptyList(), null)
         return Questions.withContext(Questions.merged(Questions.open(listOf(item)), status), status, emptyList()).single()
     }
+
+    /**
+     * A fixture's kind of card with other words (the lab's sample words for the parity pictures): its approval with
+     * [approval]'s fields put over it (a null removes one) and its running task named [task]. The lines then come from
+     * the real path as they do live.
+     */
+    @Suppress("UNCHECKED_CAST")
+    fun like(name: String, approval: Map<String, Any?>, task: String): Question {
+        val c = cases.first { it["name"] == name }
+        val a = (c["approval"] as Map<String, Any?>).toMutableMap()
+        for ((k, v) in approval) if (v == null) a.remove(k) else a[k] = v
+        val id = a["task_id"] as String
+        return question(c + mapOf("approval" to a, "running" to listOf(mapOf("task_id" to id, "name" to task, "goal" to "$task."))))
+    }
 }

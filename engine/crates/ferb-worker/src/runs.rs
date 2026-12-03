@@ -56,9 +56,9 @@ impl ConnectionNotice {
         self.lost.store(lost, Ordering::SeqCst);
     }
 
-    pub fn retrying(&self, host: &dyn WorkerHost, message: &str) -> Result<(), Error> {
+    pub fn retrying(&self, host: &dyn WorkerHost) -> Result<(), Error> {
         if !self.lost.swap(true, Ordering::SeqCst) {
-            let text = connection_lost(&self.runtime, message, self.task, &|| host.has_route());
+            let text = connection_lost(&self.runtime, self.task, &|| host.has_route());
             self.say(host, "lost", &text)?;
         }
         Ok(())

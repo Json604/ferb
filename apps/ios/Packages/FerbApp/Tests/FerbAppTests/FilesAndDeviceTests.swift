@@ -92,7 +92,7 @@ final class DeviceTests: XCTestCase {
 final class CatalogTests: XCTestCase {
     func testEveryKeyTheModelNamesIsInTheCatalog() {
         let keys = [
-            "question_gone", "keys_registered", "outbox_may_have_arrived", "stopped", "stop_all_done", "answer_needs_pairing",
+            "question_gone", "keys_registered", "outbox_may_have_arrived", "stopped", "stop_all_done", "stop_all_stopped", "answer_needs_pairing",
             "files_not_opened", "files_tree_empty", "files_folder_unreadable", "files_folder_empty", "files_unreadable",
             "not_on_shared_relay", "live_needs_unlock", "live_ended", "set_days_invalid", "needs_pairing_again", "exact_sent",
             "exact_not_sent", "city_denied", "loc_why_denied", "loc_why_none", "loc_why_no", "err_offline", "err_needs_better_path",

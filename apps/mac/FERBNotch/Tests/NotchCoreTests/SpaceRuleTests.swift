@@ -150,7 +150,7 @@ final class SpaceRuleTests: XCTestCase {
                     return .alertFirstButtonReturn
                 }
                 _ = AppWindowPresentation.runModal(NSAlert())
-            } else if path.code == "NSOpenPanel()", path.file == "WindowPages.swift" {
+            } else if path.code == "NSOpenPanel()", path.file == "WindowMemory.swift" {
                 AppWindowPresentation.runPanel = { [unowned self] _ in
                     self.appear(opened, on: [self.home])
                     AppWindowPresentation.tick()

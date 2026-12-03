@@ -15,21 +15,25 @@ struct MainView: View {
     let insets: PhoneInsets
     let moment: SkyMoment
     @State private var picking = Picking()
+    /// Where the pages are while dragged: the bar's pill follows it (read by the bar alone).
+    @State private var progress = PagerProgress()
 
     var body: some View {
         let waiting: PhoneTab? = (!model.ui.questions.isEmpty && model.tab != .tasks) ? .tasks : nil
         ZStack(alignment: .top) {
             // one tab bar whose pill slides; the page under it comes in from the side of its tab (kb PHN-622)
             TabBarHost(chosen: model.tab, waiting: barWaiting(waiting), onTab: { model.choose($0) }, onProfile: { model.show(.profile) },
-                       temporary: model.tab == .chat ? temporaryToggle(model) : nil) {
-                MotionSwitch(TabKey(tab: model.tab, home: model.tab == .chat && !model.earlier && model.home,
-                                    earlier: model.tab == .chat && model.earlier,
-                                    temporary: model.tab == .chat && model.temporary != nil), kind: .tab,
-                             direction: { a, b in (PhoneTab.allCases.firstIndex(of: b.tab) ?? 0) - (PhoneTab.allCases.firstIndex(of: a.tab) ?? 0) }) { k in
-                    switch k.tab {
+                       temporary: model.tab == .chat ? temporaryToggle(model) : nil, progress: progress) {
+                // the four pages side by side: a sideways swipe moves between them as a tab's tap does (the owner,
+                // 2026-12-03); the chat's own pages (home, today, the earlier days, the temporary chat) change in place
+                TabPager(chosen: model.tab, onSettle: { model.choose($0) }, onProgress: { [progress] in progress.value = $0 }) { tab in
+                    switch tab {
                     case .chat:
-                        if k.home { HomeView(model: model, insets: insets, moment: moment, picking: picking) }
-                        else { ChatView(model: model, insets: insets, waiting: waiting, picking: picking) }
+                        MotionSwitch(TabKey(tab: .chat, home: !model.earlier && model.home, earlier: model.earlier,
+                                            temporary: model.temporary != nil), kind: .tab, direction: { _, _ in 0 }) { k in
+                            if k.home { HomeView(model: model, insets: insets, moment: moment, picking: picking) }
+                            else { ChatView(model: model, insets: insets, waiting: waiting, picking: picking) }
+                        }
                     case .tasks:
                         TasksView(model: model)
                     case .files:
@@ -39,15 +43,15 @@ struct MainView: View {
                     }
                 }
             }
-            if let n = model.ui.note {
-                NoteBanner(text: n.text) { model.note(nil) }
-                    .padding(.horizontal, 16).padding(.top, 64)
-                    .task(id: n) {
-                        try? await Task.sleep(nanoseconds: 5_000_000_000)
-                        if model.ui.note == n { model.note(nil) }
-                    }
+            // the one toast (the redesign's phone.toast): FERB's own notes rise at the foot, where the thumb is; on the
+            // chat (and Home) they sit with the alerts above the message box, elsewhere over the page's foot
+            if model.tab != .chat, let n = model.ui.note {
+                NoteToast(model: model, note: n)
+                    .padding(.horizontal, 16).padding(.bottom, insets.bottom + 8)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
             }
         }
+        .animation(FerbMotion.enter.animation, value: model.ui.note)
         .ferbPickers(picking, model: model)
     }
 }
@@ -68,7 +72,8 @@ private struct TabKey: Hashable {
     let on = model.temporary != nil
     return TemporaryToggle(on: on, label: L.s(on ? "temporary_chat_end" : "temporary_chat"), busy: model.ui.busy.contains("temporary"),
                            menuLabel: L.s("top_bar_more")) {
-        model.toggleTemporary()
+        // ending a temporary chat that holds messages asks first: they aren't kept (APP-1168)
+        if on { _ = model.ask(.endTemporary) } else { model.toggleTemporary() }
     }
 }
 
@@ -84,16 +89,55 @@ extension MainView {
     }
 }
 
-/// A short line over the page; it goes by itself after a few seconds, and on a tap.
-struct NoteBanner: View {
-    let text: String
-    let close: () -> Void
+/// FERB's own note as the one toast (the redesign's phone.toast; kb APP-1105: never saved into the chat): it rises at
+/// the foot and goes with its × or a tap; without a button it also goes by itself after six seconds (AlertToast.seconds)
+/// unless his finger is on it. A note that has a fix carries it as the toast's one button (APP-1165): pressed, the toast
+/// goes and the fix runs, each with its own sign of work where it acts (the link's badge, the unlock's line, the sheet it
+/// opens); until then it stays, unless what it is about ends while it shows (`NoteAction.resolved`).
+struct NoteToast: View {
+    @Bindable var model: AppModel
+    let note: Note
+    @State private var held = false
+    /// The note whose fix was still needed while it showed: only for it does an ending take the toast away.
+    @State private var waited: String?
+    @Environment(\.openURL) private var openURL
     var body: some View {
-        Card(padding: 14) {
-            Text(text).type(15, .regular, Ink.black).frame(maxWidth: .infinity, alignment: .leading)
+        let shown = "\(note.key)|\(note.args.joined(separator: "|"))"
+        let ended = note.action?.resolved(model.ui) ?? false
+        PhoneToast(note.text, kind: Self.kind(note), action: note.action.map { L.s($0.labelKey) }, onAction: { act() },
+                   dismissLabel: L.s("alert_dismiss"), onDismiss: { model.note(nil) })
+            .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in held = true }.onEnded { _ in held = false })
+            .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
+            .task(id: "\(note.key)|\(held)") {
+                guard note.lapses, !held else { return }
+                try? await Task.sleep(nanoseconds: UInt64(AlertToast.seconds * 1_000_000_000))
+                if !held, model.ui.note == note { model.note(nil) }
+            }
+            .task(id: "\(shown)|\(ended)") {
+                guard note.action != nil else { return }
+                if !ended { waited = shown } else if waited == shown, model.ui.note == note { model.note(nil) }
+            }
+            .accessibilityAddTraits(.updatesFrequently)
+            .accessibilityIdentifier("note-toast")
+    }
+
+    /// The toast's button: this phone's Settings pages are opened here; everything else is the model's.
+    private func act() {
+        switch note.action {
+        case .appSettings?: if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+        case .notificationSettings?: if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+        default: break
         }
-        .onTapGesture(perform: close)
-        .accessibilityAddTraits(.updatesFrequently)
+        model.act(on: note)
+    }
+
+    /// The note's mark: a tick when done, a red dot for a problem, none for plain information (phonechat.toasts).
+    static func kind(_ n: Note) -> ToastKind {
+        switch n.kind {
+        case .plain: .info
+        case .done: .done
+        case .problem: .failed
+        }
     }
 }
 
@@ -172,16 +216,30 @@ private struct Pickers: ViewModifier {
 
 // ---- the composer every page shares --------------------------------------------------------------------------------
 
-/// The owner's draft and send; + picks files that wait in the box as chips until he sends (kb PHN-690: nothing leaves
-/// the phone before Send; the cross takes one out), with files already on the Mac from the Files tab beside them.
+/// The owner's draft and send (the redesign's phonechat.composer): + picks files that wait in the box as chips until he
+/// sends (kb PHN-690: nothing leaves the phone before Send; the cross takes one out), with files already on the Mac from
+/// the Files tab beside them. Send shows only when there is something to send; while FERB works on something of this
+/// chat and nothing is typed, Stop stands in its place. When FERB needs an answer the question docks on the box as one
+/// surface with it (`dock`, re.phone.request: answered where he types, never a sheet, PHN-770's reason kept); a typed
+/// answer is written in the box's own field, and Send there answers the question.
 struct Composer: View {
     @Bindable var model: AppModel
     let placeholder: String
     let picking: Picking
-    /// The home page has no chat to float over: the toast comes in above the box here (kb APP-1109).
+    /// The home page has no chat to float over: the toasts come in above the box here (kb APP-1109).
     var toast = false
+    /// The question the box carries (the chat's; Home answers in its own shelf), with its place among those waiting.
+    var dock: (Question, Int, Int)? = nil
+    /// The running work row shows above the box (its tasks are out of sight, phonechat.workrow).
+    var workRow = true
+    /// What the box's Stop does while FERB works (nil: no Stop): it opens the running task's short view, whose Stop asks
+    /// first; with several running, the Tasks tab (the redesign's composer; the same on Android).
+    var onStop: (() -> Void)? = nil
     @Environment(\.skyInk) private var ink
     @FocusState private var boxFocused: Bool
+    /// The answer just pressed on the docked question (its question, its words): once the question is gone, one line keeps
+    /// what he said for a moment, then the box returns (re.phone.request; Android's Main.kt, the same 2.5 s).
+    @State private var answered: (id: String, label: String)?
 
     var body: some View {
         let t = model.transfers
@@ -191,48 +249,45 @@ struct Composer: View {
         let hasFiles = !chips.isEmpty || !t.ready.isEmpty
         let quote = model.shownQuote
         VStack(spacing: 8) {
-            if toast { AlertToastView(model: model) }
+            if toast { FootToasts(model: model) }
             // the work row above the message box (kb PHN-725; FERB.app ChatBody.swift WorkRowView)
             // (a temporary chat's own while it shows)
-            if let r = temporary ? model.temporaryRunning : model.ui.running { WorkRowFor(model: model, r: r) }
-            // PHN-643: what the microphone is doing, in words above the box
-            if let micText {
-                Text(micText).type(13.5, .medium, ink.low).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
-                    .accessibilityAddTraits(.updatesFrequently)
+            if workRow, dock == nil, let r = temporary ? model.temporaryRunning : model.ui.running { WorkRowFor(model: model, r: r) }
+            // PHN-643: what the microphone is doing is said in the box's own field until words come ("Getting ready…",
+            // "Listening…", "Getting your last words…"; the lab's phonechat.voice, Android's Main.kt the same); why it
+            // couldn't is the one toast's
+            if dock == nil, let said = answered, !said.label.isEmpty, !stillAsked {
+                AskDock(answered: said.label, answeredWords: L.s("question_answered", "").trimmingCharacters(in: .whitespaces)) {
+                    EmptyView()
+                } field: {
+                    // one card: the line on top, the box's own field under it (re.phone.request · Answered)
+                    box(placeholder: hasFiles ? L.s("chat_placeholder_files") : placeholder, files: hasFiles, quote: quote, answering: nil, joined: true)
+                }
+                .accessibilityIdentifier("ask-dock-answered")
+                .transition(.opacity)
+            } else if let (q, n, of) = dock {
+                AskDock {
+                    QuestionCard(model: model, approvalId: q.approvalId, title: q.title, reason: q.reason.trimmingCharacters(in: .whitespaces).isEmpty ? nil : q.reason,
+                                 count: (n, of))
+                        .environment(\.questions, model.ui.questions)
+                        .environment(\.busy, model.ui.busy)
+                        .environment(\.answeredTold) { id, label in answered = (id, label) }
+                } field: {
+                    box(placeholder: QuestionCard.fieldHint(q) ?? L.s("question_instead"), files: false, quote: nil, answering: q)
+                }
+                .transition(.opacity)
+            } else {
+                box(placeholder: hasFiles ? L.s("chat_placeholder_files") : placeholder, files: hasFiles, quote: quote, answering: nil)
             }
-            // hold to speak (PHN-603): the words land in the box while held and stay there; never sent by themselves
-            PhoneComposer(placeholder: hasFiles ? L.s("chat_placeholder_files") : placeholder, text: Binding(get: { model.draft }, set: { model.typed($0) }),
-                          onSend: { model.send() }, onAttach: { picking.ask(forChat: true) },
-                          onMicDown: {
-                              if model.voicePress() == .askMicrophone {
-                                  Task { model.microphoneAnswered(await AppleSpeech.ask()) }
-                              }
-                          },
-                          onMicUp: { model.voiceRelease() }, listening: model.listening,
-                          listeningText: micText ?? L.s("voice_listening"), micLabel: L.s("voice_speak"),
-                          micState: model.mic, micLevel: model.micLevel,
-                          // the message he replies to (kb APP-1146) and the box's files, inside the box above the words
-                          attachments: !hasFiles && quote == nil ? nil : AnyView(VStack(spacing: 8) {
-                              if let quote {
-                                  ReplyQuoteBar(quoteShown(quote, model: model), dropLabel: L.s("reply_drop")) { model.dropReplyQuote() }
-                                      .accessibilityIdentifier("reply-quote")
-                              }
-                              if hasFiles {
-                                  AttachmentRow {
-                                      ForEach(chips, id: \.key) { c in
-                                          AttachmentChip(c.name, detail: ByteCountFormatter.string(fromByteCount: c.size, countStyle: .file),
-                                                         thumbnail: Thumbnail.of(c.path, c.name),
-                                                         removeLabel: L.s("attach_remove", c.name)) { model.unpick(c.key) }
-                                      }
-                                      ForEach(t.ready, id: \.uploadId) { a in
-                                          AttachmentChip(a.name, detail: L.s("attach_on_mac"), removeLabel: L.s("attach_remove", a.name)) { t.unattach(a.uploadId) }
-                                      }
-                                  }.accessibilityIdentifier("attachments")
-                              }
-                          }),
-                          focus: $boxFocused)
         }
         .animation(FerbMotion.item.animation, value: quote?.entryId)
+        .animation(KitMotion.move, value: dock?.0.approvalId)
+        .animation(KitMotion.move, value: answered?.id)
+        .task(id: "\(answered?.id ?? "")\(stillAsked)") {
+            guard answered != nil, !stillAsked else { return }
+            try? await Task.sleep(for: .seconds(2.5))
+            answered = nil
+        }
         // FERB's own question (a clarify) is answered by a message: its notification's tap puts the cursor here
         .task(id: model.focusAsk) {
             if model.focusAsk { boxFocused = true; model.focusTaken() }
@@ -245,6 +300,61 @@ struct Composer: View {
         }
     }
 
+    /// The box: the field, + (not under a question), the microphone, Send or Stop; the quote and the files inside it.
+    private func box(placeholder: String, files: Bool, quote: ReplyQuote?, answering q: Question?, joined: Bool = false) -> some View {
+        let t = model.transfers
+        let chips = model.outgoing.chips
+        let typedAnswer = q.flatMap { QuestionCard.fieldHint($0) } != nil
+        return PhoneComposer(placeholder: placeholder, text: Binding(get: { model.draft }, set: { model.typed($0) }),
+                      onSend: {
+                          // the words answer the docked question when it asks to be answered by typing (its field)
+                          if let q, typedAnswer {
+                              let text = model.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                              guard !text.isEmpty, !model.ui.busy.contains("answer:\(q.approvalId)") else { return }
+                              _ = model.answer(q.approvalId, q.shown?.answerBox == "correction" ? .correct(text: text) : .words(text: text))
+                              model.typed("")
+                          } else {
+                              model.send()
+                          }
+                      },
+                      onAttach: { picking.ask(forChat: true) },
+                      onMicDown: {
+                          if model.voicePress() == .askMicrophone {
+                              Task { model.microphoneAnswered(await AppleSpeech.ask()) }
+                          }
+                      },
+                      onMicUp: { model.voiceRelease() }, listening: model.listening,
+                      listeningText: micText ?? L.s("voice_listening"), micLabel: L.s("voice_speak"),
+                      micState: model.mic, micLevel: model.micLevel,
+                      // the message he replies to (kb APP-1146) and the box's files, inside the box above the words
+                      attachments: !files && quote == nil ? nil : AnyView(VStack(spacing: 8) {
+                          if let quote {
+                              ReplyQuoteBar(quoteShown(quote, model: model), dropLabel: L.s("reply_drop")) { model.dropReplyQuote() }
+                                  .accessibilityIdentifier("reply-quote")
+                          }
+                          if files {
+                              AttachmentRow {
+                                  ForEach(chips, id: \.key) { c in
+                                      AttachmentChip(c.name, detail: ByteCountFormatter.string(fromByteCount: c.size, countStyle: .file),
+                                                     thumbnail: Thumbnail.of(c.path, c.name),
+                                                     removeLabel: L.s("attach_remove", c.name)) { model.unpick(c.key) }
+                                  }
+                                  ForEach(t.ready, id: \.uploadId) { a in
+                                      AttachmentChip(a.name, detail: L.s("attach_on_mac"), removeLabel: L.s("attach_remove", a.name)) { t.unattach(a.uploadId) }
+                                  }
+                              }.accessibilityIdentifier("attachments")
+                          }
+                      }),
+                      focus: $boxFocused, sendable: files,
+                      onStop: onStop, stopLabel: L.s("live_stop"), sendLabel: L.s("question_send"),
+                      attach: q == nil, docked: q != nil || joined,
+                      // Silk behind the words while he holds the microphone (VOICE.md): the last second the meter heard
+                      voice: model.mic == .listening ? model.heardVoice : nil)
+    }
+
+    /// The answered question still waits (its answer not taken yet): the card stays.
+    private var stillAsked: Bool { answered.map { a in model.ui.questions.contains { $0.approvalId == a.id } } ?? false }
+
     private var micText: String? {
         switch model.mic {
         case .readying: L.s("voice_getting_ready")
@@ -255,8 +365,23 @@ struct Composer: View {
     }
 }
 
+/// What floats over the chat's foot (the redesign's one toast, phone.toast): FERB's own note, then the Mac's alerts.
+struct FootToasts: View {
+    @Bindable var model: AppModel
+    var body: some View {
+        VStack(spacing: 8) {
+            if let n = model.ui.note { NoteToast(model: model, note: n) }
+            AlertToastView(model: model)
+        }
+        .animation(FerbMotion.enter.animation, value: model.ui.note)
+    }
+}
+
 // ---- home ------------------------------------------------------------------------------------------------------
 
+/// Home is the day (the redesign's re.phone.home, approved in APP-1161): the greeting and its line, then what needs him
+/// (the question answered in place), what is running, what came back, and the composer at the foot. The work row is not
+/// on Home: the Running shelf says what it said.
 struct HomeView: View {
     @Bindable var model: AppModel
     let insets: PhoneInsets
@@ -265,20 +390,47 @@ struct HomeView: View {
 
     var body: some View {
         let texts = model.homeWords(moment) ?? HomeTexts(greeting: "Hello", subline: "")
-        let away = awayRows(model.ui)
+        let w = model.ui.work
         let asking = L.s("question_default_title")
-        HomePage(texts: texts, away: away.map { WorkRow(kind: $0.kind, title: $0.title.isEmpty ? asking : $0.title, detail: $0.detail) },
+        // the question answered in place (its words known), else what waits, as rows that open the chat at it
+        let docked = dockedQuestion(model, model.ui.questions.filter { model.temporary?.owns($0) != true && !$0.held && !$0.lines.isEmpty })
+        let needsRows = docked == nil ? w.waiting.map { HomeRow(kind: .asking, title: $0.title.isEmpty ? asking : $0.title, detail: $0.detail) } : []
+        let back = model.ui.away.filter { $0.kind == .failed } + model.ui.away.filter { $0.kind != .failed }
+        let link = model.ui.link
+        let reaching = model.ui.conversation == nil && model.rows.isEmpty && link?.phase != .online
+        HomePage(temporary: temporaryToggle(model), texts: texts,
+                 needs: docked.map { d in AnyView(HomeQuestion(model: model, q: d.0, count: (d.1, d.2))) },
+                 needsRows: needsRows,
+                 running: w.running.map { HomeRun(title: $0.title, done: $0.progress?.done ?? 0, total: $0.progress?.total ?? 0, line: $0.detail) },
+                 runningCount: L.s("home_on_mac", w.running.count),
+                 back: back.map { HomeRow(kind: $0.kind, title: $0.title.isEmpty ? asking : $0.title, detail: $0.detail) },
+                 backMore: back.count > 3 ? L.s("home_more", back.count - 3) : nil,
+                 loading: reaching && link?.phase == .connecting,
+                 awayNote: awayNote,
+                 labels: HomeLabels(needs: L.s("home_needs_you"), running: L.s("tasks_running"), back: L.s("home_came_back"), day: L.s("home_your_day")),
                  insets: insets, onTab: { model.choose($0) }, onProfile: { model.show(.profile) },
-                 onRow: { i in if i < away.count { open(model, away[i]) } }, onMore: { model.choose(.tasks) },
-                 composer: AnyView(Composer(model: model, placeholder: texts.placeholder, picking: picking, toast: true)),
+                 onNeed: { i in if i < w.waiting.count { open(model, w.waiting[i]) } },
+                 onRun: { i in if i < w.running.count { open(model, w.running[i]) } },
+                 onBack: { i in if i < back.count { open(model, back[i]) } },
+                 onMore: { model.choose(.tasks) },
+                 composer: AnyView(Composer(model: model, placeholder: texts.placeholder, picking: picking, toast: true, workRow: false)),
                  // a new day with nothing said yet: earlier days are one tap away (kb PHN-626)
                  earlier: model.rows.contains { if case .older = $0 { return false }; return true } ? L.s("older_available") : nil,
                  onEarlier: { model.openChat() },
-                 // the memory import's live card shows on the home page too while one runs (the owner, kb MEM-457); else
-                 // Update fingerprint's (PHN-849), as Android's home page
-                 live: homeImportCard(model.ui.status?.memoryImport) ?? model.ui.fingerprint.map { step in
+                 // the memory import's live card in Running while one runs (the owner, kb MEM-457)
+                 live: homeImportCard(model.ui.status?.memoryImport),
+                 // Update fingerprint (PHN-849), above the shelves
+                 notice: model.ui.fingerprint.map { step in
                      AnyView(FingerprintCard(step: step, busy: model.ui.busy.contains("fingerprint")) { model.scanForFingerprint() })
                  })
+    }
+
+    /// When the Mac can't be reached: what still works, in a calm note under the greeting (re.phone.home's Mac asleep),
+    /// in FERB's own words.
+    private var awayNote: String? {
+        if let line = MacAsleep.line(model.ui.status, model.ui.link) { return line }
+        if MacAsleep.shown(model.ui.status, model.ui.link, lost: model.ui.linkLost) { return L.s("mac_asleep") }
+        return nil
     }
 }
 
@@ -331,6 +483,8 @@ struct ChatView: View {
     @State private var tallest: CGFloat = 0
     /// The alert toast's height while one shows: the chat's end keeps that room (kb APP-1152).
     @State private var toastHeight: CGFloat = 0
+    /// He is at the chat's end (its newest slips in view): the work row then says only what the chat doesn't show.
+    @State private var atEnd = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -341,7 +495,7 @@ struct ChatView: View {
             if temporary != nil {
                 TemporaryBanner(L.s("temporary_banner")).padding(.top, 10).accessibilityIdentifier("temporary-banner")
             }
-            // the app's one status line: small, grey on a black capsule, its tone's mark (kb PHN-660, PHN-661)
+            // the app's one status line: small words on FERB's dark capsule, its tone's mark (kb PHN-660, PHN-661)
             if let (text, tone) = statusLine {
                 StatusLine(text, tone: tone).padding(.top, 10).transition(.motionItem)
             }
@@ -360,25 +514,21 @@ struct ChatView: View {
             // messages he sent with files go at the end, after the outbox, until their files are on the Mac (PHN-691)
             // made by the model when the rows change, off the main actor for a long chat (kb PHN-714)
             let places = model.places
-            // a question the chat doesn't hold yet (the Mac's status brought it first) is a box at the end of today's
-            // chat, as FERB.app draws its open questions (ConversationTranscript.swift:205-208; kb PHN-770)
-            let placed = Set(model.rows.compactMap { if case .asking(_, let id, _, _, _) = $0 { return id } else { return nil } })
-            // (a temporary chat's questions are its own, shown only in it)
-            let loose: [ChatRow] = model.ui.questions.filter { !placed.contains($0.approvalId) && temporary?.owns($0) != true }
-                .map { .asking(key: "q:\($0.approvalId)", approvalId: $0.approvalId, title: $0.title, reason: nil, hidden: $0.hidden) }
-            // the way to earlier days at the top when there are some (rows of them, or older pages the Mac still has),
-            // and the memory import's card last while one runs, never in the earlier days (kb MEM-456); a temporary
-            // chat shows only itself
-            // (its messages with files on their way at its end, as the chat's: ORCH-715)
-            let rows = temporary.map { t in
+            // the memory import's card last while one runs, never in the earlier days (kb MEM-456); a temporary chat
+            // shows only itself (its messages with files on their way at its end, as the chat's: ORCH-715). Each
+            // request that became a task is one slip (the redesign's re.phone.request); questions are on the composer.
+            let requests = temporary?.requests ?? model.requests
+            let rows = Requests.group(temporary.map { t in
                 t.shown(model.ui.questions)
                     + model.outgoing.messages.filter(\.temporary).map { ChatRow.withFiles(key: "send:\($0.id)", item: $0) }
-            } ?? ChatModel.shown(places, earlier: earlier, loose: loose, importing: model.ui.status?.memoryImport)
+            } ?? ChatModel.shown(places, earlier: earlier, loose: [], importing: model.ui.status?.memoryImport), requests)
             let endDay = ChatModel.dayAt(rows, rows.count - 1)
             // the day he is looking at and the latest messages' day: the sticky label and the way back (PHN-662, 663)
             let shownDay = { (s: ListScroll) -> Int? in
                 s.topKey.flatMap { k in rows.firstIndex { $0.key == k } }.flatMap { ChatModel.dayAt(rows, $0) }
             }
+            // the question the composer carries: this chat's own (a temporary chat's are only its own)
+            let dock = earlier ? nil : dockedQuestion(model, model.ui.questions.filter { (temporary?.owns($0) ?? false) == (temporary != nil) })
             ZStack(alignment: .bottom) {
                 if temporary != nil {
                     // an empty temporary chat: how it ends, where its conversation will be
@@ -386,11 +536,11 @@ struct ChatView: View {
                         TemporaryEmpty(L.s("temporary_empty")).frame(maxHeight: .infinity).accessibilityIdentifier("temporary-empty")
                     }
                 } else if rows.isEmpty && model.ui.conversation == nil && model.ui.link?.phase == .online {
-                    // nothing stored yet and the first page on its way: the waiting look, never a blank screen (PHN-628)
-                    ChatWaiting(L.s("chat_loading")).frame(maxHeight: .infinity, alignment: .top)
+                    // nothing stored yet and the first page on its way: the chat's own shape, never a blank screen (PHN-628)
+                    ChatWaiting(L.s(model.ui.macLine == .slow ? "mac_slow" : "chat_loading")).frame(maxHeight: .infinity, alignment: .bottom)
                 }
                 // the one list every conversation on the phone uses (kb PHN-826): follows the end, the jump control, the
-                // keyboard; the chat adds its days, its question boxes and its toast
+                // keyboard; the chat adds its days, its slips and its toasts
                 FollowingList(end: rows.last.map { last in
                                   // his own message always goes to the end (PHN-628)
                                   let mine: Bool = { switch last { case .outbox, .withFiles: true; default: false } }()
@@ -400,12 +550,11 @@ struct ChatView: View {
                               // with the way to today always there, the end keeps room for it (kb PHN-698)
                               padding: EdgeInsets(top: 16, leading: 16, bottom: earlier ? 64 : 12, trailing: 16),
                               // the Chat tab tapped on today's chat: to its end (kb PHN-662; in the earlier days it goes
-                              // back to today, PHN-698); a notification's tap or the Tasks tab's row: the question's box
-                              // in view (kb PHN-770)
-                              // or a tap on a quote: the quoted message (kb APP-1146)
-                              toEnd: model.chatToEnd, reveal: model.chatReveal.map { ListReveal(id: $0.id, n: $0.n) },
-                              // an alert's toast takes room of its own at the end: the last rows rise above it (kb APP-1152)
-                              room: model.ui.alerts.isEmpty ? 0 : toastHeight,
+                              // back to today, PHN-698); a tap on a quote: the quoted message, or the slip that holds it
+                              // (kb APP-1146)
+                              toEnd: model.chatToEnd, reveal: reveal(rows),
+                              // the toasts take room of their own at the end: the last rows rise above them (kb APP-1152)
+                              room: model.ui.alerts.isEmpty && model.ui.note == nil ? 0 : toastHeight,
                               jump: { s in
                                   let jump = ChatJump.of(atEnd: s.atEnd, unseen: s.unseen, shownDay: shownDay(s), endDay: endDay, earlier: earlier)
                                   if jump == .none { return nil }
@@ -424,20 +573,23 @@ struct ChatView: View {
                                           .transition(.motionItem)
                                           .accessibilityIdentifier("sticky-day")
                                   }
-                                  // FERB's alerts float over the chat's foot as a toast (kb APP-1109), with room of
-                                  // their own at the list's end (kb APP-1152)
-                                  AlertToastView(model: model)
+                                  // FERB's notes and alerts float over the chat's foot as the one toast (kb APP-1109), with
+                                  // room of their own at the list's end (kb APP-1152)
+                                  FootToasts(model: model)
                                       .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { h in
                                           if h > 0 { toastHeight = h }
                                       }
                                       .padding(.horizontal, 16).padding(.bottom, 8)
                                       .frame(maxHeight: .infinity, alignment: .bottom)
+                                  Color.clear.frame(width: 0, height: 0)
+                                      .onChange(of: s.atEnd, initial: true) { _, end in atEnd = end }
                               }) {
                     ForEach(rows) { row in
                         // each row gets only what it draws: a streamed word re-evaluates its own row (kb PHN-714)
                         // a quotable bubble swipes to reply; his message shows what it quotes (kb APP-1146)
                         ChatRowView(model: model, row: row, today: todayDay, olderLoading: model.ui.busy.contains("older"),
-                                    reply: (temporary?.replies ?? model.replies)[row.key], lit: model.quoteLit == row.key).id(row.key)
+                                    reply: (temporary?.replies ?? model.replies)[row.key], lit: model.quoteLit == row.key,
+                                    replies: temporary?.replies ?? model.replies, quoteLit: model.quoteLit).id(row.key)
                             // only the earlier days load older pages; today's chat never does
                             .onAppear { if earlier, case .older(_, .available) = row { model.loadOlder() } }
                             .transition(.motionItem)  // a row that arrives rises in (kb PHN-624)
@@ -451,7 +603,8 @@ struct ChatView: View {
                 .environment(\.questions, model.ui.questions)
                 .environment(\.busy, model.ui.busy)
             }
-            Composer(model: model, placeholder: L.s("chat_placeholder"), picking: picking)
+            Composer(model: model, placeholder: L.s("chat_placeholder"), picking: picking, dock: dock,
+                     workRow: showsWorkRow(rows, temporary: temporary != nil), onStop: earlier ? nil : stopAction(temporary: temporary != nil))
                 .padding(.horizontal, 16).padding(.bottom, insets.bottom + 8)
         }
         .animation(FerbMotion.item.animation, value: statusLine?.0)
@@ -459,11 +612,38 @@ struct ChatView: View {
 
     private static func isDay(_ row: ChatRow) -> Bool { if case .day = row { return true } else { return false } }
 
-    /// The line under the tabs: the Mac can't be reached, or its unlock is on its way or slow (PHN-641). What needs the
-    /// owner is the card (PHN-649), never this line.
+    /// The row to bring into view: the asked one, or the slip that holds it (a row gathered into a slip has no place of
+    /// its own in the list).
+    private func reveal(_ rows: [ChatRow]) -> ListReveal? {
+        guard let r = model.chatReveal else { return nil }
+        if rows.contains(where: { $0.key == r.id }) { return ListReveal(id: r.id, n: r.n) }
+        let slip = Requests.entry(r.id) + ":slip"
+        if rows.contains(where: { $0.key == slip }) { return ListReveal(id: slip, n: r.n) }
+        return nil
+    }
+
+    /// The running work row shows while the work it names is out of sight (phonechat.workrow): he scrolled away from the
+    /// chat's newest slips, or a task runs that this chat holds no slip for (started elsewhere, a schedule's run).
+    private func showsWorkRow(_ rows: [ChatRow], temporary: Bool) -> Bool {
+        guard let r = temporary ? model.temporaryRunning : model.ui.running else { return false }
+        if !atEnd { return true }
+        let slips = Set(rows.compactMap { row -> String? in if case .slip(_, let s) = row { return s.request.taskId } else { return nil } })
+        return r.tasks.contains { t in t.taskId.map { !slips.contains($0) } ?? true }
+    }
+
+    /// The composer's Stop while FERB works: one running task opens its short view (its Stop asks first), several the
+    /// Tasks tab (Android's Main.kt, the same).
+    private func stopAction(temporary: Bool) -> (() -> Void)? {
+        guard let r = temporary ? model.temporaryRunning : model.ui.running, r.running else { return nil }
+        return {
+            let live = r.tasks.filter { !$0.paused && $0.taskId != nil }
+            if live.count == 1 { model.showTask(live[0].taskId) } else { model.choose(.tasks) }
+        }
+    }
+
     /// The line under the tabs: only what the top bar's connection control cannot say (kb PHN-756). The link's state is
-    /// the control's (PHN-751), and each message that waits says so in its own row ("Waiting for your Mac"), so the
-    /// line never speaks of the link. Left: the Mac's unlock once connected, and screen use.
+    /// the badge's (PHN-751), and each message that waits says so in its own row ("Waiting for your Mac"), so the line
+    /// never speaks of the link. Left: the Mac's unlock once connected, and screen use.
     private var statusLine: (String, StatusTone)? {
         // the Mac asleep in a brief Power Nap wake says so in its own words first (kb SENSE-430)
         if let line = MacAsleep.line(model.ui.status, model.ui.link) { return (line, .info) }
@@ -490,7 +670,11 @@ struct ChatRowView: View {
     /// quoted message just now.
     var reply: RowReply? = nil
     var lit = false
+    /// Every row's reply and the lit one: a slip draws the rows it holds with theirs.
+    var replies: [String: RowReply] = [:]
+    var quoteLit: String? = nil
     @Environment(\.skyInk) private var ink
+    @Environment(\.inSlip) private var inSlip
 
     /// Whatever FERB says or did sits on FERB's dark surface; the owner's own messages stay white (kb PHN-734).
     private var fromFerb: Bool {
@@ -509,54 +693,41 @@ struct ChatRowView: View {
     @ViewBuilder private var content: some View {
         switch row {
         case .owner(_, let text, let files, let note):
-            VStack(alignment: .trailing, spacing: 4) {
+            VStack(alignment: .trailing, spacing: 6) {
                 OwnerBubble(text, quote: reply?.quoting.map { quoteShown($0, model: model) })
+                // the files that went with it, a line each under his words (Android's Main.kt, the same)
                 ForEach(files, id: \.self) { f in
                     HStack(spacing: 6) {
                         FileIcon(name: f, width: 18)
-                        Text(f).type(13.5, .medium, ink.low).lineLimit(1)
+                        Text(f).font(.system(size: 13.5, weight: .medium)).foregroundStyle(ink.low).lineLimit(1)
                     }
                 }
-                if let note { Text(note).type(13.5, .medium, ink.low).padding(.horizontal, 6) }
+                if let note { StatusChip(note) }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         case .ferb(_, let text):
-            FerbBubble(text).frame(maxWidth: .infinity, alignment: .leading)
+            if inSlip { Text(text).phone(.body, .white).fixedSize(horizontal: false, vertical: true) } else { FerbBubble(text) }
         case .line(_, let text, let quotes, let live):
             VStack(alignment: .leading, spacing: 4) {
                 // the turn's live line: one line of its words, as FERB.app's LiveLineView, no time (kb APP-1156)
-                if live { Text(text).type(14.5, .medium, ink.low).lineLimit(1) } else { Text(text).type(14.5, .medium, ink.low) }
-                ForEach(quotes, id: \.self) { Text($0).type(14, .regular, ink.low) }
+                if live { PhoneLiveLine(text) } else { StatusChip(text) }
+                ForEach(quotes, id: \.self) { Text($0).phone(.note, PhoneTone.onFerbDim) }
             }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
-        // FERB.app's status words and notices under a reply: 10 points under its 12 (the phone's 16 scaled the same), grey,
-        // "Delivered, with parts not done" amber, on FERB's dark surface so either reads on any sky (kb PHN-773)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        // FERB.app's status words and notices under a reply: small on FERB's dark capsule, "Delivered, with parts not
+        // done" amber (kb PHN-773)
         case .small(_, let text, let amber):
-            Text(text).type(13.5, .medium, amber ? Ink.amber : Ink.onDark)
-                .padding(.horizontal, 10).padding(.vertical, 4).background(Ink.black, in: Capsule())
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
+            if inSlip {
+                Text(text).phone(.note, amber ? PhoneTone.amber : PhoneTone.onFerbDim).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                StatusChip(text, amber: amber).frame(maxWidth: .infinity, alignment: .leading)
+            }
         case .task(let t):
-            // each running part's own live picture (kb PHN-726; FERB.app's RowPreview), asked for while the card shows
-            let keys = t.taskId.map { task in t.watch.map { $0.map { Thumbnails.key(task, $0) } } } ?? []
-            // and each running step's under a waiting part (FERB.app's feederLines, APP-895)
-            let subKeys = t.taskId.map { task in t.subWatch.map { $0.map { $0.map { Thumbnails.key(task, $0) } } } } ?? []
-            let wanted = keys.compactMap { $0 } + subKeys.flatMap { $0.compactMap { $0 } }
-            // FERB.app's card (kb PHN-737): no buttons in it; a part's picture opens its short view, a running part with no
-            // picture its task's (Watch live and Stop are there), and View tasks is under the chat
-            PartsCard(headline: t.headline, progress: L.s("progress", t.done, t.total), parts: t.parts, tint: t.tint,
-                      status: t.status, footer: t.footer, footerLines: t.footerLines,
-                      watching: keys.map { $0 != nil }, pictures: keys.map { $0.flatMap { model.thumbnails.pictures[$0] } },
-                      onPicture: { i in if i < t.watch.count { model.showTask(t.taskId, worker: t.watch[i]) } },
-                      onPart: { _ in model.showTask(t.taskId, worker: nil) },
-                      subWatching: subKeys.map { $0.map { $0 != nil } },
-                      subPictures: subKeys.map { $0.map { $0.flatMap { model.thumbnails.pictures[$0] } } },
-                      onSubPicture: { i, j in
-                          if i < t.subWatch.count, j < t.subWatch[i].count { model.showTask(t.taskId, worker: t.subWatch[i][j]) }
-                      },
-                      more: L.s("show_more"), less: L.s("show_less"))
-                .onAppear { model.rowPictures(t.key, wanted) }
-                .onChange(of: wanted) { _, now in model.rowPictures(t.key, now) }
-                .onDisappear { model.rowPictures(t.key, []) }
+            // a task this chat holds no slip for (a reply's): its own slip, as the request's
+            TaskSlip(model: model, task: t)
+        case .slip(_, let slip):
+            SlipView(model: model, slip: slip, today: today, replies: replies, quoteLit: quoteLit)
         case .rich(let key, let blocks, let copy, let tail, let fold):
             FerbRichBubble(copy: copy) {
                 RichBlocksView(blocks, look: .onBlack, key: key, fold: fold, more: L.s("show_all"), less: L.s("show_less"),
@@ -567,7 +738,7 @@ struct ChatRowView: View {
         case .notice(let key, let text, let quotes, let ui):
             NoticeRow(key: key, text: text, quotes: quotes, ui: ui, onReview: { model.openReview() })
         case .results(_, let cards):
-            VStack(spacing: 8) { ForEach(Array(cards.enumerated()), id: \.offset) { _, c in ResultCardView(c) } }.padding(.trailing, 28)
+            VStack(spacing: 8) { ForEach(Array(cards.enumerated()), id: \.offset) { _, c in ResultCardView(c) } }.padding(.trailing, inSlip ? 0 : 28)
         case .cards(_, let cards):
             Card {
                 ForEach(Array(cards.enumerated()), id: \.offset) { i, c in
@@ -582,18 +753,13 @@ struct ChatRowView: View {
                 }
             }
         case .typing:
-            // FERB has his message and is on it: never a silent screen (kb PHN-628); no words under the dots (kb APP-1156)
-            HStack(spacing: 10) {
-                // the dots' own width (they fill the row's width when alone), so the words sit beside them
-                TypingDots().fixedSize()
-                Text(L.s("chat_thinking")).type(14, .medium, ink.low)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // FERB has his message and is on it: never a silent screen (kb PHN-628); only the dots (kb APP-1156)
+            TypingDots()
         case .day(_, let day):
             DayDivider(dayLabel(day, today: today))
-        // FERB.app's question card in the chat, answered in place (kb PHN-770)
-        case .asking(_, let id, let title, let reason, _):
-            QuestionBox(model: model, approvalId: id, title: title, reason: reason)
+        // a question the chat holds: on the composer now (the redesign's re.phone.request); nothing in the scroll
+        case .asking:
+            EmptyView()
         case .outbox(_, let o):
             OutboxRow(model: model, item: o)
         case .withFiles(_, let m):
@@ -609,20 +775,110 @@ struct ChatRowView: View {
             .accessibilityIdentifier("memory-import")
         case .older(_, let state):
             if case .needsBetterPath = state {
-                Text(L.s("older_needs_better_path")).type(14, .medium, ink.low).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
+                StatusChip(L.s("older_needs_better_path")).frame(maxWidth: .infinity)
             } else if olderLoading {
-                // earlier messages on their way: a small turning mark at the top (kb PHN-628)
-                HStack(spacing: 8) {
-                    Spinner(size: 14)
-                    Text(L.s("chat_older_loading")).type(14, .medium, ink.low)
-                }
-                .frame(maxWidth: .infinity).padding(.vertical, 8)
+                // earlier messages on their way: a small loader at the top, no button (kb PHN-628, APP-806)
+                StatusChip(L.s("chat_older_loading"), mark: .working).frame(maxWidth: .infinity).padding(.vertical, 4)
             } else {
-                Button { model.loadOlder() } label: {
-                    Text(L.s("older_available")).type(14, .medium, ink.low).frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(.horizontal, 6).padding(.vertical, 8)
+                EarlierLink(L.s("older_available")) { model.loadOlder() }.padding(.vertical, 4)
             }
+        }
+    }
+}
+
+/// One request as one slip (the redesign's re.phone.request, re.phone.parts; kb APP-1161): its name, where it stands,
+/// its parts or its live line with its picture, what it came to, the sites and the small lines at its foot. Its pictures
+/// are asked for while it shows (FERB.app's RowPreview, the work row's own rules: unlocked, in front, not on the shared
+/// relay); a part's picture opens its short view, a running part with no picture its task's (Watch live and Stop).
+struct SlipView: View {
+    @Bindable var model: AppModel
+    let slip: SlipRow
+    let today: Int
+    var replies: [String: RowReply] = [:]
+    var quoteLit: String? = nil
+
+    var body: some View {
+        let t = slip.anyTask
+        let taskId = slip.request.taskId ?? t?.taskId
+        // each running part's own live picture (kb PHN-726), and each running step's under a waiting part (APP-895)
+        let keys = (slip.task.flatMap { c in c.taskId.map { task in c.watch.map { $0.map { Thumbnails.key(task, $0) } } } }) ?? []
+        let subKeys = (slip.task.flatMap { c in c.taskId.map { task in c.subWatch.map { $0.map { $0.map { Thumbnails.key(task, $0) } } } } }) ?? []
+        // the request's own picture while one part works (its live line's, the work row's picture)
+        let own = slip.task == nil && slip.state.isWorking ? taskId : nil
+        let wanted = keys.compactMap { $0 } + subKeys.flatMap { $0.compactMap { $0 } } + [own].compactMap { $0 }
+        let sites = slip.outcome.flatMap { row -> [String] in if case .answer(_, let a) = row { return a.sites } else { return [] } }
+        let parts = slip.task?.parts ?? []
+        // the head of a finished request whose parts are not all done: "1 of 3 done" (the parts done by their kind,
+        // Android's Slips.kt the same), never the tick
+        let done = parts.filter { $0.kind == .done }.count
+        PhoneSlip(slip.request.title.isEmpty ? (t?.headline ?? "") : slip.request.title, state: slip.state, words: Self.words,
+                  hasParts: slip.task != nil,
+                  partsNotDone: slip.state == .done && slip.task != nil && done < parts.count ? (done, parts.count) : nil,
+                  hasFoot: !sites.isEmpty || !slip.foot.isEmpty) {
+            if let own { LiveCircle(picture: model.thumbnails.pictures[own]).pressable({ model.showTask(own, worker: nil) }, label: L.s("work_view_tasks")) }
+        } parts: {
+            if let c = slip.task {
+                PhonePartsList(parts: c.parts, cooled: { if case .paused = slip.state { return true } else { return false } }(),
+                               watching: keys.map { $0 != nil }, pictures: keys.map { $0.flatMap { model.thumbnails.pictures[$0] } },
+                               subWatching: subKeys.map { $0.map { $0 != nil } },
+                               subPictures: subKeys.map { $0.map { $0.flatMap { model.thumbnails.pictures[$0] } } },
+                               onPicture: { i in if i < c.watch.count { model.showTask(c.taskId, worker: c.watch[i]) } },
+                               onPart: { _ in model.showTask(c.taskId, worker: nil) },
+                               onSubPicture: { i, j in
+                                   if i < c.subWatch.count, j < c.subWatch[i].count { model.showTask(c.taskId, worker: c.subWatch[i][j]) }
+                               },
+                               more: L.s("show_more"), less: L.s("show_less"),
+                               doneFold: { n, titles in L.s("slip_done_fold", n, titles) })
+            }
+        } outcome: {
+            if slip.typing { TypingDots() }
+            ForEach(slip.outcome, id: \.key) { row in
+                ChatRowView(model: model, row: row, today: today, olderLoading: false, reply: replies[row.key], lit: quoteLit == row.key)
+            }
+        } foot: {
+            if !sites.isEmpty { SlipSites(sites: sites, onOpen: { h in if let u = Present.siteLink(h) { UIApplication.shared.open(u) } },
+                                          onAll: { if let a = slip.outcome.first(where: { if case .answer = $0 { return true } else { return false } }) { model.show(.sites(row: a.key)) } }) }
+            Spacer(minLength: 0)
+            if !slip.foot.isEmpty {
+                VStack(alignment: .trailing, spacing: 2) {
+                    ForEach(slip.foot, id: \.key) { row in
+                        if case .small(_, let text, let amber) = row {
+                            Text(text).phone(.note, amber ? PhoneTone.amber : PhoneTone.onFerbDim).multilineTextAlignment(.trailing)
+                        }
+                    }
+                }
+            }
+        }
+        .environment(\.inSlip, true)
+        .onAppear { model.rowPictures(slip.request.entry, wanted) }
+        .onChange(of: wanted) { _, now in model.rowPictures(slip.request.entry, now) }
+        .onDisappear { model.rowPictures(slip.request.entry, []) }
+    }
+
+    /// The slip's words from the catalog.
+    static var words: SlipWords {
+        SlipWords(waiting: L.s("tasks_waiting"), paused: L.s("slip_paused"), updated: L.s("slip_updated"), failed: L.s("slip_failed"),
+                  stopped: L.s("slip_stopped"), unfinished: L.s("slip_unfinished"),
+                  count: { L.s("progress", $0, $1) }, partsDone: { L.s("slip_parts_done", $0, $1) },
+                  more: L.s("show_more"), less: L.s("show_less"))
+    }
+}
+
+/// A task row the chat holds no request for (a later reply's card): drawn as its own slip.
+struct TaskSlip: View {
+    @Bindable var model: AppModel
+    let task: ChatTask
+    var body: some View {
+        let state: SlipState = task.live ? .working(done: task.done, total: task.total, line: task.status) : .done
+        PhoneSlip(task.headline, state: state, words: SlipView.words, hasParts: true) {
+            EmptyView()
+        } parts: {
+            PhonePartsList(parts: task.parts, onPart: { _ in model.showTask(task.taskId, worker: nil) },
+                           more: L.s("show_more"), less: L.s("show_less"))
+        } outcome: {
+            EmptyView()
+        } foot: {
+            EmptyView()
         }
     }
 }
@@ -667,32 +923,44 @@ struct TaskFileRow: View {
 
 extension URL: @retroactive Identifiable { public var id: String { absoluteString } }
 
-/// A message in the outbox (PHN-401): the owner's bubble, faded until it is sent, with what it waits for and Cancel.
+/// A message in the outbox (PHN-401; the redesign's phonechat.owner): his bubble at once, a little dim until it is sent,
+/// and under it on FERB's small dark capsule what it waits for (the spinner while it goes), with the one thing he can do
+/// about it: Cancel, or Remove and the red-soft words when it failed.
 struct OutboxRow: View {
     @Bindable var model: AppModel
     let item: OutboxItem
-    @Environment(\.skyInk) private var ink
 
     var body: some View {
         let failed = item.state == "failed"
-        let status: String = failed ? L.s("outbox_failed", item.reason ?? "")
-            : item.state == "sending" ? L.s("outbox_sending")
+        let sending = item.state == "sending"
+        // never the refusal's raw words (ORCH-789): "Not sent", and Try again beside Remove (APP-1165)
+        let status: String = failed ? L.s("outbox_not_sent")
+            : sending ? L.s("outbox_sending")
             // the Mac asleep (insomnia mode was on, APP-981, or it said so, SENSE-430) says so; else what it waits for
             : L.s(MacAsleep.waitingLine(item.waitingFor, asleep: MacAsleep.waiting(model.ui.status, model.ui.link, lost: model.ui.linkLost)))
-        VStack(alignment: .trailing, spacing: 4) {
+        VStack(alignment: .trailing, spacing: 6) {
             // the quote keeps the sent message's colour: only the waiting words are dimmed (owner, 2026-11-28)
             if let q = item.replyTo { SentQuote(quoteShown(q, model: model)) }
             OwnerBubble(item.text).opacity(failed ? 1 : 0.7)
-            HStack(spacing: 12) {
-                Text(status).type(13.5, .medium, failed ? Ink.red : ink.low).frame(maxWidth: 240, alignment: .trailing)
-                if item.state != "sending" {
-                    Button { model.cancelOutbox(item.id) } label: {
-                        Text(L.s(failed ? "outbox_remove" : "outbox_cancel")).type(13.5, .semibold, ink.top)
-                    }
-                    .frame(minHeight: 44)
+            HStack(spacing: 6) {
+                HStack(spacing: 7) {
+                    Text(status).phone(.status, failed ? Lamps.redSoft : PhoneTone.onFerbDim).fixedSize(horizontal: false, vertical: true)
+                    if sending { Spin(size: 11, color: PhoneTone.onFerbDim) }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .ferbBackground(radius: 16)
+                .frame(maxWidth: 260, alignment: .trailing)
+                .accessibilityAddTraits(.updatesFrequently)
+                if failed {
+                    // what the Mac didn't take goes again as a new message (APP-1165); its working state while it goes
+                    let retrying = model.ui.busy.contains("cancel:\(item.id)")
+                    MiniPill(L.s("try_again"), primary: true, phase: retrying ? .working(L.s("try_again")) : .idle) { model.retryOutbox(item) }
+                        .accessibilityIdentifier("outbox-retry")
+                }
+                if !sending {
+                    MiniPill(L.s(failed ? "outbox_remove" : "outbox_cancel")) { _ = model.ask(.removeUnsent(id: item.id)) }
                 }
             }
-            .padding(.horizontal, 6)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
@@ -709,14 +977,21 @@ struct TasksView: View {
         let asking = L.s("question_default_title")
         let groups = [(L.s("tasks_waiting"), w.waiting), (L.s("tasks_running"), w.running), (L.s("tasks_earlier"), Array(w.earlier.prefix(30)))]
             .filter { !$0.1.isEmpty }
+        let online = model.ui.link?.phase == .online
         TasksPage(groups: groups.map { label, items in
             WorkGroup(label: label, rows: items.map {
                 WorkRow(kind: $0.kind, title: $0.title.isEmpty ? asking : $0.title, detail: $0.detail,
-                        value: $0.progress.map { L.s("progress", $0.done, $0.total) })
+                        done: $0.progress?.done, total: $0.progress?.total)
             })
         }, waiting: nil, onTab: { model.choose($0) }, onProfile: { model.show(.profile) },
         onRow: { g, r in if g < groups.count, r < groups[g].1.count { open(model, groups[g].1[r]) } },
-        empty: AnyView(Text(L.s("tasks_empty")).type(15.5, .medium, ink.low).padding(.horizontal, 8).padding(.top, 22)))
+        empty: AnyView(SkyNote(L.s("tasks_empty")).padding(.top, 22)),
+        waitingGroup: w.waiting.isEmpty ? nil : 0,
+        // the Mac's list on its way, nothing known yet: rows in the shape of tasks (never "Nothing yet" too early)
+        loading: online && model.ui.macTasks == nil && model.ui.conversation == nil,
+        // the Mac out of reach: the list is what the phone last heard, and says so (phonemore.tasks)
+        note: model.ui.linkLost && !groups.isEmpty ? L.s("tasks_last_heard") : nil,
+        count: { L.s("progress", $0, $1) })
     }
 }
 
@@ -729,26 +1004,36 @@ struct MacView: View {
     var body: some View {
         let l = model.ui.link
         let online = l?.phase == .online
-        let kind: LinkKind = !online ? .search : (l?.path == .direct ? .direct : .relay)
+        // out of reach keeps the Mac, dimmed, with its amber mark: never the dashed "not paired yet" (phonemore.mac)
+        let kind: LinkKind = online ? (l?.path == .direct ? .direct : l?.path == .ownRelay ? .ownRelay : .relay)
+            : l?.phase == .connecting ? .connecting : .offline
         // the Mac's own name once it told it (kept by the library), else the lab's "Your Mac"
         let name = model.ui.mac?.name ?? L.s("mac_name")
         let status: String? = {
             if online, l?.path == .ownRelay { return L.s("mac_own_relay") }
             if online { return nil }   // the lab's own words: "Connected directly", "Through the shared relay"
             if l?.phase == .connecting { return L.s("mac_connecting") }
-            if let s = l?.retryInS { return L.s("mac_retry_in", Int(s)) }
+            // between tries no countdown (the redesign's phonemore.mac; APP-1156: no timers)
+            if l?.retryInS != nil { return L.s("mac_retry_soon") }
             return L.s("mac_offline")
         }()
+        let stopped = model.ui.status?.stopped == true
+        // FERB on the Mac is stopped: the row says so instead of offering to stop again. With the Mac in reach the phone
+        // lifts the stop itself, so the row says only that, beside Let FERB work again; out of reach it keeps the Mac's
+        // words (the lab's) and offers nothing (APP-1165)
+        let stoppedRow: (title: String, detail: String?)? = !stopped ? nil
+            : online ? (L.s("mac_stopped_row"), nil) : (L.s("mac_stopped_title"), L.s("mac_stopped_line"))
         let note: String? = {
-            if model.ui.status?.stopped == true { return L.s("mac_stopped") }
-            if case .ownFallback(let p) = l?.relay { return p?.detail ?? L.s("mac_own_fallback") }
+            // the phone's own words: the link's carry its raw reason in brackets (ORCH-789)
+            if case .ownFallback = l?.relay { return L.s("mac_own_fallback") }
             if l?.macOlder == true { return L.s("mac_mac_older") }
             if l?.macNewer == true { return L.s("mac_mac_newer") }
-            if !online { return l?.problem?.detail }
+            // out of reach: what would bring it back ("Open FERB on the Mac"), never the link's raw reason (ORCH-789)
+            if !online { return l?.problem?.allow.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } }
             return nil
         }()
         MacPage(link: kind, macName: name, ownRelay: l?.ownRelayUrl.map(hostOf), settingsDetail: L.s("mac_settings_detail").replacingOccurrences(of: "%@", with: Words.bioName),
-                status: status, note: note, name: online ? nil : name, waiting: waiting,
+                status: status, note: note, name: name, waiting: waiting,
                 onTab: { model.choose($0) }, onProfile: { model.show(.profile) },
                 onLink: { if online, l?.path == .publicRelay { model.show(.relay) } },
                 onOwnRelay: { model.show(.ownRelay) }, onSettings: { model.openSettings() },
@@ -756,7 +1041,17 @@ struct MacView: View {
                 notice: macNotices,
                 // Terminal (HAND-730, PHN-857): while the phone library and the Mac's FERB carry terminals
                 terminal: model.terminalShown ? (L.s("terminal_title"), L.bio("terminal_row_detail")) : nil,
-                onTerminal: { model.openTerminal() })
+                onTerminal: { model.openTerminal() },
+                stopped: stoppedRow,
+                noteAttention: note != nil && online,
+                relayRow: online && l?.path == .publicRelay ? (L.s("conn_shared"), L.s("mac_relay_row")) : nil,
+                unreachable: online ? nil : L.s("mac_stop_needs_mac"),
+                terminalOpening: model.ui.busy.contains("terminal"),
+                // out of reach and not dialling now: Try again dials at once, as the connection sheet's (APP-1165, PHN-752)
+                noteAction: !online && l?.phase != .connecting ? L.s("try_again") : nil, onNoteAction: { model.retryLink() },
+                // FERB stopped and the Mac in reach: Let FERB work again, signed, on his own press (APP-1165)
+                liftStop: stopped && online ? L.s("mac_lift_stop") : nil, onLiftStop: { model.liftStop() },
+                lifting: model.ui.busy.contains("lift-stop"))
     }
 }
 
@@ -773,17 +1068,17 @@ extension MacView {
     }
 }
 
-/// FERB may use the Mac's screen until the owner is back (PHN-611): the line and "Ask me again".
+/// FERB may use the Mac's screen until the owner is back (PHN-611): the line and "Ask me again", on FERB's dark card
+/// (the redesign's phonemore.mac.cards).
 struct ScreenUseCard: View {
     @Bindable var model: AppModel
     var body: some View {
-        Card(padding: 16) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(L.s("screen_use_active")).type(15.5, .medium, Ink.black).frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.updatesFrequently)
-                Pill(title: L.s("screen_use_end"), kind: .grey, height: 44,
-                     onClick: model.ui.busy.contains("screen-use") ? nil : { model.endScreenUse() })
-            }
+        FerbCard(padding: 18) {
+            Text(L.s("screen_use_active")).phone(.strong, .white).frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.updatesFrequently)
+            VerbPill(L.s("screen_use_end"), look: .main, phase: model.ui.busy.contains("screen-use") ? .working(L.s("screen_use_end")) : .idle,
+                     action: { model.endScreenUse() })
         }
         .padding(.horizontal, 16).padding(.bottom, 12)
     }
@@ -797,9 +1092,10 @@ func hostOf(_ url: String) -> String {
 }
 
 /// Update fingerprint (PHN-849; owner 2026-11-28): this phone's Face ID / Touch ID changed, so the Mac can't use its
-/// key; chat goes on. The lab's white card in MacNeedCard's place: what happened and where on the Mac to turn checks
-/// back on, with the scanner's button (and why the last try didn't work); while the Mac asks the owner, the six digits
-/// to compare, as the pairing's code page shows them. Never the pairing pages.
+/// key; chat goes on. The redesign's phonechat.fingerprint (its NeedCard, PHN-645): a short title, what happened and
+/// where on the Mac to turn checks back on, the update's problem on a light wash in the card's white ink, and one white
+/// button, Scan the code, that is its own progress while the phone reaches the Mac; while the Mac asks the owner, FERB's
+/// card with the six digits and "Waiting for your Mac" with the spinner after it. Never the pairing pages.
 struct FingerprintCard: View {
     let step: FingerprintStep
     let busy: Bool
@@ -807,54 +1103,59 @@ struct FingerprintCard: View {
     let onScan: () -> Void
 
     var body: some View {
-        Card(padding: 16) {
-            VStack(alignment: .leading, spacing: 10) {
-                switch step {
-                case .changed(let problem):
-                    Text(L.bio("fingerprint_changed", bio))
-                        .type(15, .regular, Ink.detail).fixedSize(horizontal: false, vertical: true)
+        Group {
+            switch step {
+            case .changed(let problem):
+                FerbCard(.asking, padding: 18) {
+                    Text(Self.title(bio)).phone(.heading, .white).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(L.bio("fingerprint_changed", bio)).phone(.note, CardTint.asking.phoneInkDim).fixedSize(horizontal: false, vertical: true)
                     if let problem {
-                        Text(problem.text).type(15, .regular, Ink.red).fixedSize(horizontal: false, vertical: true)
+                        Text(problem.text).phone(.note, .white).fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 12).padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.white.opacity(0.08), in: PhoneRadius.shape(PhoneRadius.chip))
                             .accessibilityAddTraits(.updatesFrequently)
                     }
-                    Pill(title: L.s("scan_title"), kind: .black, symbol: "qrcode.viewfinder", onClick: busy ? nil : onScan)
-                case .waiting(let code?):
-                    Text(L.s("fingerprint_compare"))
-                        .type(15, .regular, Ink.detail).fixedSize(horizontal: false, vertical: true)
-                    PairingCode(code).padding(.vertical, 6)
-                    waiting(L.s("fingerprint_waiting"))
-                case .waiting(nil):
-                    waiting(L.s("pair_reaching"))
+                    PhonePill(L.s("scan_title"), symbol: busy ? nil : "qrcode.viewfinder", look: .white,
+                              phase: busy ? .working(L.s("pair_reaching")) : .idle, height: 48, action: onScan)
+                        .padding(.top, 2)
+                }
+            case .waiting(let code?):
+                FerbCard(padding: 18) {
+                    Text(L.s("fingerprint_compare")).phone(.note, PhoneTone.onFerbDim).fixedSize(horizontal: false, vertical: true)
+                    PairingCode(code).padding(.vertical, 4)
+                    StatusChip(L.s("fingerprint_waiting"), mark: .working).frame(maxWidth: .infinity)
+                }
+            case .waiting(nil):
+                FerbCard(padding: 18) {
+                    StatusChip(L.s("pair_reaching"), mark: .working).frame(maxWidth: .infinity)
                 }
             }
         }
         .accessibilityIdentifier("fingerprint-card")
     }
 
-    private func waiting(_ text: String) -> some View {
-        HStack(spacing: 10) {
-            Mark(kind: .running, size: 20)
-            Text(text).type(15, .regular, Ink.detail).accessibilityAddTraits(.updatesFrequently)
-        }
-        .frame(maxWidth: .infinity)
+    /// "Face ID checks are off": the phone's own kind, starting the line with a capital.
+    static func title(_ bio: Biometry) -> String {
+        let t = L.bio("fingerprint_changed_title", bio)
+        return t.prefix(1).uppercased() + t.dropFirst()
     }
 }
 
-/// The Mac's side needs the owner's Face ID once (kb PHN-649; Android's MacNeedCard): the lab's white card with what
-/// happened in plain words and one button, never a line to find.
+/// The Mac's side needs the owner's Face ID once (kb PHN-649, PHN-645: a clear card with one button, never a line to
+/// find): FERB's dark card with what happened in plain words and one button that becomes its own progress.
 struct MacNeedCard: View {
     let need: MacNeed
     let busy: Bool
     let onUnlock: () -> Void
 
     var body: some View {
-        Card(padding: 16) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(L.s("mac_needs_title")).type(17, .semibold)
-                Text(Self.words(need))
-                    .type(15, .regular, Ink.detail).fixedSize(horizontal: false, vertical: true)
-                Pill(title: L.s("mac_needs_unlock"), kind: .black, symbol: Words.bioSymbol, onClick: busy ? nil : onUnlock)
-            }
+        FerbCard(padding: 18) {
+            Text(L.s("mac_needs_title")).phone(.heading, .white)
+            Text(Self.words(need)).phone(.note, PhoneTone.onFerbDim).fixedSize(horizontal: false, vertical: true)
+            VerbPill(L.s("mac_needs_unlock"), symbol: Words.bioSymbol, look: .main, phase: busy ? .working(L.s("mac_opening")) : .idle, grows: true,
+                     action: onUnlock)
         }
         .padding(.horizontal, 16).padding(.top, 12)
     }
@@ -896,17 +1197,19 @@ struct WithFilesRow: View {
         case .sending: break
         case .waitingPath:
             if !m.text.trimmingCharacters(in: .whitespaces).isEmpty { actions.append((L.s("send_text_only"), { model.sendTextOnly(m.id) })) }
-            actions.append((L.s("outbox_remove"), { model.removeSending(m.id) }))
+            actions.append((L.s("outbox_remove"), { _ = model.ask(.removeSending(id: m.id)) }))
         case .stopped, .closed:
-            actions = [(L.s("send_try_again"), { model.retrySending(m.id) }), (L.s("outbox_remove"), { model.removeSending(m.id) })]
+            actions = [(L.s("send_try_again"), { model.retrySending(m.id) }), (L.s("outbox_remove"), { _ = model.ask(.removeSending(id: m.id)) })]
         case .failed:
             if m.note?.key != "send_files_gone" { actions.append((L.s("send_try_again"), { model.retrySending(m.id) })) }
-            actions.append((L.s("outbox_remove"), { model.removeSending(m.id) }))
-        case .waitingLink, .locked: actions = [(L.s("outbox_remove"), { model.removeSending(m.id) })]
+            actions.append((L.s("outbox_remove"), { _ = model.ask(.removeSending(id: m.id)) }))
+        case .waitingLink, .locked: actions = [(L.s("outbox_remove"), { _ = model.ask(.removeSending(id: m.id)) })]
         }
         return FilesMessage(files: m.chips.map { (name: $0.name, detail: ByteCountFormatter.string(fromByteCount: $0.size, countStyle: .file),
                                                     thumbnail: Thumbnail.of($0.path, $0.name)) },
-                            text: m.text, status: status, bad: bad, actions: actions, quote: m.replyTo.map { quoteShown($0, model: model) })
+                            text: m.text, status: m.phase == .uploading ? L.s("send_progress", Int(m.fraction * 100)) : status, bad: bad,
+                            actions: actions, quiet: [L.s("outbox_remove"), L.s("outbox_cancel")], quote: m.replyTo.map { quoteShown($0, model: model) },
+                            working: m.phase == .sending || m.phase == .uploading, fraction: m.phase == .uploading ? m.fraction : nil)
             .accessibilityIdentifier("sending")
     }
 }
@@ -933,10 +1236,11 @@ enum Thumbnail {
 }
 
 
-/// FERB's alerts as a toast (kb APP-1105, APP-1109; FERB.app ChatBody.swift AlertToastView; Android ui/Main.kt AlertToast):
-/// the newest one rises in with its words, and on their first line "N alerts" (when more wait) and ×. It leaves by itself
-/// after six seconds in front of him (the model puts it away on every device) unless the stack is open or his finger is
-/// on it. "N alerts" opens the stack: every waiting alert, older ones above, each with its own ×; tapping it again closes.
+/// FERB's alerts as the one toast (kb APP-1105, APP-1109; the redesign's phone.toast and phonechat.toasts; FERB.app
+/// ChatBody.swift AlertToastView; Android ui/Main.kt AlertToast): the newest one rises in with the amber lamp and its
+/// words, "N alerts" (when more wait) and ×. It leaves by itself after six seconds in front of him (the model puts it
+/// away on every device) unless the stack is open or his finger is on it. "N alerts" opens the stack: every waiting
+/// alert, each with its own ×; tapping it again closes.
 struct AlertToastView: View {
     @Bindable var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduce
@@ -946,49 +1250,28 @@ struct AlertToastView: View {
         let open = model.ui.alertsOpen && alerts.count > 1
         ZStack {
             if let newest = alerts.last {
-                VStack(spacing: 10) {
-                    if open { ForEach(alerts.dropLast(), id: \.id) { row($0, count: 0, open: true) } }
-                    row(newest, count: alerts.count > 1 ? alerts.count : 0, open: open)
+                VStack(spacing: 8) {
+                    if open {
+                        ForEach(alerts.dropLast(), id: \.id) { a in
+                            PhoneToast(a.text, kind: .alert(1), dismissLabel: L.s("alert_dismiss"), onDismiss: { model.dismissAlert(a.id) }, lines: 4)
+                                .accessibilityIdentifier("alert-row")
+                        }
+                    }
+                    PhoneToast(newest.text, kind: .alert(alerts.count),
+                               countLabel: alerts.count > 1 ? L.s("alerts_count", alerts.count) : nil,
+                               onCount: { model.toggleAlerts() },
+                               dismissLabel: L.s("alert_dismiss"), onDismiss: { model.dismissAlert(newest.id) }, lines: open ? 4 : 2)
+                        .accessibilityIdentifier("alert-row")
                 }
-                .padding(.horizontal, 12).padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Ink.darkFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
                 .simultaneousGesture(DragGesture(minimumDistance: 0)
                     .onChanged { _ in model.holdAlert(true) }.onEnded { _ in model.holdAlert(false) })
-                .transition(reduce ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .transition(reduce ? .opacity : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("alert-toast")
             }
         }
-        .animation(reduce ? .easeInOut(duration: 0.2) : .spring(response: 0.4, dampingFraction: 0.8), value: alerts.map(\.id))
-        .animation(reduce ? .easeInOut(duration: 0.2) : .spring(response: 0.35, dampingFraction: 1), value: open)
-    }
-
-    /// One alert: the mark, its words, and on their first line the count (on the newest, with more waiting) and ×.
-    private func row(_ alert: StatusAlert, count: Int, open: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "exclamationmark.circle").font(.system(size: 13)).foregroundStyle(Ink.amber)
-            Text(alert.text).type(13.5, .regular, .white).lineLimit(open ? 4 : 2).frame(maxWidth: .infinity, alignment: .leading)
-            if count > 1 {
-                Button { model.toggleAlerts() } label: {
-                    HStack(spacing: 3) {
-                        Text(L.s("alerts_count", count)).type(12, .medium, Ink.onDark)
-                        Image(systemName: open ? "chevron.down" : "chevron.up").font(.system(size: 9, weight: .semibold)).foregroundStyle(Ink.onDark)
-                    }
-                    .padding(.horizontal, 8).padding(.vertical, 2)
-                    .background(Tone.fill2, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(open ? L.s("alerts_fewer") : L.s("alerts_all", count))
-                .accessibilityIdentifier("alert-count")
-            }
-            Button { model.dismissAlert(alert.id) } label: {
-                Image(systemName: "xmark").font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.onDark).frame(width: 22, height: 22)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(L.s("alert_dismiss"))
-        }
-        .accessibilityIdentifier("alert-row")
+        .animation(reduce ? FerbMotion.reduced.animation : FerbMotion.enter.animation, value: alerts.map(\.id))
+        .animation(reduce ? FerbMotion.reduced.animation : KitMotion.move, value: open)
     }
 }
 
@@ -1023,9 +1306,11 @@ struct AnswerRow: View {
     let a: AnswerUi
     @State private var details = false
     @Environment(\.openURL) private var openURL
+    /// In a slip the sites are at its foot, and the cards sit straight on it.
+    @Environment(\.inSlip) private var inSlip
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(a.above.enumerated()), id: \.offset) { _, c in ResultCardView(c).padding(.trailing, 28) }
+            ForEach(Array(a.above.enumerated()), id: \.offset) { _, c in ResultCardView(c).padding(.trailing, inSlip ? 0 : 28) }
             if a.bubble {
                 FerbRichBubble(copy: a.copy) {
                     let tail = a.gaps.map { (GapLines.label + " " + $0, true) }
@@ -1048,9 +1333,9 @@ struct AnswerRow: View {
                             ResultCardView(c)
                         }
                     }
-                }.padding(.trailing, 28)
+                }.padding(.trailing, inSlip ? 0 : 28)
             }
-            if !a.sites.isEmpty {
+            if !a.sites.isEmpty && !inSlip {
                 SitesChip(sites: a.sites, onOpen: { h in if let u = Present.siteLink(h) { openURL(u) } }, onAll: { model.show(.sites(row: key)) })
             }
             if !a.files.isEmpty {
@@ -1064,9 +1349,47 @@ struct AnswerRow: View {
                         }
                     }
                 }
-                .padding(.trailing, 28)
+                .padding(.trailing, inSlip ? 0 : 28)
+            }
+            // what FERB offers to fix it (APP-1165), whatever the answer's status: buttons, never only words
+            if let fix = a.fix { FixButtons(model: model, place: key, fix: fix).padding(.trailing, inSlip ? 0 : 28) }
+        }
+    }
+}
+
+/// A fix's buttons (APP-1165; the fix contract; Android's ui/Fix.kt), under what it fixes: each in FERB's own words, Try
+/// again in the phone's, wrapping when they don't fit. The pressed one says it is working (its words and the spinner)
+/// and the others wait for it (PHN-655, PHN-656); one that opened something on the Mac shows its tick a moment. Under
+/// them, where they act: "Opens on your Mac", or that restarting FERB is done on the Mac (no button: the phone can't).
+/// `place`: whose fix it is (one at a time per place); `look`: the first button's (white on FERB's dark in the chat,
+/// black on a white card: `onPaper`).
+struct FixButtons: View {
+    @Bindable var model: AppModel
+    let place: String
+    let fix: FixShown
+    var look: VerbLook = .main
+    var second: VerbLook = .quiet
+    var onPaper = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !fix.buttons.isEmpty {
+                ReviewFlow(spacing: 8) {
+                    ForEach(Array(fix.buttons.enumerated()), id: \.offset) { i, b in
+                        VerbPill(b.words, look: i == 0 ? look : second, phase: model.fixPhase(place, i, b)) {
+                            model.fix(b, at: place, index: i)
+                        }
+                        .accessibilityIdentifier("fix:\(place):\(i)")
+                    }
+                }
+            }
+            // on a white card the line is the card's grey words; in the chat, FERB's small status on its dark
+            if let line = fix.line ?? (fix.onMac ? L.s("fix_on_mac") : nil) {
+                if onPaper { Text(line).phone(.note, Ink.detail).fixedSize(horizontal: false, vertical: true) } else { StatusChip(line) }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("fix:\(place)")
     }
 }
 
@@ -1079,9 +1402,10 @@ struct NoticeRow: View {
     let ui: NoticeUi
     /// MEM-485: the day's note's Review (the list in a sheet); FERB.app's other pages the phone doesn't have (PHN-656).
     var onReview: (() -> Void)? = nil
+    @Environment(\.inSlip) private var inSlip
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(ui.above.enumerated()), id: \.offset) { _, c in ResultCardView(c).padding(.trailing, 28) }
+            ForEach(Array(ui.above.enumerated()), id: \.offset) { _, c in ResultCardView(c).padding(.trailing, inSlip ? 0 : 28) }
             if !ui.boxSays {
                 FerbRichBubble(copy: text) {
                     RichWords(richText(FerbDesign.RichBlock.plain(text), .onBlack), look: .onBlack, key: key)
@@ -1092,8 +1416,8 @@ struct NoticeRow: View {
                     }
                     ForEach(Array(quotes.enumerated()), id: \.offset) { _, q in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(q.text).type(14.5, .regular, .white).lineSpacing(2)
-                            if !q.origin.isEmpty { Text(q.origin).type(13, .regular, Ink.onDark) }
+                            Text(q.text).phone(.note, .white).lineSpacing(2)
+                            if !q.origin.isEmpty { Text(q.origin).phone(.note, Ink.onDark) }
                         }
                         .padding(.leading, 10)
                         .overlay(alignment: .leading) { Capsule().fill(Ink.onDark).frame(width: 2) }

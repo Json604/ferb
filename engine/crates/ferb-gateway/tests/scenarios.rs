@@ -111,7 +111,8 @@ impl Usage for RealUsage {
     ) -> BoxFuture<'a, Map<String, Value>> {
         Box::pin(async move {
             let check = |p: &str, a: &str| (closed.0)(std::path::Path::new(p), a);
-            ferb_fs::usage::usage(path, Some(&check), true).unwrap_or_default()
+            // a test daemon has no Full Disk Access (HAND-733)
+            ferb_fs::usage::before_delete(path, Some(&check), false)
         })
     }
 }
@@ -740,6 +741,7 @@ fn build(sc: &Value, root: &Root) -> Run {
             "fs.write" => ferb_fs::files::FS_WRITE,
             "fs.edit" => ferb_fs::files::FS_EDIT,
             "fs.copy" => ferb_fs::files::FS_COPY,
+            "fs.delete" => ferb_fs::files::FS_DELETE,
             other => panic!("{other}"),
         };
         reg.add(Arc::new(ferb_gateway::adapters::fs::FsTool::new(
@@ -3025,4 +3027,200 @@ fn the_owners_own_save_asks_in_the_hidden_box_and_only_the_keychain_gets_the_val
         );
     }
     assert!(r.gw.pending().is_empty());
+}
+
+// ---------- HAND-733: fs.delete, deleted for good after one question ----------
+
+/// A temp home whose own Trash holds a repository folder, a file and a file to keep.
+fn trash_home() -> Value {
+    json!({
+        "name": "delete_for_good", "fs_tools": ["fs.delete"], "tool_schemas": {},
+        "tasks": [{"id": "task-1", "scopes": ["fs:read", "fs:write"]},
+                  {"id": "task-2", "scopes": ["fs:read", "fs:write"]}],
+        "requests": [{"id": "req-1", "words": "delete the repos from the trash too"}],
+        "files": {
+            "~/.Trash/repo-a/src/main.rs": "fn main() {}\n",
+            "~/.Trash/repo-a/README.md": "# a\n",
+            "~/.Trash/b.txt": "bee\n",
+            "~/.Trash/keep.txt": "stay\n",
+            "~/.ssh/config": "Host x\n"
+        }
+    })
+}
+
+fn rt() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+}
+
+/// HAND-733: one question names every item with the count and size code measured; No deletes nothing; Yes deletes
+/// exactly those items (the folder with all inside it) and nothing else; a retry of the same items is not asked again.
+// decision: HAND-733
+// decision: GATE-639
+#[test]
+fn delete_for_good_asks_once_with_every_item_and_deletes_only_those() {
+    let sc = trash_home();
+    let rt = rt();
+    let root = root();
+    let mut r = build(&sc, &root);
+    setup(&mut r, &sc);
+    let trash = format!("{}/user/.Trash", root.canon);
+    let (a, b, keep) = (
+        format!("{trash}/repo-a"),
+        format!("{trash}/b.txt"),
+        format!("{trash}/keep.txt"),
+    );
+    let args = json!({"paths": ["~/.Trash/repo-a", "~/.Trash/b.txt"]});
+    // No: nothing is deleted
+    let got = rt.block_on(r.call(
+        &json!({"do": "call", "tool": "fs.delete", "arguments": args,
+        "answers": [{"deny": true}]}),
+    ));
+    let asked = got["asked"].as_array().unwrap();
+    assert_eq!(asked.len(), 1, "{got}");
+    let q = &asked[0];
+    assert_eq!(q["summary"], "Delete these 2 items for good?", "{q}");
+    assert_eq!(
+        q["detail"],
+        "3 files in 2 folders, 21 bytes in all. They skip the Trash and FERB keeps no copy, so they can't be brought back.",
+        "{q}"
+    );
+    assert_eq!(q["exact"], json!(format!("{a}\n{b}")), "{q}");
+    assert_eq!(q["labels"], json!(["Delete for good", "Keep them"]), "{q}");
+    assert_eq!(got["reply"]["is_error"], json!(true), "{got}");
+    for p in [&a, &b, &keep] {
+        assert!(std::path::Path::new(p).exists(), "{p} after No");
+    }
+    // a new task tree asks again; Yes deletes exactly the two items
+    let got = rt.block_on(r.call(
+        &json!({"do": "call", "tool": "fs.delete", "grant": "task-2",
+        "arguments": args, "answers": [{"choice": "Yes"}]}),
+    ));
+    assert_eq!(got["asked"].as_array().unwrap().len(), 1, "{got}");
+    assert_eq!(got["reply"]["is_error"], json!(false), "{got}");
+    let content = &got["reply"]["content"];
+    assert_eq!(content["deleted"], json!([a, b]), "{content}");
+    assert_eq!(
+        (&content["files"], &content["folders"], &content["bytes"]),
+        (&json!(3), &json!(2), &json!(21)),
+        "{content}"
+    );
+    assert!(!std::path::Path::new(&a).exists() && !std::path::Path::new(&b).exists());
+    assert!(
+        std::path::Path::new(&keep).exists(),
+        "only the named items go"
+    );
+    // the same items again in that tree: the Yes carries (no second question); the tool says they're gone
+    let got = rt.block_on(r.call(
+        &json!({"do": "call", "tool": "fs.delete", "grant": "task-2",
+        "arguments": args, "answers": []}),
+    ));
+    assert_eq!(got["asked"], json!([]), "{got}");
+    assert_eq!(got["reply"]["is_error"], json!(true), "{got}");
+}
+
+/// HAND-733: the protections fs.trash and fs.move have: FERB's own records are refused before any question; an item in
+/// a folder on the owner's private list asks to lift it in the same one question as the delete (a No deletes
+/// nothing); an item that isn't there is the worker's error, unasked. Nothing is deleted in any of these.
+// decision: HAND-733
+// decision: GATE-639
+#[test]
+fn delete_for_good_keeps_the_protections_and_asks_nothing_for_a_missing_item() {
+    let sc = trash_home();
+    let rt = rt();
+    let root = root();
+    let mut r = build(&sc, &root);
+    setup(&mut r, &sc);
+    let ferb_db = format!("{}/delete_for_good/ferb.db", root.path);
+    for paths in [
+        json!([ferb_db]),
+        json!(["~/.Trash/b.txt", "~/.Trash/missing.txt"]),
+    ] {
+        let got = rt.block_on(r.call(&json!({"do": "call", "tool": "fs.delete",
+            "arguments": {"paths": paths}, "answers": []})));
+        assert_eq!(got["asked"], json!([]), "{paths}: {got}");
+        assert_eq!(got["reply"]["is_error"], json!(true), "{paths}: {got}");
+    }
+    let got = rt.block_on(
+        r.call(&json!({"do": "call", "tool": "fs.delete",
+        "arguments": {"paths": ["~/.Trash/b.txt", "~/.ssh/config"]}, "answers": [{"deny": true}]})),
+    );
+    let asked = got["asked"].as_array().unwrap();
+    assert_eq!(asked.len(), 1, "{got}");
+    assert!(
+        asked[0]["reason"].as_str().unwrap().contains("~/.ssh"),
+        "{got}"
+    );
+    assert!(
+        asked[0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("permanently deletes 2 items"),
+        "{got}"
+    );
+    assert_eq!(got["reply"]["is_error"], json!(true), "{got}");
+    for p in [".Trash/b.txt", ".ssh/config"] {
+        assert!(
+            std::path::Path::new(&format!("{}/user/{p}", root.path)).exists(),
+            "{p}"
+        );
+    }
+    assert!(std::path::Path::new(&ferb_db).exists());
+}
+
+/// HAND-733: a link named goes itself, never what it points to; a Trash folder itself is not an item.
+// decision: HAND-733
+#[test]
+fn delete_for_good_deletes_a_link_not_its_target_and_never_the_trash_itself() {
+    let sc = trash_home();
+    let rt = rt();
+    let root = root();
+    let mut r = build(&sc, &root);
+    setup(&mut r, &sc);
+    let trash = format!("{}/user/.Trash", root.canon);
+    std::os::unix::fs::symlink(format!("{trash}/repo-a"), format!("{trash}/link")).unwrap();
+    let got = rt.block_on(r.call(&json!({"do": "call", "tool": "fs.delete",
+        "arguments": {"paths": ["~/.Trash/link"]}, "answers": [{"choice": "Yes"}]})));
+    assert_eq!(got["reply"]["is_error"], json!(false), "{got}");
+    assert!(std::fs::symlink_metadata(format!("{trash}/link")).is_err());
+    assert!(std::path::Path::new(&format!("{trash}/repo-a/src/main.rs")).exists());
+    let got = rt.block_on(r.call(&json!({"do": "call", "tool": "fs.delete",
+        "arguments": {"paths": ["~/.Trash/"]}, "answers": []})));
+    assert_eq!(got["asked"], json!([]), "{got}");
+    assert_eq!(got["reply"]["is_error"], json!(true), "{got}");
+    assert!(std::path::Path::new(&format!("{trash}/keep.txt")).exists());
+}
+
+/// HAND-733, APP-1165: an item macOS won't let FERB read to count, while FERB lacks Full Disk Access, is the worker's
+/// error before any question, naming Full Disk Access with the blocked-line fix (the Privacy pane); nothing deleted.
+// decision: HAND-733
+// decision: GATE-639
+#[test]
+fn delete_for_good_that_macos_wont_let_ferb_count_offers_full_disk_access_unasked() {
+    use std::os::unix::fs::PermissionsExt;
+    let sc = trash_home();
+    let rt = rt();
+    let root = root();
+    let mut r = build(&sc, &root);
+    setup(&mut r, &sc);
+    let closed = format!("{}/user/.Trash/repo-a/src", root.canon);
+    std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let got = rt.block_on(r.call(&json!({"do": "call", "tool": "fs.delete",
+        "arguments": {"paths": ["~/.Trash/repo-a"]}, "answers": []})));
+    std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(got["asked"], json!([]), "{got}");
+    let content = got["reply"]["content"].as_object().unwrap();
+    assert_eq!(got["reply"]["is_error"], json!(true), "{got}");
+    assert_eq!(content["code"], "needs_permission", "{got}");
+    assert_eq!(content["permission"], "Full Disk Access", "{got}");
+    assert!(
+        !content["error"].as_str().unwrap().contains("enumerated"),
+        "{got}"
+    );
+    let fix = ferb_core::fix::from_tool_result(content).unwrap();
+    assert_eq!(fix.kind, ferb_core::fix::FixKind::OpenPane);
+    assert_eq!(fix.pane.as_deref(), Some("full_disk_access"));
+    assert!(std::path::Path::new(&format!("{closed}/main.rs")).exists());
 }

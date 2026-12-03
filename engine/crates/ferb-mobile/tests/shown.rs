@@ -227,6 +227,7 @@ fn answer(text: &str, lines: &[&str], cards: Vec<ResultCard>) -> AnswerView {
         lines: Some(lines.iter().map(|l| l.to_string()).collect()),
         cards: Some(cards),
         runtime_switch: None,
+        fix: None,
     }
 }
 

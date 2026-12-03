@@ -17,6 +17,7 @@ public struct FerbRoot: View {
         #if DEBUG && targetEnvironment(simulator)
         if UserDefaults.standard.bool(forKey: "FERBUITestShield") { ShieldCheckPage() }
         else if UserDefaults.standard.bool(forKey: "FERBUITestTerminal") { TerminalCheckPage() }
+        else if UserDefaults.standard.bool(forKey: "FERBUITestPager") { PagerCheckPage() }
         else { root }
         #else
         root
@@ -56,6 +57,8 @@ struct ShieldCheckPage: View {
 struct RootView: View {
     @Bindable var model: AppModel
     let shell: AppShell
+    /// "FERB couldn't start" → Try again is under way (the button says so, phone.gates).
+    @State private var trying = false
 
     var body: some View {
         GeometryReader { geo in
@@ -127,15 +130,22 @@ struct RootView: View {
             // after the launch (unlocked before the phone opened): the mark breathes where the launch left it
             if shell.launch.done { StartingMark() } else { Color.clear }
         case .failed:
-            MessagePage(title: L.s("failed_title"), text: L.s("failed_text"), action: L.s("try_again"), insets: insets) {
-                Task { await shell.phone.start() }
-            }
+            // the mark's dot turns red, the one part of the mark that ever changes; Try again is its own progress
+            MessagePage(title: L.s("failed_title"), text: L.s("failed_text"), action: L.s("try_again"), insets: insets,
+                        onAction: {
+                            trying = true
+                            Task { await shell.phone.start(); trying = false }
+                        },
+                        phase: trying ? .working(L.s("try_again")) : .idle, dot: Lamp.red)
         case .noScreenLock:
-            MessagePage(title: L.s("no_lock_title"), text: L.s("no_lock_text"), action: L.s("no_lock_open_settings"), insets: insets) {
-                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-            }
+            MessagePage(title: L.s("no_lock_title"), text: L.s("no_lock_text"), action: L.s("no_lock_open_settings"), insets: insets,
+                        onAction: {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                        },
+                        dot: Lamp.amber, symbol: "arrow.up.forward.app")
         case .locked:
-            UnlockPage(insets: insets, bio: Words.bioName, symbol: Words.bioSymbol) { model.unlockApp() }
+            UnlockPage(insets: insets, bio: Words.bioName, symbol: Words.bioSymbol, onUnlock: { model.unlockApp() },
+                       unlockTitle: L.bio("terminal_unlock"))
         case .signIn:
             // kb PHN-827: signed out, FERB shows only this after the lock
             SignInView(account: model.account, insets: insets)
@@ -148,7 +158,8 @@ struct RootView: View {
                 PairView(model: model, insets: insets)
             }
         case .codes:
-            CodesPage(code: model.ui.link?.pairingCode ?? "", insets: insets) { model.cancelPairing() }
+            CodesPage(code: model.ui.link?.pairingCode ?? "", insets: insets, onCancel: { model.cancelPairing() },
+                      cancelling: model.ui.busy.contains("pair"))
         case .removed:
             // the Mac's own words when it removed this phone over its account (kb PHN-828), and then another account as
             // the other way on (kb PHN-842)
@@ -156,9 +167,8 @@ struct RootView: View {
                         text: model.ui.removedWords ?? L.bio(model.ui.pairReason == .keys ? "pair_reason_keys"
                                     : model.ui.pairReason == .unknown ? "pair_reason_unknown" : "pair_reason_removed"),
                         action: L.s("pair_again"), insets: insets,
-                        other: model.ui.removedWords == nil ? nil : AnyView(OtherAccountPill(model: model).padding(.top, 4))) {
-                model.forget()
-            }
+                        other: model.ui.removedWords == nil ? nil : AnyView(OtherAccountPill(model: model)),
+                        onAction: { model.forget() })
         case .main where model.sheet == .fingerprintScan:
             ScanPage(model: model, insets: insets, update: true)
         case .main:
@@ -176,40 +186,27 @@ struct RootView: View {
     }
 }
 
-/// The pairing page (Android's Pair): the lab's page, and over it the line saying why it shows or what went wrong.
+/// The pairing page (the redesign's phone.pair): the lab's page with what happened where it belongs: why the phone must
+/// pair again as a plain grey line under the title, a problem in red right above the button that tries again, the
+/// Mac's refusal of this phone's account with "Use another account" under it, and reaching the Mac as the button's own
+/// progress with a light travelling along the way (a loader, never an error, PHN-750).
 struct PairView: View {
     @Bindable var model: AppModel
     let insets: PhoneInsets
 
     var body: some View {
-        ZStack(alignment: .top) {
-            PairPage(insets: insets,
-                     onScan: { model.clearPairError(); model.show(.scan) },
-                     onTypeCode: { model.clearPairError(); model.show(.typeCode) },
-                     onGetMacApp: { if let u = URL(string: L.s("mac_app_url")) { UIApplication.shared.open(u) } },
-                     onHelp: { model.show(.help) })
-            if let line {
-                Card(padding: 16) {
-                    Text(line).type(15.5, .regular, Ink.black).frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityAddTraits(.updatesFrequently)
-                    other
-                }
-                .padding(.horizontal, 16).padding(.top, 70)
-            }
-        }
+        PairPage(insets: insets,
+                 onScan: { model.clearPairError(); model.show(.scan) },
+                 onTypeCode: { model.clearPairError(); model.show(.typeCode) },
+                 onGetMacApp: { if let u = URL(string: L.s("mac_app_url")) { UIApplication.shared.open(u) } },
+                 onHelp: { model.show(.help) },
+                 reason: reason, problem: model.ui.pairing ? nil : model.ui.pairError?.text,
+                 other: model.pairAccountRefused && !model.ui.pairing ? AnyView(OtherAccountPill(model: model)) : nil,
+                 reaching: model.ui.pairing,
+                 words: PairWords(again: L.s("removed_title"), reaching: L.s("pair_reaching")))
     }
 
-    /// The Mac refused this phone's account (kb PHN-828): its words, and under them another account, which signs out at
-    /// once (owner kb PHN-842).
-    @ViewBuilder private var other: some View {
-        if model.pairAccountRefused && !model.ui.pairing {
-            OtherAccountPill(model: model).padding(.top, 12)
-        }
-    }
-
-    private var line: String? {
-        if model.ui.pairing { return L.s("pair_reaching") }
-        if let e = model.ui.pairError { return e.text }
+    private var reason: String? {
         switch model.ui.pairReason {
         case .wiped: return L.s("pair_reason_wiped")
         case .removed: return L.s("pair_reason_removed")
@@ -226,9 +223,8 @@ struct OtherAccountPill: View {
     @Bindable var model: AppModel
 
     var body: some View {
-        let busy = model.signingOut
-        Pill(title: L.s(busy ? "account_signing_out" : "account_other"), kind: .grey, height: 44,
-             onClick: busy ? nil : { model.signOut() })
+        PhonePill(L.s("account_other"), look: .grey, phase: model.signingOut ? .working(L.s("account_signing_out")) : .idle,
+                  height: PhoneMetric.hitTarget, action: { model.signOut() })
     }
 }
 
@@ -253,7 +249,10 @@ struct ScanPage: View {
     }
 }
 
-/// ScanPage as it is drawn (stateless, for the snapshots).
+/// ScanPage as it is drawn (stateless, for the snapshots; the redesign's phone.scan): the camera in the QR frame (its
+/// picture clipped to the frame's well, kb PHN-618), or why the camera is needed inside the frame's own place; under it
+/// the lab's white card (PHN-651) with the title and its buttons aligned left: Allow the camera while it isn't asked,
+/// Open Settings when it was refused, then Type code beside Cancel. With no camera at all Type code is the main button.
 struct ScanPageLayout<Preview: View>: View {
     let access: CameraAccess
     let insets: PhoneInsets
@@ -271,20 +270,31 @@ struct ScanPageLayout<Preview: View>: View {
                     .padding(.horizontal, 40)
             } else {
                 Text(L.s(access == .none ? "scan_no_camera" : access == .denied ? "scan_denied" : "scan_camera_why"))
-                    .type(16, .medium, ink.top).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 32)
+                    .phone(.body, .white).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .padding(24)
+                    .frame(maxWidth: .infinity, minHeight: 220)
+                    .ferbBackground(radius: PhoneRadius.card)
+                    .padding(.horizontal, 40)
             }
             Spacer()
-            Card(padding: 20) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(L.s("scan_title")).type(24, .semibold)
-                    if access == .notAsked {
-                        Pill(title: L.s("scan_allow"), kind: .black, symbol: "qrcode.viewfinder", onClick: onAllow)
-                    }
-                    HStack { PairAction(symbol: "keyboard", title: L.s("scan_type_code"), onClick: onTypeCode) }
-                    Pill(title: L.s("cancel"), kind: .plain, height: 44, onClick: onCancel)
+            VStack(alignment: .leading, spacing: 12) {
+                Text(L.s("scan_title")).phone(.heading, .black).accessibilityAddTraits(.isHeader)
+                if access == .notAsked {
+                    PhonePill(L.s("scan_allow"), symbol: "qrcode.viewfinder", action: onAllow)
+                } else if access == .denied {
+                    PhonePill(L.s("no_lock_open_settings"), symbol: "arrow.up.forward.app", action: {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    })
+                }
+                HStack(spacing: 8) {
+                    PhonePill(L.s("scan_type_code"), symbol: "keyboard", look: access == .none ? .black : .grey, height: PhoneMetric.hitTarget,
+                              action: onTypeCode)
+                    PhonePill(L.s("cancel"), look: .grey, height: PhoneMetric.hitTarget, fill: false, action: onCancel)
                 }
             }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(PhoneTone.paper, in: PhoneRadius.shape(PhoneRadius.card))
             .padding(.horizontal, 16)
             .padding(.bottom, insets.bottom + 8)
         }
@@ -323,9 +333,13 @@ private struct AsksPage: View {
     let insets: PhoneInsets
 
     var body: some View {
-        PermissionsPage(title: L.s("first_run_title"), intro: L.s("first_run_intro"), rows: asker.pending.map(Self.row),
-                        continueTitle: L.s("first_run_continue"), notNowTitle: L.s("first_run_not_now"), insets: insets,
-                        onContinue: { asker.start() }, onNotNow: { asker.notNow() })
+        let rows = asker.pending.map { ($0, Self.row($0)) }
+        var states: [AskRow: AskState] = [:]
+        for (ask, row) in rows { if let s = asker.states[ask] { states[row] = s } }
+        return PermissionsPage(title: L.s("first_run_title"), intro: L.s("first_run_intro"), rows: rows.map(\.1),
+                               continueTitle: L.s("first_run_continue"), notNowTitle: L.s("first_run_not_now"), insets: insets,
+                               onContinue: { asker.start() }, onNotNow: { asker.notNow() },
+                               states: states, phase: asker.asking ? .working(L.s("first_run_continue")) : .idle)
     }
 
     static func row(_ a: FirstRun.Ask) -> AskRow {

@@ -169,6 +169,26 @@ class NotifierTest {
         assertFalse(AnswerReceiver.plainNo(com.ferb.mobile.AnswerInput.Words("Desktop")))
     }
 
+    /** A typed answer from the shade says it is on its way in place until the Mac has it (the redesign's re.phone.android). */
+    // decision: APP-1161, PHN-302
+    @Test
+    fun a_typed_answer_from_the_shade_says_it_is_on_its_way() {
+        allow()
+        session.unlocked()
+        session.foreground(false)
+        val n = started()
+        val typed = StatusQuestion("ap-typed", "approve", "owner.ask", "t1", "Which folder should the report go in?", emptyList(), false,
+            QuestionNeeds(true, false, false, false, null, null, false))
+        macSays(typed)
+        n.sending("ap-typed")
+        val t = posted("ap-typed")!!
+        assertEquals(context.getString(R.string.n_reply_sending), t.text())
+        assertTrue("no buttons while it is on its way", t.actions.isNullOrEmpty())
+        assertTrue("no second sound", t.quiet)
+        n.answered("ap-typed", null, false)
+        assertNull("gone once the Mac has it", posted("ap-typed"))
+    }
+
     /** The Mac's banner words (ferb-daemon notify.rs approval_notice), from the library's presentation of the question. */
     // decision: PHN-760, PHN-767
     @Test
@@ -196,7 +216,7 @@ class NotifierTest {
             entry = entry, at = 0.0, legacy = false, clientId = null, requestId = "r-$entry", taskId = task, from = "owner",
             taskName = name, status = status, statusInferred = false, notice = null, mergedInto = null, question = null,
             answeredBelow = false,
-            answer = com.ferb.mobile.AnswerView(answer, display, null, false, emptyList(), null, null, null, null),
+            answer = com.ferb.mobile.AnswerView(answer, display, null, false, emptyList(), null, null, null, null, null),
             card = null, checklist = null, firstReply = null, parts = emptyList(), goal = null, words = null))
 
     private fun finished(task: String): Notification? = shadowOf(nm).getNotification(Notifier.keyOf("t:$task"))

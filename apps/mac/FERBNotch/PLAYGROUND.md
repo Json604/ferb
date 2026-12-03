@@ -19,8 +19,8 @@ notch and chat (`Playground/PlaygroundPlay.swift`): a six-part request whose row
 own done row, a retrying row, a row that won't run, the count matching the rows, a steer mid-run, a long row with Show
 more and a short one open, a check-in with only its buttons, a question in a row answered in its box, FERB's safety
 check with "Yes but the cheaper one" as a correction, a confirmed part unmarked and a really unconfirmed one with its
-"Couldn't confirm" line, the notch opening itself to the answer (file card, sites chip with the boxed "+2", inline
-links: hover them), a long answer with Show all, a file drop waiting in the composer until sent, a timer and a schedule
+"Couldn't confirm" line, the answer peeking out of the closed notch (APP-1161: file card, sites chip with the boxed
+"+2", inline links: hover them), a long answer with Show all, a file drop waiting in the composer until sent, a timer and a schedule
 with short names; the timer's flow like Apple's (APP-762): set in chat with its live countdown in a draining ring,
 "Ends" with a bell and Cancel, then FERB closed with the countdown beside the camera (in the pill without a notch),
 then its end on the notch with Done in the full ring, Stop and Repeat, its one box moving to the bottom of the chat

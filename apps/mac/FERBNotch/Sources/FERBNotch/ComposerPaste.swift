@@ -1,5 +1,6 @@
 import AppKit
 import NotchCore
+import FerbKit
 import SwiftUI
 
 /// Reading the clipboard for a Command-V in the chat box (owner, 2026-11-17; APP-932, APP-933). ClipboardContent
@@ -49,27 +50,28 @@ struct HeldPasteCard: View {
 
     var body: some View {
         Button { model.toggleShownPaste(paste.id) } label: {
+            // a long paste is a slab with its size (re.given: "a long paste a slab with its first words")
             VStack(alignment: .leading, spacing: 5) {
                 Image(systemName: "text.alignleft")
-                    .font(.system(size: 20)).foregroundStyle(Palette.secondary)
+                    .font(.system(size: 20)).foregroundStyle(Tone.textDim)
                     .frame(maxWidth: .infinity, minHeight: 30)
-                Text("Pasted text").font(.system(size: 11, weight: .medium)).lineLimit(1)
-                Text(paste.size).font(.system(size: 10)).foregroundStyle(Palette.secondary).lineLimit(1)
+                Text("Pasted text").ink(.label).lineLimit(1)
+                Text(paste.size).ink(.micro, .faint).lineLimit(1)
             }
-            .padding(10).frame(width: 116, height: 84)
-            .background(.background.opacity(model.shownPaste == paste.id ? 0.95 : 0.7), in: RoundedRectangle(cornerRadius: 10))
-            .cardHover($hovered, link: true, cornerRadius: 10, label: "pasted text")
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+            .padding(Space.m - 2).frame(width: 116, height: 84)
+            .background(model.shownPaste == paste.id || hovered ? Tone.fill3 : Tone.fill2, in: Radius.shape(Radius.inner))
+            .cardHover($hovered, link: true, cornerRadius: Radius.inner, drawsFill: false, label: "pasted text")
+            .contentShape(Radius.shape(Radius.inner))
         }
         .buttonStyle(.plain)
         .help("Click to see and edit the text")
         .accessibilityLabel("Pasted text, \(paste.size). Show and edit the text")
         .overlay(alignment: .topTrailing) {
             Button { model.removeHeldPaste(paste.id) } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(.secondary, .background)
-                    .font(.system(size: 14)).frame(width: 24, height: 24)
+                // the kit's way to take a given thing away again: a small ivory disc with its ✕
+                Image(systemName: "xmark").font(.system(size: 7, weight: .heavy)).foregroundStyle(.black)
+                    .frame(width: 15, height: 15).background(Tone.text, in: Circle())
+                    .frame(width: 24, height: 24)
             }
             .buttonStyle(.plain)
             .help("Remove pasted text")
@@ -88,15 +90,15 @@ struct ShownPasteView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Pasted text · \(paste.size)").font(.system(size: 11, weight: .medium))
+                Text("Pasted text · \(paste.size)").ink(.label)
                 Spacer()
-                Button("Done") { model.closeShownPaste() }.buttonStyle(FerbButtonStyle(quiet: true))
+                Button("Done") { model.closeShownPaste() }.buttonStyle(.ferb(.quiet, compact: true))
             }
             PasteEditor(paste: paste, model: model)
                 .id(paste.id)                       // another chip gets its own editor and its own undo
-                .background(.background.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+                .background(.black.opacity(0.28), in: Radius.shape(Radius.inner))
         }
-        .padding(.horizontal, 8).padding(.top, 4)
+        .padding(.horizontal, Space.s).padding(.top, Space.xs)
         .frame(height: NotchModel.shownPasteHeight)
     }
 }
@@ -222,20 +224,21 @@ struct ReceivingFileCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: 30)
-            Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1).truncationMode(.middle)
-            Text("Arriving…").font(.system(size: 10)).foregroundStyle(Palette.secondary).lineLimit(1)
+            Spinner(size: 14, color: Tone.textDim).frame(maxWidth: .infinity, minHeight: 30)
+            Text(title).ink(.label).lineLimit(1).truncationMode(.middle)
+            Text("Arriving…").ink(.micro, .faint).lineLimit(1)
         }
-        .padding(10).frame(width: 116, height: 84)
-        .background(.background.opacity(0.7), in: RoundedRectangle(cornerRadius: 10))
+        .padding(Space.m - 2).frame(width: 116, height: 84)
+        .background(Tone.fill2, in: Radius.shape(Radius.inner))
+        .opacity(0.7)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title), arriving")
         .overlay(alignment: .topTrailing) {
             Button { model.cancelReceiving(file.id) } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(.secondary, .background)
-                    .font(.system(size: 14)).frame(width: 24, height: 24)
+                // the kit's way to take a given thing away again: a small ivory disc with its ✕
+                Image(systemName: "xmark").font(.system(size: 7, weight: .heavy)).foregroundStyle(.black)
+                    .frame(width: 15, height: 15).background(Tone.text, in: Circle())
+                    .frame(width: 24, height: 24)
             }
             .buttonStyle(.plain)
             .help("Don't attach this file")

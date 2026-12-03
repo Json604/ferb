@@ -24,6 +24,123 @@ public struct AnswerUi: Equatable, Sendable {
     public var statusWords: String?
     /// Code's "Not done:" reasons, drawn small under the words with the note (kb APP-978); not in `blocks`.
     public var gaps: [String] = []
+    /// FERB's way out of what stopped it (APP-1165), whatever the answer's status: its buttons under the words.
+    public var fix: FixShown? = nil
+}
+
+/// His message a fix sends again (APP-1165): the turn's own words and the quote they carried (kb APP-1146). Never its
+/// files: those were on the Mac already.
+public struct Resend: Equatable, Sendable {
+    public let text: String
+    public let replyTo: ReplyQuote?
+
+    public init(_ text: String, replyTo: ReplyQuote? = nil) {
+        self.text = text
+        self.replyTo = replyTo
+    }
+}
+
+/// One button of a fix (APP-1165; FERB.app's FixButton, Android's the same): its words and what pressing it does.
+public struct FixButton: Equatable, Sendable {
+    public enum Act: Equatable, Sendable {
+        /// His message again, the way a typed message goes.
+        case resend(Resend)
+        /// `runtimes.use {runtime, roles}` (signed; no roles: every role), then his message again when the turn has one.
+        case useRuntime(String, roles: [String], then: Resend?)
+        /// These words as his next message.
+        case send(String)
+        /// `setup.open_place` (signed): a System Settings pane, or a tab (and page) of FERB's Settings, on the Mac.
+        case openPlace(pane: String?, tab: String?, page: String?)
+        /// `setup.browser_pair` (pair) or `setup.browser_open` (signed) for that profile, on the Mac.
+        case openBrowser(browser: String, folder: String, pair: Bool)
+        /// The Mac's unlock with this phone's own prompt.
+        case unlock
+        /// Forget this Mac (its sheet asks first), then pair again.
+        case pairAgain
+    }
+
+    public let words: String
+    public let act: Act
+
+    public init(_ words: String, _ act: Act) {
+        self.words = words
+        self.act = act
+    }
+
+    /// It opens something on the Mac's screen: "Opens on your Mac" goes under it, and it says done a moment.
+    public var onMac: Bool {
+        switch act {
+        case .openPlace, .openBrowser: return true
+        default: return false
+        }
+    }
+}
+
+/// A fix as the phone draws it (APP-1165, the contract's phone column): its buttons in order (one per choice for
+/// use_runtime_and_continue and choose, Try again last when `retry`), and words with no button (restart_ferb: FERB
+/// restarts only on the Mac). Nil for a kind this app doesn't know, or one with nothing it can do.
+public struct FixShown: Equatable, Sendable {
+    public let buttons: [FixButton]
+    public let line: String?
+
+    public init(buttons: [FixButton], line: String? = nil) {
+        self.buttons = buttons
+        self.line = line
+    }
+
+    /// A button opens something on the Mac.
+    public var onMac: Bool { buttons.contains(where: \.onMac) }
+
+    /// `resend`: his message, when the turn has one (FERB's own turn, a task from earlier, has none: then no Try
+    /// again, and a switch of service only switches).
+    public static func of(_ fix: Fix?, resend: Resend?) -> FixShown? {
+        // valid only with its words (the contract: `kind` and `label` are strings)
+        guard let fix, !fix.label.isBlank else { return nil }
+        func words(_ i: Int) -> String? { i < fix.labels.count && !fix.labels[i].isBlank ? fix.labels[i] : nil }
+        let label = fix.label
+        var buttons: [FixButton] = []
+        var line: String?
+        switch fix.kind {
+        case "retry":
+            break
+        case "use_runtime_and_continue":
+            // the role that failed; none named: an empty list, which the library leaves out, so the Mac takes every role
+            let roles = fix.role.flatMap { $0.isBlank ? nil : [$0] } ?? []
+            for (i, runtime) in fix.choices.enumerated() where !runtime.isBlank {
+                // the engine's words for each service ("Use Codex"); never a bare service id
+                if let w = words(i) { buttons.append(FixButton(w, .useRuntime(runtime, roles: roles, then: resend))) }
+            }
+        case "choose":
+            // each choice's own words on its button, else the words it sends
+            for (i, said) in fix.choices.enumerated() where !said.isBlank {
+                buttons.append(FixButton(words(i) ?? said, .send(said)))
+            }
+        case "open_pane":
+            if let pane = fix.pane, !pane.isBlank { buttons.append(FixButton(label, .openPlace(pane: pane, tab: nil, page: nil))) }
+        case "open_ferb_settings":
+            if let tab = fix.tab, !tab.isBlank {
+                buttons.append(FixButton(label, .openPlace(pane: nil, tab: tab, page: fix.page.flatMap { $0.isBlank ? nil : $0 })))
+            }
+        case "sign_in", "add_key":
+            // the sign-in and the keys are FERB's Settings → AI on the Mac
+            buttons.append(FixButton(label, .openPlace(pane: nil, tab: "ai", page: nil)))
+        case "open_extension":
+            if let browser = fix.browser, let folder = fix.folder, !browser.isBlank, !folder.isBlank {
+                buttons.append(FixButton(label, .openBrowser(browser: browser, folder: folder, pair: fix.pair)))
+            }
+        case "restart_ferb":
+            line = L.s("fix_restart_on_mac")
+        case "unlock":
+            buttons.append(FixButton(label, .unlock))
+        case "pair_again":
+            buttons.append(FixButton(label, .pairAgain))
+        default:
+            // a kind this app doesn't know draws nothing
+            return nil
+        }
+        if fix.kind == "retry" || fix.retry, let resend { buttons.append(FixButton(L.s("try_again"), .resend(resend))) }
+        return buttons.isEmpty && line == nil ? nil : FixShown(buttons: buttons, line: line)
+    }
 }
 
 /// The "Not done:" lines code writes under a delivered-with-gaps answer (ferb-supervisor `with_gap_lines`; FERB.app's

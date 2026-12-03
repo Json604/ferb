@@ -188,7 +188,7 @@ class TerminalTest {
         s.output("YWdhaW4=", true)
         s.replayed()
         idle()
-        assertEquals(listOf("reset", "cols:0", "write:cmVwbGF5", "write:bW9yZQ==", "replayed", "write:bGl2ZQ==", "reset", "write:YWdhaW4=", "replayed"), screen.ops)
+        assertEquals(listOf("reset", "size:0x0", "write:cmVwbGF5", "write:bW9yZQ==", "replayed", "write:bGl2ZQ==", "reset", "write:YWdhaW4=", "replayed"), screen.ops)
         assertTrue(vm.terminal.view.value!!.attached)
     }
 
@@ -426,7 +426,7 @@ class TerminalTest {
         assertEquals(listOf(Triple("s1", 48, 30)), terms.resizes)
     }
 
-    // decision: PHN-857
+    // decision: PHN-857, PHN-861
     @Test
     fun the_fit_goes_auto_phone_mac_and_mac_width_keeps_the_macs_columns() {
         val (vm, screen) = attached()
@@ -442,11 +442,15 @@ class TerminalTest {
         idle()
         assertEquals(TerminalFit.AUTO, t.view.value!!.session!!.fit)
         assertEquals(listOf("fit:s1:PHONE", "fit:s1:MAC", "fit:s1:AUTO"), terms.calls.filter { it.startsWith("fit") })
-        assertEquals(listOf("cols:0", "cols:120", "cols:0"), screen.ops)
-        // the Mac's window changed while in Mac Width: its new columns
+        assertEquals(listOf("size:0x0", "size:120x40", "size:0x0"), screen.ops)
+        // the Mac's window changed while in Mac Width: its new columns, and its new rows (a screen with other rows than
+        // the Mac's draws Claude Code's lines in the wrong place: the owner's gap, 2026-12-03)
         terms.sink!!.changed(FakeTerminals.CLAUDE.copy(fit = TerminalFit.MAC, cols = 132))
         idle()
-        assertEquals("cols:132", screen.ops.last())
+        assertEquals("size:132x42", screen.ops.last())
+        terms.sink!!.changed(FakeTerminals.CLAUDE.copy(fit = TerminalFit.MAC, cols = 132, rows = 57))
+        idle()
+        assertEquals("size:132x57", screen.ops.last())
     }
 
     // decision: PHN-857, PHN-121
@@ -576,7 +580,10 @@ class TerminalTest {
         val (vm, _) = attached()
         terms.sink!!.inputFailed("link_closed", "The link dropped.")
         idle()
-        assertEquals(R.string.terminal_input_lost, vm.terminal.view.value!!.note?.res)
+        // said above the keys (the redesign's "Typing may be lost") until the next key goes
+        assertEquals(true, vm.terminal.view.value!!.inputLost)
+        vm.terminal.type("a")
+        assertEquals(false, vm.terminal.view.value!!.inputLost)
     }
 
     // decision: PHN-857

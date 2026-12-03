@@ -87,6 +87,8 @@ pub const CRITICAL: &[&str] = &[
     "insomnia.camera",
     // APP-1106: alerts seen or put away on one device (`attention.ack`), so every other drops them at once
     "attention.acked",
+    // APP-1165: a phone's fix asks FERB.app to open a System Settings pane or a tab of its Settings (`setup.open_place`)
+    "setup.open_place",
 ];
 
 /// bus.py:36-44. May be dropped, oldest first.

@@ -35,10 +35,11 @@ public extension EnvironmentValues {
 public struct ConnectionButton: View {
     let c: Connection
     public init(_ c: Connection) { self.c = c }
+    @Environment(\.ferbSurface) private var surface
     public var body: some View {
-        LinkMarkView(c.mark, size: 9)
-            .frame(width: 42, height: 42)
-            .background(Ink.darkFill, in: Circle())
+        LinkMarkView(c.mark, size: 22)
+            .frame(width: TopBar.height, height: TopBar.height)
+            .background(surface, in: Circle())
             .pressable(c.onClick, label: c.label)
             .accessibilityLabel(Text(c.label))
     }
@@ -59,27 +60,40 @@ public struct ConnectionRow: View {
     }
     public var body: some View {
         CardRow(title: state, detail: path, onClick: onClick) {
-            LinkMarkView(mark, size: 9).frame(width: 28, height: 28).background(Ink.black, in: Circle())
+            LinkMarkView(mark, size: 26).background(Ink.black, in: Circle())
         } trailing: { Opens() }
     }
 }
 
-/// The link's mark at `size` (the dot's size): the arc, a dot, a dot in a ring, or the amber lamp.
+/// The link's mark (the top bar exhibit's `LinkMark`, PHN-801): five states, each with its own shape as well as its colour,
+/// so they read at a glance and without colour: a green dot (direct), a green dot in a ring (his own relay), a green ring
+/// (the shared relay: it works, big files wait), the spinner (connecting), an amber "!" (can't reach). `size` is the
+/// whole mark's (a round of FERB's surface holds it where it sits on something).
 public struct LinkMarkView: View {
     let mark: LinkMark
     let size: CGFloat
     public init(_ mark: LinkMark, size: CGFloat) { self.mark = mark; self.size = size }
     public var body: some View {
-        switch mark {
-        case .connecting: Spinner(size: size * 1.8)
-        case .direct: Circle().fill(Ink.white).frame(width: size, height: size)
-        case .ownRelay:
-            Circle().fill(Ink.white).frame(width: size * 0.9, height: size * 0.9)
-                .frame(width: size * 1.9, height: size * 1.9)
-                .overlay(Circle().strokeBorder(Ink.white.opacity(0.55), lineWidth: 1.2))
-        case .sharedRelay: Circle().fill(Ink.onDark).frame(width: size, height: size)
-        case .unreachable: LampDot(color: Ink.amber, size: size)
+        ZStack {
+            switch mark {
+            case .direct:
+                Circle().fill(Lamp.green).frame(width: size * 0.5, height: size * 0.5)
+            case .ownRelay:
+                ZStack {
+                    Circle().strokeBorder(Lamp.green, lineWidth: max(1.2, size * 0.075)).frame(width: size * 0.72, height: size * 0.72)
+                    Circle().fill(Lamp.green).frame(width: size * 0.32, height: size * 0.32)
+                }
+            case .sharedRelay:
+                Circle().strokeBorder(Lamp.green, lineWidth: max(1.5, size * 0.1)).frame(width: size * 0.52, height: size * 0.52)
+            case .connecting:
+                Spin(size: size * 0.56, color: .white)
+            case .unreachable:
+                Text("!").font(.system(size: size * 0.5, weight: .heavy)).foregroundStyle(.black)
+                    .frame(width: size * 0.66, height: size * 0.66).background(PhoneTone.amber, in: Circle())
+            }
         }
+        .frame(width: size, height: size)
+        .animation(KitMotion.quick, value: mark)
     }
 }
 
@@ -120,8 +134,8 @@ public struct ConnectionSheet: View {
         Sheet(bottomInset: insets.bottom, onDismiss: onClose) {
             SheetTitle(mac, onClose: onClose)
             HStack(spacing: 10) {
-                LinkMarkView(mark, size: 9).frame(width: 28, height: 28).background(Ink.black, in: Circle())
-                Text(state).type(17, .semibold)
+                LinkMarkView(mark, size: 28).background(Ink.black, in: Circle())
+                Text(state).phone(.heading, Ink.black)
             }
             .accessibilityElement(children: .combine)
             .padding(.top, 8)
@@ -133,15 +147,15 @@ public struct ConnectionSheet: View {
                     ForEach(Array(relay.works.enumerated()), id: \.offset) { i, w in
                         if i > 0 { Rectangle().fill(Ink.line).frame(height: 1) }
                         HStack {
-                            Text(w.what).type(15)
+                            Text(w.what).phone(.body, Ink.black)
                             Spacer()
-                            Text(w.how).type(15, .regular, Ink.detail)
+                            Text(w.how).phone(.body, Ink.detail)
                         }
                         .padding(.horizontal, 14).padding(.vertical, 12)
                         .accessibilityElement(children: .combine)
                     }
                 }
-                .background(Ink.fill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .background(Ink.fill, in: PhoneRadius.shape(PhoneRadius.inner))
                 .padding(.top, 14)
             }
             VStack(spacing: 10) {
@@ -153,7 +167,7 @@ public struct ConnectionSheet: View {
     }
 
     private func line(_ text: String) -> some View {
-        Text(text).type(15.5, .regular, Ink.detail).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+        Text(text).phone(.body, Ink.detail).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 10)
     }
 }

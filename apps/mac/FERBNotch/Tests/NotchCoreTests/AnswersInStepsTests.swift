@@ -119,7 +119,7 @@ final class AnswersInStepsTests: XCTestCase {
         XCTAssertEqual(try savedArchive(model).turns.first?.card?.row("kb")?.state, "done")
     }
 
-    // decision: APP-301
+    // decision: APP-301, APP-1161
     func testARowFillingQuietlyNeverOpensTheNotch() {
         let model = makeModel()
         let id = begin("two things", in: model)
@@ -129,10 +129,12 @@ final class AnswersInStepsTests: XCTestCase {
                                                                     extra: ["text": "Done."])])
         XCTAssertEqual(turn(id, model).card?.row("kb")?.state, "done")
         XCTAssertFalse(model.expanded)
-        // A row's question does (it arrives as approval.requested), and the whole task's end does.
+        // A row's question comes out of the closed notch as a peek (APP-1161: the panel opens only when the owner
+        // opens it), and the whole task's end does too.
         model.receiveBusEvent(["topic": "approval.requested", "data": ["approval_id": "A9", "task_id": "T.step.kb",
                                                                        "options": ["Yes", "No"], "reason": "Send it?"]])
-        XCTAssertTrue(model.expanded)
+        XCTAssertFalse(model.expanded)
+        XCTAssertEqual(model.peekItem?.approvalID, "A9")
         XCTAssertTrue(NotchModel.opensNotch("done_unverified"))
         XCTAssertFalse(NotchModel.opensNotch("cancelled"))
     }

@@ -40,6 +40,8 @@ data class AnswerUi(
     val statusWords: String?,
     /** Code's "Not done:" reasons, drawn small under the words with the note (kb APP-978); not in [blocks]. */
     val gaps: List<String> = emptyList(),
+    /** What FERB offers beside this answer (APP-1165): drawn as buttons under it ([Fixes]); null: nothing. */
+    val fix: com.ferb.mobile.Fix? = null,
 )
 
 /**
@@ -160,6 +162,7 @@ object Present {
                 },
                 statusWords = s.statusWords,
                 gaps = gaps,
+                fix = a.fix,
             )
         }
 

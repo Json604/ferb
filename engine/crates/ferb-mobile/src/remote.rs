@@ -919,6 +919,92 @@ impl Mobile {
         Ok(v["value"].to_string())
     }
 
+    // ---- a fix beside a failed or blocked line (APP-1165) -----------------------------------------------------------
+
+    /// Opens a place on the Mac (`setup.open_place`, sensitive, on the Mac's screen: PHN-117): one of FERB's named
+    /// System Settings panes (`pane`), or a tab of FERB's Settings (`tab`, `page`). Signed by `signer`.
+    pub fn open_place(
+        &self,
+        pane: Option<&str>,
+        tab: Option<&str>,
+        page: Option<&str>,
+        signer: Arc<dyn Signer>,
+    ) -> MobileResult<()> {
+        let params = match (
+            pane.filter(|p| !p.is_empty()),
+            tab.filter(|t| !t.is_empty()),
+        ) {
+            (Some(pane), _) => json!({"pane": pane}),
+            (None, Some(tab)) => match page.filter(|p| !p.is_empty()) {
+                Some(page) => json!({"tab": tab, "page": page}),
+                None => json!({"tab": tab}),
+            },
+            (None, None) => {
+                return Err(MobileError::new(
+                    ErrorCode::Refused,
+                    "Name a settings pane or a tab of FERB's Settings.",
+                ))
+            }
+        };
+        let t = self.shared.transport_online()?;
+        Shared::call_signed(&t, "setup.open_place", params, Some(&signer))?;
+        Ok(())
+    }
+
+    /// Uses `runtime` for `roles` (every role when none is named) from now on (`runtimes.use`, sensitive). Signed by
+    /// `signer`.
+    pub fn use_runtime(
+        &self,
+        runtime: &str,
+        roles: &[String],
+        signer: Arc<dyn Signer>,
+    ) -> MobileResult<()> {
+        let t = self.shared.transport_online()?;
+        // no roles named: all of them, the daemon's own default (an empty list would name none)
+        let mut params = json!({"runtime": runtime});
+        if !roles.is_empty() {
+            params["roles"] = json!(roles);
+        }
+        Shared::call_signed(&t, "runtimes.use", params, Some(&signer))?;
+        Ok(())
+    }
+
+    /// Opens a browser profile on the Mac at FERB's extension (`setup.browser_open`), or pairs it
+    /// (`setup.browser_pair`): both sensitive, on the Mac's screen. Signed by `signer`. None when it was done; else the
+    /// Mac's own words for why not (a pairing that didn't take answers `paired: false` with its `why`).
+    pub fn open_browser(
+        &self,
+        browser: &str,
+        folder: &str,
+        pair: bool,
+        signer: Arc<dyn Signer>,
+    ) -> MobileResult<Option<String>> {
+        let method = if pair {
+            "setup.browser_pair"
+        } else {
+            "setup.browser_open"
+        };
+        let t = self.shared.transport_online()?;
+        let v = Shared::call_signed(
+            &t,
+            method,
+            json!({"browser": browser, "folder": folder}),
+            Some(&signer),
+        )?;
+        if pair && v["paired"].as_bool() != Some(true) {
+            let why = v["why"].as_str().filter(|w| !w.is_empty());
+            return Ok(Some(why.unwrap_or("That profile didn't pair.").to_string()));
+        }
+        Ok(None)
+    }
+
+    /// Lifts FERB's stop (`stop.lift`, sensitive): only on the owner's own press. Signed by `signer`.
+    pub fn lift_stop(&self, signer: Arc<dyn Signer>) -> MobileResult<()> {
+        let t = self.shared.transport_online()?;
+        Shared::call_signed(&t, "stop.lift", json!({}), Some(&signer))?;
+        Ok(())
+    }
+
     // ---- a saved secret shown back (GATE-634) -----------------------------------------------------------------------
 
     /// One saved secret's value for its card (`secrets.show`, the sensitive class: signed by the phone's lock key over

@@ -115,6 +115,7 @@ class TerminalShotsTest {
         compose.mainClock.autoAdvance = false
         repeat(40) { compose.mainClock.advanceTimeByFrame() }
         compose.onNodeWithTag(ScreenShotsTest.PHONE).captureRoboImage("src/test/screenshots/terminal/$name", roborazziOptions = ScreenShotsTest.options)
+        ParityPictures.shot(compose, name)
     }
 
     /** The Mac tab with Terminal among its rows, above Stop everything (the entry point; hidden for an older Mac). */

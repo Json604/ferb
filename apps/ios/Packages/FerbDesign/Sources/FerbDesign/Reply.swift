@@ -33,7 +33,7 @@ public struct SentQuote: View {
     public var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "arrowshape.turn.up.left.fill").font(.system(size: 11, weight: .semibold)).foregroundStyle(Ink.onDark)
-            Text(quote.line).type(13.5, .medium, Ink.onDark).lineLimit(1).truncationMode(.tail)
+            Text(quote.line).phone(.note, Ink.onDark).lineLimit(1).truncationMode(.tail)
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(Ink.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -65,7 +65,7 @@ public struct ReplyQuoteBar: View {
         HStack(spacing: 8) {
             HStack(spacing: 7) {
                 Image(systemName: "arrowshape.turn.up.left.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(Ink.onDark)
-                Text(quote.line).type(14, .medium, Ink.onDark).lineLimit(1).truncationMode(.tail)
+                Text(quote.line).phone(.note, Ink.onDark).lineLimit(1).truncationMode(.tail)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 9)

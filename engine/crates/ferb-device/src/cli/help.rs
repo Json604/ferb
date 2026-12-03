@@ -6,6 +6,8 @@
 //! Named differences ([`DIFFERENCES`]): `setup`'s words named the Python build's interpreter and venv, which the Rust
 //! build has none of (ENG-2); they say what a checkout's setup does now. `uninstall` has the Rust build's
 //! `--skip-browser-files` (DMN-598), and `stats` its `--from`/`--to` (ORCH-720), laid out as argparse lays them out.
+//! `setup --cli` and `uninstall --yes` name FERB.app's Advanced settings where they are now, Settings → About →
+//! Advanced (APP-1161).
 
 use std::collections::BTreeMap;
 
@@ -15,7 +17,7 @@ use serde_json::Value;
 const RECORDED: &str = include_str!("../../../../fixtures/device/help.json");
 
 /// (command path, Python's text, this build's text): the only changes to the recorded help.
-pub const DIFFERENCES: [(&str, &str, &str); 4] = [
+pub const DIFFERENCES: [(&str, &str, &str); 5] = [
     (
         "",
         "    setup               a checkout: install FERB's interpreter, venv and\n                        development LaunchAgent; FERB.app: its setup steps\n",
@@ -26,10 +28,16 @@ pub const DIFFERENCES: [(&str, &str, &str); 4] = [
         "  --update         only reinstall FERB into a new venv and restart the daemon\n",
         "  --update         only reinstall FERB and restart the daemon\n",
     ),
+    // decision: APP-1161 — FERB.app's Advanced settings are under Settings → About now (the uninstall text below too)
+    (
+        "setup",
+        "                   (Settings \u{2192} Advanced)\n",
+        "                   (Settings \u{2192} About \u{2192} Advanced)\n",
+    ),
     (
         "uninstall",
         "usage: ferb uninstall [-h] [--purge] [--yes]\n\noptions:\n  -h, --help  show this help message and exit\n  --purge\n  --yes       with --purge: the owner already confirmed in FERB.app (Settings\n              \u{2192} Advanced), so no question\n",
-        "usage: ferb uninstall [-h] [--purge] [--yes] [--skip-browser-files]\n\noptions:\n  -h, --help            show this help message and exit\n  --purge\n  --yes                 with --purge: the owner already confirmed in FERB.app\n                        (Settings \u{2192} Advanced), so no question\n  --skip-browser-files  FERB.app's: FERB's background service already removed\n                        FERB's files in the browsers' folders\n",
+        "usage: ferb uninstall [-h] [--purge] [--yes] [--skip-browser-files]\n\noptions:\n  -h, --help            show this help message and exit\n  --purge\n  --yes                 with --purge: the owner already confirmed in FERB.app\n                        (Settings \u{2192} About \u{2192} Advanced), so no question\n  --skip-browser-files  FERB.app's: FERB's background service already removed\n                        FERB's files in the browsers' folders\n",
     ),
     (
         "stats",

@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import NotchCore
+import FerbKit
 
 /// What the orb's canvas shows; OrbPanel sets it, OrbController drives OrbPanel.
 @MainActor
@@ -13,49 +14,80 @@ final class OrbViewState: ObservableObject {
     @Published var bubbleOnLeft = false
 }
 
+/// The guide's canvas around its mark: the soft lift under the mark (it never reads as a stray Dock icon beside a white
+/// window), an amber glow while it waits for the owner, and its bubble on the side with room. The mark itself is drawn
+/// by the small window above (OrbCardPanel), the only part that takes the mouse.
 struct OrbCanvas: View {
     @ObservedObject var state: OrbViewState
 
     var body: some View {
+        let side = OrbController.size.width * state.scale
         ZStack {
+            // the lift: a shape exactly under the mark, only its shadow showing past the mark's edges
+            RoundedRectangle(cornerRadius: side * 0.23, style: .continuous)
+                .fill(Tone.ink0)
+                .frame(width: side, height: side)
+                .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
+                .shadow(color: Lamp.amber.opacity(state.waiting ? 0.22 : 0), radius: 18)
+                .animation(Motion.enter, value: state.waiting)
             if let line = state.instruction {
                 InstructionBubble(line: line)
                     .frame(width: OrbPanel.bubbleWidth, alignment: state.bubbleOnLeft ? .trailing : .leading)
-                    .offset(x: (state.bubbleOnLeft ? -1 : 1) * (OrbController.size.width / 2 + 12 + OrbPanel.bubbleWidth / 2))
+                    .offset(x: (state.bubbleOnLeft ? -1 : 1) * (OrbController.size.width / 2 + Space.m + OrbPanel.bubbleWidth / 2))
                     .transition(.opacity)
             }
         }
         .opacity(Double(state.opacity))
         .frame(width: OrbPanel.canvas.width, height: OrbPanel.canvas.height)
-        .animation(.easeOut(duration: 0.2), value: state.instruction)
+        .animation(Motion.quick, value: state.instruction)
+        // past the middle of the screen the bubble glides to the other side instead of flipping in one frame
+        .animation(Motion.move, value: state.bubbleOnLeft)
+        .environment(\.colorScheme, .dark)
     }
 }
 
-/// The frosted bubble beside the orb: one line and an optional reason line.
+/// What the guide says beside a window: FERB's floating surface sized to its words (no outline), the instruction and
+/// its reason line, with a tick when something lands (Added, Switched on, a grant macOS confirmed).
 struct InstructionBubble: View {
     let line: IntroLine
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s) {
             if let path = line.iconPath {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: path))
                     .resizable().frame(width: 26, height: 26).accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(line.text).font(.system(size: 13, weight: .medium))
+                HStack(spacing: 6) {
+                    if line.done { Tick(size: 11, color: Lamp.green).transition(.swap) }
+                    Text(IntroNarrationView.shown(line.text)).ink(.strong)
+                }
                 if let detail = line.detail, !detail.isEmpty {
-                    Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
+                    Text(IntroNarrationView.shown(detail)).ink(.note, .dim).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
-        .foregroundStyle(.white)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(Color(white: 0.1, opacity: 0.78), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .ferbGlass(in: RoundedRectangle(cornerRadius: 12, style: .continuous))   // APP-785
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.12)))
+        .padding(.horizontal, Space.m)
+        .padding(.vertical, Space.s + 2)
+        .fixedSize(horizontal: false, vertical: true)       // as wide as its words, wrapping within the canvas's room
+        .background(Tone.floating, in: Radius.shape(Radius.surface))
+        .shadow(color: .black.opacity(0.4), radius: 14, y: 6)
+        .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The guide's face: FERB's mark itself, its dot breathing while it waits for the owner (APP-603: the logo flies).
+struct GuideFace: View {
+    @ObservedObject var state: OrbViewState
+
+    var body: some View {
+        // as big as its window, which grows from the notch as it drips off and shrinks as it melts back
+        GeometryReader { geo in
+            FerbMark(size: max(1, min(geo.size.width, geo.size.height)), mood: .ready, breathing: state.waiting)
+                .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -69,32 +101,34 @@ final class DragCardView: NSView, NSDraggingSource {
     /// What one drag carries: the agent app, and for Full Disk Access also FERB.app, so both of macOS's "FERB" rows
     /// land in the list at once (APP-646). The first one's icon shows.
     var urls: [URL] = [] {
-        didSet {
-            icon.image = NSWorkspace.shared.icon(forFile: urls.first?.path ?? Bundle.main.bundlePath)
-            window?.invalidateCursorRects(for: self)
-        }
+        didSet { window?.invalidateCursorRects(for: self) }
     }
     var url: URL? {
         get { urls.first }
         set { urls = newValue.map { [$0] } ?? [] }
     }
-    private let icon = NSImageView()
+    /// What shows: the guide's face (FERB's mark), drawn by SwiftUI; the drag itself carries the apps' own icons.
+    private var face: NSView?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
         layer?.cornerRadius = 10
         layer?.backgroundColor = NSColor.clear.cgColor
-        icon.image = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
-        icon.frame = bounds
-        icon.autoresizingMask = [.width, .height]
         autoresizingMask = [.width, .height]
-        icon.imageScaling = .scaleProportionallyUpOrDown
-        icon.unregisterDraggedTypes()
-        addSubview(icon)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel("FERB, drag into the list")
+    }
+
+    /// Shows the guide's face, following `state` (its breathing dot while it waits).
+    func showFace(_ state: OrbViewState) {
+        face?.removeFromSuperview()
+        let hosting = NSHostingView(rootView: GuideFace(state: state))
+        hosting.frame = bounds
+        hosting.autoresizingMask = [.width, .height]
+        addSubview(hosting)
+        face = hosting
     }
 
     required init?(coder: NSCoder) { nil }

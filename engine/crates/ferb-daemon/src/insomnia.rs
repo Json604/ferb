@@ -305,6 +305,10 @@ struct Inner {
     going_to_sleep: bool,
     /// DMN-616: FERB.app's last word on the helper's setup (state, error).
     helper_setup: Option<(String, String)>,
+    /// APP-1162: the owner's start held while macOS waits for his OK to FERB's helper and the Mac is on battery; it
+    /// starts once the helper is allowed or the Mac is plugged in, and ends by the mode's own rule (his End, the grace
+    /// after FERB's work).
+    waiting: Option<Held>,
     /// The sleep the power watch follows now (mode on or off), journaled as `mac.power` when it starts and ends.
     asleep: Option<mac_now::Asleep>,
     camera: Camera,
@@ -316,6 +320,26 @@ struct Inner {
 pub struct Insomnia {
     seams: Seams,
     inner: Arc<Mutex<Inner>>,
+}
+
+/// APP-1162: a start held for the helper's OK, and since when (monotonic) FERB's work has been done, for the grace.
+struct Held {
+    saved: Saved,
+    idle_since: Option<f64>,
+}
+
+/// APP-1162: macOS refused FERB's helper or waits for the owner's switch (FERB.app's last word), and it doesn't answer.
+fn helper_refused(i: &Inner) -> bool {
+    i.helper_setup
+        .as_ref()
+        .is_some_and(|(state, _)| state == "requires_approval")
+        && i.root_state != Some(HelperState::Ready)
+}
+
+/// APP-1162: the mode can't work without the helper: refused, and the Mac on battery (where a closed lid sleeps it).
+/// Plugged in, or the power source unknown, the mode works as before.
+fn needs_helper(i: &Inner) -> bool {
+    helper_refused(i) && i.reading.on_battery == Some(true)
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -360,6 +384,28 @@ pub const LID_SLEEPS_WARNING: &str = "Your Mac's lid is closed and it's on batte
 open it or plug it in; FERB's work waits until then. To keep it working with the lid closed on battery, turn on FERB \
 once in System Settings → General → Login Items on your Mac.";
 
+/// APP-1162: the line every device shows while the owner's start waits for his OK to FERB's helper (the status's
+/// `helper.problem`), and while off on battery, where the next start would wait.
+pub const HELPER_NEEDS_OK: &str =
+    "Your Mac needs your OK first: allow FERB in System Settings → General → Login Items on your Mac.";
+
+/// APP-1162: what still needs the owner's OK when the mode works without the helper (plugged in): a closed Mac on
+/// battery.
+pub const HELPER_NEEDS_OK_LID: &str =
+    "To keep your Mac working with the lid closed on battery, allow FERB in System \
+Settings → General → Login Items on your Mac.";
+
+/// APP-1162: the held start's line, with when it ends by the mode's own rule (the grace after FERB's work).
+pub fn held_line(ends: Option<&DateTime>) -> String {
+    match ends {
+        Some(t) => format!(
+            "{HELPER_NEEDS_OK} If it isn't allowed by {}, FERB won't keep your Mac working this time.",
+            clock_time(t)
+        ),
+        None => HELPER_NEEDS_OK.to_owned(),
+    }
+}
+
 /// DMN-615: the one truthful sentence about a closed lid on battery, for every client's warning (status `lid_line`).
 pub fn lid_line(helper_ready: bool) -> &'static str {
     if helper_ready {
@@ -371,14 +417,14 @@ pub fn lid_line(helper_ready: bool) -> &'static str {
     }
 }
 
-/// DMN-616: what FERB.app said about setting up the helper, in plain words for the status (none when it is fine).
-pub fn helper_problem_line(state: &str, error: &str) -> Option<String> {
+/// DMN-616: what FERB.app said about setting up the helper, in plain words for the status (none when it is fine). The
+/// error's own words stay in the status's `error` and the journal, never in this line (ORCH-789's rule, APP-1162).
+pub fn helper_problem_line(state: &str, _error: &str) -> Option<String> {
     match state {
-        "failed" if !error.is_empty() => Some(format!("FERB couldn't set up its helper on your Mac: {error}")),
         "failed" => Some("FERB couldn't set up its helper on your Mac.".to_owned()),
-        "requires_approval" => Some(
-            "FERB's helper is waiting for your OK in System Settings → General → Login Items on your Mac.".to_owned(),
-        ),
+        // decision: APP-1162 — macOS refused the helper or waits for the owner's switch: a closed Mac on battery needs
+        // his OK (the status says the held start's line instead while one waits)
+        "requires_approval" => Some(HELPER_NEEDS_OK_LID.to_owned()),
         // set up (or allowed) but not answering: macOS didn't start it
         "registered" | "enabled" => Some(
             "FERB's helper is set up but macOS hasn't started it. Check FERB in System Settings → General → Login \
@@ -500,6 +546,19 @@ impl Insomnia {
                 by: by.to_owned(),
                 screen_yes: screen_yes && variant == Variant::Shield,
             };
+            // decision: APP-1162 — while macOS refuses FERB's helper the start waits for the owner's OK (FERB.app opens
+            // Login Items for it); it starts when the helper is allowed
+            if needs_helper(&i) {
+                i.waiting = Some(Held {
+                    saved: saved.clone(),
+                    idle_since: None,
+                });
+                drop(i);
+                self.note_waiting(&saved);
+                self.publish();
+                return self.status();
+            }
+            i.waiting = None;
             i.mode = Some(Mode {
                 variant,
                 since: saved.since,
@@ -530,7 +589,17 @@ impl Insomnia {
         let ended = {
             let mut i = lock(&self.inner);
             let Some(_) = i.mode.take() else {
-                return false;
+                // a start still waiting for the helper's OK: the owner lets it go, nothing to say
+                let waited = i.waiting.take().is_some();
+                drop(i);
+                if waited {
+                    self.seams.persist.note(
+                        JOURNAL_KIND,
+                        json!({"state": "not_waiting", "why": why.as_str(), "by": by}),
+                    );
+                    self.publish();
+                }
+                return waited;
             };
             let id = (self.seams.new_id)();
             i.last_end = Some((id.clone(), why, (self.seams.now)(), self.mono()));
@@ -693,7 +762,50 @@ impl Insomnia {
             self.end(why, "ferb");
             return;
         }
+        // decision: APP-1162 — the helper answers now, or the Mac is plugged in: the held start goes on; with FERB's work
+        // done for the grace it ends by the mode's own rule, and a later OK starts nothing
+        let (allowed, expired) = {
+            let mut i = lock(&self.inner);
+            let grace = settings.grace_minutes.max(0) as f64 * 60.0;
+            let mode_on = i.mode.is_some();
+            let plugged_or_ready = helper_ready || reading.on_battery != Some(true);
+            match i.waiting.as_mut() {
+                None => (None, false),
+                Some(_) if mode_on => (None, false),
+                Some(_) if plugged_or_ready => (i.waiting.take().map(|h| h.saved), false),
+                Some(h) if working > 0 => {
+                    h.idle_since = None;
+                    (None, false)
+                }
+                Some(h) => {
+                    let idle = *h.idle_since.get_or_insert(now);
+                    if now - idle >= grace {
+                        i.waiting = None;
+                        (None, true)
+                    } else {
+                        (None, false)
+                    }
+                }
+            }
+        };
+        if let Some(s) = allowed {
+            self.start(s.variant, s.screen_yes, &s.by);
+            return;
+        }
+        if expired {
+            self.seams.persist.note(
+                JOURNAL_KIND,
+                json!({"state": "not_waiting", "why": Ended::Done.as_str(), "by": "ferb"}),
+            );
+        }
         self.publish();
+    }
+
+    /// APP-1162: the journal's row for a start held for the helper's OK (never resumed after a restart).
+    fn note_waiting(&self, saved: &Saved) {
+        let mut row = saved.to_json();
+        row["state"] = json!("waiting");
+        self.seams.persist.note(JOURNAL_KIND, row);
     }
 
     /// The warnings in force for this reading (APP-981): each raised once while its condition lasts, gone when it
@@ -778,6 +890,14 @@ impl Insomnia {
             json!(i.root_state.map_or("unknown", HelperState::as_str)),
         );
         out.insert("lid_line".into(), json!(lid_line(ready)));
+        // decision: APP-1166 — the line's fix: Login Items, where the owner turns FERB's helper on (a bundle without
+        // the helper has none)
+        let in_bundle = i.helper_setup.as_ref().map(|s| s.0.as_str()) != Some("not_in_bundle");
+        if !ready && in_bundle {
+            if let Some(fix) = ferb_core::fix::open_pane("login_items") {
+                out.insert("lid_fix".into(), fix.to_value());
+            }
+        }
         // the Mac asleep in a brief background wake (Power Nap): replies are slow and screen work waits (on and off)
         out.insert("asleep".into(), json!(mac_now::asleep_now(r)));
         out.insert(
@@ -785,10 +905,39 @@ impl Insomnia {
             mac_now::asleep_line(r).map_or(Value::Null, Value::from),
         );
         let setup = i.helper_setup.clone().unwrap_or_default();
+        // decision: APP-1162 — a start held for the owner's OK to the helper (FERB.app opens Login Items once for it),
+        // ending by the mode's own rule: its end time once FERB's work is done
+        let held_ends = i.waiting.as_ref().and_then(|w| {
+            let idle = w.idle_since.filter(|_| (self.seams.working)() == 0)?;
+            let left = (idle + settings.grace_minutes.max(0) as f64 * 60.0 - now).max(0.0);
+            Some((self.seams.now)() + chrono::Duration::milliseconds((left * 1000.0) as i64))
+        });
+        let problem = if i.waiting.is_some() {
+            Some(held_line(held_ends.as_ref()))
+        } else if i.mode.is_none() && needs_helper(&i) {
+            Some(HELPER_NEEDS_OK.to_owned())
+        } else {
+            helper_problem_line(&setup.0, &setup.1).filter(|_| !ready)
+        };
+        let mut helper = json!({"state": setup.0, "error": setup.1, "problem": problem});
+        // decision: APP-1166 — beside the helper's problem: Login Items, where macOS asks for the owner's OK to it (a
+        // bundle without the helper has none)
+        if problem.is_some() && setup.0 != "not_in_bundle" {
+            if let Some(fix) = ferb_core::fix::open_pane("login_items") {
+                helper["fix"] = fix.to_value();
+            }
+        }
+        out.insert("helper".into(), helper);
+        out.insert("waiting".into(), json!(i.waiting.is_some()));
         out.insert(
-            "helper".into(),
-            json!({"state": setup.0, "error": setup.1,
-                   "problem": helper_problem_line(&setup.0, &setup.1).filter(|_| !ready)}),
+            "waiting_since".into(),
+            i.waiting
+                .as_ref()
+                .map_or(Value::Null, |w| json!(when::isoformat(&w.saved.since))),
+        );
+        out.insert(
+            "waiting_ends_at".into(),
+            held_ends.map_or(Value::Null, |t| json!(when::isoformat(&t))),
         );
         let Some(m) = &i.mode else {
             out.insert("on".into(), json!(false));
@@ -1151,7 +1300,45 @@ impl Insomnia {
                     self.seams
                         .persist
                         .note("insomnia.helper", json!({"state": state, "error": error}));
-                    self.publish();
+                }
+                // decision: APP-1162 — the mode isn't on until the helper is: macOS refusing it holds a mode just
+                // started (from the phone, before FERB.app could try) until the owner's OK; his OK starts a held one
+                let next = {
+                    let mut i = lock(&self.inner);
+                    if needs_helper(&i) && i.mode.is_some() {
+                        let m = i.mode.take().expect("checked");
+                        for (_, tx) in i.steps.drain() {
+                            let _ = tx.send(Err(STEP_REFUSED_TEXT.into()));
+                        }
+                        let saved = Saved {
+                            variant: m.variant,
+                            since: (self.seams.now)(),
+                            by: m.by,
+                            screen_yes: m.screen_yes,
+                        };
+                        i.waiting = Some(Held {
+                            saved: saved.clone(),
+                            idle_since: None,
+                        });
+                        Some((true, saved))
+                    } else if state == "enabled" && i.mode.is_none() {
+                        i.waiting.take().map(|h| (false, h.saved))
+                    } else {
+                        None
+                    }
+                };
+                match next {
+                    Some((true, saved)) => {
+                        self.camera_off();
+                        self.note_waiting(&saved);
+                        (self.seams.withdraw)("insomnia-");
+                        self.look();
+                    }
+                    Some((false, s)) => {
+                        self.start(s.variant, s.screen_yes, &s.by);
+                    }
+                    None if changed => self.publish(),
+                    None => {}
                 }
                 Ok(())
             }

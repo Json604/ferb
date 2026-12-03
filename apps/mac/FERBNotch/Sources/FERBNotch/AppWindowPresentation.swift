@@ -490,12 +490,12 @@ extension AppWindowPresentation {
               file: "PanelCoordinator.swift", code: "NSAlert()"),
         .init(name: "Keep your Mac working while you're away? (insomnia mode's warning, APP-980)", mechanism: .opening,
               file: "InsomniaDialog.swift", code: "NSAlert()"),
-        .init(name: "FERB couldn't turn off (Settings › Turn off, APP-1110)", mechanism: .opening,
+        .init(name: "FERB couldn't turn off (Settings → General → Turn FERB off, APP-1110)", mechanism: .opening,
               file: "Application.swift", code: "NSAlert()"),
         // File pickers
         .init(name: "The chat's file picker (notch and sticky window)", mechanism: .opening, file: "NotchModel.swift",
               code: "NSOpenPanel()"),
-        .init(name: "Memory → Import from… file", mechanism: .opening, file: "WindowPages.swift", code: "NSOpenPanel()"),
+        .init(name: "Memory → Import from… file", mechanism: .opening, file: "WindowMemory.swift", code: "NSOpenPanel()"),
         .init(name: "Settings → Phone → Files from your phone → Choose…", mechanism: .opening, file: "PhonePage.swift",
               code: "NSOpenPanel()"),
         // Quick Look and the update window
@@ -510,9 +510,13 @@ extension AppWindowPresentation {
               code: ".popUp(positioning"),
         .init(name: "A message's context menu", mechanism: .menu, file: "ArtifactPreview.swift", code: "func menu(for event"),
         .init(name: "A file card's context menu", mechanism: .menu, file: "ArtifactPreview.swift", code: ".contextMenu"),
+        // Settings' pop-ups, one for every tab (SettingsPicker: the Mac's menu with an inline picker). Settings' questions
+        // (uninstall, delete, remove, sign out…) are drawn over FERB's own window, not presented (T-1369)
         .init(name: "Settings' pickers", mechanism: .menu, file: "SettingsPages.swift", code: "Picker("),
-        .init(name: "Settings → Thinking and setup pickers", mechanism: .menu, file: "SetupView.swift", code: "Picker("),
-        .init(name: "Memory → Import from…", mechanism: .menu, file: "WindowPages.swift", code: "Menu("),
+        // Memory's own menus (Import from…, where an imported line applies); its Forget question is drawn over the page,
+        // not presented (T-1369)
+        .init(name: "Memory → Import from…, and where an imported line applies", mechanism: .menu,
+              file: "WindowMemory.swift", code: "Menu("),
         // On every Space by construction
         .init(name: "The notch", mechanism: .everySpace, file: "PanelCoordinator.swift", code: "class NotchPanel: NSPanel"),
         .init(name: "The notch's light (trace)", mechanism: .everySpace, file: "PanelCoordinator.swift",
@@ -544,13 +548,6 @@ extension AppWindowPresentation {
               mechanism: .withParent, file: "VisualComponents.swift", code: ".popover("),
         .init(name: "A question card's info icon: code's line on whose value it is (T-1346)", mechanism: .withParent,
               file: "ApprovalView.swift", code: ".popover("),
-        .init(name: "Settings' confirmations (Uninstall, Delete secret)", mechanism: .withParent,
-              file: "SettingsPages.swift", code: ".alert("),
-        .init(name: "Memory's Forget confirmation", mechanism: .withParent, file: "WindowPages.swift", code: ".alert("),
-        .init(name: "Stored data's delete, forget and fresh-conversation confirmations", mechanism: .withParent,
-              file: "StoredDataPage.swift", code: ".alert("),
-        .init(name: "Settings → Phone's Remove confirmation", mechanism: .withParent, file: "PhonePage.swift",
-              code: ".alert("),
     ]
     // What counts as a presenter in the sources is listed by the build's scan (Tools/SettingsKeyScan, SourcePresenters).
 }

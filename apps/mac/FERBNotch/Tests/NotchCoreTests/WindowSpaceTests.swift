@@ -265,7 +265,7 @@ final class WindowSpaceTests: XCTestCase {
         AppWindowPresentation.policy = { .regular }
         AppWindowPresentation.setPolicy = { _ in }
         defer { (AppWindowPresentation.activate, AppWindowPresentation.policy, AppWindowPresentation.setPolicy) = saved }
-        for page in [FERBSection.settings, .tasks, .schedules] {
+        for page in [FERBSection.settings, .today, .week] {
             controller.show(page)
             let window = try XCTUnwrap(controller.window)
             addTeardownBlock { window.orderOut(nil) }

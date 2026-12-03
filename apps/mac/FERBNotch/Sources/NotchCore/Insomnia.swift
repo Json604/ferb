@@ -75,14 +75,22 @@ public struct InsomniaStatus: Equatable, Sendable {
     /// The daemon's one truthful sentence about a closed lid on battery, following the helper's real state (on and
     /// off); nil from an older daemon.
     public let lidLine: String?
+    /// APP-1165: the fix beside the lid line while the helper isn't ready (Open Login Items…); nil from an older daemon.
+    public let lidFix: Fix?
     /// The root helper as the daemon last heard of it (FERB.app's `helper` report): its state, the error's words, and
     /// a plain sentence when something is wrong.
     public struct Helper: Equatable, Sendable {
         public let state: String
         public let error: String?
         public let problem: String?
+        /// APP-1165: the fix beside its problem (Open Login Items…).
+        public var fix: Fix? = nil
     }
     public let helper: Helper?
+    /// APP-1162: the owner asked for the mode and it waits for his OK to FERB's helper in Login Items (not on yet); when
+    /// he asked, which tells one waiting start from the next.
+    public let waiting: Bool
+    public let waitingSince: String?
 
     /// The grace FERB keeps the mode on after its work is done when the daemon hasn't said (its default).
     public static let defaultGraceMinutes = 10
@@ -121,13 +129,17 @@ public struct InsomniaStatus: Equatable, Sendable {
         line = text(row["line"])
         closedLid = text(row["closed_lid"]).isEmpty ? "unknown" : text(row["closed_lid"])
         lidLine = (row["lid_line"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        lidFix = Fix(row["lid_fix"])
         if let helper = row["helper"] as? [String: Any] {
             func words(_ key: String) -> String? { (helper[key] as? String).flatMap { $0.isEmpty ? nil : $0 } }
-            self.helper = Helper(state: text(helper["state"]), error: words("error"), problem: words("problem"))
+            self.helper = Helper(state: text(helper["state"]), error: words("error"), problem: words("problem"),
+                                 fix: Fix(helper["fix"]))
         } else {
             helper = nil
         }
         taskAwake = flag(row["task_awake"])
+        waiting = flag(row["waiting"])
+        waitingSince = (row["waiting_since"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         if let end = row["last_end"] as? [String: Any], !text(end["id"]).isEmpty {
             lastEnd = End(id: text(end["id"]), why: text(end["why"]), text: text(end["text"]), at: WindowTime.parse(end["at"]))
         } else {
@@ -345,6 +357,8 @@ public protocol InsomniaCoverSurface: AnyObject {
     func show(line: String)
     /// Touch ID or the password (the cover steps down below the system prompt while it asks); `done(true)` on success.
     func authenticate(_ done: @escaping @MainActor (Bool) -> Void)
+    /// The Touch ID or password question asked now is withdrawn (its `done(false)` follows); nothing when none is open.
+    func cancelAuthentication()
     func startCamera()
     func stopCamera()
     /// FERB.app's camera permission: "allowed", "denied" or "not_asked".
@@ -366,6 +380,13 @@ public final class InsomniaController {
     /// How the cover waits before sending `insomnia.end` again after the owner's unlock didn't reach the daemon (about
     /// 5 s; tests stand in their own and never wait on real time).
     public var endRetryPause: @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(5)) }
+    /// How long a Touch ID question nobody answers stays over the cover before it is withdrawn, so a passer-by's touch
+    /// doesn't leave macOS's panel on it while the owner is away (tests stand in their own).
+    public var askTimeout: @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(Double(InsomniaController.askSeconds))) }
+    public static let askSeconds = 60
+    /// After the cover rises or Touch ID answers, a touch doesn't ask again for this long: the hand that just started
+    /// the mode, or the click that cancelled the question and its release, isn't a new ask.
+    public static let askQuiet: TimeInterval = 1
 
     private let rpc: DaemonRPCTransport
     private let clickThrough: ClickThroughReport
@@ -376,6 +397,10 @@ public final class InsomniaController {
     private var unlockedSince: String?
     private var reports: Task<Void, Never>?
     private var endTask: Task<Void, Never>?
+    /// A touch asks for Touch ID again from this moment on.
+    private var quietUntil: Date?
+    private var askTask: Task<Void, Never>?
+    private var asks = 0
 
     /// The click-through source this cover's windows are told under (`ui.click_through`, with the pointer overlay's).
     public static let clickThroughSource = "cover"
@@ -449,6 +474,7 @@ public final class InsomniaController {
         throttle = InputThrottle()
         clock = ShieldLookClock(start: now())
         dimmed = false
+        quietUntil = now().addingTimeInterval(Self.askQuiet)
         surface.raise()
         surface.show(dimmed: false)
         surface.show(line: status?.line ?? "")
@@ -463,7 +489,10 @@ public final class InsomniaController {
             _ = surface?.setClickThrough(false)
             clickThrough.set(Self.clickThroughSource, windows: [])
         }
+        if plan.askingTouchID { surface?.cancelAuthentication() }   // macOS's panel never outlives the cover
         plan.askingTouchID = false
+        askTask?.cancel()
+        askTask = nil
         surface?.stopCamera()
         surface?.drop()
         reportShield("down")
@@ -529,14 +558,26 @@ public final class InsomniaController {
         guard coverUp, let kind = PersonInput.classify(eventType: eventType, sourcePID: sourcePID,
                                                       sourceStateID: sourceStateID) else { return }
         wake()
-        guard throttle.admit(now()) else { return }
-        report(["event": "person_input", "input": kind.rawValue, "during_step": plan.step != nil])
+        if throttle.admit(now()) {
+            report(["event": "person_input", "input": kind.rawValue, "during_step": plan.step != nil])  // APP-983
+        }
+        askOnTouch()
     }
 
-    /// The cover itself got a click or a pointer move (the tap's report covers who it was): the look wakes.
+    /// The cover itself got a click or a pointer move (the tap's report covers who it was): the look wakes, and Touch
+    /// ID is asked.
     public func coverTouched() {
         guard coverUp else { return }
         wake()
+        askOnTouch()
+    }
+
+    /// APP-1163: a person's pointer move, scroll, gesture or key starts the unlock, as a click does: once (not while
+    /// one is open, nor during a step's real input, nor in the quiet moment after the cover rose or Touch ID answered).
+    private func askOnTouch() {
+        guard coverUp, plan.step == nil, !plan.askingTouchID else { return }
+        if let quietUntil, now() < quietUntil { return }
+        unlock()
     }
 
     /// An app came to the front.
@@ -562,11 +603,22 @@ public final class InsomniaController {
         guard coverUp, !plan.askingTouchID, let surface else { return }
         plan.askingTouchID = true
         wake()
+        asks += 1
+        let ask = asks
+        askTask?.cancel()
+        askTask = Task { [weak self, askTimeout] in
+            await askTimeout()
+            guard let self, !Task.isCancelled, self.plan.askingTouchID, self.asks == ask else { return }
+            self.surface?.cancelAuthentication()            // nobody answered: the cover alone again, re-armed
+        }
         surface.authenticate { [weak self] ok in self?.unlocked(ok) }
     }
 
     private func unlocked(_ ok: Bool) {
         plan.askingTouchID = false
+        askTask?.cancel()
+        askTask = nil
+        quietUntil = now().addingTimeInterval(Self.askQuiet)
         guard coverUp else { return }
         guard ok else { surface?.takeFront(); return }
         unlockedSince = status?.since

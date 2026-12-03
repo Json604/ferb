@@ -18,6 +18,8 @@ extension IntroController {
     enum DemoTiming {
         /// How often a task the tour started is read for the line in the notch (its card in the chat updates live).
         static let watch = Timing.poll
+        /// How often the talk step looks whether the owner still holds the keys.
+        static let held = 0.25
     }
 
     // MARK: 6. Try
@@ -37,10 +39,13 @@ extension IntroController {
         while live {
             let outcome = await runForReal(suggestions[index])
             guard live else { return }
-            let other = suggestions.indices.first { !ran.contains(suggestions[$0].request) }
-            guard case .choice(Pick.otherSuggestion)? = await ask(IntroCopy.ran(outcome, otherLeft: other != nil)),
-                  let other else { return leaveChat() }
-            index = other
+            if outcome == .notStarted { ran.remove(suggestions[index].request) }   // not run: still the other one's
+            let other = suggestions.indices.first { $0 != index && !ran.contains(suggestions[$0].request) }
+            switch await ask(IntroCopy.ran(outcome, otherLeft: other != nil)) {
+            case .choice(Pick.retry)?: continue                     // MAC-23: the same one again
+            case .choice(Pick.otherSuggestion)?: guard let other else { return leaveChat() }; index = other
+            default: return leaveChat()
+            }
         }
     }
 
@@ -172,6 +177,17 @@ extension IntroController {
             }
             say(IntroCopy.control(next, open: open))
             _ = await suspend { [weak self] (resume: @escaping (Bool?) -> Void) in self?.controlWaiter = { resume(true) } }
+            if live, next == .toggle || next == .talk {
+                // FERB saw it: the keys light and, while the talk keys are held, it says it is listening; the line
+                // ticks before it moves on
+                if next == .talk && notch.session.phase == .listening {
+                    say(IntroCopy.control(.talk, open: open, lit: true, listening: true))
+                    while live && notch.session.phase == .listening { await dwell(DemoTiming.held) }
+                }
+                guard live else { break }
+                say(IntroCopy.control(next, open: open, lit: true))
+                await dwell(Timing.line / 2)
+            }
             if seenControls.contains(.pause) && !lifted && !pausedByOwner {
                 lifted = true
                 _ = try? await rpc.call("sense.resume", params: [:])

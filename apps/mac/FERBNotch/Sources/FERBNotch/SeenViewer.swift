@@ -34,7 +34,7 @@ final class SeenModel: ObservableObject {
             list = SeenList(try await rpc.call("seen.list", params: scope.params))
             problem = nil
         } catch {
-            problem = error.localizedDescription
+            problem = ErrorWords.shown(error, otherwise: ErrorWords.noAnswer)
         }
     }
 
@@ -48,7 +48,7 @@ final class SeenModel: ObservableObject {
                 images[capture.id] = image
             }
         } catch {
-            problem = error.localizedDescription
+            problem = ErrorWords.shown(error, otherwise: ErrorWords.noAnswer)
         }
     }
 }

@@ -1822,6 +1822,9 @@ pub struct Report {
     pub step_answers: Vec<String>,
     /// Each stream's lines as FERB sent them (its connection, its lines), in the order the streams ended.
     pub streams: Vec<(String, Vec<String>)>,
+    /// Each stream's frames as FERB sent them before the named differences come out (APP-1165: the fix a failure
+    /// offers, which the recordings don't have), for the tests that assert them; the same order as `streams`.
+    pub sent: Vec<(String, Vec<Value>)>,
     /// A test's `stream_peek` steps: the connection and the frames its stream had sent by then (they stay in it).
     pub peeks: Vec<(String, Vec<Value>)>,
 }
@@ -2507,9 +2510,9 @@ pub fn run_with(w: &mut World, name: &str, edit: impl FnOnce(&mut Vec<Value>)) -
                     let Some((id, got)) = streams.remove(&conn) else {
                         continue;
                     };
-                    let mut lines: Vec<String> = peeked
-                        .remove(&conn)
-                        .unwrap_or_default()
+                    let held = peeked.remove(&conn).unwrap_or_default();
+                    let mut raw = held.clone();
+                    let mut lines: Vec<String> = held
                         .iter()
                         .map(|ev| {
                             let ev: Value =
@@ -2517,9 +2520,10 @@ pub fn run_with(w: &mut World, name: &str, edit: impl FnOnce(&mut Vec<Value>)) -
                             line(&json!({"jsonrpc": "2.0", "method": "chat.send.event", "params": ev}))
                         })
                         .collect();
-                    lines.extend(collect(w, id, got, &conn, &mut report).await);
+                    lines.extend(collect(w, id, got, &conn, &mut report, &mut raw).await);
                     compare_lines(w, st, &lines, &conn, &mut report);
                     report.streams.push((conn.clone(), lines));
+                    report.sent.push((conn.clone(), raw));
                 }
                 // a test's own step: the frames the connection's stream has sent so far, kept for its end too
                 "stream_peek" => {
@@ -2653,6 +2657,7 @@ async fn collect(
     got: Result<tokio::sync::mpsc::UnboundedReceiver<Value>, String>,
     conn: &str,
     report: &mut Report,
+    raw: &mut Vec<Value>,
 ) -> Vec<String> {
     let mut lines = Vec::new();
     match got {
@@ -2669,6 +2674,7 @@ async fn collect(
                     break;
                 };
                 let Some(ev) = next else { break };
+                raw.push(ev.clone());
                 let ev: Value = serde_json::from_str(&line(&ev).replace(&w.root, "/FX")).unwrap();
                 lines.push(line(
                     &json!({"jsonrpc": "2.0", "method": "chat.send.event", "params": ev}),

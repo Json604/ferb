@@ -1,5 +1,6 @@
 import AVFoundation
 import FerbAppModel
+import FerbDesign
 @preconcurrency import Speech
 
 /// Apple's speech recogniser behind `VoiceInput` (kb PHN-604; FERB.app's Microphone.swift on the phone). Where this
@@ -22,23 +23,27 @@ final class AppleSpeech: VoiceInput {
         private let lock = NSLock()
         private var request: SFSpeechAudioBufferRecognitionRequest?
         private var heard: (@Sendable (Float) -> Void)?
-        private var lastLevel = Date.distantPast
+        private var framed: (@Sendable ([VoiceFrame]) -> Void)?
+        /// The measuring (loudness and six bands a 20 ms block, VOICE.md), used only on the audio thread.
+        private var meter: VoiceMeter?
         func set(_ r: SFSpeechAudioBufferRecognitionRequest?) { lock.lock(); request = r; lock.unlock() }
-        /// How loud each buffer is (kb PHN-643), at most about 15 times a second; never the sound itself.
-        func onLevel(_ f: (@Sendable (Float) -> Void)?) { lock.lock(); heard = f; lock.unlock() }
+        /// What the microphone hears, measured here off the main thread (kb PHN-657): each 20 ms block's loudness and
+        /// six bands, handed on as they come (Silk draws the last second of them); never the sound itself.
+        func onLevel(_ f: (@Sendable (Float) -> Void)?, frames: (@Sendable ([VoiceFrame]) -> Void)? = nil) {
+            lock.lock(); heard = f; framed = frames; lock.unlock()
+        }
+        /// A new microphone: a new meter at its sample rate (its smoothing starts from silence).
+        func start(sampleRate: Double) { lock.lock(); meter = VoiceMeter(sampleRate: sampleRate); lock.unlock() }
         func receive(_ buffer: AVAudioPCMBuffer) {
             lock.lock()
-            let r = request, f = heard
-            let due = Date().timeIntervalSince(lastLevel) > 0.065
-            if due { lastLevel = Date() }
+            let r = request, f = heard, g = framed, m = meter
             lock.unlock()
             r?.append(buffer)
-            if due, let f, let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 {
-                var sum: Float = 0
-                for i in 0..<Int(buffer.frameLength) { sum += samples[i] * samples[i] }
-                let db = 10 * log10(max(sum / Float(buffer.frameLength), 1e-10))
-                f(min(max((db + 50) / 40, 0), 1))   // about -50 dB (quiet room) to -10 dB (speech close by)
-            }
+            guard let m, let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
+            let frames = m.take(UnsafeBufferPointer(start: samples, count: Int(buffer.frameLength)))
+            guard let last = frames.last else { return }
+            f?(Float(last.level))
+            g?(frames)
         }
     }
 
@@ -95,7 +100,8 @@ final class AppleSpeech: VoiceInput {
                 if heard?.isFinal != true, let ns { events(.failed(task: task, noSpeech: noSpeech, languageMissing: false, code: ns.code)) }
             }
         }
-        feed.onLevel { l in Task { @MainActor in events(.level(task: task, l)) } }
+        feed.onLevel({ l in Task { @MainActor in events(.level(task: task, l)) } },
+                     frames: { f in Task { @MainActor in events(.frames(task: task, f)) } })
         if !running { startMicrophone(task: task, events: events) }
         // the sound goes to this task's request from now: FERB may say "Listening…" (kb PHN-643)
         if running { events(.ready(task: task)) }
@@ -108,6 +114,7 @@ final class AppleSpeech: VoiceInput {
             try session.setActive(true, options: .notifyOthersOnDeactivation)
             let input = engine.inputNode
             let feed = self.feed
+            feed.start(sampleRate: input.outputFormat(forBus: 0).sampleRate)
             input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in feed.receive(buffer) }
             engine.prepare()
             try engine.start()

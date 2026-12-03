@@ -829,15 +829,20 @@ fn a_short_sleep_is_found_by_the_next_look() {
 fn the_helper_s_setup_is_never_silent() {
     let (mac, ins) = insomnia();
     ins.look();
-    let p = json!({"event": "helper", "state": "failed", "error": "Operation not permitted (SMAppServiceErrorDomain 1)"});
+    let p = json!({"event": "helper", "state": "failed", "error": "Couldn't communicate with a helper application. (SMAppServiceErrorDomain 2)"});
     report(&ins, p.clone());
     report(&ins, p);
     let st = ins.status();
     assert_eq!(st["helper"]["state"], "failed");
-    assert!(st["helper"]["problem"]
-        .as_str()
-        .unwrap()
-        .contains("Operation not permitted"));
+    // decision: APP-1162 — the error's words are kept (the status's error, the journal), never shown as the line
+    assert_eq!(
+        st["helper"]["error"],
+        "Couldn't communicate with a helper application. (SMAppServiceErrorDomain 2)"
+    );
+    assert_eq!(
+        st["helper"]["problem"],
+        "FERB couldn't set up its helper on your Mac."
+    );
     assert_eq!(
         mac.journal_kinds()
             .iter()
@@ -850,14 +855,208 @@ fn the_helper_s_setup_is_never_silent() {
         &ins,
         json!({"event": "helper", "state": "requires_approval"}),
     );
-    assert!(ins.status()["helper"]["problem"]
-        .as_str()
-        .unwrap()
-        .contains("Login Items"));
+    assert_eq!(
+        ins.status()["helper"]["problem"],
+        ferb_daemon::insomnia::HELPER_NEEDS_OK_LID
+    );
     *mac.root.ready.lock().unwrap() = true;
     ins.look();
     assert!(
         ins.status()["helper"]["problem"].is_null(),
         "it answers: no problem"
     );
+}
+
+/// Beside the helper's problem, and the lid's line while the helper isn't ready, FERB offers Login Items, where the
+/// owner turns its helper on; a bundle without the helper offers none, and once it answers there is none.
+// decision: APP-1166
+#[test]
+fn the_helper_lines_offer_login_items() {
+    let (mac, ins) = insomnia();
+    ins.look();
+    report(
+        &ins,
+        json!({"event": "helper", "state": "requires_approval"}),
+    );
+    let st = ins.status();
+    assert_eq!(
+        st["helper"]["fix"],
+        json!({"kind": "open_pane", "label": "Open Login Items…", "pane": "login_items",
+               "url": "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"})
+    );
+    assert_eq!(st["lid_fix"], st["helper"]["fix"]);
+    report(&ins, json!({"event": "helper", "state": "not_in_bundle"}));
+    let st = ins.status();
+    assert!(st["helper"]["problem"].is_string());
+    assert!(st["helper"].get("fix").is_none(), "{st:?}");
+    assert!(st.get("lid_fix").is_none());
+    report(&ins, json!({"event": "helper", "state": "enabled"}));
+    *mac.root.ready.lock().unwrap() = true;
+    ins.look();
+    let st = ins.status();
+    assert!(st["helper"].get("fix").is_none());
+    assert!(st.get("lid_fix").is_none());
+}
+
+/// macOS refusing FERB's helper (FERB.app reports it as waiting for the owner's OK, whatever the error's words): on
+/// battery, where the mode can't keep a closed Mac working without it, the owner's start is held (not on, the one plain
+/// line on every device, never the error) and his OK (FERB.app's next report) starts it with his choice; his End lets it
+/// go. Plugged in, it starts at once as before and the line says what still needs his OK.
+// decision: APP-1162
+#[test]
+fn a_refused_helper_holds_the_start_on_battery_until_the_owner_allows_it() {
+    let (mac, ins) = insomnia();
+    *mac.working.lock().unwrap() = 1;
+    mac.set(|r| r.on_battery = Some(true));
+    ins.look();
+    report(
+        &ins,
+        json!({"event": "helper", "state": "requires_approval",
+               "error": "Operation not permitted (SMAppServiceErrorDomain 1)"}),
+    );
+    assert_eq!(
+        ins.status()["helper"]["problem"],
+        ferb_daemon::insomnia::HELPER_NEEDS_OK,
+        "off on battery: the next start needs his OK first"
+    );
+    let st = ins.start(Variant::Shield, true, "phone-ep");
+    assert_eq!(st["on"], false, "not on until the helper is");
+    assert_eq!(st["waiting"], true);
+    assert!(st["waiting_since"].is_string());
+    assert_eq!(
+        st["helper"]["problem"],
+        ferb_daemon::insomnia::HELPER_NEEDS_OK
+    );
+    assert!(
+        !st["helper"]["problem"]
+            .as_str()
+            .unwrap()
+            .contains("Operation not permitted"),
+        "never the raw error as the line"
+    );
+    assert!(
+        !mac.held_now().contains(&Hold::SystemSleep),
+        "the mode's holds wait too"
+    );
+    assert!(mac
+        .journal_kinds()
+        .contains(&"insomnia.state:waiting".to_string()));
+    // his End lets the waiting start go
+    assert!(ins.end(Ended::TurnedOff, "phone-ep"));
+    assert_eq!(ins.status()["waiting"], false);
+    assert!(!ins.end(Ended::TurnedOff, "phone-ep"));
+    // asked again, then allowed: FERB.app reports the helper enabled and the mode goes on with his choice
+    ins.start(Variant::Shield, false, "phone-ep");
+    report(&ins, json!({"event": "helper", "state": "enabled"}));
+    let on = ins.status();
+    assert_eq!(on["on"], true);
+    assert_eq!(on["waiting"], false);
+    assert_eq!(on["variant"], "shield");
+    assert_eq!(on["by"], "phone-ep");
+    assert_eq!(on["screen_yes"], false);
+    assert!(
+        mac.told_texts().is_empty(),
+        "no end said for a start that waited: {:?}",
+        mac.told_texts()
+    );
+}
+
+/// Plugged in the mode works without the helper: a refused helper doesn't hold the start, and the line says what still
+/// needs the owner's OK (a closed Mac on battery). A held start goes on once the Mac is plugged in.
+// decision: APP-1162
+#[test]
+fn plugged_in_a_refused_helper_never_holds_the_start() {
+    let (mac, ins) = insomnia();
+    mac.set(|r| r.on_battery = Some(false));
+    ins.look();
+    report(
+        &ins,
+        json!({"event": "helper", "state": "requires_approval"}),
+    );
+    let st = ins.start(Variant::Locked, false, "mac");
+    assert_eq!(st["on"], true, "as before: plugged in it starts at once");
+    assert_eq!(st["waiting"], false);
+    assert_eq!(
+        st["helper"]["problem"],
+        ferb_daemon::insomnia::HELPER_NEEDS_OK_LID
+    );
+    assert!(ins.end(Ended::TurnedOff, "mac"));
+    // held on battery, then plugged in: it goes on
+    mac.set(|r| r.on_battery = Some(true));
+    ins.look();
+    *mac.working.lock().unwrap() = 1;
+    assert_eq!(ins.start(Variant::Locked, false, "mac")["waiting"], true);
+    mac.set(|r| r.on_battery = Some(false));
+    ins.look();
+    assert_eq!(ins.status()["on"], true);
+}
+
+/// A held start ends by the mode's own rule: with FERB's work done for the grace it ends (its time said in the line), and
+/// an OK after that starts nothing; it only makes the helper ready for next time.
+// decision: APP-1162, APP-980
+#[test]
+fn a_held_start_ends_by_the_grace_and_a_later_ok_starts_nothing() {
+    let (mac, ins) = insomnia();
+    mac.set(|r| r.on_battery = Some(true));
+    ins.look();
+    report(
+        &ins,
+        json!({"event": "helper", "state": "requires_approval"}),
+    );
+    *mac.working.lock().unwrap() = 1;
+    ins.start(Variant::Shield, true, "phone-ep");
+    ins.look();
+    assert!(
+        ins.status()["waiting_ends_at"].is_null(),
+        "work runs: no end yet"
+    );
+    *mac.working.lock().unwrap() = 0;
+    ins.look();
+    let st = ins.status();
+    assert!(st["waiting_ends_at"].is_string());
+    let line = st["helper"]["problem"].as_str().unwrap().to_owned();
+    assert!(
+        line.starts_with(ferb_daemon::insomnia::HELPER_NEEDS_OK)
+            && line.contains("won't keep your Mac working this time"),
+        "{line}"
+    );
+    let grace = mac.settings.lock().unwrap().grace_minutes as f64;
+    mac.advance(grace * 60.0 + 1.0);
+    ins.look();
+    assert_eq!(ins.status()["waiting"], false, "ended by the grace");
+    report(&ins, json!({"event": "helper", "state": "enabled"}));
+    assert_eq!(ins.status()["on"], false, "a later OK starts nothing");
+    assert!(mac.told_texts().is_empty(), "{:?}", mac.told_texts());
+}
+
+/// A start that reached the daemon before FERB.app could try the helper (the phone's), on battery, goes on, then waits
+/// once FERB.app says macOS refused it; the helper answering at a later look starts it again.
+// decision: APP-1162
+#[test]
+fn a_mode_started_before_the_helper_was_refused_waits_and_goes_on_when_it_answers() {
+    let (mac, ins) = insomnia();
+    *mac.working.lock().unwrap() = 1;
+    mac.set(|r| r.on_battery = Some(true));
+    ins.start(Variant::Locked, false, "phone-ep");
+    assert_eq!(ins.status()["on"], true);
+    report(
+        &ins,
+        json!({"event": "helper", "state": "requires_approval"}),
+    );
+    let st = ins.status();
+    assert_eq!(st["on"], false);
+    assert_eq!(st["waiting"], true);
+    assert_eq!(st["last_end"], Value::Null, "not an end");
+    assert!(mac.told_texts().is_empty(), "{:?}", mac.told_texts());
+    assert!(
+        !mac.held_now().contains(&Hold::SystemSleep),
+        "the mode's holds go while it waits"
+    );
+    *mac.root.ready.lock().unwrap() = true;
+    ins.look();
+    let on = ins.status();
+    assert_eq!(on["on"], true);
+    assert_eq!(on["variant"], "locked");
+    assert_eq!(on["waiting"], false);
+    assert!(on["helper"]["problem"].is_null());
 }

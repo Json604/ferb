@@ -327,26 +327,28 @@ final class LongTaskCardTests: XCTestCase {
         XCTAssertEqual(TranscriptPill.merged(both, above).reason, .needsYou)  // a question outranks a fill
     }
 
-    // decision: APP-720
+    // A row's question targets its row; the closed notch peeks (APP-1161, superseding APP-720's opening), so the
+    // request lands without animating when the owner opens the chat.
+    // decision: APP-720, APP-1161
     func testArrivalsNameTheirItem() {
         let model = makeModel()
         let id = begin("mail and leads", in: model)
         model.receiveChatEvent(plan(), localID: id)
         model.collapse()
-        // a row's question targets its row; FERB opens the notch, so the request lands without animating
         model.receiveBusEvent(["topic": "approval.requested", "data": ["approval_id": "A1", "task_id": "T.step.leads",
                                                                        "options": ["Yes", "No"], "reason": "Use it?"]])
         XCTAssertEqual(model.scrollRequest?.target, TranscriptTarget.row(turn: id, part: "leads"))
         XCTAssertEqual(model.scrollRequest?.reason, .needsYou)
         XCTAssertEqual(model.scrollRequest?.revealing, true)
-        XCTAssertTrue(model.expanded)
-        // a quiet fill names its row
+        XCTAssertFalse(model.expanded)
+        XCTAssertEqual(model.peekItem?.approvalID, "A1")
+        // a quiet fill names its row (the chat still closed: it lands without animating too)
         model.receiveBusEvent(["topic": "task.part", "data": ["type": "part", "task_id": "T", "request_id": "R",
                                                               "part": "mail", "state": "done", "text": "Three mails.",
                                                               "seq": "2026-11-05T10:01:00+00:00"]])
         XCTAssertEqual(model.scrollRequest?.reason, .quietFill)
         XCTAssertEqual(model.scrollRequest?.target, TranscriptTarget.row(turn: id, part: "mail"))
-        XCTAssertEqual(model.scrollRequest?.revealing, false)
+        XCTAssertEqual(model.scrollRequest?.revealing, true)
         // the task's end targets the card's footer, above the bottom
         model.receiveChatEvent(["type": "outcome", "request_id": "R", "task_id": "T", "status": "done",
                                 "answer": "2 of 2 done", "card": ["request_id": "R", "done": 2, "total": 2,

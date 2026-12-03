@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -60,10 +61,19 @@ fun Scanner(vm: FerbViewModel, insets: PhoneInsets, close: () -> Unit) {
     var allowed by remember { mutableStateOf(context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     var denied by remember { mutableStateOf(false) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> allowed = ok; denied = !ok }
+    // the camera he said no to is turned on in Android's page for FERB; back from it, the scanner reads it again (APP-1165)
+    val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        allowed = context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        denied = !allowed
+    }
     ScannerPage(
         insets,
         camera = when { allowed -> CameraAccess.ALLOWED; denied -> CameraAccess.DENIED; else -> CameraAccess.NOT_ASKED },
         onAllow = { ask.launch(Manifest.permission.CAMERA) },
+        onOpenSettings = {
+            settings.launch(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.fromParts("package", context.packageName, null)))
+        },
         onTypeCode = { vm.show(Sheet.TypeCode) },
         onCancel = close,
     ) { CameraPreview { code -> vm.codeRead(code) } }
@@ -75,7 +85,8 @@ enum class CameraAccess { ALLOWED, NOT_ASKED, DENIED }
 /**
  * The scanner page as it is drawn (stateless, for the screenshots): the QR frame holding [preview] (the camera's
  * picture, clipped to the frame's well, kb PHN-618), or why the camera is needed, and under it the lab's white card
- * with the title, Allow the camera while it isn't asked, Type code and Cancel. The iPhone draws the same page
+ * with the title, Allow the camera while it isn't asked (Open settings once he said no), Type code and Cancel. The
+ * iPhone draws the same page
  * (kb PHN-619).
  */
 @Composable
@@ -85,6 +96,7 @@ fun ScannerPage(
     onAllow: () -> Unit,
     onTypeCode: () -> Unit,
     onCancel: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     preview: @Composable () -> Unit,
 ) {
     val ink = LocalSkyInk.current
@@ -101,6 +113,8 @@ fun ScannerPage(
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PhoneText(stringResource(R.string.scan_title), 24f, FerbType.Semibold)
                 if (camera == CameraAccess.NOT_ASKED) Pill(stringResource(R.string.scan_allow), icon = FerbIcons.qrScan, onClick = onAllow)
+                // said no: Android asks no more, so its page for FERB is where the camera goes back on (APP-1165)
+                if (camera == CameraAccess.DENIED) Pill(stringResource(R.string.cant_notify_open_settings), Modifier.testTag("scan-open-settings"), onClick = onOpenSettings)
                 Row {
                     PairAction(FerbIcons.keyboard, stringResource(R.string.scan_type_code), Modifier.weight(1f), onClick = onTypeCode)
                 }

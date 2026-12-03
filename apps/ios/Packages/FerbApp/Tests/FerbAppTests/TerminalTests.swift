@@ -315,6 +315,44 @@ final class LiveInputTests: XCTestCase {
         XCTAssertFalse(TerminalPageController.isBase64("AAAA');alert(1);//"))
         XCTAssertFalse(TerminalPageController.isBase64("AA\nAA"))
     }
+
+    /// The owner's report (2026-12-03): in Claude Code he tapped in the middle of the line he was typing, then pressed
+    /// Backspace, and the phone and the Mac disagreed. The hidden field never keeps a caret of its own: one moved into the
+    /// middle goes back to the end, where the Mac's cursor is, so each Backspace is one DEL there and typing goes there
+    /// too. A selection over the tail (the keyboard's own select-and-delete) is kept and goes as DELs; one reaching into
+    /// the zero-width spaces is put back at the end.
+    // decision: PHN-857, PHN-861
+    func testACaretMovedIntoTheLineNeverDriftsFromTheMacs() {
+        let field = LiveInputField()
+        var sent = ""
+        field.onSend = { s in if case .keys(let k) = s { sent += k } }
+        let n = (LiveInput.sentinel as NSString).length
+        func moveCaret(_ r: NSRange) {
+            field.selectedRange = r
+            field.textViewDidChangeSelection(field)
+        }
+        field.insertText("hello world")
+        XCTAssertEqual(sent, "hello world", "typing reaches the Mac")
+        moveCaret(NSRange(location: n + 5, length: 0))
+        XCTAssertEqual(field.selectedRange, NSRange(location: n + 11, length: 0), "the caret is back at the end")
+        field.deleteBackward()
+        field.deleteBackward()
+        field.deleteBackward()
+        field.insertText("XY")
+        XCTAssertEqual(sent, "hello world\u{7F}\u{7F}\u{7F}XY")
+        // a selection over the tail ("woXY"), deleted
+        sent = ""
+        moveCaret(NSRange(location: n + 6, length: 4))
+        XCTAssertEqual(field.selectedRange, NSRange(location: n + 6, length: 4))
+        field.deleteBackward()
+        XCTAssertEqual(sent, String(repeating: "\u{7F}", count: 4))
+        // a selection reaching into the zero-width spaces: back to the end, one Backspace is one DEL
+        sent = ""
+        moveCaret(NSRange(location: 0, length: n + 6))
+        XCTAssertEqual(field.selectedRange, NSRange(location: n + 6, length: 0))
+        field.deleteBackward()
+        XCTAssertEqual(sent, "\u{7F}")
+    }
 }
 
 // ---- the model -----------------------------------------------------------------------------------------------------
@@ -412,7 +450,7 @@ final class FakeDisplay: TermDisplay {
     func write(base64: String) { log.append("write:\(base64)") }
     func replayed() { log.append("replayed") }
     func scrollToBottom() { log.append("bottom") }
-    func fixedColumns(_ cols: Int?) { log.append("fixed:\(cols.map(String.init) ?? "fit")") }
+    func fixedSize(_ size: TermSize?) { log.append("fixed:\(size.map { "\($0.cols)x\($0.rows)" } ?? "fit")") }
 }
 
 @MainActor
@@ -638,7 +676,9 @@ final class TerminalModelTests: XCTestCase {
         fake.attachEvents?.attached(termSession("s1"))
         await eventually("on") { t.connected }
         fake.attachEvents?.inputFailed(code: "offline", message: "The link dropped.")
-        await eventually("said") { t.notice?.key == "terminal_input_lost" }
+        // what he typed may not have reached the Mac: the line above the keys, not a note that goes (phonemore.terminal.session)
+        await eventually("said") { t.inputLost }
+        XCTAssertNil(t.notice)
         fake.attachEvents?.ended(code: "offline", message: "The link dropped.")
         await eventually("off") { !t.connected }
         XCTAssertTrue(t.reconnecting, "the page says it is reconnecting, as Android's (PHN-416)")
@@ -650,6 +690,13 @@ final class TerminalModelTests: XCTestCase {
         XCTAssertEqual(prompts.whys, [.terminal], "the grant held: nothing asked")
         fake.attachEvents?.attached(termSession("s1"))
         await eventually("drawn again") { t.connected && !t.reconnecting }
+        // the replay alone is not his keys reaching the Mac: the line stays until a key typed after it is answered
+        fake.attachEvents?.output(base64: "JCA=", replay: true)
+        await settle()
+        XCTAssertTrue(t.inputLost)
+        t.type("l")
+        fake.attachEvents?.output(base64: "bA==", replay: false)
+        await eventually("the keys reach the Mac again") { !t.inputLost }
     }
 
     /// FERB on the Mac restarted under a Mac tab's terminal (HAND-731): the stream just ends with the link (no
@@ -715,7 +762,7 @@ final class TerminalModelTests: XCTestCase {
         XCTAssertEqual(fake.calls.filter { $0.hasPrefix("attach:s1") }.count, 1)
     }
 
-    /// The fit pill: Auto Fit → Fit Phone → Mac Width (the page shows the Mac's columns) → Auto Fit.
+    /// The fit pill: Auto Fit → Fit Phone → Mac Width (the page shows the Mac's columns and rows) → Auto Fit.
     // decision: PHN-857
     func testTheFitPillCyclesAndMacWidthShowsTheMacsColumns() async {
         fake.list.sessions = [termSession("s1")]
@@ -734,7 +781,14 @@ final class TerminalModelTests: XCTestCase {
         await t.cycleFit()?.value
         XCTAssertEqual(t.session?.fit, .auto)
         XCTAssertEqual(fake.calls.filter { $0.hasPrefix("fit:") }, ["fit:s1:phone", "fit:s1:mac", "fit:s1:latest"])
-        XCTAssertEqual(display.log.filter { $0.hasPrefix("fixed:") }, ["fixed:fit", "fixed:120", "fixed:fit"])
+        XCTAssertEqual(display.log.filter { $0.hasPrefix("fixed:") }, ["fixed:fit", "fixed:120x40", "fixed:fit"])
+        // in Mac Width the Mac's window changed: the page takes its rows as well as its columns (a page with fewer rows
+        // than the Mac draws Claude Code's lines in the wrong place: the owner's gap, 2026-12-03)
+        await t.cycleFit()?.value
+        await t.cycleFit()?.value
+        XCTAssertEqual(t.session?.fit, .mac)
+        fake.attachEvents?.changed(termSession("s1", cols: 166, rows: 57, fit: .mac))
+        await eventually("the Mac's new size") { display.log.last == "fixed:166x57" }
     }
 
     /// New terminal: the Mac's home first, folders only (no files; a key place with its lock, as on Android), into a

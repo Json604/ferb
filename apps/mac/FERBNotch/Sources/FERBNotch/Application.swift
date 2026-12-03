@@ -139,6 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             self.updates = updates
             coordinator.onInstallUpdate = { [updates] in updates.install() }
+            coordinator.model.fixActions.installUpdate = { [updates] in updates.install() }   // MAC-12's Try Again
             // APP-980: the warning, then the mode; the cover only in the packaged app (its camera needs the bundle's
             // usage description)
             coordinator.onKeepWorking = { [weak model = coordinator.model] in
@@ -152,7 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             // APP-947: Sparkle's window the owner was watching closes without an alert; FERB says it in the chat
             updates.onInstallFailed = { [weak model = coordinator.model] line in
-                model?.noteFromSetup(id: "update-failed-\(Int(Date().timeIntervalSince1970))", text: line)
+                model?.noteFromSetup(id: UpdatePlan.installFailedID + "\(Int(Date().timeIntervalSince1970))", text: line)
             }
             updateOffer = updates.$status.sink { [weak coordinator] status in
                 guard let coordinator else { return }
@@ -185,14 +186,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 coordinator?.model.prepareMemoryCorrection(text)
                 coordinator?.showFromMenu()
             }
+            actions.notch = coordinator.model                 // the window's sidebar foot says what FERB is doing
             let store = FERBWindowStore(rpc: coordinator.model.rpc)
             store.memoryReview = coordinator.model.memoryReview          // MEM-460: one review, chat and Memory page
             let window = FERBWindowController(store: store, actions: actions)
             coordinator.hasWindow = true                      // plan D's menu shows Open FERB Window
-            coordinator.onOpenWindow = { [window] in window.show(.tasks) }
+            coordinator.onOpenWindow = { [window] in window.show(.today) }
             coordinator.onOpenSettings = { [window] in window.show(.settings) }
             coordinator.model.onOpenMemory = { [window] source in window.showMemory(importedFrom: source) }
-            coordinator.model.onOpenPhone = { [window] in window.show(.settings, tab: .phone) }
+            coordinator.model.onOpenPhone = { [window] in window.show(.phone) }
+            // APP-1165: a fix's buttons open Settings at a tab, and sign in or take a key as Settings → AI does
+            coordinator.model.fixActions.wire(window: window, setup: appSetup.isPackaged ? appSetup.model : nil)
             ferbWindow = window
         }
         appSetup.notch = coordinator?.model

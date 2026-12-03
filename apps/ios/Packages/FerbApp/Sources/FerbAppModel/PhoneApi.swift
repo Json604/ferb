@@ -145,6 +145,17 @@ public protocol PhoneApi: AnyObject {
     /// (PHN-133).
     func unregisteredKeys() async -> PublicKeys?
     func registerKeys(_ signer: @escaping @Sendable (KeyKind) -> Signer) async -> Outcome<Bool>
+
+    /// A fix's place on the Mac (APP-1165, `setup.open_place`, signed, on the Mac's screen, PHN-117): one of FERB's named
+    /// System Settings panes (`pane`), or a tab of FERB's Settings (`tab`, `page`).
+    func openPlace(pane: String?, tab: String?, page: String?, signer: Signer) async -> Outcome<Void>
+    /// A fix's other service (APP-1165, `runtimes.use`, signed): `runtime` for `roles` from now on.
+    func useRuntime(runtime: String, roles: [String], signer: Signer) async -> Outcome<Void>
+    /// A fix's browser profile (APP-1165, signed, on the Mac's screen): opened at FERB's extension, or paired when
+    /// `pair`. Nil when it opened or paired; else the Mac's own words for why it didn't pair.
+    func openBrowser(browser: String, folder: String, pair: Bool, signer: Signer) async -> Outcome<String?>
+    /// Lifts FERB's stop (`stop.lift`, signed): only on the owner's own press.
+    func liftStop(signer: Signer) async -> Outcome<Void>
 }
 
 /// Listings and searches a page at a time (kb PHN-606): `after` is the page before's `next` ("Load more").
@@ -327,4 +338,14 @@ public final class LibraryPhone: PhoneApi {
     }
     public func unregisteredKeys() async -> PublicKeys? { await phone.unregisteredKeys() }
     public func registerKeys(_ signer: @escaping @Sendable (KeyKind) -> Signer) async -> Outcome<Bool> { await phone.registerKeys(signer) }
+    public func openPlace(pane: String?, tab: String?, page: String?, signer: Signer) async -> Outcome<Void> {
+        await phone.call { try $0.openPlace(pane: pane, tab: tab, page: page, signer: signer) }
+    }
+    public func useRuntime(runtime: String, roles: [String], signer: Signer) async -> Outcome<Void> {
+        await phone.call { try $0.useRuntime(runtime: runtime, roles: roles, signer: signer) }
+    }
+    public func openBrowser(browser: String, folder: String, pair: Bool, signer: Signer) async -> Outcome<String?> {
+        await phone.call { try $0.openBrowser(browser: browser, folder: folder, pair: pair, signer: signer) }
+    }
+    public func liftStop(signer: Signer) async -> Outcome<Void> { await phone.call { try $0.liftStop(signer: signer) } }
 }

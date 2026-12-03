@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import NotchCore
+import FerbKit
 
 private struct SelectableTextGenerationKey: EnvironmentKey {
     static let defaultValue = 0
@@ -18,7 +19,7 @@ struct MarkdownContent: View, Equatable {
     let baseSize: CGFloat
     let note: String?
     let lines: [String]
-    init(_ source: String, size: CGFloat = 12, note: String? = nil, lines: [String] = []) {
+    init(_ source: String, size: CGFloat = Ink.body.size, note: String? = nil, lines: [String] = []) {
         self.source = source; self.baseSize = size; self.note = note; self.lines = lines
     }
 
@@ -36,11 +37,11 @@ struct MarkdownContent: View, Equatable {
 /// and Command-A/Command-C work across the entire message. Parsing stays inert.
 enum MarkdownTextAttributes {
     /// Code's own lines under the words: each "Not done:" reason (APP-978), "Couldn't confirm:" and code's other lines,
-    /// small (11.5 of the body's 12; the other lines 11), the labels bold amber and the words in the secondary ink.
-    static func annotations(note: String?, lines: [String], gaps: [String] = [], size: CGFloat = 12) -> NSAttributedString {
+    /// small (the kit's Caveat: 12, the labels bold amber, the words in the dim ink; the other lines 11).
+    static func annotations(note: String?, lines: [String], gaps: [String] = [], size: CGFloat = Ink.body.size) -> NSAttributedString {
         var parts: [NSAttributedString] = []
         if !gaps.isEmpty {
-            let small = size * 11.5 / 12
+            let small = Ink.note.size
             let block = NSMutableAttributedString(string: "")
             for (i, reason) in gaps.enumerated() {
                 if i > 0 { block.append(plain("\n", size: small)) }
@@ -53,13 +54,13 @@ enum MarkdownTextAttributes {
             parts.append(block)
         }
         if let note {
-            let label = NSMutableAttributedString(attributedString: plain("Couldn't confirm: ", size: 11.5, bold: true))
+            let label = NSMutableAttributedString(attributedString: plain("Couldn't confirm: ", size: Ink.note.size, bold: true))
             label.addAttribute(.foregroundColor, value: NSColor(Palette.amber),
                                range: NSRange(location: 0, length: label.length))
-            label.append(plain(note, size: 11.5, secondary: true))
+            label.append(plain(note, size: Ink.note.size, secondary: true))
             parts.append(label)
         }
-        parts += lines.map { plain($0, size: 11, secondary: true) }
+        parts += lines.map { plain($0, size: Ink.caption.size, secondary: true) }
         return MessageTextAttributes.joined(parts)
     }
 

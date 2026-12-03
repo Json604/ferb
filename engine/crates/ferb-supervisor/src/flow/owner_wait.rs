@@ -876,9 +876,7 @@ impl Inner {
                 st.stop_reason = if plan {
                     format!("{summary} {PLAN_NO_OTHER}")
                 } else {
-                    format!(
-                        "{summary} No other service is signed in for FERB (Settings → Thinking)."
-                    )
+                    format!("{summary} No other service is signed in for FERB (Settings → AI).")
                 };
                 return Switched::Fail;
             }
@@ -954,7 +952,7 @@ impl Inner {
             {
                 let chosen = choices[i].clone();
                 if plan {
-                    // RUN-474: the role points at the pick as Settings → Thinking would; the task goes on with it
+                    // RUN-474: the role points at the pick as Settings → AI would; the task goes on with it
                     // either way (its own runtime below)
                     if let Err(why) = self.deps.daemon.use_runtime(&chosen, role).await {
                         self.journal(
@@ -983,7 +981,7 @@ impl Inner {
     /// RUN-474 (T-1045): a chat message's thinking stopped because the ChatGPT plan doesn't include FERB's model.
     /// Before any task exists, FERB asks as its own question (the buttons on the Mac and the phone) which other
     /// signed-in service to use; it never switches by itself (ORCH-315). The owner's pick points the planner's role
-    /// at it the way Settings → Thinking does; Some(pick) and the turn thinks again once. None when nothing is offered
+    /// at it the way Settings → AI does; Some(pick) and the turn thinks again once. None when nothing is offered
     /// (no other service is signed in, no question store), the owner said Not now, the switch failed, or another
     /// message came (the turn goes on as the chat's line says: restarted, or ended for the queued one).
     pub(crate) async fn chat_service_down(

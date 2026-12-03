@@ -1347,7 +1347,7 @@ fn run(timeline: &[Value]) -> Run {
                     live: None,
                 }
             }
-            // the owner deleted a turn (Settings → Stored data, STORE-424)
+            // the owner deleted a turn (Settings → Data → Everything FERB stores, STORE-424)
             "delete" => Projected {
                 changes: conv.delete(&s(item, "request_id").unwrap(), &at),
                 live: None,
@@ -2835,4 +2835,76 @@ fn an_alert_makes_no_entry_another_notice_does() {
         made(json!({"id": "memory-always-on-1", "text": "Now always on: tea", "quotes": []}));
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].entry.kind, EntryKind::Notice);
+}
+
+/// APP-1165: a failed reply's fix is kept on its answer, as the app's reducer keeps it; a task's failed end after the
+/// turn's answer keeps its own fix on the later answer; a reply without one keeps the earlier one.
+// decision: APP-1165
+// decision: ENG-9
+#[test]
+fn a_fix_is_kept_on_the_answer_it_came_with() {
+    let (mut p, mut c) = (ChatProjector::new("s1", 1), Clock { n: 0, seq: 0 });
+    let retry = json!({"kind": "retry", "label": "Try Again"});
+    frame(
+        &mut p,
+        &mut c,
+        "r1",
+        json!({"type": "ack", "request_id": "r1", "message": "count my files"}),
+    );
+    frame(
+        &mut p,
+        &mut c,
+        "r1",
+        json!({"type": "reply", "text": "I couldn't start that.", "status": "failed", "fix": retry,
+               "request_id": "r1"}),
+    );
+    let answers = by_kind(&p, EntryKind::Answer);
+    assert_eq!(answers.len(), 1);
+    assert_eq!(
+        answers[0].body_as::<AnswerBody>().unwrap().fix,
+        Some(retry.clone())
+    );
+    assert_eq!(answers[0].body["fix"], retry);
+    // not a fix: no kind and words
+    frame(
+        &mut p,
+        &mut c,
+        "r2",
+        json!({"type": "ack", "request_id": "r2", "message": "open notes"}),
+    );
+    frame(
+        &mut p,
+        &mut c,
+        "r2",
+        json!({"type": "plan", "task_id": "t2", "text": "Opening Notes.", "request_id": "r2"}),
+    );
+    frame(
+        &mut p,
+        &mut c,
+        "r2",
+        json!({"type": "reply", "text": "On it.", "fix": {"kind": "retry"}, "request_id": "r2"}),
+    );
+    let pane = json!({"kind": "open_pane", "label": "Allow Automation…", "retry": true, "pane": "automation",
+                      "url": "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Automation",
+                      "app": "com.apple.Notes"});
+    frame(
+        &mut p,
+        &mut c,
+        "r2",
+        json!({"type": "outcome", "task_id": "t2", "status": "failed", "answer": "Notes didn't let FERB in.",
+               "fix": pane, "request_id": "r2"}),
+    );
+    let answers = by_kind(&p, EntryKind::Answer);
+    let fixes: Vec<Option<Value>> = answers
+        .iter()
+        .map(|e| e.body_as::<AnswerBody>().unwrap().fix)
+        .collect();
+    assert_eq!(fixes.first(), Some(&Some(retry)));
+    assert_eq!(fixes.last(), Some(&Some(pane)), "{answers:?}");
+    assert!(
+        fixes
+            .iter()
+            .all(|f| f.as_ref().is_none_or(|f| f.get("label").is_some())),
+        "a fix without words is never kept: {fixes:?}"
+    );
 }

@@ -152,7 +152,9 @@ class ReplyShotsTest {
     // decision: APP-1146, APP-1147
     @Test
     fun a_swipe_far_enough_quotes_the_bubble_a_short_one_or_a_scroll_does_not() {
-        val rows = ChatModel.rows(ReplyTest.chat())
+        // a chat he reads through (longer than the screen): since the redesign a short chat sits on the composer and rises
+        // with it, as a chat's newest rows do; what he scrolled to read never moves
+        val rows = ChatModel.rows(ReplyTest.chat(fillers = 6))
         compose.setContent { Frame(base.copy(rows = rows)) }
         val bubble = compose.onNodeWithContentDescription("You: Book a table for two at 8", useUnmergedTree = true)
         bubble.performTouchInput {

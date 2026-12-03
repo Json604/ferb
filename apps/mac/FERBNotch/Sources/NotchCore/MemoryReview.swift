@@ -127,7 +127,7 @@ public final class MemoryReviewModel: ObservableObject {
         do {
             show(MemoryReview(try await rpc.call("memory.review", params: [:])))
         } catch {
-            problem = error.localizedDescription
+            problem = ErrorWords.shown(error, otherwise: ErrorWords.noAnswer)
         }
     }
 
@@ -159,7 +159,7 @@ public final class MemoryReviewModel: ObservableObject {
         do {
             show(MemoryReview(try await rpc.call("memory.review.all", params: ["approve": yes, "decline": no])))
         } catch {
-            problem = error.localizedDescription
+            problem = ErrorWords.shown(error, otherwise: ErrorWords.noAnswer)
         }
     }
 
@@ -182,7 +182,7 @@ public final class MemoryReviewModel: ObservableObject {
                                            params: ["part": part.part, "item_ids": ids, "answer": button.answer])
             show(MemoryReview(reply))
         } catch {
-            problem = error.localizedDescription
+            problem = ErrorWords.shown(error, otherwise: ErrorWords.noAnswer)
         }
     }
 

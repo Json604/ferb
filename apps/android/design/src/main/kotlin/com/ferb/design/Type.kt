@@ -13,8 +13,9 @@ import androidx.compose.ui.unit.sp
 
 object FerbType {
     /**
-     * Mobile.swift `View.type(size, weight, color)`: tracking -0.4 at 20 and above, -0.1 below. [lineSpacing] is
-     * SwiftUI's `.lineSpacing`: extra points between lines, added to the face's own line height.
+     * The redesign's `Text.phone(role, color)` (Phone.swift PhoneInk.tracking): only large type is tightened, -0.8 from
+     * 28 and -0.3 from 20. [lineSpacing] is SwiftUI's `.lineSpacing`: extra points between lines, added to the face's own
+     * line height. New code takes a role ([role]); a size is for the few things that are not type (a glyph, a digit tile).
      */
     fun style(size: Float, weight: FontWeight = FontWeight.Normal, color: Color = Ink.black, lineSpacing: Float = 0f): TextStyle =
         TextStyle(
@@ -22,10 +23,13 @@ object FerbType {
             fontSize = size.sp,
             fontWeight = weight,
             color = color,
-            letterSpacing = (if (size >= 20f) -0.4f else -0.1f).sp,
+            letterSpacing = (if (size >= 28f) -0.8f else if (size >= 20f) -0.3f else 0f).sp,
             lineHeight = if (lineSpacing > 0f) (size * NATURAL_LINE + lineSpacing).sp else TextUnit.Unspecified,
             lineHeightStyle = if (lineSpacing > 0f) LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None) else null,
         )
+
+    /** A role of the redesign's eight (Kit.kt [PhoneInk]) in [color]. */
+    fun role(role: PhoneInk, color: Color, lineSpacing: Float = 0f): TextStyle = style(role.size, role.weight, color, lineSpacing)
 
     /** Theme.swift `Text.ink(size, weight, tone)`, the Mac's ramp (the glass pieces): tracking -0.3 from 17 up. */
     fun ink(size: Float, weight: FontWeight = FontWeight.Normal, color: Color = Tone.text): TextStyle =

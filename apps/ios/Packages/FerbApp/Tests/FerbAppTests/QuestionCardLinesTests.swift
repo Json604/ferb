@@ -71,8 +71,8 @@ final class QuestionCardLinesTests: XCTestCase {
     func testTheBoxLaysOutEveryLine() {
         for c in QuestionCards.cases {
             let lines = QuestionCards.question(c).lines
-            let head = lines.prefix { QuestionBox.headRoles.contains($0.role) }
-            let laid = head.map(\.text) + QuestionBox.parts(Array(lines.dropFirst(head.count))).flatMap { part -> [String] in
+            let head = lines.prefix { QuestionCard.headRoles.contains($0.role) }
+            let laid = head.map(\.text) + QuestionCard.parts(Array(lines.dropFirst(head.count))).flatMap { part -> [String] in
                 switch part {
                 case .line(let l): return [l.text]
                 case .options(let labels): return labels

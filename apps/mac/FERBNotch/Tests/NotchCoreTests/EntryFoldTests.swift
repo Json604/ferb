@@ -434,7 +434,7 @@ final class EntryFoldTests: XCTestCase {
                 }
                 model.conversation.absorb([stored])
             case "delete":
-                // Settings → Stored data deleted the turn (StoredDataPage's turnDeleted)
+                // Settings → Data → Everything FERB stores deleted the turn (StoredDataPage's turnDeleted)
                 model.removeTurns(requestIDs: [item["request_id"] as? String ?? ""])
             case "fresh":
                 // startFreshConversation's line (STORE-427), when chat.attach {new} answered

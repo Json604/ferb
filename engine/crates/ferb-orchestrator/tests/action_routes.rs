@@ -584,6 +584,39 @@ fn trash_and_delete_read_the_mac_now() {
     assert_eq!(verdict(&r), (None, "cant_tell", "mac"), "{r:?}");
 }
 
+/// HAND-733: one fs.delete of several items: each one it named is checked as deleted, not only the first (its target).
+// decision: HAND-733
+#[test]
+fn every_item_of_one_delete_for_good_is_checked() {
+    let mut w = world();
+    let (a, b) = (
+        format!("{}/old/a.txt", w.host.home),
+        format!("{}/old/b.txt", w.host.home),
+    );
+    w.call(
+        json!({"tool": "fs.delete", "kind": "delete_permanent", "target": {"path": a},
+               "args": {"paths": [a, b]}}),
+        ok(),
+        None,
+    );
+    for p in ["~/old/a.txt", "~/old/b.txt"] {
+        let (_, r) = w.check(json!({"kind": "deleted", "path": p}));
+        assert_eq!(verdict(&r), (Some(true), "met", "mac"), "{p}: {r:?}");
+    }
+    // the second item still there: not met, never "done"
+    let mut w = world();
+    let b = w.file("old/b.txt", b"b");
+    let a = format!("{}/old/a.txt", w.host.home);
+    w.call(
+        json!({"tool": "fs.delete", "kind": "delete_permanent", "target": {"path": a},
+               "args": {"paths": [a, b]}}),
+        ok(),
+        None,
+    );
+    let (_, r) = w.check(json!({"kind": "deleted", "path": "~/old/b.txt"}));
+    assert_eq!(verdict(&r).0, Some(false), "{r:?}");
+}
+
 /// Downloads by where they landed and their bytes: a guessed name is a fact, never a failure.
 // decision: ORCH-666
 #[test]

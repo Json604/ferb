@@ -166,10 +166,11 @@ fn the_five_stay_off_the_phone() {
     }
 }
 
-/// The six that open a prompt or window on the Mac's screen are callable, signed, and say so.
-// decision: PHN-117
+/// The seven that open a prompt or window on the Mac's screen are callable, signed, and say so (the seventh: a
+/// fix's settings window, APP-1165).
+// decision: PHN-117, APP-1165, PHN-859
 #[test]
-fn the_six_on_the_mac_s_screen_are_sensitive_and_marked() {
+fn the_seven_on_the_mac_s_screen_are_sensitive_and_marked() {
     assert_eq!(
         names(|row| row.on_mac_screen),
         set(&[
@@ -177,6 +178,7 @@ fn the_six_on_the_mac_s_screen_are_sensitive_and_marked() {
             "browser.show_handoff",
             "clipboard.request",
             "setup.browser_open",
+            "setup.open_place",
             "setup.permission_request",
             "ui.click_through",
         ])

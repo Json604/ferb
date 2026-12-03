@@ -29,10 +29,10 @@ final class LabNumbersTests: XCTestCase {
         return ("#" + s, Double(p.last ?? 1))
     }
 
-    private func check(_ section: String, _ swift: [String: Color]) throws {
+    private func check(_ section: String, _ swift: [String: Color], moved: Set<String> = []) throws {
         let want = try XCTUnwrap(try lab[section] as? [String: [Any]])
         XCTAssertEqual(Set(want.keys), Set(swift.keys), "\(section): the same names")
-        for (name, v) in want {
+        for (name, v) in want where !moved.contains(name) {
             guard let c = swift[name] else { continue }
             let (hex, alpha) = Self.hex(c)
             XCTAssertEqual(hex, v[0] as? String, "\(section).\(name) colour")
@@ -40,10 +40,16 @@ final class LabNumbersTests: XCTestCase {
         }
     }
 
-    // decision: PHN-416, PHN-457, PHN-569
+    /// The glass lab's ink, except the three the owner's redesign moved (kb APP-1161: one amber on every device, the red
+    /// that reads as a warning on white, FERB's dim ink on its dark surface), which are the redesign's (RedesignTokensTests).
+    // decision: PHN-416, PHN-457, PHN-569, APP-1161
     func testThePhonesInkIsTheLabsInk() throws {
         try check("ink", ["black": Ink.black, "white": Ink.white, "detail": Ink.detail, "faint": Ink.faint, "fill": Ink.fill,
-                          "line": Ink.line, "darkFill": Ink.darkFill, "onDark": Ink.onDark, "amber": Ink.amber, "red": Ink.red])
+                          "line": Ink.line, "darkFill": Ink.darkFill, "onDark": Ink.onDark, "amber": Ink.amber, "red": Ink.red],
+                  moved: ["amber", "red", "onDark"])
+        XCTAssertEqual(Self.hex(Ink.amber).0, "#F5AE4B")
+        XCTAssertEqual(Self.hex(Ink.red).0, "#C4291D")
+        XCTAssertEqual(Self.hex(Ink.onDark).0, "#A3A19D")
     }
 
     func testTheWarmRampAndLampsAreTheLabs() throws {
@@ -71,10 +77,12 @@ final class LabNumbersTests: XCTestCase {
             XCTAssertEqual(ours.weight, role["weight"] as? String, "type \(name) weight")
             XCTAssertEqual(Double(ours.tracking), (role["tracking"] as? NSNumber)?.doubleValue ?? 0, accuracy: 1e-9, "type \(name) tracking")
         }
-        // Mobile.swift View.type: -0.4 from 20 points up, -0.1 below (Android's FerbType.style holds the same).
-        XCTAssertEqual(PhoneType.tracking(20), -0.4)
-        XCTAssertEqual(PhoneType.tracking(19.9), -0.1)
-        XCTAssertEqual(PhoneType.tracking(42), -0.4)
+        // the redesign's tracking (Phone.swift PhoneInk.tracking; Android's FerbType.style holds the same): only large type
+        // is tightened, -0.8 from 28, -0.3 from 20, none below
+        XCTAssertEqual(PhoneType.tracking(20), -0.3)
+        XCTAssertEqual(PhoneType.tracking(19.9), 0)
+        XCTAssertEqual(PhoneType.tracking(28), -0.8)
+        XCTAssertEqual(PhoneType.tracking(42), -0.8)
     }
 
     func testTheFileBadgesAreTheBooks() throws {
@@ -109,6 +117,10 @@ final class LabNumbersTests: XCTestCase {
             "#6E6A63": "Mobile.swift Device: the iPhone frame's edge (the stage only)",
             "#0B0B0C": "Mobile.swift Device: the Android frame's body (the other phone's hardware)",
             "#A8C7FA": "Conversation.swift Biometric: Android's fingerprint glyph; the system draws Face ID",
+            // the owner's redesign (kb APP-1161) moved these three to its own (PhoneTone; RedesignTokensTests)
+            "#9A9A9A": "Mobile.swift Ink.onDark: the redesign's onFerbDim #A3A19D took its place",
+            "#FFB020": "Mobile.swift Ink.amber: the redesign's amber, the Mac's #F5AE4B, took its place",
+            "#E5281B": "Mobile.swift Ink.red: the redesign's red on white #C4291D took its place",
         ]
         let sources = Self.repo.appendingPathComponent("apps/ios/Packages/FerbDesign/Sources/FerbDesign")
         var ours = Set<String>(["#000000", "#FFFFFF"])

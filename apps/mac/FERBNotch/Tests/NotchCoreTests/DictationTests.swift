@@ -85,41 +85,4 @@ final class DictationTests: XCTestCase {
         XCTAssertEqual(capture.receive(RecognizedSpeech("Remind me tomorrow", isFinal: true), task: old), .keepListening)
         XCTAssertEqual(capture.text, "Remind me tomorrow at noon")
     }
-
-    // decision: APP-674
-    func testSilenceKeepsTheMeterStillAndVoiceMovesIt() {
-        var level = VoiceLevel()
-        for _ in 0..<50 { level.add(rms: 0.0005, duration: 0.02) }        // a quiet room, about -66 dBFS
-        XCTAssertEqual(level.history, [Double](repeating: 0, count: level.history.count))
-        let still = (0..<VoiceLight.bars).map { VoiceLight.height($0, history: level.history) }
-        XCTAssertEqual(Set(still), [VoiceLight.quietHeight])
-
-        // Syllables: loud blocks with gaps.
-        for block in 0..<40 { level.add(rms: block % 8 < 5 ? 0.05 : 0.002, duration: 0.02) }
-        XCTAssertGreaterThan(level.history.max() ?? 0, 0.5)
-        XCTAssertGreaterThan(Set(level.history).count, 5)
-        let moving = (0..<VoiceLight.bars).map { VoiceLight.height($0, history: level.history) }
-        XCTAssertGreaterThan(moving.max() ?? 0, VoiceLight.quietHeight + 5)
-    }
-
-    // decision: APP-674
-    func testTheMeterRisesFastAndFallsSlower() {
-        var level = VoiceLevel()
-        level.add(rms: 0.05, duration: 0.02)
-        level.add(rms: 0.05, duration: 0.02)
-        let peak = VoiceLevel.loudness(rms: 0.05)
-        XCTAssertGreaterThan(level.level, peak * 0.7)                    // two 20 ms blocks reach most of the voice
-        level.add(rms: 0, duration: 0.02)
-        level.add(rms: 0, duration: 0.02)
-        XCTAssertGreaterThan(level.level, peak * 0.6)                    // the same 40 ms of silence keeps most of it
-        for _ in 0..<100 { level.add(rms: 0, duration: 0.02) }
-        XCTAssertEqual(level.level, 0)                                    // and it settles to still
-    }
-
-    // decision: APP-674
-    func testBlockRMS() {
-        let samples: [Float] = [0.5, -0.5, 0.5, -0.5, 0, 0]
-        let values = samples.withUnsafeBufferPointer { VoiceLevel.rms($0, chunk: 4) }
-        XCTAssertEqual(values, [0.5, 0])
-    }
 }

@@ -843,3 +843,126 @@ fn a_file_that_never_downloaded_is_not_done_whatever_the_check_said() {
     );
     assert_eq!(out["verification"][0]["by"], "mac");
 }
+
+/// ORCH-805: the live case of 2026-12-03 (task 4df78616): the worker pressed WhatsApp's "Send file…" (declared a
+/// send to the owner), the file never went, and the task didn't end done. The owner read "Sent · WhatsApp" beside
+/// "Not done". A send made in a step that didn't end done gets no Sent card; a done one keeps it (the test above).
+// decision: ORCH-805
+#[test]
+fn a_send_in_a_task_that_did_not_end_done_gets_no_sent_card() {
+    let name = "one_step_task";
+    let mut w = world_with(name, |c| {
+        planned(
+            c,
+            json!({"kind": "none"}),
+            "The note is sent to the course grader.",
+            "I couldn't tell whether it went.",
+            json!(false),
+            "fail",
+        )
+    });
+    *w.daemon.literal.lock().unwrap() = Some(Arc::new(through_the_window));
+    let _ = run_with(&mut w, name, |_| {});
+    let (row, out) = root_outcome(&w);
+    assert!(!row.starts_with("done"), "{row}: {out}");
+    let sent = out["cards"]
+        .as_array()
+        .is_some_and(|a| a.iter().any(|c| c["type"] == "send"));
+    assert!(!sent, "no Sent card for a send never confirmed: {out}");
+}
+
+/// PRM-405: the live case of 2026-12-03 (task f6c9dc5e): "send me that doc here in chat". A file the worker lists in
+/// its report's artifacts is shown to the owner in this chat (its file card, fetched on the phone by index): the task
+/// ends done with that card, and the worker's and the checker's instructions both say so (the change's own text, as
+/// recorded in prompt_changes.json, in what each role received).
+// decision: PRM-405
+#[test]
+fn a_file_asked_for_here_and_listed_in_artifacts_is_done_with_its_card() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("lyrics.rtf");
+    std::fs::write(&file, b"{\\rtf1 la la}").unwrap();
+    let file = file.to_string_lossy().into_owned();
+    let name = "one_step_task";
+    let f = file.clone();
+    let mut w = world_with(name, move |c| {
+        planned(
+            c,
+            json!({"kind": "none"}),
+            "The lyrics document is sent here in this chat.",
+            "Here is the lyrics document.",
+            json!(true),
+            "accept",
+        );
+        let at = index(c, "worker");
+        let mut r = answer(&c[at]);
+        r["artifacts"] = json!([f]);
+        answered(&mut c[at], r);
+    });
+    let _ = run_with(&mut w, name, |_| {});
+    let (row, out) = root_outcome(&w);
+    assert!(row.starts_with("done"), "{row}: {out}");
+    assert!(
+        out["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["type"] == "file" && c["path"] == file.as_str()),
+        "{out}"
+    );
+    let raw: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/catalog/prompt_changes.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let said = |prompt: &str| -> String {
+        let change = raw["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["decision"] == "PRM-405" && c["prompt"] == prompt)
+            .unwrap();
+        // the sentence the change added: the new text's lines the old text didn't have
+        let old = change["old"].as_str().unwrap();
+        change["new"]
+            .as_str()
+            .unwrap()
+            .lines()
+            .filter(|l| !old.contains(*l))
+            .map(str::trim)
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let systems: Vec<(String, String)> = w
+        .daemon
+        .calls
+        .lock()
+        .unwrap()
+        .started
+        .iter()
+        .map(|c| {
+            (
+                c["task_id"].as_str().unwrap_or("").to_string(),
+                c["system"]
+                    .as_str()
+                    .unwrap_or("")
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            )
+        })
+        .collect();
+    let has = |role: &dyn Fn(&str) -> bool, text: &str| {
+        systems.iter().any(|(t, s)| role(t) && s.contains(text))
+    };
+    assert!(
+        has(&|t: &str| t.ends_with(".worker"), &said("worker.md")),
+        "the worker is told a listed file reaches this chat"
+    );
+    assert!(
+        has(&|t: &str| t.ends_with(".verify"), &said("verifier.md")),
+        "the checker is told so too"
+    );
+}

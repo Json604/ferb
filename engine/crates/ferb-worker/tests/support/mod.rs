@@ -46,16 +46,14 @@ pub fn fixture(folder: &str, name: &str) -> Value {
     } else {
         Value::Null
     };
-    app_926(resolve(&read(&dir.join(name)), &bodies))
+    run_507(app_926(resolve(&read(&dir.join(name)), &bodies)))
 }
 
 // decision: APP-926
 /// APP-926 (owner, 2026-11-16, and the owner's "ya change it" of 2026-11-17 for the older strings): the one named
-/// difference in these Python recordings. Owner-facing words don't speak of AI, and Settings' "AI" tab is "Thinking":
-/// each pair is a phrase Python said and the words the Rust engine says instead. Nothing else in a recording changes.
+/// difference in these Python recordings. Owner-facing words don't speak of AI: each pair is a phrase Python said and
+/// the words the Rust engine says instead. Nothing else in a recording changes.
 pub const APP_926: &[(&str, &str)] = &[
-    ("Settings → AI", "Settings → Thinking"),
-    ("Settings \\u2192 AI", "Settings \\u2192 Thinking"),
     ("unknown AI service ", "unknown service "),
     ("the AI service (", "the service FERB thinks with ("),
     ("the AI service I use", "the service I think with"),
@@ -94,7 +92,7 @@ pub const APP_926: &[(&str, &str)] = &[
     ("shown to the AI", "read by FERB"),
     (
         "sign in to its AI service if it says signed out",
-        "sign in again in Settings → Thinking if it says signed out",
+        "sign in again in Settings → AI if it says signed out",
     ),
 ];
 
@@ -111,6 +109,50 @@ pub fn app_926(value: serde_json::Value) -> serde_json::Value {
         Value::Object(m) => Value::Object(m.into_iter().map(|(k, v)| (k, app_926(v))).collect()),
         other => other,
     }
+}
+
+// decision: RUN-507
+/// RUN-507 (agent, 2026-12-03, for the owner's rule of that day that code's words never reach him, ORCH-789): the
+/// second named difference in these recordings, applied after [`APP_926`] to whole lines. Python told a service's
+/// fault, a run that only retried and a dropped connection with the service's own words ("… reported an error: …",
+/// "Its last word: …", "It said: …"); the Rust lines name the service and stop there, the words staying in the records.
+/// Nothing else in a recording changes.
+pub fn run_507(value: Value) -> Value {
+    match value {
+        Value::String(s) => Value::String(run_507_line(s)),
+        Value::Array(items) => Value::Array(items.into_iter().map(run_507).collect()),
+        Value::Object(m) => Value::Object(m.into_iter().map(|(k, v)| (k, run_507(v))).collect()),
+        other => other,
+    }
+}
+
+/// One recorded line as the Rust engine says it (RUN-507): a fault names the service as the owner knows it.
+fn run_507_line(s: String) -> String {
+    const FAULT: &str = ") reported an error: ";
+    if let Some(rest) = s.strip_prefix("The service I think with (") {
+        if let Some((runtime, _words)) = rest.split_once(FAULT) {
+            let name = match runtime {
+                "codex" => "Codex".to_string(),
+                "claude" => "Claude".to_string(),
+                other => {
+                    let mut c = other.chars();
+                    c.next()
+                        .map(|f| f.to_uppercase().chain(c).collect())
+                        .unwrap_or_default()
+                }
+            };
+            return format!("{name} had a problem with this request.");
+        }
+        if let Some((kept, _words)) = s.split_once(" Its last word: ") {
+            return kept.to_string();
+        }
+    }
+    if s.starts_with("Lost the connection to the service I think with (") {
+        if let Some((kept, _words)) = s.split_once(" It said: ") {
+            return kept.to_string();
+        }
+    }
+    s
 }
 
 pub fn resolve(v: &Value, bodies: &Value) -> Value {

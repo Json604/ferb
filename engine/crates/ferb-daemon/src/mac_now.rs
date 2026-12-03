@@ -243,6 +243,10 @@ fn entry(
             "started" => format!("{MODE_NAME} turned on"),
             "resumed" => format!("{MODE_NAME} on again after FERB restarted"),
             "ended" => format!("{MODE_NAME} turned off"),
+            // APP-1162: a start held until the owner allows FERB's helper in Login Items
+            "waiting" => {
+                format!("{MODE_NAME} asked for, waiting for the owner's OK to FERB's helper")
+            }
             _ => return None,
         };
         e.insert("event".into(), json!(what));

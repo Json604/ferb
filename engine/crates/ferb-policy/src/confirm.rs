@@ -497,6 +497,53 @@ fn counted(n: i128, thing: &str) -> String {
     format!("{n} {thing}{}", if n == 1 { "" } else { "s" })
 }
 
+/// A size as Finder shows it (decimal units): `512 bytes`, `2.1 KB`, `340.2 MB`, `1.5 GB`.
+pub fn size_shown(bytes: i64) -> String {
+    let b = bytes.max(0) as f64;
+    let unit = |n: f64, u: &str| {
+        let t = format!("{n:.1}");
+        format!("{} {u}", t.strip_suffix(".0").unwrap_or(&t))
+    };
+    if b < 1000.0 {
+        counted(i128::from(bytes.max(0)), "byte")
+    } else if b < 1e6 {
+        unit(b / 1e3, "KB")
+    } else if b < 1e9 {
+        unit(b / 1e6, "MB")
+    } else {
+        unit(b / 1e9, "GB")
+    }
+}
+
+/// HAND-733: the one question for a file tool's permanent delete of exact items (fs.delete): every item on its own
+/// line, how many, the files and folders in them and their size, as code counted them (`usage`, one count per item).
+/// Rule 5's permanent deletion: never routine (GATE-207), never skipped for a path the owner named or the task made;
+/// keyed by the exact items, so a retry of the same items finds the answer.
+pub fn delete_for_good(items: &[String], counts: &[serde_json::Map<String, Value>]) -> Need {
+    let sum = |k: &str| -> i64 {
+        counts
+            .iter()
+            .map(|c| c.get(k).and_then(Value::as_i64).unwrap_or(0))
+            .sum()
+    };
+    let mut sorted = items.to_vec();
+    sorted.sort();
+    Need::new(
+        "floor:delete_permanent",
+        key(&[s("floor:delete_permanent"), s("for_good"), json!(sorted)]),
+        Values::of(&[
+            ("path", &items.join("\n")),
+            ("items", &counted(items.len() as i128, "item")),
+            ("files", &counted(i128::from(sum("files")), "file")),
+            (
+                "folders",
+                &counted(i128::from(sum("directories")), "folder"),
+            ),
+            ("size", &size_shown(sum("bytes"))),
+        ]),
+    )
+}
+
 fn host_shown(where_: &str) -> String {
     let w = py::strip(where_);
     if py::casefold(w).starts_with("www.") {

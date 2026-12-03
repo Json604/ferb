@@ -2,7 +2,7 @@
 //! and what a phone gets back. A port of the phone lab's `standin/phone.py` `Gate` and the class dispatch of its
 //! `standin/daemon.py` `connection` (ferb-phone-link@57b3f34, read, not run), on the engine's class table
 //! (`ferb_rpc::classes`), with the owner's later decisions: routine questions answered from the notification without
-//! the fingerprint (PHN-417), and the six on-screen methods (PHN-117, PHN-120).
+//! the fingerprint (PHN-417), and the on-screen methods (PHN-117, PHN-120, PHN-859).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -1109,7 +1109,7 @@ impl PhoneGate for Gate {
 }
 
 impl Gate {
-    /// One of the six on-screen methods ran from the phone: the prompt it left open is asked about there, as one of
+    /// One of the on-screen methods ran from the phone: the prompt it left open is asked about there, as one of
     /// FERB's own checks (its Yes signed with the fingerprint: PHN-120, PHN-137).
     fn prompt_opened(&self, method: &str, out: &mut Params) {
         let inner = &self.0;

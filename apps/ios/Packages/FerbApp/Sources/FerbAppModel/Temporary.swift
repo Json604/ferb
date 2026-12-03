@@ -14,6 +14,8 @@ public struct TemporaryShown: Equatable {
     public let taskIds: Set<String>
     /// Its turns as the library folded them: the work row of its tasks is made from them.
     public let transcript: TranscriptView?
+    /// Its requests that became tasks (its slips, kb APP-1161).
+    public let requests: [String: Request]
 
     public init(id: String?, rev: Int64, startedAt: String?, rows: [ChatRow], taskIds: Set<String>, transcript: TranscriptView? = nil) {
         self.transcript = transcript
@@ -22,6 +24,7 @@ public struct TemporaryShown: Equatable {
         self.startedAt = startedAt
         self.rows = rows
         self.replies = ChatModel.replies(transcript)
+        self.requests = Requests.of(transcript)
         self.taskIds = taskIds
     }
 

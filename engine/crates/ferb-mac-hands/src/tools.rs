@@ -86,7 +86,7 @@ pub fn identities() -> &'static [&'static str] {
     &OWNER_FERB
 }
 
-pub const D_APPS: &str = "List the apps running on the owner's Mac (name, bundle id; frontmost = where the owner is — FERB works in apps without bringing them forward).";
+pub const D_APPS: &str = "List the apps running on the owner's Mac (name, bundle id; frontmost = where the owner is — FERB works in apps without bringing them forward). With installed: true, also every app installed on the Mac (name and bundle id): look it up before using a service's website, because the service's installed app is used instead unless the owner names the website.";
 /// How long mac.open waits for an app it opened to show a window (driver.py:591's default, `ensure_window`).
 pub const OPEN_WINDOW_WAIT_S: f64 = 10.0;
 pub const D_OPEN: &str ="Open an installed app in the background (never brought forward), optionally with a file (path) or a web address (url) opened in it, also in the background. A running app that shows no window: reopen=true asks it for one the way a Dock click does, without bringing it forward. Finding and reading need no window: search files with mdfind through the shell and read apps with mac_snapshot, rather than opening a window to look. FERB never restores an earlier foreground app over the owner's current choice. An app this call launches belongs to the task: FERB quits it when the task ends, unless the owner used it or it may hold unsaved changes.";
@@ -470,6 +470,43 @@ pub type AskSecret = Arc<
         + Sync,
 >;
 
+/// HAND-734: every app installed on the Mac as (name, bundle id), read from its app folders' Info.plists.
+pub type InstalledApps = Arc<dyn Fn() -> Vec<(String, String)> + Send + Sync>;
+
+/// HAND-734: mac.apps' installed list, one "Name (bundle id)" each, sorted by name: names without the invisible
+/// marks some apps carry (WhatsApp's U+200E), one entry per bundle id.
+pub fn installed_list(apps: Vec<(String, String)>) -> Vec<String> {
+    let invisible = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{feff}')
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out: Vec<(String, String)> = apps
+        .into_iter()
+        .filter(|(_, id)| !id.is_empty() && seen.insert(id.clone()))
+        .map(|(name, id)| {
+            let name: String = name.chars().filter(|c| !invisible(*c)).collect();
+            let name = name.trim();
+            (
+                if name.is_empty() {
+                    id.clone()
+                } else {
+                    name.to_string()
+                },
+                id,
+            )
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        a.0.to_lowercase()
+            .cmp(&b.0.to_lowercase())
+            .then(a.1.cmp(&b.1))
+    });
+    out.into_iter()
+        .map(|(n, id)| format!("{n} ({id})"))
+        .collect()
+}
+
 /// The Mac tools over one driver.
 pub struct MacTools {
     pub driver: Arc<MacDriver>,
@@ -482,6 +519,10 @@ pub struct MacTools {
     pub cwd: String,
     /// `[mac] snapshot_image` is the driver's; the evidence store's picture is `app_window`.
     pub launched_record: bool,
+    /// HAND-734: the apps installed on the Mac (name, bundle id), read from the app folders when mac.apps asks.
+    pub installed: Option<InstalledApps>,
+    /// HAND-733: the foreground requests answered with a background route, so the same request made again goes on.
+    hinted: std::sync::Mutex<std::collections::VecDeque<String>>,
 }
 
 impl MacTools {
@@ -498,7 +539,64 @@ impl MacTools {
                 .map(|p| p.to_string_lossy().into_owned())
                 .unwrap_or_default(),
             launched_record: true,
+            installed: None,
+            hinted: Default::default(),
         }
+    }
+
+    /// HAND-733 (background first): for a mac.act asking for the foreground, the fact that the same target offers a
+    /// background route, with the call to make instead, before any question is asked (the gateway's `unavailable`).
+    /// The worker that makes the same foreground request again after this (the background route didn't do it) goes
+    /// on to the owner's question as before. None when the target offers no background route.
+    pub async fn background_route(&self, tool: &str, args: &Value) -> Option<Value> {
+        if tool != "mac.act" || !foreground_call(args) {
+            return None;
+        }
+        // the request as made, without the worker's own words about it
+        let asked = serde_json::to_string(
+            &args
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(k, _)| !matches!(k.as_str(), "why" | "effect"))
+                .collect::<std::collections::BTreeMap<_, _>>(),
+        )
+        .unwrap_or_default();
+        {
+            let mut hinted = self
+                .hinted
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(at) = hinted.iter().position(|h| *h == asked) {
+                hinted.remove(at);
+                return None;
+            }
+        }
+        let d = self.driver.clone();
+        let a = args.clone();
+        let route =
+            off(move || d.background_route(s(&a, "app").unwrap_or(""), &action_of(&a))).await?;
+        let mut use_ = args.as_object().cloned().unwrap_or_default();
+        use_.remove("allow_foreground");
+        use_.insert("action".into(), json!(route.action));
+        use_.insert("mechanism".into(), json!(route.mechanism));
+        {
+            let mut hinted = self
+                .hinted
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if hinted.len() >= 64 {
+                hinted.pop_front();
+            }
+            hinted.push_back(asked);
+        }
+        Some(json!({
+            "code": "background_route",
+            "performed": false,
+            "asked_owner": false,
+            "detail": route.detail,
+            "use": use_,
+        }))
     }
 
     fn bundle(&self, args: &Value) -> String {
@@ -1371,7 +1469,19 @@ impl MacTools {
         match tool {
             "mac.apps" => {
                 let apps: Vec<Value> = d.apps.running().iter().map(|a| json!({"name": a.name, "bundle_id": a.bundle_id, "pid": a.pid, "target": format!("pid:{}", a.pid), "frontmost": a.active})).collect();
-                Ok(result(json!({"apps": apps}), false, vec![]))
+                if !b(args, "installed") {
+                    return Ok(result(json!({"apps": apps}), false, vec![]));
+                }
+                // HAND-734: the installed apps beside the running ones, read from the app folders now
+                let Some(read) = self.installed.clone() else {
+                    return Ok(err("The list of installed apps isn't available here"));
+                };
+                let installed = installed_list(off(move || read()).await);
+                Ok(result(
+                    json!({"apps": apps, "installed": installed}),
+                    false,
+                    vec![],
+                ))
             }
             "mac.open" => self.open(args, ctx).await,
             "mac.menu" => {
@@ -1656,7 +1766,7 @@ impl MacTools {
             ));
         }
         let Some(sandbox) = &self.sandbox else {
-            return Ok(err("AppleScript runs only inside FERB's sandbox, which isn't available here (Settings → Advanced → Health says why)"));
+            return Ok(err("AppleScript runs only inside FERB's sandbox, which isn't available here (Settings → About → Advanced → Health says why)"));
         };
         let left = (timeout_s - started.elapsed().as_secs_f64()).max(0.0);
         let cwd = std::path::PathBuf::from(&ctx.workspace);

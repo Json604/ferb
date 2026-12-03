@@ -19,25 +19,26 @@ val LocalOnFerb = staticCompositionLocalOf { false }
 fun FerbSurface(content: @Composable () -> Unit) = CompositionLocalProvider(LocalOnFerb provides true, content = content)
 
 /**
- * A card's inks: the lab's white card, or FERB's dark surface. Text contrast on black: white 21:1, secondary #9A9A9A
- * 7.4:1, faint #8E8E8E 6.4:1, amber #FFB020 11:1, red #FF6B5E 6.9:1, link #9CC7FF 12:1.
+ * A card's inks: the owner's white paper, or FERB's dark surface (the redesign's PhoneTone). On FERB's surface: white,
+ * its quieter grey #A3A19D, the soft red and pale blue words, amber; on paper: black, #666666, the deep red, amber's
+ * darker twin. [surface] is FERB's black for the sky behind it (lifted at night, [com.ferb.design.LocalFerb]).
  */
 @Immutable
-class CardInk(val onFerb: Boolean) {
-    val card: Color get() = if (onFerb) Ink.black else Ink.white
+class CardInk(val onFerb: Boolean, private val surface: Color = com.ferb.design.PhoneTone.ferb) {
+    val card: Color get() = if (onFerb) surface else Ink.white
     val primary: Color get() = if (onFerb) Ink.white else Ink.black
-    val secondary: Color get() = if (onFerb) Ink.onDark else Ink.detail
-    val faint: Color get() = if (onFerb) Color(0xFF8E8E8E) else Ink.faint
-    val fill: Color get() = if (onFerb) Ink.darkFill else Ink.fill
-    val line: Color get() = if (onFerb) Color.White.copy(alpha = 0.12f) else Ink.line
-    val red: Color get() = if (onFerb) Color(0xFFFF6B5E) else Ink.red
-    val link: Color get() = if (onFerb) Color(0xFF9CC7FF) else Color(0xFF1F6FEB)
-    val amberText: Color get() = if (onFerb) Ink.amber else Color(0xFFB86E00)
+    val secondary: Color get() = if (onFerb) com.ferb.design.PhoneTone.onFerbDim else com.ferb.design.PhoneTone.onPaperDim
+    val faint: Color get() = if (onFerb) Color(0xFF8E8E8E) else com.ferb.design.PhoneTone.onPaperFaint
+    val fill: Color get() = if (onFerb) com.ferb.design.PhoneTone.ferbFill else com.ferb.design.PhoneTone.paperFill
+    val line: Color get() = if (onFerb) Color.White.copy(alpha = 0.10f) else com.ferb.design.PhoneTone.paperLine
+    val red: Color get() = if (onFerb) com.ferb.design.PhoneTone.redOnFerb else com.ferb.design.PhoneTone.red
+    val link: Color get() = if (onFerb) com.ferb.design.PhoneTone.blueOnFerb else Color(0xFF1F6FEB)
+    val amberText: Color get() = if (onFerb) com.ferb.design.PhoneTone.amber else com.ferb.design.PhoneTone.amberOnPaper
 
     companion object {
         val white = CardInk(false)
         val ferb = CardInk(true)
-        @Composable fun current(): CardInk = if (LocalOnFerb.current) ferb else white
+        @Composable fun current(): CardInk = if (LocalOnFerb.current) CardInk(true, com.ferb.design.LocalFerb.current) else white
     }
 }
 

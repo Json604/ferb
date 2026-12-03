@@ -54,7 +54,7 @@ public struct QrFrame<Preview: View>: View {
             }
             .aspectRatio(1, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            Text(hint).type(14, .regular, Ink.detail).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+            Text(hint).phone(.note, Ink.detail).multilineTextAlignment(.center).frame(maxWidth: .infinity)
                 .padding(.horizontal, 4).padding(.top, 12)
         }
     }
@@ -110,13 +110,13 @@ public struct FolderList: View {
                 Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold)).foregroundStyle(ink.top)
                     .frame(width: 28, height: 36)
                     .pressable(onBack, label: "Back")
-                Text(title).type(15, .semibold, ink.low).lineLimit(1).accessibilityAddTraits(.isHeader)
+                Text(title).phone(.strong, ink.low).lineLimit(1).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 if locked { Image(systemName: "lock.fill").font(.system(size: 14)).foregroundStyle(ink.low) }
             }
             .padding(.top, 14)
             if entries.isEmpty {
-                if let emptyText { Text(emptyText).type(15, .medium, ink.low).padding(.leading, 8).padding(.top, 8) }
+                if let emptyText { Text(emptyText).phone(.body, ink.low).padding(.leading, 8).padding(.top, 8) }
             } else {
                 Card {
                     ForEach(Array(entries.enumerated()), id: \.offset) { i, e in
@@ -130,7 +130,7 @@ public struct FolderList: View {
                 }
                 .padding(.top, 4)
             }
-            if let footnote { Text(footnote).type(14, .medium, ink.low).padding(.leading, 8).padding(.top, 10) }
+            if let footnote { Text(footnote).phone(.note, ink.low).padding(.leading, 8).padding(.top, 10) }
         }
     }
 }
@@ -149,10 +149,26 @@ public struct LivePage: View {
     var onStop: (() -> Void)?
     /// The app's screenshot shield around the frame (kb PHN-811, by the owner's switch); nil draws it plainly (the default).
     var shieldFrame: ((AnyView) -> AnyView)?
+    /// The placeholder is the wait for the first picture (the spinner beside it); otherwise it says why there is none
+    /// (ended, locked: a calm symbol over the same well).
+    var waiting: Bool
+    /// Stop was pressed: it says so with the spinner until the task stopped.
+    var stopping: Bool
+    /// The Mac confirmed the stop.
+    var stopped: Bool
+    var words: StopWords
+    /// Stop asks first, on the page itself (phonemore.live: the same words as the task's short view).
+    @State private var asking: Bool
 
     public init(title: String = "Watch live", frame: Image? = nil, placeholder: String? = nil, line: String? = nil,
                 closeTitle: String, stopTitle: String = "Stop", insets: PhoneInsets = .lab,
-                onClose: (() -> Void)? = nil, onStop: (() -> Void)? = nil, shieldFrame: ((AnyView) -> AnyView)? = nil) {
+                onClose: (() -> Void)? = nil, onStop: (() -> Void)? = nil, shieldFrame: ((AnyView) -> AnyView)? = nil,
+                waiting: Bool = false, stopping: Bool = false, stopped: Bool = false, asking: Bool = false, words: StopWords = StopWords()) {
+        self.waiting = waiting
+        self.stopping = stopping
+        self.stopped = stopped
+        self.words = words
+        _asking = State(initialValue: asking)
         self.title = title
         self.frame = frame
         self.placeholder = placeholder
@@ -168,31 +184,67 @@ public struct LivePage: View {
     public var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .center) {
-                Text(title).type(22, .semibold, Ink.white).accessibilityAddTraits(.isHeader)
+                Text(title).phone(.heading, Ink.white).accessibilityAddTraits(.isHeader)
                 Spacer()
                 CloseButton(onClick: onClose)
             }
             .padding(.horizontal, 16)
+            // the picture's well (the redesign's phonemore.live): the frame, or the wait with the spinner beside its words,
+            // or why there is none under a calm symbol, so the page never looks broken
             ZStack {
+                PhoneRadius.shape(PhoneRadius.inner).fill(PhoneTone.ferbFill)
                 if let frame {
                     let picture = frame.resizable().interpolation(.high).aspectRatio(contentMode: .fit)
-                    if let shieldFrame { shieldFrame(AnyView(picture)) } else { picture }
+                    Group { if let shieldFrame { shieldFrame(AnyView(picture)) } else { picture } }
+                        .clipShape(PhoneRadius.shape(PhoneRadius.inner - 6)).padding(6)
+                        .transition(.opacity)
                 } else if let placeholder {
-                    Text(placeholder).type(16, .regular, Ink.onDark).multilineTextAlignment(.center).padding(.horizontal, 16)
+                    VStack(spacing: 12) {
+                        if !waiting { Image(systemName: "display").font(.system(size: 26, weight: .regular)).foregroundStyle(PhoneTone.onFerbDim) }
+                        HStack(spacing: 8) {
+                            Text(placeholder).phone(.body, PhoneTone.onFerbDim).multilineTextAlignment(.center)
+                            if waiting { Spin(size: 13, color: PhoneTone.onFerbDim) }
+                        }
+                    }
+                    .padding(.horizontal, 24)
                 } else {
-                    Mark(kind: .running).colorInvert()
+                    Spin(size: 16, color: PhoneTone.onFerbDim)
                 }
             }
+            .animation(KitMotion.move, value: frame == nil)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(16)
             if let line {
-                Text(line).type(15, .medium, Ink.onDark).frame(maxWidth: .infinity, alignment: .leading)
+                Text(line).phone(.body, PhoneTone.onFerbDim).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 24).padding(.vertical, 8)
             }
-            HStack(spacing: 8) {
-                Pill(title: closeTitle, kind: .grey, height: 46, onClick: onClose)
-                Pill(title: stopTitle, kind: .grey, symbol: "stop.fill", height: 46, onClick: onStop)
+            // Stop: soft red words on a deep red wash, so on the dark page it reads as a warning, not a light; it asks
+            // first, then says it is at work, then that it stopped
+            VStack(spacing: 10) {
+                if stopped {
+                    PhonePill(words.yes, look: .redOnFerb, phase: .done(words.stopped))
+                } else if stopping {
+                    PhonePill(words.yes, look: .redOnFerb, phase: .working(words.stopping))
+                } else if asking {
+                    Text(words.ask).phone(.body, .white).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 8)
+                        .transition(.opacity)
+                    HStack(spacing: 10) {
+                        // the second answer on the dark page is FERB's dark grey pill (the lab's DarkPill)
+                        PhonePill(words.keep, look: .onColour) { asking = false }
+                        PhonePill(words.yes, symbol: "stop.fill", look: .redOnFerb, action: onStop.map { f in { asking = false; f() } })
+                    }
+                } else {
+                    HStack(spacing: 10) {
+                        PhonePill(closeTitle, look: .onColour, action: onClose)
+                        PhonePill(stopTitle, symbol: "stop.fill", look: .redOnFerb, action: onStop.map { _ in { asking = true } })
+                    }
+                }
             }
+            .animation(KitMotion.move, value: asking)
+            .sensoryFeedback(.warning, trigger: asking) { _, new in new }
             .padding(.horizontal, 16)
         }
         .padding(.top, insets.top + 8)
@@ -239,14 +291,14 @@ public struct SettingsSheet: View {
         Sheet(bottomInset: insets.bottom, onDismiss: onClose) {
             SheetTitle(title, onClose: onClose)
             if let loading {
-                Text(loading).type(15.5, .regular, Ink.detail).padding(.top, 10)
+                PaperLoading(loading, rows: 4).padding(.top, 10)
             } else {
                 FitOrScroll {
                     VStack(spacing: 0) {
                         lines(rows)
                         if !groupRows.isEmpty {
                             if let groupTitle {
-                                Text(groupTitle).type(15, .semibold, Ink.detail).frame(maxWidth: .infinity, alignment: .leading)
+                                Text(groupTitle).phone(.strong, Ink.detail).frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, 14).padding(.top, 18).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
                             }
                             lines(groupRows)
@@ -258,7 +310,7 @@ public struct SettingsSheet: View {
                 .padding(.horizontal, -14)
                 .padding(.top, 8)
             }
-            if let note { Text(note).type(14, .regular, Ink.detail).fixedSize(horizontal: false, vertical: true).padding(.top, 12) }
+            if let note { Text(note).phone(.note, Ink.detail).fixedSize(horizontal: false, vertical: true).padding(.top, 12) }
         }
     }
 
@@ -279,41 +331,42 @@ public struct SettingsSheet: View {
 
 /// UnlockPage's layout for the app's other plain messages before anything of FERB's shows (Android's Message): the
 /// mark, a title, and a card with the words and one button.
+/// A page that says something before the app (the redesign's phone.gates and phone.removed): the mark (its dot red when
+/// FERB couldn't start) and the title in one place on the sky, whatever the card says; the white card with the words,
+/// the way on (its own progress while it works) and, where there is one, a second way on.
 public struct MessagePage: View {
-    @Environment(\.skyInk) private var ink
     let title: String
     let text: String
     let action: String
     var insets: PhoneInsets
-    /// Not from the lab: a second way on under the action (the removed page's "Use another account", kb PHN-842).
+    /// A second way on under the action (the removed page's "Use another account", kb PHN-842).
     var other: AnyView?
     var onAction: (() -> Void)?
+    var phase: ActionPhase
+    var dot: Color?
+    var symbol: String?
 
     public init(title: String, text: String, action: String, insets: PhoneInsets = .lab, other: AnyView? = nil,
-                onAction: (() -> Void)? = nil) {
+                onAction: (() -> Void)? = nil, phase: ActionPhase = .idle, dot: Color? = nil, symbol: String? = nil) {
         self.title = title
         self.text = text
         self.action = action
         self.insets = insets
         self.other = other
         self.onAction = onAction
+        self.phase = phase
+        self.dot = dot
+        self.symbol = symbol
     }
 
     public var body: some View {
-        VStack(spacing: 14) {
-            Spacer().frame(height: 150)
-            FerbMark(size: 84)
-            Text(title).type(28, .semibold, ink.top).multilineTextAlignment(.center).padding(.top, 6).padding(.horizontal, 24)
-                .accessibilityAddTraits(.isHeader)
-            Spacer()
-            Card(padding: 16) {
-                Text(text).type(15.5, .regular, Ink.detail).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4).padding(.bottom, 14)
-                Pill(title: action, onClick: onAction)
-                if let other { other }
-            }
-            .padding(.horizontal, 16)
-            .padding(.bottom, insets.bottom + 8)
+        GatePage(insets: insets) {
+            SkyHero(title, dot: dot)
+        } card: {
+            Text(text).phone(.body, PhoneTone.onPaperDim).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            PhonePill(action, symbol: symbol, phase: phase, action: onAction)
+                .unavailable(other != nil && phase != .idle)
+            if let other { other }
         }
     }
 }

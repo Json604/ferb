@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -44,6 +45,7 @@ import com.ferb.design.FerbIcon
 import com.ferb.design.FerbIcons
 import com.ferb.design.FerbType
 import com.ferb.design.Ink
+import com.ferb.design.components.ActionPhase
 import com.ferb.design.components.Card
 import com.ferb.design.components.CloseButton
 import com.ferb.design.components.Divide
@@ -80,7 +82,7 @@ fun InsomniaCard(vm: FerbViewModel, ui: UiState, i: Insomnia) {
                 }
             }
             Spacer(Modifier.width(8.dp))
-            PhoneSwitch(i.on, onChange = if (ending || "insomnia" in ui.busy) null else ({ on -> if (on) vm.askInsomnia() else vm.endInsomnia() }),
+            PhoneSwitch(i.on, onChange = if (ending || "insomnia" in ui.busy) null else ({ on -> if (on) vm.askInsomnia() else vm.ask(com.ferb.app.Ask.EndInsomnia) }),
                 label = stringResource(R.string.insomnia_row))
         }
         val notice = i.notice?.takeIf { i.on }
@@ -96,15 +98,32 @@ fun InsomniaCard(vm: FerbViewModel, ui: UiState, i: Insomnia) {
             Pill(stringResource(R.string.insomnia_fine), Modifier.padding(top = 4.dp), PillKind.PLAIN, height = 40.dp,
                 onClick = if ("insomnia-fine" in ui.busy) null else ({ vm.insomniaFine(notice.id) }))
         }
+        // why the mode isn't on yet, or why its helper is off (the Mac's own words, APP-1162): shown on and off
+        val helperProblem = com.ferb.app.model.MacAsleep.helperProblem(i)
+        val helperFix = remember(i.helper?.fix) { com.ferb.app.model.Fixes.of(i.helper?.fix, resend = false) }
+        helperProblem?.let {
+            PhoneText(it, 14.5f, color = Ink.detail, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+            // what fixes it, opened on the Mac (APP-1165): FERB in Login Items
+            helperFix?.let { f -> InsomniaFix(vm, f) }
+        }
         if (i.on) {
-            com.ferb.app.model.MacAsleep.helperProblem(i)?.let {
-                PhoneText(it, 14.5f, color = Ink.detail, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
-            }
+            // the lid closed on battery without FERB's helper: the same place, unless the helper's line above offers it
+            val lidFix = remember(i.lidFix) { com.ferb.app.model.Fixes.of(i.lidFix, resend = false) }
+                .takeIf { helperProblem == null || helperFix == null }
             for (w in i.warnings) {
                 PhoneText(w.text, 14.5f, color = Ink.detail, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+                // the cover is down and its words say he can lock his Mac from here: Lock my Mac (APP-1165); a notice
+                // above offers it already
+                if (w.kind == com.ferb.app.Notifier.SHIELD_DOWN && notice == null) {
+                    val lock = stringResource(R.string.insomnia_lock_mac)
+                    Pill(lock, Modifier.padding(top = 10.dp).testTag("insomnia-lock"), PillKind.GREY, FerbIcons.lock, height = 44.dp,
+                        phase = if ("lock-mac" in ui.busy) ActionPhase.Working(lock) else ActionPhase.Idle,
+                        onClick = if ("lock-mac" in ui.busy) null else ({ vm.lockMac() }))
+                }
+                if (w.kind == LID_WARNING && lidFix != null) InsomniaFix(vm, lidFix)
             }
             Pill(stringResource(R.string.insomnia_end), Modifier.padding(top = 12.dp), PillKind.GREY, height = 44.dp,
-                onClick = if (ending) null else ({ vm.endInsomnia() }))
+                onClick = if (ending) null else ({ vm.ask(com.ferb.app.Ask.EndInsomnia) }))
         }
     }
 }
@@ -128,9 +147,17 @@ fun InsomniaSheet(vm: FerbViewModel, ui: UiState, insets: PhoneInsets) {
             ui.status?.insomnia)
         PhoneText(body, 15.5f, color = Ink.detail, lineSpacing = 2f, modifier = Modifier.padding(top = 6.dp))
         // why the helper that keeps a closed Mac running isn't on (the Mac's words), under the lid line
-        com.ferb.app.model.MacAsleep.helperProblem(ui.status?.insomnia)?.let {
+        val i = ui.status?.insomnia
+        val helperProblem = com.ferb.app.model.MacAsleep.helperProblem(i)
+        helperProblem?.let {
             PhoneText(it, 14.5f, FerbType.Medium, Ink.black, lineSpacing = 1f, modifier = Modifier.padding(top = 8.dp))
         }
+        // what fixes either, opened on the Mac (APP-1165): FERB in Login Items, offered once
+        val fix = remember(i?.helper?.fix, i?.lidFix, helperProblem) {
+            com.ferb.app.model.Fixes.of(i?.helper?.fix?.takeIf { helperProblem != null }, resend = false)
+                ?: com.ferb.app.model.Fixes.of(i?.lidFix, resend = false)
+        }
+        fix?.let { InsomniaFix(vm, it) }
         Column(Modifier.fillMaxWidth().padding(top = 14.dp).background(Ink.fill, RoundedCornerShape(16.dp))) {
             Choice(stringResource(R.string.insomnia_shield), stringResource(R.string.insomnia_shield_text), variant == SHIELD) { variant = SHIELD }
             if (variant == SHIELD) {
@@ -142,8 +169,18 @@ fun InsomniaSheet(vm: FerbViewModel, ui: UiState, insets: PhoneInsets) {
         PhoneText(stringResource(R.string.insomnia_ends, minutes), 14f, color = Ink.detail, modifier = Modifier.padding(top = 12.dp))
         Pill(stringResource(R.string.insomnia_go), Modifier.padding(top = 16.dp), icon = FerbIcons.fingerprint,
             onClick = if ("insomnia" in ui.busy) null else ({ vm.startInsomnia(variant, variant == SHIELD && screenYes) }))
-        Pill(stringResource(R.string.insomnia_not_now), Modifier.padding(top = 4.dp), PillKind.PLAIN, height = 44.dp, onClick = close)
+        Pill(stringResource(R.string.insomnia_not_now), Modifier.padding(top = 8.dp), PillKind.GREY, onClick = close)
     }
+}
+
+/** The Mac's warning about a closed lid on battery (its `kind`): while FERB's helper isn't on, the Mac sleeps. */
+private const val LID_WARNING = "lid_closed_battery"
+
+/** One fix on the insomnia card or sheet (APP-1165): opened on the Mac, after the phone's prompt, on a white card. */
+@Composable
+private fun InsomniaFix(vm: FerbViewModel, fix: com.ferb.app.model.FixUi) {
+    FixButtons(vm, "insomnia", fix, again = null, Modifier.fillMaxWidth().padding(top = 10.dp),
+        look = com.ferb.design.components.VerbLook.BLACK, second = com.ferb.design.components.VerbLook.GREY, onPaper = true)
 }
 
 /** One of the two ways: its name, what it means, a check when chosen. One TalkBack stop, a radio button. */

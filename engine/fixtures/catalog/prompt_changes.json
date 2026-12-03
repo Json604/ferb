@@ -325,6 +325,30 @@
       "prompt": "roles/parts.md",
       "old": "part_updates: this task answers the owner in parts, some already posted (\"answers already posted to the owner\"). When\nyour step finds one wrong or out of date: the part, the corrected answer and one short line why. Otherwise [].",
       "new": "part_updates: this task answers the owner in parts, some already posted (\"answers already posted to the owner\"). When\nyour step finds one wrong or out of date: part (its id), text (the corrected answer) and why (one short line).\nOtherwise []."
+    },
+    {
+      "decision": "PRM-405",
+      "prompt": "worker.md",
+      "old": "- artifacts: paths of deliverables created or changed.\n",
+      "new": "- artifacts: paths of deliverables created or changed. FERB shows each file listed here to the owner in this chat, as\n  a file they can open on the Mac or download on their phone: a file they ask for \"here\" is sent by listing it.\n"
+    },
+    {
+      "decision": "PRM-405",
+      "prompt": "verifier.md",
+      "old": "    \"Not available yet\" is a finished check.\n  - FERB's own safety records",
+      "new": "    \"Not available yet\" is a finished check.\n  - A file in the worker's report's artifacts is shown to the owner in this chat, as a file they can open on the Mac or\n    download on their phone: a file they asked for \"here\" is delivered once it exists and is listed there.\n  - FERB's own safety records"
+    },
+    {
+      "decision": "HAND-734",
+      "prompt": "interaction.md",
+      "old": "front, FERB's code asks the owner Yes/No once per task for that app; never ask that yourself and never plan around it.\n\n## Settle which one from evidence",
+      "new": "front, FERB's code asks the owner Yes/No once per task for that app; never ask that yourself and never plan around it.\n\n## A service's own Mac app comes before its website\nFERB can list every app installed on this Mac: mac_apps with installed: true gives each one's name and bundle id. Look\nthat list up before you choose a service's website: when the service's app is installed, use the app; when it isn't,\nuse the website. When the owner names the website, or says to do it another way, their words win. A part of FERB\nwithout that lookup never guesses: it leaves the choice to the part that has it.\n\n## Settle which one from evidence"
+    },
+    {
+      "decision": "HAND-734",
+      "prompt": "worker.md",
+      "old": "  through Mac input when a browser tool can do the step. A failed route is a fact to diagnose: try another background\n  route in the same account; report the blocker when none works.\n- If a page doesn't work",
+      "new": "  through Mac input when a browser tool can do the step. A failed route is a fact to diagnose: try another background\n  route in the same account; report the blocker when none works.\n- A service that has both a Mac app and a website: before you open its website, list the installed apps (mac_apps with\n  installed: true). Its app is installed → work in the app (open it in the background when it isn't running); it isn't\n  → the website. The owner named the website or said otherwise → as they said. A target or goal that names only the\n  service doesn't choose for you.\n- If a page doesn't work"
     }
   ]
 }

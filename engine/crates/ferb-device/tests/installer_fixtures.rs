@@ -207,9 +207,21 @@ fn subst_value(v: &Value) -> Value {
     }
 }
 
+// decision: APP-1161
+/// APP-1161 (owner, 2026-12-03; a named difference from Python): FERB.app's Advanced settings are under Settings → About
+/// now, so a checkout that finds FERB.app's service registered says to turn it off in Settings → About → Advanced →
+/// Uninstall FERB…, where Python said Settings → Advanced → Uninstall FERB…. Every other byte is compared as recorded.
+fn advanced_moved(fx: Value) -> Value {
+    let text = fx.to_string().replace(
+        "(Settings → Advanced → Uninstall FERB…)",
+        "(Settings → About → Advanced → Uninstall FERB…)",
+    );
+    serde_json::from_str(&text).unwrap()
+}
+
 #[test]
 fn every_installer_scenario_matches_python() {
-    let fx = fixture("installer.json");
+    let fx = advanced_moved(fixture("installer.json"));
     let codex = CodexPin {
         version: fx["constants"]["codex_version"].as_str().unwrap().into(),
         native_bin: PathBuf::from(fx["constants"]["native_bin"].as_str().unwrap()),

@@ -229,7 +229,15 @@ final class TimerPillTests: XCTestCase {
         return (model, coordinator)
     }
 
-    private func settle(_ seconds: TimeInterval = 0.1) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+    /// The coordinator looks again in a block it puts on the main queue (`queueTimerActivity`): wait until the main
+    /// queue has run everything queued before this call, never a span of time (TEST-508; a fixed 0.1 s was missed when
+    /// the run loop's first turn was slow). `then`: a span that must pass after it (the countdown's own 1 s look).
+    private func settle(then seconds: TimeInterval = 0) {
+        let ran = expectation(description: "the main queue ran what was queued")
+        DispatchQueue.main.async { ran.fulfill() }
+        wait(for: [ran], timeout: 30)
+        if seconds > 0 { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+    }
 
     private func tea(_ model: NotchModel) {
         model.runningTimers = [RunningTimer(id: "tm-1", name: "Tea", started: Date(), ends: Date().addingTimeInterval(3600))]
@@ -244,14 +252,14 @@ final class TimerPillTests: XCTestCase {
         let control = try XCTUnwrap(coordinator.indicatorControl)
         let pill = coordinator.indicatorPanel.frame
         control.onDragBegan?(CGPoint(x: pill.midX, y: pill.midY))
-        settle(1.2)                                         // the drag hides it (its 1 s look stops while hidden)
+        settle(then: 1.2)                                   // the drag hides it (its 1 s look stops while hidden)
         XCTAssertFalse(coordinator.timerActivityPanel.isVisible, "drawn while the pill is dragged")
         control.onDragEnded?(CGPoint(x: pill.midX, y: pill.midY))
         settle()
         XCTAssertTrue(coordinator.timerActivityPanel.isVisible, "the countdown didn't come back after the drop")
         let center = NSWorkspace.shared.notificationCenter
         center.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
-        settle(1.2)
+        settle(then: 1.2)
         XCTAssertFalse(coordinator.timerActivityPanel.isVisible, "drawn while the displays sleep")
         center.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
         settle()

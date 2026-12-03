@@ -101,6 +101,27 @@ final class TerminalSessionsTests: XCTestCase {
         XCTAssertFalse(page.busy)
     }
 
+    /// Try Again runs the command that didn't do it once more (MAC-28): the switch's change, or the read.
+    // decision: APP-1165, HAND-730
+    func testTryAgainRunsWhatDidntTakeOnceMore() {
+        let runner = FakeRunner()
+        runner.answers[["setup", "terminal-sessions", "status"]] = ([#"{"installed": true, "zshrc": "\#(zshrc)"}"#], 0)
+        runner.answers[["setup", "terminal-sessions", "off"]] = ([#"{"error": "busy"}"#], 1)
+        let page = model(runner)
+        page.load()
+        XCTAssertNil(page.failed)
+        page.set(false)
+        XCTAssertEqual(page.failed, "off")
+        runner.answers[["setup", "terminal-sessions", "off"]] = ([#"{"installed": false, "changed": true}"#], 0)
+        page.tryAgain()
+        XCTAssertEqual(runner.asked.last, ["setup", "terminal-sessions", "off"])
+        XCTAssertEqual(page.installed, false)
+        XCTAssertNil(page.failed)
+        XCTAssertNil(page.problem)
+        page.tryAgain()                                         // nothing failed: nothing runs
+        XCTAssertEqual(runner.asked.count, 3)
+    }
+
     /// While a command runs the switch is busy and a second turn waits for it.
     // decision: HAND-730
     func testOneCommandAtATime() {

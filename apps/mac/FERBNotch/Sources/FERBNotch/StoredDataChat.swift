@@ -1,8 +1,10 @@
 import Foundation
 import NotchCore
 
-/// What Settings → Stored data changes in the chat this app holds (STORE-424, STORE-425).
+/// What Settings → Data → Everything FERB stores changes in the chat this app holds (STORE-424, STORE-425).
 extension NotchModel {
+    static let notFresh = "FERB didn't start a fresh conversation."
+
     /// The owner deleted this turn in FERB's database: it leaves the chat shown here too, so nothing draws or writes it
     /// back.
     func removeTurns(requestIDs: Set<String>) {
@@ -14,7 +16,7 @@ extension NotchModel {
     func startFreshConversation() async -> String? {
         do {
             let attached = try await rpc.call("chat.attach", params: ["new": true])
-            guard let id = attached["session_id"] as? String else { return "FERB didn't start a fresh conversation." }
+            guard let id = attached["session_id"] as? String else { return Self.notFresh }
             conversationID = id
             preferences.set(id, forKey: "FERBConversationID")
             // STORE-427: the chat shows where FERB stopped reading (saved like FERB's other lines), and the engine's
@@ -28,7 +30,7 @@ extension NotchModel {
             }
             return nil
         } catch {
-            return error.localizedDescription
+            return ErrorWords.shown(error, otherwise: Self.notFresh)
         }
     }
 }

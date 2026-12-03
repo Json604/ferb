@@ -1,5 +1,6 @@
 import SwiftUI
 import NotchCore
+import FerbKit
 
 /// FERB's review of what it learned about the owner (kb MEM-460..457, MEM-485, MEM-486), drawn the same in the chat's
 /// card and on the Memory page's To check: the list's own buttons on top (Approve all, "Approve 2" while some lines are
@@ -16,7 +17,7 @@ struct MemoryReviewList: View {
         VStack(alignment: .leading, spacing: compact ? 12 : 16) {
             if !model.review.parts.isEmpty {
                 if !compact && !model.review.hint.isEmpty {
-                    Text(model.review.hint).font(.system(size: 11.5)).foregroundStyle(Palette.secondary)
+                    Text(model.review.hint).ink(.note, .dim)
                 }
                 AllButtons(model: model)
             }
@@ -24,7 +25,7 @@ struct MemoryReviewList: View {
                 PartView(model: model, part: part, compact: compact)
             }
             if let problem = model.problem {
-                Text(problem).font(.system(size: 10)).foregroundStyle(Palette.secondary)
+                Text(problem).ink(.caption, color: Lamp.redSoft)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -36,19 +37,21 @@ struct MemoryReviewList: View {
         @ObservedObject var model: MemoryReviewModel
 
         var body: some View {
-            HStack(spacing: 6) {
+            // the answer counts what it will do (re.ask.review) and becomes its own progress when pressed
+            HStack(spacing: Space.s) {
                 if let approve = model.approveLabel {
-                    Button(approve) { Task { await model.answerAll(approve: true) } }
-                        .buttonStyle(FerbButtonStyle(primary: true))
-                        .accessibilityIdentifier("review-approve")
+                    ActionButton(approve, phase: model.sendingAll ? .working(approve) : .idle, rank: .primary) {
+                        Task { await model.answerAll(approve: true) }
+                    }
+                    .accessibilityIdentifier("review-approve")
                 }
                 if model.review.all.count > 1 {
                     Button(model.review.all[1].label) { Task { await model.answerAll(approve: false) } }
-                        .buttonStyle(FerbButtonStyle(quiet: true))
+                        .buttonStyle(.ferb(.regular))
                         .accessibilityIdentifier("review-decline")
+                        .disabled(model.sendingAll)
                 }
             }
-            .disabled(model.sendingAll)
         }
     }
 
@@ -60,18 +63,16 @@ struct MemoryReviewList: View {
         var body: some View {
             VStack(alignment: .leading, spacing: compact ? 7 : 9) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(part.title).font(.system(size: compact ? 12.5 : 14, weight: .semibold))
-                        .foregroundStyle(Palette.ink)
+                    Text(part.title).ink(compact ? .strong : .heading)
                     if !part.hint.isEmpty {
-                        Text(part.hint).font(.system(size: compact ? 10.5 : 11.5)).foregroundStyle(Palette.secondary)
+                        Text(part.hint).ink(compact ? .caption : .note, .dim)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 ForEach(Array(part.groups.enumerated()), id: \.offset) { _, group in
                     VStack(alignment: .leading, spacing: compact ? 6 : 8) {
                         if !group.title.isEmpty {
-                            Text(group.title.uppercased()).tracking(1.1)
-                                .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(Palette.secondary)
+                            Text(group.title).ink(.caption, weight: .medium, .faint)
                         }
                         ForEach(group.items) { item in
                             ItemRow(model: model, item: item, compact: compact)
@@ -83,38 +84,40 @@ struct MemoryReviewList: View {
     }
 
     /// One line: its tick, its words and the small note under them. The whole row is the tick's button.
+    /// One thing to keep or not (re.ask.review): the circle becomes a tick in place, the row brightens under the pointer.
     private struct ItemRow: View {
         @ObservedObject var model: MemoryReviewModel
         let item: MemoryReview.Item
         let compact: Bool
+        @State private var hovered = false
 
         var body: some View {
             let ticked = model.isTicked(item.id)
             Button { model.toggle(item.id) } label: {
-                HStack(alignment: .top, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                     Image(systemName: ticked ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: compact ? 13 : 14))
-                        .foregroundStyle(ticked ? Palette.ink : Palette.secondary)
-                        .padding(.top, 1)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(item.text).font(.system(size: compact ? 12 : 13))
-                            .foregroundStyle(ticked ? Palette.ink : Palette.secondary)
+                        .font(Ink.body.font)
+                        .foregroundStyle(ticked ? Tone.text : Tone.textFaint)
+                        .contentTransition(.symbolEffect(.replace))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(item.text).ink(compact ? .note : .body, ticked ? .primary : .faint)
                             .fixedSize(horizontal: false, vertical: true)
                             .multilineTextAlignment(.leading)
                         if !item.note.isEmpty {
-                            Text(item.note).font(.system(size: 10)).foregroundStyle(Palette.secondary)
+                            Text(item.note).ink(.caption, .faint)
                         }
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(compact ? 8 : 10)
+                .padding(.horizontal, Space.s)
+                .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.white.opacity(ticked ? 0.045 : 0.02),
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 10))
+                .background(hovered ? Tone.fill3 : (ticked ? Tone.fill1 : .clear), in: Radius.shape(Radius.control))
+                .contentShape(Radius.shape(Radius.control))
+                .animation(Motion.hover, value: hovered)
             }
             .buttonStyle(.plain)
-            .pointingHand("button")
+            .ferbHover(pointing: true, label: "button") { hovered = $0 }
             .disabled(model.sendingAll)
             .accessibilityLabel(Text(item.text))
             .accessibilityValue(Text(ticked ? "Ticked" : "Not ticked"))

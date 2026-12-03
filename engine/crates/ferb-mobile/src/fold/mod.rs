@@ -55,6 +55,8 @@ pub struct Turn {
     pub note: Option<String>,
     pub code_lines: Option<Vec<String>>,
     pub runtime_switch: Option<RuntimeSwitch>,
+    /// What FERB offers to do about its answer (APP-1165).
+    pub fix: Option<Fix>,
     pub cards: Option<Vec<ResultCard>>,
     pub receipt_cards: Option<Vec<ResultCard>>,
     pub merged_into: Option<String>,
@@ -404,6 +406,7 @@ fn show_answer(body: &Map<String, Value>, t: &mut Turn) {
     t.note = s(body, "note");
     t.code_lines = strs(body, "lines");
     t.runtime_switch = RuntimeSwitch::read(body.get("runtime_switch"));
+    t.fix = Fix::read(body.get("fix"));
     t.cards = ResultCard::list(body.get("cards"));
     t.question = s(body, "question");
 }
@@ -528,6 +531,8 @@ fn saved_turn(m: &Map<String, Value>) -> Got<Turn> {
         note: opt(m, "note", text)?,
         code_lines: opt(m, "codeLines", strings)?,
         runtime_switch: lossy(m, "runtimeSwitch", RuntimeSwitch::saved),
+        // a saved (pre-entries) turn never had one
+        fix: None,
         cards: lossy_list(m, "cards", ResultCard::saved)?,
         receipt_cards: lossy_list(m, "receiptCards", ResultCard::saved)?,
         merged_into: opt(m, "mergedInto", text)?,
@@ -770,6 +775,9 @@ pub struct AnswerView {
     pub lines: Option<Vec<String>>,
     pub cards: Option<Vec<ResultCard>>,
     pub runtime_switch: Option<RuntimeSwitch>,
+    /// What FERB offers to do about it (APP-1165); left out when there is none, as every recorded transcript has it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<Fix>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -989,6 +997,7 @@ fn answer_view(t: &Turn) -> AnswerView {
         lines: t.code_lines.clone(),
         cards: t.cards.clone(),
         runtime_switch: t.runtime_switch.clone(),
+        fix: t.fix.clone(),
     }
 }
 
@@ -1003,6 +1012,7 @@ fn said_view(l: &LaterAnswer) -> AnswerView {
         lines: l.code_lines.clone(),
         cards: l.cards.clone(),
         runtime_switch: l.runtime_switch.clone(),
+        fix: l.fix.clone(),
     }
 }
 
@@ -1423,5 +1433,63 @@ mod alert_tests {
             .collect();
         assert_eq!(notices.len(), 1, "{:?}", t.items);
         assert_eq!(notices[0].entry, "e2");
+    }
+}
+
+#[cfg(test)]
+mod fix_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn entry(id: &str, pos: i64, kind: &str, body: Value) -> ChatEntry {
+        ChatEntry::read(&json!({"id": id, "conversation_id": "owner", "pos": pos, "seq": pos, "rev": 1,
+                                "kind": kind, "state": "done", "open": false, "request_id": "r1",
+                                "answers": if kind == "answer" { json!("m1") } else { Value::Null },
+                                "placement": if kind == "answer" { json!("inline") } else { Value::Null },
+                                "created_at": "2026-12-03T10:21:29+05:30", "updated_at": "2026-12-03T10:21:29+05:30",
+                                "day": "2026-12-03", "body": body, "deleted": false}))
+        .expect("an entry")
+    }
+
+    // decision: APP-1165 — the phone reads an answer's fix as the Mac's reducer does: kind and words, or none
+    #[test]
+    fn an_answers_fix_reaches_its_view() {
+        let fix = json!({"kind": "use_runtime_and_continue", "label": "Use Claude", "runtime": "codex",
+                         "role": "orchestrator", "choices": ["claude"], "labels": ["Use Claude"]});
+        let entries = vec![
+            entry("m1", 1, "message", json!({"text": "count my files"})),
+            entry(
+                "a1",
+                2,
+                "answer",
+                json!({"from": "chat", "text": "Codex hit its usage limit.", "status": "failed", "fix": fix}),
+            ),
+        ];
+        let t = transcript(&entries, 0);
+        let answer = t
+            .items
+            .iter()
+            .find_map(|i| match i {
+                Item::Turn(t) => t.answer.clone(),
+                _ => None,
+            })
+            .expect("the turn's answer");
+        let got = answer.fix.expect("its fix");
+        assert_eq!(got.kind, "use_runtime_and_continue");
+        assert_eq!(got.labels, vec!["Use Claude"]);
+        assert_eq!(got.role.as_deref(), Some("orchestrator"));
+        assert!(Fix::read(Some(&json!({"kind": "retry"}))).is_none());
+        // a transcript without one serializes as before (the goldens)
+        let plain = vec![
+            entry("m1", 1, "message", json!({"text": "hi"})),
+            entry(
+                "a1",
+                2,
+                "answer",
+                json!({"from": "chat", "text": "Hello.", "status": "done"}),
+            ),
+        ];
+        let shown = serde_json::to_value(&transcript(&plain, 0).items).unwrap();
+        assert!(!shown.to_string().contains("\"fix\""), "{shown}");
     }
 }

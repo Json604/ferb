@@ -36,7 +36,7 @@ final class PlaygroundWorkspace {
     var importFinished = false
     /// The chat's entries, as the engine keeps them (PlaygroundEntries).
     let entries = PlaygroundEntries()
-    /// Settings → Stored data's invented database (STORE-423).
+    /// Settings → Data → Everything FERB stores: its invented database (STORE-423).
     let storedData = PlaygroundStoredData()
     /// Settings → Phone's invented phones, pairing and relay (T-1205).
     let phone = PlaygroundPhone()

@@ -3,15 +3,18 @@ import SwiftUI
 // The chat as a list (kb PHN-627, PHN-628), Android's ChatList.kt: a day's start between days, the "new message" pill
 // when the owner scrolled up, and a waiting look while the first page comes. Not from the lab.
 
-/// A day's start in the chat: "Today", "Yesterday" or the date, small and centred in the sky's ink.
+/// A day's start in the chat (Kit+PhoneChat.swift `DayCapsule`, APP-1155): one small capsule, the same when it is a
+/// divider in the list and when it sticks to the top while scrolling, so the two never look different.
 public struct DayDivider: View {
     let text: String
-    @Environment(\.skyInk) private var ink
+    @Environment(\.ferbSurface) private var surface
     public init(_ text: String) { self.text = text }
     public var body: some View {
-        Text(text).type(13, .semibold, ink.low)
+        Text(text).font(PhoneInk.caption.font).foregroundStyle(.white).lineLimit(1)
+            .padding(.horizontal, 12).frame(minHeight: 26)
+            .background(surface.opacity(0.85), in: Capsule())
             .frame(maxWidth: .infinity)
-            .padding(.top, 6).padding(.bottom, 2)
+            .padding(.vertical, 2)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -24,10 +27,11 @@ public struct NewMessagePill: View {
     public var body: some View { JumpPill(text, label: text, onClick: onClick) }
 }
 
-/// The way back to the chat's latest messages whenever the owner is not at its end (kb PHN-662; Android's JumpPill),
-/// on the dark fill so it stands apart from FERB's black messages under it: a down arrow, with `text` beside it when
-/// there is something to say ("New message", or the latest messages' day, "Today", when he is in an earlier day), the
-/// arrow alone when he is in the same day scrolled up. `label` says what a tap does (the arrow's name when alone).
+/// The way back to the chat's latest messages whenever the owner is not at its end (Kit+PhoneChat.swift
+/// `PhoneJumpPill`, APP-1148, kb PHN-662): centred over the composer, FERB's lifted black with a faint edge so it stands
+/// apart from the messages under it; a down arrow, with `text` beside it when there is something to say ("New
+/// message", the latest messages' day, "Today"), the arrow alone when he is in the same day scrolled up. `label` says
+/// what a tap does (the arrow's name when alone).
 public struct JumpPill: View {
     let text: String?
     let label: String
@@ -35,12 +39,16 @@ public struct JumpPill: View {
     public init(_ text: String?, label: String, onClick: @escaping () -> Void) { self.text = text; self.label = label; self.onClick = onClick }
     public var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "arrow.down").font(.system(size: text == nil ? 15 : 13, weight: .semibold))
-            if let text { Text(text).type(14, .semibold, Ink.white).lineLimit(1) }
+            Image(systemName: "arrow.down").font(.system(size: text == nil ? 16 : 13, weight: .bold))
+            if let text { Text(text).phone(.label, Ink.white).lineLimit(1) }
         }
         .foregroundStyle(Ink.white)
-        .padding(.horizontal, text == nil ? 11 : 16).padding(.vertical, 9)
-        .background(Ink.darkFill, in: Capsule())
+        .padding(.horizontal, text == nil ? 0 : 16)
+        .frame(minWidth: 44, minHeight: 40)
+        .background(PhoneTone.ferbLifted, in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 1))
+        .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
+        .frame(minHeight: 44)
         .pressable(onClick, label: text.map { "\($0), \(label)" } ?? label)
         .accessibilityAddTraits(.updatesFrequently)
     }
@@ -65,199 +73,287 @@ public enum ChatJump: Equatable, Sendable {
     }
 }
 
-/// The day he is looking at, held at the top of the chat while he scrolls through it (kb PHN-663): the day divider's
-/// words on a small capsule of the dark fill, so it reads over the messages under it and apart from them.
+/// The day he is looking at, held at the top of the chat while he scrolls through it (kb PHN-663): the same capsule as
+/// the day's divider (DayCapsule), so the two never look different.
 public struct StickyDay: View {
     let text: String
     public init(_ text: String) { self.text = text }
-    public var body: some View {
-        Text(text).type(13, .semibold, Ink.white).lineLimit(1)
-            .padding(.horizontal, 12).padding(.vertical, 4)
-            .background(Ink.darkFill, in: Capsule())
-            .frame(maxWidth: .infinity)
-            .accessibilityAddTraits(.isHeader)
-    }
+    public var body: some View { DayDivider(text) }
 }
 
 /// How a status line reads (kb PHN-660, PHN-661; Android's StatusTone): `working`, something on its way that clears by
-/// itself (a dashed ring, the lab's waiting mark, never a spinner); `info`, a standing fact (a quiet grey dot);
-/// `attention`, something that needs him on the Mac's side (an amber lamp and amber words). None is something to tap:
-/// what has an action is a card.
+/// itself (the spinner after the words); `info`, a standing fact; `attention`, something that needs him on the Mac's
+/// side (amber words and the amber lamp). None is something to tap: what has an action is a card.
 public enum StatusTone: Sendable { case working, info, attention }
 
-/// The app's one status line under the tabs (kb PHN-660): small grey words on a compact black capsule (the lab's
-/// surface for what sits on the sky: the tabs, the message box), led by the tone's mark, so it reads as the app talking
-/// about itself, never as a message, an error or a button, at every time of day.
+/// The app's one status line under the tabs (kb PHN-660; the redesign's StatusChip): small words on FERB's compact dark
+/// capsule, the mark of its tone after them, so it reads as the app talking about itself, never as a message, an error
+/// or a button, at every time of day. A long line wraps and the capsule becomes a rounded block.
 public struct StatusLine: View {
     let text: String
     let tone: StatusTone
     public init(_ text: String, tone: StatusTone) { self.text = text; self.tone = tone }
     public var body: some View {
-        HStack(spacing: 8) {
-            mark
-            Text(text).type(13, .medium, tone == .attention ? Ink.amber : Ink.onDark).lineSpacing(1)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.leading, 11).padding(.trailing, 13).padding(.vertical, 6)
-        .background(Ink.black, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 16)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.updatesFrequently)
-    }
-
-    @ViewBuilder private var mark: some View {
-        switch tone {
-        case .attention: LampDot(color: Ink.amber, size: 6)
-        case .info: Circle().fill(Ink.onDark).frame(width: 6, height: 6)
-        case .working:
-            Circle().strokeBorder(Ink.onDark, style: StrokeStyle(lineWidth: 1.2, dash: [2, 2])).frame(width: 9, height: 9)
-        }
+        StatusChip(text, mark: tone == .working ? .working : tone == .attention ? .attention : .info)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
+            .accessibilityAddTraits(.updatesFrequently)
     }
 }
 
-/// While the first page of the chat comes from the Mac and nothing is stored yet: the shapes of a few messages and one
-/// plain line, never a blank screen. Still shapes (the lab's only unasked motion is the spinner).
+/// While the first page of the chat comes from the Mac and nothing is stored yet (re.phone.opening): the chat's own
+/// shape, bubbles in his white and FERB's dark, with the line and the spinner after its words; never a blank screen
+/// and never anything that looks like an error (PHN-625, PHN-750, PHN-816).
 public struct ChatWaiting: View {
     let text: String
-    @Environment(\.skyInk) private var ink
     public init(_ text: String) { self.text = text }
     public var body: some View {
-        let shade = Color.white.opacity(0.16)
-        VStack(alignment: .leading, spacing: 12) {
-            HStack { Spacer(); RoundedRectangle(cornerRadius: 16).fill(shade).frame(width: 190, height: 40) }
-            RoundedRectangle(cornerRadius: 16).fill(shade).frame(width: 250, height: 64)
-            HStack { Spacer(); RoundedRectangle(cornerRadius: 16).fill(shade).frame(width: 140, height: 40) }
-            HStack(spacing: 10) {
-                Spinner(size: 16)
-                Text(text).type(14.5, .medium, ink.low)
-            }
-            .padding(.top, 6)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.updatesFrequently)
+        VStack(spacing: 12) {
+            ChatShape(owner: true, width: 200, height: 44)
+            ChatShape(owner: false, width: 268, height: 96)
+            ChatShape(owner: true, width: 150, height: 44)
+            ChatShape(owner: false, width: 230, height: 70)
+            StatusChip(text, mark: .working).padding(.top, 6)
+                .accessibilityAddTraits(.updatesFrequently)
         }
         .padding(16)
     }
 }
 
-/// A file waiting in the message box, or riding with a message he sent (kb PHN-690; Android's AttachmentChip): a small
-/// picture of a photo where one is cheap to make (`thumbnail`), else the file's kind; its name and `detail` (its size,
-/// or where it is). With `onRemove` a cross takes it out of the box (`removeLabel` for VoiceOver); nothing was sent.
+/// A file waiting in the message box, or riding with a message he sent (kb PHN-690; the redesign's PhoneGivenTile, the
+/// owner's choice of 2026-12-03 over PHN-772's chips): a white tile 64 points high (it is his): a picture its picture, a
+/// document its kind with its name and `detail` (its size, or "On your Mac"); with `onRemove` its × at the corner takes it
+/// out of the box, nothing was sent. Inside his white message (`owner`) it is the paper's grey, the full width.
+/// Android: ChatList.kt `AttachmentChip`, the same.
 public struct AttachmentChip: View {
     let name: String
     let detail: String
     let thumbnail: Image?
     let removeLabel: String?
     let onRemove: (() -> Void)?
+    var owner = false
 
-    public init(_ name: String, detail: String, thumbnail: Image? = nil, removeLabel: String? = nil, onRemove: (() -> Void)? = nil) {
+    public init(_ name: String, detail: String, thumbnail: Image? = nil, removeLabel: String? = nil, owner: Bool = false,
+                onRemove: (() -> Void)? = nil) {
         self.name = name
         self.detail = detail
         self.thumbnail = thumbnail
         self.removeLabel = removeLabel
+        self.owner = owner
         self.onRemove = onRemove
     }
 
     public var body: some View {
-        // compact, as FERB.app's composer keeps a file to its icon and name (ChatBody.swift:200-216,
-        // ArtifactPreview.swift:214-250; owner kb PHN-772): a small icon or picture, the name, the cross; its size is
-        // said to VoiceOver, not drawn
-        HStack(spacing: 6) {
-            Group {
-                if let thumbnail {
-                    thumbnail.resizable().scaledToFill().frame(width: 24, height: 24).clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                } else {
-                    FileIcon(name: name, width: 18).frame(width: 24, height: 24)
+        Group {
+            if let thumbnail {
+                thumbnail.resizable().scaledToFill().frame(width: 64, height: 64)
+                    .clipShape(PhoneRadius.shape(PhoneRadius.chip))
+            } else {
+                HStack(spacing: 12) {
+                    FileIcon(name: name, width: 30)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name).phone(.label, .black).lineLimit(1).truncationMode(.middle)
+                        Text(detail).phone(.caption, PhoneTone.onPaperDim).monospacedDigit().lineLimit(1)
+                    }
+                    if owner { Spacer(minLength: 0) }
                 }
-            }
-            Text(name).type(13, .medium, Ink.white).lineLimit(1).truncationMode(.middle)
-                .frame(maxWidth: 150, alignment: .leading)
-                .accessibilityLabel(name + ", " + detail)
-            if let onRemove {
-                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Ink.onDark)
-                    .frame(width: 32, height: 32).contentShape(Rectangle())
-                    .pressable(onRemove, label: removeLabel)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: owner ? .infinity : 240, minHeight: 64, maxHeight: 64, alignment: .leading)
+                .fixedSize(horizontal: !owner, vertical: false)
+                .background(owner ? PhoneTone.paperFill : .white, in: PhoneRadius.shape(PhoneRadius.chip))
             }
         }
-        .padding(.leading, 5).padding(.trailing, onRemove == nil ? 10 : 0)
-        .frame(height: 34)
-        .background(Ink.darkFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(detail.isEmpty ? name : name + ", " + detail)
+        .overlay(alignment: .topTrailing) {
+            if let onRemove {
+                ZStack {
+                    Circle().fill(Color(hex: 0x3A3A3C)).frame(width: 20, height: 20)
+                        .overlay(Circle().strokeBorder(.black, lineWidth: 2))
+                    Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                }
+                .frame(width: 32, height: 32).contentShape(Rectangle())
+                .offset(x: 8, y: -8)
+                .pressable(onRemove, label: removeLabel)
+            }
+        }
+        .padding(.top, onRemove != nil ? 8 : 0).padding(.trailing, onRemove != nil ? 8 : 0)
     }
 }
 
-/// The files in the message box: compact chips that wrap onto more lines as files are added (the box grows with them,
-/// owner kb PHN-772), never big cards in a sideways strip.
+/// The things in the message box (the redesign's PhoneGivenTray): one row above his words that runs past the edge and
+/// fades there, never widening the page; it scrolls sideways. Drawn still (the pictures) it is the row clipped where the
+/// box ends. Android: ChatList.kt `AttachmentRow`.
 public struct AttachmentRow<Content: View>: View {
     let content: Content
+    @Environment(\.stillMotion) private var still
     public init(@ViewBuilder content: () -> Content) { self.content = content() }
     public var body: some View {
-        ChipFlow(spacing: 6) { content }.frame(maxWidth: .infinity, alignment: .leading)
+        let row = HStack(alignment: .bottom, spacing: 10) { content }
+        Group {
+            if still != nil {
+                row.fixedSize(horizontal: true, vertical: false).frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).clipped()
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) { row }
+            }
+        }
+        .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.88), .init(color: .clear, location: 1)],
+                             startPoint: .leading, endPoint: .trailing))
     }
 }
 
-/// A message he sent with files, as the chat shows it while it is held on the phone (kb PHN-691; Android's
-/// WithFilesRow): its files and words as his message, how it stands (`status`, in red when it failed: `bad`) and what
-/// he can do (`actions`: a label and its tap).
+/// A small action beside status words (Kit+PhoneChat.swift `MiniPill`): Cancel, Remove, Try again. 32 points to see, 44
+/// to hit; the way on is white.
+public struct MiniPill: View {
+    let title: String
+    var primary: Bool
+    var phase: ActionPhase
+    var action: (() -> Void)?
+    @Environment(\.ferbSurface) private var surface
+    public init(_ title: String, primary: Bool = false, phase: ActionPhase = .idle, action: (() -> Void)? = nil) {
+        self.title = title
+        self.primary = primary
+        self.phase = phase
+        self.action = action
+    }
+    public var body: some View {
+        let ink: Color = primary ? .black : .white
+        ZStack {
+            switch phase {
+            case .idle: Text(title).transition(.opacity)
+            case .working(let words): HStack(spacing: 6) { Text(words); Spin(size: 11, color: ink) }.transition(.opacity)
+            case .done(let words): HStack(spacing: 5) { Tick(size: 11, color: ink); Text(words) }.transition(.opacity)
+            case .failed(let words): Text(words).transition(.opacity)
+            }
+        }
+        .font(PhoneInk.label.font)
+        .foregroundStyle(ink)
+        .lineLimit(1)
+        .padding(.horizontal, 14)
+        .frame(minHeight: 32)
+        .background(primary ? Color.white : surface, in: Capsule())
+        .frame(minHeight: PhoneMetric.hitTarget)
+        .contentShape(Rectangle())
+        .animation(KitMotion.quick, value: phase)
+        .pressable(phase == .idle ? action : nil, label: title)
+    }
+}
+
+/// A message he sent with files, as the chat shows it while it is held on the phone (kb PHN-691; the redesign's
+/// PhoneGivenBubble): one white bubble, a document a tile each, the pictures in a row, his words under them, a little dim
+/// while it goes; then a bar that glides while it uploads (`fraction`), how it stands on FERB's small capsule (`status`,
+/// red-soft when it failed: `bad`; the spinner while it goes: `working`), and what he can do (`actions`: a label and its
+/// tap; the `quiet` ones, Cancel and Remove, on FERB's grey, the way on in white). Android: Main.kt `SendingRow`.
 public struct FilesMessage: View {
     let files: [(name: String, detail: String, thumbnail: Image?)]
     let text: String
     let status: String
     let bad: Bool
     let actions: [(String, () -> Void)]
-    /// The message it quotes (kb APP-1146), drawn in its bubble.
+    var quiet: Set<String>
+    /// The message it quotes (kb APP-1146), drawn above it.
     var quote: QuoteShown? = nil
-    @Environment(\.skyInk) private var ink
+    var working = false
+    var fraction: Double? = nil
+    var progressWords: String? = nil
+    @Environment(\.ferbSurface) private var surface
 
     public init(files: [(name: String, detail: String, thumbnail: Image?)], text: String, status: String, bad: Bool, actions: [(String, () -> Void)],
-                quote: QuoteShown? = nil) {
+                quiet: Set<String> = [], quote: QuoteShown? = nil, working: Bool = false, fraction: Double? = nil, progressWords: String? = nil) {
         self.quote = quote
         self.files = files
         self.text = text
         self.status = status
         self.bad = bad
         self.actions = actions
+        self.quiet = quiet
+        self.working = working
+        self.fraction = fraction
+        self.progressWords = progressWords
+    }
+
+    private static func isPicture(_ name: String) -> Bool {
+        ["jpg", "jpeg", "png", "heic", "heif", "gif", "webp"].contains((name as NSString).pathExtension.lowercased())
     }
 
     public var body: some View {
+        let shown = Array(files.prefix(4))
+        let pictures = shown.filter { Self.isPicture($0.name) }
+        let documents = shown.filter { !Self.isPicture($0.name) }
+        let shape = UnevenRoundedRectangle(topLeadingRadius: PhoneRadius.inner, bottomLeadingRadius: PhoneRadius.inner,
+                                           bottomTrailingRadius: PhoneRadius.tail, topTrailingRadius: PhoneRadius.inner, style: .continuous)
         VStack(alignment: .trailing, spacing: 6) {
-            // the quote keeps the sent message's colour: only the waiting words are dimmed (owner, 2026-11-28)
+            // the quote keeps the sent message's colour: only the waiting message is dimmed (owner, 2026-11-28)
             if let quote { SentQuote(quote) }
-            VStack(alignment: .trailing, spacing: 6) {
-                ForEach(Array(files.prefix(4).enumerated()), id: \.offset) { _, f in
-                    AttachmentChip(f.name, detail: f.detail, thumbnail: f.thumbnail)
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(documents.enumerated()), id: \.offset) { _, f in
+                    AttachmentChip(f.name, detail: f.detail, owner: true)
                 }
-                if files.count > 4 { Text("+\(files.count - 4)").type(13.5, .medium, ink.low).padding(.horizontal, 6) }
-                if !text.trimmingCharacters(in: .whitespaces).isEmpty { OwnerBubble(text) }
+                if !pictures.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(Array(pictures.enumerated()), id: \.offset) { _, f in
+                            AttachmentChip(f.name, detail: f.detail, thumbnail: f.thumbnail, owner: true)
+                        }
+                    }
+                }
+                if files.count > 4 { Text("+\(files.count - 4)").phone(.label, PhoneTone.onPaperDim).padding(.horizontal, 8) }
+                if !text.trimmingCharacters(in: .whitespaces).isEmpty {
+                    Text(text).phone(.body, .black).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 8).padding(.top, 2).padding(.bottom, 4)
+                }
             }
+            .padding(8)
+            .background(Ink.white, in: shape)
             .opacity(bad ? 1 : 0.85)
-            HStack(spacing: 12) {
-                Text(status).type(13.5, .medium, bad ? Ink.red : ink.low)
-                    .accessibilityAddTraits(.updatesFrequently)
-                ForEach(Array(actions.enumerated()), id: \.offset) { _, a in
-                    Text(a.0).type(13.5, .semibold, ink.top).frame(minHeight: 44).pressable(a.1, label: a.0)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            if let fraction {
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.18))
+                    Capsule().fill(.white).frame(width: max(4, 150 * min(max(fraction, 0), 1)))
+                }
+                .frame(width: 150, height: 4)
+                .animation(KitMotion.progress, value: fraction)
+                .accessibilityHidden(true)
+            }
+            HStack(spacing: 7) {
+                Text(status).phone(.status, bad ? Lamps.redSoft : PhoneTone.onFerbDim).fixedSize(horizontal: false, vertical: true)
+                if working { Spin(size: 11, color: PhoneTone.onFerbDim) }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(surface, in: PhoneRadius.shape(16))
+            .frame(maxWidth: 300, alignment: .trailing)
+            .accessibilityAddTraits(.updatesFrequently)
+            if !actions.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(Array(actions.enumerated()), id: \.offset) { _, a in
+                        VerbPill(a.0, look: quiet.contains(a.0) ? .quiet : .main, action: a.1)
+                    }
                 }
             }
-            .padding(.horizontal, 6)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.leading, 40)
     }
 }
 
-/// The way to earlier days (kb PHN-626, PHN-698; Android's EarlierLink): an up arrow and `text` ("Earlier messages"),
-/// small in the sky's ink, centred. On the home page under the tabs, and at the top of today's chat.
+/// The way to earlier days (Kit+RPhoneGaps.swift `EarlierDays`; kb PHN-626, PHN-698, APP-806): an up arrow and `text`
+/// ("Earlier messages") in the sky's ink on a faint capsule of FERB's surface, centred. On Home under the tabs, and at
+/// the top of today's chat.
 public struct EarlierLink: View {
     let text: String
     let onClick: (() -> Void)?
     @Environment(\.skyInk) private var ink
+    @Environment(\.ferbSurface) private var surface
     public init(_ text: String, onClick: (() -> Void)?) { self.text = text; self.onClick = onClick }
     public var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "arrow.up").font(.system(size: 13, weight: .semibold))
-            Text(text).type(14, .medium, ink.low)
+            Text(text).font(PhoneInk.label.font)
         }
         .foregroundStyle(ink.low)
-        .padding(.horizontal, 14).padding(.vertical, 8)
+        .padding(.horizontal, 16)
+        .frame(minHeight: 40)
+        .background(surface.opacity(0.35), in: Capsule())
         .pressable(onClick, label: text)
         .frame(maxWidth: .infinity)
     }

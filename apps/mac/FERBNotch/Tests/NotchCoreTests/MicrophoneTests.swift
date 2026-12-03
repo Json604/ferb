@@ -1,4 +1,5 @@
 import XCTest
+import FerbKit
 @testable import FERBNotch
 
 @MainActor
@@ -39,7 +40,7 @@ final class MicrophoneTests: XCTestCase {
         let model = NotchModel(preferences: scratchDefaults(), microphone: mic)
         model.session.draft = "Keep me"
         model.startDictation()
-        mic.completion?(.failure(NSError(domain: "test", code: 1, userInfo: [NSLocalizedDescriptionKey: "Allow microphone in Settings"])))
+        mic.completion?(.failure(NSError(domain: "FERBVoice", code: 1, userInfo: [NSLocalizedDescriptionKey: "Allow microphone in Settings"])))   // FERB's own words (Microphone.fail); a system error's are logged (APP-1165)
         XCTAssertEqual(model.session.draft, "Keep me")
         XCTAssertEqual(model.promptError, "Allow microphone in Settings")
         XCTAssertTrue(model.canCompose)
@@ -52,8 +53,8 @@ private final class FakeMicrophone: VoiceCapturing {
     var completion: ((Result<String, Error>) -> Void)?
     var finished = false
     var cancelled = false
-    var level: (([Double], TimeInterval) -> Void)?
-    func start(update: @escaping (String) -> Void, level: @escaping ([Double], TimeInterval) -> Void,
+    var level: (([VoiceFrame]) -> Void)?
+    func start(update: @escaping (String) -> Void, level: @escaping ([VoiceFrame]) -> Void,
                completion: @escaping (Result<String, Error>) -> Void) {
         self.update = update; self.level = level; self.completion = completion
     }

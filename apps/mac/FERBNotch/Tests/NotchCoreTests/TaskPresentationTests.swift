@@ -26,7 +26,9 @@ final class TaskPresentationTests: XCTestCase {
         XCTAssertEqual(selections, [NSRange(location: 7, length: 8)])
     }
 
-    // decision: APP-571
+    // A set-aside request's reply peeks out of the closed notch (APP-1161, superseding APP-571's reopening); its
+    // progress neither opens nor peeks.
+    // decision: APP-571, APP-1161
     func testBackgroundReplyReopensDismissedWindowButProgressDoesNot() {
         let model = makeModel()
         model.session.draft = "First task"
@@ -41,8 +43,10 @@ final class TaskPresentationTests: XCTestCase {
         model.collapse()
         model.receiveChatEvent(["type": "subtask", "summary": "Progress"], localID: first)
         XCTAssertFalse(model.bodyVisible)
+        XCTAssertNil(model.peekItem)
         model.receiveChatEvent(["type": "reply", "text": "Done"], localID: first)
-        XCTAssertTrue(model.bodyVisible)
+        XCTAssertFalse(model.bodyVisible, "the chat opens only when the owner opens it")
+        XCTAssertEqual(model.peekItem, .result(first, failed: false))
         XCTAssertEqual(model.session.activeTaskID, second)
     }
 

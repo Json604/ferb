@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import NotchCore
+import FerbKit
 
 /// Send to developer (L35): the report file FERB wrote about a failed task (or the diagnostic file), as
 /// `reports.build` / `reports.diagnostic` return it. The owner views it, then Send has the daemon post that same file to
@@ -70,7 +71,7 @@ enum ReportSender {
             if reply["sent"] as? Bool == true { return .sent }
             return .unsent(report, reason: reply["error"] as? String ?? "FERB gave no reason.")
         } catch {
-            return .unsent(report, reason: error.localizedDescription)
+            return .unsent(report, reason: ErrorWords.shown(error, otherwise: ErrorWords.noAnswer))
         }
     }
 }
@@ -108,7 +109,7 @@ extension NotchModel {
                 guard let report = FailureReport(reply) else { throw DaemonRPCError.invalidResponse }
                 reports[turnID] = .ready(report)
             } catch {
-                reports[turnID] = .failed(error.localizedDescription)
+                reports[turnID] = .failed(ErrorWords.shown(error, otherwise: ErrorWords.noAnswer))
             }
             onBackgroundChange?(true)
         }
@@ -137,24 +138,34 @@ struct ReportRow: View {
                 switch state {
                 case .ready(let report), .unsent(let report, _), .sending(let report):
                     Button("View report") { model.openReportFile(report.file) }
-                        .buttonStyle(FerbButtonStyle(quiet: true))
-                    Button(state?.isUnsent == true ? "Send again" : "Send") { model.sendBuiltReport(for: turn.id) }
-                        .buttonStyle(FerbButtonStyle(quiet: true))
-                        .disabled(state == .sending(report))
+                        .buttonStyle(.ferb(.quiet, compact: true))
+                    // the button becomes its own progress (cards.failure-report, "Sending")
+                    ActionButton(state?.isUnsent == true ? "Send again" : "Send",
+                                 phase: state == .sending(report) ? .working("Sending") : .idle,
+                                 rank: .regular, compact: true) { model.sendBuiltReport(for: turn.id) }
                         .help("Sends this report to FERB's developer")
                 case .sent:
                     EmptyView()
                 case .preparing, .failed, nil:
-                    Button(state == .preparing ? "Preparing report…" : "Send to developer") {
-                        model.sendReport(for: turn)
-                    }
-                    .buttonStyle(FerbButtonStyle(quiet: true))
-                    .disabled(state == .preparing)
+                    ActionButton("Send to developer", phase: state == .preparing ? .working("Preparing report…") : .idle,
+                                 rank: .quiet, compact: true) { model.sendReport(for: turn) }
                     .help("Prepares everything FERB recorded about this task, secrets removed, for you to view and send")
                 }
             }
+            // FERB's own text view (APP-788): sent is a tick with its sentence; what couldn't be sent or written is red
+            // with the way on (cards.failure-report)
             if let line = state?.line {
-                NativeMessageText(line, size: 10, secondary: true)     // FERB's own text view (APP-788)
+                switch state {
+                case .sent?:
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Tick(size: 9, color: Lamp.green)
+                        NativeMessageText(line, size: Ink.note.size, secondary: true)
+                    }
+                case .unsent?, .failed?:
+                    NativeMessageText(line, size: Ink.note.size, color: Palette.redSoftText)
+                default:
+                    NativeMessageText(line, size: Ink.caption.size, secondary: true)
+                }
             }
         }
     }

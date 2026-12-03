@@ -46,6 +46,23 @@ public enum PowerHelperPlan {
         }
     }
 
+    /// `kSMErrorLaunchDeniedByUser` (ServiceManagement's SMErrors.h): the owner turned FERB off in Login Items.
+    public static let launchDeniedByUser = 11
+
+    /// APP-1162: macOS refused the registration because the owner's OK is missing, not because something broke: EPERM
+    /// ("Operation not permitted", what macOS answers when FERB's background permission is off in Login Items) or the
+    /// launch denied by the user. Read from the error's domain and code (and its underlying error's), never its words.
+    public static func refused(_ error: Error) -> Bool {
+        var next: NSError? = error as NSError
+        while let ns = next {
+            let serviceDomain = ns.domain == "SMAppServiceErrorDomain" || ns.domain.hasPrefix("SMErrorDomain")
+            if (serviceDomain || ns.domain == NSPOSIXErrorDomain) && ns.code == Int(EPERM) { return true }
+            if serviceDomain && ns.code == launchDeniedByUser { return true }
+            next = ns.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return false
+    }
+
     /// An error's words for the daemon and the log: "<description> (<domain> <code>)".
     public static func describe(_ error: Error) -> String {
         let ns = error as NSError
@@ -73,8 +90,12 @@ extension InsomniaWords {
         return closedLid(local == .keepsWorking && !ready ? .sleeps : local)
     }
 
-    /// The warning's extra button while the helper waits for the owner's switch.
+    /// The warning's extra button while the helper waits for the owner's switch (and the notch's, APP-1162).
     public static let openLoginItems = "Open Login Items…"
+
+    /// APP-1162: the notch's line while the mode waits for the owner's OK to FERB's helper (one line, with
+    /// Open Login Items… and End).
+    public static let waitingLine = "Waiting for your OK in Login Items"
 
     /// Uninstall stopped because macOS kept the helper on (APP-986), like the background service's words.
     public static func helperNotRemoved(_ reason: String?) -> String {

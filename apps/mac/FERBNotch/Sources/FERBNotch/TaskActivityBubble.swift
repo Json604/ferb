@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import NotchCore
+import FerbKit
 
 /// The running tasks by "N active tasks" (APP-900, superseding APP-899's ring: the owner kept the earlier circles, "i
 /// wnat previous with your approached + adn exapn list"): at most two round live pictures with their amber outline and
@@ -33,23 +34,20 @@ struct TaskActivityBubble: View {
     private var live: Bool { model.expanded && !model.isYielded }
 
     var body: some View {
-        HStack(spacing: 6) {
-            ForEach(featured) { item in
-                taskButton(item)
-                    .onHover { inside in if inside { hoveredTaskID = item.id } }
+        HStack(spacing: Space.s) {
+            // the kit's WorkRow: up to two round pictures laid over each other, then "+N" (APP-900)
+            HStack(spacing: -6) {
+                ForEach(featured) { item in taskButton(item) }
             }
             if !remaining.isEmpty {
-                Button {
-                    withAnimation(.easeOut(duration: 0.16)) { listOpen.toggle() }
-                } label: {
+                Hoverable(radius: 8, rest: listOpen ? Tone.fill3 : Tone.fill1,
+                          action: { withAnimation(Motion.quick) { listOpen.toggle() } }) { _ in
                     Text("+\(remaining.count)")
-                        .font(.system(size: 12, weight: .medium).monospacedDigit())
-                        .padding(.horizontal, 9)
-                        .frame(minWidth: Self.size, minHeight: Self.size)
-                        .background(.white.opacity(listOpen ? 0.16 : 0.08), in: Capsule())
-                        .contentShape(Capsule())
+                        .font(.system(size: Ink.micro.size, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(Tone.textDim)
+                        .padding(.horizontal, 6)
+                        .frame(minHeight: 18)
                 }
-                .buttonStyle(.plain)
                 .help("Show the other running tasks")
                 .accessibilityLabel("\(remaining.count) more running \(remaining.count == 1 ? "task" : "tasks")")
                 .popover(isPresented: $listOpen, arrowEdge: .bottom) {
@@ -79,10 +77,14 @@ struct TaskActivityBubble: View {
             // Live while visible (APP-403): not while the notch is closed or stepped aside for another window.
             TaskVideoView(preview: model.preview(for: item), compact: true, active: live)
                 .frame(width: Self.size, height: Self.size)
+                .background(.black)
                 .clipShape(Circle())
-                .overlay(Circle().stroke(Palette.amber.opacity(0.65), lineWidth: 1))
+                // the kit's round picture (APP-900); a paused task's keeps the amber, as today (its colour is an open
+                // question in the redesign)
+                .overlay(Circle().strokeBorder(Lamp.amber, lineWidth: 1.5))
                 .overlay(alignment: .bottomTrailing) {
-                    Circle().fill(Palette.amber).frame(width: 6, height: 6).offset(x: 1, y: 1)
+                    Circle().fill(Lamp.amber).frame(width: 6, height: 6)
+                        .overlay(Circle().stroke(.black, lineWidth: 1.5))
                 }
         }
         .buttonStyle(.plain)
@@ -113,9 +115,8 @@ struct TaskActivityBubble: View {
                             .clipShape(RoundedRectangle(cornerRadius: 9))
                     }
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(item.title).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
-                        Text(item.currentLine).font(.system(size: 11.5))
-                            .foregroundStyle(waiting ? Palette.amber : Palette.secondary).lineLimit(1)
+                        Text(item.title).ink(.strong).lineLimit(1)
+                        Text(item.currentLine).ink(.caption, color: waiting ? Lamp.amber : Tone.textDim).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     DetachActivityButton(model: model, subject: PreviewSubject(taskID: item.id), title: item.title) {
@@ -199,28 +200,28 @@ struct TaskShortView: View {
                 EnlargeablePicture(model: model, label: "Live preview of " + title) {
                     TaskVideoView(preview: preview)
                         .frame(width: 300, height: 170)
-                        .clipShape(RoundedRectangle(cornerRadius: 9))
+                        .clipShape(Radius.shape(Radius.inner))
                 } large: {
                     TaskVideoView(preview: preview)
                         .frame(width: EnlargedPreview.size.width, height: EnlargedPreview.size.height)
-                        .clipShape(RoundedRectangle(cornerRadius: 9))
+                        .clipShape(Radius.shape(Radius.inner))
                 }
-                HStack(alignment: .center, spacing: 9) {
-                    if task.isPaused { PausedGlyph(size: 16) } else { ProgressView().controlSize(.small) }
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1)
+                HStack(alignment: .center, spacing: Space.s) {
+                    if task.isPaused { PausedGlyph(size: 14) } else { Spinner(size: 11, color: Tone.textDim) }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).ink(.label).lineLimit(1)
                         Text(subject.currentLine(in: model, task: task))
-                            .font(.system(size: 10))
-                            .foregroundStyle(TaskActivityBubble.waits(task) ? Palette.amber : Palette.secondary).lineLimit(1)
+                            .ink(.caption, color: TaskActivityBubble.waits(task) ? Lamp.amber : Tone.textDim).lineLimit(1)
                     }
+                    Spacer(minLength: 0)
                     DetachActivityButton(model: model, subject: subject, title: title, then: dismiss)
                 }
             }
-            .padding(.horizontal, 11).padding(.vertical, 8)
+            .padding(.horizontal, Space.m).padding(.vertical, Space.s)
             .frame(width: 322, alignment: .leading)
-            .ferbGlass(in: RoundedRectangle(cornerRadius: 13))
-            .overlay(RoundedRectangle(cornerRadius: 13).stroke(.white.opacity(0.12), lineWidth: 1))
-            .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+            .ferbGlass(in: Radius.shape(Radius.surface))
+            .background(Tone.floating.opacity(0.6), in: Radius.shape(Radius.surface))
+            .shadow(color: .black.opacity(0.3), radius: 14, y: 6)
         }
     }
 }
@@ -233,16 +234,10 @@ struct DetachActivityButton: View {
     var then: () -> Void = {}
 
     var body: some View {
-        Button {
+        IconButton("arrow.up.forward.square", label: "Open in its own window", size: 24) {
             then()
             model.onDetachTaskActivity?(subject.key)
-        } label: {
-            Image(systemName: "arrow.up.forward.square")
-                .font(.system(size: 12)).frame(width: 23, height: 24)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .help("Open in its own window")
         .accessibilityLabel("Open \(title) in its own window")
     }
 }
@@ -381,16 +376,5 @@ struct DetachedTaskActivityView: View {
         .onChange(of: model.taskItems) { _, _ in
             if !(task?.isUnderway ?? false) { onClose() }
         }
-    }
-}
-
-/// A paused task's mark where a running one has its spinner (APP-901): pause.circle in the colour paused card rows
-/// take (TurnCardView's surface tint for "paused").
-struct PausedGlyph: View {
-    let size: CGFloat
-
-    var body: some View {
-        Image(systemName: "pause.circle").font(.system(size: size)).foregroundStyle(Palette.chatBlue)
-            .accessibilityLabel("Paused")
     }
 }

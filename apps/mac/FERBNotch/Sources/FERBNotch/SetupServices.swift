@@ -169,8 +169,10 @@ extension BackgroundServiceManaging {
     /// uninstall` then doesn't run: macOS would keep starting FERB).
     func unregisterForUninstall() async -> String? {
         do { try await unregister() } catch {
-            return "macOS didn't turn off FERB's background service (\(error.localizedDescription)), so nothing was " +
-                "uninstalled. Try again, or turn FERB off in System Settings → General → Login Items first."
+            // MAC-22 (APP-1165): macOS's own words go to the log, never on screen
+            NSLog("FERB uninstall: unregistering the background service failed: %@", String(describing: error))
+            return "macOS didn't turn off FERB's background service, so nothing was uninstalled. Try again, or turn " +
+                "FERB off in System Settings → General → Login Items first."
         }
         if !registration.listed { return nil }
         return "macOS still lists FERB's background service as on, so nothing was uninstalled. Try again, or turn " +

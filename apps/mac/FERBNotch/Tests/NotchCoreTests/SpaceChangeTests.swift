@@ -101,7 +101,9 @@ final class SpaceChangeTests: XCTestCase {
     /// Space, so they never ride the swipe.
     // decision: APP-729, APP-731, APP-733, APP-562
     func testAnOpenChatStaysExactlyAsItIsThroughSpaceSwitches() async throws {
-        for opening in ["hover", "press", "double-tap", "arrival"] {
+        // "unfocused": FERB showing the chat without the keyboard (the tour's own opening; an arrival peeks now,
+        // APP-1161)
+        for opening in ["hover", "press", "double-tap", "unfocused"] {
             for overlay in [true, false] {
                 let h = try harness(hover: opening == "hover", overlay: overlay)
                 defer { h.coordinator.tearDown() }
@@ -109,8 +111,8 @@ final class SpaceChangeTests: XCTestCase {
                 case "hover": await move(h, to: h.housing)
                 case "press": try press(h)
                 case "double-tap": h.coordinator.modifierDoubleTapped()
-                default:                                        // an answer or question opened it
-                    h.model.presentTerminalAnswer()
+                default:                                        // FERB opened it, without focus
+                    h.model.expand(focus: false)
                 }
                 XCTAssertTrue(h.model.expanded, "\(opening): didn't open")
                 h.model.requestScroll("turn", .answer)

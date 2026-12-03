@@ -1742,7 +1742,8 @@ live = ["LIVE-733"]
 title = "The dictation meter moves only with the microphone's sound"
 by = "agent"
 date = 2026-11-04
-status = "active"
+status = "superseded"
+superseded_by = "APP-1172"
 rule = "The listening waveform is drawn only from the microphone's loudness: RMS of 20 ms blocks from the audio tap, mapped from -50 dBFS (still) to -18 dBFS (full), smoothed with a 30 ms attack and a 300 ms release; the newest level sits in the centre and older ones move outward. In silence the bars are a still line; nothing animates on a clock. Reduce Motion keeps the bars still and shows loudness by brightness alone."
 why = "Owner on build 202611040231: \"its a constant moving animation it should move when voice comes\" (fixes approved 2026-11-04). VoiceLight drew sine waves from a clock, never the microphone. The dB range and time constants are display tuning set without a live microphone (APP-567)."
 paths = ["ui/mac/FERBNotch/Sources/NotchCore/Dictation.swift", "ui/mac/FERBNotch/Sources/FERBNotch/VisualComponents.swift"]
@@ -2676,7 +2677,7 @@ date = 2026-11-06
 status = "active"
 rule = "Refines APP-762 for VoiceOver. The notch's reminder arrival (ReminderArrivalSurface) stays one accessibility button whose default action opens today's chat, as a click on it does (APP-622, APP-624), and lists its buttons as named actions from NotchModel.arrivalActions: a fired timer's Stop and Repeat while its alert offers them (APP-764), a reminder's Done. Each runs the same model call as its button."
 why = "Review 2, finding 7: the arrival combined its children into one element with the open-chat action only, so Stop, Repeat and Done were unreachable by VoiceOver. Named actions keep the arrival one element while every button is reachable."
-paths = ["ui/mac/FERBNotch/Sources/FERBNotch/IntroNarration.swift::ReminderArrivalSurface", "ui/mac/FERBNotch/Sources/FERBNotch/TimerModel.swift::NotchModel.arrivalActions", "ui/mac/FERBNotch/Sources/FERBNotch/NotchView.swift"]
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ReminderArrival.swift::ReminderArrivalSurface", "ui/mac/FERBNotch/Sources/FERBNotch/TimerModel.swift::NotchModel.arrivalActions", "ui/mac/FERBNotch/Sources/FERBNotch/NotchView.swift"]
 live = ["LIVE-805"]
 
 [APP-766]
@@ -2958,7 +2959,7 @@ by = "agent"
 date = 2026-11-08
 status = "active"
 rule = "For RUN-431..433. Each signed-in connection's card has a Model row: a picker of runtimes.models' list plus Other… (a typed id) and Use, the model in use, the provider's words when it gave no list, and the check's result. Each saved API key has its own card (APP-792). Advanced: a model field per role, empty for the connection's. Functional only; the owner polishes."
-paths = ["ui/mac/FERBNotch/Sources/FERBNotch/SetupView.swift::ModelRow", "ui/mac/FERBNotch/Sources/NotchCore/SetupModels.swift::ModelList"]
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/SettingsAI.swift::ModelEffortRows", "ui/mac/FERBNotch/Sources/NotchCore/SetupModels.swift::ModelList"]
 
 [APP-792]
 title = "Every saved API key has its own card: Use, Replace key, Remove key, its model"
@@ -2968,7 +2969,7 @@ status = "active"
 words = "no youre still not getting it. when i chagen from anthropic or anu api key i cannot swithc bacj to it. cause its not shown there, so i ahve to retenr the api. FIX THIS BASIC UX THIG"
 words_source = "Owner 2026-11-08 08:18, with a screenshot of Settings → AI after switching to ChatGPT: the Anthropic row showed only an empty paste box"
 rule = "Each API key the Keychain holds gets a card like ChatGPT's and Claude's: the provider, \"Key saved\" (never the key), Use (one tiny call first; the service in use stays when it fails), Replace key, Remove key (not while in use) and its model. Only providers with no saved key keep the paste box. The ✓ sits on the connection in use; every Use in Settings → AI checks before switching."
-paths = ["ui/mac/FERBNotch/Sources/FERBNotch/SetupView.swift::APIKeyCard", "ui/mac/FERBNotch/Sources/FERBNotch/SetupModel.swift::SetupModel", "ui/mac/FERBNotch/Sources/NotchCore/SetupModels.swift::AISnapshot"]
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/SettingsAI.swift::ProviderPage", "ui/mac/FERBNotch/Sources/FERBNotch/SetupModel.swift::SetupModel", "ui/mac/FERBNotch/Sources/NotchCore/SetupModels.swift::AISnapshot"]
 
 [APP-793]
 title = "A role's model is picked like its connection's: the provider's list plus Other…"
@@ -2978,7 +2979,7 @@ status = "active"
 words = "is it not smart based on the service connected adn show its option + a text field???"
 words_source = "Owner 2026-11-08, on Settings → AI → Advanced showing a plain text field per role"
 rule = "Refines APP-791's Advanced part. Each role row (planner, worker, checker) has the connection's picker: the connection's model list, the connection's own model (the default, nothing set for the role) and Other… with a text field, and Use; a model is checked before it is saved, as for the connection."
-paths = ["ui/mac/FERBNotch/Sources/FERBNotch/SetupView.swift::RoleModelsView", "ui/mac/FERBNotch/Sources/FERBNotch/SetupView.swift::ModelRow", "ui/mac/FERBNotch/Sources/NotchCore/SetupModels.swift::ModelList"]
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/SettingsAI.swift::StepsPage", "apps/mac/FERBNotch/Sources/FERBNotch/SettingsAI.swift::ModelEffortRows", "ui/mac/FERBNotch/Sources/NotchCore/SetupModels.swift::ModelList"]
 
 [APP-794]
 title = "Other apps' shortcuts keep working while FERB's Settings window is open"
@@ -3363,7 +3364,7 @@ status = "active"
 words = "also show the effort level along with model selection(along with text field if the effort level in our settigns is not applicable to that)"
 words_source = "Owner 2026-11-10, in the same message as APP-880"
 rule = "Settings → AI shows an effort picker beside each model picker (each connection's and each role's under Advanced): the model's own levels, its default, and a text field for a level the list doesn't have."
-paths = ["ui/mac/FERBNotch/Sources/FERBNotch/SetupView.swift::ModelRow", "ui/mac/FERBNotch/Sources/NotchCore/SetupModels.swift::ModelList"]
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/SettingsAI.swift::ModelEffortRows", "ui/mac/FERBNotch/Sources/NotchCore/SetupModels.swift::ModelList"]
 live = ["LIVE-881"]
 
 [APP-882]
@@ -3373,7 +3374,7 @@ date = 2026-11-10
 status = "active"
 supersedes = ["APP-655", "APP-827"]
 rule = "For APP-880. A card with roles on it shows a tick and \"Planner · Worker · Checker\" (those that run there). runtimes.changed re-reads the page; a change made elsewhere clears its old line. \"FERB uses X now\" only where a role runs; else \"Saved for …\". \"In use:\" only on a used card, else \"Model:\". The last refusal (signed out / usage limit, when, the step) shows until a call answers. Advanced shows whenever a role runs, each role on its own connection. Check: one button per connection in use, its result with the time."
-paths = ["ui/mac/FERBNotch/Sources/FERBNotch/SetupView.swift::AIStepView", "ui/mac/FERBNotch/Sources/FERBNotch/SetupView.swift::RoleModelsView", "ui/mac/FERBNotch/Sources/NotchCore/SetupModels.swift::AISnapshot", "ui/mac/FERBNotch/Sources/NotchCore/SetupModels.swift::ModelSaveLine", "ui/mac/FERBNotch/Sources/FERBNotch/SettingsPages.swift::AISettingsPage", "ui/mac/FERBNotch/Sources/FERBNotch/DaemonConnection.swift"]
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/SettingsAI.swift::AITab", "apps/mac/FERBNotch/Sources/FERBNotch/SettingsAI.swift::StepsPage", "ui/mac/FERBNotch/Sources/NotchCore/SetupModels.swift::AISnapshot", "ui/mac/FERBNotch/Sources/NotchCore/SetupModels.swift::ModelSaveLine", "ui/mac/FERBNotch/Sources/FERBNotch/DaemonConnection.swift"]
 live = ["LIVE-880"]
 
 [APP-883]
@@ -3382,7 +3383,7 @@ by = "agent"
 date = 2026-11-10
 status = "active"
 rule = "For APP-880. Each profile row says its state as it stands: \"Not connected: <why>\" for a paired profile FERB knows why (refused, too old as last reported), \"Too old (version X)\" from the profile's files (Pair is off then), \"Paired · connected\" or \"Paired · not connected\", else the setup state; the extension version under it. The page re-reads setup.browsers every 3 s while shown, and the page's problem line goes once the daemon no longer reports it."
-paths = ["ui/mac/FERBNotch/Sources/NotchCore/SetupModels.swift::BrowserProfileRow", "ui/mac/FERBNotch/Sources/FERBNotch/SetupModel.swift::SetupModel.refreshBrowsers", "ui/mac/FERBNotch/Sources/FERBNotch/SettingsPages.swift::BrowsersSettingsPage"]
+paths = ["ui/mac/FERBNotch/Sources/NotchCore/SetupModels.swift::BrowserProfileRow", "ui/mac/FERBNotch/Sources/FERBNotch/SetupModel.swift::SetupModel.refreshBrowsers", "apps/mac/FERBNotch/Sources/FERBNotch/SettingsBrowsers.swift::BrowsersTab"]
 live = ["LIVE-882"]
 
 [APP-884]
@@ -3391,7 +3392,7 @@ by = "agent"
 date = 2026-11-10
 status = "active"
 rule = "For APP-880. A permission row shows its status word (On, Off, Not asked yet…), and \"On in macOS; FERB needs a restart to use it\" for any off row a fresh process reads on while the page polls (every off restart-to-check row is read fresh then; the restart button shows). AI, Permissions and Browsers say FERB isn't answering and dim their rows when a read fails. Privacy and Notifications show Unknown instead of defaults when their read failed. Schedules & Reminders re-read on timer.changed, timer.fired and task.result."
-paths = ["ui/mac/FERBNotch/Sources/FERBNotch/SetupView.swift::PermissionRowView", "ui/mac/FERBNotch/Sources/FERBNotch/SetupModel.swift::SetupModel.refreshPermissions", "ui/mac/FERBNotch/Sources/FERBNotch/SettingsPages.swift::KnownToggle", "ui/mac/FERBNotch/Sources/FERBNotch/WindowPages.swift::SchedulesPage", "ui/mac/FERBNotch/Sources/NotchCore/WindowRows.swift::SettingsSnapshot"]
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/SettingsPermissions.swift::PermissionsTab", "ui/mac/FERBNotch/Sources/FERBNotch/SetupModel.swift::SetupModel.refreshPermissions", "ui/mac/FERBNotch/Sources/FERBNotch/SettingsPages.swift::KnownToggle", "apps/mac/FERBNotch/Sources/FERBNotch/WindowPages.swift::WeekBoard", "ui/mac/FERBNotch/Sources/NotchCore/WindowRows.swift::SettingsSnapshot"]
 live = ["LIVE-883"]
 
 [APP-885]
@@ -3400,7 +3401,7 @@ by = "agent"
 date = 2026-11-10
 status = "active"
 rule = "For APP-881. Beside the model picker: \"Default (<the model's default>)\" (\"the model's own\" when undocumented), the chosen model's levels from runtimes.models (a level set but unlisted stays shown) and \"Other…\" with a text field; a model with no listed levels offers Default and Other… only. The list follows the model picked. One Use sends model and effort to runtimes.model; a refused level keeps the old one and shows the provider's words. Advanced's role rows have the same picker and say each role's default."
-paths = ["ui/mac/FERBNotch/Sources/FERBNotch/SetupView.swift::ModelRow", "ui/mac/FERBNotch/Sources/FERBNotch/SetupModel.swift::SetupModel.setModel"]
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/SettingsAI.swift::ModelEffortRows", "ui/mac/FERBNotch/Sources/FERBNotch/SetupModel.swift::SetupModel.setModel"]
 live = ["LIVE-881"]
 
 [APP-828]
@@ -5090,3 +5091,109 @@ words = "yeah they're all good BUT what is notch not openeing by itself??? / her
 words_source = "Owner 2026-12-03 on his redesign lab (~/Desktop/ferb-ui-redesign): the departures listed to him, the peek against APP-720, and lock-screen words, answers, the live picture and card digits."
 rule = "Approved for when the redesign is carried in: questions on the composer, answering on Home, the island and Live Activity (without the parts below), several site icons, no Remembered card, the AI tab, Settings as tabs, and arrivals as a peek from the closed notch, the panel opening only when he opens it (APP-720's opening goes). Kept: no money, deletion or account words or answers and no live picture on the lock screen, island or shade (PHN-422, PHN-854, PHN-454); a card shows its saved name, never digits (ORCH-321). Each decision a part replaces is marked superseded as it lands (T-1369)."
 paths = ["apps/mac/FERBNotch", "apps/ios", "apps/android"]
+
+[APP-1162]
+title = "Insomnia mode waits for the owner's OK when macOS refuses FERB's helper, said plainly everywhere"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "For APP-986, DMN-616; supersedes APP-996's \"Keep it working always starts\" only on battery. A refused registration (EPERM, kSMErrorLaunchDeniedByUser by code, or macOS waiting) is reported requires_approval (error kept for the journal); helper.problem never shows error words. Refused and on battery, a start (or a mode just started) is held: on false, waiting, no end said, HELPER_NEEDS_OK; it starts on FERB.app's enabled, the helper answering or a plug-in, and ends by the mode's rule (End; the grace, its time in the line). Plugged in it starts at once; the line is HELPER_NEEDS_OK_LID."
+why = "Owner 2026-12-03 (relayed): the phone showed \"…Operation not permitted (SMAppServiceErrorDomain 1)\"; \"why not deny and say on the mac and on the phone and open the settings pop up too???\" ORCH-789: code's error words never reach him."
+rejected = ["A phone button that opens Login Items on the Mac: no existing phone method does; FERB.app opens it itself (APP-1164)", "Holding plugged in too, or a held start with its own time limit: the coordinator's ruling 2026-12-03, never take FERB backwards"]
+paths = ["engine/crates/ferb-daemon/src/insomnia.rs", "apps/mac/FERBNotch/Sources/NotchCore/PowerHelper.swift", "apps/android/app/src/main/kotlin/com/ferb/app/ui/Insomnia.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Insomnia.swift"]
+
+[APP-1163]
+title = "Any touch at the insomnia cover starts Touch ID, once; an unanswered question is withdrawn"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "For APP-993, APP-983. A person's input the cover's tap sees, or any event at the cover, starts the click's LAContext question: not while one is open, not during a step, not within askQuiet (1 s) of the cover rising or Touch ID answering. One unanswered for askSeconds (60) is withdrawn and the next touch asks again; the cover's end withdraws it. The touch is still told first. Not armed at rise: evaluatePolicy always shows macOS's panel over the cover; LAAuthenticationView would draw a Touch ID mark on it and has no password."
+why = "Owner 2026-12-03 (relayed): \"a cursor movement or even a direct touchid touch should do it\". Before, only a click or a key asked."
+paths = ["apps/mac/FERBNotch/Sources/NotchCore/Insomnia.swift", "apps/mac/FERBNotch/Sources/FERBNotch/InsomniaCover.swift"]
+
+[APP-1164]
+title = "FERB.app opens Login Items once for a held insomnia start and watches until he allows it"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "For APP-1162. A status with waiting opens System Settings at Login Items once per waiting_since; the notch shows \"Waiting for your OK in Login Items\" with Open Login Items… and End. While it waits FERB.app reads macOS's status every 3 s (registering again every 10th read while macOS doesn't list it) and at once when it becomes active, reporting each change, so the daemon starts the mode."
+why = "He must be shown where to allow it, and the mode must go on without his asking again."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/PowerHelper.swift", "apps/mac/FERBNotch/Sources/FERBNotch/InsomniaModel.swift"]
+
+[APP-1165]
+title = "Where FERB says something is blocked or failed, code offers the fix beside it"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "For the owner's rule of 2026-12-03 and ORCH-789. A blocked or failed line carries one `fix` (ferb-core fix.rs; under ENG-8 an optional field of an answer body, a reply frame, a failed outcome, chat.status's results), made by code from facts, never a model's words: its kind, FERB's button words and what the kind needs. ChatProjector, FERB.app and both phones carry it where they carry runtime_switch and draw it as a button whatever the answer's status. A fix never answers a confirmation, never lifts a stop without his own press and never changes what a gateway question asks."
+why = "Owner 2026-12-03 (relayed): \"message is good but if possible soliution should be shown or presented directly … make sure of other thigns too\". The inventory of 2026-12-03 found 112 of 145 blocked or failed lines with no fix."
+paths = ["engine/crates/ferb-core/src/fix.rs", "engine/crates/ferb-core/src/chat_entry.rs", "engine/crates/ferb-supervisor/src/flow/entries.rs", "engine/crates/ferb-supervisor/src/flow/chat_rpc.rs", "engine/crates/ferb-mobile/src/fold/model.rs", "engine/crates/ferb-mobile/src/fold/mod.rs", "engine/crates/ferb-mobile-ffi/src/records.rs"]
+
+[APP-1166]
+title = "Which fix code attaches: the account fact, the blocker a call named, else Try Again"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "For APP-1165. A failed turn or task end: an account fact offers another signed-in service (runtimes.use, then the message again), else Sign In to Claude or ChatGPT, Replace <provider> Key… or Choose Another AI…; a fault on the service's side Try Again and another service; a task's blocker named by its last call's `code` that pane, or Pair/Open <browser> (driver facts); else Try Again. ORCH-797's not-done parts: Ask Again. Insomnia's helper and lid lines: Open Login Items…."
+why = "Each fix comes from a fact code holds (ORCH-315's account facts, a tool's structural result, the helper's state), so the button is right without reading anyone's words."
+paths = ["engine/crates/ferb-supervisor/src/fixes.rs", "engine/crates/ferb-supervisor/src/flow/turn.rs", "engine/crates/ferb-supervisor/src/flow/chat.rs", "engine/crates/ferb-supervisor/src/flow/tree.rs", "engine/crates/ferb-supervisor/src/flow/card.rs", "engine/crates/ferb-supervisor/src/flow/store.rs", "engine/crates/ferb-browser/src/driver.rs", "engine/crates/ferb-daemon/src/insomnia.rs", "engine/crates/ferb-mobile/src/status.rs"]
+
+[APP-1167]
+title = "A failed update shows FERB's words and Try Again; Sparkle's reason stays in the record"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "For ORCH-789, APP-1165; supersedes APP-658's \"failed with Sparkle's reason\" only in what Settings shows: Settings → General → Updates says the last check or install didn't finish, and the chat's update alert offers Try Again. Sparkle's reason is still kept in FERBUpdateLastResult and the system log."
+why = "The owner's rule of 2026-12-03: the fix shown directly; code's error words never reach him (ORCH-789). The inventory found Sparkle's raw \"Failed: …\" in the Updates row and a failed install's toast with no button."
+untestable = "Wording on a Settings row and an alert's button: the owner checks them by eye (APP-567); wording isn't tested (TEST-500)."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/SettingsGeneral.swift", "apps/mac/FERBNotch/Sources/FERBNotch/FixRow.swift", "apps/mac/FERBNotch/Sources/FERBNotch/UpdateCoordinator.swift"]
+
+[APP-1168]
+title = "What the owner presses that is hard to undo asks first, one look per app; easy undos never ask"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "For his request of 2026-12-03. Asks first: closing a terminal; Stop everything (the Mac only while a task runs); Forget this Mac; sign out, delete account; Remove or Cancel on an unsent message (phones); ending a temporary chat with messages; ending Keep my Mac working while a task runs; a schedule's Cancel (Mac). One look per app: the phones' Confirm (the kit's ConfirmSheet: red act on top, a Cancel or Keep under it), the Mac window's PlaceConfirmLayer, the notch's AskFirst. Pausing, hiding, a timer's or reminder's Cancel and the Mac's per-task Stop never ask. GATE confirmations unchanged."
+why = "The owner wants a question before what he can't take back and no dumb questions (safe, not at UX's cost): each ask is limited to the case where something is really lost (a message with no messages, a mode with no task running ends at once)."
+paths = ["apps/android/app/src/main/kotlin/com/ferb/app/ui/Sheets.kt", "apps/android/app/src/main/kotlin/com/ferb/app/FerbViewModel.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Sheets.swift", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/AppModel.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ChatBody.swift", "apps/mac/FERBNotch/Sources/FERBNotch/WindowPlacesParts.swift", "apps/mac/FERBNotch/Sources/FERBNotch/WindowToday.swift", "apps/mac/FERBNotch/Sources/FERBNotch/WindowPages.swift"]
+
+[APP-1169]
+title = "A running task's live line sweeps: a band across its grey words, moved by the render server"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "For the owner's request of 2026-12-03 (the live line animated, grey/black moving across the words). While a line says what running work does now, a band sweeps across its words: lighter on FERB's dark surfaces, darker on paper; 1.8 s, linear, 6 font sizes wide, from fully before the words to fully past them. Mac: the kit's LiveLine (`shimmers: false` turns it off), LiveLineView, RowStateLine; phones: PhoneLiveLine and the request card's running steps. Plain once the work ends, under Reduce Motion, in stills, hidden or out of a window."
+why = "The scroll jank must not come back (journal 355). A layer mask a CABasicAnimation moves on the render server (Mac, iPhone), or a band drawn with SrcAtop reading the phase only while drawing (Android), lays nothing out per frame; the words SwiftUI lays out and VoiceOver reads are unchanged."
+rejected = ["A SwiftUI or state-driven animation of a gradient (redraws or lays out the row every frame on the Mac and iPhone)", "Drawing the words in AppKit or a CATextLayer (their layout and truncation would differ from the line SwiftUI draws)", "A band only on the turn's own line (the card rows and step lines say what the same running work does now)"]
+paths = ["apps/mac/FERBNotch/Sources/FerbKit/Shimmer.swift", "apps/mac/FERBNotch/Sources/FerbKit/Progress.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift", "apps/mac/FERBNotch/Sources/FERBNotch/TurnCardView.swift", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/Kit/Shimmer.swift", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/Kit/KitParts.swift", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/Kit/Slip.swift", "apps/android/design/src/main/kotlin/com/ferb/design/Shimmer.kt", "apps/android/design/src/main/kotlin/com/ferb/design/components/Request.kt", "apps/android/design/src/main/kotlin/com/ferb/design/components/PartsCard.kt"]
+
+[APP-1170]
+title = "His own message or answer takes the chat to its end; the chat's height changes are never his scroll"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "Refines APP-722 and APP-1148. Every message the owner sends from this Mac (NotchModel.begin) and every answer he gives a question (chat.approve, chat.answer, chat.correct) asks the transcript for its end (follow reason `sent`): it goes there, shows no \"New message\" for it and follows the newest from there. FERB's own news follows only while he is at the end. The transcript's own height changing (the work row, a docked question, a growing composer) and any frame of FERB's glide to the end are never his scrolling."
+why = "Owner 2026-12-03: \"when i enter a message in mac ap then it deosnt auto scrill to down\". Nothing asked for the end on a send, so scrolled up it showed \"New message\"; rows arriving with the send shortened the transcript under his message; the glide's last frames counted as his scroll."
+paths = ["apps/mac/FERBNotch/Sources/NotchCore/TranscriptFollow.swift::TranscriptFollow", "apps/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift::ConversationTranscript", "apps/mac/FERBNotch/Sources/FERBNotch/NotchModel.swift", "apps/mac/FERBNotch/Sources/FERBNotch/DaemonConnection.swift", "apps/mac/FERBNotch/Sources/FERBNotch/TranscriptList.swift::TranscriptList"]
+
+[APP-1171]
+title = "A toast that offers a fix stays until he uses it, closes it or what it is about ends"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "For APP-1152 and APP-1165. A toast with a button never goes by itself: it stays until he presses it, closes it, or what it is about ends while it shows. The Mac: an update FERB couldn't install (Try Again puts it away) and a service that isn't FERB's (gone once FERB's own answers). Both phones: the Mac reached again, its unlock window open, the fingerprint updated, a way other than the shared relay, the stop lifted; a fact already true when it came ends nothing; Try again and the rest end only by his press or ×. Without a button: six seconds."
+why = "The coordinating agent's brief of 2026-12-03: a fix that leaves after six seconds can be missed. A phone's toast ends on the fact its fix is for, from what the phone already holds; a fact true when it came may be older than the failed call, so only a change counts."
+paths = ["apps/mac/FERBNotch/Sources/NotchCore/OwnerAlerts.swift", "apps/mac/FERBNotch/Sources/FERBNotch/DaemonConnection.swift", "apps/android/app/src/main/kotlin/com/ferb/app/FerbViewModel.kt", "apps/android/app/src/main/kotlin/com/ferb/app/ui/Main.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/AppModel.swift", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Tabs.swift"]
+evidence = "OwnerAlertsTests testAnAlertWithAFixWaitsForTheOwner; OwnerAlertsModelTests testTheAlertAboutAServiceThatIsntFERBsGoesWhenFERBsOwnAnswers; Android FixTest a_toast_with_a_button_stays_until_what_it_is_about_ends; iPhone FixTests testAToastWithAButtonStaysUntilWhatItIsAboutEnds."
+
+[APP-1172]
+title = "Silk is the listening shape on the Mac and both phones, moved only by the voice"
+by = "owner"
+date = 2026-12-03
+status = "active"
+supersedes = ["APP-674"]
+words = "ok its final / fuck that rule / why not the center be the main starter / show the silk behind the text attached to bottom or whatever side the text box is"
+words_source = "Owner 2026-12-03 in his redesign lab's research/VOICE.md: Silk final; APP-674 (the old meter's rule) dropped; Silk's first version corrected."
+rule = "Supersedes APP-674. Silk shows that FERB hears him: sheer sheets of light, every sound born at the centre and running outward, halves mirrored, drawn only from the microphone (loudness and six bands), still in silence, no idle animation. In the listening panel; behind the words on the bottom edge of the Mac composer, a question's field and the phones' composer (PHN-643's ring goes); with the notch closed and the keys held, as the drop at the camera, the chat opening when they are let go (narrows APP-552's \"voice opens at once\" there)."
+why = "He disliked the bars and chose Silk after several rounds; VOICE.md is the spec. Pearl, the drop for a closed notch and the ring's replacement were the design agent's picks, standing when he said \"ok its final\". The numbers are not tuned by ear yet."
+paths = ["apps/mac/FERBNotch/Sources/FerbKit/VoiceSilk.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ListeningPlace.swift", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/Voice/VoiceSilk.swift", "apps/android/design/src/main/kotlin/com/ferb/design/voice/Silk.kt"]

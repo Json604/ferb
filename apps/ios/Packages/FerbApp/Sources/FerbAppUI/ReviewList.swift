@@ -19,7 +19,7 @@ struct ReviewList: View {
         let r = model.review
         VStack(alignment: .leading, spacing: 14) {
             if !r.parts.isEmpty {
-                if showHint, let h = r.hint { Text(h).type(13.5, .regular, ink.secondary).fixedSize(horizontal: false, vertical: true) }
+                if showHint, let h = r.hint { Text(h).phone(.note, ink.secondary).fixedSize(horizontal: false, vertical: true) }
                 ReviewFlow(spacing: 6) {
                     if let label = r.approveLabel {
                         chip(label, strong: true, busy: busy) { model.answerMemoryReviewAll(approve: true) }
@@ -41,12 +41,12 @@ struct ReviewList: View {
     private func part(_ p: ReviewLayout.Part, _ busy: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(p.title).type(15.5, .semibold, ink.primary).fixedSize(horizontal: false, vertical: true)
-                if let h = p.hint { Text(h).type(13, .regular, ink.secondary).fixedSize(horizontal: false, vertical: true) }
+                Text(p.title).phone(.strong, ink.primary).fixedSize(horizontal: false, vertical: true)
+                if let h = p.hint { Text(h).phone(.note, ink.secondary).fixedSize(horizontal: false, vertical: true) }
             }
             ForEach(p.groups) { g in
                 VStack(alignment: .leading, spacing: 6) {
-                    if let t = g.title { Text(t).type(12.5, .medium, ink.secondary).padding(.top, 4) }
+                    if let t = g.title { Text(t).phone(.caption, ink.secondary).padding(.top, 4) }
                     ForEach(g.items) { item in self.item(item, busy) }
                 }
             }
@@ -64,8 +64,8 @@ struct ReviewList: View {
             }
             .frame(width: 20, height: 20).padding(.top, 1)
             VStack(alignment: .leading, spacing: 4) {
-                Text(item.text).type(14.5, .regular, ticked ? ink.primary : ink.secondary).fixedSize(horizontal: false, vertical: true)
-                if let n = item.note { Text(n).type(12.5, .regular, ink.secondary).fixedSize(horizontal: false, vertical: true) }
+                Text(item.text).phone(.note, ticked ? ink.primary : ink.secondary).fixedSize(horizontal: false, vertical: true)
+                if let n = item.note { Text(n).phone(.caption, ink.secondary).fixedSize(horizontal: false, vertical: true) }
             }
             Spacer(minLength: 0)
         }
@@ -84,7 +84,7 @@ struct ReviewList: View {
     /// A small button: the Mac's words in a capsule, the main one in the card's inverse, the other on a light fill
     /// (Android's SmallButton).
     private func chip(_ label: String, strong: Bool, busy: Bool, _ act: @escaping () -> Void) -> some View {
-        Text(label).type(13.5, .medium, (strong ? ink.card : ink.primary).opacity(busy ? 0.5 : 1))
+        Text(label).phone(.label, (strong ? ink.card : ink.primary).opacity(busy ? 0.5 : 1))
             .lineLimit(1)
             .padding(.horizontal, 14)
             .frame(minHeight: 34)
@@ -116,9 +116,9 @@ struct ReviewSheet: View {
     private var content: some View {
         Group {
             if model.review.review == nil {
-                Text(L.s("review_sheet_reading")).type(15, .regular, Ink.detail)
+                PaperLoading(L.s("review_sheet_reading"))
             } else if model.review.parts.isEmpty {
-                Text(L.s("review_sheet_empty")).type(15, .regular, Ink.detail)
+                Text(L.s("review_sheet_empty")).phone(.body, Ink.detail)
             } else {
                 ReviewList(model: model, ink: CardInk(false), showHint: true)
             }

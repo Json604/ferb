@@ -259,7 +259,7 @@ final class AppSetupTests: XCTestCase {
         rig.runner.say("ferb: restarting the daemon failed (launchctl exited 113: Could not find service)")
         rig.runner.finish(1)
         await eventually { notch.introLine?.choices.contains { $0.id == IntroCopy.Pick.retry } == true }
-        XCTAssertTrue(notch.introLine?.detail?.contains("launchctl exited 113") == true)    // the real reason
+        XCTAssertTrue(notch.introLine?.reason?.contains("launchctl exited 113") == true)    // the real reason
         XCTAssertTrue(controller.touring)
         XCTAssertTrue(NSApp.windows.filter { !windowsBefore.contains(ObjectIdentifier($0)) && $0.isVisible }.isEmpty)
         notch.onIntroAction?(.choose(IntroCopy.Pick.retry))         // Try again

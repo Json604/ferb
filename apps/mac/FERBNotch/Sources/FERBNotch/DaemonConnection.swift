@@ -12,6 +12,10 @@ extension NotchModel {
                 do {
                     try await self.attachDaemon()
                     self.daemonLink.succeeded()
+                    // FERB's own service answered: the alert about one that isn't FERB has ended (APP-1171)
+                    if self.alerts.contains(where: { $0.id == XPCCutover.notFERBAlertID }) {
+                        self.dismissAlert(XPCCutover.notFERBAlertID)
+                    }
                     // SENSE-420: a daemon that just started knows no city until FERB.app reports it
                     if let device = self.deviceLocation { Task { await device.report() } }
                     self.clickThrough.reconnected()     // the daemon may have restarted: its click-through windows
@@ -36,7 +40,7 @@ extension NotchModel {
                     self.daemonLink.failed(unreachable: Self.unreachable(error))
                     // DMN-624: the service FERB.app reached over XPC isn't FERB's own; nothing was sent to it
                     if case DaemonRPCError.notFERBService = error {
-                        self.showOwnAlert(id: "xpc-not-ferb", text: XPCCutover.notFERBNotice)
+                        self.showOwnAlert(id: XPCCutover.notFERBAlertID, text: XPCCutover.notFERBNotice)
                     }
                 }
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
@@ -404,11 +408,20 @@ extension NotchModel {
                 }
             } catch {
                 self.receiveChatEvent(["type": "reply_abort", "reason": "Connection interrupted before FERB confirmed its reply."], localID: localID)
-                self.withWorkSession(localID) {
-                    self.session.waitForOwner(error.localizedDescription + " Check running tasks before resubmitting.")
-                }
-                self.connectionStatus = error.localizedDescription
-                self.promptError = self.session.attentionMessage
+                // MAC-8 (APP-1165): FERB's own words, never the error's, with what fixes it: Restart FERB when it
+                // isn't running, else the task list (it may have started); and the message again either way
+                var unsent = false
+                if case DaemonRPCError.unavailable? = error as? DaemonRPCError { unsent = true }
+                let words = unsent ? FixWords.submitNotSent : FixWords.submitUnconfirmed
+                self.withWorkSession(localID) { self.session.waitForOwner(words) }
+                self.connectionStatus = (error as? DaemonRPCError)?.errorDescription ?? FixWords.submitUnconfirmed
+                let again = self.inChat(source, otherwise: nil) { self.conversation.turns.first { $0.id == localID }?.resendable() }
+                var buttons = [unsent ? FixButton(id: "restart", label: FixWords.restart, act: .restart)
+                                      : FixButton(id: "tasks", label: FixWords.showTasks, act: .showTasks)]
+                if again != nil { buttons.append(FixButton(id: "again", label: FixWords.sendAgain, act: .resend)) }
+                // the line shows while its turn's session is the one in front, as before
+                if self.session.attentionMessage == words { self.showProblem(words, buttons, message: again) }
+                else { self.promptError = self.session.attentionMessage }
                 self.onBackgroundChange?(true)
                 await self.refreshDaemonStatus()
             }
@@ -485,7 +498,7 @@ extension NotchModel {
         if applied, event["type"] as? String == "clarify", conversation.turns.contains(where: { $0.id == localID && $0.status == "done" }) {
             followsToday = true
             selectedDay = Date()
-            announceAttention("followup:" + localID.uuidString)
+            announceAttention("followup:" + localID.uuidString, peek: .followUp(localID))
         }
     }
 
@@ -558,7 +571,7 @@ extension NotchModel {
             let delta = event["text"] as? String ?? ""
             if !delta.isEmpty, conversation.turns.first(where: { $0.id == localID })?.answer.isEmpty ?? true {
                 requestScroll(TranscriptTarget.answer(turn: localID), .answer)
-                presentIncomingAnswer()
+                presentIncomingAnswer(turn: localID)
             }
             conversation.append(id: localID, delta: delta)
         case "reply_abort":
@@ -574,10 +587,12 @@ extension NotchModel {
             // FERB's question (clarify) sounds as its follow-up's needs you (receiveChatEvent), never as a completion.
             if event["type"] as? String == "reply", let sound = SoundPolicy.outcomeSound(status) { feedback.play(sound) }
             requestScroll(TranscriptTarget.answer(turn: localID), event["type"] as? String == "clarify" ? .needsYou : .answer)
-            presentResult(event)
+            presentResult(event, turn: localID)
             recordAnswer(announce: true, displayText: event["display_text"] as? String)
             // A planner turn that ended on a usage limit or a sign-in problem offers another AI service (ORCH-315).
             conversation.offerRuntimeSwitch(id: localID, RuntimeSwitch(event["runtime_switch"]))
+            // APP-1165: and its fix (Try Again, a sign-in, another service…), drawn beside the answer
+            conversation.offerFix(id: localID, Fix(event["fix"]))
             // Step 8e: the cards of what code did with the turn's memory, reminders and schedules.
             conversation.showCards(id: localID, event["cards"])
             saveConversation()
@@ -594,7 +609,7 @@ extension NotchModel {
             saveConversation()
             session.requireAttention(message)
             requestScroll(TranscriptTarget.answer(turn: localID), .answer)
-            presentTerminalAnswer()
+            presentTerminalAnswer(turn: localID, failed: true)
             promptError = message
             feedback.play(.error)
             onBackgroundChange?(true)
@@ -634,11 +649,11 @@ extension NotchModel {
             let text = event["text"] as? String ?? (failed ? "FERB could not start this request." : "")
             guard conversation.answerLater(id: localID, LaterAnswer(answer: text,
                     displayText: event["display_text"] as? String, status: status, cards: ResultCard.list(event["cards"]),
-                    runtimeSwitch: RuntimeSwitch(event["runtime_switch"]))) else { return false }
+                    runtimeSwitch: RuntimeSwitch(event["runtime_switch"]), fix: Fix(event["fix"]))) else { return false }
             saveConversation()
             if let sound = SoundPolicy.outcomeSound(status) { feedback.play(sound) }
             requestScroll(TranscriptTarget.answer(turn: localID), type == "clarify" ? .needsYou : .answer)
-            presentResult(event)
+            presentResult(event, turn: localID)
             return true
         case "outcome":
             receiveOutcome(event, in: chatSource)
@@ -684,7 +699,7 @@ extension NotchModel {
            ["approval.requested", "approval.resolved", "task.created", "task.result", "task.steered"].contains(topic) {
             taskStateRevision += 1
         }
-        // APP-884: Schedules & Reminders re-read on the timer and task events the notch already gets
+        // APP-884: Week ahead re-reads on the timer and task events the notch already gets
         if let topic = event["topic"] as? String, ["timer.fired", "timer.changed", "task.result"].contains(topic) {
             NotificationCenter.default.post(name: .ferbSchedulesChanged, object: nil)
         }
@@ -704,8 +719,17 @@ extension NotchModel {
             receiveMemoryImport(data["card"])
         case "device.location_wanted":                   // GATE-613: the owner said Yes; one precise fix, read now
             if let id = data["request_id"] as? String, let device = deviceLocation {
-                Task { await device.answer(requestID: id) }
+                Task {
+                    await device.answer(requestID: id)
+                    // MAC-19 (APP-1165): without FERB.app's Location permission the task can't have it: said here,
+                    // with the button that allows it
+                    if device.source.status != .granted, let allow = FixPanes.button("location") {
+                        showProblem(FixWords.locationOff, [allow])
+                    }
+                }
             }
+        case "setup.open_place":                         // PHN-859: a phone's fix opens a pane or Settings here
+            openPlace(data)
         case "timer.fired":
             timerFired(data["timer_id"] as? String)
             Task { await refreshRunningTimers() }
@@ -858,22 +882,6 @@ extension NotchModel {
             requestScroll(TranscriptTarget.footer(turn: turn.id), status == "needs_user" ? .needsYou : .taskDone)
         } else {
             requestScroll(TranscriptTarget.answer(turn: turn.id), status == "needs_user" ? .needsYou : .answer)
-        }
-    }
-
-    /// The runtime switch offered with a failed answer (ORCH-315): the role that failed uses `runtime` from
-    /// its next call (`runtimes.use`); the task already ended, so the owner sends the request again.
-    func useRuntime(_ runtime: String, for offer: RuntimeSwitch, turn: UUID) {
-        guard runtimeChoices[turn] == nil else { return }
-        runtimeChoices[turn] = "Switching to \(RuntimeSwitch.label(runtime))…"
-        Task {
-            do {
-                _ = try await rpc.call("runtimes.use", params: ["runtime": runtime, "roles": [offer.role]])
-                runtimeChoices[turn] = "FERB uses \(RuntimeSwitch.label(runtime)) now. Send your request again to retry it."
-            } catch {
-                runtimeChoices[turn] = nil
-                promptError = error.localizedDescription
-            }
         }
     }
 
@@ -1230,13 +1238,20 @@ extension NotchModel {
                 _ = try await rpc.call("task.stop", params: ["task_ids": [taskID]])
                 if let localID { withWorkSession(localID) { session.noteBackendActivity("Stop requested", symbol: "pause") } }
                 await refreshDaemonStatus()
-            } catch { promptError = error.localizedDescription }
+            } catch { showProblem(error, otherwise: FixWords.notStopped) }
         }
+    }
+
+    /// The owner answered a question (on the composer, its peek, Tasks' Answer request): like a message he sends, the
+    /// chat goes to its end and follows his task from there.
+    private func answeredInChat(_ approval: DaemonApproval) {
+        requestScroll(TranscriptTarget.question(approval.id), .sent)
     }
 
     func answerApproval(_ approval: DaemonApproval, text: String) {
         guard !isSending(approval) else { return }
         sendingAnswers.insert(approval.id)
+        answeredInChat(approval)
         promptError = nil
         Task {
             do {
@@ -1262,6 +1277,7 @@ extension NotchModel {
     func correctApproval(_ approval: DaemonApproval, text: String) {
         guard !isSending(approval), approval.corrects, !approval.isSecret else { return }
         sendingAnswers.insert(approval.id)
+        answeredInChat(approval)
         promptError = nil
         resolveApproval(approval.id)
         Task {
@@ -1281,6 +1297,7 @@ extension NotchModel {
     func chooseApproval(_ approval: DaemonApproval, index: Int) {
         guard !isSending(approval), approval.options.indices.contains(index), !approval.isSecret else { return }
         sendingAnswers.insert(approval.id)
+        answeredInChat(approval)
         promptError = nil
         Task {
             do {
@@ -1299,6 +1316,7 @@ extension NotchModel {
     func declineApproval(_ approval: DaemonApproval) {
         guard !isSending(approval) else { return }
         sendingAnswers.insert(approval.id)
+        answeredInChat(approval)
         Task {
             do {
                 _ = try await rpc.call("chat.approve", params: ["approval_id": approval.id, "granted": false])
@@ -1326,7 +1344,7 @@ extension NotchModel {
 extension Notification.Name {
     /// The daemon's `runtimes.changed`: a role's connection, model or effort, or a runtime's refusal, changed (APP-882).
     static let ferbRuntimesChanged = Notification.Name("FERBRuntimesChanged")
-    /// A timer or reminder changed or fired, or a task ended: Schedules & Reminders read again (APP-884).
+    /// A timer or reminder changed or fired, or a task ended: Week ahead reads again (APP-884).
     static let ferbSchedulesChanged = Notification.Name("FERBSchedulesChanged")
 }
 

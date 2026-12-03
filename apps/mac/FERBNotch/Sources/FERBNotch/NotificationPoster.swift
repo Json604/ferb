@@ -41,12 +41,28 @@ final class UserNotificationCenter: NotificationCenterPosting {
         Bundle.main.url(forResource: FerbSoundFiles.bannerName, withExtension: nil) == nil
             ? .default : UNNotificationSound(named: UNNotificationSoundName(FerbSoundFiles.bannerName))
 
+    /// Every banner but a reminder's offers one action, Open, which opens the notch at its item as a click on the banner
+    /// does (APP-301). Nothing is answered from a banner: a question is asked in the notch, with why FERB asks and the
+    /// exact thing (GATE-513). The action doesn't bring FERB to the front (rule 10); the notch opens.
+    static let openCategory = "ferb.open"
+    private var categoriesSet = false
+
+    private func setCategories() {
+        guard !categoriesSet else { return }
+        categoriesSet = true
+        let open = UNNotificationAction(identifier: "open", title: NotificationWords.open, options: [])
+        center.setNotificationCategories([UNNotificationCategory(identifier: Self.openCategory, actions: [open],
+                                                                 intentIdentifiers: [], options: [])])
+    }
+
     func post(id: String, title: String, body: String, userInfo: [String: String], thread: String, sound: Bool) {
+        setCategories()
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.userInfo = userInfo
         content.threadIdentifier = thread
+        content.categoryIdentifier = NotificationWords.offersOpen(thread: thread) ? Self.openCategory : ""
         content.sound = sound ? Self.sound : nil
         center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { error in
             if let error { NSLog("FERB: a notification wasn't posted (%@).", error.localizedDescription) }
@@ -194,8 +210,16 @@ final class NotificationPoster {
     }
 }
 
-/// UNUserNotificationCenter's delegate: banners also show while FERB.app is the active app, and a click reaches the
-/// poster. Installed before launching finishes, so a click that launched FERB isn't lost.
+/// The words FERB.app adds to its banners (the daemon writes their titles and bodies).
+enum NotificationWords {
+    /// The one action a banner offers.
+    static let open = "Open"
+    /// A reminder's banner is the reminder itself, with no action; every other banner offers Open.
+    static func offersOpen(thread: String) -> Bool { thread != BannerCategory.reminder.rawValue }
+}
+
+/// UNUserNotificationCenter's delegate: banners also show while FERB.app is the active app, and a click or the Open
+/// action reaches the poster. Installed before launching finishes, so a click that launched FERB isn't lost.
 final class NotificationClicks: NSObject, UNUserNotificationCenterDelegate {
     weak var poster: NotificationPoster?
 

@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import NotchCore
+import FerbKit
 
 /// One row of the chat's transcript list (APP-815): the space under the top fade, the loader while an earlier page comes,
 /// an entry, an open question, the memory import's live card (MEM-456), the end.
@@ -56,8 +57,9 @@ final class TranscriptList: NSObject, NSTableViewDataSource, NSTableViewDelegate
     private var index: [String: Int] = [:]
     /// Builds a row's content (the transcript's row views).
     var content: (TranscriptRow) -> AnyView = { _ in AnyView(EmptyView()) }
-    /// The offset and the content's height after each change, delivered once per pass after the change.
-    var scrolled: (_ offset: CGFloat, _ height: CGFloat) -> Void = { _, _ in }
+    /// The view's place after each change, delivered once per pass after the change: its offset, the content's height and
+    /// the view's own height (the chat's rows around it give and take room: the follow rules tell that from scrolling).
+    var scrolled: (_ offset: CGFloat, _ height: CGFloat, _ viewport: CGFloat) -> Void = { _, _, _ in }
     /// The viewport height asked for, for estimates before the first layout.
     var viewport: CGFloat = 300
 
@@ -535,7 +537,7 @@ final class TranscriptList: NSObject, NSTableViewDataSource, NSTableViewDelegate
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.reportQueued = false
-            self.scrolled(self.clip.bounds.minY, self.table.frame.height)
+            self.scrolled(self.clip.bounds.minY, self.table.frame.height, self.clip.bounds.height)
         }
     }
 
@@ -928,9 +930,15 @@ struct TranscriptListView: NSViewRepresentable {
     let rows: [TranscriptRow]
     let viewport: CGFloat
     let content: (TranscriptRow) -> AnyView
-    let scrolled: (CGFloat, CGFloat) -> Void
+    let scrolled: (CGFloat, CGFloat, CGFloat) -> Void
 
     func makeNSView(context: Context) -> NSScrollView { list.scroll }
+
+    /// The size it is given, always (the chat sets its width and its height): SwiftUI never asks AppKit's layout what
+    /// the list would like to be, which would walk every row's constraints on each pass while it scrolls (APP-806).
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 0, height: proposal.height ?? viewport)
+    }
 
     func updateNSView(_ view: NSScrollView, context: Context) {
         ChatWork.transcript += 1
@@ -956,21 +964,27 @@ struct TranscriptJumpButton: View {
     /// The phones' words for what a click on the way down does (PHN-662).
     static let toLatest = "Go to the latest messages"
 
+    @State private var hovered = false
+
     var body: some View {
+        // The kit's JumpPill (notch.chat.scroll): the chat's 12 pt label, brightening under the pointer with the hand
         Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: systemImage).font(.system(size: title == nil ? 15 : 13, weight: .semibold))
-                if let title { Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1) }
+            HStack(spacing: 5) {
+                if let title { Text(title).font(Ink.label.font).lineLimit(1) }
+                Image(systemName: systemImage).font(.system(size: 10, weight: .bold))
             }
-            .foregroundStyle(.white)
-            .padding(.horizontal, title == nil ? 11 : 16).padding(.vertical, 9)
-            .background(Palette.darkFill, in: Capsule())
-            .shadow(color: .black.opacity(0.35), radius: 10, y: 4)       // as the alert toast lifts off the chat
+            .foregroundStyle(Tone.text)
+            .padding(.horizontal, title == nil ? 0 : Space.m)
+            .frame(minWidth: 26, minHeight: 26)
+            .background(hovered ? Tone.ink4 : Tone.floating, in: Capsule())
+            .shadow(color: .black.opacity(0.35), radius: 8, y: 3)       // as the alert toast lifts off the chat
             .contentShape(Capsule())
             .accessibilityElement(children: .ignore)
             .accessibilityLabel([title, does].compactMap { $0 }.joined(separator: ", "))
         }
         .buttonStyle(.plain)
+        .ferbHover(pointing: true, label: "jump") { hovered = $0 }
+        .animation(Motion.hover, value: hovered)
         .background(Mark.Representable(title: title, press: action))
         .help(title == nil ? does ?? "" : "")
         .padding(.bottom, 8)

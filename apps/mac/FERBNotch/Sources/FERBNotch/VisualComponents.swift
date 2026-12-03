@@ -1,20 +1,24 @@
 import AppKit
 import SwiftUI
 import NotchCore
+import FerbKit
 
+/// FERB.app's colours by job. Since the redesign (T-1369) every one is the design kit's (FerbKit's Tone and Lamp), so
+/// the amber on the pill, in the menu bar and on a card is one amber (APP-564, APP-621, APP-763).
 enum Palette {
-    static let ink = Color(nsColor: .labelColor)
-    static let secondary = Color(nsColor: .secondaryLabelColor)
-    static let green = Color(.sRGB, red: 0.05, green: 1, blue: 0.24, opacity: 1)
-    static let amber = Color(.sRGB, red: 1, green: 0.65, blue: 0.06, opacity: 1)
-    static let red = Color(.sRGB, red: 1, green: 0.14, blue: 0.19, opacity: 1)
-    /// Answers in steps (APP-300, the approved mock's colours): a failed row's words, a paused row, an updated row.
-    static let redSoft = Color(.sRGB, red: 1, green: 0.48, blue: 0.5, opacity: 1)
-    static let chatBlue = Color.accentColor
-    /// The dark fill a control floating over the chat sits on: the alert toast's (APP-1109), the nearest to the phones'
-    /// Ink.darkFill (#2C2C2E); the jump pill (APP-1148).
-    static let darkFill = Color(white: 0.16)
+    static let ink = Tone.text
+    static let secondary = Tone.textDim
+    static let green = Lamp.green
+    static let amber = Lamp.amber
+    static let red = Lamp.red
+    /// Answers in steps (APP-300): a failed row's words, a paused row, an updated row.
+    static let redSoft = Lamp.redSoft
+    static let chatBlue = Lamp.blue
+    /// The dark fill a control floating over the chat sits on: the alert toast's (APP-1109), the jump pill (APP-1148).
+    static let darkFill = Tone.floating
     /// The same colours for chat text drawn by FERB's own text view (NativeMessageText, APP-788).
+    static let inkText = NSColor(Tone.text)
+    static let secondaryText = NSColor(Tone.textDim)
     static let redSoftText = NSColor(redSoft)
     static let amberText = NSColor(amber)
     static let greenText = NSColor(green)
@@ -86,71 +90,17 @@ struct NotchSurfaceShape: Shape {
     }
 }
 
+/// FERB's buttons in the notch and the chat: the design kit's (FerbKit's FerbButtonStyle), so a press sinks, hover
+/// brightens one clear step with the pointing hand (APP-779) through the AppKit hover source, and the primary answer is
+/// the one solid ivory button on its surface.
 struct FerbButtonStyle: ButtonStyle {
     var primary = false
     var quiet = false
-    @State private var hovered = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.isEnabled) private var enabled
+    var compact = false
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(Palette.ink)
-            .padding(.horizontal, quiet ? 7 : 10)
-            .frame(minHeight: 28)
-            .background {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(.white.opacity(HoverLook.buttonFill(primary: primary, quiet: quiet, hovered: hovered && enabled)))
-            }
-            .opacity(enabled ? (configuration.isPressed ? 0.65 : 1) : 0.35)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
-            .animation(reduceMotion ? .easeOut(duration: 0.1) : .spring(duration: 0.18, bounce: 0.08), value: configuration.isPressed)
-            // APP-779: the AppKit hover source (APP-753): SwiftUI's onHover never fires in FERB's non-activating panels,
-            // so the hover colour and the pointing hand come from it; clicks pass through it to the button
-            .overlay {
-                HoverArea(pointing: enabled, label: "button") { inside in
-                    withAnimation(HoverLook.duration(reduceMotion: reduceMotion).map { .easeOut(duration: $0) }) {
-                        hovered = inside
-                    }
-                }
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 9))
-    }
-}
-
-/// The dictation meter (APP-674): drawn only from the microphone's loudness (VoiceLevel), never from a clock. The
-/// newest level sits in the centre and older ones move outward, so the bars are a still line in silence and move
-/// only with the voice. Reduce Motion keeps the bars still and shows loudness by brightness alone.
-struct VoiceLight: View {
-    @ObservedObject var meter: VoiceMeter
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    static let bars = 49
-    static let quietHeight: CGFloat = 2, tallest: CGFloat = 27
-
-    var body: some View {
-        let value = meter.value
-        HStack(alignment: .center, spacing: 2) {
-            ForEach(0..<Self.bars, id: \.self) { index in
-                Capsule()
-                    .fill(.white.opacity(reduceMotion ? 0.4 + 0.54 * value.level : 0.94))
-                    .frame(width: 2, height: reduceMotion ? 3 : Self.height(index, history: value.history))
-            }
-        }
-        // Blocks can arrive in bursts (a 100 ms hardware buffer is five of them): a short linear blend, no spring.
-        .animation(reduceMotion ? nil : .linear(duration: 0.08), value: value.history)
-        .shadow(color: .white.opacity(0.3), radius: 4)
-        .frame(height: Self.tallest)
-        .accessibilityHidden(true)
-    }
-
-    /// A bar's height: the level `distance` blocks old, tapered toward the edges; the quiet height at level 0.
-    static func height(_ index: Int, history: [Double]) -> CGFloat {
-        let distance = abs(index - (bars - 1) / 2)
-        let level = distance < history.count ? history[distance] : 0
-        let taper = 0.35 + 0.65 * exp(-pow(Double(distance) / 12, 2))
-        return quietHeight + (tallest - quietHeight) * CGFloat(taper * min(1, max(0, level)))
+        FerbKit.FerbButtonStyle(primary ? .primary : (quiet ? .quiet : .regular), compact: compact)
+            .makeBody(configuration: configuration)
     }
 }
 

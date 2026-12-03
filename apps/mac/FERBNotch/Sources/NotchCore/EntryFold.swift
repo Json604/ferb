@@ -308,6 +308,7 @@ public enum EntryFold {
         turn.note = body["note"] as? String
         turn.codeLines = body["lines"] as? [String]
         turn.runtimeSwitch = RuntimeSwitch(body["runtime_switch"])
+        turn.fix = Fix(body["fix"])
         turn.cards = ResultCard.list(body["cards"])
         turn.question = body["question"] as? String
     }
@@ -318,7 +319,8 @@ public enum EntryFold {
                     status: body["status"] as? String ?? "done", verified: body["verified"] as? Bool ?? false,
                     artifacts: (body["artifacts"] as? [String] ?? []).map { URL(fileURLWithPath: $0) },
                     note: body["note"] as? String, codeLines: body["lines"] as? [String],
-                    cards: ResultCard.list(body["cards"]), runtimeSwitch: RuntimeSwitch(body["runtime_switch"]))
+                    cards: ResultCard.list(body["cards"]), runtimeSwitch: RuntimeSwitch(body["runtime_switch"]),
+                    fix: Fix(body["fix"]))
     }
 
     /// The engine's times (ISO 8601 with an offset).

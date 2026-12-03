@@ -26,10 +26,14 @@ enum InsomniaDialog {
                                                                                                local: closedLid),
                                             problem: model.insomniaStatus?.helper?.problem)
         alert.accessoryView = form.view
-        for title in buttons(closedLid) { alert.addButton(withTitle: title) }
+        // APP-1165: the daemon's fix beside the lid line or the helper's problem (Open Login Items…)
+        let fix = (model.insomniaStatus?.lidFix ?? model.insomniaStatus?.helper?.fix)
+            .flatMap { $0.buttons(resends: false).first }
+        for title in buttons(closedLid, fix: fix?.label) { alert.addButton(withTitle: title) }
         switch AppWindowPresentation.runModal(alert) {                                   // on this Space (APP-796)
         case .alertFirstButtonReturn: model.startInsomnia(form.choice)
-        case .alertThirdButtonReturn: helper?.openLoginItems()       // he turns it on, then turns the mode on again
+        case .alertThirdButtonReturn:                                // he turns it on, then turns the mode on again
+            if let fix { model.perform(fix, key: "insomnia|warning", message: nil) } else { helper?.openLoginItems() }
         default: break
         }
     }
@@ -40,9 +44,11 @@ enum InsomniaDialog {
         InsomniaWords.body + "\n" + lidLine + (problem.map { "\n" + $0 } ?? "") + "\n\n" + InsomniaWords.ends(minutes: minutes)
     }
 
-    /// Keep it working (the default), Not now, and Open Login Items… while the helper waits for his switch.
-    static func buttons(_ closedLid: PowerHelperPlan.ClosedLid) -> [String] {
-        [InsomniaWords.keepWorking, InsomniaWords.notNow] + (closedLid == .needsApproval ? [InsomniaWords.openLoginItems] : [])
+    /// Keep it working (the default), Not now, and Open Login Items… while the helper waits for his switch, or the
+    /// daemon's fix for the helper (`fix`, its label: APP-1165) whenever it offers one.
+    static func buttons(_ closedLid: PowerHelperPlan.ClosedLid, fix: String? = nil) -> [String] {
+        let third = fix ?? (closedLid == .needsApproval ? InsomniaWords.openLoginItems : nil)
+        return [InsomniaWords.keepWorking, InsomniaWords.notNow] + (third.map { [$0] } ?? [])
     }
 
     /// The two choices and the checkbox.

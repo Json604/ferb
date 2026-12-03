@@ -30,7 +30,7 @@ struct MotionDemo: View {
                              direction: { a, b in (PhoneTab.allCases.firstIndex(of: b.tab) ?? 0) - (PhoneTab.allCases.firstIndex(of: a.tab) ?? 0) }) { k in
                     switch k.tab {
                     case .chat:
-                        if k.home { HomePage(insets: insets, onRow: { _ in sheet = "question" }, onMore: { tab = .tasks }) }
+                        if k.home { HomePage(insets: insets, onBack: { _ in sheet = "question" }, onMore: { tab = .tasks }) }
                         else { ChatPage(insets: insets) }
                     case .tasks: TasksPage(onRow: { _, _ in sheet = "question" })
                     case .files: FilesPage(insets: insets)

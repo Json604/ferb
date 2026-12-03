@@ -1151,7 +1151,7 @@ impl Daemon for SupDaemon {
             let _ = r.runtime_account(runtime, account);
         }
     }
-    /// RUN-474: `runtimes.use {runtime, roles: [role]}`, Settings → Thinking's own path (its config write, journal
+    /// RUN-474: `runtimes.use {runtime, roles: [role]}`, Settings → AI's own path (its config write, journal
     /// row and `runtimes.changed`).
     fn use_runtime<'a>(
         &'a self,

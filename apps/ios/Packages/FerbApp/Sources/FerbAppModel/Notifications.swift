@@ -294,8 +294,12 @@ public final class NotificationPlanner {
                 if known && insomniaShown[key] == w.text { continue }
                 announced.insert(key)
                 insomniaShown[key] = w.text
+                // the cover is down and the words say he can lock his Mac from here: so he can, from the notification too
+                // (APP-1165, PHN-655); a plain call the Mac takes while the phone is locked
+                let buttons = w.kind == "shield_down"
+                    ? [NotificationButton(label: L.s("insomnia_lock_mac"), choice: NotificationButton.lockMac, placeholder: nil)] : []
                 out.append(.post(PlannedNotification(id: key, kind: .mac, title: L.s("n_insomnia_warning"), body: w.text,
-                                                     publicText: L.s("n_public_mac"), wordless: false, buttons: [], tap: .app,
+                                                     publicText: L.s("n_public_mac"), wordless: false, buttons: buttons, tap: .app,
                                                      quietly: known)))
             }
         }
@@ -314,11 +318,15 @@ public final class NotificationPlanner {
         return out
     }
 
-    /// A notice's answer from here: gone at once on success (the status removes it too), else what stopped it.
-    public func insomniaAnswered(_ noticeId: String, problem: String?) -> NotificationAction {
-        guard let problem else { return .remove(id: "in:\(noticeId)") }
-        return .post(PlannedNotification(id: "in:\(noticeId)", kind: .mac, title: L.s("n_not_answered_title"), body: problem,
-                                         publicText: L.s("n_public_mac"), wordless: false, buttons: [], tap: .app, quietly: false))
+    /// A notice's answer from here: gone at once on success (the status removes it too), else what stopped it, with Try
+    /// again making the same answer once more where it may go through (`again`: the button pressed, APP-1165). `id` is
+    /// the notification's (a notice's `in:`, the cover's warning `iw:`).
+    public func insomniaAnswered(_ id: String, problem: String?, again: Int? = nil) -> NotificationAction {
+        guard let problem else { return .remove(id: id) }
+        return .post(PlannedNotification(id: id, kind: .mac, title: L.s("n_not_answered_title"), body: problem,
+                                         publicText: L.s("n_public_mac"), wordless: false,
+                                         buttons: again.map { [NotificationButton(label: L.s("try_again"), choice: $0, placeholder: nil)] } ?? [],
+                                         tap: .app, quietly: false))
     }
 
     /// The link stopped because the Mac no longer knows this phone: the owner must pair again.
@@ -404,13 +412,14 @@ public final class NotificationPlanner {
         return words.isEmpty ? nil : words
     }
 
-    /// After an answer from the notification: gone, or replaced by what stopped it (PHN-302).
-    public func answered(_ approvalId: String, problem: String?, needsApp: Bool) -> NotificationAction {
+    /// After an answer from the notification: gone, or replaced by what stopped it (PHN-302), with `retry` (the same
+    /// button's answer once more, APP-1165) when trying again could get it through.
+    public func answered(_ approvalId: String, problem: String?, needsApp: Bool, retry: NotificationButton? = nil) -> NotificationAction {
         if problem == nil { return cancel(approvalId) }
         return .post(PlannedNotification(id: "q:\(approvalId)", kind: .question,
                                          title: needsApp ? L.bio("n_needs_fingerprint_title") : L.s("n_not_answered_title"),
-                                         body: problem ?? "", publicText: L.s("n_public_question"), wordless: false, buttons: [],
-                                         tap: .question(approvalId), quietly: false))
+                                         body: problem ?? "", publicText: L.s("n_public_question"), wordless: false,
+                                         buttons: retry.map { [$0] } ?? [], tap: .question(approvalId), quietly: false))
     }
 
     private func cancel(_ approvalId: String) -> NotificationAction {
@@ -600,7 +609,12 @@ public final class Notifier {
                         } else if case .NeedsUnlock = e {
                             result = planner.answered(approvalId, problem: L.s("n_needs_fingerprint_text"), needsApp: true)
                         } else {
-                            result = planner.answered(approvalId, problem: AppModel.errorNote(e).text, needsApp: false)
+                            // a button's answer again from here, where trying again may work (APP-1165); a typed one's
+                            // words aren't kept: its notification opens the app
+                            let again = Self.tryAgainFits(e) ? choice.map {
+                                NotificationButton(label: L.s("try_again"), choice: $0, placeholder: nil, unlock: !input.plainNo)
+                            } : nil
+                            result = planner.answered(approvalId, problem: AppModel.errorNote(e).text, needsApp: false, retry: again)
                         }
                     }
                 } else {
@@ -622,16 +636,40 @@ extension Notifier {
     @discardableResult
     public func insomniaAnswer(_ noticeId: String, lock: Bool) async -> NotificationAction {
         _ = await waitFor(8) { api.state.isOpen && api.link?.phase == .online }
-        let problem: String?
+        let id = "in:\(noticeId)"
+        let a: NotificationAction
         if lock {
-            if case .failed(let e) = await api.lockMac() { problem = AppModel.errorNote(e).text } else { problem = nil }
+            let r = await api.lockMac()
+            a = Self.insomniaAnswered(id, r, planner: planner, again: NotificationButton.lockMac)
         } else {
-            if case .failed(let e) = await api.dismissInsomniaNotice(noticeId) { problem = AppModel.errorNote(e).text } else { problem = nil }
+            let r = await api.dismissInsomniaNotice(noticeId)
+            a = Self.insomniaAnswered(id, r, planner: planner, again: NotificationButton.fine)
         }
-        let a = planner.insomniaAnswered(noticeId, problem: problem)
         deliver([a])
         return a
     }
+
+    /// Lock my Mac from the cover's warning (APP-1165): as from a notice, the warning goes once the Mac is locked, else
+    /// what stopped it with Try again.
+    @discardableResult
+    public func lockFromWarning(_ warningId: String) async -> NotificationAction {
+        _ = await waitFor(8) { api.state.isOpen && api.link?.phase == .online }
+        let r = await api.lockMac()
+        let a = Self.insomniaAnswered("iw:\(warningId)", r, planner: planner, again: NotificationButton.lockMac)
+        deliver([a])
+        return a
+    }
+
+    /// What became of a tap on insomnia's notification: gone, else what stopped it, with Try again (the same button)
+    /// where the same tap may go through (APP-1165).
+    static func insomniaAnswered<T>(_ id: String, _ r: Outcome<T>, planner: NotificationPlanner, again: Int) -> NotificationAction {
+        guard case .failed(let e) = r else { return planner.insomniaAnswered(id, problem: nil) }
+        return planner.insomniaAnswered(id, problem: AppModel.errorNote(e).text, again: tryAgainFits(e) ? again : nil)
+    }
+
+    /// Whether the same tap may go through if made again (APP-1165; Android's `tryAgainFits`): the Mac out of reach, or
+    /// the phone's own failure; never the Mac's refusal, which a second tap gets again.
+    static func tryAgainFits(_ e: FerbError) -> Bool { ["err_offline", "err_failed"].contains(AppModel.errorNote(e).key) }
 }
 
 /// When the app locks (five minutes away, or by hand), the Mac is told (`lock`: its unlock window for this phone ends

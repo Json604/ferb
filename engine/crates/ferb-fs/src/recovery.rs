@@ -602,7 +602,7 @@ pub fn find(db: &Connection, reference: &str) -> Result<Rec, RestoreError> {
     let reference = ferb_py::value::strip(reference);
     if reference.is_empty() {
         return Err(nr(
-            "say which record: Settings → Data → Restore lists them".into()
+            "say which record: Settings → Data → Put back a file FERB changed lists them".into(),
         ));
     }
     let exact = db
@@ -623,7 +623,7 @@ pub fn find(db: &Connection, reference: &str) -> Result<Rec, RestoreError> {
         .collect::<Result<_, _>>()?;
     match rows.len() {
         0 => Err(nr(format!(
-            "no recovery record {reference}; Settings → Data → Restore lists the ones FERB still keeps"
+            "no recovery record {reference}; Settings → Data → Put back a file FERB changed lists the ones FERB still keeps"
         ))),
         1 => Ok(rows.into_iter().next().expect("one")),
         _ => Err(nr(format!(

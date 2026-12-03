@@ -317,6 +317,10 @@ pub struct AnswerBody {
     pub lines: Option<Vec<String>>,
     /// The offer of another AI service (ORCH-315).
     pub runtime_switch: Option<Value>,
+    /// What FERB offers to do about it: one button (`ferb_core::fix::Fix`, APP-1165). Added under ENG-8 as an optional
+    /// field: absent when there is none, so every body written before reads the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fix: Option<Value>,
     /// Typed cards (a remembered fact, a reminder set, a file).
     pub cards: Option<Vec<Value>>,
     /// The question FERB had asked, kept where it showed once the final answer arrived.

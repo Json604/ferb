@@ -96,12 +96,13 @@ final class ChatPiecesTests: XCTestCase {
                        removeLabel: remove ? "Remove \(name)" : nil, onRemove: remove ? {} : nil)
     }
 
-    // decision: PHN-690, PHN-772
+    // decision: PHN-690, APP-1161, PHN-863
     func testFilesWaitInTheMessageBox() {
         let view = PhoneScreen(moment: .lab(12.5), glide: false) {
             VStack(spacing: 24) {
                 Spacer()
-                // the app's own row: compact chips that wrap (owner kb PHN-772); the words as typed (no text field drawn)
+                // the app's own row: the lab's 64-point tiles in one row that runs past the edge and fades there (the owner's
+                // choice of 2026-12-03 over PHN-772's chips; Android's the same); the words as typed (no text field drawn)
                 PhoneComposer(placeholder: "Add a note or just send", onSend: {}, onAttach: {},
                               attachments: AnyView(AttachmentRow { chip("IMG-20261118-WA0011.jpg", 2_400_000) }))
                 PhoneComposer(placeholder: "Add a note or just send", typed: "Rename these by date", onSend: {}, onAttach: {},
@@ -123,12 +124,12 @@ final class ChatPiecesTests: XCTestCase {
         let view = PhoneScreen(moment: .lab(22.5), glide: false) {
             VStack(spacing: 18) {
                 FilesMessage(files: [(name: "IMG_2041.jpg", detail: "3.2 MB", thumbnail: nil), (name: "IMG_2042.jpg", detail: "2.9 MB", thumbnail: nil)],
-                             text: "Here are the photos from the site", status: "Sending to your Mac · 44%", bad: false, actions: [("Cancel", {})])
+                             text: "Here are the photos from the site", status: "Sending to your Mac · 44%", bad: false, actions: [("Cancel", {})], quiet: ["Cancel"], working: true, fraction: 0.44)
                 FilesMessage(files: [(name: "Lease agreement.pdf", detail: "1.1 MB", thumbnail: nil)], text: "And the lease",
                              status: "Files wait for a direct connection or your own relay", bad: false,
-                             actions: [("Send text only", {}), ("Remove", {})])
+                             actions: [("Send text only", {}), ("Remove", {})], quiet: ["Remove"])
                 FilesMessage(files: [(name: "Scan 3.pdf", detail: "640 KB", thumbnail: nil)], text: "",
-                             status: "Not sent: FERB closed before it was sent", bad: true, actions: [("Try again", {}), ("Remove", {})])
+                             status: "Not sent: FERB closed before it was sent", bad: true, actions: [("Try again", {}), ("Remove", {})], quiet: ["Remove"])
                 Spacer()
             }
             .padding(.horizontal, 16).padding(.top, 80)
@@ -171,9 +172,11 @@ final class ChatPiecesTests: XCTestCase {
         .stillMotion()
     }
 
-    // decision: PHN-752
+    /// While it connects there is no Try again (the redesign's phonemore.sheet.connection: the mark is the spinner and the
+    /// words say it is connecting); Try again only when the Mac can't be reached.
+    // decision: PHN-752, APP-1161
     func testTheConnectionSheet() {
-        Snapshot.assert(sheet(.connecting, "Connecting to your Mac…", path: nil, reason: nil, relay: nil, tryAgain: true),
+        Snapshot.assert(sheet(.connecting, "Connecting to your Mac…", path: nil, reason: nil, relay: nil, tryAgain: false),
                         size: PhoneInsets.labSize, path: "components/connection-sheet-connecting.png")
         Snapshot.assert(sheet(.sharedRelay, "Connected", path: "Through the shared relay", reason: nil, relay: LabSample.relay, tryAgain: false),
                         size: PhoneInsets.labSize, path: "components/connection-sheet-shared.png")

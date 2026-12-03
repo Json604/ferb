@@ -286,6 +286,9 @@ pub const METHODS: &[Method] = &[
     m("setup.browsers_pair_all", &[Role::Cli], false),
     m("setup.browsers_pairing", &[Role::Cli], false),
     m("setup.finish", &[Role::Cli], true),
+    // APP-1165: a phone's fix that opens a place on the Mac (a System Settings pane, FERB's Settings). Not Python's:
+    // OPEN_PLACE_ADDITIONS.
+    m("setup.open_place", &[Role::Cli], true),
     m("setup.permission_request", &[Role::Cli], false),
     m("setup.permissions", &[Role::Cli], false),
     m("setup.persona", &[Role::Cli], false),
@@ -373,6 +376,11 @@ pub const DATA_ADDITIONS: [&str; 7] = [
 /// browsers' folders before the service is unregistered: FERB.app's own (`app_only`), never a tool's or a command
 /// line's.
 pub const UNINSTALL_ADDITIONS: [&str; 1] = ["setup.uninstall_browser_files"];
+
+/// APP-1165: a fix a phone offers that opens a place on the Mac: one of FERB's named System Settings panes, or a tab of
+/// FERB's Settings (FERB.app opens it). FERB.app's own (`app_only`); from a phone by its class (sensitive, on the
+/// Mac's screen: PHN-117). It never takes an address: only a pane FERB knows by name.
+pub const OPEN_PLACE_ADDITIONS: [&str; 1] = ["setup.open_place"];
 
 /// The owner's project folders in Settings (HAND-625): FERB.app's own (`app_only`), never a tool's or the phone's.
 pub const PROJECT_ADDITIONS: [&str; 2] = ["projects.list", "projects.remove"];

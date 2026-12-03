@@ -889,6 +889,16 @@ async fn sign_in() {
     eprintln!("sign_in: {same} lines");
 }
 
+// decision: APP-1161
+/// APP-1161 (owner, 2026-12-03; a named difference from Python): ChatGPT's sign-in is one step into Settings → AI, under
+/// ChatGPT, so the refusal of a ChatGPT sign-in names Settings → AI → ChatGPT → Sign in with ChatGPT where Python named
+/// Settings → AI → Sign in with ChatGPT. Every other line is compared as recorded.
+fn app_1161(_request: &str, want: &str) -> Option<String> {
+    const PYTHON: &str = "with Settings \\u2192 AI \\u2192 Sign in with ChatGPT";
+    const RUST: &str = "with Settings \\u2192 AI \\u2192 ChatGPT \\u2192 Sign in with ChatGPT";
+    want.contains(PYTHON).then(|| want.replace(PYTHON, RUST))
+}
+
 /// The Python daemon's own recording (signed out; helper never found; `security` finds nothing).
 #[tokio::test(flavor = "multi_thread")]
 async fn signed_out_transcripts() {
@@ -904,7 +914,7 @@ async fn signed_out_transcripts() {
             sc["steps"].as_array().unwrap(),
             &|m: &str| m.starts_with(keep),
             &["pid"],
-            &|_, _| None,
+            &app_1161,
         )
         .await;
         out.assert_clean();

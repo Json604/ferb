@@ -403,6 +403,17 @@ fn seed(name: &str, tables: &[&str], home: &Path) -> Value {
     json!(out)
 }
 
+// decision: APP-1161
+/// APP-1161 (owner, 2026-12-03; a named difference from Python): FERB.app's Settings → Data lists the recovery records
+/// under "Put back a file FERB changed" (Python's FERB.app called it Restore), so the refusal of a record FERB doesn't
+/// have names that row. Every other byte is compared as recorded.
+fn put_back_row(want: String) -> String {
+    want.replace(
+        "Settings \\u2192 Data \\u2192 Restore lists",
+        "Settings \\u2192 Data \\u2192 Put back a file FERB changed lists",
+    )
+}
+
 #[test]
 fn task_records_through_the_binary() {
     let tmp = root();
@@ -439,10 +450,12 @@ fn task_records_through_the_binary() {
         &run.home,
     );
     run.control(json!({"do": "sql", "statements": statements}));
-    let t = replay(
+    let t = replay_with(
         "tasks_and_records",
         &run,
         &[("app#3", 7, json!({"do": "ids_next", "n": 81}))],
+        &[],
+        &put_back_row,
     );
     assert_clean("tasks_and_records", &t);
     for m in [

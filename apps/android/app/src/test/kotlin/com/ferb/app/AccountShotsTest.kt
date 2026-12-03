@@ -49,6 +49,7 @@ class AccountShotsTest {
         compose.mainClock.autoAdvance = false
         repeat(40) { compose.mainClock.advanceTimeByFrame() }
         compose.onNodeWithTag(ScreenShotsTest.PHONE).captureRoboImage("src/test/screenshots/account/$name", roborazziOptions = ScreenShotsTest.options)
+        ParityPictures.shot(compose, name)
     }
 
     private val signedOut = UiState(gate = Gate.SIGN_IN, account = AccountUi(known = true, note = Note(R.string.signin_cancelled)))

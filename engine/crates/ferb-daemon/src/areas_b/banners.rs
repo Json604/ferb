@@ -56,7 +56,7 @@ pub fn getter(config: &Config) -> impl Fn(&str, &str) -> Option<Value> + '_ {
     move |section, key| config.get(section, key).ok().flatten()
 }
 
-/// The owner's switches from Settings → Notifications, checked whole before anything is written.
+/// The owner's switches from Settings → Sound, checked whole before anything is written.
 pub fn set_categories(
     config: &Config,
     changes: &Value,

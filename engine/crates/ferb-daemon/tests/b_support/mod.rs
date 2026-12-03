@@ -42,11 +42,9 @@ pub fn fixture(rel: &str) -> Value {
 
 // decision: APP-926
 /// APP-926 (owner, 2026-11-16, and the owner's "ya change it" of 2026-11-17 for the older strings): the one named
-/// difference in these Python recordings. Owner-facing words don't speak of AI, and Settings' "AI" tab is "Thinking":
-/// each pair is a phrase Python said and the words the Rust engine says instead. Nothing else in a recording changes.
+/// difference in these Python recordings. Owner-facing words don't speak of AI: each pair is a phrase Python said and
+/// the words the Rust engine says instead. Nothing else in a recording changes.
 pub const APP_926: &[(&str, &str)] = &[
-    ("Settings → AI", "Settings → Thinking"),
-    ("Settings \\u2192 AI", "Settings \\u2192 Thinking"),
     ("unknown AI service ", "unknown service "),
     ("the AI service (", "the service FERB thinks with ("),
     ("the AI service I use", "the service I think with"),
@@ -85,7 +83,7 @@ pub const APP_926: &[(&str, &str)] = &[
     ("shown to the AI", "read by FERB"),
     (
         "sign in to its AI service if it says signed out",
-        "sign in again in Settings → Thinking if it says signed out",
+        "sign in again in Settings → AI if it says signed out",
     ),
 ];
 

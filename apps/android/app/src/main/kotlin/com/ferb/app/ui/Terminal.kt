@@ -170,11 +170,8 @@ private const val CLOSE_SHEET = "close"
 /** Close terminal asks first: what runs in it stops, and a Mac tab's tab closes too (the iPhone's question, PHN-416). */
 @Composable
 private fun CloseQuestion(closing: Boolean, t: TerminalModel, insets: PhoneInsets) {
-    Plain(stringResource(R.string.terminal_close_title), stringResource(R.string.terminal_close_text), insets, { t.cancelClose() }) {
-        Pill(stringResource(R.string.terminal_close), Modifier.padding(top = 18.dp).testTag("terminal-close-yes"),
-            onClick = if (closing) null else ({ t.closeSession() }))
-        Pill(stringResource(R.string.cancel), Modifier.padding(top = 4.dp), PillKind.PLAIN, height = 44.dp, onClick = { t.cancelClose() })
-    }
+    Confirm(stringResource(R.string.terminal_close_title), stringResource(R.string.terminal_close_text), stringResource(R.string.terminal_close), insets,
+        { t.cancelClose() }, busy = closing, icon = FerbIcons.close) { t.closeSession() }
 }
 
 // ---- the list --------------------------------------------------------------------------------------------------------
@@ -352,6 +349,16 @@ private fun TerminalSessionPage(id: String, v: TerminalView, t: TerminalModel, i
             XtermView(surface, Modifier.fillMaxSize())
             if (v.menu) SessionMenu(t, Modifier.align(Alignment.TopEnd))
         }
+        // keys that may not have reached the Mac: said above the keys with an amber dot until the next one goes
+        if (v.inputLost) {
+            Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
+                .background(TERMINAL_SURFACE, RoundedCornerShape(com.ferb.design.PhoneRadius.inner)).padding(14.dp)
+                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }.testTag("terminal-input-lost"),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.padding(top = 6.dp).size(8.dp).background(Ink.amber, CircleShape))
+                PhoneText(stringResource(R.string.terminal_input_lost), com.ferb.design.PhoneInk.BODY, Ink.white)
+            }
+        }
         QuickKeyStrip(
             v,
             onKeyboard = {
@@ -433,6 +440,9 @@ private fun SessionBar(v: TerminalView, t: TerminalModel, surface: XtermSurface)
 
 /** The lines between the bar, the terminal and the strip (FERB's line on black). */
 private val TERMINAL_LINE = Color.White.copy(alpha = 0.12f)
+
+/** The terminal's raised surface (the lab's TermTone.surface, Tone.ink2). */
+private val TERMINAL_SURFACE = Color(0xFF1B1916)
 
 /**
  * The session's menu: to the end, and Close terminal (asked first: its programs end; a Mac tab closes too). FERB's own
@@ -572,13 +582,24 @@ private fun Mono(text: String, size: Float, color: Color, modifier: Modifier = M
 @Composable
 private fun UnlockAgain(unlocking: Boolean, insets: PhoneInsets, onUnlock: () -> Unit, onClose: () -> Unit) {
     // over the page, which takes no touch while it shows
-    Box(Modifier.fillMaxSize().coversPage().background(Color.Black.copy(alpha = 0.55f)).testTag("terminal-locked")) {
-        Card(Modifier.align(Alignment.BottomCenter).paddingOverBottom(insets, 8.dp, start = 16.dp, end = 16.dp), padding = 16.dp) {
-            PhoneText(stringResource(R.string.terminal_locked_title), 20f, FerbType.Semibold, Ink.black, Modifier.fillMaxWidth().semantics { heading() })
-            PhoneText(stringResource(R.string.terminal_locked_text), 15.5f, color = Ink.detail, lineSpacing = 2f,
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 14.dp))
-            Pill(stringResource(R.string.terminal_unlock), icon = FerbIcons.fingerprint, onClick = if (unlocking) null else onUnlock)
-            Pill(stringResource(R.string.terminal_leave), Modifier.padding(top = 4.dp), PillKind.PLAIN, height = 44.dp, onClick = onClose)
+    // the redesign's phonemore.terminal.way · Locked again: one dark page on both phones, the lock, what happened, and
+    // the unlock as the one white pill with Close Terminal under it
+    Box(Modifier.fillMaxSize().coversPage().background(Color.Black).testTag("terminal-locked")) {
+        Column(Modifier.align(Alignment.Center).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            FerbIcon(FerbIcons.lockFill, 22f, Ink.white.copy(alpha = 0.8f))
+            PhoneText(stringResource(R.string.terminal_locked_title), com.ferb.design.PhoneInk.HEADING, Ink.white, Modifier.semantics { heading() },
+                align = androidx.compose.ui.text.style.TextAlign.Center)
+            PhoneText(stringResource(R.string.terminal_locked_text), com.ferb.design.PhoneInk.BODY, com.ferb.design.PhoneTone.onFerbDim,
+                align = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+        Column(Modifier.align(Alignment.BottomCenter).paddingOverBottom(insets, 8.dp, start = 16.dp, end = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill(stringResource(R.string.terminal_unlock), kind = PillKind.WHITE, icon = FerbIcons.fingerprint,
+                phase = if (unlocking) com.ferb.design.components.ActionPhase.Working(stringResource(R.string.terminal_unlock)) else com.ferb.design.components.ActionPhase.Idle,
+                onClick = if (unlocking) null else onUnlock)
+            androidx.compose.runtime.CompositionLocalProvider(com.ferb.design.components.LocalOnFerb provides true) {
+                Pill(stringResource(R.string.terminal_leave), kind = PillKind.GREY, onClick = onClose)
+            }
         }
     }
 }

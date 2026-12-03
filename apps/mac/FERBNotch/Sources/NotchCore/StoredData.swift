@@ -1,6 +1,6 @@
 import Foundation
 
-// Settings → Stored data (owner STORE-422: "i wanna see the db too … i wann see all teh data", "delete in db by user if
+// Settings → Data → Everything FERB stores (owner STORE-422: "i wanna see the db too … i wann see all teh data", "delete in db by user if
 // they want"; agent STORE-423, STORE-424, STORE-425): what the daemon's `data.*` calls answer, read for the page. The
 // daemon serves what it stored (redacted at capture); nothing here reads the Keychain or a sealed value.
 

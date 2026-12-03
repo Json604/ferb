@@ -25,11 +25,12 @@ final class NotchYieldControllerTests: XCTestCase {
         controller.stop()
     }
 
-    /// The same frames PanelCoordinator derives from the model: FERB's drawn surface while expanded (nothing while
-    /// collapsed on a notched display); while the tour's line shows, that is also the surface an app can be under.
+    /// The same frames PanelCoordinator derives from the model: FERB's drawn surface while it shows (the open chat, a
+    /// tour line, an arrival's peek, APP-1161; nothing while collapsed on a notched display); while the tour's line
+    /// shows, that is also the surface an app can be under.
     private func layout() -> NotchYieldController.Layout {
         let surface = model.bodyVisible || model.introLine != nil ? F.openSurface : F.headerSurface
-        return .init(occupied: model.expanded || model.introLine != nil ? [surface] : [],
+        return .init(occupied: model.surfaceVisible ? [surface] : [],
                      tourLine: model.introLine != nil ? surface : nil,
                      notch: F.notch, menuBar: F.menuBar, display: F.display)
     }

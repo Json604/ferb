@@ -140,7 +140,7 @@ final class NotificationTests: XCTestCase {
                        taskName: name, status: status, statusInferred: false, notice: nil, mergedInto: nil, question: nil,
                        answeredBelow: false,
                        answer: AnswerView(text: answer, displayText: display, status: nil, verified: false, artifacts: [], note: nil,
-                                          lines: nil, cards: nil, runtimeSwitch: nil),
+                                          lines: nil, cards: nil, runtimeSwitch: nil, fix: nil),
                        card: nil, checklist: nil, firstReply: nil, parts: [], goal: nil, words: nil))
     }
 

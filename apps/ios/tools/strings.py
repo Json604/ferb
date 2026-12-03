@@ -45,6 +45,8 @@ IOS = {
     "needs_fingerprint_update": "This needs %@, and %@ on this phone changed. To do it here, turn %@ checks back on: in FERB on your Mac, Settings → Phone → Update fingerprint.",
     "fingerprint_changed": "Your phone's %@ changed, so FERB turned off %@ checks from this phone. Chat still works. To turn them back on, open FERB on your Mac: Settings → Phone → Update fingerprint.",
     "fingerprint_done": "Done. Your Mac can ask for %@ again.",
+    # the redesign's phonechat.fingerprint card's title (kb APP-1161): the phone's own kind
+    "fingerprint_changed_title": "%@ checks are off",
     "fingerprint_none": "This iPhone has no Face ID or Touch ID set up. Add it in Settings, then scan the code again.",
     "files_key_place": "Asks for %@ each time",
     "files_not_opened": "Not opened: %@ was cancelled.",
@@ -84,6 +86,9 @@ IOS = {
     "cant_notify_open_settings": "Open Settings",
     # Terminal's row on the Mac tab: the phone's own unlock kind (T-1367)
     "terminal_row_detail": "Opening it asks for %@",
+    # Terminal locked again (the redesign's phonemore.terminal.way): the phone's own kind
+    "terminal_locked_text": "Your Mac asks for %@ again before Terminal goes on.",
+    "terminal_unlock": "Unlock with %@",
 }
 
 # Plurals (Android <plurals>): the same, with %2$@ where Android says "your fingerprint" (L.plural fills it).

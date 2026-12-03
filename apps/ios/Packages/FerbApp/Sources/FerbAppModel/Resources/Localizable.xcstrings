@@ -551,6 +551,138 @@
         }
       }
     },
+    "confirm_insomnia_end": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn off"
+          }
+        }
+      }
+    },
+    "confirm_insomnia_keep": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep it on"
+          }
+        }
+      }
+    },
+    "confirm_insomnia_text": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A task is still running, and it can't go on while your Mac sleeps."
+          }
+        }
+      }
+    },
+    "confirm_insomnia_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn off Keep my Mac working?"
+          }
+        }
+      }
+    },
+    "confirm_keep_it": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep it"
+          }
+        }
+      }
+    },
+    "confirm_sending_text": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It hasn't reached your Mac. Its words and the copies of its files on this phone won't be kept."
+          }
+        }
+      }
+    },
+    "confirm_temporary_end": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End chat"
+          }
+        }
+      }
+    },
+    "confirm_temporary_keep": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep chatting"
+          }
+        }
+      }
+    },
+    "confirm_temporary_text": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Its messages won't be kept."
+          }
+        }
+      }
+    },
+    "confirm_temporary_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End this temporary chat?"
+          }
+        }
+      }
+    },
+    "confirm_unsent_text": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It hasn't reached your Mac, and its words won't be kept."
+          }
+        }
+      }
+    },
+    "confirm_unsent_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove this message?"
+          }
+        }
+      }
+    },
     "conn_a11y": {
       "extractionState": "manual",
       "localizations": {
@@ -690,6 +822,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "This needs a newer FERB on this phone. Update the app, then try again."
+          }
+        }
+      }
+    },
+    "err_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That didn't work. Try again in a moment."
           }
         }
       }
@@ -1113,6 +1256,17 @@
         }
       }
     },
+    "fingerprint_changed_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ checks are off"
+          }
+        }
+      }
+    },
     "fingerprint_compare": {
       "extractionState": "manual",
       "localizations": {
@@ -1289,6 +1443,28 @@
         }
       }
     },
+    "fix_on_mac": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens on your Mac"
+          }
+        }
+      }
+    },
+    "fix_restart_on_mac": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restart FERB on your Mac"
+          }
+        }
+      }
+    },
     "forget_mac_kept": {
       "extractionState": "manual",
       "localizations": {
@@ -1351,6 +1527,61 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pairing with your Mac"
+          }
+        }
+      }
+    },
+    "home_came_back": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Came back"
+          }
+        }
+      }
+    },
+    "home_more": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld more in Tasks"
+          }
+        }
+      }
+    },
+    "home_needs_you": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needs you"
+          }
+        }
+      }
+    },
+    "home_on_mac": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld on your Mac"
+          }
+        }
+      }
+    },
+    "home_your_day": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your day"
           }
         }
       }
@@ -1718,6 +1949,17 @@
         }
       }
     },
+    "mac_lift_stop": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let FERB work again"
+          }
+        }
+      }
+    },
     "mac_mac_newer": {
       "extractionState": "manual",
       "localizations": {
@@ -1883,6 +2125,17 @@
         }
       }
     },
+    "mac_relay_row": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What works here, and why"
+          }
+        }
+      }
+    },
     "mac_retry_in": {
       "extractionState": "manual",
       "localizations": {
@@ -1890,6 +2143,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Trying again in %1$lld s"
+          }
+        }
+      }
+    },
+    "mac_retry_soon": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't be reached right now. Trying again in a moment."
           }
         }
       }
@@ -1916,6 +2180,17 @@
         }
       }
     },
+    "mac_stop_needs_mac": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needs your Mac to be reachable"
+          }
+        }
+      }
+    },
     "mac_stopped": {
       "extractionState": "manual",
       "localizations": {
@@ -1923,6 +2198,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "FERB is stopped. Lift the stop in FERB on your Mac."
+          }
+        }
+      }
+    },
+    "mac_stopped_line": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lift the stop in FERB on your Mac when you want it to go on."
+          }
+        }
+      }
+    },
+    "mac_stopped_row": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FERB is stopped"
+          }
+        }
+      }
+    },
+    "mac_stopped_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Everything is stopped"
           }
         }
       }
@@ -2257,6 +2565,17 @@
         }
       }
     },
+    "n_reply_sending": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending to your Mac…"
+          }
+        }
+      }
+    },
     "n_until_back_open": {
       "extractionState": "manual",
       "localizations": {
@@ -2451,6 +2770,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cancelled here. Your Mac may have got it already; if so, it shows in the chat."
+          }
+        }
+      }
+    },
+    "outbox_not_sent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not sent"
           }
         }
       }
@@ -2906,6 +3236,17 @@
         }
       }
     },
+    "prompt_browser_subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens your browser on your Mac"
+          }
+        }
+      }
+    },
     "prompt_file_subtitle": {
       "extractionState": "manual",
       "localizations": {
@@ -2946,6 +3287,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "FERB will open your chat and tasks without %@"
+          }
+        }
+      }
+    },
+    "prompt_open_place_subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens a settings window on your Mac"
           }
         }
       }
@@ -3016,6 +3368,28 @@
         }
       }
     },
+    "question_answered": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You answered: %1$@"
+          }
+        }
+      }
+    },
+    "question_count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld of %2$lld"
+          }
+        }
+      }
+    },
     "question_default_title": {
       "extractionState": "manual",
       "localizations": {
@@ -3034,6 +3408,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "That question isn't waiting any more."
+          }
+        }
+      }
+    },
+    "question_instead": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Or tell FERB what to do instead…"
           }
         }
       }
@@ -3089,6 +3474,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Send"
+          }
+        }
+      }
+    },
+    "question_sending": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending your answer…"
           }
         }
       }
@@ -4162,6 +4558,83 @@
         }
       }
     },
+    "slip_done_fold": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld done: %2$@"
+          }
+        }
+      }
+    },
+    "slip_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't finish"
+          }
+        }
+      }
+    },
+    "slip_parts_done": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld of %2$lld done"
+          }
+        }
+      }
+    },
+    "slip_paused": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paused"
+          }
+        }
+      }
+    },
+    "slip_stopped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped"
+          }
+        }
+      }
+    },
+    "slip_unfinished": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not finished"
+          }
+        }
+      }
+    },
+    "slip_updated": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updated"
+          }
+        }
+      }
+    },
     "still_working": {
       "extractionState": "manual",
       "localizations": {
@@ -4180,6 +4653,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "FERB stopped. Lift the stop in FERB on your Mac when you want it to go on."
+          }
+        }
+      }
+    },
+    "stop_all_stopped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FERB is stopped."
           }
         }
       }
@@ -4228,6 +4712,50 @@
         }
       }
     },
+    "task_keep_going": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep going"
+          }
+        }
+      }
+    },
+    "task_stop_ask": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop this task? What FERB found so far stays in the chat."
+          }
+        }
+      }
+    },
+    "task_stop_yes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop task"
+          }
+        }
+      }
+    },
+    "task_stopping": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopping"
+          }
+        }
+      }
+    },
     "tasks_earlier": {
       "extractionState": "manual",
       "localizations": {
@@ -4246,6 +4774,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nothing yet. What you ask FERB to do shows here."
+          }
+        }
+      }
+    },
+    "tasks_last_heard": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your Mac can't be reached. This is what the phone last heard."
           }
         }
       }
@@ -4294,6 +4833,17 @@
         }
       }
     },
+    "temporary_chat_detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FERB won't use what it knows or keep this chat"
+          }
+        }
+      }
+    },
     "temporary_chat_end": {
       "extractionState": "manual",
       "localizations": {
@@ -4301,6 +4851,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "End temporary chat"
+          }
+        }
+      }
+    },
+    "temporary_chat_on_detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On: FERB won't keep this chat"
           }
         }
       }
@@ -4608,7 +5169,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your Mac asks for your fingerprint again before Terminal goes on."
+            "value": "Your Mac asks for %@ again before Terminal goes on."
           }
         }
       }
@@ -4784,7 +5345,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Unlock with fingerprint"
+            "value": "Unlock with %@"
           }
         }
       }

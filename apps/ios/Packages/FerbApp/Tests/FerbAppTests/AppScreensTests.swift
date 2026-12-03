@@ -195,10 +195,14 @@ final class AppScreensTests: XCTestCase {
                          needs: QuestionNeeds(canAnswer: true, needsUnlock: false, hidden: false, fingerprint: false, challenge: "ch-1",
                                               problem: nil, untilBack: true))
         let vm = rig.model()
-        // the question's box in the chat (kb PHN-770)
+        // the question on the composer (the redesign's re.phone.request; PHN-770's reason kept: never a sheet)
         AppSnapshot.assert(PhoneScreen(moment: .lab(12.5), glide: false) {
-                               QuestionBox(model: vm, approvalId: q.approvalId, title: q.title, reason: nil)
-                                   .environment(\.questions, [q]).padding(16).frame(maxHeight: .infinity, alignment: .bottom)
+                               AskDock {
+                                   QuestionCard(model: vm, approvalId: q.approvalId, title: q.title, reason: nil).environment(\.questions, [q])
+                               } field: {
+                                   PhoneComposer(placeholder: QuestionCard.fieldHint(q) ?? L.s("question_instead"), attach: false, docked: true)
+                               }
+                               .padding(16).padding(.bottom, PhoneInsets.lab.bottom).frame(maxHeight: .infinity, alignment: .bottom)
                            }
             .frame(width: PhoneInsets.labSize.width, height: PhoneInsets.labSize.height).stillMotion(),
                            size: PhoneInsets.labSize, path: "app/question-until-back-noon.png")

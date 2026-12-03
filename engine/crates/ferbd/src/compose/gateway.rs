@@ -178,8 +178,12 @@ impl ferb_browser::bridge::Ledger for BridgeLedger {
 // small seams
 // ---------------------------------------------------------------------------------------------------------------
 
-/// S4 (c): a folder's count before a permanent delete (`ferb/act/fs/usage.py`).
-pub struct RealUsage;
+/// S4 (c): a folder's count before a permanent delete (`ferb/act/fs/usage.py`), marked `denied` and
+/// `needs_full_disk_access` when macOS refused part of it and FERB lacks Full Disk Access (HAND-733). `native` false
+/// (Mac parts off): Full Disk Access is taken as missing.
+pub struct RealUsage {
+    pub native: bool,
+}
 
 impl Usage for RealUsage {
     fn count<'a>(
@@ -189,7 +193,10 @@ impl Usage for RealUsage {
     ) -> BoxFuture<'a, Map<String, Value>> {
         Box::pin(async move {
             let check = |p: &str, a: &str| (closed.0)(Path::new(p), a);
-            ferb_fs::usage::usage(path, Some(&check), true).unwrap_or_default()
+            let fda = self.native
+                && ferb_mac_hands::native::permissions::full_disk_access()
+                    == ferb_mac_hands::permissions::Status::Granted;
+            ferb_fs::usage::before_delete(path, Some(&check), fda)
         })
     }
 }
@@ -614,7 +621,7 @@ pub fn build(registry: Registry, p: GatewayParts) -> Arc<Gateway> {
         },
         device_id: p.device_id,
         recovery,
-        usage: Arc::new(RealUsage),
+        usage: Arc::new(RealUsage { native: p.native }),
         apps: Arc::new(MacApps {
             native: p.native,
             profiles: ferb_mac_hands::profile::Profiles::shared(

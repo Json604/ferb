@@ -69,4 +69,15 @@ final class OwnerAlertsTests: XCTestCase {
         XCTAssertNil(OwnerAlerts.toast([]))
         XCTAssertEqual(OwnerAlerts.toastSeconds, 6)
     }
+
+    /// A toast that carries a fix's button stays until he presses it or puts it away (APP-1165): the update FERB
+    /// couldn't install (Try Again) and the program that isn't FERB (Download FERB…).
+    // decision: APP-1171, APP-1152
+    func testAnAlertWithAFixWaitsForTheOwner() {
+        let failed = OwnerAlert(id: UpdatePlan.installFailedID + "1764750000", text: "The update didn't install.", fromDaemon: false)
+        let notFERB = OwnerAlert(id: XPCCutover.notFERBAlertID, text: XPCCutover.notFERBNotice, fromDaemon: false)
+        XCTAssertTrue(OwnerAlerts.needsOwner(failed))
+        XCTAssertTrue(OwnerAlerts.needsOwner(notFERB))
+        XCTAssertFalse(OwnerAlerts.needsOwner(OwnerAlert(id: "update-0.29.0", text: "Updated to 0.29.0", fromDaemon: false)))
+    }
 }

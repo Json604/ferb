@@ -423,7 +423,15 @@ final class IntroController {
             if setup.serviceNeedsApproval {
                 ready = await approveInLoginItems()
             } else {
-                guard await ask(IntroCopy.serviceFailed(setup.serviceError)) != nil else { return false }
+                // Open Login Items (offered when that is where the reason points) opens it and keeps the line: the
+                // owner switches FERB on there, then chooses Try again.
+                sideChoices[Pick.openLoginItems] = { [weak self] in
+                    guard let self, self.live else { return }
+                    self.setup.openLoginItems()
+                }
+                let answered = await ask(IntroCopy.serviceFailed(setup.serviceError))
+                sideChoices[Pick.openLoginItems] = nil
+                guard answered != nil else { return false }
                 ready = await working(IntroCopy.gettingReady) { await installService() }
             }
         }
@@ -465,7 +473,11 @@ final class IntroController {
         while live, let background = setup.background, await background.switchedOff() { await dwell(Timing.poll) }
         guard live else { return false }
         if docked {
+            // the guide says so with a tick before it hops and flies home
+            orb.say(IntroCopy.switchedOn)
             orb.hop()
+            await dwell(Timing.line / 2)
+            guard live else { return false }
             await orb.flyHome()
         }
         guard live else { return false }

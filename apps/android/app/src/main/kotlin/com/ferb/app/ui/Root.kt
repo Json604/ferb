@@ -136,6 +136,11 @@ fun FerbRoot(vm: FerbViewModel, activity: MainActivity) {
                 if (b == com.ferb.app.NotifyBlocker.STAY_CONNECTED_OFF) stay(true)
                 else com.ferb.app.NotifyHealth.settings(activity, b)?.let { runCatching { activity.startActivity(it) } }
             }
+            override fun openAppSettings() {
+                runCatching {
+                    activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null)))
+                }
+            }
             override fun pickFiles(forChat: Boolean) {
                 pickForChat = forChat
                 runCatching { picker.launch(arrayOf("*/*")) }
@@ -311,29 +316,30 @@ internal fun Pair(vm: FerbViewModel, pairing: Boolean, reason: PairReason?, erro
                   other: Boolean = false, signingOut: Boolean = false) {
     val context = LocalContext.current
     val url = stringResource(R.string.mac_app_url)
-    Box(Modifier.fillMaxSize()) {
-        PairPage(
-            insets,
-            onScan = { vm.clearPairError(); vm.show(Sheet.Scan) },
-            onTypeCode = { vm.clearPairError(); vm.show(Sheet.TypeCode) },
-            onGetMacApp = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) },
-            onHelp = { vm.show(Sheet.Help) },
-        )
-        val line = when {
-            pairing -> stringResource(R.string.pair_reaching)
-            error != null -> error
-            reason == PairReason.WIPED -> stringResource(R.string.pair_reason_wiped)
-            reason == PairReason.REMOVED -> stringResource(R.string.pair_reason_removed)
-            reason == PairReason.KEYS -> stringResource(R.string.pair_reason_keys)
-            else -> null
-        }
-        if (line != null) {
-            Card(Modifier.align(Alignment.TopCenter).padding(start = 16.dp, end = 16.dp, top = 70.dp), padding = 16.dp) {
-                PhoneText(line, 15.5f, color = Ink.black, modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite })
-                if (other) OtherAccountPill(vm, signingOut, Modifier.padding(top = 12.dp))
-            }
-        }
+    val line = when {
+        pairing -> stringResource(R.string.pair_reaching)
+        error != null -> error
+        reason == PairReason.WIPED -> stringResource(R.string.pair_reason_wiped)
+        reason == PairReason.REMOVED -> stringResource(R.string.pair_reason_removed)
+        reason == PairReason.KEYS -> stringResource(R.string.pair_reason_keys)
+        else -> null
     }
+    // what the page says sits in its card above Scan the code: a problem in red, the work with its spinner (the
+    // redesign's phone.pair), never a bubble over the sky
+    PairPage(
+        insets,
+        onScan = { vm.clearPairError(); vm.show(Sheet.Scan) },
+        onTypeCode = { vm.clearPairError(); vm.show(Sheet.TypeCode) },
+        onGetMacApp = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) },
+        onHelp = { vm.show(Sheet.Help) },
+        line = line,
+        lineKind = when {
+            pairing -> com.ferb.design.screens.PaperLineKind.WORKING
+            error != null -> com.ferb.design.screens.PaperLineKind.PROBLEM
+            else -> com.ferb.design.screens.PaperLineKind.INFO
+        },
+        under = if (other) ({ OtherAccountPill(vm, signingOut) }) else null,
+    )
 }
 
 /** "Use another account" under the Mac's refusal of this phone's account (kb PHN-842): Signing out… while it works. */

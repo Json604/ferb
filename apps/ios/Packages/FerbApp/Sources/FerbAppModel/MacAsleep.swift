@@ -37,6 +37,13 @@ public enum MacAsleep {
         return p
     }
 
+    /// The one way to the helper's OK (APP-1165: Login Items, opened on the Mac): the helper's own beside its problem,
+    /// else the lid line's while the helper isn't ready. Nil when nothing waits for it, or from an older Mac.
+    public static func helperFix(_ i: Insomnia?) -> FixShown? {
+        if helperProblem(i) != nil, let f = FixShown.of(i?.helper?.fix, resend: nil) { return f }
+        return FixShown.of(i?.lidFix, resend: nil)
+    }
+
     /// What a message waiting for the Mac says (a catalog key): the phone's unlock, the Mac asleep, or "Waiting for
     /// your Mac".
     public static func waitingLine(_ waitingFor: String?, asleep: Bool) -> String {

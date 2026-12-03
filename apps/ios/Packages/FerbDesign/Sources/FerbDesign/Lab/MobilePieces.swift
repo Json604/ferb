@@ -9,59 +9,53 @@ import SwiftUI
 
 // MARK: The conversation (MobileScreens.swift ChatPage, Conversation.swift)
 
-/// ChatPage.mine: the owner's words on white, the tail corner at the bottom right.
+/// The owner's message (Phone.swift `PhoneOwnerBubble`): white, with its tail at the lower right, 60 points short of
+/// the far side.
 public struct OwnerBubble: View {
     let text: String
-    /// Not from the lab (kb APP-1146): the message this one quotes, above the bubble. The bubble also swipes to reply
-    /// and lights up as a quoted message when the row says so (`bubbleReply`).
+    /// The message this one quotes, above the bubble (kb APP-1146). The bubble also swipes to reply and lights up as a
+    /// quoted message when the row says so (`bubbleReply`).
     var quote: QuoteShown? = nil
     public init(_ text: String, quote: QuoteShown? = nil) { self.text = text; self.quote = quote }
     public var body: some View {
-        let shape = UnevenRoundedRectangle(topLeadingRadius: 22, bottomLeadingRadius: 22, bottomTrailingRadius: 6, topTrailingRadius: 22, style: .continuous)
+        let shape = UnevenRoundedRectangle(topLeadingRadius: PhoneRadius.inner, bottomLeadingRadius: PhoneRadius.inner,
+                                           bottomTrailingRadius: PhoneRadius.tail, topTrailingRadius: PhoneRadius.inner, style: .continuous)
         VStack(alignment: .trailing, spacing: 4) {
             if let quote { SentQuote(quote) }
-            Text(text).type(16, .regular, .black).lineSpacing(2)
+            Text(text).phone(.body, .black).lineSpacing(2)
                 .padding(.horizontal, 16).padding(.vertical, 11)
                 .background(Ink.white, in: shape)
                 .modifier(Quotable(shape: shape))
-                .frame(maxWidth: 310, alignment: .trailing)
-                .frame(maxWidth: .infinity, alignment: .trailing)
         }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.leading, 60)
     }
 }
 
-/// ChatPage.ferb: FERB's words on black, the tail corner at the bottom left. The home screen's line is 300 wide at
-/// most (HomePage), the chat's 320.
+/// FERB's message (Phone.swift `PhoneFerbBubble`): FERB's dark surface, tail at the lower left, 50 points short of the
+/// far side. `maxWidth` keeps a short line from running wide where a page asks for it (Home's line).
 public struct FerbBubble: View {
     let text: String
-    var maxWidth: CGFloat = 320
-    public init(_ text: String, maxWidth: CGFloat = 320) { self.text = text; self.maxWidth = maxWidth }
+    var maxWidth: CGFloat?
+    @Environment(\.ferbSurface) private var surface
+    public init(_ text: String, maxWidth: CGFloat? = nil) { self.text = text; self.maxWidth = maxWidth }
     public var body: some View {
-        Text(text).type(16, .regular, .white).lineSpacing(2)
+        let shape = UnevenRoundedRectangle(topLeadingRadius: PhoneRadius.inner, bottomLeadingRadius: PhoneRadius.tail,
+                                           bottomTrailingRadius: PhoneRadius.inner, topTrailingRadius: PhoneRadius.inner, style: .continuous)
+        Text(text).phone(.body, .white).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 16).padding(.vertical, 11)
-            .background(Ink.black, in: UnevenRoundedRectangle(topLeadingRadius: 22, bottomLeadingRadius: 6, bottomTrailingRadius: 22, topTrailingRadius: 22, style: .continuous))
-            .modifier(Quotable(shape: UnevenRoundedRectangle(topLeadingRadius: 22, bottomLeadingRadius: 6, bottomTrailingRadius: 22, topTrailingRadius: 22, style: .continuous)))
+            .background(surface, in: shape)
+            .modifier(Quotable(shape: shape))
             .frame(maxWidth: maxWidth, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.trailing, 50)
     }
 }
 
-/// Conversation.swift TypingDots: FERB writing, three dots in a black bubble, rising one after another.
+/// FERB writing (the redesign's `PhoneTyping`): three dots in FERB's bubble, rising one after another.
 public struct TypingDots: View {
     public init() {}
-    public var body: some View {
-        MotionClock { t in
-            HStack(spacing: 5) {
-                ForEach(0..<3, id: \.self) { i in
-                    Circle().fill(.white.opacity(0.85)).frame(width: 7, height: 7)
-                        .offset(y: -3 * max(0, sin(t * 6 - Double(i) * 0.7)))
-                }
-            }
-            .padding(.horizontal, 16).padding(.vertical, 15)
-            .background(Ink.black, in: UnevenRoundedRectangle(topLeadingRadius: 22, bottomLeadingRadius: 6, bottomTrailingRadius: 22, topTrailingRadius: 22, style: .continuous))
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
+    public var body: some View { PhoneTyping() }
 }
 
 /// One part of a task: its mark, its title and what it is doing.
@@ -79,10 +73,14 @@ public struct PlanPart: Equatable, Sendable {
     public var key = ""
     /// The steps a waiting part waits on that no part answers (APP-895), each its own line under it.
     public var sub: [PlanPart] = []
+    /// What the row shows now (FERB.app's RowDisplay: "failed", "wontRun", "stopped", "paused", "needsYou", ...): the
+    /// slip's part draws its glyph and line by it (the redesign's PhonePart.State).
+    public var display: String = ""
     public init(kind: MarkKind, title: String, detail: String? = nil, rich: [RichBlock]? = nil, tone: PartTone = .dim, notes: [PartNote] = [],
-                updated: Bool = false, key: String = "", sub: [PlanPart] = []) {
+                updated: Bool = false, key: String = "", sub: [PlanPart] = [], display: String = "") {
         self.kind = kind; self.title = title; self.detail = detail
         self.rich = rich; self.tone = tone; self.notes = notes; self.updated = updated; self.key = key; self.sub = sub
+        self.display = display
     }
 }
 
@@ -150,9 +148,9 @@ public struct TaskCard: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(headline).type(14, .medium, CardInk(onFerb).secondary)
+                Text(headline).phone(.note, CardInk(onFerb).secondary)
                 Spacer()
-                Text(progress).type(14, .medium, CardInk(onFerb).secondary).monospacedDigit()
+                Text(progress).phone(.note, CardInk(onFerb).secondary).monospacedDigit()
             }
             .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 4)
             ForEach(Array(parts.enumerated()), id: \.offset) { i, p in
@@ -160,12 +158,12 @@ public struct TaskCard: View {
                     .background(p.kind == .running ? CardInk(onFerb).fill : .clear, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
             if let status {
-                Text(status).type(13.5, .medium, CardInk(onFerb).secondary).lineLimit(1).padding(.horizontal, 10).padding(.top, 6)
+                Text(status).phone(.note, CardInk(onFerb).secondary).lineLimit(1).padding(.horizontal, 10).padding(.top, 6)
             }
             if footer != nil || !footerLines.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
-                    if let footer { Text(footer).type(14.5, .semibold, CardInk(onFerb).primary) }
-                    ForEach(footerLines, id: \.self) { Text($0).type(13.5, .regular, CardInk(onFerb).secondary) }
+                    if let footer { Text(footer).phone(.label, CardInk(onFerb).primary) }
+                    ForEach(footerLines, id: \.self) { Text($0).phone(.note, CardInk(onFerb).secondary) }
                 }
                 .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 4)
             }
@@ -187,13 +185,13 @@ public struct TaskCard: View {
             Mark(kind: kind)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    Text(title).type(15.5, kind == .waiting ? .regular : .semibold, kind == .waiting ? CardInk(onFerb).faint : CardInk(onFerb).primary)
+                    Text(title).phone(kind == .waiting ? .body : .strong, kind == .waiting ? CardInk(onFerb).faint : CardInk(onFerb).primary)
                     if p.updated {
                         Text("UPDATED").font(.system(size: 10, weight: .bold)).tracking(0.5).foregroundStyle(.white)
                             .padding(.horizontal, 5).background(Color(hex: 0x1F6FEB), in: RoundedRectangle(cornerRadius: 4))
                     }
                 }
-                if let detail = p.detail { Text(detail).type(14, .regular, p.tone.color(onFerb)) }
+                if let detail = p.detail { Text(detail).phone(.note, p.tone.color(onFerb)) }
                 if let rich = p.rich {
                     // the part's own answer as FERB.app's row shows it: rich text, past 8 lines folded to 3
                     let look = RichLook(size: 14.5, ink: CardInk(onFerb).primary, dim: CardInk(onFerb).secondary, link: CardInk(onFerb).link, codeFill: CardInk(onFerb).fill)
@@ -222,68 +220,110 @@ public struct TaskCard: View {
     }
 }
 
-// MARK: Files (MobileScreens.swift PhoneFilesPage)
+// MARK: Files (MobileScreens.swift PhoneFilesPage; the redesign's phonemore.files.transfers)
 
-/// PhoneFilesPage's progress card: what is being sent, how far, and a bar. `value` is the words on the right (the
-/// percentage by default); `note` and `actions` are not from the lab (the app's line under it and its buttons).
+/// How a measured amount stands (Kit+PhoneMore.swift `BarLook`): it greys when paused and turns red when it failed, so
+/// the state reads from across the room.
+public enum BarLook: Sendable { case running, paused, failed, done }
+
+/// Kit+PhoneMore.swift `PaperBar`: a measured amount on white (bytes, files). It glides to each new value and never jumps.
+public struct PaperBar: View {
+    let value: Double
+    var look: BarLook
+    var height: CGFloat
+    public init(value: Double, look: BarLook = .running, height: CGFloat = 6) { self.value = value; self.look = look; self.height = height }
+    public var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(PhoneTone.paperLine)
+                Capsule().fill(fill).frame(width: max(height, geo.size.width * min(max(value, 0), 1)))
+            }
+        }
+        .frame(height: height)
+        .animation(KitMotion.progress, value: value)
+        .animation(KitMotion.quick, value: look)
+        .accessibilityHidden(true)
+    }
+    private var fill: Color {
+        switch look {
+        case .running, .done: return PhoneTone.onPaper
+        case .paused: return PhoneTone.chevron
+        case .failed: return PhoneTone.red
+        }
+    }
+}
+
+/// A transfer's card (phonemore.files.transfers): what is going, how far in words on the right, the bar in its state's
+/// look, the app's line under it and its buttons. `value` is the words on the right (the percentage by default).
 public struct TransferCard<Actions: View>: View {
     let title: String
     let fraction: Double
     var value: String?
     var note: String?
+    var look: BarLook
+    var noteRed: Bool
     var actions: Actions
 
-    public init(title: String, fraction: Double, value: String? = nil, note: String? = nil, @ViewBuilder actions: () -> Actions) {
+    public init(title: String, fraction: Double, value: String? = nil, note: String? = nil, look: BarLook = .running, noteRed: Bool = false,
+                @ViewBuilder actions: () -> Actions) {
         self.title = title
         self.fraction = fraction
         self.value = value
         self.note = note
+        self.look = look
+        self.noteRed = noteRed
         self.actions = actions()
     }
 
     public var body: some View {
-        Card(padding: 18) {
-            HStack {
-                Text(title).type(16, .semibold)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                // done: the bar folds away and a tick stands before the name
+                if look == .done { Tick(size: 13, color: .black).transition(.opacity) }
+                // paused steps back: the title greys and "Paused" does the work
+                Text(title).phone(.strong, look == .paused ? PhoneTone.onPaperDim : .black).lineLimit(2)
                 Spacer()
-                Text(value ?? "\(Int(fraction * 100))%").type(15, .medium, Ink.faint).monospacedDigit()
+                if look != .done { Text(value ?? "\(Int(fraction * 100))%").phone(.note, Ink.faint).monospacedDigit() }
             }
             .accessibilityElement(children: .combine)
-            GeometryReader { g in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Ink.line)
-                    Capsule().fill(Ink.black).frame(width: g.size.width * max(0, min(1, fraction)))
-                }
+            if look != .done { PaperBar(value: fraction, look: look).padding(.top, 12).transition(.opacity) }
+            if let note {
+                Text(note).phone(.note, noteRed ? PhoneTone.red : Ink.detail).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 10)
             }
-            .frame(height: 6)
-            .padding(.top, 10)
-            if let note { Text(note).type(14, .regular, Ink.detail).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8) }
             actions
         }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PhoneTone.paper, in: PhoneRadius.shape(PhoneRadius.card))
     }
 }
 
 public extension TransferCard where Actions == EmptyView {
-    init(title: String, fraction: Double, value: String? = nil, note: String? = nil) {
-        self.init(title: title, fraction: fraction, value: value, note: note, actions: { EmptyView() })
+    init(title: String, fraction: Double, value: String? = nil, note: String? = nil, look: BarLook = .running) {
+        self.init(title: title, fraction: fraction, value: value, note: note, look: look, actions: { EmptyView() })
     }
 }
 
-// MARK: The link (MobileScreens.swift LinkPicture)
+// MARK: The link (Kit+PhoneMore.swift LinkPicture, Kit+Phone.swift LinkPicture)
 
-/// LinkPicture.Kind.
-public enum LinkKind: Sendable { case direct, relay, search }
+/// How the phone reaches the Mac, as the link picture draws it: `search` is not paired yet (the pairing pages);
+/// `connecting` and `reaching` travel a light along the way (a loader, never an error, PHN-750); `offline` keeps the Mac
+/// he paired, dimmed, with an amber mark (never the dashed "not paired yet" outline).
+public enum LinkKind: Sendable { case direct, relay, ownRelay, connecting, offline, search, reaching }
 
-/// Your phone and the Mac side by side, joined by a still line of dots (through the relay when there is one), with
-/// the Mac's name and how it is reached underneath. Nothing moves.
+/// The phone, the way between, and the Mac (the redesign's LinkPicture): the way is solid dots when direct, broken by a
+/// cloud on the shared relay and a server on his own; while connecting one dot travels along it. The Mac's name and how
+/// it is reached underneath.
 public struct LinkPicture: View {
     @Environment(\.skyInk) private var ink
+    @Environment(\.ferbSurface) private var surface
     public typealias Kind = LinkKind
     let kind: Kind
     var macName = "MacBook Pro"
-    /// Not from the lab: the words under the name when the app has its own (its own relay, a Mac it can't reach).
+    /// The words under the name when the app has its own (its own relay, a Mac it can't reach).
     var status: String?
-    /// Not from the lab: the name to show instead of the lab's ("Your Mac" while searching).
+    /// The name to show instead (\"Your Mac\" while not paired).
     var name: String?
     var onClick: (() -> Void)?
 
@@ -295,29 +335,27 @@ public struct LinkPicture: View {
         self.onClick = onClick
     }
 
+    private var dim: Color { ink.low.opacity(ink.low == .black ? 0.62 : 0.72) }
+    private var moving: Bool { kind == .connecting || kind == .reaching }
+
     public var body: some View {
-        VStack(spacing: 18) {
-            HStack(spacing: 14) {
-                disc("iphone", size: 58, white: false)
-                dots
-                if kind == .relay {
-                    Image(systemName: "cloud").font(.system(size: 15, weight: .medium)).foregroundStyle(.white)
-                        .frame(width: 38, height: 38).background(Ink.black, in: Circle())
-                    dots
-                }
-                if kind == .search {
-                    Image(systemName: "laptopcomputer").font(.system(size: 26)).foregroundStyle(ink.low)
-                        .frame(width: 76, height: 76)
-                        .overlay(Circle().strokeBorder(ink.low, style: StrokeStyle(lineWidth: 1.5, dash: [4, 5])))
-                } else {
-                    disc("laptopcomputer", size: 76, white: true)
-                }
+        VStack(spacing: 14) {
+            HStack(spacing: 10) {
+                Image(systemName: "iphone").font(.system(size: 22, weight: .medium)).foregroundStyle(.white)
+                    .frame(width: 56, height: 56)
+                    .background(surface, in: Circle())
+                    .shadow(color: .white.opacity(ink.low == .black ? 0 : 0.10), radius: 10)
+                way
+                mac
             }
             .accessibilityHidden(true)
-            VStack(spacing: 4) {
-                Text(name ?? (kind == .search ? "Your Mac" : macName)).type(24, .semibold, ink.low)
-                Text(status ?? (kind == .search ? "Not paired yet" : kind == .relay ? "Through the shared relay" : "Connected directly"))
-                    .type(15.5, .medium, ink.low)
+            VStack(spacing: 3) {
+                Text(name ?? (kind == .search || kind == .reaching ? "Your Mac" : macName)).phone(.heading, ink.low)
+                HStack(spacing: 7) {
+                    if moving { Spin(size: 12, color: dim) }
+                    Text(status ?? defaultStatus).phone(.label, dim).multilineTextAlignment(.center)
+                }
+                .padding(.horizontal, 24)
             }
             .accessibilityElement(children: .combine)
         }
@@ -325,24 +363,81 @@ public struct LinkPicture: View {
         .pressable(onClick)
     }
 
-    private var dots: some View {
-        HStack(spacing: 6) {
-            ForEach(0..<(kind == .relay ? 3 : 6), id: \.self) { _ in Circle().fill(ink.low).frame(width: 4, height: 4) }
+    private var defaultStatus: String {
+        switch kind {
+        case .search, .reaching: return "Not paired yet"
+        case .relay: return "Through the shared relay"
+        case .ownRelay: return "Through your own relay"
+        case .connecting: return "Connecting to your Mac…"
+        case .offline: return "Can’t reach your Mac"
+        case .direct: return "Connected directly"
         }
     }
 
-    private func disc(_ symbol: String, size: CGFloat, white: Bool) -> some View {
-        Image(systemName: symbol).font(.system(size: size * 0.4)).foregroundStyle(white ? Ink.black : Ink.white)
-            .frame(width: size, height: size).background(white ? Ink.white : Ink.black, in: Circle())
+    @ViewBuilder private var mac: some View {
+        switch kind {
+        case .search, .reaching:
+            Image(systemName: "laptopcomputer").font(.system(size: 28, weight: .medium)).foregroundStyle(dim)
+                .frame(width: 74, height: 74)
+                .overlay(Circle().strokeBorder(dim, style: StrokeStyle(lineWidth: 1.5, dash: [4, 5])))
+        case .offline:
+            Image(systemName: "laptopcomputer").font(.system(size: 28, weight: .medium)).foregroundStyle(.black.opacity(0.45))
+                .frame(width: 74, height: 74)
+                .background(Color.white.opacity(0.55), in: Circle())
+                .overlay(alignment: .topTrailing) {
+                    Text("!").font(.system(size: 13, weight: .heavy)).foregroundStyle(.black)
+                        .frame(width: 22, height: 22).background(PhoneTone.amber, in: Circle())
+                        .overlay(Circle().stroke(surface, lineWidth: 2.5))
+                }
+        default:
+            Image(systemName: "laptopcomputer").font(.system(size: 28, weight: .medium)).foregroundStyle(.black)
+                .frame(width: 74, height: 74)
+                .background(Color.white, in: Circle())
+        }
+    }
+
+    @ViewBuilder private var way: some View {
+        switch kind {
+        case .relay, .ownRelay:
+            HStack(spacing: 6) {
+                dotRow(3)
+                Image(systemName: kind == .relay ? "cloud.fill" : "server.rack")
+                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 36, height: 36).background(surface, in: Circle())
+                dotRow(3)
+            }
+        case .connecting, .reaching:
+            MotionClock { t in
+                let lit = Int((t / 0.22).truncatingRemainder(dividingBy: 8)) - 1
+                HStack(spacing: 7) {
+                    ForEach(0..<6, id: \.self) { index in
+                        Circle().fill(ink.low.opacity(index == lit ? 1 : 0.35)).frame(width: 5, height: 5)
+                    }
+                }
+            }
+        case .offline, .search:
+            HStack(spacing: 7) {
+                ForEach(0..<6, id: \.self) { _ in Circle().fill(ink.low.opacity(0.25)).frame(width: 5, height: 5) }
+            }
+        case .direct:
+            dotRow(6)
+        }
+    }
+
+    private func dotRow(_ count: Int) -> some View {
+        HStack(spacing: 7) {
+            ForEach(0..<count, id: \.self) { _ in Circle().fill(ink.low.opacity(0.85)).frame(width: 5, height: 5) }
+        }
     }
 }
 
-// MARK: Pairing (MobileScreens.swift PairPage, CodesPage)
+// MARK: Pairing (Kit+Phone.swift PairingCode, PairStep, SmallAction)
 
-/// CodesPage's code: three pairs of digits in grey squares, fixed-width so the pairs line up. The digits are drawn
-/// black: the lab leaves their colour to the colour scheme (its dark stage would draw them white on light grey).
+/// The six digits both screens show, in three pairs, large in their own boxes. They are compared, never typed. On FERB's
+/// dark surface (`onFerb`) the boxes are its quiet fill and the digits white.
 public struct PairingCode: View {
     let code: String
+    @Environment(\.onFerb) private var onFerb
     public init(_ code: String) { self.code = code }
 
     public var body: some View {
@@ -350,8 +445,10 @@ public struct PairingCode: View {
         let pairs = stride(from: 0, to: digits.count, by: 2).map { String(digits[$0..<min($0 + 2, digits.count)]) }
         HStack(spacing: 10) {
             ForEach(Array(pairs.enumerated()), id: \.offset) { _, pair in
-                Text(pair).font(.system(size: 42, weight: .semibold)).monospacedDigit().foregroundStyle(Ink.black)
-                    .frame(width: 86, height: 86).background(Ink.fill, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                Text(pair).font(.system(size: PhoneInk.greeting.size, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(onFerb ? Ink.white : Ink.black)
+                    .frame(width: 84, height: 84)
+                    .background(onFerb ? PhoneTone.ferbFill : PhoneTone.paperFill, in: PhoneRadius.shape(PhoneRadius.inner))
             }
         }
         .frame(maxWidth: .infinity)
@@ -360,21 +457,24 @@ public struct PairingCode: View {
     }
 }
 
-/// PairPage.step: a numbered step.
+/// A numbered step on the pairing page.
 public struct PairStep: View {
     let number: Int
     let text: String
     public init(_ number: Int, _ text: String) { self.number = number; self.text = text }
     public var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text("\(number)").type(13, .bold).frame(width: 26, height: 26).background(Ink.fill, in: Circle())
-            Text(text).type(15.5, .regular).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            Text("\(number)").font(PhoneInk.caption.font.weight(.bold)).foregroundStyle(.black)
+                .frame(width: 26, height: 26).background(PhoneTone.paperFill, in: Circle())
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 8 }
+            Text(text).phone(.body, .black).fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }
 }
 
-/// PairPage.action: a small labelled way out under the main button.
+/// A small action under a white card's main button (Kit+Phone.swift `SmallAction`): a symbol over its name. All of them
+/// share one baseline.
 public struct PairAction: View {
     let symbol: String
     let title: String
@@ -382,30 +482,31 @@ public struct PairAction: View {
     public init(symbol: String, title: String, onClick: (() -> Void)? = nil) { self.symbol = symbol; self.title = title; self.onClick = onClick }
     public var body: some View {
         VStack(spacing: 6) {
-            Image(systemName: symbol).font(.system(size: 20))
-            Text(title).type(13.5, .medium, Ink.detail)
+            Image(systemName: symbol).font(.system(size: 19, weight: .medium)).frame(height: 22)
+            Text(title).phone(.caption, PhoneTone.onPaperDim)
         }
         .foregroundStyle(.black)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, minHeight: 56)
+        .contentShape(Rectangle())
         .pressable(onClick)
     }
 }
 
-// MARK: Questions (MobileScreens.swift QuestionSheet, SecretSheet, RelaySheet; Conversation.swift CartSheet)
+// MARK: Questions
 
-/// QuestionSheet's command: the exact thing, on black, in a fixed-width face.
+/// The exact thing a question is about, in a fixed-width face (GATE-513): on a sheet, on black.
 public struct ExactCommand: View {
     let command: String
     public init(_ command: String) { self.command = command }
     public var body: some View {
         Text(command)
-            .font(.system(size: 15, design: .monospaced)).foregroundStyle(.white)
-            .padding(15).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Ink.black, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .font(.system(size: 13, design: .monospaced)).foregroundStyle(.white)
+            .padding(.horizontal, 12).padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Ink.black, in: PhoneRadius.shape(PhoneRadius.chip))
     }
 }
 
-/// Conversation.swift CartSheet's item: the exact thing, on black, with its price.
+/// The exact thing on black, with its price.
 public struct ExactItem: View {
     let title: String
     let detail: String
@@ -414,47 +515,50 @@ public struct ExactItem: View {
     public var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).type(16, .semibold, .white)
-                Text(detail).type(14, .regular, Ink.onDark)
+                Text(title).phone(.strong, .white)
+                Text(detail).phone(.note, Ink.onDark)
             }
             Spacer()
-            Text(value).type(20, .semibold, .white)
+            Text(value).phone(.heading, .white)
         }
         .padding(15)
-        .background(Ink.black, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Ink.black, in: PhoneRadius.shape(PhoneRadius.chip))
         .accessibilityElement(children: .combine)
     }
 }
 
-/// QuestionSheet's line under the exact thing: what Yes will ask for (Android's FingerprintNote).
+/// What a Yes will ask for (Android's FingerprintNote): the phone's own unlock, with its symbol.
 public struct BiometricNote: View {
     var text = "Yes asks for Face ID."
     var symbol = "faceid"
+    @Environment(\.onFerb) private var onFerb
     public init(_ text: String = "Yes asks for Face ID.", symbol: String = "faceid") { self.text = text; self.symbol = symbol }
     public var body: some View {
         HStack(spacing: 6) {
             Image(systemName: symbol)
             Text(text)
         }
-        .type(14, .regular, Ink.detail)
+        .phone(.note, onFerb ? CardTint.asking.phoneInkDim : Ink.detail)
         .accessibilityElement(children: .combine)
     }
 }
 
-/// SecretSheet's boxes: `filled` of them hold a dot and the next one is ringed with the caret. The digits themselves
-/// are never drawn.
+/// A private code's boxes: `filled` of them hold a dot and the next one is ringed with the caret. The digits themselves
+/// are never drawn. In FERB's question box (`onFerb`) they are the card's white ink on quiet washes.
 public struct SecretCodeBoxes: View {
     let filled: Int
     var length = 6
+    @Environment(\.onFerb) private var onFerb
     public init(filled: Int, length: Int = 6) { self.filled = filled; self.length = length }
     public var body: some View {
+        let ink: Color = onFerb ? .white : .black
         HStack(spacing: 8) {
             ForEach(0..<length, id: \.self) { i in
                 ZStack {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(i == filled ? Ink.white : Ink.fill)
-                        .overlay { if i == filled { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.black, lineWidth: 2.5) } }
-                    if i < filled { Circle().fill(.black).frame(width: 11, height: 11) }
-                    if i == filled { Rectangle().fill(.black).frame(width: 2, height: 22) }
+                    PhoneRadius.shape(PhoneRadius.chip).fill(onFerb ? Color.white.opacity(i == filled ? 0.2 : 0.1) : (i == filled ? Ink.white : Ink.fill))
+                        .overlay { if i == filled { PhoneRadius.shape(PhoneRadius.chip).strokeBorder(ink, lineWidth: 2) } }
+                    if i < filled { Circle().fill(ink).frame(width: 11, height: 11) }
+                    if i == filled { Rectangle().fill(ink).frame(width: 2, height: 22) }
                 }
                 .frame(height: 54)
             }
@@ -464,11 +568,12 @@ public struct SecretCodeBoxes: View {
     }
 }
 
-/// SecretSheet's keypad: digits with their letters on white keys over a grey ground. `onKey` gets "0" to "9" and
-/// "⌫" for delete.
+/// A private code's keypad: digits with their letters. On a sheet, white keys over iOS's grey; in FERB's question box
+/// (`onFerb`), the card's white ink on quiet washes, so it belongs to the box (phonechat.question.private).
 public struct SecretKeypad: View {
     var bottomInset: CGFloat = PhoneInsets.lab.bottom
     var onKey: ((String) -> Void)?
+    @Environment(\.onFerb) private var onFerb
     private let keys: [(String, String)] = [("1", ""), ("2", "ABC"), ("3", "DEF"), ("4", "GHI"), ("5", "JKL"), ("6", "MNO"),
                                             ("7", "PQRS"), ("8", "TUV"), ("9", "WXYZ"), ("", ""), ("0", ""), ("⌫", "")]
 
@@ -478,6 +583,7 @@ public struct SecretKeypad: View {
     }
 
     public var body: some View {
+        let ink: Color = onFerb ? .white : .black
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 3), spacing: 7) {
             ForEach(keys.indices, id: \.self) { i in
                 let key = keys[i]
@@ -485,35 +591,44 @@ public struct SecretKeypad: View {
                     if key.0 == "⌫" { Image(systemName: "delete.left").font(.system(size: 20)) }
                     else {
                         Text(key.0).font(.system(size: 25))
-                        if !key.1.isEmpty { Text(key.1).font(.system(size: 9, weight: .bold)).tracking(1.6).foregroundStyle(Ink.detail) }
+                        if !key.1.isEmpty {
+                            Text(key.1).font(.system(size: 9, weight: .bold)).tracking(1.6)
+                                .foregroundStyle(onFerb ? CardTint.asking.phoneInkDim : Ink.detail)
+                        }
                     }
                 }
-                .foregroundStyle(.black)
+                .foregroundStyle(ink)
                 .frame(maxWidth: .infinity).frame(height: 50)
-                .background { if !key.0.isEmpty, key.0 != "⌫" { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white) } }
+                .background {
+                    if !key.0.isEmpty, key.0 != "⌫" {
+                        PhoneRadius.shape(PhoneRadius.chip).fill(onFerb ? Color.white.opacity(0.12) : .white)
+                    }
+                }
                 .pressable(key.0.isEmpty ? nil : onKey.map { f in { f(key.0) } }, label: key.0 == "⌫" ? "Delete" : nil)
             }
         }
-        .padding(.horizontal, 6).padding(.top, 8).padding(.bottom, bottomInset + 10)
-        .background(LabColors.keypad)
+        .padding(.horizontal, onFerb ? 0 : 6).padding(.top, onFerb ? 0 : 8).padding(.bottom, onFerb ? 0 : bottomInset + 10)
+        .background(onFerb ? Color.clear : LabColors.keypad)
     }
 }
 
-/// RelaySheet's and ProfileSheet's head: a title, and the close button.
+/// A sheet's head (Phone.swift `PhoneSheet`'s title): the title, and a close button only where a page asks for one (the
+/// redesign's sheets close by their grabber, a drag down or a tap on the dimmed page).
 public struct SheetTitle: View {
     let title: String
     var onClose: (() -> Void)?
-    var showsClose = true
-    public init(_ title: String, showsClose: Bool = true, onClose: (() -> Void)? = nil) {
+    var showsClose = false
+    public init(_ title: String, showsClose: Bool = false, onClose: (() -> Void)? = nil) {
         self.title = title
         self.showsClose = showsClose
         self.onClose = onClose
     }
     public var body: some View {
         HStack(alignment: .top) {
-            Text(title).type(22, .semibold).accessibilityAddTraits(.isHeader)
+            Text(title).phone(.title, .black).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             Spacer()
             if showsClose { CloseButton(onClick: onClose) }
         }
+        .padding(.bottom, 4)
     }
 }

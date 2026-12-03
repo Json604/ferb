@@ -82,10 +82,10 @@ final class MenuBarIconTests: XCTestCase {
         }
     }
 
-    /// Paused, stopped and not running quiet the mark: the letter fades, the tile becomes its outline; the state's
-    /// own shape stays at full strength so it still reads.
-    // decision: APP-961
-    func testPausedStoppedAndNotRunningQuietTheMarkButNotTheDot() {
+    /// Paused, stopped and not running quiet the mark: the letter and its state's shape fade together (the redesign's
+    /// menu bar icon, T-1369), the tile becomes its outline; the state's own shape still differs from every other.
+    // decision: APP-961, APP-1161
+    func testPausedStoppedAndNotRunningQuietTheWholeMark() {
         for state in Self.states {
             let dimmed = state == .paused || state == .stopped || state == .notRunning
             XCTAssertEqual(state.mark.dimmed, dimmed)
@@ -93,10 +93,12 @@ final class MenuBarIconTests: XCTestCase {
             let stem = letter.row(atPoint: 9, scale: 2).max() ?? 0
             if dimmed {
                 XCTAssertEqual(Double(stem) / 255, Double(MenuBarIcon.dimmedAlpha), accuracy: 0.01, "\(state)")
+                XCTAssertEqual(Double(letter.maxAlpha) / 255, Double(MenuBarIcon.dimmedAlpha), accuracy: 0.01,
+                               "\(state): the state's shape is as quiet as the letter")
             } else {
                 XCTAssertEqual(stem, 255, "\(state)")
+                XCTAssertEqual(letter.maxAlpha, 255, "\(state)")
             }
-            XCTAssertEqual(letter.maxAlpha, 255, "\(state): the dot is drawn at full strength")
             // Inside the tile, left of the f: filled, or empty within the outline.
             let tile = Pixels(MenuBarIcon.bitmap(state.mark, scale: 2, style: .tile))
             XCTAssertEqual(tile.alpha(7, tile.height - 1 - 18), dimmed ? 0 : 255, "\(state)")
@@ -125,6 +127,41 @@ final class MenuBarIconTests: XCTestCase {
         XCTAssertEqual(ours.minY, theirs.minY, accuracy: 0.5, "the dot's bottom against theirs")
         XCTAssertEqual(MenuBarIcon.stemWidth(.letter, scale: 2), 3)
         XCTAssertEqual(MenuBarIcon.stemWidth(.letter, scale: 1), 3)
+    }
+
+    /// With the pill hidden in window mode the dot alone takes the pill's colour, in FERB's own lamps (APP-747 as the
+    /// redesign draws it): the letter keeps the bar's ink, so the image isn't a template; needing you is amber, as on
+    /// the camera edge and the pill, and red is kept for FERB not running.
+    // decision: APP-747, APP-1161
+    func testThePillHiddenColourIsTheDotsAlone() throws {
+        XCTAssertEqual(MenuBarState.needsYou(1).dotTint(phase: .attention, pillHidden: true), .amber)
+        XCTAssertEqual(MenuBarState.working(2).dotTint(phase: .working, pillHidden: true), .amber)
+        XCTAssertEqual(MenuBarState.ready.dotTint(phase: .result, pillHidden: true), .green)
+        XCTAssertEqual(MenuBarState.notRunning.dotTint(phase: .ready, pillHidden: true), .red)
+        XCTAssertNil(MenuBarState.working(2).dotTint(phase: .working, pillHidden: false), "the pill shows: no colour")
+        XCTAssertNil(MenuBarState.ready.dotTint(phase: .ready, pillHidden: true))
+        XCTAssertTrue(MenuBarIcon.image(for: .working(1), tint: nil).isTemplate)
+        let tinted = MenuBarIcon.image(for: .working(1), tint: .amber)
+        XCTAssertFalse(tinted.isTemplate)
+        XCTAssertEqual(tinted.accessibilityDescription, MenuBarState.working(1).statusLine)
+        let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 36, pixelsHigh: 36,
+                                                 bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                 colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        rep.size = MenuBarIcon.size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance {
+            tinted.draw(in: NSRect(origin: .zero, size: MenuBarIcon.size))
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        // the stem (left half) is the bar's light ink; the dot (right half) is amber: red well above blue
+        func colour(_ x: Int, _ y: Int) -> NSColor? { rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) }
+        let stem = (0..<18).compactMap { colour($0, 36 - 18) }.filter { $0.alphaComponent > 0.5 }
+        XCTAssertFalse(stem.isEmpty)
+        XCTAssertTrue(stem.allSatisfy { abs($0.redComponent - $0.blueComponent) < 0.1 }, "the letter is neutral")
+        let dot = (18..<36).flatMap { x in (18..<36).compactMap { colour(x, $0) } }.filter { $0.alphaComponent > 0.9 }
+        XCTAssertFalse(dot.isEmpty)
+        XCTAssertTrue(dot.allSatisfy { $0.redComponent - $0.blueComponent > 0.3 }, "the dot is amber")
     }
 
     /// The image the status item gets draws, at a Retina bar's scale, exactly what the bitmap tests read.

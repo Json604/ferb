@@ -62,10 +62,17 @@ public enum OwnerAlerts {
     /// planning preview (APP-624). Counted only while the chat shows, the stack is closed and the pointer is off it.
     public static let toastSeconds: Double = 6
 
-    /// An alert that needs the owner (APP-1109): one with a button (a phone asking to pair) or an update that asks
-    /// first. It never leaves by itself; he puts it away or acts.
+    /// An alert that needs the owner (APP-1109): one with a button (a phone asking to pair; the fix beside an update
+    /// FERB couldn't install or a program that isn't FERB, APP-1165) or an update that asks first. It never leaves by
+    /// itself; he puts it away or acts.
     public static func needsOwner(_ alert: OwnerAlert) -> Bool {
-        alert.card != nil || alert.id.hasPrefix("update-ask-")
+        alert.card != nil || alert.id.hasPrefix("update-ask-") || hasFix(alert)
+    }
+
+    /// The alerts whose toast offers their fix as a button (APP-1165; ChatBody's AlertToastView draws them): Try Again
+    /// for an update FERB couldn't install, Download FERB… when the program at the other end isn't FERB.
+    public static func hasFix(_ alert: OwnerAlert) -> Bool {
+        alert.id.hasPrefix(UpdatePlan.installFailedID) || alert.id == XPCCutover.notFERBAlertID
     }
 
     /// The toast shown while the stack is closed: the newest alert.

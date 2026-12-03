@@ -70,10 +70,10 @@ final class PlaygroundAppReview: PlayHost {
         window = FERBWindowController(store: FERBWindowStore(rpc: services.daemon), actions: actions)
         coordinator.onSetUp = replayIntro
         coordinator.hasWindow = true
-        coordinator.onOpenWindow = { [weak self] in self?.show(.tasks) }
+        coordinator.onOpenWindow = { [weak self] in self?.show(.today) }
         coordinator.onOpenSettings = { [weak self] in self?.show(.settings) }
         coordinator.model.onOpenMemory = { [weak self] source in self?.window.showMemory(importedFrom: source) }
-        coordinator.model.onOpenPhone = { [weak self] in self?.window.show(.settings, tab: .phone) }
+        coordinator.model.onOpenPhone = { [weak self] in self?.window.show(.phone) }
         coordinator.onInstallUpdate = { [weak updates] in updates?.install() }
     }
 
@@ -128,7 +128,7 @@ final class PlaygroundAppReview: PlayHost {
 
     func openNotch() { coordinator.showFromMenu() }
     func closeNotch() { coordinator.model.collapse() }
-    func showSettings(_ tab: SettingsTab) { window.show(.settings, tab: tab) }
+    func showSettings(_ tab: SettingsTab) { window.show(tab) }
     func closeSettings() { window.window?.orderOut(nil) }
     func setChatHost(_ host: ChatHost) { UserDefaults.standard.set(host.rawValue, forKey: ChatHost.defaultsKey) }
     func setHidePill(_ on: Bool) { UserDefaults.standard.set(on, forKey: ChatHost.hidePillKey) }

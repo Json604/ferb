@@ -1147,3 +1147,14 @@ why = "Live probe 2026-12-02, second run: 11 needless questions (R05, R15, W16, 
 paths = ["engine/runtime/orchestrator/prompts/concierge.md", "engine/crates/ferb-gateway/src/catalog_additions.json", "engine/crates/ferb-supervisor/src/flow/turn/front_door.rs"]
 evidence = "Measured sizes: front_door_input fixed part 21,855 -> 22,348 o200k tokens, fixed_part 56,599 -> 58,365 characters; guards updated (journal 352)."
 untestable = "Prompt text: TEST-500 keeps no wording tests; the owner's live check LIVE-1260 shows it."
+
+[PRM-405]
+title = "A file listed in the report's artifacts is delivered in this chat; worker and checker are told"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "For PRM-313, ORCH-719. worker.md's artifacts field and one verifier.md bullet under judging the owner's outcome say that FERB shows each file in the report's artifacts to the owner in this chat, as a file he can open on the Mac or download on his phone, so a file asked for \"here\" is sent by listing it (the checker: delivered once it exists and is listed). Every runtime reads both files; nothing else changes."
+why = "Live 2026-12-03 task f6c9dc5e (\"send me that doc here in chat\"): the checker found no send action in this chat and the retry failed with \"this chat has no file-attachment action\", above the file's chip, which the owner downloaded on his phone (journal 359)."
+paths = ["engine/runtime/orchestrator/prompts/worker.md", "engine/runtime/orchestrator/prompts/verifier.md", "engine/fixtures/catalog/prompt_changes.json"]
+evidence = "ferb-supervisor tests/action_routes.rs a_file_asked_for_here_and_listed_in_artifacts_is_done_with_its_card (each role's instructions carry the change's text; the task ends done with the file card)."
+untestable = "The models' behaviour: TEST-500 keeps exact prompt text out of offline tests; a replay of the case or the owner's live check shows it."

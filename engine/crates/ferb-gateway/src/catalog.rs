@@ -146,17 +146,20 @@ pub fn changes_shift(tools: &[String]) -> i64 {
         .sum()
 }
 
-fn changed(e: &mut Entry) {
-    for c in changes().iter().filter(|c| c.tool == e.name) {
+/// A frozen tool's deliberate changes, on its description and on its schema as listed (what the gateway adds still in
+/// it, so a change may add a tool's first own property in front of `why`: HAND-734's `installed`); `schema` is the
+/// listed one, the gateway's own properties taken out after.
+fn changed(name: &str, description: &mut String, schema: &mut Value) {
+    for c in changes().iter().filter(|c| c.tool == name) {
         match c.part.as_str() {
             "description" => {
-                assert!(e.description.contains(&c.old), "{}: {}", c.decision, c.tool);
-                e.description = e.description.replacen(&c.old, &c.new, 1);
+                assert!(description.contains(&c.old), "{}: {}", c.decision, c.tool);
+                *description = description.replacen(&c.old, &c.new, 1);
             }
             "input_schema" => {
-                let text = ferb_py::json::dumps(&e.schema);
+                let text = ferb_py::json::dumps(schema);
                 assert!(text.contains(&c.old), "{}: {}", c.decision, c.tool);
-                e.schema = serde_json::from_str(&text.replacen(&c.old, &c.new, 1))
+                *schema = serde_json::from_str(&text.replacen(&c.old, &c.new, 1))
                     .expect("a changed schema is JSON");
             }
             _ => {}
@@ -269,7 +272,10 @@ fn strings(v: &Value) -> BTreeSet<String> {
 }
 
 fn entry_of(t: &Value) -> Entry {
+    let name = t["name"].as_str().unwrap_or_default();
+    let mut description = t["description"].as_str().unwrap_or_default().to_string();
     let mut schema = t["input_schema"].clone();
+    changed(name, &mut description, &mut schema);
     let added = strings(&t["added_by_gateway"]);
     if let Some(Value::Object(props)) = schema.get_mut("properties") {
         for key in &added {
@@ -277,8 +283,8 @@ fn entry_of(t: &Value) -> Entry {
         }
     }
     Entry {
-        name: t["name"].as_str().unwrap_or_default().to_string(),
-        description: t["description"].as_str().unwrap_or_default().to_string(),
+        name: name.to_string(),
+        description,
         schema,
         scopes: strings(&t["scopes"]),
         identities: strings(&t["identities"]),
@@ -306,7 +312,6 @@ impl Catalog {
             .map(entry_of)
             .filter(|e| !is_removed(&e.name))
             .collect();
-        entries.iter_mut().for_each(changed);
         let extra: Value = serde_json::from_str(ADDITIONS_JSON).expect("the additions are JSON");
         let mut additions = Vec::new();
         for t in extra["tools"].as_array().expect("tools is a list") {

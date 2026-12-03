@@ -3880,6 +3880,13 @@ impl Gateway {
             (needs, deletes)
         };
         c.file_sent = file_sent;
+        // decision: HAND-733 — a file tool's permanent delete of exact items asks once for all of them
+        let for_good = self.for_good_items(c);
+        let deletes = if for_good.is_some() {
+            Vec::new()
+        } else {
+            deletes
+        };
         for (path, path_sources) in deletes {
             let real =
                 ferb_fs::files::real_path(&path, &self.d.roots.workspace, &self.d.roots.home)
@@ -3914,6 +3921,13 @@ impl Gateway {
                         .get("path")
                         .is_some_and(|p| !p.is_empty() && self.made_here(&root, p)))
             });
+        }
+        if let Some(items) = for_good {
+            needs.retain(|n| n.rule != "floor:delete_permanent");
+            match self.for_good_need(c, &items).await? {
+                Ok(n) => needs.push(n),
+                Err(refused) => return Ok(Err(refused)),
+            }
         }
         // decision: ORCH-676 — before a send or submit on a page, the file going out isn't the one the owner named
         if let Some(n) = self.not_named(c, &root)? {
@@ -3991,7 +4005,88 @@ fn owner_parts(payload: &str, segments: &[carried::Segment]) -> Vec<(BTreeSet<St
     out
 }
 
+/// HAND-733: why an item fs.delete names couldn't be counted before the question, as the worker's error: macOS's
+/// refusal with the Full Disk Access fix (APP-1165's `needs_permission`, the one a blocked line offers), else what FERB
+/// couldn't read. Nothing was deleted and the owner wasn't asked.
+fn uncounted(item: &str, counted: &Map<String, Value>) -> Map<String, Value> {
+    if counted
+        .get("needs_full_disk_access")
+        .is_some_and(ferb_py::value::truthy)
+    {
+        return obj(json!({
+            "code": "needs_permission",
+            "permission": "Full Disk Access",
+            "error": format!(
+                "macOS keeps {item} closed to FERB until FERB has Full Disk Access, so FERB couldn't see what \
+                 deleting it would remove; nothing was deleted and the owner wasn't asked"
+            ),
+            "detail": "ask the owner to turn on Full Disk Access for FERB in System Settings → Privacy & Security → \
+                       Full Disk Access, then try again",
+        }));
+    }
+    let first = counted
+        .get("errors")
+        .and_then(Value::as_array)
+        .and_then(|e| e.first())
+        .map(ferb_py::value::py_str)
+        .unwrap_or_default();
+    let why = if first.is_empty() {
+        String::new()
+    } else {
+        format!(" ({first})")
+    };
+    obj(json!({"error": format!(
+        "FERB couldn't read everything inside {item} to show the owner what deleting it removes{why}; nothing was \
+         deleted and the owner wasn't asked: name the items inside it that FERB can read"
+    )}))
+}
+
 impl Gateway {
+    /// HAND-733: the items a call deletes for good when its tool describes itself as a permanent delete of the files its
+    /// facts list (fs.delete): each item itself as the tool names it (its folder resolved, its last part not followed).
+    /// None for every other call.
+    fn for_good_items(&self, c: &Call) -> Option<Vec<String>> {
+        if c.spec.kind != Kind::DELETE_PERMANENT {
+            return None;
+        }
+        let f = c.facts()?;
+        if f.deletes.is_empty() {
+            return None;
+        }
+        let (ws, home) = (&self.d.roots.workspace, &self.d.roots.home);
+        Some(
+            f.deletes
+                .iter()
+                .map(|p| ferb_fs::files::link_path(p, ws, home).unwrap_or_else(|_| p.clone()))
+                .collect(),
+        )
+    }
+
+    /// HAND-733: the one question for `items` (rule 5: permanent deletion, always asked; GATE-207: never routine), with
+    /// each item counted from metadata first. An item that isn't there, or one FERB can't count in full (a protected
+    /// folder inside it, a folder it can't read), is the worker's error before anything is asked.
+    async fn for_good_need(
+        &self,
+        c: &Call,
+        items: &[String],
+    ) -> R<Result<Need, Map<String, Value>>> {
+        let mut counts = Vec::new();
+        for item in items {
+            if !ferb_fs::pypath::lexists(item) {
+                return Ok(Err(obj(
+                    json!({"error": format!("{item} does not exist; nothing was deleted and the owner wasn't asked")}),
+                )));
+            }
+            let closed = self.path_closed(&c.name, &BTreeSet::new());
+            let counted = c.cancel.guard(self.d.usage.count(item, closed)).await?;
+            if !counted.get("complete").is_some_and(ferb_py::value::truthy) {
+                return Ok(Err(uncounted(item, &counted)));
+            }
+            counts.push(counted);
+        }
+        Ok(Ok(confirm::delete_for_good(items, &counts)))
+    }
+
     /// `_made_here` (GATE-539).
     fn made_here(&self, root: &str, path: &str) -> bool {
         let Some(made) = &self.d.made_in_tree else {

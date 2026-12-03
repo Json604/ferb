@@ -1,6 +1,7 @@
 import AppKit
 import OSLog
 import SwiftUI
+import FerbKit
 
 /// Keep the profile glyph outside NSPopUpButton/SwiftUI Menu's intrinsic layout.
 /// Lazy menu creation must never change the header's width or image position.
@@ -25,7 +26,7 @@ struct ProfileMenuButton: NSViewRepresentable {
             .withSymbolConfiguration(.init(pointSize: 18, weight: .regular))
         button.image?.size = NSSize(width: 18, height: 18)
         button.alternateImage = button.image   // a press keeps the glyph (momentaryChange shows the alternate image)
-        button.contentTintColor = .white.withAlphaComponent(0.65)
+        button.contentTintColor = NSColor(Tone.textDim)      // the kit's dim ink (NotchControls)
         button.focusRingType = .none
         button.toolTip = "Profile and options"
         button.setAccessibilityLabel("Profile and options")

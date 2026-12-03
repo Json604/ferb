@@ -59,8 +59,8 @@ fun rememberConnection(vm: FerbViewModel, ui: UiState): Connection {
 
 /**
  * The connection sheet: the Mac's name, the state, the path and (on the shared relay) what works there, the link's own
- * words for why it can't connect, Try again while not connected, and the Mac tab for the rest (which keeps the relay
- * settings and the rest of what it already shows).
+ * words for what would let it connect, Try again while not connected, and the Mac tab for the rest (which keeps the
+ * relay settings and the rest of what it already shows).
  */
 @Composable
 fun ConnectionSheetFor(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, close: () -> Unit) {
@@ -71,7 +71,8 @@ fun ConnectionSheetFor(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, clos
         mark = mark,
         state = linkStateWords(mark),
         path = linkPathWords(mark),
-        reason = if (mark == LinkMark.UNREACHABLE) ui.link?.problem?.detail else null,
+        // what would bring the Mac back ("Open FERB on the Mac"), never the link's raw reason in brackets (ORCH-789)
+        reason = if (mark == LinkMark.UNREACHABLE) ui.link?.problem?.allow?.takeIf { it.isNotBlank() } else null,
         relay = if (mark == LinkMark.SHARED_RELAY) labRelay else null,
         tryAgain = if (online) null else stringResource(R.string.try_again),
         onTryAgain = { vm.retryLink() },

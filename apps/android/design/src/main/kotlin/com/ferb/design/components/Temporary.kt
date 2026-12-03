@@ -46,6 +46,8 @@ data class TemporaryToggle(
     val busy: Boolean = false,
     /** The folded bar's menu button's words (PHN-820): the app's "More". */
     val more: String = "More",
+    /** The folded menu's second line under [label]: what a temporary chat does, or that it is on. */
+    val detail: String? = null,
     val onClick: () -> Unit,
 )
 
@@ -91,17 +93,37 @@ private fun DrawScope.dashedBubble(ink: Color, fill: Color?, width: Float, dash:
         pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash[0] * unit, dash[1] * unit))))
 }
 
-/** The dashed bubble at [size]: off, a white dashed outline; [on], black dashes over a faint black fill (on white). */
+/**
+ * The temporary chat's dashed bubble (the lab's DashedBubble, PHN-819): a 20 by 16 bubble with round corners of 7 (2 at
+ * its lower left, where a bubble's tail would be), drawn in dashes of 3 and 3.2 with a 1.6 line; white while off, black
+ * (on the white button) while on. [size] is the box it is centred in.
+ */
 @Composable
-fun DashedBubble(on: Boolean, size: Dp = 22.dp, modifier: Modifier = Modifier) {
+fun DashedBubble(on: Boolean, size: Dp = 22.dp, modifier: Modifier = Modifier, ink: Color? = null) {
     Canvas(modifier.size(size)) {
-        dashedBubble(if (on) Ink.black else Ink.white, if (on) Ink.black.copy(alpha = 0.14f) else null, 1.8f)
+        val k = this.size.minDimension / 22f
+        val w = 20f * k
+        val h = 16f * k
+        val line = 1.6f * k
+        val left = (this.size.width - w) / 2 + line / 2
+        val top = (this.size.height - h) / 2 + line / 2
+        val r = 7f * k - line / 2
+        val tail = 2f * k - line / 2
+        val rect = androidx.compose.ui.geometry.RoundRect(
+            left, top, left + w - line, top + h - line,
+            topLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(r), topRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(r),
+            bottomRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(r), bottomLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(tail),
+        )
+        val path = Path().apply { addRoundRect(rect) }
+        drawPath(path, ink ?: if (on) Ink.black else Ink.white, style = Stroke(line, cap = StrokeCap.Round,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f * k, 3.2f * k))))
     }
 }
 
 /**
- * The switch itself, the profile button's round (42): off, the dashed outline on the bar's dark circle; on, the circle
- * takes the bar's accent (white, as the chosen tab's pill) and the bubble is filled faintly with its dashes still drawn.
+ * The switch itself (the top bar exhibit's temporary button): a 48 round on FERB's surface with the dashed bubble in
+ * white; on, the round turns white and the bubble black, as the chosen tab's pill; while a temporary chat starts or ends
+ * the spinner takes the bubble's place.
  */
 @Composable
 fun TemporaryButton(t: TemporaryToggle, modifier: Modifier = Modifier) {
@@ -109,11 +131,12 @@ fun TemporaryButton(t: TemporaryToggle, modifier: Modifier = Modifier) {
         modifier
             .pressable(if (t.busy) null else t.onClick, role = Role.Button, label = t.label)
             .semantics { contentDescription = t.label; selected = t.on }
-            .alpha(if (t.busy) 0.6f else 1f)
             .size(Phone.profileButton)
-            .background(if (t.on) Ink.white else Ink.darkFill, CircleShape),
+            .background(if (t.on) Ink.white else com.ferb.design.LocalFerb.current, CircleShape),
         contentAlignment = Alignment.Center,
-    ) { DashedBubble(t.on) }
+    ) {
+        if (t.busy) Spinner(16.dp, if (t.on) Ink.black else Ink.white) else DashedBubble(t.on)
+    }
 }
 
 /** The line at the top of a temporary chat: what it is, on the black capsule of the app's status line. */
@@ -121,13 +144,13 @@ fun TemporaryButton(t: TemporaryToggle, modifier: Modifier = Modifier) {
 fun TemporaryBanner(text: String, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
         Row(
-            Modifier.background(Ink.black, RoundedCornerShape(14.dp)).padding(start = 11.dp, end = 13.dp, top = 7.dp, bottom = 7.dp)
+            Modifier.background(com.ferb.design.LocalFerb.current, RoundedCornerShape(17.dp)).padding(start = 12.dp, end = 14.dp, top = 9.dp, bottom = 9.dp)
                 .semantics(mergeDescendants = true) { },
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Canvas(Modifier.size(15.dp)) { dashedBubble(Ink.white, null, 1.4f * 22f / 15f, floatArrayOf(2f * 22f / 15f, 1.8f * 22f / 15f)) }
-            PhoneText(text, 13f, FerbType.Medium, Ink.white, lineSpacing = 1f)
+            DashedBubble(false, 16.dp)
+            PhoneText(text, com.ferb.design.PhoneInk.STATUS, Ink.white, lineSpacing = 1f)
         }
     }
 }
@@ -137,6 +160,6 @@ fun TemporaryBanner(text: String, modifier: Modifier = Modifier) {
 fun TemporaryEmpty(text: String, modifier: Modifier = Modifier) {
     val ink = LocalSkyInk.current
     Box(modifier.fillMaxWidth().padding(horizontal = 40.dp), contentAlignment = Alignment.Center) {
-        PhoneText(text, 15f, FerbType.Regular, ink.low, align = TextAlign.Center)
+        PhoneText(text, com.ferb.design.PhoneInk.BODY, ink.dim, align = TextAlign.Center)
     }
 }

@@ -322,6 +322,16 @@ pub fn unlink_at(at: At, name: &str) -> Res<()> {
     Ok(())
 }
 
+/// `os.rmdir(name, dir_fd=...)`: an empty folder in a held one (HAND-733's fs.delete).
+pub fn rmdir_at(at: At, name: &str) -> Res<()> {
+    let c = cstr(name)?;
+    // SAFETY: valid C string.
+    if unsafe { libc::unlinkat(at.raw(), c.as_ptr(), libc::AT_REMOVEDIR) } != 0 {
+        return Err(OsError::last(Some(name)));
+    }
+    Ok(())
+}
+
 /// `os.rmdir(path)`.
 pub fn rmdir(path: &str) -> Res<()> {
     let c = cstr(path)?;

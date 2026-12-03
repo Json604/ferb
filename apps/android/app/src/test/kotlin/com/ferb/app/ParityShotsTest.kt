@@ -96,6 +96,7 @@ class ParityShotsTest {
         compose.mainClock.autoAdvance = false
         repeat(40) { compose.mainClock.advanceTimeByFrame() }
         compose.onNodeWithTag("phone").captureRoboImage("src/test/screenshots/parity/$name", roborazziOptions = ScreenShotsTest.options)
+        ParityPictures.shot(compose, name)
     }
 
     private fun scrollTo(rows: List<ChatRow>, key: String) {
@@ -484,7 +485,7 @@ class ParityShotsTest {
             for ((role, text) in QuestionCards.expected(c)) {
                 val shown = when (role) {
                     "basis" -> continue                       // behind the info icon (the link question's test taps it)
-                    "evidence" -> "▸ App-use evidence"
+                    "evidence" -> "App-use evidence"         // the disclosure's words beside its chevron (the redesign's fold)
                     "picture" -> text.ifEmpty { continue }
                     else -> text
                 }

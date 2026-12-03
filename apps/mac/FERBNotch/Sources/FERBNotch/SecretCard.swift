@@ -2,6 +2,7 @@ import AppKit
 import LocalAuthentication
 import SwiftUI
 import NotchCore
+import FerbKit
 
 /// Where a saved secret's card is (owner 2026-11-29: "yes touchid/passowrd sound good ... theres a circling line
 /// depicting the timer to show it expires"): kept back until Touch ID or the Mac's password, then shown for 30 s
@@ -41,13 +42,16 @@ struct SecretCardView: View {
     }
 
     private var meta: some View {
-        Label("Saved secret", systemImage: "key.fill")
-            .font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.secondary)
+        HStack(spacing: 5) {
+            Image(systemName: "key.fill").font(.system(size: 10, weight: .semibold))
+            Text("Saved secret").font(.system(size: Ink.caption.size, weight: .medium))
+        }
+        .foregroundStyle(Tone.textFaint)
     }
 
     private var title: some View {
         Text(verbatim: name)
-            .font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Palette.ink)
+            .ink(.strong)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -60,14 +64,14 @@ struct SecretCardView: View {
         VStack(alignment: .leading, spacing: 6) {
             meta
             title
-            Text(keptLine).font(.system(size: 10.5, weight: .medium)).foregroundStyle(Palette.secondary)
+            Text(keptLine).ink(.caption, .dim)
             if case .failed(let why) = phase {
                 Text("Couldn't show it: \(why)")
-                    .font(.system(size: 11)).foregroundStyle(Palette.amber)
+                    .ink(.caption, color: Lamp.amber)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Button(action: onShow) { Label("Show", systemImage: "touchid") }
-                .buttonStyle(FerbButtonStyle(quiet: true))
+                .buttonStyle(.ferb(.regular, compact: true))
                 .accessibilityLabel("Show \(name) after Touch ID or your password")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -81,22 +85,22 @@ struct SecretCardView: View {
                 meta
                 title
                 Text(verbatim: value)
-                    .font(.system(size: 15, weight: .medium, design: .monospaced)).foregroundStyle(Palette.ink)
+                    .font(.system(size: Ink.heading.size, weight: .medium, design: .monospaced)).foregroundStyle(Tone.text)
                     .textSelection(.disabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("\(name): \(value)")
                 HStack(spacing: 8) {
                     Button(action: onCopy) { Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") }
-                        .buttonStyle(FerbButtonStyle(quiet: true))
-                    Button("Hide", action: onHide).buttonStyle(FerbButtonStyle(quiet: true))
+                        .buttonStyle(.ferb(.regular, compact: true))
+                    Button("Hide", action: onHide).buttonStyle(.ferb(.quiet, compact: true))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             ZStack {
                 SecretRing(fraction: max(0, min(1, left / Self.showFor)))
                 Text(verbatim: "\(seconds)")
-                    .font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
-                    .foregroundStyle(Palette.ink)
+                    .font(.system(size: Ink.heading.size, weight: .semibold, design: .rounded)).monospacedDigit()
+                    .foregroundStyle(Tone.text)
             }
             .frame(width: 48, height: 48)
             .accessibilityElement(children: .ignore)
@@ -113,10 +117,10 @@ struct SecretRing: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(.white.opacity(0.12), lineWidth: 3.5)
+            Circle().stroke(Tone.fill2, lineWidth: 3.5)
             Circle()
                 .trim(from: 0, to: fraction)
-                .stroke(.white.opacity(0.85), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+                .stroke(Tone.text.opacity(0.85), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .animation(reduceMotion ? nil : .linear(duration: 1), value: fraction)
         }
@@ -178,6 +182,9 @@ struct SecretCardLive: View {
 /// Touch ID or the Mac's password before a saved secret shows: macOS's own prompt ("“FERB” is trying to …"). nil when
 /// the owner passed it, else why not in his words.
 enum OwnerPresence {
+    /// macOS's own reason (a lockout, a failed check) stays in the log (APP-1165).
+    static let notChecked = "macOS couldn’t check it’s you. Try again."
+
     @MainActor
     static func check(reason: String) async -> String? {
         let context = LAContext()
@@ -188,10 +195,13 @@ enum OwnerPresence {
             switch error.code {
             case .userCancel, .appCancel, .systemCancel: return "Touch ID was cancelled."
             case .passcodeNotSet: return "this Mac has no login password to check."
-            default: return error.localizedDescription
+            default:
+                NSLog("FERB secret: LocalAuthentication refused: %@", String(describing: error))   // the log only
+                return notChecked
             }
         } catch {
-            return error.localizedDescription
+            NSLog("FERB secret: LocalAuthentication failed: %@", String(describing: error))
+            return notChecked
         }
     }
 }

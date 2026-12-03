@@ -1,5 +1,6 @@
 import SwiftUI
 import NotchCore
+import FerbKit
 
 /// The memory import's live card (MEM-455, MEM-456; owner 2026-11-22: "does ferb not show the progress on memory
 /// transfer it is gettigb??? i think it should show in a good ass UI"): at the end of today's chat and at the top of
@@ -15,29 +16,26 @@ struct MemoryImportCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 Image(systemName: "tray.and.arrow.down")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Palette.secondary)
+                    .font(.system(size: 10, weight: .semibold))
                     .accessibilityHidden(true)
                 Text(card.title)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(Palette.secondary)
+                    .font(.system(size: Ink.caption.size, weight: .medium))
                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 7)
+            .foregroundStyle(Tone.textFaint)
+            .padding(.horizontal, Space.m).padding(.top, Space.m).padding(.bottom, Space.s)
             ForEach(Array(card.rows.enumerated()), id: \.element.id) { index, row in
-                if index > 0 { Rectangle().fill(.white.opacity(0.07)).frame(height: 1) }
+                if index > 0 { Hairline() }
                 MemoryImportRowView(row: row, named: card.namesRows)
-                    .padding(.horizontal, 12)
-                    .padding(.top, index > 0 ? 9 : 0).padding(.bottom, 10)
+                    .padding(.horizontal, Space.m)
+                    .padding(.top, index > 0 ? Space.s + 1 : 0).padding(.bottom, Space.m - 2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            if !onPage {
-                RoundedRectangle(cornerRadius: 15, style: .continuous).fill(.white.opacity(0.10))
-            }
+            if !onPage { Radius.shape(Radius.surface).fill(Tone.fill2) }
         }
         .accessibilityElement(children: .contain)
     }
@@ -64,16 +62,16 @@ struct MemoryImportRowView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             if named && !row.name.isEmpty {
-                Text(row.name).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Palette.ink)
+                Text(row.name).ink(.label)
             }
             Text(row.line)
-                .font(.system(size: 12.5)).foregroundStyle(Palette.ink)
+                .ink(.body)
                 .fixedSize(horizontal: false, vertical: true)
             if let fraction = row.fraction {
                 HStack(spacing: 9) {
                     MemoryImportBar(fraction: fraction)
                     Text(row.count)
-                        .font(.system(size: 10.5).monospacedDigit()).foregroundStyle(Palette.secondary)
+                        .font(Ink.caption.font.monospacedDigit()).foregroundStyle(Tone.textDim)
                         .fixedSize()
                 }
                 .padding(.top, 2)
@@ -83,20 +81,19 @@ struct MemoryImportRowView: View {
             }
             if !row.foundLine.isEmpty {
                 Text(row.foundLine)
-                    .font(.system(size: 11).monospacedDigit()).foregroundStyle(Palette.secondary)
+                    .font(Ink.caption.font.monospacedDigit()).foregroundStyle(Tone.textDim)
                     .contentTransition(.numericText())
             }
             if !row.detail.isEmpty {
                 Text(row.detail)
-                    .font(.system(size: 11)).foregroundStyle(Palette.secondary.opacity(0.85))
+                    .ink(.caption, .faint)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !row.note.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Image(systemName: "exclamationmark.circle").font(.system(size: 10)).foregroundStyle(Palette.amber)
-                        .accessibilityHidden(true)
+                    LampDot(Lamp.amber, size: 6).accessibilityHidden(true)
                     Text(row.note)
-                        .font(.system(size: 11)).foregroundStyle(Palette.amber)
+                        .ink(.caption, color: Lamp.amber)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.top, 1)
@@ -115,12 +112,10 @@ struct MemoryImportBar: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.10))
-                Capsule()
-                    .fill(LinearGradient(colors: [.white.opacity(0.62), .white.opacity(0.92)],
-                                         startPoint: .leading, endPoint: .trailing))
+                // the kit's ProgressBar: measured progress only, gliding to each new value
+                Capsule().fill(Tone.fill2)
+                Capsule().fill(Tone.text)
                     .frame(width: max(fraction > 0 ? 5 : 0, proxy.size.width * fraction))
-                    .shadow(color: .white.opacity(0.18), radius: 3)
             }
         }
         .frame(height: 5)
@@ -128,7 +123,7 @@ struct MemoryImportBar: View {
     }
 }
 
-/// The owner's two switches for bringing in what other assistants know (MEM-459), in Settings → Privacy and on the
+/// The owner's two switches for bringing in what other assistants know (MEM-459), in Settings → Data and on the
 /// Memory page: each says what on and off do; on starts it (the websites ask which browser first, in the chat), off
 /// stops it. FERB's answer to the last one turned shows under them.
 struct MemoryImportSwitches: View {

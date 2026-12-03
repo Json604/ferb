@@ -875,6 +875,14 @@ impl Mac {
         let mut tools = MacTools::new(driver.clone(), paint);
         tools.home = p.user_home().to_string_lossy().into_owned();
         tools.cwd = p.home().join("workspace").to_string_lossy().into_owned();
+        // HAND-734: mac.apps' installed list, read from the app folders the device scan reads, at each call
+        let roots = ferb_device::scan::app_roots(p.user_home());
+        tools.installed = Some(Arc::new(move || {
+            ferb_device::scan::scan_apps(&roots)
+                .into_iter()
+                .map(|a| (a.name, a.bundle_id))
+                .collect()
+        }));
         // desktop.py:317,322: AppleScript runs under the shell's own sandbox (its profiles folder swept at start, the
         // daemon's socket named), and only when that sandbox can run (else mac.applescript says it isn't available)
         let contained = opts.egress.containment.get().is_some_and(|c| c.0);
@@ -1187,6 +1195,22 @@ fn v(a: &Args) -> Value {
     Value::Object(a.clone())
 }
 
+impl MacTool {
+    /// HAND-582, HAND-583: the fact that a paired, connected profile's browser tools can take this call's web page.
+    async fn web_route(&self, args: &Args) -> Option<Map<String, Value>> {
+        let target = self.tools.web_target(self.name, &v(args)).await?;
+        let area = self
+            .parts
+            .as_ref()?
+            .upgrade()
+            .and_then(|p| p.browsers().and_then(|b| b.area()))?;
+        let route = area
+            .page_route(&target.browser, &target.url, target.opens)
+            .await?;
+        Some(web_route_fact(&target, &route))
+    }
+}
+
 impl Tool for MacTool {
     fn name(&self) -> &str {
         self.name
@@ -1204,16 +1228,15 @@ impl Tool for MacTool {
                 "mac.act" | "mac.click" | "mac.pointer" | "mac.open"
             ) {
                 // HAND-582, HAND-583: a web page a paired, connected profile's browser tools can take
-                let target = self.tools.web_target(self.name, &v(args)).await?;
-                let area = self
-                    .parts
-                    .as_ref()?
-                    .upgrade()
-                    .and_then(|p| p.browsers().and_then(|b| b.area()))?;
-                let route = area
-                    .page_route(&target.browser, &target.url, target.opens)
-                    .await?;
-                return Some(web_route_fact(&target, &route));
+                if let Some(fact) = self.web_route(args).await {
+                    return Some(fact);
+                }
+                // HAND-733: background first: a foreground request whose target offers a background route
+                return self
+                    .tools
+                    .background_route(self.name, &v(args))
+                    .await
+                    .map(crate::basics::object);
             }
             if self.name != "mac.applescript" {
                 return None;

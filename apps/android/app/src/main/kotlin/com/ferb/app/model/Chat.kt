@@ -67,9 +67,10 @@ sealed interface ChatRow {
 
     /**
      * A turn's answer as FERB.app draws it (kb PHN-723, PHN-724): its cards, words, sites row, files and ending.
-     * [quote]: what a reply to its bubble quotes (kb APP-1146).
+     * [quote]: what a reply to its bubble quotes (kb APP-1146). [again]: the request of the turn it answers, which its
+     * fix's Try again sends again (APP-1165); null for a turn FERB started or one whose words carried files.
      */
-    data class Answer(override val key: String, val ui: AnswerUi, val quote: ReplyQuote? = null) : ChatRow
+    data class Answer(override val key: String, val ui: AnswerUi, val quote: ReplyQuote? = null, val again: Resend? = null) : ChatRow
 
     /** FERB's own message (a notice) in its bubble, with its reminder boxes, quotes, facts and pages (NoticeView). */
     data class Notice(override val key: String, val text: String, val quotes: List<Pair<String, String>>, val ui: NoticeUi,
@@ -133,6 +134,12 @@ sealed interface ChatRow {
      * while the status has it, gone when it doesn't (FERB's notice then says how it went).
      */
     data class ImportProgress(override val key: String, val title: String, val rows: List<ImportCardRow>) : ChatRow
+
+    /**
+     * A request as one slip (the owner's redesign, kb APP-1161): FERB's rows for one turn of his that became a task,
+     * gathered by [Requests.group] under his words. Drawn only: [ChatModel.rows] never makes one.
+     */
+    data class Slip(override val key: String, val slip: SlipRow) : ChatRow
 }
 
 /**
@@ -331,14 +338,14 @@ object ChatModel {
                     }
                     val said = r.said
                     when {
-                        said != null -> answer(r.entry, said, false, r.hidden, out, turn?.taskId, null, quote = r.quote)
+                        said != null -> answer(r.entry, said, false, r.hidden, out, turn?.taskId, null, quote = r.quote, again = turn?.let(::againOf))
                         r.part == "question" -> turn?.question?.let { q ->
                             out.add(rich("${r.entry}:q", q))
                             // the final answer follows the question unless it went further below
                             val below = view.items.any { x -> x is Item.Reply && x.reply.answers == r.answers && x.reply.part == "answer" }
-                            if (!below) turn.answer?.let { answer(r.entry, it, turn.card != null, turn.hidden, out, turn.taskId, turn.statusWords, turn.status == GAPS, r.quote) }
+                            if (!below) turn.answer?.let { answer(r.entry, it, turn.card != null, turn.hidden, out, turn.taskId, turn.statusWords, turn.status == GAPS, r.quote, againOf(turn)) }
                         }
-                        else -> turn?.answer?.let { answer(r.entry, it, turn.card != null, turn.hidden, out, turn.taskId, turn.statusWords, turn.status == GAPS, r.quote) }
+                        else -> turn?.answer?.let { answer(r.entry, it, turn.card != null, turn.hidden, out, turn.taskId, turn.statusWords, turn.status == GAPS, r.quote, againOf(turn)) }
                     }
                 }
                 is Item.Notice -> notice(item.notice, out)
@@ -389,7 +396,7 @@ object ChatModel {
         t.card?.let { c ->
             out.add(card(e, t, c, first?.planLine, live))
             // step 8e: the task's cards (payments, sends, links, files) under its card's footer
-            t.answer?.let { a -> answer("$e:card", a, true, t.hidden, out, t.taskId, null) }
+            t.answer?.let { a -> answer("$e:card", a, true, t.hidden, out, t.taskId, null, again = againOf(t)) }
         }
         t.parts.forEachIndexed { i, p -> if (p.isNotBlank()) out.add(rich("$e:parts:$i", p)) }
         // FERB.app's typing dots while FERB works out its reply, with no words under them: a planning line (a lookup's,
@@ -411,7 +418,7 @@ object ChatModel {
                     // line shows under it, one grey line at a time (kb APP-1153)
                     if (t.taskId == null && line == null) out.add(ChatRow.Line("$e:draft", "Draft · still responding", small = true))
                 }
-                else -> t.answer?.let { answer(e, it, false, t.hidden, out, t.taskId, null, quote = t.answerQuote) }
+                else -> t.answer?.let { answer(e, it, false, t.hidden, out, t.taskId, null, quote = t.answerQuote, again = againOf(t)) }
             }
         }
         live?.replyNotice?.let { out.add(ChatRow.Line("$e:reply-notice", it, small = true)) }
@@ -424,13 +431,25 @@ object ChatModel {
     }
 
     private fun answer(key: String, a: AnswerView, card: Boolean, hidden: List<String>, out: MutableList<ChatRow>, taskId: String?, status: String?,
-                       gaps: Boolean = false, quote: ReplyQuote? = null) {
+                       gaps: Boolean = false, quote: ReplyQuote? = null, again: Resend? = null) {
         val ui = Present.answer(a, card, hidden, taskId)
-        if (ui.bubble || ui.above.isNotEmpty() || ui.below.isNotEmpty() || ui.sites.isNotEmpty() || ui.files.isNotEmpty() || ui.pages.isNotEmpty()) {
+        // a fix (APP-1165) is drawn under the answer whatever its status, even with no words of its own
+        val fix = Fixes.of(ui.fix, again != null) != null
+        if (ui.bubble || ui.above.isNotEmpty() || ui.below.isNotEmpty() || ui.sites.isNotEmpty() || ui.files.isNotEmpty() || ui.pages.isNotEmpty() || fix) {
             // only words in a bubble can be replied to (FERB.app's AnswerView quotes its bubble)
-            out.add(ChatRow.Answer("$key:answer", ui, quote.takeIf { ui.bubble }))
+            out.add(ChatRow.Answer("$key:answer", ui, quote.takeIf { ui.bubble }, again))
         }
         (status ?: ui.statusWords)?.let { out.add(ChatRow.Line("$key:status", it, small = true, amber = (if (status != null) gaps else a.status == GAPS))) }
+    }
+
+    /**
+     * [t]'s request as a fix's Try again sends it (APP-1165): his words and the message they replied to; none for a turn
+     * FERB started, or one whose words carried files (the phone sends only its own uploads, never the Mac's paths).
+     */
+    private fun againOf(t: TurnItem): Resend? {
+        val w = t.words ?: return null
+        if (t.from != "owner" || w.text.isBlank() || w.files.isNotEmpty()) return null
+        return Resend(w.text, t.replyTo)
     }
 
     /** ORCH-651's status: delivered with parts not done, said in amber (FERB.app ConversationTranscript.swift:678-683). */
@@ -505,7 +524,7 @@ object ChatModel {
             row.chosen?.let { add(com.ferb.design.components.PartNote("You chose $it")) }
             row.question?.takeIf { display == "needsYou" || display == "paused" }?.let { add(com.ferb.design.components.PartNote(it.text)) }
         }
-        return PlanPart(markOf(display), row.label, detail, rich, tone, notes, display == "updated", key)
+        return PlanPart(markOf(display), row.label, detail, rich, tone, notes, display == "updated", key, display = display)
     }
 
     private fun checklist(e: String, t: TurnItem, c: ChecklistView, planLine: String?, live: LiveView?): ChatRow.Task {
@@ -548,7 +567,7 @@ object ChatModel {
      * else the first row of [item] (the phone library's `quotedItem`); -1 when the rows shown don't hold it.
      */
     fun quotedRow(rows: List<ChatRow>, item: String, entryId: String): Int {
-        val bubble = rows.indexOfFirst { quoteOf(it)?.entryId == entryId }
+        val bubble = rows.indexOfFirst { quoteOf(it)?.entryId == entryId || (it is ChatRow.Slip && it.slip.outcome.any { o -> quoteOf(o)?.entryId == entryId }) }
         if (bubble >= 0 || item.isEmpty()) return bubble
         return rows.indexOfFirst { it !is ChatRow.Day && it.key.substringBefore(':') == item }
     }
@@ -563,6 +582,8 @@ object ChatModel {
             .filter { it.isNotEmpty() }.joinToString("\n")
         is ChatRow.Notice -> row.text
         is ChatRow.Task -> row.headline + "\n" + row.parts.joinToString("\n") { it.title }
+        is ChatRow.Slip -> (listOf(row.slip.request.title) + listOfNotNull(row.slip.task?.let { words(it) }) + row.slip.outcome.map { words(it) } +
+            row.slip.foot.map { it.text }).filter { it.isNotEmpty() }.joinToString("\n")
         is ChatRow.ImportProgress -> (listOf(row.title) + row.rows.flatMap { listOf(if (row.rows.size > 1) it.name else "", it.line, it.count, it.foundLine, it.detail, it.note) })
             .filter { it.isNotEmpty() }.joinToString("\n")
         else -> ""

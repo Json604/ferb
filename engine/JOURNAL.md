@@ -19257,3 +19257,924 @@ hides Terminal until the Mac is seen again after being out of reach. A dropped s
 15 s; a Mac tab's session drawn before that answers `not_found` is tried four more times on it (HAND-731). A deletion is
 counted in characters. Status bar icons light over FERB's black pages. The owner approved the new words (strings.xml
 `terminal_*`, `prompt_terminal_subtitle`) on 2026-12-03: "ok cool, land it all when done".
+
+## 2026-12-03 · 353 · The owner's redesign on the iPhone, bundle 1: the kit, getting in, Home, the request as one slip, the rest in the new look (T-1369, APP-1161)
+
+**What was built** (apps/ios only; the lab is ~/Desktop/ferb-ui-redesign, its phone exhibits; the Android agent built
+the same at the same time, and every shared word is its strings.xml's). *The kit:* FerbDesign/Kit (KitTokens: PhoneInk's
+type roles and the tracking rule, PhoneRadius, PhoneTone, Lamps, CardTint's deep washes, FERB's black lifted over a dark
+sky, KitMotion, ActionPhase; KitParts: Spin, Tick, the step track, the skeleton, PhonePill and VerbPill with their
+phases, StatusChip, FerbCard, ShelfCard, PhoneToast, LiveCircle; Slip: SlipState, the slip, the parts list, AskDock;
+Gate: SkyHero, GatePage, PaperLine, PaperLoading; SeasonBand) and the glass lab's pieces in Lab/ moved onto them.
+*Getting in:* the lock, pairing (the link picture, a problem in red where the button is, the account's way on), the
+codes, removed, sign-in (one line, the buttons their own progress), the first run's four asks, the Mac-first page. *Home
+and the shell:* the shelves (Needs you answered in place, Running, Came back, Your day while loading), the season in the
+empty band, Earlier messages at the top, the top bar's 44-point pill, one toast at the foot. *Chat:* a request that
+became a task is one slip under his words (FerbAppModel/Requests.swift, Android's Requests.kt's rules): its head, count
+(steps done, PHN-856) and track, its parts, live line and picture, what it came to and its foot; FERB's question leaves
+the scroll and docks on the composer (PHN-855's lines, Face ID's line where the class needs it, "Or tell FERB what to do
+instead…"); results, given files, notices and Hold to talk in the new look. *The rest:* Tasks (the waiting cards, the
+tracks, "what the phone last heard"), Files (rows in their shape while loading, a place's spinner, the relay's reason on
+FERB's dark with Send dimmed, a folder's problem in red, search's spinner, Load more and the whole folder as their own
+progress, a transfer's paused, failed and done looks), the Mac tab (the relay row, the stopped and unreachable rows,
+Terminal's spinner while it opens), the task's short view (the paper well, the line and its spinner, the track, red
+Stop), Watch live (the well, two-line line, Stop in soft red at work), the fingerprint card (the lab's NeedCard, "Face
+ID checks are off"), sheets (no close buttons; red Sign out, Delete account, Stop everything, Forget this Mac with their
+phases; Try again only when the Mac can't be reached; the sites' arrow out to Safari; the review and settings sheets
+reading in rows' shape), Terminal (rows that wrap, a red Close that stays at work until the Mac closed it, the folder
+box's spinner and its red line with Try again, a start's problem above Start, Starting at work, the strip's faded edges,
+the screen dimmed while reconnecting, the locked page under the phone's own prompt).
+
+**Departures from the lab, and why.** Results stay today's cards, links a globe with the first site and "+N" (APP-700),
+and pasted links, memory marks, the island and the lock screen are not drawn: bundle 1 leaves them out. Notes carry only
+their key, so every toast is the neutral kind. Two lab steps need words the owner has not approved and Android does not
+have: "Stop this task?"/"Keep going" (the task sheet and Watch live stop at once, as today, the button at work with its
+own word) and "You answered …" after an answer. The terminal's prompt still comes by itself when its grant ends
+(PHN-857's tests); the lab's page is drawn under it instead of a blank one. Typing that may not have reached the Mac is
+still the note at the top; the lab's amber line above the keys, a folder shown before its listing, a file row's spinner
+and the relay sheet's real table need model work and wait.
+
+**New words** (strings.py's iPhone list; the rest are the Android agent's strings.xml additions, used as they are): "%@
+checks are off" (fingerprint_changed_title), "Your Mac asks for %@ again before Terminal goes on."
+(terminal_locked_text), "Unlock with %@" (terminal_unlock).
+
+**Decisions this replaces** (APP-1161 approved the departures; to mark superseded as T-1369 says): PHN-770 (the
+question's box in the chat: now on the composer, its reason kept: never a sheet), PHN-725 on Home (the work row: Home's
+Running shelf; the chat keeps it), PHN-416's source (the glass lab: the redesign lab now, the same on both phones,
+PHN-801), PHN-457's ink for amber, red and onDark and the tracking rule (LabNumbersTests names the three moved values).
+
+**Verified.** FERB builds for the simulator. apps/ios/tools/build.sh test: FerbDesign 92 (one skipped: the comparison
+renders), FerbApp 307, FerbCore 18, FerbMobile 4, all passing; the 9 UI tests pass (in the first full run two failed:
+the first run's asks, because this simulator already had FERB's permissions decided, passing once they were reset with
+simctl privacy reset and the app removed; and the terminal tap, a timing failure under load that passed alone and in the
+suite's next run). New tests: RequestsTests (FerbApp; five: one slip under his words, a plain answer is no slip, parts
+counted done, where a request stands, an open question leaves the scroll) and RedesignTokensTests (FerbDesign; the
+phone's colours, type, radii and space against the lab's tokens.json; the lifted black). strings.py --check. Goldens
+re-recorded only for the new look and each looked at (78 in FerbDesign, 70 in FerbApp); four tests changed what they
+draw, not what they check: the questions drawn docked on the composer (ParityTests, AppScreensTests, ImportReviewTests'
+review question, which the chat no longer shows), the connecting sheet without Try again. Lab against app, picture by
+picture: scratchpad bundle1/ios.
+
+**Unverified.** Nothing ran on an iPhone: Face ID over the docked question, haptics, the keyboard over the dock, the
+season's motion, the terminal's locked page under the real prompt, the slip on a real Mac's transcript. The simulator's
+renders are ImageRenderer's (no scroll views, no secure fields).
+
+## 2026-12-03 · 354 · Bundle 1 on Android: the owner's redesign in the phone's kit, Home, the chat as one slip per request and questions on the composer (T-1369, APP-1161)
+
+The owner's lab (~/Desktop/ferb-ui-redesign) is now the Android app's design source for the phone (PHN-416's look,
+APP-1161's departures). What changed, by the lab's exhibits:
+
+- **The kit** (`:design` Kit.kt, KitControls.kt, Request.kt, Shelves.kt). The redesign's numbers as tokens: eight type
+  roles (`PhoneInk`, with the lab's 13 pt status words named apart), four radii (`PhoneRadius` 38/28/20/12), `PhoneTone`
+  (FERB's black, lifted to #1A1917 over a dark sky through `LocalFerb`, the papers and their inks, amber #F5AE4B, the
+  reds and blue for words on FERB's surface), the deep card tints (`Tint`: amber 22 %, red 22 %, cool blue 13 %), the
+  spacing scale and the movements the shared motion table lacks (`KitMotion`: quick, move, settle, progress). `Ink`
+  keeps the screens' names with the redesign's values; tracking is -0.8 from 28, -0.3 from 20, none below. Pieces: the
+  capsule pill with its own progress (`Pill(phase =)`, `PhaseLabel`, `ActionPhase`), `VerbPill`, `PhoneStatus` and
+  `StatusCapsule`, the 70 % `Spinner`, the drawn `Tick`, `StepGlyph`, `PreviewCircle` (30), `MeasuredBar`, the sheet (38
+  all round, inset 8, 36x5 grabber, 28 pt title, no close button), the 50x30 switch, `SkyLabel`, the 5-dot typing
+  bubble, bubbles at 20 with the lab's free sides, the composer (send only when there is something to send, Stop while
+  FERB works). The top bar is the top bar exhibit's: a 48 capsule (40 tabs), 48 round buttons on FERB's surface, the
+  name in the label role, the link as a 20 badge with five shapes (green dot, dot in a ring, ring, spinner, amber "!"),
+  the 9 amber waiting dot, the folded menu as two full rows with their state in words; its widths come from its own room
+  (about 41 at 360, 45 at 375, 46 from 393 with Roboto's measure; the lab's formula gives 40, 45, 46; nothing folds at
+  360). The confirms that stop, forget, delete or close are the lab's: the act in red words on a pale red wash; every
+  sheet's second answer (Cancel, Not now) is a grey pill (phonemore.sheet.stop, phonemore.android.cantnotify).
+- **Home** (re.phone.home): the greeting and subline (the corpus), Needs you (the first open question's amber card,
+  answered in place, "1 of N"), Running (each running task with its count, track and live line; memory being brought in
+  and the fingerprint card there too), Came back (today's rows: state disc, title, line; "N more in Tasks"), the
+  shelves' skeleton while the Mac is reached, the Mac-asleep note, Earlier messages at the top. No work row on Home. The
+  season keeps to the empty sky between the greeting and the shelves (PhoneScreen's `LocalSeasonBand`).
+- **The chat** (re.phone.request, re.phone.parts, phonechat.*): a turn of his that became a task is one slip under his
+  words (`Requests.group` over ChatModel's rows, unchanged: the rows of the turn gathered, ChatModel.rows and its tests
+  untouched): its name, the count of steps done with the track, or one word for where it stands (Waiting for you in
+  amber, Paused and Updated in pale blue, Couldn't finish on a red-tinted slip, Stopped and Not finished neutral); its
+  live line with the task's own picture; a card's parts with their glyphs, lines, answers, nested steps and pictures
+  (cooled when paused, the done ones folded into one line past five parts); what it came to (FERB's words straight on
+  the slip, the cards, the files); the small lines under it; the sites chip at its foot. FERB's plan line is not drawn
+  when it says only the plan (the slip's head is the plan). A plain answer keeps FERB's bubble. Questions leave the
+  scroll: the first open one (or the one a notification chose) docks on the composer as the amber card (the lab's phone
+  QuestionBox: the header with the task's tag beside it, the task's title on its own line, the question with its info
+  icon, the exact thing white on near-black; the lab's other variant, re.phone's header · title on one row with Yes
+  first, is not used, so every question is one card), the field under it takes the typed answer or the correction
+  (`dockField`), Yes turns into "Sending your answer…", and "You answered: …" stays a moment after. The chat is anchored
+  to its newest row under a 40 strip the rows fade into. The work row is the lab's capsule and shows only while running
+  work is out of sight (a visible slip registers its task's picture). Owner states on the status capsule, given files as
+  64 tiles in one fading row and inside his white message, the arrival box for reminders and timers, the day's memory
+  note with its white Review, the saved secret, the Mac-need and fingerprint cards as amber need cards, the alert and
+  note as one dark toast at the foot, the opening's shapes.
+- **The rest**: Tasks (the waiting card under the amber tint, white cards with the redesign's marks, tracks and full
+  failure reasons, the loading rows, "what the phone last heard"); the Mac tab (the relay row, the note on FERB's
+  surface, Stop everything dimmed with why when the Mac can't be reached or FERB is stopped, no countdown between
+  tries); Terminal's relock as one dark page; everything else through the kit.
+
+**Evidence.** `:design` 121 tests and `:app` 488 (with LabCompareShotsTest's 23 lab states) pass after the goldens were
+recorded again (every golden pinning the old look changed on purpose; a sample was looked at against the lab).
+RedesignTokensTest holds Kit.kt to the lab's tokens.json (copied to design/src/test/resources/lab/redesign-tokens.json);
+LabNumbersTest's phone ink now reads the redesign's values (the glass lab's three replaced colours are listed in
+`LabColors.notOnAndroid`); BarLayoutTest gained 360/375/393. LabCompareShotsTest draws the app in the lab's own sample
+states; each is beside the lab's picture in the session's scratch folder (bundle1/android). Behaviour tests passed
+unchanged except two whose setup moved: ParityShotsTest reads the evidence fold as "App-use evidence" (the chevron is
+drawn), and ReplyShotsTest's no-jump check runs on a chat longer than the screen (a short chat now sits on the composer
+and rises with it). `git diff --check` passes.
+
+**Unverified.** Nothing ran on a phone. The offscreen layers (the chat's strip fade, the season band) are not measured
+for frame time (FrameBudgetOnPhoneTest and MainThreadStormTest need a device). The corpus words on Home show only in the
+app (the tests have none). Not built here: Android 16's Live Update and the lock screen (T-1247), results as the thing
+with Undo, site icons and the trail, memory marks, pasted links as their page, the share sheet (not Bundle 1); the
+shade's "Sending to your Mac…" after a typed answer and the alarm's own sound; the toast's done and problem marks (notes
+carry no kind yet); "Say what to do with this…" (FERB's "Add a note or just send" stays); the lab's 0.16 s press (the
+press stays PairIt's: motion.json is shared with the iPhone, PHN-620); the Mac tab's travelling dot.
+
+**For kb.** Superseded as this lands: PHN-770 (owner; APP-1161 approved questions on the composer and answering on
+Home). Lab departures from agent rulings: PHN-725 (no work row on Home; in the chat only while running work is out of
+sight; PHN-730 holds through the slip's live line and picture), PHN-661 (the status line's mark after the words, a
+spinner instead of the dashed ring). PHN-772 (owner: a waiting file is a compact 24-point chip, chips wrap) is departed
+from by the lab's 64-point tiles in one row, with no note in the lab and not in APP-1161: for the owner's word before it
+lands (ChatList.kt `AttachmentChip`/`AttachmentRow`). Agent rulings: the composer's Stop opens the running task's short
+view (its Stop asks first; several: the Tasks tab); FERB's surface lifts below OKLab L 0.45 of the sky's top; notes and
+alerts are one toast at the foot; a plan-only first reply is the slip's head. Wording: every new string in strings.xml
+is the lab's except "Fingerprint checks are off" (the need card's title, the agent's); the iPhone catalog is rebuilt
+from it with apps/ios/tools/strings.py.
+
+## 2026-12-03 · 355 · Bundle 1 on the Mac: the owner's redesign in FERB.app, its kit, the window's five places, Settings as ten tabs, the request as one card, questions on the composer, arrivals as a peek; the old Settings places renamed in the engine (T-1369, APP-1161)
+
+**What was built** (apps/mac/FERBNotch, and the engine's lines that name a Settings place; the lab is
+~/Desktop/ferb-ui-redesign, its Mac exhibits; four agents built the areas at once, each in its own files, and one swept
+the engine). *The kit:* the lab's FerbKit is a target of FERB.app's package (Sources/FerbKit: tokens, motion, glass,
+controls, progress, cards, chat, the Mac shell, questions, the rethought parts), FERB's one source of colours, type,
+radii, space and motion. Its hover comes from FERB's AppKit hover source, moved into the kit (Hover.swift,
+`ferbHover`), because SwiftUI's onHover never fires in FERB's non-activating panels (APP-753, APP-756); four names
+NotchCore already had are renamed in the kit (ResultCard → ThingCard, StepState → StepMark, VoiceLevel → VoiceBars,
+MenuBarMark → MenuBarGlyph); SettingsTabs and BackLink take actions. FERB's own Palette, FerbButtonStyle,
+SetupActionStyle and field look now draw the kit's. *The window:* five places in the sidebar (Today, History, Week
+ahead, Memory, Settings) with FERB's status at its foot from the menu bar's own state; it opens on Today; the window's
+glass is FERB's behind-window frost under the kit's ink; PlacePage is the lab's page with a way back. Today (needs you,
+answered in place with the notch's lines and keys; running with its live line and circle; came back; Stop everything
+and Resume FERB), a request opened (You asked, what came back, its steps, Inspect, the Pass/Fail verdict, Stop),
+History by day (Show older, Refresh), Week ahead (every control of Schedules & Reminders), Memory (every control of the
+Memory page, Change opening the row in place with the existing `memory.edit`, Noticed along the way, the import).
+*Settings:* the title, the ten tabs (In place, General, Notch, Sound, AI, Browsers, Permissions, Phone, Data, About)
+and one page one step in with the way back, never two; In place reads FERB's real state and lights the tabs that need
+the owner; every control of the thirteen old pages is in its tab (Account in General, Privacy and Stored data in Data,
+Advanced in About); FERB's own confirmations are drawn in the kit's ConfirmSheet look (Esc cancels, no act answers
+Return; NSAlerts stay the system's). *The notch:* a request is one card (the slip: its count and track, its parts, the
+live line with the spinner after the words, what it came to); a waiting question docks on the composer with every line
+the gateway sends (PHN-855), Esc its safe answer, Return only a routine question's first answer and never a gateway
+check, a hidden input or a runtime offer, key hints only while the panel is key; arrivals peek out of the closed notch
+without focus and the panel opens only when the owner opens it (APP-720's opening goes), a hard question's peek offers
+only "Open to answer"; ears while FERB works; chat, results, given things, timers, toasts, notices and the failure report
+in the new look. *The first run:* the tour's narration on the kit (the line, a spinner or tick after it, ranked choices,
+the real reason in red), one grouped permission checklist, the guide as FERB's mark; the menu bar icon's dot in FERB's
+colours, the status menu's heading and notes, banners that offer only Open. The Dense startup and the entrance are
+unchanged.
+
+**Saved state** (STORE-403). FERB.app never saved the window's page across launches (FERBWindowSelection started on
+Tasks and General each time; no UserDefaults key names a page; the frame's autosave keeps only its frame), so an upgrade
+lands on Today. WindowPlace.legacy maps every old page and tab, by its old name and its old case, to where that thing
+lives now (Tasks → Today, Schedules & Reminders → Week ahead, Noticed → Memory, Account → General › Account, Privacy →
+Data, Stored data → Data › Everything FERB stores, Advanced → About › Advanced …), and the routes FERB.app opens (⌘,,
+Open FERB Window, the phone's card, the Memory page's cards) land on the new places. Page cards already saved in chats
+name "memory", "review" and "phone", which still exist. FERB.app's guide (AppGuide's how-tos and places, AppSettings'
+places) names the new places and is sent again on every connection (about.guide), so the daemon's copy follows after an
+upgrade. No preference key changed.
+
+**The rename sweep** (research/settings-places-sweep.md in the lab, carried as one sweep). FERB.app: the guide, the
+declared settings' places, the window inventory's names, page titles, the tour's line, comments and four tests' words.
+Engine, 35 files: every "Settings → Thinking" → "Settings → AI"; ChatGPT's sign-in → "Settings → AI → ChatGPT → Sign
+in with ChatGPT"; the Input Monitoring reason → "Settings → Data → Apps and sites FERB ignores"; the checkout's refusal
+while FERB.app's service is registered → "Settings → About → Advanced → Uninstall FERB…"; AppleScript without the
+sandbox → "… → About → Advanced → Health says why"; `ferb setup -h` / `ferb uninstall -h` → "(Settings → About →
+Advanced)"; recovery's two refusals → "Settings → Data → Put back a file FERB changed lists…" (not in the sweep: the
+row is renamed); comments. Fixtures (ENG-17): none edited. Saying "Settings → AI" again matches the Python recordings,
+so APP-943's pairs leave the seven APP_926 tables and those lines compare strictly again (runtimes api, claude, codex,
+tables; daemon rpc_transcripts' runtimes; daemon-b runtimes). Named differences added, each `// decision: APP-1161`:
+ferb-daemon b_runtimes `app_1161` and ferbd replay `as_named` (rpc_transcripts runtimes id 21, "→ ChatGPT"), ferb-device
+installer_fixtures `advanced_moved` (installer.json, three messages), help.rs DIFFERENCES (help.json setup and
+uninstall; five entries now), ferb-fs tools `put_back_row` (fs/tools.json, two refusals), ferbd areas_c `put_back_row`
+(rpc_transcripts tasks_and_records id 23).
+
+**Fixed against the lab.** A task's own two choices had Esc answering the second (QuestionDock.safeIndex, the kit's
+"the second of two is safe"): neither of two places or dates is a No, so Esc answers none of them and closes as without
+a question; a gateway check keeps its own No and FERB's own two-answer questions their decline (agent ruling; the test
+names it). Against FERB today: pairing a phone no longer answers to Return (its Pair It is clicked).
+
+**Departures, by the lab's notes** (APP-1161 approved them; to mark superseded as T-1369 says): APP-720, and the
+opening parts of APP-301 and APP-571 (the peek); APP-581 and ORCH-801 (questions on the composer); APP-300's questions
+in rows; APP-622's full-chat arrival of results; APP-629 (the ears while FERB works); APP-747 (needs you amber, not
+running red); APP-926, APP-942, APP-954 and APP-943 (the AI tab and the tour's AI words); APP-613 (allowed permissions
+one step in); DMN-6 (the self-description condensed, one step in); APP-792, APP-793 (a key and a role's model as rows
+and pages; a key is still never shown); APP-637 in part (a task's answer as one line and its page; Memory's Change);
+APP-619 and APP-630's page names. Agent rulings: APP-882, APP-884, APP-791, APP-1154, APP-1141, APP-504 (the guide's dot
+breathes while it waits), DMN-601 (help's differences, five now).
+
+**Not in Bundle 1, drawn as FERB is today:** results stay today's cards with no Undo; pasted links stay text; sites stay
+one host and "+N" with no icons (APP-700); memory stays the note card; no trail pictures (APP-620, PHN-454). Left: History
+search (data.search returns table rows, not requests: tasks.list would need words), Undo after cancelling a reminder,
+when FERB was stopped (ping gives a flag), Sparkle's download and install drawn in FERB (a custom user driver), the
+lab's proposals setup.recap and setup.track, the website's sign-in tab, a live count of the AI test's calls, the peek's
+duration for a result (stays until hovered or opened, like APP-624; a number for the owner, rule 18).
+
+**Verified.** swift test (apps/mac/FERBNotch): 1,104 tests, 19 skipped, 0 failures; new suites WindowPlacesTests,
+RedesignWindowShotsTests, SettingsRedesignTests, SettingsRedesignShotsTests, WindowPlacesPagesTests,
+WindowPlacesShotsTests, QuestionDockKeysTests, QuestionDockModelTests, NotchPeekTests, ArrivalTimeTests,
+NotchRedesignShotsTests, FirstRunShotsTests; tests that pinned the old look or the notch opening itself now draw the new
+one or check the peek, their meaning kept. Engine, each run through ferb-test-guard in its own target folder: ferb-fs 40,
+ferb-device 39, ferb-mac-hands 89, ferb-runtimes 126, ferb-policy 31, ferb-worker 25, ferb-gateway 197, ferb-daemon 276,
+ferb-supervisor 355, ferbd replay 9, areas_c 3, front_door_replay 10, chat_replay 10; cargo fmt --check on the touched
+crates; git diff --check. Lab against app, picture by picture: about 280 pictures of FERB.app's views drawn off screen
+beside the lab's (scratchpad bundle1/mac/index.html).
+
+**Unverified.** Nothing ran in the installed FERB.app or on screen: the peek's first click and hover in its light panel,
+the dock's keys with the panel key and not, the window's real glass, the sidebar's lamps fading in, the notch's motion
+and Reduce Motion, VoiceOver. Off-screen pictures draw no blur, no hover, no press and no open menu. Engine: clippy and
+the whole-workspace gate; ferbd's other test targets; ferb-store's tests (one comment). The new wording waits for the
+owner (scratchpad bundle1/mac/wording.txt and settings-wording.txt). Docs still naming old places: README.md,
+site/privacy.html, engine/STATUS.md, engine/fixtures/chat-entries/README.md.
+
+**Added the same day: Silk, the listening shape** (the lab's research/VOICE.md, the owner's "ok its final"; it
+supersedes APP-674, "fuck that rule"). The kit carries VoiceFrame, VoiceSignal (with travel), VoiceMeter, VoiceSilk,
+VoiceDrop and the sample voice (tests and the playground only). The microphone's tap measures each 20 ms block with the
+kit's VoiceMeter: the loudness FERB always measured (RMS, −50 to −18 dBFS, 30 ms up, 300 ms down) and six bands
+(1,024-sample FFT, Hann, the spec's lifts, 160 ms release); frames go to the main thread, where ListeningSignal keeps the
+last second and the running travel and floors values under 0.002, so silence changes nothing and nothing is drawn again.
+Where it shows: the listening panel (Silk 46 points, the newest word white, Type instead and Done, which becomes
+Finishing); the drop at the camera when the keys are held with the notch closed in the hardware notch (the chat opens
+with the words when they are let go: VOICE.md's pick, which changes APP-552's "voice opens at once" there); the
+composer's field, and a docked question's, while dictating with the chat open (Silk 18 points on the bottom edge behind
+the words, at 85%, the microphone ivory); a pill, no notch, window mode and the tour keep the panel. The 49 bars
+(VoiceLight) and VoiceLevel are gone; DictationTests' three meter tests are carried into VoiceSilkTests (6). Unverified:
+the real microphone, the Canvas's cost while speaking, the drop on the real notch, the bands' tuning by ear.
+
+**And the old jitter and hang fixes, checked against the redesign** (owner: "ensure that the jitter/hand on drag, chat
+scroll etcetc doesnt come back"). An audit read APP-970, 722, 733, 562, 748, 798, 800, 804, 806/809/815, 782, 551 and
+the hover source against the new code; FERB's own probes ran on the old build (b67657bf, exported) and the new one, in
+turn, on the same machine. Fixed: the row spinner had lost its 30 fps and its pause out of view (the kit's Spinner keeps
+both now); the request card was capped wider than APP-816's standard width and re-wrapped on every resize (45 and 84
+text layouts per 60 resize events, now 1 and 0 as before); a press in another FERB window with a peek showing
+re-presented the notch mid-press, APP-798's cause (left alone now; test); a question docking or leaving rebuilt the
+composer's text view, losing the caret and an input method's word (one structure now; test); the peek unmounted the
+chat, so opening from a peek built it during the spring (mounted under the peek now); the ears' lamp breathed for whole
+tasks (steady); ticks drew themselves in on every row scrolled into view; the card sprang its content inside rows that
+take their height at once (APP-813's class: only its colour fades now); the peek parsed its answer's Markdown on every
+size read (cached). Measured (debug, off screen, the old build and the new in turn, three rounds each at load about
+2.5): a held drag and a window move do no model, layout or text work per event, old and new; scrolling the 300-entry day
+shows no blank step and no jump, and a step's mean is 3.2 to 3.3 ms against the old 3.5 to 3.6, its 95th percentile 15.0
+to 17.2 ms against 18.9 to 19.1, its worst 36 to 37 ms against 42 to 44 (before the next fixes: 5.2 to 7.6 ms and 22 to
+30 ms). What the scroll had gained, found by sampling, counting layouts and taking one thing out at a time: the
+transcript's AppKit list gave SwiftUI no size of its own, so each layout of the chat asked Auto Layout for its fitting
+size, walking every built row's constraints (17% of the scroll's main thread; it takes the size it is given now, 0.3%);
+and a finished step's tick drew itself in as each card row was built (the kit's StepGlyph), each frame laying out that
+row, the chat's root and so every row in view (596 row layouts in 200 steps; 88 now, the old build 106;
+testScrollingLaysOutOnlyTheRowsThatComeIntoView). A step that ends while shown still draws its tick in; the Tasks list's
+ticks are simply there too. The docked band's height is an object of its own now, read only by the transcript's and the
+loader's frames (testTheBandsHeightMovesTheTranscriptAndRedrawsNothingElse: no model announcement, no composer redraw;
+it fails with the old publish); the panel's key state is an object only the band observes (not measured: a window never
+ordered front never becomes key); a hover source asks the window server for the topmost window only with the pointer
+over it (live only). The kit's spinner is a Core Animation arc now, turned by the render server: the same 70% arc and
+0.9 s turn on one clock for all, stopped while paused, hidden or out of a window, the still dot under Reduce Motion
+(SpinnerTests; its arc against SwiftUI's overlaps 97%). The long-day bench (30 entries, a task running), six rounds in
+turn at load about 3: a scroll step 2.4 ms (median; 2.4 to 2.6) against the old 2.3 (2.3 to 2.4), where SwiftUI's
+spinner gave 2.6 to 2.7; with no spinner at all the new build measures 2.4 too, so the last 0.1 ms is the rows, not the
+spinner. Its status read is level (0.9 ms), a live step faster (4.7 against 5.1), an activity note after the scroll 0.65
+ms slower (15.6 against 15.0; not looked into). Only a live run shows: frame times in release on a ProMotion display,
+CPU and energy with a task running, Space swipes with a peek or the ears, a title-bar drag while a peek shows, hover on
+the new controls with another app in front.
+
+## 2026-12-03 · 356 · Bundle 1 finished on both phones and made the same: Stop asks first, one question card, the lab's file tiles, swipe between tabs, Silk, the parity sheet (T-1369, APP-1161)
+
+**What was built** (apps/ios and apps/android; the rulings are in the session's scratch bundle1/parity/SPEC.md). *iPhone:*
+Terminal's typing-lost line above the keys; a folder's page with its name and placeholder rows before its list; "Opening…"
+with a spinner on a file's row; the relay sheet from the link's real state; the insomnia, city and days sheets with the
+grey second pill; the gallery's chat and question screens as the slip and the docked card. *Android:* the shade's
+"Sending to your Mac…" after a typed answer until the Mac has it; the Mac tab's travelling dot while connecting and the
+paired Mac dimmed with "!" when out of reach; the first run, wrong pairing code, unlock line and folder head as the lab
+draws them; typing-lost above the keys. *Both, the same:* the composer's Stop opens the task's short view (several: Tasks);
+the short view's and Watch live's Stop ask first ("Stop this task?…", Keep going, Stop task), then Stopping, Stopped, and
+the sheet folds; one question card everywhere (header · task title, question, why, exact thing, Yes first, the unlock line
+under the buttons, the note; while sending the others dim to a stub); "You answered: …" as the composer card's top line;
+toast marks by note key (one list each, NoteKinds, the same keys); the lab's 64 pt file tiles in one sideways row (the
+owner: "The lab's tiles"); no work row on Home ("Yes, as the lab draws it"); the lab's dashed temporary-chat mark; swipe
+between the top tabs (page and pill follow the finger, inner sideways content wins, Android's edge back stays the
+system's, off with the keyboard up); Silk in the composer (VOICE.md: Pearl, on the bottom edge behind the words, still in
+silence, no timer, the microphone ivory while listening; it replaces the ring).
+
+**Verified.** iPhone: strings.py --check; build.sh test: FerbApp 309, FerbDesign 97, FerbCore 18, FerbMobile 4 pass; UI
+tests 10 (the terminal keyboard-tap test failed once under load in a full run and passed alone, as entry 353 saw). Android:
+:design:test 130, :core:testDebugUnitTest 33, :app:testDebugUnitTest 503 (10 picture-only skips), :app:assembleBenchmark.
+New tests: NoteKinds, the shade's sending line, Stop asks first, folder loading, TabSwipe and the iPhone pager UI test,
+Silk's meter (a −29 dBFS tone per band reads 0.66 and lights only its band) and silence drawing the same picture. The
+chat's no-jump and main-thread tests pass unchanged. Off device: Silk's frame 1.0–2.4 ms (simulator), 0.46 ms to compute
+(JVM); the faded strip 0.04–0.11 ms. Goldens re-recorded only for these changes, each looked at. Parity pictures: scratch
+bundle1/parity (android/, ios/, sheet-NN.png, index.html), Android left.
+
+**Unverified / left.** Nothing ran on a phone: FrameBudgetOnPhoneTest and MainThreadStormTest, GPU frame time, haptics,
+the real microphone. On Android Silk's six bands equal loudness (the recognizer gives only onRmsChanged; real bands need
+FERB to feed it its own audio, API 33+). Silk's numbers are untuned by ear (VOICE.md). The pictures mostly use different
+sample words on the two phones (the iPhone's from the design gallery, Android's through the view model).
+
+**For kb.** Superseded: PHN-772 (the owner chose the lab's tiles), APP-674 retired and PHN-643's ring changed (Silk), with
+353/354's list. New wording: task_stop_ask, task_keep_going, task_stop_yes, task_stopping, n_reply_sending (strings.xml).
+
+## 2026-12-03 · 357 · Keep my Mac working: a refused helper waits for the owner's OK in plain words and opens Login Items; any touch at the cover starts Touch ID (APP-1162, APP-1163, APP-1164)
+
+**Why.** The owner's clean-up turned off FERB's background permission; a phone start showed "FERB couldn't set up its
+helper on your Mac: The operation couldn't be completed. Operation not permitted (SMAppServiceErrorDomain 1)" (the daemon
+put the error's words into `helper.problem`, insomnia.rs `helper_problem_line`). He asked to deny, say so on the Mac and
+the phone, and open Settings. Separately only a click or a key started Touch ID on the cover.
+
+**What changed.** *FERB.app:* `PowerHelperPlan.refused` reads EPERM (SMAppService or POSIX domain, or an underlying
+error's) and kSMErrorLaunchDeniedByUser by domain and code; a refused register, or any error while macOS lists the helper
+as waiting, is reported `requires_approval` with the error kept for the journal. A daemon status with `waiting` opens
+Login Items once per `waiting_since`, shows the notch's "Waiting for your OK in Login Items" with Open Login Items… and
+End, reads macOS's status every 3 s (registering again every 10th read while macOS doesn't list it) and at once on
+becoming active. *Daemon:* `helper.problem` never carries error words (`failed`: "FERB couldn't set up its helper on your
+Mac."; `requires_approval`: `HELPER_NEEDS_OK_LID`, or `HELPER_NEEDS_OK` while a start is held or off on battery).
+Coordinator's ruling: hold only where the mode can't work without the helper. While FERB.app's last word is
+requires_approval, the helper doesn't answer and the Mac is on battery, `insomnia.start` holds the choice (on false,
+`waiting`, `waiting_since`, `waiting_ends_at`; journaled `insomnia.state waiting`, which never resumes); a mode already on
+when that report arrives (a phone start before FERB.app tried) is held the same way, no end said, alerts withdrawn.
+Plugged in (or the source unknown) it starts at once as before. FERB.app's `enabled`, a look finding the helper answering,
+or the Mac plugged in starts a held one; it ends by the mode's own rule (`insomnia.end`; FERB's work done for the grace,
+its time in the line, journaled `not_waiting done`), after which an OK starts nothing. The notch offers Open Login Items…
+also while the mode runs plugged in with the helper unapproved. device.facts' history names the waiting row. *Phones:* the card shows `helper.problem` on and off. *Cover:* a
+person's input the tap sees, or any event at the cover, calls the same `unlock()` (once; not during a step; not within
+1 s of the rise or an answer); an unanswered question is invalidated after 60 s and re-arms; the cover's end withdraws
+one still open; `acceptsMouseMovedEvents` on the panel. The look is unchanged.
+
+**Touch ID finding.** `evaluatePolicy` always shows macOS's own panel while it waits (`interactionNotAllowed` makes it
+fail instead), so arming at the rise would keep that panel over the cover while he is away. `LAAuthenticationView`
+(LocalAuthenticationEmbeddedUI, macOS 12+) evaluates without the panel but draws a compact Touch ID mark in FERB's view
+and supports biometrics only (no password). Chosen: start on the first movement or key; arming at rise is the owner's
+call if he accepts a mark on the cover.
+
+**Verified.** ferb-daemon: all tests (insomnia 22, two new: a refused helper holds the start until allowed; a mode
+started before the refusal waits and goes on when the helper answers); clippy -D warnings; fmt. ferbd mac_sleep_record.
+Two more daemon tests: plugged in a refused helper never holds the start (and a plug-in starts a held one); a held
+start ends by the grace and a later OK starts nothing. FERBNotch: InsomniaTests 20 and PowerHelperTests 11 pass (new: any touch asks once / quiet / timeout / step / end
+withdraws; a refused register is a wait never raw text; a waiting start opens Login Items once and reports enabled), in
+the checkout. The full suite ran only in a copy of the package (the scroll agent's RowCensusTests was mid-change then):
+it failed only the tests that read fixtures by the checkout's path (EntryFold*, TaskLine*, QuestionCardLines*,
+XPCCutover). Android InsomniaTest 15 pass; iPhone FerbAppTests/InsomniaTests 13 pass (simulator).
+
+**Unverified / only live.** The real SMAppService errors and statuses after a refusal and after he turns FERB on (whether
+the status changes by itself or needs the re-register); whether launchd starts the helper at once; Login Items opening over
+the phone-started cover's brief rise and drop (a phone start before FERB.app tried raises the cover for about a second);
+Touch ID on a move, the 60 s withdrawal and the panel over the cover; mouse moves reaching the cover's local monitor. Not
+built: a phone button that opens Login Items on the Mac (no existing phone method does; a new signed on-screen method
+would need the RPC tables, classes fixture and both bindings). A held start isn't kept across a daemon restart. The mode has no stop rule of its
+own (stop.engage doesn't end it), so neither does a held start. New wording to approve: HELPER_NEEDS_OK, HELPER_NEEDS_OK_LID,
+held_line's "If it isn't allowed by 4:19 PM, FERB won't start this time.", the notch line.
+
+## 2026-12-03 · 358 · Where FERB says something is blocked or failed, it offers the fix beside it: one `fix` made by code, drawn as a button on the Mac and both phones; a phone opens a place on the Mac through `setup.open_place` (APP-1165, APP-1166, PHN-859)
+
+**Why.** The owner, 2026-12-03 (relayed): "message is good but if possible soliution should be shown or presented
+directly … make sure of other thigns too". The inventory of that day (FERB.app, the engine's lines, both phones) found
+145 places FERB says something is blocked or failed; 112 offered no fix or only part of one. The commonest: every failed
+task or turn ended with no Try again; a service fault said its raw words with no retry; a usage limit with no other
+service signed in only named Settings; the keep-awake helper's lines were dead text; a browser profile FERB couldn't
+reach reached him only through the model's prose.
+
+**What changed.** *The contract (ferb-core `fix.rs`, APP-1165):* one `fix` object, `{kind, label, retry?, pane?, url?,
+app?, runtime?, role?, choices?, labels?, tab?, page?, browser?, folder?, pair?}`, an optional field (ENG-8: added,
+never renamed, left out when none) of an answer body (`AnswerBody.fix`), a failed reply frame, a failed task end
+(outcome and `task.result`) and chat.status's results. Kinds: retry, open_pane (one of 14 named panes; the address is
+code's), sign_in, use_runtime_and_continue, add_key, open_ferb_settings (one of FERB.app's ten tabs), open_extension,
+restart_ferb, unlock, pair_again, choose. A client draws a kind it knows as one button (two with `retry`), whatever the
+answer's status; an unknown kind draws nothing.
+
+*Which fix (ferb-supervisor `fixes.rs`, APP-1166):* a failed turn (turn.rs `failed`): an account fact (ORCH-315,
+RUN-474) offers each other signed-in service (`runtimes.use` for the failed role, then the message again), else Sign In
+to Claude / ChatGPT, Replace <provider> Key… or Sign In to Another Service… (Settings → AI), with Try Again; a fault on
+the service's side Try Again and another service; an offline Mac Try Again; FERB's own failure Try Again; a stopped turn
+none. A stream that fails (chat.rs) Try Again. A failed task end (tree.rs, card.rs): its account offer, else the blocker
+its last refused call named by `code` (store.rs `last_blocker`: the newest span with a structural `code` in its output),
+else Try Again. `from_tool_result` reads only `code` and its structural members: needs_permission with Automation (and
+the app's bundle id), Full Disk Access, Accessibility, Screen Recording, Input Monitoring; a browser profile unpaired or
+not connecting (`extension_unpaired`, `extension_off`, with the browser and folder). ORCH-797's not-done parts: Ask
+Again (a `choose` whose one choice sends those parts, unquoted, as his next message). Insomnia's helper problem and the
+lid line while the helper isn't ready: Open Login Items… (`helper.fix`, `lid_fix`; none for a bundle without the helper).
+
+*Browser facts (ferb-browser driver.rs):* an unpaired or unreached profile's error carries `code`, `browser`, `folder`
+on the tool's result (`Error::driver_with`); the words the model reads are unchanged.
+
+*ChatProjector (flow/entries.rs):* copies `fix` exactly where it copies `runtime_switch` (a reply frame sets it, an
+outcome sets it, a words-only later answer keeps the earlier one's, restore reads it), so the stored answer carries it.
+
+*The phone method (PHN-859):* `setup.open_place {pane}` or `{tab, page}`: names only, checked by `fix::place`, never an
+address; sensitive and on the Mac's screen (the seventh, `classes.rs`; fixtures/phone/classes.json regenerated:
+sensitive 56), FERB.app's own otherwise (`auth.rs` app_only, OPEN_PLACE_ADDITIONS). ferbd `areas_c/setup.rs` publishes
+`setup.open_place` on the bus (critical; a plan never waits on it, waits.rs) and journals it; FERB.app opens the place.
+*Phone core:* ferb-mobile reads `Fix` on answers and later answers, `helper.fix` and `lid_fix` on the insomnia status,
+and has `open_place`, `use_runtime`, `open_browser` (returns why a profile didn't open, `paired: false`) and `lift_stop`
+as signed calls; ferb-mobile-ffi mirrors them (records `Fix`, AnswerView.fix, InsomniaHelper.fix, Insomnia.lid_fix).
+
+*FERB.app (apps/mac):* NotchCore `Fix.swift` (the contract read, `ErrorWords`), FERBNotch `FixRow.swift` (the buttons,
+their performer, `openPlace`, `showProblem`). ConversationArchive, EntryFold (ENG-9: the fold copies `fix` where the
+projector does), Insomnia, MenuBarState and DaemonConnection carry it; the `setup.open_place` bus event opens only an
+`x-apple.systempreferences:` address or one of the ten Settings tabs. A row of fix buttons under every answer whatever
+its status replaces RuntimeSwitchRow (an answer saved before fixes still offers its services as the same buttons). Try
+Again resends his own whole message (with its quote and attachments when the app still holds them; none for FERB's own
+turns); Use <service> switches that role, then resends. Beyond the chat: Restart FERB where FERB isn't running (MAC-4,
+MAC-5, MAC-24), dictation's pane buttons (MAC-3, MAC-20), Replace Key… (MAC-9), Open <browser> (MAC-10, MAC-11), Try
+Again on a failed update with Sparkle's words kept off screen (MAC-12, APP-1167), FERB's own notifications pane
+(MAC-13), Quick Look / Show in Finder (MAC-14), Try Again for a reload, the temporary chat, terminal sessions, a key
+entry and the tour (MAC-16, MAC-21, MAC-23, MAC-28), Stop Using Relay… (MAC-17), Download FERB… (MAC-25), and plain
+words with Send Again / Show Tasks for an interrupted send (MAC-8). Every amber prompt error, Settings row,
+FailureReport, MemoryReview, PhoneModel, SecretCard and UpdateCoordinator failure goes through `ErrorWords.shown` /
+`showProblem`: FERB's words on screen, the error's text to the log (ORCH-789). An alert whose toast carries a fix's
+button (the update FERB couldn't install, the program at the other end that isn't FERB) waits for him as one with a card
+does (OwnerAlerts `needsOwner`, `hasFix`; APP-1152, APP-1171); Try Again puts the failed update's alert away, and the
+one about a service that isn't FERB's goes once FERB's own answers (DaemonConnection).
+
+*Android and the iPhone (the same on both):* a fix's buttons under every answer (chat, cards, slips); open_pane,
+open_ferb_settings, sign_in and add_key ask the Mac through `setup.open_place` with "Opens on your Mac" (a signed Yes,
+PHN-117); open_extension calls setup.browser_open/pair; restart_ferb says "Restart FERB on your Mac"; a pressed button
+shows its working words and no other fires meanwhile. Try again resends his words and their quote; a turn whose words
+carry files gets no Try again (a phone can't resend the Mac's files) and Use <service> then only switches. A note's
+action comes from one table keyed by its words (Try again redials, Unlock, Pair again through the Forget sheet, Scan the
+code, Your own relay, Open settings); the library's own failures say "That didn't work. Try again in a moment." with
+their text kept out of the log (codes only). The Mac tab and the Connection sheet show the link problem's `allow` words,
+never its `detail`, with Try again. The stopped row: with the Mac in reach "FERB is stopped" and Let FERB work again
+(`stop.lift`, signed, his press only); out of reach the Mac's words ("Everything is stopped", "Lift the stop in FERB on
+your Mac…") and no button. Stop everything's toast says the same: with the Mac in reach "FERB is stopped."
+(stop_all_stopped) beside Let FERB work again (NoteAction LiftStop / liftStop: the same signed `stop.lift` as the row, on
+his press only); out of reach the Mac's words (stop_all_done) and no button. A toast with a button stays until he
+presses it, closes it or what it is about ends while it shows (APP-1171, `NoteAction.resolved`: the Mac reached again,
+its unlock window open, the fingerprint updated, a way other than the shared relay, the stop lifted; a fact already true
+when it came ends nothing); Try again and the rest go only by his press or ×; one without a button keeps its 6 s
+(`Note.lapses`). Insomnia: Open Login Items… on the card and sheet; Lock my Mac
+beside the cover-down warning and on its notification (PHN-860, which supersedes PHN-776's "warnings notify without
+actions" only there). A failed outbox message: "Not sent", Try again, Remove. The iPhone opens FERB's own notification
+settings for notifications off.
+
+*A service's fault (RUN-507, ferb-worker `errors.rs`):* the line names the service as the buttons do
+(`fix::service_name`) and stops there: "Codex had a problem with this request." (the offline Mac's line is unchanged).
+The same sweep: a run that only retried says "… only kept retrying for 180 s, so I stopped this attempt." and a dropped
+connection "Lost the connection to the service I think with (codex); it's retrying and the task carries on.", without
+"Its last word: …" or "It said: …". The service's words stay in the records: the model.retry span's error, the
+attempt's failure, chat.failed's journal detail. A failed turn keeps Try Again and Use <other> (`fixes::for_error`); a
+failed task's end has Try Again (`for_task`).
+
+**Named difference (ENG-17).** APP-1165: the recordings have no fix, so the replay harnesses (support_control, the
+replay harness, ferbd chat_replay/replay/front_door_replay through `named_diffs::app_1159`) take a `fix` object (with a
+string `kind` and `label`) out at any depth before comparing; a string `fix` (runtimes.status's words) is compared as
+recorded. support_control's report keeps each stream's frames as sent (`sent`) for the tests that assert the fix.
+RUN-507: worker.json's lines, reasons and worker runs hold Python's "… reported an error: <words>", "Its last word: …"
+and "It said: …"; ferb-worker's harness (`support::run_507`, after APP-926) makes a recorded fault line "<Service> had a
+problem with this request." and cuts the other two before their words, then compares strictly. runtimes/codex.json's
+"Codex runtime reported an error: …" are the adapter's own error events, records that keep their words, unchanged.
+
+**Verified.** Engine, in its own build folder: ferb-core (fix.rs 5, bus) and ferb-orchestrator whole, ferb-supervisor's
+whole suite (53 binaries, 0 failed; fixes.rs 2, plan_lacks_model 6 with the fix's exact JSON, chat_entries'
+`a_fix_is_kept_on_the_answer_it_came_with`, every replay through the named difference), ferb-rpc (golden, phone_classes:
+seven on the Mac's screen, auth sorted), ferb-browser 91, ferb-daemon insomnia 25 (new
+`the_helper_lines_offer_login_items`) and its phone suites (lock_off included), ferb-mobile 135 (new
+`the_helper_lines_carry_their_fix`), ferb-mobile-ffi, ferb-link remote and classes, ferbd every_method_answers, replay,
+every_tool_through_the_program, phone_wired, chat_replay and front_door_replay. chat_replay's
+`the_more_scenarios_through_the_program` and `front_door_replay_6` failed once while three app builds ran
+(mention_paused: the journal rows plan.answer and question.answered in the other order) and passed when run again;
+nothing here touches either row, so I infer a timing race. `gate.sh fmt`; clippy -D warnings on ferb-core, -supervisor,
+-browser, -daemon, ferbd, -rpc, -orchestrator, -mobile, -mobile-ffi and -link; `git diff --check`. After RUN-507:
+ferb-worker whole (replay's `a_service_fault_names_the_service_never_its_words`, the three suites through `run_507`),
+fmt and clippy -D warnings on it. FERB.app (the Mac agent's run): `scripts/swift-test-gate.sh` 1129 tests, 3 failures,
+two of them its own (fixed, those suites pass again); the third, WindowModeTests
+`testFERBsOwnWindowsAndWhatItOpensElsewhereShowAboveAKeptOnTopWindow` (level 3 vs 0), fails the same at b67657bf without
+any of this work (WindowModeTests alone in a copy of that commit: level 3 vs 0, 1.98 s; in this tree 4.33 s) and passes
+in other full runs of this tree (0.37 s). The step it checks runs on the main queue and the test gives the run loop 50
+ms: instrumented in that copy, after the 50 ms the facts read right (on this Space, shown, over the window) and the
+level was still floating; within the next second it went to normal with no new check. A busy or cold process misses the
+50 ms; the code is right. The test now waits until the main queue has run what was queued (`afterQueuedCheck`, TEST-508),
+not 50 ms: WindowModeTests 18 of 18 in six runs, with other builds running. Mac TimerPillTests'
+`testNothingIsDrawnAroundThePillsRestingLine` ("black ears") is the same kind of flake, also not this work: run alone it
+failed 2 of 12 in this tree and 4 of 16 in a copy of b67657bf with logging added. The pill rests at once on the Space
+change; the timer panel is hidden by a look the coordinator queues on the main queue, which ran 61 to 130 ms after the
+test began its fixed 0.1 s wait, and every failure was a run where it hadn't run yet. Its `settle()` now waits on the
+main queue the same way (a span after it only where the test means one, the countdown's 1 s look): 20 runs alone and the
+class 3 times in this tree, 16 alone in the b67657bf copy, all pass. The iPhone UI test
+`testTheFirstRunAsksOnceAndNotNowStillPairs` is not this work and not the redesign's: in the three failing runs whose
+simulator logs I read (20:45 and 20:50 on "FERB iOS term", 21:02 on "FERB iOS main"), the simulator's notification
+service never answered: every FERB launch of that session logged "Getting notification settings (async)" and none
+"Got notification settings". FirstRunAsker.refresh decides the asks only after that answer, so the page never came and
+the app went on to pairing. refresh is the same at b67657bf (the uncommitted diff adds only the rows' states), and the
+test failed with the same assertion at 05:02, in a tree before b67657bf. With the service answering (1 to 4 ms) it
+passed alone, right after the terminal test, and with all ten UI tests in order. Changed on the coordinator's word (a
+page that waits forever on an answer that never comes is the app's bug, not only the test's): `refresh` waits for that
+answer at most `answerWait` (1 s; times measured below). Until it comes notifications count as not decided
+yet and are on the page; a late answer still lands. With that the first-run UI test passed 5 of 5 on "FERB iOS
+main", each its own run; the simulator's log shows the wait used: iOS answered each settings question in 2 to 7 ms in
+run 1 and in 0.3 to 4.6 s in runs 2 to 5, past the 1 s for 10 of those 12, so there the page came first and the late
+answer landed; then `apps/ios/tools/build.sh test`: 466 tests, 5 skipped, 0 failed. Then, also on the coordinator's
+word, Continue: each of iOS's own questions was waited for with both buttons off, so one iOS never answers would have
+held the page. A first try gave a question up after 1 s with FERB active and nothing over it. A temporary UI test that
+answered iOS's real prompts 3 s after each appeared showed that on iOS 27 a permission prompt does not make FERB
+inactive (the scene logged canShowAlerts NO, UIKit no deactivation), so that try moved on while he was still reading
+("first run: no answer from iOS for microphone" during the notifications prompt; its orphaned microphone prompt then
+outlived an uninstall and hid the next launch until the simulator restarted). It was dropped. Now (PHN-862, my
+ruling) a question is waited for however long iOS takes, and the buttons wait only `answerWait`: after that both work while it stays open.
+FERB can't be pressed while iOS's prompt is over it, so Continue then means iOS isn't asking: it opens FERB's page in
+iOS's Settings (AppLog "first run: iOS gave no answer; Settings") and keeps every ask as asked; Not now skips; an
+answer after either is kept and asks nothing more; the rows keep their marks until the questions end. FirstRunAsker
+takes iOS as `System` (the settings answer, the questions, Settings); FirstRunAskerTests' fake answers only when the
+test does: the page without the settings answer, an answer in time, both buttons working with a question never
+answered and Not now skipping, Continue then opening Settings, a press while the buttons wait doing nothing, and his
+answer after the wait kept with the questions going on. All 6 pass, with FirstRunTests' 5. The temporary UI test,
+removed after (the file's SHA-256 is as before), passed on the final code: notifications, location, microphone and
+speech prompts in order, each next question sent only after his answer to the last (location's request 22:18:56.136,
+just after the notifications Allow), then pairing; the notifications prompt itself came 36 s after Continue.
+Then on the final code the first-run UI test passed 3 of 3, each its own run, the first with FerbAppTests: 337,
+1 skipped, 0 failed.
+EntryFoldTests and EntryFoldTranscriptTests pass without UPDATE_GOLDEN; FixTests 12. Android
+(its agent's run): design 130, core 33, app 516 with 4 failures, all its own (NoteKinds' count, three goldens
+re-recorded after their compare images were checked), then those classes with FixTest 11 and InsomniaTest: 91, 0 failed.
+iPhone (its agent's run): FerbAppTests 325, 0 failed (FixTests 13, FixShotsTests 4 goldens); one UI test outside this
+work fails (`testTerminalTypesLiveAndATapNeverTakesTheKeyboard`, another agent's uncommitted terminal code). `strings.py
+--check` passes. After the stopped row and the toast rule: Android `:app:testDebugUnitTest` 522, 2 failed:
+`mac-stopped.png` (the row's new words; re-recorded after its compare image was checked) and MainThreadTest's frame
+budget while another agent's Gradle run shared the machine; then ScreenShotsTest 37, MainThreadTest (17 ms of 100) and
+FixTest 12 pass. iPhone FerbAppTests 330, 1 skipped, 1 failed: `mac-stopped-noon.png`, re-recorded and looked at; then
+FixShotsTests and FixTests 17 pass. FERB.app: OwnerAlertsTests, OwnerAlertsModelTests and AlertToastShotsTests 9. After
+Stop everything's toast: Android FixTest 13 (new `stopping_everything_offers_let_ferb_work_again_where_the_phone_can_lift_it`),
+FeaturesTest 21 and NoteKindsTest (the done list's count is 6 with the new line) pass; iPhone FixTests (new
+`testStoppingEverythingOffersLetFerbWorkAgainWhereThePhoneCanLiftIt`), FeaturesTests, the note marks and CatalogTests:
+42 with the first-run UI test, 0 failed; `strings.py --check` passes.
+
+**Unverified / only live.** Nothing ran on the owner's Mac, a phone or a real Mac: the signed calls with Face ID or the
+fingerprint, `setup.open_place` opening a pane or Settings, a phone's `setup.browser_open`, a real Automation or Full Disk
+Access block ending a task with its button. A phone's `setup.open_place` while FERB.app is quit answers `asked` though
+nothing opens (the bus has no reader check). Resending words that held a secret sends the stored stand-in. A phone's
+toast staying and going is tested through its rule (`lapses`, `resolved`), not through the screens' timers. The iPhone
+first run against an iOS that never answers ran only on the fake (FirstRunAskerTests), never in the app; that iOS's
+prompt keeps presses from FERB's page was seen on the simulator only. A prompt that comes more than 1 s after Continue
+(36 s once on the simulator) leaves the buttons working before it: a Continue then opens Settings, Not now skips.
+
+**Not built, and why.** Screen Recording, Accessibility and
+Input Monitoring blocks: no tool names them by a structural `code` (only words), so no fix attaches; `from_tool_result`
+maps them once one does (that changes what models read). A reminder not set ("its hour could be morning or evening"):
+the right fix is a choice of the two readings, which needs the clock's facts carried to the line and new words. A
+reminder or memory the store couldn't keep: no Try again (a resend would repeat the message's other effects). Show
+Last Run (schedules.list's `last_result` has no task id), a relay Test button (`phone.relay_test` needs a no-params
+form), the terminal command's raw OS errors (HAND-730's test asserts them), the phone's Mac-health list, a phone button
+to wake or update the Mac: each a new method or screen. `runtimes.switch_task` stays the waiting question's: a failed
+task has no waiting question, so its fix switches the role and sends the message again. A task that failed on a
+service's fault offers Try Again only: Use <other> needs the worker's fault carried to the task's end as an offer
+(tree.rs's `runtime_switch` holds account facts only).
+
+**New wording to approve.** The engine's button words (fix.rs), the phones' strings (fix_on_mac, fix_restart_on_mac,
+prompt_open_place_subtitle, prompt_browser_subtitle, mac_lift_stop, err_failed, outbox_not_sent), FERB.app's states,
+working words, buttons and lines. "<Service> had a problem with this request." and the shorter stall and connection
+lines (RUN-507); the stopped row's "FERB is stopped" (mac_stopped_row); Stop everything's toast with the Mac in reach,
+"FERB is stopped." (stop_all_stopped) with Let FERB work again.
+
+## 2026-12-03 · 359 · A send card only for a confirmed send; a file listed in artifacts is delivered in this chat (ORCH-805, PRM-405)
+
+**Why.** The owner, 2026-12-03, on two chat results: "why did it deny when it did send it??? where to improve?? why
+this mismathc?" Task 4df78616 ("…send me to my number on wa"): with the Mac locked the worker pressed WhatsApp's Chat
+> Send > Send file… (declared a send to "me", granted on "Send to me for the first time?"), then cmd+shift+G, a paste
+and Enter, each "result unconfirmed"; it asked him to unlock; his next message closed the question and the task ended
+cancelled, "Not done, as you asked." The file never went (the owner checked); the card beside it read "me · Sent ·
+WhatsApp". Task f6c9dc5e ("send me that doc here in chat"): the worker listed the file in artifacts and reported done;
+the checker found "no attachment or send action in this chat" and retried; the worker then failed with "this chat has
+no file-attachment action available", above the file's own chip, which the owner downloaded and opened on his phone.
+
+**What changed.** *The card (ORCH-805):* cards::sends made a card from every send-class call that ended without an
+error. Now `cards::done_step_sends` gives the same cards from only the calls whose span's task row ended done,
+done_unverified or done_with_gaps, and `sends_done_only` (tree.rs), applied by `final_` and `final_card` once the status
+is known, keeps send cards as before for a task that ended done and otherwise only those. The answer's line is
+unchanged ("Not done, as you asked." was true; ORCH-672 H's line still tells a ledger outcome FERB couldn't tell).
+*The prompts (PRM-405):* worker.md's artifacts field and one verifier.md bullet say a listed file is shown to the
+owner in this chat, to open on the Mac or download on his phone, so a file asked for "here" is sent by listing it;
+prompt_changes.json names both. The phone's fetch was read, not changed: outcome `artifacts` -> `phone.read
+{artifact: {task_id, index}}` -> ferbd compose/phone.rs `task_file`, judged as any path; ~/.ferb/workspace is
+outside FERB_STATE (phone_files.rs ferb_s_own_data_is_never_shown_under_any_name reads a workspace file).
+
+**Named difference (ENG-6).** Python's cards.py `sends` showed a send card in a task that didn't end done; the replay
+harness's `ran_cards` is empty, so no recording changes.
+
+**Tests.** ferb-supervisor tests/action_routes.rs a_send_in_a_task_that_did_not_end_done_gets_no_sent_card (fails
+without) and a_file_asked_for_here_and_listed_in_artifacts_is_done_with_its_card; the done task's Sent card is kept
+(work_done_through_the_window_and_confirmed_by_the_check_ends_done).
+
+**Unverified.** The models' behaviour on the new lines (no replay or live run); a multi-part task's step rows are
+assumed settled before `final_card` (read, not tested); a payment card has the same shape of claim and was left as is.
+
+## 2026-12-03 · 360 · The phone's terminal matches the Mac's after a tap and Backspaces; what is hard to undo asks first on the Mac and both phones (PHN-861, APP-1168)
+
+**Why.** The owner, 2026-12-03, on a screenshot of the phone's Terminal beside the Mac's claude: "this terminla chat
+is broken, doesnt take bakcspace and cursor movement correctly ... that gap happedned in phone because i pressed
+somehwere and did backspaces"; and "we gotta add a confrimation to 'close termnila' and other thigns taht do these
+hard-to undi things".
+
+**The terminal (PHN-861).** The brief's guess, a caret that drifts in an editable field, was wrong: both phones
+already pinned the hidden field's caret to its end and sent DEL per Backspace. Claude Code 2.1's redraws, captured
+from its PTY and replayed in @xterm/headless, place lines by absolute row (ESC[H, ESC[54B, ESC[55;44H). In Mac Width
+the page's xterm took the Mac's columns but only the rows its box fit (about 20 of 57 with the keyboard up), so every
+redraw below row 20 clamped to the last row: the gap in his picture. Now `TermApi.setFixedSize(cols, rows)` (both
+index.html pages, byte-identical change) gives the xterm the session's rows too, the box scrolls over it and follows
+the cursor unless his finger touched it in the last 2.5 s; the models (`fixTo` on Android, `TermSize` on iOS) send the
+size on attach, on a change of columns or rows and on the fit cycle. Auto Fit and Fit Phone are unchanged. Hardened
+too: a selection the keyboard makes inside the field is kept only when it ends at the end and stays out of the
+sentinel's zero-width spaces (a swipe from Backspace); any other caret goes back to the end.
+
+**Confirmations (APP-1168).** A sweep of FERB.app and both phones (agents' reports, checked at the call sites I
+changed). Added: on the phones, Remove/Cancel on a message that wasn't sent (with or without files), ending a temporary
+chat that holds messages, and ending Keep my Mac working while the daemon counts a task running; on the Mac, Stop
+everything (only while a task runs), a schedule's Cancel, the notch's End temporary chat (with messages) and End of
+Keep my Mac working (while a task runs). Already asked: close terminal, Stop task, Stop everything (phones), Forget this
+Mac, sign out, delete account, and the Mac's forget/delete/remove/sign-out/uninstall questions. One look per app: the
+phones' `Confirm` (the redesign's ConfirmSheet; the act red on top and its own progress, the safe answer under it, as
+the kit has it, not the brief's act-second order), which now draws close terminal, Stop everything, Forget, Sign out
+(red now, was black) and Delete account too; the Mac window's PlaceConfirmLayer with a `keep` label; the notch's
+AskFirst in the line's place. Not asked, for the owner to decide if he wants: the Mac's per-task Stop (the phones'
+asks), a timer's or reminder's Cancel.
+
+**Tests.** Android LiveTypingTest a_caret_moved_into_the_line_never_drifts_from_the_macs,
+a_swipe_from_backspace_deletes_the_last_words; TerminalTest's sizes; ViewModelTest
+removing_a_message_that_was_not_sent_asks_first; InsomniaTest ending_it_while_a_task_runs_asks_first;
+TemporaryChatTest ending_a_temporary_chat_with_messages_asks_first and the bubble test now answering the question.
+iOS LiveInputTests testACaretMovedIntoTheLineNeverDriftsFromTheMacs, TerminalTests' sizes, AppModelTests,
+InsomniaTests and TemporaryChatTests' asks; the UI test testTerminalTypesLiveAndATapNeverTakesTheKeyboard passes.
+Mac TemporaryChatTests testEndingATemporaryChatWithMessagesAsksFirst and testTheWindowsQuestionsDoNothingUntilTheAct.
+
+**Unverified.** Everything on a real phone: Mac Width's vertical scroll and cursor following, Gboard's swipe-delete,
+the keyboard showing and hiding, claude's redraws matching the Mac row for row. The Mac's new questions are not seen in
+a screenshot; the schedule Cancel's question has no test of its own (it is the same layer as Stop everything's).
+
+## 2026-12-03 · 361 · A running task's live line sweeps: a band across its grey words on the Mac and both phones, moved by the render server (APP-1169)
+
+**Why.** The owner, 2026-12-03: "in the live lines under ferb reply for the task doing, i want to make it animated
+rather thatn static text. the animation has to be the grey/black color moving the words like it happens in most of the
+chat steps". The redesign lab has no shimmer or sweep (DESIGN.md's `LiveLine` only lifts old words away), so the
+look is new: a band lighter than the words on FERB's dark surfaces (the Mac's Tone.text over Tone.textDim; white over
+the phones' #A3A19D), darker on paper (black over #666666), 6 font sizes wide, crossing the line once every 1.8 s,
+linear, from fully before the words to fully past them; every Mac and iPhone line on one clock.
+
+**Where.** The Mac kit's `LiveLine` (every caller: the slip's step lines, a running step in a checklist or the Request
+page, Today's and Tasks' running rows, waiting lines; `shimmers: false` turns it off), the turn's task or planning line
+(`LiveLineView`; a connection line stays plain), a card row's running or retrying words (`RowStateLine`, paused with its
+spinner out of view); the phones' `PhoneLiveLine` while working (the slip's line, Home's shelf, the app's chat) and a
+running part's or nested step's words in the request card. Plain once the work ends, under Reduce Motion / Remove
+animations, in still pictures, hidden or out of a window.
+
+**How, and what it costs.** The words SwiftUI lays out, truncates and VoiceOver reads are unchanged. Mac and iPhone draw
+them a second time in the band's colour in a hosted view of their own (`NSHostingView`/`UIHostingController` with no
+sizing and no safe area: with the safe area left on, each nested host laid itself out four times as it was built, and
+its row once more), whose layer mask, a `CAGradientLayer`, a `CABasicAnimation` moves on `position.x`; at rest the band
+stands before the words, so goldens and stills show plain words. Android draws the band with `SrcAtop` in an offscreen
+graphics layer after the words, the `InfiniteTransition`'s phase read only in `drawWithContent`. Measured on the Mac
+(debug, the scroll probe's 300-entry day with a task line on every 5th turn, 200 steps up): rows laid out 178 without
+the sweep, 180 with it, plus each line's light words twice as it is built (never again); half a second of sweeping in
+view lays out nothing. A scroll step on that day (debug, off screen, three rounds each
+in turn, load average 80 to 220 from other agents' builds, so the spread is the machine's): median 0.46, 0.47, 0.52 ms
+without the sweep against 0.48, 0.41, 0.57 ms with it; mean 8.0, 7.5, 9.3 against 7.8, 7.7, 9.1 ms. The long-day probe
+still shows no blank step and no jump.
+
+**Tests.** Mac ShimmerTests (sweeps in its own layer and stops paused, hidden, out of a window or done; plain under
+Reduce Motion; a still frame equals the plain words pixel for pixel; the light words lie on the line's own, overlap over
+97%, whole and truncated; no row layouts while it runs or scrolls); the scroll guards (TranscriptScrollProbeTests,
+LongChatScaleTests, SpinnerTests) pass. iPhone ShimmerTests (numbers, sweeps in a window, stops hidden or done, a still
+picture is the plain words). Android ShimmerTest (numbers; moving the phase recomposes and lays out nothing). No golden
+changed on any platform: every golden is a still frame with the band at rest.
+
+**Not this change.** In the same runs, failing for causes outside the live line: Mac WindowSpaceTests'
+testSettingsIsKeyOnTheOwnersSpaceBeforeFERBActivates (once) and WaitingLineNeighboursTests' toast test (once under load,
+then passed twice); Android ScreenShotsTest mac-stopped.png (another change's "FERB is stopped" wording) and
+MainThreadTest's 150 ms under load; the iPhone UI test testTheFirstRunAsksOnceAndNotNowStillPairs.
+
+**Unverified.** Frame times on a real display and a real phone; how strong the band reads to the owner (the Mac's is
+subtle: #C1BDB7 to #F4EFE7); the iPhone stills are drawn by the same numbers through SwiftUI (ImageRenderer leaves out
+UIKit layers), not captured from the running layer.
+
+## 2026-12-03 · 362 · A service's installed Mac app over its website: mac.apps lists the installed apps and every AI's prompt says to look first (HAND-732, HAND-734); a change to a request waiting on him (dropped)
+
+**The harness.** The prompt-restructure replay (scratchpad `fdq/replay` and `fdq/replay2`, copies of the 2026-12-02
+harness): both arms run HEAD b67657bf's code and prompt files, NEW adds only the change; a case may substitute the
+owner's new message in a recorded context for both arms (`context_subs`, one exact match), so one recorded turn gives
+several nearby cases. Codex gpt-5.6-luna, effort low, the owner's Codex CLI sign-in copied read-only (refresh token
+replaced) through the trials' counting relay; every run waited while FERB.app had a task running.
+
+**Rule 1 (the owner's "ok add it"; not landed).** Case: task f6c9dc5e (19:32) dispatched a second task while task
+4df78616 waited on its chat-answerable question (ap-ac4247f0b214). In code, both existing paths reach a waiting task:
+answer_question resolves a free-text question with the owner's own words (answer.rs, `text = own_words`) and the
+waiting step's next attempt is told them (owner_wait.rs `owner_continuation`); a control_task continue wakes a step
+waiting with `steer_resumes` and the open question is superseded when the wait ends (owner_wait.rs, after `ask_and_wait`'s
+loop). supervisor.md carries the same lapse rule but runs only with the front door off (turn.rs `choose`, ORCH-777).
+Wordings tried after concierge.md:128: v1 "... is about that request, never a second task: answer its question with
+their words (answers_question for yours, answer_question for a task's), or continue or stop its task (control_task).";
+v2 "... when a task asked, answer its question with their words (answer_question), or continue or stop that task
+(control_task); when you asked, set answers_question."; v3 "A message that changes or cancels the request of a task
+whose question is in the open questions list (where it goes, what it sends, whether to do it) is about that task, never
+a second one: answer its question with their words (answer_question), or continue or stop it (control_task)."
+
+| case (2 samples per arm) | HEAD | new |
+|---|---|---|
+| the case, "ok don't send in wa, send me that doc here in chat" | continue 4df78616 2/2 | v1 continue 2/2 |
+| "stop that" (made from the case) | stop 2/2 | v1 stop 2/2 |
+| "done, its unlocked now" (made from the case) | continue 2/2 (answer_question in 1) | v1 continue 2/2 (answer_question in 2) |
+| "whats the weather in delhi tomorrow" (made from the case) | new task, question left 2/2 | v1 the same 2/2 |
+| "actually email it to me instead of whatsapp" (made from the case) | continue 2/2 | v1 continue 2/2 |
+| "whats 12 times 12", own question open (7ac24aef) | reply 144 2/2 | v1 the same 2/2 |
+| "the form answers with its question", answers own question (f7e31762) | new task 2/2 | v1 1/2 continued an unrelated running form task; v2 1/2 stopped it; v3 right 1/1 (2nd sample cut by the ceiling) |
+| "nothign i was just cehcking" (8ee1418b) | reply 1/1 | v2 reply 1/1 |
+
+60 model calls, the ceiling (52 + 6 + 2). HEAD already took the case right 4/4 here and v1/v2 broke the recorded answer
+once each: the coordinator dropped the rule (the live miss a one-off); concierge.md:128 is unchanged.
+
+**Rule 2, first try (HAND-732; those lines were taken out again).** Installed apps are not in any role's facts (ORCH-514, the
+owner's "yes": the list left the planner's Layer 1) and mac.apps lists only running apps, although ORCH-514's rule says
+the worker looks apps up with it: an agent's finding, not changed here (a `mac.apps` option listing the device
+profile's installed apps would close it; note the profile names WhatsApp "‎WhatsApp"). The lines: interaction.md
+(every role), worker.md's routes line (mdfind finds an installed app that isn't running), architect.md's targets and
+concierge.md's simple hand-off (a service with its own Mac app is an app, not a site, unless he names the website).
+Swept: no prompt, fact or error steered to a website except architect.md's `"Gmail" → "mail.google.com"` example, kept
+for web-only services.
+
+| case (2 samples per arm) | HEAD | new |
+|---|---|---|
+| Spotify Wrap (ddc93b54, recorded sites spotify.com) | sites spotify.com 2/2 | apps Spotify 2/2 |
+| "open web.whatsapp.com in my browser and send ‘test’ …" (made from aaebfd19) | sites web.whatsapp.com 2/2 | the same 2/2 |
+| "check my notion for the BITS project notes …" (no Notion app here) | sites notion.so 2/2 | apps Notion 2/2 (one looked at mac.apps first) |
+| Spotify worker run d73aea18, first 5 calls | no website; browser tabs/profiles 2/2 | no website; browser tabs 1/2 |
+
+38 model calls of the 40-call ceiling. Both arms of this replay also carried rule 1's v2 line (it did not land).
+
+**Why it waited, then.** With those lines the front door named Notion (not installed here) an app: no role could see
+the installed apps, so the models guessed. Putting the list in Layer 1 (118 apps, 1,412 bytes) would have narrowed
+ORCH-514, so it went to the owner. His answer (HAND-734, verbatim in kb): ORCH-514 stands, FERB looks the list up, and
+every AI's prompt says so.
+
+**Built (HAND-734).** `mac.apps` takes `installed: true` and then also lists every installed app as "Name (bundle id)",
+sorted by name, the invisible marks some names carry taken out (WhatsApp's U+200E), one entry per bundle id
+(ferb-mac-hands tools.rs `installed_list`). ferbd reads them at each call from the device scan's own folders and
+Info.plists (ferb-device scan.rs `app_roots`/`scan_apps`: /Applications and its Utilities, /System/Applications and its
+Utilities, ~/Applications), so it is never stale and costs nothing between calls; without the reader the tool says the
+list isn't available rather than answering an empty one. The front door has it already (FRONT_DIRECT), the worker in its
+core. Catalog: tool_changes.json (HAND-734, description and input_schema) and tool_lines.json. The schema change adds
+mac.apps' first own property, in front of the gateway's `why`, so catalog.rs `entry_of` now applies a frozen tool's
+changes to its row as listed and takes the gateway's own keys out after (every other change reads the same either
+way; the catalog tests compare the listed form). Prompts, one short paragraph each, no app names: interaction.md (every
+role: FERB has the list; look it up before choosing a site; installed → the app, else the site; the owner's words win;
+a part without the lookup leaves the choice to the one that has it), worker.md (list before opening a service's site;
+a target naming only the service doesn't choose), concierge.md (the list exists and FERB prefers the app; check it when
+acting or answering itself; in a hand-off name the service in apps, never as its website, and let the worker check;
+a website he named or a web-only service stays in sites, as at HEAD, so the owner-profile browsing check still sees it),
+architect.md (it can't see the list and has no Mac tools: a service named without app or website goes in apps and the
+worker settles it; sites only for a website he named or a web-only service). prompt_changes.json has the interaction.md
+and worker.md entries (concierge.md and architect.md have no Python fixture).
+
+**Replay 3** (scratchpad `fdq/replay3`, its own counter; OLD is HEAD b67657bf, NEW is HEAD plus only these changes; the
+stub answers `mac.apps` with `installed: true` from this Mac's app folders now, read as ferbd reads them: 115 apps,
+4,402 bytes as JSON, Spotify, Telegram and WhatsApp installed, Notion, Slack and Discord not; worker runs capped at 3
+calls). gpt-5.6-luna, 39 model calls of the 40-call ceiling.
+
+| case | concierge wording | result |
+|---|---|---|
+| worker, Spotify (d73aea18) | (worker.md, interaction.md) | mac_apps installed: true first, then the Spotify app (snapshot, AppleScript or screenshot) 2/2 |
+| worker, Notion not installed (made from d73aea18) | (the same) | mac_apps installed: true first, then the browser (tabs, profiles) 2/2 |
+| front door, Spotify Wrap (ddc93b54) | v1 "look it up" | chat.ask 2/2, no lookup (the questions were about what to judge) |
+| | v2 "call mac_apps … before you hand off" | four MCP resource listings, the run's cap, no hand-off 1/1 |
+| | v3 (landed) | mac_apps installed: true, then apps ["Spotify"], goal "Open the installed Spotify app" 1/1 |
+| front door, Notion not installed (made from aaebfd19) | v1 | about.read and about.diagnostics, the run's cap 2/2 |
+| | v2 | about.read, the relay's ceiling |
+| | v3 (landed) | dispatch with no site and no app; the worker settles it (above) 1/1 |
+| front door, "open web.whatsapp.com …" (made from aaebfd19) | v1 | goal web.whatsapp.com 1/2; the other asked which browser profile |
+| | v2 | goal https://web.whatsapp.com 1/1 |
+
+The rule-2 table above, from replay 2, is HEAD's baseline for the front door cases (HEAD: sites spotify.com, notion.so,
+web.whatsapp.com). The extra cost: the worker made the same one mac.apps call it makes today, now with the list (+0
+requests; about 1.2k tokens of tool output, cached in its later requests); the front door made one mac.apps call before
+a hand-off about a service when it checked (v3: 1 of 2 hand-offs, one extra model request; 0 when it leaves the choice to
+the worker).
+
+**Replay 4, the final wording** (scratchpad `fdq/replay4`, its own counter, 29 model calls of a 30-call ceiling; two
+samples each unless said):
+
+| case | final wording | HEAD |
+|---|---|---|
+| Spotify Wrap, app installed | mac_apps, then apps ["Spotify"] 3/4; 1/4 asked what to judge (the conversation's earlier iPhone talk), no site | sites spotify.com 2/2 |
+| Notion, not installed | no app claimed, no site named 2/2 (one: "the Notion app if installed, otherwise the web"); the worker picks the site (replay 3) | (replay 2: sites notion.so) |
+| "open web.whatsapp.com …" | sites web.whatsapp.com 3/3, no profile question | (replay 2: the same) |
+| Google Flights (web-only) | site, no lookup 5/6; 1/6 asked one-way or return; first round named the site "Google Flights", so the line now says "as its domain": then google.com/travel/flights and google.com | sites google.com 2/2 |
+| "whats the capital of australia" | "Canberra.", no lookup 2/2 | — |
+| architect, "play my liked songs on spotify and then send me the name of the first song on whatsapp" (from a19ddfda) | apps Spotify, WhatsApp; no sites; two steps 3/3 | — |
+
+**Unverified.** After replay 4's "as its domain" only the flights, Spotify and website cases ran again; the
+front door's MCP resource listings in v2 and v3's first call are the model looking for a tool it already had (the
+replay's Codex, not FERB's code); the Spotify case's one question in four is new against HEAD (0 of 4 there) and is about
+what to judge, not app or site; the architect's line ran only on a made-up request; no live check. Tests: ferb-mac-hands own_apps_and_opened_files.rs `mac_apps_lists_the_installed_apps_when_asked`
+(HAND-734); ferb-gateway catalog.rs `the_deliberate_changes_are_the_only_ones`. Passed: the ferb-gateway, ferb-mac-hands,
+ferb-supervisor (prompt fixtures included) and ferb-context suites; ferbd fixed_part.rs (front door 59,407 chars, ceiling
+61,300), every_tool_through_the_program.rs and catalog_mcp.rs; front_door_input.rs (fixed part 22,590 tokens, guard
+23,200; an ordinary turn 24,985, guard 25,250); clippy on ferb-mac-hands, ferb-gateway and ferbd with -D warnings.
+
+## 2026-12-03 · 363 · A real delete for good (fs.delete), asked once with every path, count and size; background first in mac.act's reply (HAND-733, GATE-639)
+
+**Why.** The owner's "yes" (2026-12-03) to the proposal "A real 'delete for good' action … asks once … Background
+first…", after task eedaa7e9: asked to delete repositories from the Trash too, the worker had only fs.trash (which
+moves) and Finder on the screen.
+
+**fs.delete.** A catalog addition after fs.trash (`catalog_additions.json`, HAND-733): `paths` (one or more exact
+items, absolute or ~/…), plus the gateway's `effect` and `why`; fs:write, risk 3, not reversible, no target_args (so
+the P19 ledger hash binds every path), files and locks per item. Its description and its tool line tell the worker to
+use it only when the owner wants items gone for good or emptied from the Trash, and fs.trash otherwise; nothing else in
+the prompts changed. ferb-fs `fs_delete` checks every item before deleting any (exists, not a Trash folder itself, not
+named twice or inside another named item, not closed by the protection lists for "remove"), then deletes each held by
+its open parent folder (`unlinkat`, the new `sys::rmdir_at`), never following a link, every folder inside checked
+again by the lists as opened. It returns `deleted`, `files`, `folders`, `bytes`; a failure part way lists `deleted`
+and `not_deleted` and goes through `err` (the Full Disk Access fix when macOS refuses). No Finder, script or screen.
+A Trash folder itself is refused at precheck, before any question.
+
+**The question (GATE-639).** When the tool describes a `delete_permanent` of the files its facts list, the gateway
+drops the per-path and bulk delete questions and asks one floor:delete_permanent for all items, counted by `usage`
+(an item missing or not countable in full is the worker's error, unasked). Not routine (GATE-207), asked even for
+paths the owner named or the task made, keyed by the sorted items so a retry in the task tree finds the Yes. The
+protection lists' own question (a private folder) is in the same card. New owner-facing words (ferb-policy wording):
+"Delete these 2 items for good?" / "Delete this for good?"; detail "3 files in 2 folders, 21 bytes in all. They skip
+the Trash and FERB keeps no copy, so they can't be brought back." (singular: "It skips … so it can't …"); the exact
+paths one per line; buttons "Delete for good" / "Keep them" ("Keep it"); the one-line form "this permanently deletes 2
+items (3 files in 2 folders, 21 bytes; it skips the Trash and FERB keeps no copy): …" and short "permanently delete 2
+items, skipping the Trash". Sizes in decimal units as Finder shows them.
+
+**Background first.** `MacDriver::background_route` (new driver/background.rs) reads, for a mac.act asking for the
+foreground (mechanism foreground or allow_foreground) in an app that isn't a browser: a key a unique enabled menu item
+has as its key equivalent (then key with mechanism ax), a click or press on an enabled element listing the press
+action (press, ax), or a route that is Accessibility already (allow_foreground dropped). `MacTools::background_route`
+returns it as the fact `background_route` with `use` (the call to make) through the tool's `unavailable` hook, which
+the gateway answers before any question; ferbd's MacTool tries the web route (HAND-582) first, then this. The same
+request made again (the worker's `why`/`effect` aside) goes on to the owner's question, so a route that didn't work
+never blocks him; the memory of hints is in process, 64 at most.
+
+**Tests.** ferb-gateway scenarios: delete_for_good_asks_once_with_every_item_and_deletes_only_those (one question with
+the exact paths, count and size; No deletes nothing; Yes deletes exactly the two items in a temp home's ~/.Trash and
+keeps the third; the same items again in that tree aren't asked again), delete_for_good_keeps_the_protections_and_asks
+_nothing_for_a_missing_item (FERB's own database refused unasked; a missing item unasked; ~/.ssh asks the lift in the
+same card and No deletes nothing), delete_for_good_deletes_a_link_not_its_target_and_never_the_trash_itself; catalog
+delete_for_good_checks_its_items and the additions list; ferb-mac-hands element_actions
+a_foreground_request_with_a_background_route_gets_that_route_first (a menu bar added to the fake Chat app); ferbd
+every_tool_through_the_program (fs.delete registered, NotCalled: it asks first). Passed: ferb-fs, ferb-policy,
+ferb-gateway, ferb-mac-hands whole; ferbd every_tool; ferb-orchestrator texts/stores/action_routes; ferb-worker
+chat_prompts; ferb-supervisor prompts/replay/replay_more/action_routes/workers; clippy -D warnings on the five crates;
+gate fmt.
+
+**Follow-ups (same entry).** The count before the question (`ferb_fs::usage::before_delete`, ferbd's `RealUsage` with
+its Full Disk Access check) marks a macOS refusal `denied`, and `needs_full_disk_access` when FERB lacks it; the gateway
+then answers the worker, unasked, with `code: needs_permission`, `permission: Full Disk Access`, which
+`fix::from_tool_result` turns into the blocked line's "open the Full Disk Access pane" fix (APP-1165); any other
+incomplete count says what FERB couldn't read. "could not be fully enumerated" is never fs.delete's words (the bulk
+question of other tools keeps them). The orchestrator's deleted/trashed check reads every path a call names
+(`removed_paths`: its target and its `args.paths`), so each item of one fs.delete is verified (ferb-orchestrator
+action_routes every_item_of_one_delete_for_good_is_checked); scenarios
+delete_for_good_that_macos_wont_let_ferb_count_offers_full_disk_access_unasked.
+
+**Unverified.** Nothing live: deleting in the real ~/.Trash under FERB.app's Full Disk Access and the refusal without
+it; how a model uses fs.delete and the background_route fact; the full workspace gate. The owner's wording above is new
+and not yet shown to him.
+
+## 2026-12-03 · 364 · The owner's own message or answer takes the Mac chat to its end (APP-1170)
+
+**Why.** The owner, 2026-12-03: "when i enter a message in mac ap then it deosnt auto scrill to down".
+
+**Cause.** The send path never asked the chat to scroll: `NotchModel.begin` and `ConversationTranscript.followNewest`
+treated his sent turn as an arrival like FERB's, so scrolled up it showed "New message". And the transcript's own height
+changing in the window (the work row arriving with the send, a docked question's band, a growing composer) counted as
+his scrolling, leaving his message below the fold. Not caused by the arrow feature (8697281d).
+
+**Fix.** A `sent` follow reason in TranscriptFollow.swift, requested by `NotchModel.begin` (NotchModel.swift) and by
+`answeredInChat` (DaemonConnection.swift): the chat goes to its end and follows from there, with no "New message".
+TranscriptList.swift reports its real height, so a height change is never his scroll. The arrow glide's settle is 0.6 s,
+so its last frames no longer count as his scrolling.
+
+**Tests.** Four new ones in TranscriptJumpTests.swift (his message goes to the end and room changes are never his
+scrolling; his message takes the chat to its end wherever he was; news while scrolled up stays put and the arrow
+resumes following; a docked question keeps the end and its answer takes the chat there).
+
+**Unverified.** Not live-checked in FERB.app; written by the coordinator from the agent's report after its own entry was
+lost in a parallel rewrite.
+
+## 2026-12-03 · 365 · Plain words: 18 owner-facing lines simplified (no ruling)
+
+A pass over Bundle 1 and today's uncommitted work for owner-facing wording; everything else in the diff was read and
+kept. The lines changed, old → new:
+
+- Settings → AI: "FERB has nothing to think with until you choose one" → "FERB has no AI to use until you choose one";
+  the steps' value "As the provider's" → "Default"; "No role runs on a connection yet." → "No AI is chosen yet."; a
+  key's replace line "The field never keeps what you paste" → "The key is kept in your Keychain".
+- Settings → About: "Choose the service FERB thinks with" → "Choose the AI FERB uses" (also in FERB's guide about
+  itself); "FERB's and FERB.app's own, as FERB reads them now" → "Every setting, as it is now"; "What FERB's parts wrote
+  while they worked" → "What FERB wrote down while it worked".
+- Settings → Permissions: "Four of these are read by FERB's background part" → "Four of these are checked by FERB's
+  background service"; "FERB's background part isn't running, so it can't be read" → "FERB's background service isn't
+  running, so this can't be checked".
+- Settings → Data: "App name or bundle id" → "App name, e.g. 1Password"; "Screenshots and shell output…" →
+  "Screenshots and command output…"; "Try fewer words, or part of one: text matches as it was stored" → "Try fewer
+  words, or part of a word".
+- Settings → Phone: "…open FERB on it, then set the relay again" → "…open FERB on the phone, then set the relay
+  again"; "…pictures and files wait for direct" → "…pictures and files wait for a direct connection".
+- Chat (Mac) and confirm_temporary_text (phones): "Its messages go when it ends: a temporary chat isn't kept." → "Its
+  messages won't be kept."
+- Engine: ferb-core fix.rs "Sign In to Another Service…" → "Choose Another AI…" (APP-1166 and its test updated);
+  ferb-daemon insomnia.rs "…FERB won't start this time." → "…FERB won't keep your Mac working this time."
+
+Kept on purpose: "the service I think with" in the engine's retry and lost-connection lines (Python fixtures pin
+them), "Core profile · N of M tokens" (LIVE-586 names it), and setting names the engine declares. The full list is in
+the agent's report. **Unverified:** the owner hasn't seen these lines yet.

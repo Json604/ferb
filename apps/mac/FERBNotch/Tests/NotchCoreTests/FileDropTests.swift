@@ -2,6 +2,7 @@ import AppKit
 import XCTest
 @testable import FERBNotch
 import NotchCore
+import FerbKit
 
 /// Owner, 2026-11-05: "When doing drag n drop file/folder, FERB chat should open up", and the files stay in the chat
 /// "until i send them manully or attach a message in text and send". D17: a drag over the notch or pill opens the chat
@@ -494,7 +495,7 @@ final class FileDragRoutingTests: XCTestCase {
 /// A microphone that stays listening (dictation holds the composer) until cancelled.
 @MainActor
 private final class HeldMicrophone: VoiceCapturing {
-    func start(update: @escaping (String) -> Void, level: @escaping ([Double], TimeInterval) -> Void,
+    func start(update: @escaping (String) -> Void, level: @escaping ([VoiceFrame]) -> Void,
                completion: @escaping (Result<String, Error>) -> Void) {}
     func finish() {}
     func cancel() {}

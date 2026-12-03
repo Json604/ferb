@@ -1427,10 +1427,10 @@ impl Installer {
         if let Some(refusal) = self.foreign_service() {
             return Err(InstallError::Install(match self.programs {
                 Programs::Python => format!(
-                    "FERB.app's background service is registered ({refusal}); open FERB.app once (it moves it to a LaunchAgent) or turn it off in FERB.app (Settings → Advanced → Uninstall FERB…) {then}"
+                    "FERB.app's background service is registered ({refusal}); open FERB.app once (it moves it to a LaunchAgent) or turn it off in FERB.app (Settings → About → Advanced → Uninstall FERB…) {then}"
                 ),
                 Programs::Rust(_) => format!(
-                    "FERB.app's background service is registered ({refusal}); turn it off in FERB.app (Settings → Advanced → Uninstall FERB…) {then}"
+                    "FERB.app's background service is registered ({refusal}); turn it off in FERB.app (Settings → About → Advanced → Uninstall FERB…) {then}"
                 ),
             }));
         }

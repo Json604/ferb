@@ -120,10 +120,8 @@ internal fun AccountSheet(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, c
 @Composable
 internal fun SignOutSheet(vm: FerbViewModel, ui: UiState, insets: PhoneInsets) {
     val back = { vm.show(Sheet.Account) }
-    Plain(stringResource(R.string.signout_title), stringResource(R.string.signout_text), insets, back) {
-        Pill(stringResource(R.string.signout_yes), Modifier.padding(top = 18.dp), onClick = if ("account" in ui.busy) null else ({ vm.signOut() }))
-        Pill(stringResource(R.string.cancel), Modifier.padding(top = 4.dp), PillKind.PLAIN, height = 44.dp, onClick = back)
-    }
+    Confirm(stringResource(R.string.signout_title), stringResource(R.string.signout_text), stringResource(R.string.signout_yes), insets, back,
+        busy = "account" in ui.busy, working = stringResource(R.string.account_signing_out)) { vm.signOut() }
 }
 
 /** Delete account's question: the server must delete it before anything here goes. */
@@ -131,8 +129,6 @@ internal fun SignOutSheet(vm: FerbViewModel, ui: UiState, insets: PhoneInsets) {
 internal fun DeleteAccountSheet(vm: FerbViewModel, ui: UiState, insets: PhoneInsets) {
     val email = ui.account.account?.email ?: return
     val back = { vm.show(Sheet.Account) }
-    Plain(stringResource(R.string.delete_title), stringResource(R.string.delete_text, email), insets, back) {
-        Pill(stringResource(R.string.delete_yes), Modifier.padding(top = 18.dp), onClick = if ("account" in ui.busy) null else ({ vm.deleteAccount() }))
-        Pill(stringResource(R.string.cancel), Modifier.padding(top = 4.dp), PillKind.PLAIN, height = 44.dp, onClick = back)
-    }
+    Confirm(stringResource(R.string.delete_title), stringResource(R.string.delete_text, email), stringResource(R.string.delete_yes), insets, back,
+        busy = "account" in ui.busy) { vm.deleteAccount() }
 }

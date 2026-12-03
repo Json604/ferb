@@ -122,9 +122,14 @@ final class LiveInputField: UITextView, UITextViewDelegate {
 
     func textViewDidChangeSelection(_ textView: UITextView) {
         if internalChange { return }
-        // the caret stays at the end, so the keyboard adds and corrects at the tail
+        // The caret stays at the end, where the Mac's cursor is: a tap, a long press on the space bar or a drag never
+        // gives the field a caret of its own that could drift from the terminal's (the Mac's cursor moves only by the
+        // arrow keys, which start the field over). Kept: a selection that ends at the end and stays out of the
+        // zero-width spaces, so deleting or typing over it is a tail edit, sent as DELs.
         let end = (textView.text as NSString? ?? "").length
-        if textView.selectedRange != NSRange(location: end, length: 0) {
+        let r = textView.selectedRange
+        let sentinel = (LiveInput.sentinel as NSString).length
+        if NSMaxRange(r) != end || r.location < sentinel {
             internalChange = true
             textView.selectedRange = NSRange(location: end, length: 0)
             internalChange = false
@@ -205,7 +210,7 @@ final class TerminalPageController: NSObject, TermDisplay, WKNavigationDelegate 
     private var ready = false
     private var pendingClear = false
     private var pending: [String] = []
-    private var pendingFixed: Int?? = nil
+    private var pendingFixed: TermSize?? = nil
     var onReady: ((Int, Int) -> Void)?
     var onResize: ((Int, Int) -> Void)?
     var onInput: ((String) -> Void)?
@@ -257,7 +262,7 @@ final class TerminalPageController: NSObject, TermDisplay, WKNavigationDelegate 
             for b in pending { js("window.TermApi && window.TermApi.writeB64('\(b)')") }
             pendingClear = false
             pending = []
-            if let f = pendingFixed { js("window.TermApi && window.TermApi.setFixedCols(\(f ?? 0))") }
+            if let f = pendingFixed { js(Self.fixedCall(f)) }
             pendingFixed = nil
             onReady?(Self.int(m["cols"]), Self.int(m["rows"]))
         case "resize": onResize?(Self.int(m["cols"]), Self.int(m["rows"]))
@@ -304,8 +309,14 @@ final class TerminalPageController: NSObject, TermDisplay, WKNavigationDelegate 
         js("window.TermApi && window.TermApi.scrollToBottom()")
     }
 
-    func fixedColumns(_ cols: Int?) {
-        if ready { js("window.TermApi && window.TermApi.setFixedCols(\(cols ?? 0))") } else { pendingFixed = .some(cols) }
+    func fixedSize(_ size: TermSize?) {
+        if ready { js(Self.fixedCall(size)) } else { pendingFixed = .some(size) }
+    }
+
+    /// The page's Mac Width call: the Mac's columns and rows, or 0, 0 to fit the phone.
+    private static func fixedCall(_ size: TermSize?) -> String {
+        let cols = min(max(size?.cols ?? 0, 0), 1000), rows = min(max(size?.rows ?? 0, 0), 1000)
+        return "window.TermApi && window.TermApi.setFixedSize(\(cols), \(rows))"
     }
 
     func adjustFontSize(_ delta: Int) {

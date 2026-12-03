@@ -279,10 +279,10 @@ pub fn forget_memory(
     Ok(plan)
 }
 
-/// STORE-426: what FERB learned only from a turn the owner deleted in Settings → Stored data. Each memory item goes
-/// as Memory's Forget forgets it (`forget_memory`; its sources kept: the turn's are already deleted), then the learned
-/// cards and what was derived from them (`forget_nodes`), then the same settling as `memory.forget`. Returns how many
-/// items and learned nodes went; an item already gone is skipped.
+/// STORE-426: what FERB learned only from a turn the owner deleted in Settings → Data → Everything FERB stores. Each
+/// memory item goes as Memory's Forget forgets it (`forget_memory`; its sources kept: the turn's are already deleted),
+/// then the learned cards and what was derived from them (`forget_nodes`), then the same settling as `memory.forget`.
+/// Returns how many items and learned nodes went; an item already gone is skipped.
 pub async fn forget_turn_learning(
     st: &Rc<State>,
     items: &[String],

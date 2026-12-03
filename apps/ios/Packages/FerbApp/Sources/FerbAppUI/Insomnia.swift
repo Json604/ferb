@@ -22,19 +22,19 @@ struct InsomniaCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .center, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(L.s("insomnia_row")).type(16.5, .semibold, Ink.black)
+                        Text(L.s("insomnia_row")).phone(.strong, Ink.black)
                         if i.on && !i.line.isEmpty {
-                            Text(i.line).type(14, .regular, Ink.detail).fixedSize(horizontal: false, vertical: true)
+                            Text(i.line).phone(.note, Ink.detail).fixedSize(horizontal: false, vertical: true)
                                 .accessibilityAddTraits(.updatesFrequently)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     PhoneSwitch(on: i.on, onChange: ending || busy.contains("insomnia") ? nil : { on in
-                        if on { model.askInsomnia() } else { model.endInsomnia() }
+                        if on { model.askInsomnia() } else { _ = model.ask(.endInsomnia) }
                     }, label: L.s("insomnia_row"))
                 }
                 if i.on, let n = i.notice {
-                    Text(n.text).type(15.5, .medium, Ink.black).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
+                    Text(n.text).phone(.body, Ink.black).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
                     HStack(spacing: 8) {
                         Pill(title: L.s("insomnia_show_me"), kind: .black, symbol: "camera", height: 44) { model.showCamera() }
                         Pill(title: L.s("insomnia_lock_mac"), kind: .grey, symbol: "lock", height: 44,
@@ -45,19 +45,44 @@ struct InsomniaCard: View {
                          onClick: busy.contains("insomnia-fine") ? nil : { model.insomniaFine(n.id) })
                         .padding(.top, 4)
                 }
+                // why the mode isn't on yet, or why its helper is off (the Mac's own words, APP-1162): shown on and off,
+                // with what fixes it, opened on the Mac (APP-1165): FERB in Login Items
+                let problem = MacAsleep.helperProblem(i)
+                let helperFix = problem == nil ? nil : FixShown.of(i.helper?.fix, resend: nil)
+                if let problem {
+                    Text(problem).phone(.note, Ink.detail).fixedSize(horizontal: false, vertical: true).padding(.top, 10)
+                    if let helperFix { InsomniaFix(model: model, fix: helperFix) }
+                }
                 if i.on {
-                    if let problem = MacAsleep.helperProblem(i) {
-                        Text(problem).type(14.5, .regular, Ink.detail).fixedSize(horizontal: false, vertical: true).padding(.top, 10)
-                    }
+                    // the lid closed on battery without FERB's helper: the same place, unless the helper's line offers it
+                    let lidFix = helperFix == nil ? FixShown.of(i.lidFix, resend: nil) : nil
                     ForEach(Array(i.warnings.enumerated()), id: \.offset) { _, w in
-                        Text(w.text).type(14.5, .regular, Ink.detail).fixedSize(horizontal: false, vertical: true).padding(.top, 10)
+                        Text(w.text).phone(.note, Ink.detail).fixedSize(horizontal: false, vertical: true).padding(.top, 10)
+                        // the cover is down and its words say he can lock his Mac from here: Lock my Mac (APP-1165,
+                        // PHN-655); a notice above offers it already
+                        if w.kind == "shield_down" && i.notice == nil {
+                            Pill(title: L.s("insomnia_lock_mac"), kind: .grey, symbol: "lock", height: 44,
+                                 phase: busy.contains("lock-mac") ? .working(L.s("insomnia_lock_mac")) : .idle) { model.lockMac() }
+                                .padding(.top, 10)
+                                .accessibilityIdentifier("insomnia-lock")
+                        }
+                        if w.kind == "lid_closed_battery", let lidFix { InsomniaFix(model: model, fix: lidFix) }
                     }
-                    Pill(title: L.s("insomnia_end"), kind: .grey, height: 44, onClick: ending ? nil : { model.endInsomnia() })
+                    Pill(title: L.s("insomnia_end"), kind: .grey, height: 44, onClick: ending ? nil : { _ = model.ask(.endInsomnia) })
                         .padding(.top, 12)
                 }
             }
         }
         .padding(.horizontal, 16).padding(.bottom, 12)
+    }
+}
+
+/// One fix on the insomnia card or sheet (APP-1165): opened on the Mac, after the phone's prompt, on a white card.
+struct InsomniaFix: View {
+    @Bindable var model: AppModel
+    let fix: FixShown
+    var body: some View {
+        FixButtons(model: model, place: "insomnia", fix: fix, look: .black, second: .grey, onPaper: true).padding(.top, 10)
     }
 }
 
@@ -77,19 +102,22 @@ struct InsomniaSheet: View {
             SheetTitle(L.s("insomnia_title"), onClose: close)
             // the closed-lid sentence is the Mac's own, true to its helper's state (an older Mac: the app's words)
             Text(MacAsleep.body(open: L.s("insomnia_body_open"), fallback: L.s("insomnia_body_closed"), model.ui.status?.insomnia))
-                .type(15.5, .regular, Ink.detail).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                .phone(.body, Ink.detail).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 6)
-            // why the helper that keeps a closed Mac running isn't on (the Mac's words), under the lid line
+            // why the helper that keeps a closed Mac running isn't on (the Mac's words), under the lid line, and the way
+            // to its OK: Login Items, opened on the Mac (APP-1165)
             if let problem = MacAsleep.helperProblem(model.ui.status?.insomnia) {
-                Text(problem).type(14.5, .medium, Ink.black).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+                Text(problem).phone(.note, Ink.black).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
             }
+            // what fixes either, opened on the Mac (APP-1165): FERB in Login Items, offered once
+            if let fix = MacAsleep.helperFix(model.ui.status?.insomnia) { InsomniaFix(model: model, fix: fix) }
             VStack(spacing: 0) {
                 choice(L.s("insomnia_shield"), L.s("insomnia_shield_text"), shieldWay)
                 if way == shieldWay {
                     Button { screenYes.toggle() } label: {
                         HStack(spacing: 10) {
                             Image(systemName: screenYes ? "checkmark.square.fill" : "square").font(.system(size: 20)).foregroundStyle(Ink.black)
-                            Text(L.s("insomnia_screen_yes")).type(14.5, .medium, Ink.black).fixedSize(horizontal: false, vertical: true)
+                            Text(L.s("insomnia_screen_yes")).phone(.note, Ink.black).fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 14).padding(.bottom, 12)
@@ -103,11 +131,12 @@ struct InsomniaSheet: View {
             }
             .background(Ink.fill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .padding(.top, 14)
-            Text(L.s("insomnia_ends", minutes)).type(14, .regular, Ink.detail).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
+            Text(L.s("insomnia_ends", minutes)).phone(.note, Ink.detail).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
             Pill(title: L.s("insomnia_go"), kind: .black, symbol: "faceid",
                  onClick: model.ui.busy.contains("insomnia") ? nil : { model.startInsomnia(variant: way, screenYes: way == shieldWay && screenYes) })
                 .padding(.top, 16)
-            Pill(title: L.s("insomnia_not_now"), kind: .plain, height: 44, onClick: close).padding(.top, 4)
+            // the second answer is a grey pill, as every sheet's (phonemore.sheet.insomnia; Android's the same)
+            Pill(title: L.s("insomnia_not_now"), kind: .grey, height: 48, onClick: close).padding(.top, 8)
         }
     }
 
@@ -116,8 +145,8 @@ struct InsomniaSheet: View {
         Button { way = value } label: {
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).type(16.5, .semibold, Ink.black)
-                    Text(text).type(14, .regular, Ink.detail).fixedSize(horizontal: false, vertical: true)
+                    Text(title).phone(.strong, Ink.black)
+                    Text(text).phone(.note, Ink.detail).fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "checkmark").font(.system(size: 17, weight: .semibold)).foregroundStyle(Ink.black)
@@ -143,7 +172,7 @@ struct CameraView: View {
             let notice = model.ui.status?.insomnia?.notice
             VStack(spacing: 0) {
                 HStack {
-                    Text(L.s("camera_title")).type(22, .semibold, Ink.white).accessibilityAddTraits(.isHeader)
+                    Text(L.s("camera_title")).phone(.heading, Ink.white).accessibilityAddTraits(.isHeader)
                     Spacer()
                     CloseButton { model.closeCamera() }
                 }
@@ -153,7 +182,7 @@ struct CameraView: View {
                         Image(uiImage: image).resizable().scaledToFit().screenshotShielded()
                             .accessibilityLabel(Text(L.s("camera_title")))
                     } else {
-                        Text(v.ended?.text ?? v.text ?? L.s("camera_starting")).type(16, .regular, Ink.onDark)
+                        Text(v.ended?.text ?? v.text ?? L.s("camera_starting")).phone(.body, Ink.onDark)
                             .multilineTextAlignment(.center).padding(.horizontal, 16)
                             .accessibilityAddTraits(.updatesFrequently)
                     }

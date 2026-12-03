@@ -3625,7 +3625,8 @@ impl Inner {
         let cards = if stop == RESTARTED {
             Vec::new()
         } else {
-            self.result_cards(tree, &artifacts, &sites)
+            let all = self.result_cards(tree, &artifacts, &sites);
+            self.sends_done_only(&tree.id, all, &status)
         };
         let resources = tree.lock().resources.clone();
         let mut final_ = obj(
@@ -3662,6 +3663,13 @@ impl Inner {
             && !ferb_orchestrator::py::strip(&how).is_empty()
         {
             final_.insert("how".into(), json!(how));
+        }
+        if status == "failed" {
+            // decision: APP-1166 — what FERB offers beside the failure: the account's fix, the blocker a call named,
+            // else Try again
+            let blocker = self.last_blocker(&tree.id);
+            let fix = crate::fixes::for_task(switch.as_ref(), blocker.as_ref());
+            final_.insert("fix".into(), fix.to_value());
         }
         if let Some(sw) = switch.filter(|_| status == "failed") {
             final_.insert("runtime_switch".into(), sw);
@@ -3712,6 +3720,37 @@ impl Inner {
         }
         out.extend(ferb_orchestrator::cards::files(artifacts, &self.deps.home));
         out
+    }
+
+    /// decision: ORCH-805 — a send card says "Sent": in a task that didn't end done it stays only for a send made in
+    /// a step that ended done; a send pressed in a step that stopped, failed or waited on the owner was never confirmed.
+    pub(crate) fn sends_done_only(
+        &self,
+        tree_id: &str,
+        cards: Vec<Value>,
+        status: &str,
+    ) -> Vec<Value> {
+        if ferb_orchestrator::cards::DONE_STEP.contains(&status) {
+            return cards;
+        }
+        let place = |c: &Value| {
+            ["recipient", "app", "site"]
+                .map(|k| c.get(k).and_then(Value::as_str).map(str::to_string))
+        };
+        let kept: Vec<_> = {
+            let db = self.db();
+            ferb_orchestrator::cards::done_step_sends(&db, tree_id)
+                .unwrap_or_default()
+                .iter()
+                .map(place)
+                .collect()
+        };
+        cards
+            .into_iter()
+            .filter(|c| {
+                c.get("type").and_then(Value::as_str) != Some("send") || kept.contains(&place(c))
+            })
+            .collect()
     }
 
     /// supervisor.py:7544 `_code_lines`.

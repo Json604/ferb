@@ -155,6 +155,8 @@ struct Turn {
     note: Option<String>,
     code_lines: Option<Vec<String>>,
     runtime_switch: Option<Value>,
+    /// What FERB offers to do about its answer (APP-1165), as the frame or outcome carried it.
+    fix: Option<Value>,
     cards: Option<Vec<Value>>,
     merged_into: Option<String>,
     question: Option<String>,
@@ -412,6 +414,7 @@ impl ChatProjector {
                 turn.note = a.note;
                 turn.code_lines = a.lines;
                 turn.runtime_switch = a.runtime_switch;
+                turn.fix = a.fix;
                 turn.cards = a.cards;
                 turn.question = a.question;
                 turn.asks = a.asks;
@@ -808,6 +811,7 @@ impl ChatProjector {
         let note = words(event, "note");
         let code_lines = strings(event, "lines").filter(|l| !l.is_empty());
         let offer = runtime_switch(event.get("runtime_switch"));
+        let fix = fix_of(event.get("fix"));
         let said = text(event, "answer").or_else(|| text(event, "summary"));
         // ORCH-688, APP-1113: another message's reply says this end: its words, lines and cards are that reply's
         let elsewhere =
@@ -827,6 +831,7 @@ impl ChatProjector {
                 note,
                 lines: code_lines,
                 runtime_switch: offer,
+                fix,
                 cards: result_cards(event.get("cards")),
                 ..AnswerBody::default()
             };
@@ -836,6 +841,7 @@ impl ChatProjector {
             turn.note = note;
             turn.code_lines = code_lines;
             turn.runtime_switch = offer;
+            turn.fix = fix;
             if let Some(cards) = result_cards(event.get("cards")) {
                 turn.cards = Some(cards);
             }
@@ -881,6 +887,9 @@ impl ChatProjector {
         if let Some(offer) = runtime_switch(frame.get("runtime_switch")) {
             turn.runtime_switch = Some(offer);
         }
+        if let Some(fix) = fix_of(frame.get("fix")) {
+            turn.fix = Some(fix);
+        }
         if let Some(cards) = result_cards(frame.get("cards")) {
             turn.cards = Some(cards);
         }
@@ -908,6 +917,7 @@ impl ChatProjector {
             status,
             asks: ty == "clarify",
             runtime_switch: runtime_switch(frame.get("runtime_switch")),
+            fix: fix_of(frame.get("fix")),
             cards: result_cards(frame.get("cards")),
             ..AnswerBody::default()
         };
@@ -963,6 +973,7 @@ impl ChatProjector {
                 said.lines = earlier.lines.clone();
                 said.cards = earlier.cards.clone();
                 said.runtime_switch = earlier.runtime_switch.clone();
+                said.fix = earlier.fix.clone();
             }
             let kept = AnswerBody {
                 from: earlier.from,
@@ -1547,6 +1558,7 @@ impl ChatProjector {
             note: turn.note.clone(),
             lines: turn.code_lines.clone(),
             runtime_switch: turn.runtime_switch.clone(),
+            fix: turn.fix.clone(),
             cards: turn.cards.clone(),
             question: turn.question.clone(),
             part: None,
@@ -2020,6 +2032,12 @@ fn runtime_switch(value: Option<&Value>) -> Option<Value> {
     strings(value, "choices")
         .filter(|c| !c.is_empty())
         .map(|_| value.clone())
+}
+
+/// APP-1165: a frame's or outcome's `fix` as FERB.app keeps it (`Fix(_:)`): an object with its kind and words.
+fn fix_of(value: Option<&Value>) -> Option<Value> {
+    let value = value?;
+    (text(value, "kind").is_some() && text(value, "label").is_some()).then(|| value.clone())
 }
 
 /// ResultCard.list: the typed cards FERB.app draws, or none when there are none.

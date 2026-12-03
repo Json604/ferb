@@ -130,6 +130,8 @@ pub(crate) struct Side {
     pub(crate) own: Vec<usize>,
     pub(crate) refused: Vec<(String, String)>,
     pub(crate) cards: Vec<Value>,
+    /// What FERB offers beside these lines (APP-1165): Ask Again for the parts of his message nothing took.
+    pub(crate) fix: Option<Value>,
 }
 
 /// Code's lines under a reply as the owner reads them: a line that reads like FERB's own check is marked as the
@@ -506,6 +508,30 @@ impl Inner {
             None,
         );
         let mut extra = Map::new();
+        // decision: APP-1166 — what FERB offers beside the failure, from its facts: the other signed-in services
+        let others: Vec<String> = self
+            .deps
+            .daemon
+            .worker_types()
+            .into_iter()
+            .filter(|n| n != "default")
+            .collect();
+        let fix = match failure {
+            Failure::Worker(e) => {
+                let failed = match e {
+                    ferb_worker::Error::Service(s) => s.runtime.clone(),
+                    _ => String::new(),
+                };
+                let others: Vec<String> =
+                    others.iter().filter(|n| **n != failed).cloned().collect();
+                crate::fixes::for_error(e, "orchestrator", &others)
+            }
+            Failure::Cancelled => None,
+            _ => Some(ferb_core::fix::retry()),
+        };
+        if let Some(f) = fix {
+            extra.insert("fix".into(), f.to_value());
+        }
         let text = match failure {
             // ORCH-703: the owner reads what happened, never a validator's words (they stay in the journal above)
             Failure::PlanRejected(_) => PLAN_UNUSABLE.to_string(),
@@ -3248,8 +3274,11 @@ impl Inner {
         lines.extend(refused.iter().map(|(_, l)| l.clone()));
         // decision: ORCH-797 — what of his message wasn't taken, said once with code's other lines
         let unapplied = std::mem::take(&mut turn.lock().unwrap().unapplied);
+        let mut fix = None;
         if !unapplied.is_empty() {
             lines.push(crate::lines::not_done(&unapplied));
+            // decision: APP-1166 — Ask Again sends those parts as his next message, in place of asking him to
+            fix = Some(ferb_core::fix::ask_again(&unapplied).to_value());
         }
         Ok(Side {
             events,
@@ -3257,6 +3286,7 @@ impl Inner {
             own,
             refused,
             cards,
+            fix,
         })
     }
 
@@ -3429,6 +3459,9 @@ impl Inner {
         if !effects.cards.is_empty() {
             // step 8e: the app draws these in place of their lines
             reply["cards"] = Value::Array(self.said_cards(&effects.cards, true));
+        }
+        if let Some(fix) = &effects.fix {
+            reply["fix"] = fix.clone();
         }
         let _ = emit.send(reply);
         let _ = effects.refused;

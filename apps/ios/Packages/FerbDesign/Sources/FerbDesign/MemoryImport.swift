@@ -53,7 +53,7 @@ public struct MemoryImportCard: View {
         let ink = CardInk(onFerb)
         VStack(alignment: .leading, spacing: 0) {
             // PartsCard's caption
-            Text(title).type(13, .semibold, ink.secondary).lineLimit(2)
+            Text(title).phone(.label, ink.secondary).lineLimit(2)
                 .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 2)
                 .accessibilityAddTraits(.isHeader)
             ForEach(Array(rows.enumerated()), id: \.element.key) { i, r in
@@ -76,30 +76,30 @@ private struct MemoryImportRowView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if named, !row.name.isEmpty {
-                Text(row.name).type(13, .semibold, ink.secondary).lineLimit(1)
+                Text(row.name).phone(.label, ink.secondary).lineLimit(1)
             }
-            Text(row.line).type(15, .semibold, ink.primary).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            Text(row.line).phone(.strong, ink.primary).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             if row.total > 0 {
                 HStack(spacing: 10) {
                     ImportBar(fraction: row.fraction, onFerb: ink.onFerb).accessibilityHidden(true)
                     // figures of one width: the count keeps its place as it climbs
                     if !row.count.isEmpty {
-                        Text(row.count).type(13, .medium, ink.secondary).monospacedDigit().lineLimit(1).fixedSize()
+                        Text(row.count).phone(.status, ink.secondary).monospacedDigit().lineLimit(1).fixedSize()
                     }
                 }
                 .padding(.top, 6).padding(.bottom, 2)
             }
             if !row.foundLine.isEmpty {
-                Text(row.foundLine).type(13.5, .medium, ink.secondary)
+                Text(row.foundLine).phone(.note, ink.secondary)
             }
             if !row.detail.isEmpty {
-                Text(row.detail).type(13.5, .regular, ink.faint).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                Text(row.detail).phone(.note, ink.faint).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             }
             if !row.note.isEmpty {
                 // set apart in the amber of the "Not done" lines, on a faint wash of it, behind a small dot
                 HStack(alignment: .top, spacing: 8) {
                     Circle().fill(ink.amberText).frame(width: 6, height: 6).padding(.top, 6)
-                    Text(row.note).type(13.5, .medium, ink.amberText).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                    Text(row.note).phone(.note, ink.amberText).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, 10).padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -173,6 +173,8 @@
     <string name="stop_all_text">FERB stops what it is doing on your Mac and starts nothing new until you lift the stop in FERB on your Mac.</string>
     <string name="stop_all_yes">Stop everything</string>
     <string name="stop_all_done">FERB stopped. Lift the stop in FERB on your Mac when you want it to go on.</string>
+    <!-- the Mac in reach: the toast lifts the stop itself, on his press, as the Mac tab's stopped row (APP-1165) -->
+    <string name="stop_all_stopped">FERB is stopped.</string>
     <string name="mac_stopped">FERB is stopped. Lift the stop in FERB on your Mac.</string>
 
     <!-- files (PHN-113, PHN-115, PHN-121, PHN-127) -->
@@ -429,6 +431,10 @@
     <string name="err_needs_unlock">Unlock to do this.</string>
     <string name="err_mac_said">%1$s</string>
     <string name="err_other">That didn\'t work: %1$s</string>
+    <!-- the phone library's own failures in plain words; their detail goes to the log only (ORCH-789, APP-1165) -->
+    <string name="err_failed">That didn\'t work. Try again in a moment.</string>
+    <!-- a message the outbox couldn't send (APP-1165): Try again and Remove beside it; the reason goes to the log -->
+    <string name="outbox_not_sent">Not sent</string>
     <!-- FERB.app's own words for the same things (kb PHN-720..) -->
     <string name="show_all">Show all</string>
     <string name="show_less">Show less</string>
@@ -544,6 +550,11 @@
     <string name="terminal_title">Terminal</string>
     <string name="terminal_row_detail">Opening it asks for your fingerprint</string>
     <string name="prompt_terminal_subtitle">Opens your Mac\'s terminals</string>
+    <!-- a fix beside a failed or blocked line (APP-1165): what a button does on the Mac, and the signed prompt that opens it -->
+    <string name="fix_on_mac">Opens on your Mac</string>
+    <string name="fix_restart_on_mac">Restart FERB on your Mac</string>
+    <string name="prompt_open_place_subtitle">Opens a settings window on your Mac</string>
+    <string name="prompt_browser_subtitle">Opens your browser on your Mac</string>
     <string name="terminal_opening">Opening…</string>
     <string name="terminal_reconnecting">Reconnecting…</string>
     <string name="terminal_empty">No terminals are open. Start one here, or open a terminal on your Mac.</string>
@@ -585,4 +596,55 @@
     <string name="terminal_unlock">Unlock with fingerprint</string>
     <string name="terminal_leave">Close Terminal</string>
     <string name="terminal_input_lost">What you typed may not have reached your Mac.</string>
+    <!-- the owner's redesign (kb APP-1161, T-1369): a request as one slip, questions on the composer, the top bar's menu -->
+    <string name="slip_paused">Paused</string>
+    <string name="slip_updated">Updated</string>
+    <string name="slip_failed">Couldn\'t finish</string>
+    <string name="slip_stopped">Stopped</string>
+    <string name="slip_unfinished">Not finished</string>
+    <string name="slip_parts_done">%1$d of %2$d done</string>
+    <string name="slip_done_fold">%1$d done: %2$s</string>
+    <string name="question_sending">Sending your answer…</string>
+    <string name="question_instead">Or tell FERB what to do instead…</string>
+    <string name="question_answered">You answered: %1$s</string>
+    <string name="question_count">%1$d of %2$d</string>
+    <string name="temporary_chat_detail">FERB won\'t use what it knows or keep this chat</string>
+    <string name="temporary_chat_on_detail">On: FERB won\'t keep this chat</string>
+    <!-- the owner's redesign (kb APP-1161, T-1369): Home's shelves (re.phone.home) -->
+    <string name="home_needs_you">Needs you</string>
+    <string name="home_came_back">Came back</string>
+    <string name="home_your_day">Your day</string>
+    <string name="home_on_mac">%1$d on your Mac</string>
+    <string name="home_more">%1$d more in Tasks</string>
+    <string name="tasks_last_heard">Your Mac can\'t be reached. This is what the phone last heard.</string>
+    <string name="mac_retry_soon">Can\'t be reached right now. Trying again in a moment.</string>
+    <string name="mac_relay_row">What works here, and why</string>
+    <string name="mac_stopped_title">Everything is stopped</string>
+    <string name="mac_stopped_line">Lift the stop in FERB on your Mac when you want it to go on.</string>
+    <!-- the stopped row while the phone can lift the stop itself (APP-1165): only this, beside Let FERB work again -->
+    <string name="mac_stopped_row">FERB is stopped</string>
+    <!-- the stopped row's fix (APP-1165): stop.lift, signed, only on his own press -->
+    <string name="mac_lift_stop">Let FERB work again</string>
+    <string name="mac_stop_needs_mac">Needs your Mac to be reachable</string>
+    <string name="fingerprint_changed_title">Fingerprint checks are off</string>
+    <!-- the redesign's Stop on both phones (phonemore.sheet.task, phonemore.live): it asks first, in the sheet itself -->
+    <string name="task_stop_ask">Stop this task? What FERB found so far stays in the chat.</string>
+    <string name="task_keep_going">Keep going</string>
+    <!-- the questions before something hard to undo he pressed (kb APP-1168): the safe answer first, the act in red -->
+    <string name="confirm_keep_it">Keep it</string>
+    <string name="confirm_unsent_title">Remove this message?</string>
+    <string name="confirm_unsent_text">It hasn\'t reached your Mac, and its words won\'t be kept.</string>
+    <string name="confirm_sending_text">It hasn\'t reached your Mac. Its words and the copies of its files on this phone won\'t be kept.</string>
+    <string name="confirm_temporary_title">End this temporary chat?</string>
+    <string name="confirm_temporary_text">Its messages won\'t be kept.</string>
+    <string name="confirm_temporary_keep">Keep chatting</string>
+    <string name="confirm_temporary_end">End chat</string>
+    <string name="confirm_insomnia_title">Turn off Keep my Mac working?</string>
+    <string name="confirm_insomnia_text">A task is still running, and it can\'t go on while your Mac sleeps.</string>
+    <string name="confirm_insomnia_keep">Keep it on</string>
+    <string name="confirm_insomnia_end">Turn off</string>
+    <string name="task_stop_yes">Stop task</string>
+    <string name="task_stopping">Stopping</string>
+    <!-- re.phone.android: a typed answer from the shade, until the Mac has it -->
+    <string name="n_reply_sending">Sending to your Mac…</string>
 </resources>

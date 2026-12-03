@@ -15,7 +15,11 @@ enum class Why { OPEN, YES, FILE, SETTING, KEYS, INSOMNIA,
     /** Turning off "Fingerprint to open" (kb PHN-846): the Mac's signed call, the fingerprint-only key where it has one. */
     LOCK_OFF,
     /** Opening Terminal (kb PHN-857): the Mac's signed `pty.open`, the fingerprint-only key where it has one, as SECRET. */
-    TERMINAL }
+    TERMINAL,
+    /** A fix that opens a settings window on the Mac (APP-1165): the Mac's signed `setup.open_place`. */
+    OPEN_PLACE,
+    /** A fix that opens a browser profile on the Mac at FERB's extension (APP-1165): signed `setup.browser_open`/`_pair`. */
+    BROWSER }
 
 /**
  * The one path every call to the Mac takes when it may need the owner (PHN-13): a call refused because the Mac's

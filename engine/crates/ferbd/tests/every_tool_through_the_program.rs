@@ -72,6 +72,8 @@ fn calls() -> Vec<(&'static str, Value, Expect, &'static str)> {
         ("fs.copy", json!({"path": "a.txt", "destination": "b.txt"}), Works, "write_file"),
         ("fs.move", json!({"path": "b.txt", "destination": "c.txt"}), Works, "write_file"),
         ("fs.trash", json!({"path": "c.txt"}), Works, "trash"),
+        // decision: HAND-733
+        ("fs.delete", json!({"paths": ["c.txt"]}), NotCalled("asks the owner first: a permanent delete, and a test daemon has no owner to answer it"), "delete_permanent"),
         ("owner.ask", json!({"question": "Which one?", "options": ["A", "B"]}), NotCalled("answered by the gateway through the owner's chat: a test daemon has no owner to answer it"), "read"),
         ("recording.stop", json!({"id": "rec-none"}), Reaches("unknown recording id"), "write_file"),
         ("recording.inspect", json!({"path": "missing.mp4"}), Reaches("does not exist"), "read"),
@@ -333,6 +335,12 @@ fn python_locks(name: &str, args: &Value) -> Value {
         "fs.list" | "fs.read" | "fs.look" | "fs.write" | "fs.edit" | "fs.trash" => {
             json!([format!("file:{}", s("path"))])
         }
+        "fs.delete" => json!(args["paths"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| format!("file:{}", p.as_str().unwrap()))
+            .collect::<Vec<_>>()),
         "fs.copy" | "fs.move" => json!([
             format!("file:{}", s("path")),
             format!("file:{}", s("destination"))

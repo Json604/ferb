@@ -2,7 +2,7 @@ import XCTest
 @testable import FERBNotch
 @testable import NotchCore
 
-/// Settings → Stored data (owner STORE-422; agent STORE-423, STORE-424, STORE-425): the page's models read the
+/// Settings → Data → Everything FERB stores (owner STORE-422; agent STORE-423, STORE-424, STORE-425): the page's models read the
 /// daemon's `data.*` replies; the page's model calls them with the right parameters, asks before a delete with what goes
 /// and what stays, and drops a deleted turn from the chat this app holds; the playground answers them with invented data.
 @MainActor

@@ -80,8 +80,18 @@ public enum MenuBarState: Equatable {
         case .needsYou(let n): return n == 1 ? "FERB needs you: 1 question" : "FERB needs you: \(n) questions"
         case .paused: return "Paused: FERB records nothing"
         case .stopped: return "Stopped: tasks are blocked"
-        case .notRunning: return "FERB isn't running — Restart"
+        case .notRunning: return "FERB isn’t running"        // Restart FERB is the menu's item under it
         }
+    }
+
+    /// With the pill hidden in window mode the icon's dot carries the pill's colour (APP-747, as the redesign draws it,
+    /// APP-1161): amber while FERB works or needs you (as on the camera edge, the cards and the pill), green when a task
+    /// is done, red when something went wrong or FERB isn't running. Nil: the icon's own monochrome.
+    public func dotTint(phase: SessionPhase, pillHidden: Bool) -> StatusTint? {
+        guard pillHidden else { return nil }
+        if self == .notRunning { return .red }
+        if case .needsYou = self { return .amber }
+        return StatusTint.of(phase, pillHidden: true)
     }
 }
 
@@ -193,14 +203,15 @@ extension MenuBarState {
 /// the pill-hidden colours (StatusTint), so the words can't drift from the drawing (APP-963). AppGuide carries them.
 public enum MenuBarGuide {
     public static var howtos: [AppGuide.HowTo] {
-        let colours = [(SessionPhase.working, "while FERB works"), (.attention, "when it needs you"),
-                       (.result, "when a task is done")]
-            .compactMap { phase, when in StatusTint.of(phase, pillHidden: true).map { "\($0.name) \(when)" } }
+        let colours = [(MenuBarState.working(1), SessionPhase.working, "while FERB works"),
+                       (.needsYou(1), .attention, "when it needs you"), (.ready, .result, "when a task is done"),
+                       (.ready, .attention, "when something went wrong"), (.notRunning, .ready, "when it isn't running")]
+            .compactMap { state, phase, when in state.dotTint(phase: phase, pillHidden: true).map { "\($0.name) \(when)" } }
         return [
             AppGuide.HowTo(title: "Find FERB's menu bar icon",
                            steps: "In the menu bar at the top right of the screen: \(MenuBarMark.style.described). "
                                + "Click it for FERB's menu: open FERB, pause it, Settings, quit. With "
-                               + "the pill hidden in window mode the icon is also coloured: "
+                               + "the pill hidden in window mode its dot takes the pill's colour: "
                                + colours.joined(separator: ", ") + "."),
             AppGuide.HowTo(title: "Read the dot on FERB's menu bar icon", steps: lines(dimmed: false)),
             AppGuide.HowTo(title: MenuBarMark.style.quietTitle, steps: lines(dimmed: true)),
@@ -236,6 +247,8 @@ public enum MenuAction: String, Equatable {
     case openFERB, openWindow, pause, resume, liftStop, restart, settings, setUp, quit, installUpdate
     /// Insomnia mode (APP-980): the warning, or the owner's own end.
     case keepWorking, endKeepWorking
+    /// APP-1165: the fix beside the root helper's problem (Open Login Items…).
+    case helperFix
 }
 
 public enum MenuEntry: Equatable {
@@ -249,31 +262,44 @@ public enum StatusMenu {
     /// state needs. `hasWindow`: Phase E's FERB window exists. `canSetUp`: the packaged FERB.app (Set Up FERB…,
     /// which replays the first-run intro: kb area app). `keepingAwake`: insomnia mode as the daemon last said (nil: a
     /// daemon that doesn't have it, or none read yet: no item).
+    /// The items are grouped by what they do, with separators (the redesign's menu, setup.menubar.menu): open; pause,
+    /// the emergency stop and keep-awake (Restart FERB alone when FERB isn't running); Settings and Set Up; the update;
+    /// quit. An update that asks for the permissions again says so on a quiet line under its item.
     public static func entries(state: MenuBarState, paused: Bool, stopped: Bool, appName: String, canSetUp: Bool,
                                hasWindow: Bool, updateOffer: String? = nil, updateAsks: Bool = false,
-                               keepingAwake: Bool? = nil, helperProblem: String? = nil) -> [MenuEntry] {
+                               keepingAwake: Bool? = nil, helperProblem: String? = nil,
+                               helperFix: Fix? = nil) -> [MenuEntry] {
         var entries: [MenuEntry] = [.status(state.statusLine), .separator, .item("Open FERB", .openFERB, key: "")]
         if hasWindow { entries.append(.item("Open FERB Window", .openWindow, key: "")) }
         if state == .notRunning {
-            entries.append(.item("Restart FERB", .restart, key: ""))
+            entries += [.separator, .item("Restart FERB", .restart, key: "")]
         } else if state != .connecting && state != .settingUp {
+            entries.append(.separator)
             if stopped { entries.append(.item("Lift Emergency Stop", .liftStop, key: "")) }
             entries.append(paused ? .item("Resume FERB", .resume, key: "") : .item("Pause FERB", .pause, key: ""))
             if let keepingAwake {             // APP-980: the warning first; on, the owner's end
                 entries.append(keepingAwake ? .item(InsomniaWords.menuEnd, .endKeepWorking, key: "")
                                             : .item(InsomniaWords.menuStart, .keepWorking, key: ""))
-                if let helperProblem { entries.append(.status(helperProblem)) }   // the root helper's problem, one line
+                if let helperProblem {                   // the root helper's problem, one line, and its fix (APP-1165)
+                    entries.append(.status(helperProblem))
+                    if let helperFix, !helperFix.buttons(resends: false).isEmpty {
+                        entries.append(.item(helperFix.label, .helperFix, key: ""))
+                    }
+                }
             }
         }
-        entries.append(.item("Settings…", .settings, key: ","))
-        if let updateOffer, updateAsks {      // the switch to the Developer ID asks first (APP-903)
-            entries.append(.item("Update to FERB \(updateOffer)… (you'll grant FERB's permissions once more)",
-                                 .installUpdate, key: ""))
-        } else if let updateOffer {           // automatic updates off: an update waits for the owner's click (L34 G)
-            entries.append(.item("Update available (FERB \(updateOffer)) — Install", .installUpdate, key: ""))
-        }
+        entries += [.separator, .item("Settings…", .settings, key: ",")]
         if canSetUp { entries.append(.item("Set Up FERB…", .setUp, key: "")) }
+        if let updateOffer, updateAsks {      // the switch to the Developer ID asks first (APP-903)
+            entries += [.separator, .item("Update to FERB \(updateOffer)…", .installUpdate, key: ""),
+                        .status(updateAsksLine)]
+        } else if let updateOffer {           // automatic updates off: an update waits for the owner's click (L34 G)
+            entries += [.separator, .item("Install FERB \(updateOffer)", .installUpdate, key: "")]
+        }
         entries += [.separator, .item("Quit \(appName)", .quit, key: "q")]
         return entries
     }
+
+    /// Under the update that asks first: what it costs, on a quiet line.
+    public static let updateAsksLine = "You’ll allow FERB’s permissions once more"
 }

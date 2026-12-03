@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import NotchCore
+import FerbKit
 
 extension NSAttributedString.Key {
     static let messageBlockFill = NSAttributedString.Key("FERBMessageBlockFill")
@@ -47,7 +48,7 @@ struct NativeMessageText: NSViewRepresentable {
 
     init(_ text: NSAttributedString) { self.text = text }
 
-    init(_ source: String, size: CGFloat = 12, secondary: Bool = false,
+    init(_ source: String, size: CGFloat = Ink.body.size, secondary: Bool = false,
          markdown: Bool = false, bold: Bool = false, monospaced: Bool = false,
          alignment: NSTextAlignment = .left, color: NSColor? = nil) {
         text = MessageTextAttributes.make(source, size: size, secondary: secondary,
@@ -83,7 +84,8 @@ enum MessageTextAttributes {
                      color: NSColor? = nil) -> NSAttributedString {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = alignment
-        let color = color ?? (secondary ? NSColor.secondaryLabelColor : NSColor.labelColor)
+        // the kit's ink (T-1369): FERB's ivory, and its dim strength for secondary words
+        let color = color ?? (secondary ? Palette.secondaryText : Palette.inkText)
         func attributes(_ intent: InlinePresentationIntent? = nil) -> [NSAttributedString.Key: Any] {
             let code = monospaced || intent?.contains(.code) == true
             var font = code ? NSFont.monospacedSystemFont(ofSize: monospaced ? size : 11, weight: .regular)
@@ -176,10 +178,39 @@ final class MessageTextView: NSTextView, NSTextViewDelegate {
         return CGSize(width: width, height: height)
     }
 
+    /// The kit's fold control (FoldControl, APP-1147): its words in the label size and the dim ink, a chevron after them
+    /// that turns as it opens. Made once per words and kept: a new chevron image every pass would never compare equal,
+    /// and setting the title again lays the control out again on every layout and resize (APP-809).
+    private static var controlTitles: [String: NSAttributedString] = [:]
+
     private func controlTitle(_ fold: MessageFold) -> NSAttributedString {
-        NSAttributedString(string: fold.open ? "Show less" : fold.more,
-                           attributes: [.font: NSFont.systemFont(ofSize: 10.5, weight: .medium),
-                                        .foregroundColor: NSColor(Palette.chatBlue)])
+        let key = fold.open ? "\u{1}open" : fold.more
+        if let made = Self.controlTitles[key] { return made }
+        let made = Self.makeControlTitle(fold)
+        if Self.controlTitles.count > 64 { Self.controlTitles.removeAll() }
+        Self.controlTitles[key] = made
+        return made
+    }
+
+    private static func makeControlTitle(_ fold: MessageFold) -> NSAttributedString {
+        let font = NSFont.systemFont(ofSize: Ink.label.size, weight: .medium)
+        let title = NSMutableAttributedString(string: (fold.open ? "Show less" : fold.more) + " ",
+                                              attributes: [.font: font, .foregroundColor: Palette.secondaryText])
+        let symbol = fold.open ? "chevron.up" : "chevron.down"
+        if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 8, weight: .bold)) {
+            let tinted = NSImage(size: image.size, flipped: false) { rect in
+                image.draw(in: rect)
+                NSColor(Tone.textFaint).set()
+                rect.fill(using: .sourceAtop)
+                return true
+            }
+            let attachment = NSTextAttachment()
+            attachment.image = tinted
+            attachment.bounds = CGRect(x: 0, y: 1, width: image.size.width, height: image.size.height)
+            title.append(NSAttributedString(attachment: attachment))
+        }
+        return title
     }
 
     private func tailText(_ tail: NSAttributedString) -> MessageTextView {
@@ -218,7 +249,7 @@ final class MessageTextView: NSTextView, NSTextViewDelegate {
         }
         foldControl.run = fold.toggle
         let title = controlTitle(fold)
-        if foldControl.attributedTitle != title { foldControl.attributedTitle = title }
+        if foldControl.attributedTitle !== title && foldControl.attributedTitle != title { foldControl.attributedTitle = title }
         foldControl.setAccessibilityHelp(fold.open ? "Shows the first lines" : "Shows the whole text")
         foldControl.frame = CGRect(x: 0, y: y + MessageFold.spacing, width: control.width, height: control.height)
         foldControl.isHidden = false

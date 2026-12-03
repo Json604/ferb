@@ -37,6 +37,9 @@ pub fn register(server: &Server, d: &Deps) {
     unary(server, d, "setup.finish", |d, _s, p| {
         Box::pin(setup_finish(d, p))
     });
+    unary(server, d, "setup.open_place", |d, _s, p| {
+        Box::pin(setup_open_place(d, p))
+    });
     unary(server, d, "clipboard.request", |d, _s, _p| {
         Box::pin(clipboard_request(d))
     });
@@ -338,6 +341,24 @@ async fn setup_permission_request(d: Deps, p: Params) -> Result<Map<String, Valu
         json!({"permission": permission, "status": status}),
     );
     ok(json!({"permission": permission, "status": status}))
+}
+
+/// The topic FERB.app opens a place on (APP-1165).
+pub const OPEN_PLACE: &str = "setup.open_place";
+
+/// APP-1165: a phone's fix that opens a place on the Mac (PHN-117: on the owner's signed Yes): one of FERB's named
+/// System Settings panes (`pane`), or a tab of FERB's Settings (`tab`, `page`). FERB.app
+/// opens it (`setup.open_place` on the bus). Only names FERB knows are taken, never an address; nothing is changed.
+async fn setup_open_place(d: Deps, p: Params) -> Result<Map<String, Value>, HandlerError> {
+    let word = |k: &str| ferb_daemon::shared::text_or(&p, k, "");
+    let data =
+        ferb_core::fix::place(&word("pane"), &word("tab"), &word("page")).map_err(ferb_error)?;
+    let place = Value::Object(data.clone());
+    if d.bus.publish(OPEN_PLACE, Some(data)).is_err() {
+        return Err(ferb_error("FERB couldn't reach its window on the Mac"));
+    }
+    d.journal.note("setup.open_place", place.clone());
+    ok(json!({"asked": true, "place": place}))
 }
 
 /// `_setup_finish` (rpc.py:559, FERB.app only): setup is recorded as done only when every grant is: this daemon's

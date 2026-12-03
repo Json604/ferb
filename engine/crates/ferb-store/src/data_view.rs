@@ -1,7 +1,8 @@
-//! What FERB.app's stored-data viewer reads (Settings → Stored data; owner STORE-422, agent STORE-423): every table of
-//! FERB's database with its row count, rows newest first a page at a time, one row in full, a long cell in pieces, and
-//! a search for a phrase across the tables. Read only: [`open_read_only`] opens its own connection that can't write
-//! (`SQLITE_OPEN_READ_ONLY`, `query_only`), so a long read never holds the engine's own connection.
+//! What FERB.app's stored-data viewer reads (Settings → Data → Everything FERB stores; owner STORE-422, agent
+//! STORE-423): every table of FERB's database with its row count, rows newest first a page at a time, one row in full,
+//! a long cell in pieces, and a search for a phrase across the tables. Read only: [`open_read_only`] opens its own
+//! connection that can't write (`SQLITE_OPEN_READ_ONLY`, `query_only`), so a long read never holds the engine's own
+//! connection.
 //!
 //! A table name is taken only when it is one `sqlite_master` lists (never the client's text put into SQL), a column only
 //! when the table has it; every value goes in as a parameter. Text is read cut at the size asked (`substr` in SQL, so a

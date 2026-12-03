@@ -16,6 +16,8 @@ final class NotificationPoster: NSObject, UNUserNotificationCenterDelegate {
     var open: ((NotificationTap) -> Void)?
     /// Lock my Mac (true) or It's fine from insomnia's notice (AppShell → Notifier.insomniaAnswer).
     var insomnia: ((String, Bool) async -> Void)?
+    /// Lock my Mac from the cover's warning (AppShell → Notifier.lockFromWarning, APP-1165).
+    var warningLock: ((String) async -> Void)?
     private var categories: [String: UNNotificationCategory] = [:]
     private var taps: [String: NotificationTap] = [:]
     private var center: UNUserNotificationCenter? { Bundle.main.bundleIdentifier == nil ? nil : .current() }
@@ -126,6 +128,13 @@ final class NotificationPoster: NSObject, UNUserNotificationCenterDelegate {
                     return Task { await insomnia(notice, lock) }
                 default: return nil
                 }
+            }
+            // the cover's warning: Lock my Mac (APP-1165), and its Try again after one that didn't get through
+            if id.hasPrefix("iw:") {
+                let choice = action.hasPrefix(Self.choicePrefix) ? Int(action.dropFirst(Self.choicePrefix.count)) : nil
+                guard choice == NotificationButton.lockMac, let warningLock else { return nil }
+                let warning = String(id.dropFirst(3))
+                return Task { await warningLock(warning) }
             }
             guard id.hasPrefix("q:") else { return nil }
             let approval = String(id.dropFirst(2))

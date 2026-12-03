@@ -51,9 +51,16 @@ impl Around for InThread {
     }
 }
 
-/// The file tools whose work Python runs in a thread (files.py `_Base`).
-pub const THREADED: [&str; 7] = [
-    "fs.list", "fs.read", "fs.write", "fs.edit", "fs.copy", "fs.move", "fs.trash",
+/// The file tools whose work Python runs in a thread (files.py `_Base`), and fs.delete (HAND-733) beside them.
+pub const THREADED: [&str; 8] = [
+    "fs.list",
+    "fs.read",
+    "fs.write",
+    "fs.edit",
+    "fs.copy",
+    "fs.move",
+    "fs.trash",
+    "fs.delete",
 ];
 
 pub fn threaded(inner: Arc<dyn Tool>) -> Arc<dyn Tool> {

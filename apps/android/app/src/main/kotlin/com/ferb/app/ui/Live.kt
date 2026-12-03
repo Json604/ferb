@@ -9,7 +9,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -33,7 +39,17 @@ import com.ferb.app.model.LiveView
 import com.ferb.design.FerbIcons
 import com.ferb.design.FerbType
 import com.ferb.design.Ink
+import com.ferb.design.FerbIcon
+import com.ferb.design.PhoneInk
+import com.ferb.design.PhoneRadius
+import com.ferb.design.PhoneTone
 import com.ferb.design.components.CloseButton
+import com.ferb.design.components.LocalOnFerb
+import com.ferb.design.components.RunningArc
+import com.ferb.design.components.Spinner
+import com.ferb.design.components.StopControls
+import com.ferb.design.components.StopStage
+import com.ferb.design.components.StopWords
 import com.ferb.design.components.PhoneText
 import com.ferb.design.components.Pill
 import com.ferb.design.components.PillKind
@@ -49,39 +65,71 @@ import com.ferb.design.screens.paddingOverBottom
 fun LiveScreen(vm: FerbViewModel, insets: PhoneInsets) {
     val view by vm.live.view.collectAsState()
     val v = view ?: return
-    BackHandler { vm.closeLive() }
-    LivePage(v, insets, onClose = vm::closeLive, onStop = { vm.stop(v.taskId) },
-        onAgain = if (v.ended != null) ({ vm.watchAgain() }) else null)
+    val ui by vm.ui.collectAsState()
+    var asking by remember(v.taskId) { mutableStateOf(false) }
+    BackHandler { if (asking) asking = false else vm.closeLive() }
+    LivePage(v, insets, onClose = vm::closeLive, onStop = { asking = false; vm.stop(v.taskId) },
+        onAgain = if (v.ended != null) ({ vm.watchAgain() }) else null,
+        stage = stopStage(vm, ui, v.taskId, asking), onAsk = { asking = it }, words = stopWords())
 }
 
-/** The page itself (drawn from a [LiveView]; the screenshots hold it). */
+/**
+ * The page itself (drawn from a [LiveView]; the screenshots hold it), the redesign's phonemore.live: the picture in its
+ * well (or the wait with the spinner beside its words, or why there is none), FERB's line on two lines under it with
+ * the running mark, and Close and Stop. Stop is the soft red on a deep red wash and asks first, in the same words as the
+ * task's short view, then says "Stopping" with the spinner.
+ */
 @Composable
-fun LivePage(v: LiveView, insets: PhoneInsets, onClose: () -> Unit, onStop: () -> Unit, onAgain: (() -> Unit)?) {
+fun LivePage(
+    v: LiveView, insets: PhoneInsets, onClose: () -> Unit, onStop: () -> Unit, onAgain: (() -> Unit)?,
+    stage: StopStage = StopStage.IDLE, onAsk: ((Boolean) -> Unit)? = null, words: StopWords = StopWords(),
+) {
     // opened over the page, it rises and fades in, and fades out (kb PHN-623)
-    Column(Modifier.presenceFade().fillMaxSize().background(Color.Black).paddingOverBottom(insets, 8.dp, top = insets.top + 8.dp)) {
+    Column(Modifier.presenceFade().fillMaxSize().background(Color.Black).paddingOverBottom(insets, 12.dp, top = insets.top + 8.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            PhoneText(stringResource(R.string.live_title), 22f, FerbType.Semibold, Ink.white, Modifier.weight(1f).semantics { heading() })
+            PhoneText(stringResource(R.string.live_title), PhoneInk.HEADING, Ink.white, Modifier.weight(1f).semantics { heading() })
             CloseButton(onClose)
         }
-        Box(Modifier.weight(1f).fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+        Spacer(Modifier.weight(1f))
+        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).aspectRatio(16f / 10f).clip(RoundedCornerShape(PhoneRadius.inner))
+            .background(PhoneTone.ferbFill), contentAlignment = Alignment.Center) {
             val frame = v.frame
             if (frame != null) {
                 val image = remember(frame) { frame.asImageBitmap() }
-                Image(image, v.line ?: stringResource(R.string.live_title), Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                Image(image, v.line ?: stringResource(R.string.live_title), Modifier.fillMaxSize().padding(6.dp).clip(RoundedCornerShape(PhoneRadius.inner - 6.dp)),
+                    contentScale = ContentScale.Fit)
             } else {
-                val text = v.ended?.let { noteText(it) } ?: v.empty ?: stringResource(R.string.live_waiting)
-                PhoneText(text, 16f, color = Ink.onDark, modifier = Modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite })
+                val ended = v.ended?.let { noteText(it) } ?: v.empty
+                val text = ended ?: stringResource(R.string.live_waiting)
+                Column(Modifier.padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (ended != null) FerbIcon(FerbIcons.desktop, 26f, PhoneTone.onFerbDim)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        PhoneText(text, PhoneInk.BODY, PhoneTone.onFerbDim, Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite },
+                            align = androidx.compose.ui.text.style.TextAlign.Center)
+                        if (ended == null) Spinner(13.dp, PhoneTone.onFerbDim)
+                    }
+                }
             }
         }
         val line = if (v.frame != null) v.ended?.let { noteText(it) } ?: v.line else v.line.takeIf { v.ended == null }
         if (line != null) {
-            PhoneText(line, 15f, FerbType.Medium, Ink.onDark, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)
-                .semantics { liveRegion = LiveRegionMode.Polite })
+            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (v.ended == null) RunningArc(22.dp, PhoneTone.amber, Modifier.padding(top = 1.dp))
+                PhoneText(line, PhoneInk.BODY, Ink.white.copy(alpha = 0.8f), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, maxLines = 2)
+            }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (onAgain != null) Pill(stringResource(R.string.live_again), Modifier.weight(1f), PillKind.GREY, FerbIcons.eye, height = 46.dp, onClick = onAgain)
-            else Pill(stringResource(R.string.live_close), Modifier.weight(1f), PillKind.GREY, height = 46.dp, onClick = onClose)
-            Pill(stringResource(R.string.live_stop), Modifier.weight(1f), PillKind.GREY, FerbIcons.stop, height = 46.dp, onClick = onStop)
+        Spacer(Modifier.weight(1f))
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (onAgain != null) {
+                Pill(stringResource(R.string.live_again), kind = PillKind.WHITE, icon = FerbIcons.eye, height = 48.dp, onClick = onAgain)
+                androidx.compose.runtime.CompositionLocalProvider(LocalOnFerb provides true) {
+                    Pill(stringResource(R.string.live_close), kind = PillKind.GREY, height = 48.dp, onClick = onClose)
+                }
+            } else {
+                StopControls(words, stage, onAsk, onStop, onDark = true) {
+                    Pill(stringResource(R.string.live_close), Modifier.weight(1f), PillKind.GREY, height = 48.dp, onClick = onClose)
+                }
+            }
         }
     }
 }

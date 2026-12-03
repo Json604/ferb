@@ -76,7 +76,7 @@ final class PlaygroundDelegate: NSObject, NSApplicationDelegate {
                 await services.notch.refreshDaemonStatus()
                 if PlaygroundMode.startsPlay { review.startPlay() } else {
                     review.play(.conversation)
-                    review.show(.schedules)
+                    review.show(.week)
                 }
             }
         } else {

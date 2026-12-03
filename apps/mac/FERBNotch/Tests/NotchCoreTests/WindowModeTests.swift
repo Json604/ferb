@@ -49,6 +49,15 @@ final class WindowModeTests: XCTestCase {
         return window
     }
 
+    /// `ownWindowsChanged` (and a Space change) reads FERB's windows in a block it puts on the main queue: the test
+    /// waits until the main queue has run everything queued before this call, never a span of time (a fixed 50 ms was
+    /// missed by a busy or cold process, TEST-508).
+    private func afterQueuedCheck() {
+        let ran = expectation(description: "the main queue ran the queued check")
+        DispatchQueue.main.async { ran.fulfill() }
+        wait(for: [ran], timeout: 30)
+    }
+
     private func key(_ characters: String, flags: NSEvent.ModifierFlags = [], code: UInt16 = 0,
                      in window: NSWindow) throws -> NSEvent {
         try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
@@ -224,7 +233,9 @@ final class WindowModeTests: XCTestCase {
         h.coordinator.updateScreen()                          // a layout asks for them again: they stay out
         XCTAssertFalse(h.coordinator.indicatorPanel.isVisible)
         XCTAssertFalse(h.coordinator.edgeRowPanel.isVisible)
-        XCTAssertEqual(h.coordinator.statusTint, StatusTint.of(h.model.indicatorPhase, pillHidden: true))
+        // the dot carries it in FERB's lamp colours: needing you amber, as on the camera edge (APP-586, APP-1161)
+        XCTAssertEqual(h.coordinator.statusTint,
+                       h.model.menuBarState.dotTint(phase: h.model.indicatorPhase, pillHidden: true))
         // The shortcut and the menu still bring FERB back.
         h.coordinator.showFromMenu()
         XCTAssertTrue(try window(h).isShown)
@@ -348,11 +359,11 @@ final class WindowModeTests: XCTestCase {
         settings.setFrame(w.panel.frame, display: false)                // over the sticky window
         settings.orderFrontRegardless()
         w.ownWindowsChanged()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        afterQueuedCheck()
         XCTAssertEqual(w.panel.level, .normal, "FERB's own window shows above the sticky window")
         settings.orderOut(nil)
         w.ownWindowsChanged()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        afterQueuedCheck()
         XCTAssertEqual(w.panel.level, .floating)
         // A file shown in Finder (any hand-off): down until the owner comes back to the window
         HandOff.announce()
@@ -386,15 +397,15 @@ final class WindowModeTests: XCTestCase {
         var here = false                                       // left open on another Space
         w.onActiveSpace = { _ in here }
         w.ownWindowsChanged()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        afterQueuedCheck()
         XCTAssertEqual(w.panel.level, .floating, "a FERB window on another Space holds nothing back")
         here = true                                            // the owner switches to its Space
         w.spaceChanged()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        afterQueuedCheck()
         XCTAssertEqual(w.panel.level, .normal, "over it on this Space: it shows above the sticky window")
         here = false                                           // and back to another Space
         w.spaceChanged()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        afterQueuedCheck()
         XCTAssertEqual(w.panel.level, .floating, "the Space change reads FERB's windows again")
         here = true                                            // on this Space but beside the window
         let visible = (w.panel.screen ?? NSScreen.main!).visibleFrame
@@ -404,7 +415,7 @@ final class WindowModeTests: XCTestCase {
         settings.setFrame(beside, display: false)
         XCTAssertFalse(settings.frame.intersects(w.panel.frame))
         w.ownWindowsChanged()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        afterQueuedCheck()
         XCTAssertEqual(w.panel.level, .floating, "beside it, nothing needs to step back")
     }
 

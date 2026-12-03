@@ -1,6 +1,7 @@
 #if FERB_PLAYGROUND
 import AppKit
 import NotchCore
+import FerbKit
 
 /// `ferb setup --service` and `ferb setup --codex-login`, faked: a few lines of output, then success (or the failure
 /// the control panel asked for). Nothing is run.
@@ -123,25 +124,30 @@ final class PlaygroundMicrophone: VoiceCapturing {
     private var job: Task<Void, Never>?
     private let words = "Find three things on my Mac I could tidy up"
 
-    func start(update: @escaping (String) -> Void, level: @escaping ([Double], TimeInterval) -> Void,
+    func start(update: @escaping (String) -> Void, level: @escaping ([VoiceFrame]) -> Void,
                completion: @escaping (Result<String, Error>) -> Void) {
         cancel()
         self.completion = completion
         job = Task {
-            // The meter follows the fake voice: a spoken-level block run with each "heard" word, quiet between them.
-            let voice = [0.03, 0.06, 0.05, 0.04, 0.02], quiet = [Double](repeating: 0, count: 5)
-            var heard: [Substring] = []
+            // Silk follows the kit's spoken sample (a voice's loudness and bands, 20 ms a frame), a word heard every
+            // 220 ms of it; silence after the last word, so the shape comes to rest.
+            var heard: [Substring] = [], clock = 0.0
+            func frames(for seconds: Double) -> [VoiceFrame] {
+                let count = Int((seconds / VoiceSignal.step).rounded())
+                defer { clock += Double(count) * VoiceSignal.step }
+                return (0..<count).map { SpokenSample.frame(at: 0.9 + clock + Double($0) * VoiceSignal.step) }
+            }
             for word in words.split(separator: " ") {
                 try? await Task.sleep(for: .milliseconds(120))
                 guard !Task.isCancelled else { return }
                 heard.append(word)
                 update(heard.joined(separator: " "))
-                level(voice, 0.02)
+                level(frames(for: 0.12))
                 try? await Task.sleep(for: .milliseconds(100))
                 guard !Task.isCancelled else { return }
-                level(quiet, 0.02)
+                level(frames(for: 0.1))
             }
-            level([Double](repeating: 0, count: 25), 0.02)
+            level([VoiceFrame](repeating: .silent, count: VoiceSignal.length))
         }
     }
 

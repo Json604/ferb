@@ -360,6 +360,8 @@ pub const PHONE_METHODS: &[PhoneMethod] = &[
     sensitive("clipboard.request", "reads or writes the Mac's clipboard").on_mac_screen(),
     sensitive("setup.permission_request", "asks macOS for a permission").on_mac_screen(),
     sensitive("setup.browser_open", "opens a browser on the Mac").on_mac_screen(),
+    // APP-1165: a fix's System Settings pane or FERB's Settings, opened on the Mac
+    sensitive("setup.open_place", "opens a settings window on the Mac").on_mac_screen(),
     sensitive("ui.click_through", "lets clicks through FERB's window").on_mac_screen(),
     sensitive("browser.show_handoff", "shows a browser window for the owner").on_mac_screen(),
     // ---- stops, updates, reports and recovery

@@ -86,6 +86,7 @@ class ChatStateShotsTest {
         compose.mainClock.autoAdvance = false
         repeat(40) { compose.mainClock.advanceTimeByFrame() }
         compose.onNodeWithTag("phone").captureRoboImage("src/test/screenshots/$name", roborazziOptions = ScreenShotsTest.options)
+        ParityPictures.shot(compose, name)
     }
 
     // decision: PHN-628
@@ -325,7 +326,7 @@ class ChatStateShotsTest {
         ChatRow.Ferb("b", "In Documents › Scans. Do you want me to rename them by date?"),
     )
 
-    // decision: PHN-690
+    // decision: PHN-690, PHN-863
     @Test
     fun one_file_waits_in_the_message_box() {
         vm.outgoing.setForTest(listOf(chip("IMG-20261118-WA0011.jpg", 2_400_000)))
@@ -333,7 +334,7 @@ class ChatStateShotsTest {
         shoot("composer-one-file.png")
     }
 
-    // decision: PHN-690
+    // decision: PHN-690, PHN-863
     @Test
     fun several_files_wait_in_the_message_box_with_words() {
         vm.outgoing.setForTest(listOf(chip("Lease agreement.pdf", 1_100_000), chip("IMG_2041.jpg", 3_200_000), chip("Budget 2027.xlsx", 84_000)))

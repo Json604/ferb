@@ -1,6 +1,7 @@
 import AVFoundation
 import AudioCapture
 import NotchCore
+import FerbKit
 @preconcurrency import Speech
 
 /// Dictation is recognized on this Mac only (Task 20 / L26 ruling, final review M5): raw voice is unredacted, so it never
@@ -22,21 +23,26 @@ enum OnDeviceSpeech {
 
 @MainActor
 protocol VoiceCapturing: AnyObject {
-    /// `update`: everything said so far. `level`: the input's RMS per block of `duration` seconds, as it arrives.
-    func start(update: @escaping (String) -> Void, level: @escaping ([Double], TimeInterval) -> Void,
+    /// `update`: everything said so far. `level`: what the microphone heard, one frame per 20 ms block as it arrives
+    /// (loudness and its six bands, FerbKit's VoiceMeter; VOICE.md).
+    func start(update: @escaping (String) -> Void, level: @escaping ([VoiceFrame]) -> Void,
                completion: @escaping (Result<String, Error>) -> Void)
     func finish()
     func cancel()
 }
 
 /// The tap's side of capture, on AVFAudio's audio thread: the recognition request now taking the audio (swapped when
-/// a recognition task is replaced, so no buffer is lost between tasks) and the input's loudness for the meter.
+/// a recognition task is replaced, so no buffer is lost between tasks) and what the listening shape draws: each 20 ms
+/// block's loudness and its six bands (FerbKit's VoiceMeter, VOICE.md), measured here, on the tap's thread only.
 final class MicrophoneFeed: @unchecked Sendable {
     private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?
-    private let levels: @Sendable ([Double], TimeInterval) -> Void
+    private let levels: @Sendable ([VoiceFrame]) -> Void
+    /// The measuring, made for the input's sample rate (again if a route change brings another). Tap thread only.
+    private var meter: VoiceMeter?
+    private var meterRate = 0.0
 
-    init(levels: @escaping @Sendable ([Double], TimeInterval) -> Void) { self.levels = levels }
+    init(levels: @escaping @Sendable ([VoiceFrame]) -> Void) { self.levels = levels }
 
     func feed(_ request: SFSpeechAudioBufferRecognitionRequest?) {
         lock.lock(); self.request = request; lock.unlock()
@@ -46,11 +52,14 @@ final class MicrophoneFeed: @unchecked Sendable {
         lock.lock(); let request = self.request; lock.unlock()
         request?.append(buffer)
         // The meter reads 20 ms blocks of the first channel, whatever buffer size the hardware delivers.
-        let rate = buffer.format.sampleRate, frames = Int(buffer.frameLength)
-        guard rate > 0, frames > 0, let channel = buffer.floatChannelData?[0] else { return }
-        let chunk = max(1, Int(rate / 50))
-        let values = VoiceLevel.rms(UnsafeBufferPointer(start: channel, count: frames), chunk: chunk)
-        levels(values, Double(chunk) / rate)
+        let rate = buffer.format.sampleRate, count = Int(buffer.frameLength)
+        guard rate > 0, count > 0, let channel = buffer.floatChannelData?[0] else { return }
+        if meter == nil || meterRate != rate {
+            meter = VoiceMeter(sampleRate: rate)
+            meterRate = rate
+        }
+        guard let frames = meter?.take(UnsafeBufferPointer(start: channel, count: count)), !frames.isEmpty else { return }
+        levels(frames)
     }
 }
 
@@ -61,7 +70,7 @@ final class Microphone: VoiceCapturing {
     private let routeRecovery = MicrophoneRouteRecovery()
     private var recognizer: SFSpeechRecognizer?
     private var updateTranscript: ((String) -> Void)?
-    private var updateLevel: (([Double], TimeInterval) -> Void)?
+    private var updateLevel: (([VoiceFrame]) -> Void)?
     /// Everything said in this dictation, and which recognition task takes the audio (APP-673).
     private var dictation = DictationCapture()
     private var feed: MicrophoneFeed?
@@ -106,7 +115,7 @@ final class Microphone: VoiceCapturing {
         }
     }
 
-    func start(update: @escaping (String) -> Void, level: @escaping ([Double], TimeInterval) -> Void,
+    func start(update: @escaping (String) -> Void, level: @escaping ([VoiceFrame]) -> Void,
                completion: @escaping (Result<String, Error>) -> Void) {
         cancel()
         self.completion = completion
@@ -116,33 +125,41 @@ final class Microphone: VoiceCapturing {
         permissionTask = Task { [weak self] in
             let microphone = await AVCaptureDevice.requestAccess(for: .audio)
             guard let self, self.generation == token, !Task.isCancelled else { return }
-            guard microphone else { self.fail("Allow Microphone access for \(AppName.current) in System Settings → Privacy & Security."); return }
+            guard microphone else {
+                self.fail("Allow Microphone access for \(AppName.current) in System Settings → Privacy & Security.", pane: "microphone")
+                return
+            }
             let speech = await withCheckedContinuation { continuation in
                 SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
             }
             guard self.generation == token, !Task.isCancelled else { return }
-            guard speech == .authorized else { self.fail("Allow Speech Recognition for \(AppName.current) in System Settings → Privacy & Security."); return }
+            guard speech == .authorized else {
+                self.fail("Allow Speech Recognition for \(AppName.current) in System Settings → Privacy & Security.",
+                          pane: "speech_recognition")
+                return
+            }
             self.beginCapture(token: token)
         }
     }
 
     private func beginCapture(token: UUID) {
         guard let recognizer = SFSpeechRecognizer(locale: .current), recognizer.isAvailable else {
-            fail("Speech recognition is unavailable for your current language. Try again or type your request.")
+            fail("Speech recognition is unavailable for your current language. Try again or type your request.",
+                 pane: "dictation")
             return
         }
         // Checked before the microphone is tapped: no audio is captured for a request that would leave the Mac.
         guard recognizer.supportsOnDeviceRecognition else {
-            fail(OnDeviceSpeech.unavailable)
+            fail(OnDeviceSpeech.unavailable, pane: "dictation")
             return
         }
         self.recognizer = recognizer
         captureStarted = true
         // AVFAudio calls the feed on its audio thread; the loudness hops to the main actor, for this dictation only.
-        feed = MicrophoneFeed(levels: { [weak self] values, duration in
+        feed = MicrophoneFeed(levels: { [weak self] frames in
             Task { @MainActor in
                 guard let self, self.generation == token else { return }
-                self.updateLevel?(values, duration)
+                self.updateLevel?(frames)
             }
         })
         runCapture(token: token)
@@ -165,7 +182,7 @@ final class Microphone: VoiceCapturing {
     private func startRecognition(token: UUID) -> Bool {
         guard let recognizer,
               let request = OnDeviceSpeech.request(supportsOnDevice: recognizer.supportsOnDeviceRecognition) else {
-            fail(OnDeviceSpeech.unavailable)
+            fail(OnDeviceSpeech.unavailable, pane: "dictation")
             return false
         }
         self.request?.endAudio()
@@ -271,23 +288,41 @@ final class Microphone: VoiceCapturing {
         callback?(result)
     }
 
-    private func fail(_ message: String) {
-        complete(.failure(NSError(domain: "FERBVoice", code: 1, userInfo: [NSLocalizedDescriptionKey: message])))
+    /// `pane`: the System Settings pane that fixes it (APP-1165), drawn as a button beside the words.
+    private func fail(_ message: String, pane: String? = nil) {
+        var info: [String: Any] = [NSLocalizedDescriptionKey: message]
+        if let pane { info[FixPanes.paneInfo] = pane }
+        complete(.failure(NSError(domain: "FERBVoice", code: 1, userInfo: info)))
     }
 }
 
-/// The dictation meter's state for the notch (APP-674): only the meter view observes it, so the microphone's ~50
-/// blocks a second never redraw the rest of the notch.
+/// What the listening shape draws (VOICE.md, Silk): the microphone's last second as 20 ms frames, newest first, and how
+/// much voice there has been since listening began (`travel`, which runs Silk's ripples). Only the shape observes it, so
+/// the microphone's ~50 frames a second never redraw the rest of the notch; and in silence nothing in it changes, so
+/// the shape lies still and nothing is drawn again ("it should move when voice comes").
 @MainActor
-final class VoiceMeter: ObservableObject {
-    @Published private(set) var value = VoiceLevel()
+final class ListeningSignal: ObservableObject {
+    @Published private(set) var signal = VoiceSignal.silent
 
-    func add(_ rms: [Double], each duration: TimeInterval) {
-        guard !rms.isEmpty else { return }
-        var next = value
-        for block in rms { next.add(rms: block, duration: duration) }
-        value = next
+    /// Below this a loudness or a band is silence: the shape lies still instead of drifting on room noise, and a
+    /// level easing toward zero ends there instead of moving the ripples forever.
+    static let quiet = 0.002
+
+    func add(_ frames: [VoiceFrame]) {
+        guard !frames.isEmpty else { return }
+        var next = signal
+        for frame in frames {
+            let heard = Self.floored(frame)
+            next.frames.insert(heard, at: 0)
+            next.travel += heard.level * VoiceSignal.step
+        }
+        if next.frames.count > VoiceSignal.length { next.frames.removeLast(next.frames.count - VoiceSignal.length) }
+        if next != signal { signal = next }
     }
 
-    func reset() { value = VoiceLevel() }
+    func reset() { if signal != .silent { signal = .silent } }
+
+    static func floored(_ frame: VoiceFrame) -> VoiceFrame {
+        VoiceFrame(level: frame.level < quiet ? 0 : frame.level, bands: frame.bands.map { $0 < quiet ? 0 : $0 })
+    }
 }

@@ -206,6 +206,29 @@ mirror! {
 }
 
 mirror! {
+    /// What FERB offers to do about an answer that says something failed or is blocked (APP-1165): `kind` is one of
+    /// retry, open_pane, sign_in, use_runtime_and_continue, add_key, open_ferb_settings, open_extension,
+    /// restart_ferb, unlock, pair_again, choose; a kind this app doesn't know draws nothing. `label` is the button's
+    /// words; `labels` each choice's (use_runtime_and_continue, choose); `retry` also offers Try again.
+    Fix from fm::Fix {
+        kind: String,
+        label: String,
+        retry: bool,
+        pane: Option<String>,
+        app: Option<String>,
+        runtime: Option<String>,
+        role: Option<String>,
+        choices: Vec<String>,
+        labels: Vec<String>,
+        tab: Option<String>,
+        page: Option<String>,
+        browser: Option<String>,
+        folder: Option<String>,
+        pair: bool,
+    }
+}
+
+mirror! {
     /// A question FERB asks inside a card row.
     RowQuestion from fm::RowQuestion {
         approval_id: String,
@@ -332,6 +355,8 @@ mirror! {
         lines: Option<Vec<String>>,
         cards: Option<Vec<ResultCard>>,
         runtime_switch: Option<RuntimeSwitch>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        fix: Option<Fix>,
     }
 }
 
@@ -978,6 +1003,9 @@ mirror! {
         state: String,
         error: Option<String>,
         problem: Option<String>,
+        /// What FERB offers beside `problem` (APP-1165): Login Items, opened on the Mac (`setup.open_place`).
+        #[uniffi(default = None)]
+        fix: Option<Fix>,
     }
 }
 
@@ -1005,6 +1033,9 @@ mirror! {
         /// The Mac's own words for closing the lid on battery (true to its helper's state); none from an older Mac.
         #[uniffi(default = None)]
         lid_line: Option<String>,
+        /// What FERB offers beside `lid_line` while the helper isn't ready (APP-1165).
+        #[uniffi(default = None)]
+        lid_fix: Option<Fix>,
         /// ready, absent or unknown: whether FERB can keep working with the lid closed on battery.
         #[uniffi(default = None)]
         closed_lid: Option<String>,

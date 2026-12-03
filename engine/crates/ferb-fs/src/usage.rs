@@ -5,7 +5,7 @@ use std::path::Path;
 
 use ferb_core::types::{Dict, ToolContext, ToolResult};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::files::{self, FsEnv, Out, Raised};
 use crate::pypath as pp;
@@ -93,6 +93,34 @@ impl Count<'_> {
         }
         Ok(())
     }
+}
+
+/// HAND-733: the count before fs.delete's question, `usage` with every file listed. A refusal by macOS anywhere in
+/// it (EPERM, EACCES; the item itself included) leaves it incomplete and marked `denied`, and
+/// `needs_full_disk_access` when FERB lacks Full Disk Access (`full_disk_access`), so the worker is told the fix.
+pub fn before_delete(path: &str, closed: Closed, full_disk_access: bool) -> Dict {
+    let mut d = usage(path, closed, true).unwrap_or_else(|e| {
+        let mut d = Dict::new();
+        d.insert("path".into(), json!(pp::norm(path)));
+        d.insert("complete".into(), json!(false));
+        d.insert(
+            "errors".into(),
+            json!([format!("{}: {}", pp::norm(path), error_class(&e))]),
+        );
+        d
+    });
+    let denied = d.get("errors").and_then(Value::as_array).is_some_and(|e| {
+        e.iter()
+            .filter_map(Value::as_str)
+            .any(|x| x.ends_with(": PermissionError"))
+    });
+    if denied {
+        d.insert("denied".into(), json!(true));
+        if !full_disk_access {
+            d.insert("needs_full_disk_access".into(), json!(true));
+        }
+    }
+    d
 }
 
 /// `usage(path, closed, details)`.

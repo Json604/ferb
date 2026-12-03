@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+import FerbKit
 @testable import FERBNotch
 @testable import NotchCore
 
@@ -58,17 +59,17 @@ final class UpdateWiringTests: XCTestCase {
                 return nil
             }
         }
-        XCTAssertFalse(titles(nil).contains { $0.hasPrefix("Update available") })
-        XCTAssertTrue(titles("0.28.0").contains("Update available (FERB 0.28.0) — Install"))
+        XCTAssertFalse(titles(nil).contains { $0.hasPrefix("Install FERB") })
+        XCTAssertTrue(titles("0.28.0").contains("Install FERB 0.28.0"))
         XCTAssertTrue(StatusMenu.entries(state: .ready, paused: false, stopped: false, appName: "FERB", canSetUp: false,
                                          hasWindow: true, updateOffer: "0.28.0")
-            .contains(.item("Update available (FERB 0.28.0) — Install", .installUpdate, key: "")))
+            .contains(.item("Install FERB 0.28.0", .installUpdate, key: "")))
     }
 
     func testTheUpdatesSectionLaysOut() {
         let updates = UpdateCoordinator(rpc: ScriptedRPC())
         updates.found(version: "0.28.0")
-        let page = GeneralSettingsPage(updates: updates)
+        let page = ListCard { UpdateRows(updates: updates, version: "0.28.0", said: .constant(nil)) }
         let hosting = NSHostingView(rootView: page.frame(width: 700, height: 500))
         hosting.frame = NSRect(x: 0, y: 0, width: 700, height: 500)
         hosting.layout()

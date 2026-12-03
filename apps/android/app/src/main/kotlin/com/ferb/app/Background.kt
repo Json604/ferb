@@ -122,6 +122,8 @@ class AnswerReceiver : BroadcastReceiver() {
                     app.notifier.answered(id, context.getString(R.string.n_needs_unlock), true)
                     return@launch
                 }
+                // a typed answer says it is on its way in the shade until the Mac has it (re.phone.android)
+                if (input is AnswerInput.Words) app.notifier.sending(id)
                 when (val r = app.api.answer(id, input, null)) {
                     is Outcome.Ok -> app.notifier.answered(id, null, false)
                     is Outcome.Failed -> {
@@ -129,7 +131,9 @@ class AnswerReceiver : BroadcastReceiver() {
                         // "until I'm back" needs the app opened (its unlock), not a fingerprint: said so
                         if (e is FerbException.NeedsUnlock && input is AnswerInput.UntilBack) app.notifier.answered(id, context.getString(R.string.n_until_back_open), false)
                         else if (e is FerbException.NeedsUnlock) app.notifier.answered(id, context.getString(R.string.n_needs_fingerprint_text), true)
-                        else app.notifier.answered(id, FerbViewModel.errorNote(e).let { n -> context.getString(n.res, n.words.orEmpty()) }, false)
+                        // the same button's answer again from here, where trying again may work (APP-1165)
+                        else app.notifier.answered(id, FerbViewModel.errorNote(e).let { n -> context.getString(n.res, n.words.orEmpty()) }, false,
+                            again = choice.takeIf { (it >= 0 || it == UNTIL_BACK) && tryAgainFits(e) })
                     }
                 }
             } finally {
@@ -149,6 +153,12 @@ class AnswerReceiver : BroadcastReceiver() {
 
         /** The gateway's plain No: the one answer a locked phone may give from a notification (kb PHN-854, PHN-470). */
         fun plainNo(input: AnswerInput): Boolean = input is AnswerInput.Approve && !input.granted
+
+        /**
+         * Whether the same tap may go through if made again (APP-1165): the Mac out of reach, or the phone's own failure;
+         * never the Mac's refusal, which a second tap gets again.
+         */
+        fun tryAgainFits(e: FerbException): Boolean = FerbViewModel.errorNote(e).res.let { it == R.string.err_offline || it == R.string.err_failed }
     }
 }
 
@@ -162,6 +172,8 @@ class InsomniaReceiver : BroadcastReceiver() {
         val id = intent.getStringExtra(NOTICE) ?: return
         val action = intent.action ?: return
         if (action != LOCK && action != FINE) return
+        // Lock my Mac from a warning (the cover is down), not from a notice
+        val warning = intent.getBooleanExtra(WARNING, false)
         val app = context.applicationContext as FerbApplication
         val pending = goAsync()
         app.scope.launch {
@@ -173,9 +185,11 @@ class InsomniaReceiver : BroadcastReceiver() {
                 }
                 val r = if (action == LOCK) app.api.lockMac() else app.api.dismissInsomniaNotice(id)
                 when (r) {
-                    is Outcome.Ok -> app.notifier.insomniaAnswered(id, null)
+                    is Outcome.Ok -> app.notifier.insomniaAnswered(id, null, warning)
+                    // what stopped it, with Try again where the same tap may go through (APP-1165)
                     is Outcome.Failed -> app.notifier.insomniaAnswered(id,
-                        FerbViewModel.errorNote(r.error).let { n -> context.getString(n.res, n.words.orEmpty()) })
+                        FerbViewModel.errorNote(r.error).let { n -> context.getString(n.res, n.words.orEmpty()) }, warning,
+                        again = action.takeIf { AnswerReceiver.tryAgainFits(r.error) })
                 }
             } finally {
                 pending.finish()
@@ -187,5 +201,6 @@ class InsomniaReceiver : BroadcastReceiver() {
         const val LOCK = "com.ferb.app.INSOMNIA_LOCK"
         const val FINE = "com.ferb.app.INSOMNIA_FINE"
         const val NOTICE = "notice_id"
+        const val WARNING = "warning"
     }
 }

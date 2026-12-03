@@ -659,7 +659,7 @@ impl Runtimes {
                 if ferb_runtimes::codex::codex_home(&self.host.home).is_none() {
                     return Err(RuntimeError::SignedOut {
                         message:
-                            "Codex isn't signed in for FERB: sign in to ChatGPT in Settings → Thinking"
+                            "Codex isn't signed in for FERB: sign in to ChatGPT in Settings → AI"
                                 .into(),
                         runtime: "codex".into(),
                     });
@@ -699,7 +699,7 @@ impl Runtimes {
                     // never the owner's own ~/.claude login and billing
                     return Err(RuntimeError::SignedOut {
                         message:
-                            "Claude isn't signed in for FERB: sign in to Claude in Settings → Thinking"
+                            "Claude isn't signed in for FERB: sign in to Claude in Settings → AI"
                                 .into(),
                         runtime: "claude".into(),
                     });
@@ -966,7 +966,7 @@ impl Runtimes {
         let p = P(params);
         if p.get("runtime") != Some(&Value::String("claude".into())) {
             return Err(refusal(
-                "Only Claude signs in here; ChatGPT signs in with Settings → Thinking → Sign in with ChatGPT",
+                "Only Claude signs in here; ChatGPT signs in with Settings → AI → ChatGPT → Sign in with ChatGPT",
             ));
         }
         let sign_in = &self.deps.state.sign_in;

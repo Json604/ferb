@@ -184,6 +184,45 @@ final class FERBUITests: XCTestCase {
         shoot(app, "terminal-keys")
     }
 
+    /// Swiping between the pages (the owner, 2026-12-03, `-FERBUITestPager`: the real top bar and pager over stand-in
+    /// pages): a sideways drag on Chat lands on Tasks and the bar's pill goes with it, back again the other way; a drag on
+    /// the message box's row of tiles scrolls the tiles and leaves the page where it is (nested scrolling: the inner
+    /// row takes the drag first).
+    func testASidewaysSwipeTurnsThePageAndTheTilesKeepTheirOwn() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-FERBUITestPager", "YES"]
+        app.launch()
+        let chat = app.staticTexts["on-chat"]
+        XCTAssertTrue(chat.waitForExistence(timeout: 20))
+        let window = app.windows.firstMatch
+        func drag(from: CGFloat, to: CGFloat, y: CGFloat) {
+            let a = window.coordinate(withNormalizedOffset: CGVector(dx: from, dy: y))
+            let b = window.coordinate(withNormalizedOffset: CGVector(dx: to, dy: y))
+            a.press(forDuration: 0.05, thenDragTo: b, withVelocity: .fast, thenHoldForDuration: 0.05)
+        }
+        drag(from: 0.85, to: 0.15, y: 0.45)
+        XCTAssertTrue(app.staticTexts["on-tasks"].waitForExistence(timeout: 5), "a swipe to the left turns Chat to Tasks")
+        let tasksTab = app.buttons.matching(NSPredicate(format: "label == 'Tasks'")).firstMatch
+        expectSelected(tasksTab)
+        drag(from: 0.15, to: 0.85, y: 0.45)
+        XCTAssertTrue(chat.waitForExistence(timeout: 5))
+        expectSelected(app.buttons.matching(NSPredicate(format: "label == 'Chat'")).firstMatch)
+        // on the tiles: the row scrolls, the page stays on Chat
+        let tiles = app.descendants(matching: .any)["tiles"].firstMatch
+        XCTAssertTrue(tiles.waitForExistence(timeout: 5))
+        let y = tiles.frame.midY / window.frame.height
+        drag(from: 0.85, to: 0.15, y: y)
+        sleep(1)
+        XCTAssertTrue(chat.isHittable, "a drag on the tiles leaves the page on Chat")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == 'Chat'")).firstMatch.isSelected)
+        shoot(app, "pager-tiles")
+    }
+
+    private func expectSelected(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let done = expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: element)
+        wait(for: [done], timeout: 5)
+    }
+
     private func expect(_ element: XCUIElement, _ text: String, file: StaticString = #filePath, line: UInt = #line) {
         let done = expectation(for: NSPredicate(format: "label CONTAINS %@", text), evaluatedWith: element)
         wait(for: [done], timeout: 10)

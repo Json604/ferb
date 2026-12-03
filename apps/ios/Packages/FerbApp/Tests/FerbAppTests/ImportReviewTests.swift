@@ -161,9 +161,9 @@ final class ImportReviewTests: XCTestCase {
         rig.session.unlocked()
         await m.loadMemoryReview().value
         let q = question()
-        try golden(m, rows: [.owner(key: "m1", text: "Bring in what ChatGPT knows about me", files: [], note: nil),
-                             .asking(key: "q", approvalId: q.approvalId, title: q.title, reason: nil, hidden: false)],
-                   questions: [q], "question-review", shot: "iphone-review-chat", height: 1300)
+        // the review's question on the composer, where the chat shows it (the redesign's re.phone.request)
+        try golden(m, rows: [.owner(key: "m1", text: "Bring in what ChatGPT knows about me", files: [], note: nil)],
+                   questions: [q], "question-review", shot: "iphone-review-chat", height: 1300, dock: q)
     }
 
     /// The day's note (more than five waiting) in the chat, its Review under its words.
@@ -195,14 +195,23 @@ final class ImportReviewTests: XCTestCase {
         }
     }
 
-    private func golden(_ m: AppModel, rows: [ChatRow], questions: [Question], _ name: String, shot: String, height: CGFloat) throws {
+    private func golden(_ m: AppModel, rows: [ChatRow], questions: [Question], _ name: String, shot: String, height: CGFloat,
+                        dock: Question? = nil) throws {
         let page = PhoneScreen(moment: .lab(22.5), glide: false) {
-            // the chat's own rows (kb PHN-770)
+            // the chat's own rows (kb PHN-770), and the question docked on the composer
             VStack(spacing: 12) {
                 ForEach(rows) { ChatRowView(model: m, row: $0, today: 0, olderLoading: false) }
+                Spacer(minLength: 0)
+                if let dock {
+                    AskDock {
+                        QuestionCard(model: m, approvalId: dock.approvalId, title: dock.title, reason: nil)
+                    } field: {
+                        PhoneComposer(placeholder: QuestionCard.fieldHint(dock) ?? L.s("question_instead"), attach: false, docked: true)
+                    }
+                }
             }
             .environment(\.questions, questions)
-            .padding(.horizontal, 16).padding(.top, 24).frame(maxHeight: .infinity, alignment: .top)
+            .padding(.horizontal, 16).padding(.top, 24).padding(.bottom, 24).frame(maxHeight: .infinity, alignment: .top)
         }
         .frame(width: 402, height: height)
         .stillMotion()

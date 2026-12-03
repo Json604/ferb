@@ -73,6 +73,8 @@ public struct ConversationTurn: Identifiable, Codable, Equatable {
     public var codeLines: [String]?
     /// The offer of another AI service when an account problem ended the work (ORCH-315).
     public var runtimeSwitch: RuntimeSwitch?
+    /// The fix FERB offers beside this answer (APP-1165): drawn in place of the offer above when there is one.
+    public var fix: Fix?
     /// Typed cards (step 8e) of the reply or the outcome: drawn in place of the lines they stand for. Nil for a turn
     /// saved before cards, which draws its text as before.
     public var cards: [ResultCard]?
@@ -179,7 +181,7 @@ public struct ConversationTurn: Identifiable, Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case id, createdAt, request, sources, backendTaskID, answer, displayText, status, artifacts, responseNotice
         case requestID, ack, plan, parts, verified, question, taskGoal, taskName, statusInferred
-        case planLine, planLines, direct, receipts, card, note, codeLines, runtimeSwitch, mergedInto
+        case planLine, planLines, direct, receipts, card, note, codeLines, runtimeSwitch, fix, mergedInto
         case cards, receiptCards, hiddenKinds, checklist, sentElsewhere, sealed
         case entryID, planEntryID, answerEntryID, replyTo
     }
@@ -219,6 +221,7 @@ extension ConversationTurn {
         note = try c.decodeIfPresent(String.self, forKey: .note)
         codeLines = try c.decodeIfPresent([String].self, forKey: .codeLines)
         runtimeSwitch = try c.lossy(RuntimeSwitch.self, .runtimeSwitch)
+        fix = try c.lossy(Fix.self, .fix)
         cards = try c.lossyList(ResultCard.self, .cards)
         receiptCards = try c.lossyList(ResultCard.self, .receiptCards)
         mergedInto = try c.decodeIfPresent(String.self, forKey: .mergedInto)
@@ -324,6 +327,7 @@ extension ConversationTurn {
         shown.codeLines = said.codeLines
         shown.cards = said.cards
         shown.runtimeSwitch = said.runtimeSwitch
+        shown.fix = said.fix
         shown.responseNotice = nil
         shown.statusInferred = nil
         shown.question = nil
@@ -452,10 +456,12 @@ public struct LaterAnswer: Codable, Equatable {
     public var codeLines: [String]?
     public var cards: [ResultCard]?
     public var runtimeSwitch: RuntimeSwitch?
+    /// Its fix (APP-1165).
+    public var fix: Fix?
 
     public init(answer: String, displayText: String? = nil, status: String, verified: Bool = false,
                 artifacts: [URL] = [], note: String? = nil, codeLines: [String]? = nil, cards: [ResultCard]? = nil,
-                runtimeSwitch: RuntimeSwitch? = nil) {
+                runtimeSwitch: RuntimeSwitch? = nil, fix: Fix? = nil) {
         self.answer = answer
         self.displayText = displayText
         self.status = status
@@ -465,10 +471,11 @@ public struct LaterAnswer: Codable, Equatable {
         self.codeLines = codeLines
         self.cards = cards
         self.runtimeSwitch = runtimeSwitch
+        self.fix = fix
     }
 
     private enum CodingKeys: String, CodingKey {
-        case answer, displayText, status, verified, artifacts, note, codeLines, cards, runtimeSwitch
+        case answer, displayText, status, verified, artifacts, note, codeLines, cards, runtimeSwitch, fix
     }
 
     /// Read tolerantly (APP-801): only its words are required; a card or offer that can't be read is left out.
@@ -483,6 +490,7 @@ public struct LaterAnswer: Codable, Equatable {
         codeLines = try c.decodeIfPresent([String].self, forKey: .codeLines)
         cards = try c.lossyList(ResultCard.self, .cards)
         runtimeSwitch = try c.lossy(RuntimeSwitch.self, .runtimeSwitch)
+        fix = try c.lossy(Fix.self, .fix)
     }
 }
 
@@ -749,6 +757,7 @@ public struct ConversationArchive: Codable, Equatable {
                 kept.codeLines = earlier.codeLines
                 kept.cards = earlier.cards
                 kept.runtimeSwitch = earlier.runtimeSwitch
+                kept.fix = earlier.fix
             }
             replies[shown].said = kept
             return replies[shown] != before
@@ -1088,6 +1097,7 @@ public struct ConversationArchive: Codable, Equatable {
         let note = words("note")
         let codeLines = (event["lines"] as? [String]).flatMap { $0.isEmpty ? nil : $0 }
         let offer = RuntimeSwitch(event["runtime_switch"])
+        let fix = Fix(event["fix"])
         let answer = event["answer"] as? String ?? event["summary"] as? String
         // ORCH-688, APP-1113: another message's reply says this end: its words, lines and cards are that reply's
         let elsewhere = words("told_in") != nil && (event["keeps_words"] as? Bool) != true
@@ -1100,11 +1110,12 @@ public struct ConversationArchive: Codable, Equatable {
             answerLater(id: turns[index].id, LaterAnswer(answer: answer, displayText: event["display_text"] as? String,
                 status: event["status"] as? String ?? "failed", verified: event["verified"] as? Bool ?? false,
                 artifacts: artifacts, note: note, codeLines: codeLines, cards: ResultCard.list(event["cards"]),
-                runtimeSwitch: offer))
+                runtimeSwitch: offer, fix: fix))
         } else {
             turns[index].note = note
             turns[index].codeLines = codeLines
             turns[index].runtimeSwitch = offer
+            turns[index].fix = fix
             if let cards = ResultCard.list(event["cards"]) { turns[index].cards = keepingSettled(cards, turns[index].cards) }
         }
         if let card = TurnCard(event["card"], taskID: taskID) { place(card, at: index) }
@@ -1159,6 +1170,12 @@ public struct ConversationArchive: Codable, Equatable {
     public mutating func offerRuntimeSwitch(id: UUID, _ offer: RuntimeSwitch?) {
         guard let offer, let index = turns.firstIndex(where: { $0.id == id }) else { return }
         turns[index].runtimeSwitch = offer
+    }
+
+    /// A reply's fix (APP-1165): set when the reply has one, never cleared by one without (the projector's `reply`).
+    public mutating func offerFix(id: UUID, _ fix: Fix?) {
+        guard let fix, let index = turns.firstIndex(where: { $0.id == id }) else { return }
+        turns[index].fix = fix
     }
 
     /// The message was read together with another one (`merged`, ORCH-318): that message's reply answers it.

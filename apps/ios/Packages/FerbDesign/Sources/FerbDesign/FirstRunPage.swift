@@ -15,8 +15,13 @@ public struct AskRow: Hashable, Sendable {
     }
 }
 
-/// What FERB will ask the phone for and why, a line each, one Continue that brings the system's questions one after
-/// another, and Not now. Stateless: the app passes its words.
+/// What an ask stands at while Continue brings the system's questions (the redesign's phone.firstrun).
+public enum AskState: Sendable { case pending, asking, allowed, refused }
+
+/// What FERB will ask the phone for and why (the redesign's phone.firstrun): the title and the intro on the sky above the
+/// card, so the card holds only the asks; a line each with why; Continue, which shows the asks going by (the row being
+/// asked shows the spinner, then a tick when allowed or "Off" when refused), and Not now. Stateless: the app passes its
+/// words.
 public struct PermissionsPage: View {
     let title: String
     let intro: String
@@ -26,9 +31,13 @@ public struct PermissionsPage: View {
     var insets: PhoneInsets
     var onContinue: (() -> Void)?
     var onNotNow: (() -> Void)?
+    var states: [AskRow: AskState]
+    var phase: ActionPhase
+    var off: String
 
     public init(title: String, intro: String, rows: [AskRow], continueTitle: String, notNowTitle: String,
-                insets: PhoneInsets = .lab, onContinue: (() -> Void)? = nil, onNotNow: (() -> Void)? = nil) {
+                insets: PhoneInsets = .lab, onContinue: (() -> Void)? = nil, onNotNow: (() -> Void)? = nil,
+                states: [AskRow: AskState] = [:], phase: ActionPhase = .idle, off: String = "Off") {
         self.title = title
         self.intro = intro
         self.rows = rows
@@ -37,35 +46,47 @@ public struct PermissionsPage: View {
         self.insets = insets
         self.onContinue = onContinue
         self.onNotNow = onNotNow
+        self.states = states
+        self.phase = phase
+        self.off = off
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            Spacer()
-            Card(padding: 20) {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text(title).type(24, .semibold).accessibilityAddTraits(.isHeader)
-                    Text(intro).type(15.5, .regular, Ink.detail).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
-                    ForEach(rows, id: \.self) { row in
-                        HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: row.symbol).font(.system(size: 15, weight: .medium)).foregroundStyle(Ink.black)
-                                .frame(width: 34, height: 34).background(Ink.fill, in: Circle())
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(row.title).type(15.5, .semibold)
-                                Text(row.why).type(14, .regular, Ink.detail).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-                    Pill(title: continueTitle, kind: .black, onClick: onContinue).padding(.top, 4)
-                    Text(notNowTitle).type(15, .medium, Ink.detail)
-                        .padding(.horizontal, 16).padding(.vertical, 6)
-                        .pressable(onNotNow, label: notNowTitle)
-                        .frame(maxWidth: .infinity)
+        GatePage(insets: insets) {
+            SkyHero(title, line: intro, mark: false)
+        } card: {
+            VStack(spacing: 14) {
+                ForEach(rows, id: \.self) { row in self.row(row, states[row] ?? .pending) }
+            }
+            PhonePill(continueTitle, phase: phase, action: onContinue).padding(.top, 4)
+            Text(notNowTitle).phone(.strong, PhoneTone.onPaperDim).frame(maxWidth: .infinity, minHeight: PhoneMetric.hitTarget)
+                .contentShape(Rectangle())
+                .pressable(phase == .idle ? onNotNow : nil, label: notNowTitle)
+                .unavailable(phase != .idle)
+                .padding(.top, -6)
+        }
+    }
+
+    private func row(_ row: AskRow, _ state: AskState) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: row.symbol).font(.system(size: 15, weight: .medium)).foregroundStyle(.black)
+                .frame(width: 36, height: 36).background(PhoneTone.paperFill, in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.title).phone(.strong, .black)
+                Text(row.why).phone(.note, PhoneTone.onPaperDim).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 4)
+            ZStack {
+                switch state {
+                case .pending: EmptyView()
+                case .asking: Spin(size: 15, color: .black)
+                case .allowed: Tick(size: 16, color: .black)
+                case .refused: Text(off).phone(.caption, PhoneTone.onPaperFaint)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, insets.bottom + 8)
+            .frame(width: 28, height: 36)
+            .animation(KitMotion.quick, value: state)
         }
+        .accessibilityElement(children: .combine)
     }
 }

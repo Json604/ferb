@@ -338,6 +338,15 @@ fn part(n: &Need, alongside: &[&str]) -> R<String> {
                 + &(if !v.req("site")?.is_empty() { format!(" on {}", v.opt("site")) } else { String::new() })
                 + &(if !v.req("account")?.is_empty() { format!(" for {}", v.opt("account")) } else { String::new() })
         }
+        // HAND-733: fs.delete's items, all in one line
+        "floor:delete_permanent" if v.has("items") => format!(
+            "this permanently deletes {} ({} in {}, {}; it skips the Trash and FERB keeps no copy): {}",
+            v.req("items")?,
+            v.req("files")?,
+            v.req("folders")?,
+            v.req("size")?,
+            v.req("path")?.split('\n').collect::<Vec<_>>().join(", ")
+        ),
         "floor:delete_permanent" if v.has("place") => format!(
             "this permanently deletes {} on {} (it can't be undone)",
             v.req("path")?,
@@ -525,6 +534,9 @@ fn short(n: &Need, alongside: &[&str]) -> R<Option<String>> {
                 } else {
                     String::new()
                 })
+        }
+        "floor:delete_permanent" if v.has("items") => {
+            format!("permanently delete {}, skipping the Trash", v.req("items")?)
         }
         "floor:delete_permanent" if v.has("place") => {
             format!(
@@ -1404,6 +1416,33 @@ fn card_of(n: &Need, alongside: &[&str]) -> Option<Card> {
                 "Change it",
                 "Don't change",
             ))
+        }
+        // HAND-733: fs.delete's one question: every item, the count and the size code measured
+        "floor:delete_permanent" if v.has("items") => {
+            let one = v.opt("items") == "1 item";
+            let what = if v.opt("folders") == "0 folders" {
+                v.opt("files").to_string()
+            } else {
+                format!("{} in {}", v.opt("files"), v.opt("folders"))
+            };
+            Some(Card {
+                question: if one {
+                    "Delete this for good?".into()
+                } else {
+                    format!("Delete these {} for good?", v.opt("items"))
+                },
+                detail: format!(
+                    "{what}, {} in all. {} the Trash and FERB keeps no copy, so {} can't be brought back.",
+                    v.opt("size"),
+                    if one { "It skips" } else { "They skip" },
+                    if one { "it" } else { "they" }
+                ),
+                exact: v.opt("path").to_string(),
+                yes: "Delete for good".into(),
+                no: if one { "Keep it" } else { "Keep them" }.into(),
+                clause: format!("it permanently deletes {}", v.opt("items")),
+                ..Card::default()
+            })
         }
         "floor:delete_permanent" => {
             let detail = if v.has("place") {

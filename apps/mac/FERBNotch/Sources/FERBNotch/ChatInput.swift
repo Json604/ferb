@@ -1,5 +1,6 @@
 import AppKit
 import NotchCore
+import FerbKit
 import SwiftUI
 
 /// Own Return handling so AppKit never treats submission as an unhandled command.
@@ -21,8 +22,8 @@ struct ChatInput: NSViewRepresentable {
         view.isRichText = false
         view.allowsUndo = true
         view.drawsBackground = false
-        view.font = .systemFont(ofSize: 14)
-        view.textColor = .white
+        view.font = .systemFont(ofSize: 13)        // the kit's body (Ink.body)
+        view.textColor = NSColor(Tone.text)
         view.insertionPointColor = .controlAccentColor
         view.textContainerInset = NSSize(width: 0, height: 6)
         view.textContainer?.lineFragmentPadding = 0
@@ -33,7 +34,10 @@ struct ChatInput: NSViewRepresentable {
         view.isHorizontallyResizable = false
         view.autoresizingMask = [.width]
         view.delegate = coordinator
-        view.submit = { [weak model] in model?.startWork() }
+        // Return answers the question on the composer when its field is empty and the question is routine
+        // (QuestionDock); otherwise it sends the draft
+        view.submit = { [weak model] in model?.composerReturn() }
+        view.digit = { [weak model] digit in model?.composerDigit(digit) ?? false }
         view.drops = model.drops
         // Where pasted text sits is recorded before it is inserted, independent of the edit report below.
         view.didPaste = { [weak model, weak view] text, selection in
@@ -143,6 +147,8 @@ class KeyFocusTextView: NSTextView {
 final class ChatTextView: KeyFocusTextView, HandlesOwnReturn {
     var pasteboard: NSPasteboard = .general
     var submit: (() -> Void)?
+    /// A digit typed into the empty field: true when it picked one of the docked question's answers (QuestionDock).
+    var digit: ((Int) -> Bool)?
     var didPaste: ((String, NSRange) -> Void)?
     /// A Command-V insertion already recorded through `didPaste`.
     private(set) var isPasting = false
@@ -154,6 +160,9 @@ final class ChatTextView: KeyFocusTextView, HandlesOwnReturn {
             else { submit?() }
             return
         }
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad])
+        if string.isEmpty, flags.isEmpty, !hasMarkedText(), let typed = event.charactersIgnoringModifiers,
+           typed.count == 1, let number = Int(typed), number >= 1, digit?(number) == true { return }
         super.keyDown(with: event)
     }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {

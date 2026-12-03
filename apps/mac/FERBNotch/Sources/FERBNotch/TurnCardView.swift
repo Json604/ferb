@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import NotchCore
+import FerbKit
 
 /// Answers in steps (ORCH-319, 20), drawn as the approved mock (demo/answers-in-steps): the first
 /// reply's bubble with the plan line, the turn card with one row per ask and its footer, the typing
@@ -64,8 +65,9 @@ struct PlanLineBlock: View {
     }
 }
 
-/// FERB has the message and is reading it: three dots, from the acknowledgement until its first words, with no words
-/// under them (APP-1156).
+/// FERB has the message and is reading it: three dots in a bubble where the answer will be, from the acknowledgement
+/// until its first words, with no words under them (APP-1156). The kit's dots and bubble (FerbKit's TypingBubble), the
+/// mock's blink (APP-300).
 struct TypingDots: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -74,14 +76,15 @@ struct TypingDots: View {
             let t = context.date.timeIntervalSinceReferenceDate
             HStack(spacing: 4) {
                 ForEach(0..<3, id: \.self) { index in
-                    Circle().fill(Palette.secondary)
+                    Circle().fill(Tone.textDim)
                         .frame(width: 5, height: 5)
                         .opacity(reduceMotion ? 0.6 : Self.blink(t - Double(index) * 0.2))
                 }
             }
+            .frame(height: 12)
         }
-        .padding(.horizontal, 12).padding(.vertical, 9)
-        .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 15))
+        .padding(.horizontal, Space.m).padding(.vertical, Space.s)
+        .background(Tone.fill2, in: Radius.shape(Radius.surface))
         .accessibilityLabel("FERB is reading")
     }
 
@@ -104,16 +107,18 @@ struct MergedLabel: View {
             Spacer(minLength: 28)
             Text(lead == nil ? "Read together with your other message"
                  : "Read together with your message " + (leadIsAbove ? "above" : "below"))
-                .font(.system(size: 10)).foregroundStyle(Palette.secondary)
+                .ink(.caption, .faint)
         }
         // under the owner's bubble at every chat height: the row takes the whole width, so the label sits right
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
 
-/// The turn card: a row per ask in the owner's order, an ask answered in the first reply too (a done row with its
-/// answer, so the rows and "N of M" always agree: ORCH-543), a status line while it runs (APP-718), then the footer code
-/// wrote once the task ended.
+/// The turn card's parts, drawn in the request's slip (APP-1161, re.notch.parts; APP-300's card): a part per ask in the
+/// owner's order with a hairline between them and no box behind any (PHN-737), an ask answered in the first reply too
+/// (a done part with its answer, so the parts and "N of M" always agree: ORCH-543), then the footer code wrote once the
+/// task ended. The slip carries the count, the track and the status line (APP-718) at its head; the colour of the
+/// whole slip says its state (APP-621).
 struct TurnCardView: View {
     let card: TurnCard
     let turn: ConversationTurn
@@ -129,7 +134,7 @@ struct TurnCardView: View {
         let feeders = feederLines(rows, displays, live: live)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                if index > 0 { Rectangle().fill(.white.opacity(0.07)).frame(height: 1) }
+                if index > 0 { Hairline() }
                 CardRowView(row: row, display: displays[index], questions: questions[row.part] ?? [], turnID: turn.id,
                             model: model, watch: running && !turn.preview ? RowPreview.watch(row, displays[index]) : nil)
                     .transcriptAnchor(TranscriptTarget.row(turn: turn.id, part: row.part))
@@ -141,20 +146,13 @@ struct TurnCardView: View {
                                               preview: running && !turn.preview && item.preview)
                         }
                     }
-                    .padding(.leading, 11).padding(.trailing, 11).padding(.bottom, 9).padding(.top, -3)
+                    .padding(.leading, 19).padding(.bottom, Space.s).padding(.top, -3)
                 }
             }
             if card.finished {
+                Hairline()
                 footer.transcriptAnchor(TranscriptTarget.footer(turn: turn.id))
-            } else if live && running && !rows.isEmpty && !turn.preview {
-                statusLine(displays)
             }
-        }
-        .padding(.vertical, 4)
-        .background {
-            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .fill(.white.opacity(0.10))
-                .overlay { RoundedRectangle(cornerRadius: 15, style: .continuous).fill(surfaceTint.opacity(0.14)) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -189,52 +187,34 @@ struct TurnCardView: View {
                                liveLine: row.stepTaskID.flatMap { model.stepLive[$0] }, loop: loop, plan: card.plan)
     }
 
-    // One colour belongs to the complete card, including its footer; the row's words carry its state.
-    private var surfaceTint: Color {
-        let states = Set(card.rows.map(\.state))
-        if !model.rowQuestions(turn).isEmpty || states.contains("asks") { return Palette.amber }
-        if states.contains("failed") { return Palette.red }
-        if !states.isDisjoint(with: ["paused", "updated"]) { return Palette.chatBlue }
-        return .clear
-    }
-
-    /// "1 of 4 done · 2 running · 1 waiting" while the task runs; no clock (APP-752).
-    private func statusLine(_ displays: [RowDisplay]) -> some View {
-        Text(CardStatusLine.text(card: card, displays: displays))
-            .font(.system(size: 10.5)).foregroundStyle(Palette.secondary)
-            .lineLimit(1).truncationMode(.tail)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 11).padding(.top, 7).padding(.bottom, 5)
-        .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.07)).frame(height: 1) }
-    }
-
     /// "2 of 3 done" and code's lines ("Sites contacted: …"); a stop's headline above them. A line a typed card stands
     /// for (step 8e: the sites, drawn as link cards under the card) isn't said again.
     private var footer: some View {
         let lines = CardLayout.remaining(card.lines, turn.cards ?? [])
         return VStack(alignment: .leading, spacing: 4) {
-            if let headline = card.headline { Text(headline).font(.system(size: 12)).foregroundStyle(Palette.ink) }
+            if let headline = card.headline { Text(headline).ink(.note) }
             // FERB's own text view, never SwiftUI's selectable Text: the reveal refresh reaches it (APP-788)
             NativeMessageText(Self.footerText(line: card.line, lines: lines))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 11).padding(.top, 8).padding(.bottom, 5)
-        .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.07)).frame(height: 1) }
+        .padding(.top, Space.s)
     }
 
     /// The footer's done line in semibold, code's lines after it in secondary, one selectable text.
     static func footerText(line: String?, lines: [String]) -> NSAttributedString {
-        let said = NSMutableAttributedString(attributedString: NativeMessageText(line ?? "", size: 11.5, bold: true).text)
+        let said = NSMutableAttributedString(attributedString: NativeMessageText(line ?? "", size: 12, bold: true).text)
         if !lines.isEmpty {
-            said.append(NativeMessageText("   " + lines.joined(separator: "   "), size: 11.5, secondary: true).text)
+            said.append(NativeMessageText("   " + lines.joined(separator: "   "), size: 11, secondary: true).text)
         }
         return said
     }
 }
 
-/// One ask: its label and what it says now (RowDisplay, APP-718). A question about it (FERB's own, or a confirmation
-/// the gateway asks for its step) is answered here, with its buttons. A done or failed row shows its first lines with
-/// the rest on Show more (APP-719).
+/// One ask as one part of the slip (APP-718, re.notch.partlines): its glyph, its name, and what it says now in code's
+/// words (RowDisplay): the live line with the spinner after it while it works, the reason in red when it couldn't, the
+/// owner's blue when paused or updated, what it came to when done. A question about it waits on the composer
+/// (APP-1161); the part says what it waits for, in amber. A done or failed part shows its first lines with the rest on
+/// Show more (APP-719).
 struct CardRowView: View {
     let row: CardRow
     let display: RowDisplay
@@ -245,72 +225,94 @@ struct CardRowView: View {
     var watch: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Text(row.label).font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.secondary)
-                if display.kind == .updated { UpdatedTag() }
-                Spacer(minLength: 0)
-                if let watch {
-                    RowPreview(model: model, preview: model.preview(task: row.taskID, worker: watch), label: row.label,
-                               task: row.taskID)
-                }
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            glyph.alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1.5 }
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                Text(row.label).ink(.note, titleTone)
+                content
             }
-            content.padding(.top, 2)
+            Spacer(minLength: 0)
+            if let watch {
+                RowPreview(model: model, preview: model.preview(task: row.taskID, worker: watch), label: row.label,
+                           task: row.taskID)
+                    .alignmentGuide(.firstTextBaseline) { $0[.top] + 12 }
+            }
         }
-        .padding(.horizontal, 11).padding(.vertical, 9)
+        .padding(.vertical, Space.s)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(row.label + ", " + Self.stateName(display.kind))
     }
 
+    /// The part's mark: the kit's step glyph, or a mark of its own (paused, updated, a loop, stopped, not finished,
+    /// delivered with parts not done).
+    @ViewBuilder private var glyph: some View {
+        switch display.kind {
+        case .paused: PartMark.paused.glyph()
+        case .updated: PartMark.updated.glyph()
+        case .loop: PartMark.loop.glyph()
+        case .stopped: PartMark.stopped.glyph()
+        case .notFinished: PartMark.unfinished.glyph()
+        case .gaps: PartMark.gaps.glyph()
+        default: StepGlyph(display.stepMark, size: 11)
+        }
+    }
+
+    private var titleTone: InkTone {
+        switch display.kind {
+        case .waiting, .wontRun, .notFinished, .stopped, .preview: return .faint
+        case .done: return .dim
+        default: return .primary
+        }
+    }
+
     @ViewBuilder private var content: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.xs) {
             switch display.kind {
             case .preview:
-                Text("Preview: I'd do this step").font(.system(size: 12)).foregroundStyle(.tertiary)
+                Text("Preview: I'd do this step").ink(.caption, .faint)
             case .previewRunning:
-                Text("Preview: as if working…").font(.system(size: 12)).foregroundStyle(.tertiary)
+                Text("Preview: as if working…").ink(.caption, .faint)
             case .failed:
-                collapsible { NativeMessageText(row.text ?? "Couldn't do it.", color: Palette.redSoftText) }
+                collapsible { NativeMessageText(row.text ?? "Couldn't do it.", size: 12, color: Palette.redSoftText) }
             case .wontRun:
-                NativeMessageText(display.words ?? "", color: Palette.redSoftText)
+                NativeMessageText(display.words ?? "", size: 12, color: Palette.redSoftText)
             case .stopped:
                 // ORCH-613 (owner 2026-11-11: "should we have a stoped by me color???"): the owner's decision, in the
-                // neutral secondary colour a stopped task has (Palette.taskColor(.stopped)), never the failure's red;
-                // the card keeps no tint for it
-                if let text = row.text { collapsible { NativeMessageText(text, secondary: true) } }
+                // quiet ink a stopped task has, never the failure's red; the slip keeps no tint for it
+                if let text = row.text { collapsible { NativeMessageText(text, size: 12, secondary: true) } }
+                else { Text("Stopped by you").ink(.caption, .faint) }
             case .done, .updated:
-                if let text = row.text { collapsible { MarkdownContent(text).equatable() } }
+                if let text = row.text { collapsible { MarkdownContent(text, size: 12).equatable() } }
             case .gaps:
                 // ORCH-651: what was delivered, then code's "Not done:" lines, never collapsed away
-                Text(display.words ?? "").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.amber)
-                if let text = row.text { MarkdownContent(text).equatable() }
+                Text(display.words ?? "").ink(.caption, weight: .semibold, color: Lamp.amber)
+                if let text = row.text { MarkdownContent(text, size: 12).equatable() }
             case .needsYou, .paused:
-                if let text = row.text { MarkdownContent(text).equatable() }
-                else if let words = display.words, questions.isEmpty, row.question == nil {
-                    Text(words).font(.system(size: 12)).foregroundStyle(Palette.amber)
+                if let text = row.text {
+                    MarkdownContent(text, size: 12).equatable()
+                } else if let question = questions.first {
+                    // The question itself waits on the composer (APP-1161); the part names what it waits for
+                    Text(question.visibleReason).ink(.caption, weight: .medium, color: Lamp.amber).lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if let question = row.question {
+                    // Its approval isn't open here (answered elsewhere, or the chat is catching up): the words only.
+                    Text(verbatim: question.text).ink(.caption, weight: .medium, color: Lamp.amber)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if let words = display.words {
+                    Text(words).ink(.caption, weight: .medium, color: display.kind == .paused ? Lamp.blue : Lamp.amber)
                 }
             default:
                 RowStateLine(display: display, visible: model.bodyVisible)
             }
             if let note = row.note {
-                (Text("Couldn't confirm: ").fontWeight(.semibold).foregroundStyle(Palette.amber)
-                    + Text(note).foregroundStyle(Palette.secondary)).font(.system(size: 11.5))
+                Caveat("Couldn’t confirm:", note)
             }
             if let why = row.why, display.kind == .updated {
-                Text(why.hasPrefix("Updated") ? why : "Updated: " + why)
-                    .font(.system(size: 11.5)).foregroundStyle(Palette.chatBlue)
+                SlipUpdated(why)
             }
             if let chosen = row.chosen {
-                Text("You chose " + chosen).font(.system(size: 11)).foregroundStyle(.tertiary)
-            }
-            if !questions.isEmpty {
-                ForEach(questions) { question in
-                    ApprovalView(model: model, approval: question, inRow: true).padding(.top, 2)
-                }
-            } else if let question = row.question {
-                // Its approval isn't open here (answered elsewhere, or the chat is catching up): the words only.
-                Text(verbatim: question.text).font(.system(size: 12, weight: .medium)).padding(.top, 2)
+                Text("You chose " + chosen).ink(.caption, .faint)
             }
         }
     }
@@ -330,42 +332,32 @@ struct CardRowView: View {
     }
 }
 
-/// A row's state words, then a small spinner while its step works (a still dot under Reduce Motion). No leading icon
-/// (APP-628, refined by APP-718) and no clock (APP-752).
+/// A part's state words in code's words, the spinner after them while its step works (a still dot under Reduce
+/// Motion): the kit's live line. No leading icon (APP-628, refined by APP-718) and no clock (APP-752).
 struct RowStateLine: View {
     let display: RowDisplay
     let visible: Bool
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(display.words ?? "")
-                .font(.system(size: 12)).foregroundStyle(.secondary)
-                // a retrying row is one line (APP-724); its middle gives way so the attempt and the live line's end stay
-                .lineLimit(display.kind == .retrying ? 1 : 2)
-                .truncationMode(display.kind == .retrying ? .middle : .tail)
+            // a retrying row is one line (APP-724); its middle gives way so the attempt and the live line's end stay.
+            // A working row's words sweep (the kit's Shimmer), stopped with its spinner while out of view.
+            ShimmerText(display.words ?? "", .caption, color: display.kind == .waiting ? Tone.textFaint : Tone.textDim,
+                        lines: display.kind == .retrying ? 1 : 2,
+                        truncation: display.kind == .retrying ? .middle : .tail,
+                        live: display.spinner, paused: !visible)
             if display.spinner { RowSpinner(paused: !visible) }
         }
     }
 }
 
-/// The small inline spinner after a running row's words: an arc turning, or a still dot under Reduce Motion.
+/// The small inline spinner after a running row's words: the kit's spinner, a still dot under Reduce Motion; it stops
+/// while its row is out of view, so a long day's running rows draw nothing off screen (APP-800).
 struct RowSpinner: View {
     let paused: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if reduceMotion {
-            Circle().fill(Palette.secondary).frame(width: 5, height: 5).accessibilityHidden(true)
-        } else {
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: paused)) { context in
-                let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.9) / 0.9
-                Circle().trim(from: 0, to: 0.7)
-                    .stroke(Palette.secondary, style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
-                    .frame(width: 9, height: 9)
-                    .rotationEffect(.degrees(turn * 360))
-            }
-            .accessibilityHidden(true)
-        }
+        Spinner(size: 9, color: Tone.textDim, paused: paused).accessibilityHidden(true)
     }
 }
 
@@ -384,7 +376,7 @@ struct CollapsibleText<Content: View>: View {
     var whenCollapsed: NSAttributedString? = nil
     @ViewBuilder let content: () -> Content
 
-    static var lineHeight: CGFloat { ceil(NSLayoutManager().defaultLineHeight(for: .systemFont(ofSize: 12))) }
+    static var lineHeight: CGFloat { ceil(NSLayoutManager().defaultLineHeight(for: .systemFont(ofSize: Ink.body.size))) }
 
     var body: some View {
         let model = model, key = key, target = target
@@ -394,16 +386,6 @@ struct CollapsibleText<Content: View>: View {
     }
 }
 
-
-private struct UpdatedTag: View {
-    var body: some View {
-        Text("UPDATED")
-            .font(.system(size: 9.5, weight: .bold)).tracking(0.5)
-            .foregroundStyle(.white)
-            .padding(.horizontal, 5)
-            .background(Palette.chatBlue, in: RoundedRectangle(cornerRadius: 4))
-    }
-}
 
 /// A one-ask answer's own lines (ORCH-319): "Couldn't confirm" and code's lines other than the sites (which keep their
 /// chip). A checker's evidence is never one of them (ORCH-540).
@@ -415,26 +397,6 @@ struct AnswerLinesView: View {
         // the same text the open answer ends with (MarkdownContent's annotations), in FERB's own text view (APP-788)
         if note != nil || !lines.isEmpty {
             NativeMessageText(MarkdownTextAttributes.annotations(note: note, lines: lines))
-        }
-    }
-}
-
-/// A failed answer's offer of another AI service (ORCH-315): one tap per signed-in alternative.
-struct RuntimeSwitchRow: View {
-    let turn: ConversationTurn
-    let offer: RuntimeSwitch
-    @ObservedObject var model: NotchModel
-
-    var body: some View {
-        if let said = model.runtimeChoices[turn.id] {
-            Text(said).font(.system(size: 10)).foregroundStyle(Palette.secondary)
-        } else {
-            HStack(spacing: 6) {
-                ForEach(offer.choices, id: \.self) { choice in
-                    Button("Use " + RuntimeSwitch.label(choice)) { model.useRuntime(choice, for: offer, turn: turn.id) }
-                        .buttonStyle(FerbButtonStyle())
-                }
-            }
         }
     }
 }
@@ -469,10 +431,15 @@ struct RowPreview: View {
 
     var body: some View {
         Button { open = true } label: {
+            // The kit's round live picture (APP-900): 27 points, an amber outline and a small amber dot
             TaskVideoView(preview: preview, compact: true, active: model.expanded && !model.isYielded)
-                .frame(width: 22, height: 22)
+                .frame(width: Metric.previewCircle, height: Metric.previewCircle)
+                .background(.black)
                 .clipShape(Circle())
-                .overlay(Circle().stroke(Palette.amber.opacity(0.65), lineWidth: 1))
+                .overlay(Circle().strokeBorder(Lamp.amber, lineWidth: 1.5))
+                .overlay(alignment: .bottomTrailing) {
+                    Circle().fill(Lamp.amber).frame(width: 6, height: 6).overlay(Circle().stroke(.black, lineWidth: 1.5))
+                }
         }
         .buttonStyle(.plain)
         .help(label)

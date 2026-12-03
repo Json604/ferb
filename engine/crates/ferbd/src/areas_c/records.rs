@@ -413,8 +413,8 @@ async fn reports_build(d: Deps, p: Params) -> Result<Map<String, Value>, Handler
     ok(built.to_value())
 }
 
-/// `_reports_diagnostic` (rpc.py:78): Settings → Advanced → Export a diagnostic file, with the health check and what
-/// FERB records; the app previews it and `reports.send` posts it.
+/// `_reports_diagnostic` (rpc.py:78): Settings → About → Advanced → Export a diagnostic file, with the health check and
+/// what FERB records; the app previews it and `reports.send` posts it.
 async fn reports_diagnostic(
     d: Deps,
     s: Session,

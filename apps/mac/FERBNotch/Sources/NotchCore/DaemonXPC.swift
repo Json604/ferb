@@ -197,4 +197,6 @@ public enum XPCCutover {
     /// The owner's notice when the service FERB.app reached isn't FERB's own.
     public static let notFERBNotice = "The background service FERB reached on this Mac isn't FERB's own, so FERB "
         + "didn't send it anything. Installing FERB again fixes this."
+    /// Its alert in the chat, which offers FERB's download (APP-1165).
+    public static let notFERBAlertID = "xpc-not-ferb"
 }

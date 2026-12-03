@@ -70,6 +70,12 @@ extension NotchModel {
     /// The chat a chat.status row or a bus event's data is about.
     func source(of row: [String: Any]) -> ChatSource { isTemporaryRow(row) ? .temporary : .saved }
 
+    /// The icon's tap: ending a temporary chat that holds messages asks first, in the banner's place (APP-1168: they
+    /// aren't kept); otherwise the toggle at once.
+    func tapTemporaryChat() {
+        if let chat = temporaryChat, !chat.archive.turns.isEmpty { askingFirst = .endTemporary } else { toggleTemporaryChat() }
+    }
+
     /// The icon: on when off, off when on. A failure says so and changes nothing.
     func toggleTemporaryChat() {
         guard !temporaryToggling else { return }
@@ -87,7 +93,9 @@ extension NotchModel {
                 }
                 self.applyTemporaryChat(reply)
             } catch {
-                self.promptError = on ? Self.temporaryChatStartFailed : Self.temporaryChatEndFailed
+                // MAC-28 (APP-1165): with Try Again beside it
+                self.showProblem(on ? Self.temporaryChatStartFailed : Self.temporaryChatEndFailed,
+                                 [FixButton(id: "again", label: FixWords.tryAgain, act: .temporaryChat)])
                 self.onBackgroundChange?(true)
             }
         }

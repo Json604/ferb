@@ -42,12 +42,21 @@ struct FilesView: View {
                             .padding(.top, 12)
                             .transition(.motionItem)  // a transfer's card that arrives rises in (kb PHN-624)
                     }
-                    if model.ui.link?.phase == .online, model.ui.link?.bulkAllowed == false { line(L.s("files_needs_better_path")) }
-                    if let p = files.problem { line(p.text) }
+                    // on the shared relay the reason sits on FERB's dark surface at the top (phonemore.files)
+                    if relayOnly {
+                        StatusChip(L.s("files_needs_better_path"), mark: .attention)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 12)
+                    }
+                    // a folder that couldn't be read: in red, where the rows would be
+                    if let p = files.problem {
+                        Card(padding: 14) { PaperLine(p.text, .problem) }.padding(.top, 12)
+                    }
                     // a folder opened comes in from the right, going up from the left (kb PHN-623)
                     MotionSwitch(FilesKey(files), kind: .tab, direction: { a, b in b.depth - a.depth }) { _ in
                         VStack(spacing: 0) {
-                            if files.search != nil { found(files) } else if files.folder == nil { places(files) } else { folder(files) }
+                            if files.search != nil { found(files) }
+                            else if let opening = openingFolder(files) { folderComing(opening) }
+                            else if files.folder == nil { places(files) } else { folder(files) }
                         }
                     }
                 }
@@ -55,7 +64,9 @@ struct FilesView: View {
                 .padding(.horizontal, 16).padding(.bottom, 12)
             }
             HStack(spacing: 8) {
+                // dimmed while files can't travel here (the reason is said at the top)
                 Pill(title: "Send files to your Mac", kind: .black, symbol: "arrow.up.doc") { picking.ask(forChat: false) }
+                    .unavailable(relayOnly)
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, insets.bottom + 8)
         }
@@ -64,13 +75,37 @@ struct FilesView: View {
         .ferbSheet(item: $share) { s in ShareSheet(urls: s.urls) { share = nil } }
     }
 
+    /// A folder still opening (phonemore.files.folder's Loading): its name with the way back, and rows in the shape of
+    /// what is coming under it, never the page it came from waiting on its row. A key place asks for Face ID first:
+    /// its page shows once the prompt is past (the row's spinner says it until then).
+    private func openingFolder(_ files: FilesUi) -> String? {
+        guard let p = files.loading, files.problem == nil, p != files.folder?.path else { return nil }
+        return p
+    }
+
+    @ViewBuilder private func folderComing(_ path: String) -> some View {
+        FolderComing(name: nameOf(path), onBack: { model.folderUp() })
+    }
+
+    /// A file of the folder on its way to the phone (its fetch under way): the row says "Opening…" with the spinner
+    /// where its chevron was, until it is here (phonemore.files.folder's Opening a file).
+    private func fetching(_ e: FileEntry) -> Bool {
+        !e.dir && model.transfers.list.contains { $0.way == .fetch && $0.batch == nil && $0.macPath == e.path && $0.phase == .running }
+    }
+
+    /// Files can't travel on this path (the shared relay): the reason at the top, Send dimmed.
+    private var relayOnly: Bool { model.ui.link?.phase == .online && model.ui.link?.bulkAllowed == false }
+
+    private func shapes(_ n: Int) -> some View { FileShapes(count: n) }
+
     private func line(_ text: String) -> some View {
-        Text(text).type(14, .medium, ink.low).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.top, 12)
+        Text(text).phone(.note, ink.low).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.top, 12)
     }
 
     /// The lab's black search pill, now a field: the Mac's names, inside the folder open (or the whole home folder).
     private func searchField(_ files: FilesUi) -> some View {
-        let hint = files.folder.map { L.s("search_in", nameOf($0.path)) } ?? "Search your Mac"
+        // a folder still opening already names itself (phonemore.files.folder's Loading)
+        let hint = (files.loading ?? files.folder?.path).map { L.s("search_in", nameOf($0)) } ?? "Search your Mac"
         return HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .medium)).foregroundStyle(Ink.onDark)
             TextField("", text: $query, prompt: Text(hint).foregroundColor(Ink.onDark))
@@ -78,6 +113,7 @@ struct FilesView: View {
                 .submitLabel(.search).autocorrectionDisabled().textInputAutocapitalization(.never)
                 .onSubmit { model.search(query) }
                 .accessibilityLabel(hint)
+            if files.search?.loading == true { Spin(size: 14, color: Ink.onDark) }
             if files.search != nil || !query.isEmpty {
                 Button { query = ""; model.closeSearch() } label: {
                     Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.onDark)
@@ -93,7 +129,11 @@ struct FilesView: View {
     @ViewBuilder private func found(_ files: FilesUi) -> some View {
         if let s = files.search {
             SkyLabel(text: s.path.map { L.s("search_found_in", nameOf($0)) } ?? L.s("search_found_mac"))
-            if s.loading { line(L.s("search_looking")) }
+            if s.loading {
+                HStack(spacing: 8) { Text(L.s("search_looking")).phone(.note, ink.low); Spin(size: 12, color: ink.low) }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.top, 12)
+                shapes(3).padding(.top, 8)
+            }
             else if let p = s.problem { line(p.text) }
             else if let f = s.found {
                 if f.files.isEmpty { line(L.s("search_none", s.query)) } else {
@@ -122,6 +162,8 @@ struct FilesView: View {
         return Card {
             CardRow(title: L.s(busy ? "files_loading_more" : "files_load_more"), detail: nil, onClick: busy ? nil : action) {
                 RowIcon(symbol: "arrow.down.circle")
+            } trailing: {
+                if busy { Spin(size: 14, color: PhoneTone.onPaperDim) }
             }
         }
         .padding(.top, 12)
@@ -135,9 +177,12 @@ struct FilesView: View {
         Card {
             ForEach(Array(places.enumerated()), id: \.offset) { i, p in
                 if i > 0 { Divide() }
-                CardRow(title: L.s(p.1), detail: files.loading == p.0 ? L.s("files_opening") : nil, onClick: { model.openFolder(p.0) }) {
+                CardRow(title: L.s(p.1), detail: files.loading == p.0 ? L.s("files_opening") : nil,
+                        onClick: files.loading == p.0 ? nil : { model.openFolder(p.0) }) {
                     RowIcon(symbol: p.2)
-                } trailing: { Opens(value: files.counts[p.0].map { String($0) }) }
+                } trailing: {
+                    if files.loading == p.0 { Spin(size: 14, color: PhoneTone.onPaperDim) } else { Opens(value: files.counts[p.0].map { String($0) }) }
+                }
             }
         }
         SkyLabel(text: L.s("files_recent"))
@@ -155,6 +200,8 @@ struct FilesView: View {
             if recent.skipped > 0 { line(L.plural("recent_skipped", Int(recent.skipped))) }
         } else if let n = files.recentNote {
             line(n.text)
+        } else {
+            shapes(3)
         }
     }
 
@@ -165,7 +212,7 @@ struct FilesView: View {
                     Image(systemName: "chevron.left").font(.system(size: 18, weight: .semibold)).foregroundStyle(ink.top)
                 }
                 .accessibilityLabel(L.s("files_back"))
-                Text(nameOf(f.path)).type(15, .semibold, ink.low).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                Text(nameOf(f.path)).phone(.strong, ink.low).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 if f.locked { Image(systemName: "lock.fill").font(.system(size: 14)).foregroundStyle(ink.low) }
             }
             .padding(.top, 14).padding(.vertical, 8)
@@ -174,11 +221,7 @@ struct FilesView: View {
                     Card {
                         ForEach(Array(f.entries.prefix(n).enumerated()), id: \.offset) { i, e in
                             if i > 0 { Divide() }
-                            CardRow(title: e.name, detail: entryDetail(e), onClick: { model.openEntry(e) }) {
-                                if e.dir { RowIcon(symbol: "folder") } else { FileIcon(name: e.name, width: 26) }
-                            } trailing: {
-                                if e.locked { Image(systemName: "lock.fill").font(.system(size: 15)).foregroundStyle(Ink.faint) } else { Opens() }
-                            }
+                            FolderEntryRow(entry: e, detail: entryDetail(e), coming: fetching(e)) { model.openEntry(e) }
                         }
                     }
                 }
@@ -191,6 +234,8 @@ struct FilesView: View {
                     Card {
                         CardRow(title: L.s("files_get_folder"), detail: busy ? L.s("files_opening") : nil, onClick: busy ? nil : { model.fetchFolder() }) {
                             RowIcon(symbol: "arrow.down.circle")
+                        } trailing: {
+                            if busy { Spin(size: 14, color: PhoneTone.onPaperDim) }
                         }
                     }
                     .padding(.top, 12)
@@ -299,8 +344,10 @@ struct TransferGroupCard: View {
             }
             return lines
         }()
-        TransferCard(title: title, fraction: done ? 1 : fraction, value: done ? "" : (paused ? L.s("tr_paused") : nil),
-                     note: notes.isEmpty ? nil : notes.joined(separator: "\n")) {
+        let failed = !done && group.contains { $0.phase == .failed } && !group.contains { $0.phase == .running }
+        TransferCard(title: title, fraction: done ? 1 : fraction, value: done ? "" : (paused && !failed ? L.s("tr_paused") : nil),
+                     note: notes.isEmpty ? nil : notes.joined(separator: "\n"),
+                     look: done ? .done : failed ? .failed : paused ? .paused : .running, noteRed: failed) {
             HStack(spacing: 8) {
                 if done && first.way == .fetch && folder != nil {
                     Pill(title: L.s("tr_share"), kind: .black, height: 42) { share(group.map { URL(fileURLWithPath: $0.local) }, nil) }
@@ -313,7 +360,8 @@ struct TransferGroupCard: View {
                     Pill(title: L.s("tr_add_message"), kind: .black, height: 42) { if let b = first.batch { model.attachToChat(b) } }
                     Pill(title: L.s("tr_done"), kind: .grey, height: 42, fill: false) { model.transfers.remove(first.key) }
                 } else {
-                    if paused { Pill(title: L.s("tr_resume"), kind: .black, height: 42) { model.transfers.resume(first.key) } }
+                    if failed { Pill(title: L.s("try_again"), kind: .black, height: 42) { model.transfers.resume(first.key) } }
+                    else if paused { Pill(title: L.s("tr_resume"), kind: .black, height: 42) { model.transfers.resume(first.key) } }
                     else { Pill(title: L.s("tr_pause"), kind: .grey, height: 42) { model.pause(first.key) } }
                     Pill(title: L.s("tr_cancel"), kind: .grey, height: 42, fill: false) { model.transfers.remove(first.key) }
                 }
@@ -352,3 +400,69 @@ private struct Revealing<Content: View>: View {
 
 private let revealFirst = 40
 private let revealStep = 40
+
+/// Rows in the shape of what is coming (the redesign's loading: never a blank place).
+struct FileShapes: View {
+    let count: Int
+    var body: some View {
+        Card(padding: 12) {
+            ForEach(0..<count, id: \.self) { i in
+                HStack(spacing: 14) {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous).fill(PhoneTone.paperFill).frame(width: 26, height: 26)
+                    VStack(alignment: .leading, spacing: 8) {
+                        PhoneSkeleton(width: [180, 140, 200][i % 3], height: 13, onPaper: true)
+                        PhoneSkeleton(width: [120, 170, 100][i % 3], height: 10, onPaper: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 8).padding(.horizontal, 2)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A folder still opening (phonemore.files.folder's Loading): its name with the way back and the spinner, and rows in
+/// the shape of what is coming under it, never the page it came from waiting on its row.
+struct FolderComing: View {
+    let name: String
+    var onBack: (() -> Void)?
+    /// Still opening: the spinner and the rows' shapes (false: the head alone, as an open folder's).
+    var opening = true
+    @Environment(\.skyInk) private var ink
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button { onBack?() } label: {
+                    Image(systemName: "chevron.left").font(.system(size: 18, weight: .semibold)).foregroundStyle(ink.top)
+                }
+                .accessibilityLabel(L.s("files_back"))
+                Text(name).phone(.strong, ink.low).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                if opening { Spin(size: 14, color: ink.low) }
+            }
+            .padding(.top, 14).padding(.vertical, 8)
+            if opening {
+                FileShapes(count: 4).padding(.top, 4)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(L.s("files_opening"))
+            }
+        }
+    }
+}
+
+/// A folder's row: a folder or a file with its line; while the file comes to the phone (its fetch under way) the line
+/// says "Opening…" and the spinner stands where its chevron was (phonemore.files.folder's Opening a file).
+struct FolderEntryRow: View {
+    let entry: FileEntry
+    let detail: String?
+    var coming = false
+    var onOpen: (() -> Void)?
+    var body: some View {
+        CardRow(title: entry.name, detail: coming ? L.s("files_opening") : detail, onClick: coming ? nil : onOpen) {
+            if entry.dir { RowIcon(symbol: "folder") } else { FileIcon(name: entry.name, width: 26) }
+        } trailing: {
+            if coming { Spin(size: 14, color: PhoneTone.onPaperDim) }
+            else if entry.locked { Image(systemName: "lock.fill").font(.system(size: 15)).foregroundStyle(Ink.faint) } else { Opens() }
+        }
+    }
+}

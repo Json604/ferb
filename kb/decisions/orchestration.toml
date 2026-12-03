@@ -3427,3 +3427,14 @@ rule = "For ORCH-794, ORCH-788. schedules::clock_minutes reads a time as people 
 why = "Live probe 2026-12-02: S05, S17, W10 gave times and no when and were sent back to ask the owner a time he had given, then \"6pm\" was refused as not HH:MM; S04, a watch with no pace, asked when to start."
 paths = ["engine/crates/ferb-clock/src/schedules.rs", "engine/crates/ferb-clock/src/when.rs", "engine/crates/ferb-supervisor/src/flow/schedules_chat.rs", "engine/crates/ferb-gateway/src/catalog_additions.json"]
 evidence = "ferb-clock tests/spoken.rs a_schedules_times_as_people_say_them_set_its_first_run; ferbd tests/front_door_schedules.rs (two tests); each fails without."
+
+[ORCH-805]
+title = "A send card says Sent only for a send in a step that ended done"
+by = "agent"
+date = 2026-12-03
+status = "active"
+rule = "For ORCH-329. A send card (\"Sent · WhatsApp\") is a claim that the send happened. When a task (or a multi-part task) ends done, done_unverified or done_with_gaps its send cards stay as before; otherwise a send card stays only when a call of a step whose task row ended done made it (cards::done_step_sends, tree.rs sends_done_only, applied by final_ and final_card). A send pressed in a step that stopped, failed, was cancelled or waited on the owner gets no card. The answer's line is unchanged: the step's own words and ORCH-672 H's line for a ledger outcome FERB couldn't tell say what is known."
+why = "Live 2026-12-03 task 4df78616: the worker pressed WhatsApp's Send file… (a declared send to me) with the Mac locked; the file never went and the task ended \"Not done, as you asked.\", yet the card read \"me · Sent · WhatsApp\" (journal 359)."
+rejected = ["A \"may have sent\" line: the owner (2026-12-03, relayed) wants the stop line short and true; nothing here likely completed.", "A \"Not sent\" card state: three apps' card views change; no card says nothing false."]
+paths = ["engine/crates/ferb-orchestrator/src/cards.rs", "engine/crates/ferb-supervisor/src/flow/tree.rs", "engine/crates/ferb-supervisor/src/flow/card.rs"]
+evidence = "ferb-supervisor tests/action_routes.rs a_send_in_a_task_that_did_not_end_done_gets_no_sent_card (fails without); work_done_through_the_window_and_confirmed_by_the_check_ends_done keeps the done task's card."

@@ -135,7 +135,7 @@ public struct TerminalListPage: View {
     public var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .center) {
-                Text(title).type(22, .semibold, Ink.white).accessibilityAddTraits(.isHeader)
+                Text(title).phone(.heading, Ink.white).accessibilityAddTraits(.isHeader)
                 Spacer()
                 CloseButton(onClick: onClose)
             }
@@ -145,7 +145,7 @@ public struct TerminalListPage: View {
                     if let waiting { TerminalWaiting(text: waiting) }
                     if let banner { TerminalBannerView(banner: banner, onDismiss: onDismissBanner) }
                     if rows.isEmpty {
-                        Text(empty).type(15.5, .medium, Ink.onDark).fixedSize(horizontal: false, vertical: true)
+                        Text(empty).phone(.body, Ink.onDark).fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 8).padding(.top, 10)
                     } else {
                         VStack(spacing: 0) {
@@ -158,7 +158,7 @@ public struct TerminalListPage: View {
                         .background(Ink.darkFill, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
                     }
                     if let note {
-                        Text(note).type(14, .regular, Ink.onDark).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8)
+                        Text(note).phone(.note, Ink.onDark).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8)
                     }
                 }
                 .padding(16)
@@ -181,10 +181,9 @@ public struct TerminalListPage: View {
 struct TerminalWaiting: View {
     let text: String
     var body: some View {
-        HStack(spacing: 10) {
-            // Android's RunningArc(16, stroke 2.5): a 9.5 circle inset 3.25
-            RunningArc(color: Ink.onDark, width: 2.5).frame(width: 9.5, height: 9.5).padding(3.25)
-            Text(text).type(15, .medium, Ink.onDark).accessibilityAddTraits(.updatesFrequently)
+        HStack(spacing: 8) {
+            Text(text).phone(.body, Ink.onDark).accessibilityAddTraits(.updatesFrequently)
+            Spin(size: 13, color: Ink.onDark)
         }
         .padding(.horizontal, 6).padding(.vertical, 4)
     }
@@ -207,8 +206,8 @@ public struct TerminalRow: View {
             HStack(spacing: 14) {
                 Image(systemName: "apple.terminal").font(.system(size: 20)).foregroundStyle(Ink.white).frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(row.title).type(16.5, .semibold, Ink.white).lineLimit(1)
-                    Text(row.detail).type(14, .regular, Ink.onDark).lineLimit(1)
+                    Text(row.title).phone(.strong, Ink.white).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    Text(row.detail).phone(.note, Ink.onDark).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
                 if let value = row.value { Text(value).font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(Ink.faint) }
@@ -237,20 +236,20 @@ public struct TerminalBannerView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Circle().fill(Ink.amber).frame(width: 9, height: 9).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
-                Text(banner.title).type(16, .semibold, Ink.white).fixedSize(horizontal: false, vertical: true)
+                Text(banner.title).phone(.strong, Ink.white).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Ink.onDark)
                     .frame(width: 30, height: 30).background(Color.white.opacity(0.1), in: Circle())
                     .pressable(onDismiss, label: "Close")
             }
-            Text(banner.text).type(14, .regular, Ink.onDark).fixedSize(horizontal: false, vertical: true)
+            Text(banner.text).phone(.note, Ink.onDark).fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array(banner.rows.enumerated()), id: \.offset) { _, r in
                     HStack(spacing: 8) {
                         Text(r.tty).font(.system(size: 12, weight: .semibold, design: .monospaced)).foregroundStyle(Ink.amber)
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(Ink.amber.opacity(0.16), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                        Text(r.line).type(13.5, .regular, Ink.white).lineLimit(1)
+                        Text(r.line).phone(.note, Ink.white).lineLimit(1)
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -272,7 +271,7 @@ public struct TerminalNotice: View {
     }
     public var body: some View {
         Card(padding: 14) {
-            Text(text).type(15, .regular, Ink.black).frame(maxWidth: .infinity, alignment: .leading)
+            Text(text).phone(.body, Ink.black).frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 16)
         .onTapGesture { onClick?() }
@@ -303,6 +302,12 @@ public struct NewTerminalSheet<Field: View>: View {
     var canMore: Bool
     /// Said under the folders while they load, when there are none, or why they couldn't be read.
     var status: String?
+    /// The status is the folders being read (the spinner after the words).
+    var statusWorking = false
+    /// The status is why the folder couldn't be read: in red, with Try again.
+    var statusProblem = false
+    var retryTitle = "Try again"
+    var onRetry: (() -> Void)?
     var commandLabel: String
     var commands: [String]
     var command: String?
@@ -323,6 +328,7 @@ public struct NewTerminalSheet<Field: View>: View {
                 places: [String] = ["Home", "Desktop", "Documents", "Downloads"], place: Int? = 1, folder: String = "~/Desktop",
                 upTitle: String = "Up", canGoUp: Bool = true, folders: [String] = TerminalSample.folders, locked: Set<Int> = [],
                 moreTitle: String = "More folders", canMore: Bool = false, status: String? = nil,
+                statusWorking: Bool = false, statusProblem: Bool = false, retryTitle: String = "Try again", onRetry: (() -> Void)? = nil,
                 commandLabel: String = "Command (optional)", commands: [String] = ["claude", "codex", "agy"], command: String? = nil,
                 startTitle: String = "Start terminal", starting: Bool = false, problem: String? = nil, insets: PhoneInsets = .lab,
                 onClose: (() -> Void)? = nil, onPlace: ((Int) -> Void)? = nil, onUp: (() -> Void)? = nil,
@@ -340,6 +346,10 @@ public struct NewTerminalSheet<Field: View>: View {
         self.moreTitle = moreTitle
         self.canMore = canMore
         self.status = status
+        self.statusWorking = statusWorking
+        self.statusProblem = statusProblem
+        self.retryTitle = retryTitle
+        self.onRetry = onRetry
         self.commandLabel = commandLabel
         self.commands = commands
         self.command = command
@@ -360,7 +370,7 @@ public struct NewTerminalSheet<Field: View>: View {
     public var body: some View {
         Sheet(bottomInset: insets.bottom, onDismiss: onClose) {
             SheetTitle(title, onClose: onClose)
-            Text(folderLabel).type(15, .semibold, Ink.detail).padding(.top, 14).accessibilityAddTraits(.isHeader)
+            Text(folderLabel).phone(.strong, Ink.detail).padding(.top, 14).accessibilityAddTraits(.isHeader)
             HStack(spacing: 6) {
                 ForEach(Array(places.enumerated()), id: \.offset) { i, p in
                     TermChip(title: p, on: place == i, onClick: onPlace.map { f in { f(i) } })
@@ -395,9 +405,20 @@ public struct NewTerminalSheet<Field: View>: View {
                             FolderRow(name: moreTitle, symbol: "chevron.down", chevron: false, onClick: onMoreFolders)
                         }
                         if let status {
-                            Text(status).type(14.5, .regular, Ink.detail).frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 14).padding(.vertical, 12)
-                                .accessibilityAddTraits(.updatesFrequently)
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(status).phone(.note, statusProblem ? PhoneTone.red : PhoneTone.onPaperDim)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if statusWorking { Spin(size: 12, color: PhoneTone.onPaperDim) }
+                                Spacer(minLength: 8)
+                                if statusProblem, let onRetry {
+                                    Text(retryTitle).phone(.label, .black)
+                                        .padding(.horizontal, 12).frame(height: 30)
+                                        .background(Ink.white, in: Capsule())
+                                        .pressable(onRetry)
+                                }
+                            }
+                            .padding(.horizontal, 14).padding(.vertical, 12)
+                            .accessibilityAddTraits(.updatesFrequently)
                         }
                     }
                 }
@@ -406,7 +427,7 @@ public struct NewTerminalSheet<Field: View>: View {
             }
             .background(Ink.fill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .padding(.top, 10)
-            Text(commandLabel).type(15, .semibold, Ink.detail).padding(.top, 18).accessibilityAddTraits(.isHeader)
+            Text(commandLabel).phone(.strong, Ink.detail).padding(.top, 18).accessibilityAddTraits(.isHeader)
             field
                 .padding(.horizontal, 14).frame(height: 48)
                 .background(Ink.fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -417,11 +438,13 @@ public struct NewTerminalSheet<Field: View>: View {
                 }
             }
             .padding(.top, 8)
+            // a start that failed says why right above Start, where the finger was
             if let problem {
-                Text(problem).type(14, .medium, Ink.red).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
+                PaperLine(problem, .problem).padding(.top, 12).transition(.opacity)
             }
-            Pill(title: startTitle, kind: .black, symbol: "apple.terminal", onClick: starting ? nil : onStart)
-                .opacity(starting ? 0.6 : 1)
+            PhonePill(startTitle, symbol: starting ? nil : "apple.terminal", look: .black,
+                      phase: starting ? .working(startTitle.trimmingCharacters(in: CharacterSet(charactersIn: "…."))) : .idle,
+                      action: starting ? nil : onStart)
                 .padding(.top, 16)
         }
     }
@@ -436,7 +459,7 @@ private struct FolderRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: symbol).font(.system(size: 16)).foregroundStyle(Ink.detail).frame(width: 22)
-            Text(name).type(15.5, .regular, Ink.black).lineLimit(1)
+            Text(name).phone(.body, Ink.black).lineLimit(1)
             Spacer(minLength: 8)
             if chevron { Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Ink.faint) }
         }
@@ -510,6 +533,9 @@ public struct TerminalPage<Screen: View, Draft: View>: View {
     /// The strip scrolls sideways; the pictures draw it unscrolled (ImageRenderer leaves scroll views out).
     var scrolls: Bool
     var notice: String?
+    /// What he typed may not have reached the Mac (terminal_input_lost): the line above the keys with its amber dot,
+    /// until the keys reach it again (phonemore.terminal.session).
+    var lost: String?
     var insets: PhoneInsets
     var showsDraft: Bool
     var menu: TerminalMenu
@@ -529,7 +555,7 @@ public struct TerminalPage<Screen: View, Draft: View>: View {
 
     public init(title: String = "claude · FERB", place: String = "~/Desktop/FERB", size: String = "57×42", status: String? = nil,
                 connected: Bool = true, fit: String = "Auto Fit", fitting: Bool = false,
-                keys: [KeyCap] = TerminalSample.keys, scrolls: Bool = true, notice: String? = nil, insets: PhoneInsets = .lab,
+                keys: [KeyCap] = TerminalSample.keys, scrolls: Bool = true, notice: String? = nil, lost: String? = nil, insets: PhoneInsets = .lab,
                 showsDraft: Bool = false, menu: TerminalMenu = TerminalMenu(), menuOpen: Bool = false,
                 spoken: TerminalSpoken = TerminalSpoken(), onBack: (() -> Void)? = nil, onFit: (() -> Void)? = nil,
                 onSmaller: (() -> Void)? = nil, onBigger: (() -> Void)? = nil, onMore: (() -> Void)? = nil, onKey: ((Int) -> Void)? = nil,
@@ -545,6 +571,7 @@ public struct TerminalPage<Screen: View, Draft: View>: View {
         self.keys = keys
         self.scrolls = scrolls
         self.notice = notice
+        self.lost = lost
         self.insets = insets
         self.showsDraft = showsDraft
         self.menu = menu
@@ -567,7 +594,10 @@ public struct TerminalPage<Screen: View, Draft: View>: View {
         VStack(spacing: 0) {
             bar
             ZStack(alignment: .topTrailing) {
+                // while it comes back the screen dims under the bar's words, so nothing seems lost
                 screen.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .opacity(status == nil ? 1 : 0.45)
+                    .animation(KitMotion.quick, value: status == nil)
                 if menuOpen {
                     // a tap anywhere else puts the menu away (the top bar's menu does the same)
                     Color.black.opacity(0.001).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -577,9 +607,23 @@ public struct TerminalPage<Screen: View, Draft: View>: View {
                         .padding(.top, 6).padding(.trailing, 8)
                 }
             }
+            if let lost {
+                HStack(alignment: .top, spacing: 10) {
+                    Circle().fill(PhoneTone.amber).frame(width: 8, height: 8).padding(.top, 6)
+                    Text(lost).phone(.body, Ink.white).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Ink.darkFill, in: PhoneRadius.shape(PhoneRadius.inner))
+                .padding(.horizontal, 10).padding(.bottom, 8)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.updatesFrequently)
+                .transition(.opacity)
+            }
             QuickKeys(keys: keys, scrolls: scrolls, onKey: onKey)
             if showsDraft { draft.padding(.horizontal, 10).padding(.bottom, 8) }
         }
+        .animation(KitMotion.move, value: lost)
+        .sensoryFeedback(.warning, trigger: lost != nil) { _, new in new }
         .padding(.top, insets.top)
         .padding(.bottom, insets.bottom)
         .background(TerminalInk.ground)
@@ -600,7 +644,7 @@ public struct TerminalPage<Screen: View, Draft: View>: View {
                     } else {
                         RunningArc(color: Ink.onDark, width: 1.8).frame(width: 7.2, height: 7.2).padding(1.9)
                     }
-                    Text(title).type(15, .semibold, Ink.white).lineLimit(1)
+                    Text(title).phone(.strong, Ink.white).lineLimit(1)
                 }
                 Group {
                     if let status {
@@ -647,7 +691,7 @@ private struct SmallKey: View {
     var spoken: String?
     var onClick: (() -> Void)?
     var body: some View {
-        Text(label).type(12.5, .medium, ink).lineLimit(1).fixedSize()
+        Text(label).phone(.caption, ink).lineLimit(1).fixedSize()
             .padding(.horizontal, 9).frame(height: 30)
             .background(Ink.darkFill, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .pressable(onClick, label: spoken ?? label)
@@ -675,7 +719,7 @@ public struct TerminalMenuPanel: View {
         .background(Ink.darkFill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
     private func row(_ title: String, _ ink: Color, _ action: (() -> Void)?) -> some View {
-        Text(title).type(16, .medium, ink).lineLimit(1)
+        Text(title).phone(.body, ink).lineLimit(1)
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             .padding(.horizontal, 12)
             .contentShape(Rectangle())
@@ -701,6 +745,10 @@ public struct QuickKeys: View {
                 row.fixedSize(horizontal: true, vertical: false).frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).clipped()
             }
         }
+        // the strip fades at its edges where more keys wait, never cut through a key
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.03),
+                                     .init(color: .black, location: 0.9), .init(color: .clear, location: 1)],
+                             startPoint: .leading, endPoint: .trailing))
         .frame(height: 48)
         .background(TerminalInk.ground)
         .overlay(alignment: .top) { Rectangle().fill(TerminalInk.line).frame(height: 1) }

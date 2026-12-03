@@ -36,6 +36,7 @@ import com.ferb.design.FerbIcon
 import com.ferb.design.FerbIcons
 import com.ferb.design.FerbType
 import com.ferb.design.Ink
+import com.ferb.design.liveShimmer
 
 // The card of a request in parts as FERB.app draws it (kb PHN-737, the owner: "see these box cut outs for rows, see hte
 // mac ones … so clean while running adn after too. please make it clean liek mac"; TurnCardView.swift, CardRowState,
@@ -145,7 +146,8 @@ private fun LiveLine(part: PlanPart, ink: CardInk, picture: Pic?, onPicture: (()
             PhoneText(part.title, 15f, if (waiting) FerbType.Regular else FerbType.Semibold, if (waiting) ink.secondary else ink.primary,
                 Modifier.weight(1f, fill = false), maxLines = 1)
             val words = part.detail
-            if (!words.isNullOrEmpty()) PhoneText(words, 14f, color = part.tone.color(ink), modifier = Modifier.weight(1f, fill = false), maxLines = 1)
+            if (!words.isNullOrEmpty()) PhoneText(words, 14f, color = part.tone.color(ink),
+                modifier = Modifier.weight(1f, fill = false).liveShimmer(part.kind == MarkKind.RUNNING, part.tone.color(ink), 14f), maxLines = 1)
         }
         if (picture != null) RowPicture(picture, part.title, onPicture)
     }
@@ -187,9 +189,9 @@ private fun NestedLine(step: PlanPart, ink: CardInk, picture: Pic?, onPicture: (
                 when (step.kind) { MarkKind.DONE -> ink.faint; MarkKind.RUNNING, MarkKind.ASKING -> ink.primary; else -> ink.secondary },
                 maxLines = 1)
             val words = step.detail
-            if (!words.isNullOrEmpty()) PhoneText(words, 13.5f, color = when (step.kind) {
-                MarkKind.ASKING -> ink.amberText; MarkKind.FAILED -> ink.red; else -> ink.secondary
-            }, modifier = Modifier.weight(1f, fill = false), maxLines = 1)
+            val wordsColor = when (step.kind) { MarkKind.ASKING -> ink.amberText; MarkKind.FAILED -> ink.red; else -> ink.secondary }
+            if (!words.isNullOrEmpty()) PhoneText(words, 13.5f, color = wordsColor,
+                modifier = Modifier.weight(1f, fill = false).liveShimmer(running, wordsColor, 13.5f), maxLines = 1)
         }
         if (picture != null) RowPicture(picture, step.title, onPicture)
     }

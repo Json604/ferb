@@ -93,7 +93,7 @@ pub mod fs {
     use crate::seams::Recovery;
     use crate::tool::{Args, RealPath, Tool, ToolError, ToolOutput};
 
-    /// One of `fs.list`, `fs.read`, `fs.write`, `fs.edit`, `fs.copy`, `fs.move`, `fs.trash`.
+    /// One of `fs.list`, `fs.read`, `fs.write`, `fs.edit`, `fs.copy`, `fs.move`, `fs.trash`, `fs.delete` (HAND-733).
     pub struct FsTool {
         pub info: files::ToolInfo,
         pub env: FsEnv,
@@ -101,6 +101,19 @@ pub mod fs {
 
     fn typed<T: DeserializeOwned>(args: &Args) -> Option<T> {
         serde_json::from_value(Value::Object(args.clone())).ok()
+    }
+
+    /// fs.delete's items as given.
+    fn paths(args: &Args) -> Vec<String> {
+        args.get("paths")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     fn path(args: &Args) -> String {
@@ -124,6 +137,7 @@ pub mod fs {
                 "fs.edit" => declared::edit_describe(&typed(args).ok_or_else(bad)?, home),
                 "fs.copy" => declared::copy_describe(&typed(args).ok_or_else(bad)?, home),
                 "fs.move" => declared::move_describe(&typed(args).ok_or_else(bad)?, home),
+                "fs.delete" => declared::delete_describe(&typed(args).ok_or_else(bad)?, home),
                 _ => declared::trash_describe(&typed(args).ok_or_else(bad)?, home),
             }
         }
@@ -138,10 +152,24 @@ pub mod fs {
             self.info.name
         }
 
+        fn precheck(&self, args: &Args) -> Option<String> {
+            // HAND-733: a Trash folder itself is refused before the owner is asked
+            if self.info.name != files::FS_DELETE.name {
+                return None;
+            }
+            files::delete_precheck(&typed(args)?)
+        }
+
         /// A path Python can't expand (`~nobody`) raises out of `describe`; here the call is described with the path
         /// as given and the tool itself then refuses it.
         fn describe(&self, args: &Args) -> ActionSpec {
             self.spec(args).unwrap_or_else(|_| {
+                if self.info.name == files::FS_DELETE.name {
+                    // HAND-733: still a permanent delete, so the gateway still asks before the tool refuses it
+                    let mut s = ActionSpec::new("delete_permanent");
+                    s.target.path = paths(args).into_iter().next();
+                    return s;
+                }
                 let mut s = ActionSpec::new(if self.info.reversible {
                     "read"
                 } else {
@@ -159,6 +187,7 @@ pub mod fs {
             Some(match self.info.name {
                 "fs.copy" => own(declared::copy_file_paths(&typed(args)?)),
                 "fs.move" => own(declared::move_file_paths(&typed(args)?)),
+                "fs.delete" => own(declared::delete_file_paths(&typed(args)?)),
                 _ => own(declared::file_paths(&path(args), &self.info)),
             })
         }
@@ -167,6 +196,9 @@ pub mod fs {
             let home = &self.env.home;
             let dest = args.get("destination").and_then(Value::as_str);
             match (self.info.name, dest) {
+                ("fs.delete", _) => typed(args)
+                    .and_then(|a| declared::delete_locks(&a, home).ok())
+                    .unwrap_or_default(),
                 ("fs.copy" | "fs.move", Some(d)) => {
                     declared::two_locks(&path(args), d, home).unwrap_or_default()
                 }
@@ -179,6 +211,8 @@ pub mod fs {
             let r = match self.info.name {
                 "fs.move" => declared::move_real(&typed(args)?, workspace, home),
                 "fs.trash" => declared::trash_real(&typed(args)?, workspace, home),
+                // HAND-733: several items, no one real file (nothing is copied, each item is locked)
+                "fs.delete" => return None,
                 "fs.copy" => declared::real(args.get("destination")?.as_str()?, workspace, home),
                 _ => declared::real(&path(args), workspace, home),
             };
@@ -247,6 +281,7 @@ pub mod fs {
             "fs.edit" => files::fs_edit(&typed(args).ok_or_else(raised)?, ctx, env),
             "fs.copy" => files::fs_copy(&typed(args).ok_or_else(raised)?, ctx, env),
             "fs.move" => files::fs_move(&typed(args).ok_or_else(raised)?, ctx, env),
+            "fs.delete" => files::fs_delete(&typed(args).ok_or_else(raised)?, ctx, env),
             _ => files::fs_trash(&typed(args).ok_or_else(raised)?, ctx, env),
         })
     }

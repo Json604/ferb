@@ -106,10 +106,15 @@ final class LoginItemController: ObservableObject {
             do {
                 try launchAgent.enable()
             } catch let failure {
-                note = "FERB couldn't set itself to open at login: \(failure.localizedDescription)"
+                // MAC-27 (APP-1165): macOS's words go to the log; the row offers Login Items
+                NSLog("FERB login item: the fallback failed too: %@", String(describing: failure))
+                note = Self.couldntSet
             }
         }
     }
+
+    /// Neither macOS's login item nor the fallback could be set: the row says so with Open Login Items… beside it.
+    static let couldntSet = "FERB couldn't set itself to open at login."
 
     private func turnOff() {
         try? appService.disable()
@@ -125,7 +130,7 @@ final class LoginItemController: ObservableObject {
         setEnabled(true)
     }
 
-    /// Settings → Advanced → Uninstall: the login item goes with the background service.
+    /// Settings → About → Advanced → Uninstall FERB…: the login item goes with the background service.
     func removeForUninstall() {
         turnOff()
         refresh()

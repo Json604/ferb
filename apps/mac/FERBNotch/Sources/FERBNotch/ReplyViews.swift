@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import NotchCore
+import FerbKit
 
 // Reply to a message (ReplyQuotes.swift): the reply arrow a message shows under the pointer, the two-finger sideways
 // swipe that does the same, the quote above the composer and the quote in a sent message.
@@ -87,10 +88,10 @@ private struct ReplyArrow: View {
         let progress = pull > 0 ? min(1, pull / QuotableBubble.reach) : 1
         Button { model.reply(to: quote) } label: {
             Image(systemName: "arrowshape.turn.up.left")
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(ready || hovered ? Palette.ink : Palette.secondary)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(ready || hovered ? Tone.text : Tone.textDim)
                 .frame(width: 22, height: 22)
-                .background(.white.opacity(ready ? 0.22 : HoverLook.fill(hovered: hovered)), in: Circle())
+                .background(ready ? Tone.fill3 : (hovered ? Tone.fill2 : Tone.fill1), in: Circle())
         }
         .buttonStyle(.plain)
         .cardHover($hovered, link: true, capsule: true, drawsFill: false, label: "reply")
@@ -239,7 +240,7 @@ struct ComposerQuoteLine: View {
             .accessibilityLabel("Replying to " + (quote.byOwner ? "your message: " : "FERB: ") + quote.line)
             Button { model.dropReplyQuote() } label: {
                 Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(hovered ? Palette.ink : Palette.secondary)
+                    .foregroundStyle(hovered ? Tone.text : Tone.textFaint)
                     .frame(width: 18, height: 18)
             }
             .buttonStyle(.plain)
@@ -247,9 +248,9 @@ struct ComposerQuoteLine: View {
             .help("Don't reply to this message · Esc")
             .accessibilityLabel("Don't reply to this message")
         }
-        .font(.system(size: 11))
-        .foregroundStyle(Palette.secondary)
-        .padding(.leading, 10).padding(.trailing, 6).padding(.top, 6)
+        .font(Ink.caption.font)
+        .foregroundStyle(Tone.textDim)
+        .padding(.leading, Space.m).padding(.trailing, 6).padding(.top, 6)
         .frame(height: NotchModel.replyQuoteLineHeight)
     }
 }
@@ -267,10 +268,11 @@ struct SentQuoteLine: View {
                 Image(systemName: "arrowshape.turn.up.left").font(.system(size: 9, weight: .semibold))
                 Text(quote.speaker + ": " + quote.line).lineLimit(1).truncationMode(.tail)
             }
-            .font(.system(size: 10.5))
-            .foregroundStyle(.white.opacity(0.78))
-            .padding(.horizontal, 7).padding(.vertical, 4)
-            .background(.white.opacity(hovered ? 0.22 : 0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            // the kit's quote in the owner's bubble: a white bar at its start (OwnerBubble's quote)
+            .font(Ink.caption.font)
+            .foregroundStyle(.white.opacity(hovered ? 0.95 : 0.78))
+            .padding(.leading, Space.s)
+            .overlay(alignment: .leading) { Capsule().fill(.white.opacity(0.5)).frame(width: 2) }
         }
         .buttonStyle(.plain)
         .cardHover($hovered, link: true, cornerRadius: 9, drawsFill: false, label: "quote")

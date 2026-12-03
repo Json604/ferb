@@ -42,10 +42,10 @@ public struct SecretCardView: View {
     public var body: some View {
         HStack(alignment: .center, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
-                Label { Text("Saved secret").type(13, .medium, ink.secondary) } icon: {
+                Label { Text("Saved secret").phone(.status, ink.secondary) } icon: {
                     Image(systemName: "key").font(.system(size: 12)).foregroundStyle(ink.secondary)
                 }
-                Text(name).type(17, .semibold, ink.primary)
+                Text(name).phone(.heading, ink.primary)
                 switch phase {
                 case .shown(let value, _):
                     Text(value).font(.system(size: 17, weight: .semibold, design: .monospaced)).foregroundStyle(ink.primary)
@@ -55,9 +55,9 @@ public struct SecretCardView: View {
                         Pill(title: "Hide", kind: .grey, height: 36, fill: false, onClick: onHide)
                     }
                 default:
-                    Text(place.map { "For \($0) · in your Mac's Keychain" } ?? "In your Mac's Keychain").type(13.5, .regular, ink.secondary)
+                    Text(place.map { "For \($0) · in your Mac's Keychain" } ?? "In your Mac's Keychain").phone(.note, ink.secondary)
                     if case .failed(let why) = phase {
-                        Text("Couldn't show it: \(why)").type(13.5, .regular, ink.amberText)
+                        Text("Couldn't show it: \(why)").phone(.note, ink.amberText)
                     }
                     Pill(title: "Show", kind: .grey, symbol: "faceid", height: 36, fill: false, onClick: onShow)
                 }
@@ -71,7 +71,7 @@ public struct SecretCardView: View {
                     Circle().trim(from: 0, to: min(1, left / secretShowFor))
                         .stroke(ink.primary, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
                         .rotationEffect(.degrees(-90))
-                    Text("\(seconds)").type(15, .semibold, ink.primary)
+                    Text("\(seconds)").phone(.strong, ink.primary)
                 }
                 .frame(width: 48, height: 48)
                 .accessibilityElement(children: .ignore)

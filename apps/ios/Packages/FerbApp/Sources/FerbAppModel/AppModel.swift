@@ -61,23 +61,158 @@ public enum AppSheet: Equatable, Sendable {
     case review
     /// Terminal (HAND-730, PHN-857): the Mac's terminal sessions and one session's terminal, full screen.
     case terminal
+    /// The question before something hard to undo he pressed (kb APP-1168): the act it asks about.
+    case confirming(Ask)
+}
+
+/// What the owner pressed that is hard to undo and asks first (kb APP-1168; the owner, 2026-12-03): the shared question
+/// (FerbAppUI Confirm) names it and does it on his Yes. The terminal's Close, Stop everything, Forget this Mac, Sign out
+/// and Delete account have sheets of their own in the same look. The same as Android's.
+public enum Ask: Equatable, Sendable {
+    /// A message that wasn't sent (the outbox's Remove or Cancel): its words go.
+    case removeUnsent(id: String)
+    /// A message with files that didn't go (Remove): its words and the copies of its files here go.
+    case removeSending(id: String)
+    /// End the temporary chat while it holds messages: they aren't kept.
+    case endTemporary
+    /// End Keep my Mac working while a task runs: the Mac may sleep and the task stop.
+    case endInsomnia
 }
 
 /// A short line for the owner: a catalog key (Android's string name) and its arguments (the Mac's own words, when
-/// the key is `err_mac_said` or `err_other`). Lines that say "your fingerprint" on Android name this phone's own kind
+/// the key is `err_mac_said`). Lines that say "your fingerprint" on Android name this phone's own kind
 /// ([L.bio]).
 public struct Note: Equatable, Sendable {
     public let key: String
     public let args: [String]
+    /// The one thing the toast offers to do about it (APP-1165): its button; nil for none. By default the key's own
+    /// (`fixes`), so every place that says it offers it.
+    public let action: NoteAction?
 
-    public init(_ key: String, _ args: String...) {
+    public init(_ key: String, _ args: String..., action: NoteAction? = nil) {
         self.key = key
         self.args = args
+        self.action = action ?? Self.fixes[key]
     }
+
+    /// Its toast goes by itself after `AlertToast.seconds` only when it has no button (APP-1165; Android's `lapses`).
+    /// One with a button stays until he presses it, closes it, or what it is about ends while it shows
+    /// (`NoteAction.resolved`).
+    public var lapses: Bool { action == nil }
+
+    /// The same words with a call's own Try again where trying again can help: the library's own failure
+    /// (`err_failed`) with no fix of its own; never after the Mac's refusal or for a newer FERB (Android's `failed`).
+    public func orAgain(_ again: NoteAction.Again) -> Note {
+        action == nil && key == "err_failed" ? Note(key, args, action: .again(again)) : self
+    }
+
+    private init(_ key: String, _ args: [String], action: NoteAction?) {
+        self.key = key
+        self.args = args
+        self.action = action
+    }
+
+    /// What each note offers (APP-1165, the one table both phones keep): the link dials now, the Mac's unlock, pairing
+    /// again, the scanner for Update fingerprint, the own relay, Let FERB work again after Stop everything, this app's
+    /// page in Settings.
+    static let fixes: [String: NoteAction] = [
+        "err_offline": .redial,
+        "err_needs_unlock": .unlock,
+        "needs_pairing_again": .pairAgain,
+        "needs_fingerprint_update": .scan,
+        "err_needs_better_path": .ownRelay,
+        "stop_all_stopped": .liftStop,
+        "voice_denied": .appSettings,
+        "city_denied": .appSettings,
+        "notify_denied": .notificationSettings,
+    ]
 
     /// The words as the screen shows them.
     public var text: String {
         args.isEmpty ? L.bio(key) : String(format: L.s(key), locale: Locale.current, arguments: args)
+    }
+
+    /// The toast's mark for this note (the redesign's phonechat.toasts): a green tick when something is done, a red dot
+    /// for a problem, none for plain information. By the note's key, the same list as Android's `NoteKind`.
+    public var kind: Kind {
+        if Self.done.contains(key) { return .done }
+        if Self.problems.contains(key) { return .problem }
+        return .plain
+    }
+
+    public enum Kind: Sendable { case plain, done, problem }
+
+    static let done: Set<String> = [
+        "fingerprint_done", "keys_registered", "profile_lock_off_note", "stop_all_done", "stop_all_stopped", "stopped",
+    ]
+    static let problems: Set<String> = [
+        "account_delete_failed", "err_app_older", "err_failed", "err_mac_older", "err_mac_said", "err_offline", "err_other", "err_try_again",
+        "files_folder_unreadable", "files_unreadable", "forget_mac_kept", "fingerprint_none", "pair_already", "pair_busy",
+        "pair_denied", "pair_expired", "pair_limit", "pair_needs_internet", "pair_unreachable", "pair_wrong_code",
+        "send_files_gone", "set_days_invalid", "signin_account_conflict", "signin_failed", "signin_no_email",
+        "signin_not_answering", "signin_slow_down", "signin_unreachable", "signout_unreachable", "terminal_input_lost",
+        "voice_unavailable",
+    ]
+}
+
+/// What a toast offers to do about what it says (APP-1165; Android's the same): its one button, which the model runs
+/// (`AppModel.act`), except this phone's Settings pages, which the screen opens.
+public enum NoteAction: Equatable, Sendable {
+    /// The link dials the Mac now (the connection sheet's Try again, kb PHN-752).
+    case redial
+    /// The Mac's unlock with this phone's own prompt (the Mac card's Unlock, kb PHN-649).
+    case unlock
+    /// Forget this Mac (its sheet asks first), then the pairing page.
+    case pairAgain
+    /// Update fingerprint: the scanner for the code the Mac shows (PHN-849).
+    case scan
+    /// What FERB's own relay is and where it is set (the own-relay sheet).
+    case ownRelay
+    /// Let FERB work again: the stop lifted (`stop.lift`), signed with this phone's Face ID / Touch ID, on his press
+    /// only (PHN-112), as the Mac tab's stopped row.
+    case liftStop
+    /// This app's page in the phone's Settings.
+    case appSettings
+    /// This app's notification settings.
+    case notificationSettings
+    /// The same call once more.
+    case again(Again)
+
+    /// A call a toast's Try again makes once more.
+    public enum Again: Equatable, Sendable {
+        /// The temporary chat on (true) or off.
+        case temporary(Bool)
+        /// FERB's settings read from the Mac again (their sheet).
+        case settings
+    }
+
+    /// The button's words (the catalog's).
+    public var labelKey: String {
+        switch self {
+        case .redial, .again: "try_again"
+        case .unlock: "mac_needs_unlock"
+        case .pairAgain: "pair_again"
+        case .scan: "scan_title"
+        case .ownRelay: "mac_own_relay_title"
+        case .liftStop: "mac_lift_stop"
+        case .appSettings, .notificationSettings: "cant_notify_open_settings"
+        }
+    }
+
+    /// What the fix is for has ended, by what the phone knows now (APP-1165; Android's the same): the Mac reached again,
+    /// its unlock window open, the fingerprint updated, a way to the Mac other than the shared relay, the stop lifted
+    /// (here or on the Mac). The toast goes
+    /// when this turns true while it shows; one already true when it came is never an ending (the app's word may be
+    /// older than the call's). The other fixes end only by his press or ×.
+    public func resolved(_ ui: UiState) -> Bool {
+        switch self {
+        case .redial: ui.link?.phase == .online
+        case .unlock: ui.status?.locked == false
+        case .scan: ui.keys?.updateFingerprint == false
+        case .ownRelay: ui.link.map { $0.phase == .online && $0.path != .publicRelay } ?? false
+        case .liftStop: ui.status?.stopped == false
+        case .pairAgain, .appSettings, .notificationSettings, .again: false
+        }
     }
 }
 
@@ -223,7 +358,19 @@ public struct UiState: Equatable {
     public var newKeys = false
     /// Update fingerprint's card (PHN-849), or nil when the Mac can use this phone's Face ID / Touch ID key.
     public var fingerprint: FingerprintStep? = nil
+    /// A fix's button at work, or done a moment (APP-1165), by where it shows (an answer's row, the insomnia card).
+    public var fixing: [String: FixPress] = [:]
     public init() {}
+}
+
+/// Which button of a fix was pressed, and whether it is done (it says so a moment) or still at work.
+public struct FixPress: Equatable, Sendable {
+    public let index: Int
+    public let done: Bool
+    public init(index: Int, done: Bool) {
+        self.index = index
+        self.done = done
+    }
 }
 
 /// What the screen keeps across a relaunch by the system (the shell stores it in scene storage): the tab, whether the
@@ -308,6 +455,9 @@ public final class AppModel {
     public private(set) var days: [String: Int] = [:]
     /// Each row's reply by its key (kb APP-1146, ChatModel.replies): the quote its bubble offers, the one his message shows.
     public private(set) var replies: [String: RowReply] = [:]
+    /// The chat's requests that became tasks, by their turn's entry (the redesign's one slip per request, kb APP-1161):
+    /// the chat gathers each one's rows into its slip (Requests.group).
+    public private(set) var requests: [String: Request] = [:]
     /// Today's chat and the earlier days as the chat draws them (ChatModel.withDays and split over the rows and the
     /// messages with files, kb PHN-696), made off the main actor for a long chat (kb PHN-714).
     public private(set) var places = ChatModel.Places(today: [], earlier: [])
@@ -398,6 +548,8 @@ public final class AppModel {
     public private(set) var mic: MicState = .idle
     /// How loud the phone hears him while it listens, 0...1.
     public private(set) var micLevel: Float = 0
+    /// The last second of what the microphone hears while he holds it (Silk's frames and travel); silent otherwise.
+    public private(set) var heardVoice: VoiceSignal = .silent
     @ObservationIgnored private var partials = 0
     @ObservationIgnored private var released = false
     @ObservationIgnored private var voiceStarted = Date.distantPast
@@ -1029,6 +1181,7 @@ public final class AppModel {
         let rows: [ChatRow]
         let days: [String: Int]
         let replies: [String: RowReply]
+        let requests: [String: Request]
         let running: RunningUi?
         let chatWork: Work
 
@@ -1039,6 +1192,7 @@ public final class AppModel {
             rows = ChatModel.rows(view)
             days = ChatModel.days(view, Calendar.current)
             replies = ChatModel.replies(view)
+            requests = Requests.of(view)
             // the chat's work row never counts a temporary chat's tasks
             running = RunningModel.of(view, status: statusPart(status, temporary: false), mac: mac)
             chatWork = WorkModel.of(view, asking: "")
@@ -1058,6 +1212,7 @@ public final class AppModel {
         ui.running = made.running
         if days != made.days { days = made.days }
         if replies != made.replies { replies = made.replies }
+        if requests != made.requests { requests = made.requests }
         rebuildPlaces()
         if !storedShown && !rows.isEmpty {
             storedShown = true
@@ -1814,6 +1969,7 @@ public final class AppModel {
         released = false
         spokenOnto = draft
         listening = true
+        heardVoice = .silent
         mic = .readying
         AppLog.i("voice start kind=\(kind.rawValue)")
         let d = Dictation(input: input, kind: kind, words: { [weak self] said in
@@ -1833,6 +1989,10 @@ public final class AppModel {
         }, level: { [weak self] l in
             guard let self, self.mic == .listening else { return }
             self.micLevel = l
+        }, frames: { [weak self] f in
+            // one update a block (20 ms) while he speaks: Silk redraws only when a frame arrives, never on a timer
+            guard let self, self.mic == .listening else { return }
+            self.heardVoice = self.heardVoice.adding(f)
         })
         dictation = d
         d.start()
@@ -1849,6 +2009,7 @@ public final class AppModel {
         }
         mic = .finishing
         micLevel = 0
+        heardVoice = .silent
         released = true
         d.finish()
     }
@@ -1868,6 +2029,7 @@ public final class AppModel {
         listening = false
         mic = .idle
         micLevel = 0
+        heardVoice = .silent
         switch end {
         case .words(let text):
             AppLog.i("voice end partials=\(partials) after \(ms(since: voiceStarted)) ms")
@@ -1972,6 +2134,36 @@ public final class AppModel {
         }
     }
 
+    /// The questions of APP-1168, asked only where something is lost: Remove on a message that wasn't sent; ending the
+    /// temporary chat once it holds messages; ending Keep my Mac working while a task runs. Otherwise the act at once.
+    @discardableResult
+    public func ask(_ a: Ask) -> Task<Void, Never>? {
+        let now: Bool
+        switch a {
+        case .endTemporary: now = temporary?.rows.isEmpty ?? true
+        // the Mac's own count of the tasks running now
+        case .endInsomnia: now = (ui.status?.insomnia?.working ?? 0) == 0
+        default: now = false
+        }
+        if now { return confirmed(a) }
+        show(.confirming(a))
+        return nil
+    }
+
+    /// His Yes to an [ask]: the sheet goes and the act is done (its task, to wait for).
+    @discardableResult
+    public func confirmed(_ a: Ask) -> Task<Void, Never>? {
+        if case .confirming = sheet { show(nil) }
+        switch a {
+        case .removeUnsent(let id): return cancelOutbox(id)
+        case .removeSending(let id):
+            removeSending(id)
+            return nil
+        case .endTemporary: return toggleTemporary()
+        case .endInsomnia: return endInsomnia()
+        }
+    }
+
     @discardableResult
     public func cancelOutbox(_ id: String) -> Task<Void, Never> {
         busy("cancel:\(id)") { [self] in
@@ -1983,13 +2175,16 @@ public final class AppModel {
         }
     }
 
+    /// The tasks the Mac confirmed stopped from this phone: the short view and Watch live say "Stopped", then fold.
+    public private(set) var stoppedTasks: Set<String> = []
+
     /// Stop needs no unlock (PHN-125: a locked connection can stop FERB) and is never queued.
     @discardableResult
     public func stop(_ taskId: String?) -> Task<Void, Never> {
         busy("stop:\(taskId ?? "")") { [self] in
             guard let taskId else { return }
             switch await api.stop(taskIds: [taskId]) {
-            case .ok: note(Note("stopped"))
+            case .ok: stoppedTasks.insert(taskId); note(Note("stopped"))
             case .failed(let e): failed(e)
             }
         }
@@ -2032,7 +2227,8 @@ public final class AppModel {
         }
     }
 
-    /// End (plain: it only takes something away; no prompt). How it ended is said once from the Mac's status.
+    /// End (plain: it only takes something away; no Face ID). Asked first only while a task runs ([ask], APP-1168). How
+    /// it ended is said once from the Mac's status.
     @discardableResult
     public func endInsomnia() -> Task<Void, Never> {
         busy("insomnia-end", tap: true) { [self] in
@@ -2103,11 +2299,29 @@ public final class AppModel {
             sheet = nil
             switch await api.stopEverything() {
             case .ok:
-                note(Note("stop_all_done"))
+                // the Mac in reach: the toast says only that, with Let FERB work again, as the Mac tab's stopped row; out
+                // of reach it keeps the Mac's words and offers nothing (APP-1165)
+                note(Note(ui.link?.phase == .online ? "stop_all_stopped" : "stop_all_done"))
                 _ = await api.status()
                 await apply(nil, statusOnly: true)
             case .failed(let e):
                 failed(e)
+            }
+        }
+    }
+
+    /// "Let FERB work again" on the Mac tab's stopped row (APP-1165): FERB's stop is lifted only on his own press, signed
+    /// with this phone's Face ID / Touch ID (`stop.lift` is sensitive, PHN-112).
+    @discardableResult
+    public func liftStop() -> Task<Void, Never> {
+        busy("lift-stop", tap: true) { [self] in
+            guard let signer = await freshSigner(.yes) else { return }
+            switch await unlocker.run({ await api.liftStop(signer: signer) }) {
+            case .ok:
+                _ = await api.status()
+                await apply(nil, statusOnly: true)
+            case .failed(let e):
+                if case .NotSigned = e {} else { failed(e) }
             }
         }
     }
@@ -2498,7 +2712,9 @@ public final class AppModel {
             switch await unlocker.run({ await api.settings() }) {
             case .ok(let values): ui.settings = MacSettings.rows(values)
             case .failed(let e):
-                if case .NotSigned = e {} else { failed(e) }
+                // the words' own fix (the way to the Mac, its unlock), else the read again after the library's own
+                // failure; never after the Mac's No (APP-1165)
+                if case .NotSigned = e {} else { note(Self.errorNote(e).orAgain(.settings)) }
                 if ui.settings == nil && sheet == .settings { sheet = nil }
             }
         }
@@ -2770,12 +2986,20 @@ public final class AppModel {
     /// The dashed bubble: on starts a temporary chat (or shows the one already on), off ends it; the same bubble does
     /// both, on any device. A failed toggle says so and leaves the chat as it was.
     @discardableResult
-    public func toggleTemporary() -> Task<Void, Never> {
+    public func toggleTemporary() -> Task<Void, Never> { setTemporary(temporary == nil) }
+
+    /// On or off as asked (the bubble, or a failed toggle's Try again: the same call once more, never the opposite one
+    /// when it changed meanwhile on another device).
+    @discardableResult
+    public func setTemporary(_ on: Bool) -> Task<Void, Never> {
         busy("temporary", tap: true) { [self] in
-            let on = temporary == nil
+            if on == (temporary != nil) { return }
             await callTemporary { await self.api.setTemporaryChat(on: on) } failed: { e in
                 AppLog.i("temporary chat \(on ? "start" : "end") failed: \(e.linkCode ?? "")")
-                self.note(Note(on ? "temporary_start_failed" : "temporary_end_failed"))
+                // the words say to try again: the toast's Try again does it (APP-1165), unless what stopped it has its
+                // own fix (out of reach: the link dials again; the unlock)
+                self.note(Note(on ? "temporary_start_failed" : "temporary_end_failed",
+                               action: Self.errorNote(e).action ?? .again(.temporary(on))))
             }
             if temporary != nil {
                 tab = .chat
@@ -2879,6 +3103,154 @@ public final class AppModel {
         if temporaryRunning != r { temporaryRunning = r }
     }
 
+    // ---- a fix: FERB's way out of what stopped it (APP-1165) --------------------------------------------------------
+
+    /// How long a button that opened something on the Mac says it is done.
+    @ObservationIgnored public var fixDoneSeconds: Double = 1.2
+
+    /// A fix's button pressed: `place` is where the fix shows (an answer's row, the insomnia card), `index` which of its
+    /// buttons. One at a time per place: the pressed one says it is at work, a tap on another says FERB is still on it
+    /// (kb PHN-656); one that opened something on the Mac says done a moment. It does only what its own button says:
+    /// never answers a question, lifts a stop or changes what a question asks.
+    @discardableResult
+    public func fix(_ button: FixButton, at place: String, index: Int) -> Task<Void, Never> {
+        busy("fix:\(place)", tap: true) { [self] in
+            ui.fixing[place] = FixPress(index: index, done: false)
+            let done = await runFix(button.act)
+            if done && button.onMac {
+                ui.fixing[place] = FixPress(index: index, done: true)
+                try? await Task.sleep(nanoseconds: UInt64(fixDoneSeconds * 1_000_000_000))
+            }
+            ui.fixing[place] = nil
+        }
+    }
+
+    /// What a fix's button shows: its words, with the spinner while it works or the tick once done.
+    public func fixPhase(_ place: String, _ index: Int, _ button: FixButton) -> ActionPhase {
+        guard let p = ui.fixing[place], p.index == index else { return .idle }
+        return p.done ? .done(button.words) : .working(button.words)
+    }
+
+    /// The button's act; true when it went (a place opened on the Mac, a message on its way).
+    private func runFix(_ act: FixButton.Act) async -> Bool {
+        switch act {
+        case .resend(let r):
+            return await sendAgain(r)
+        case .send(let words):
+            return await sendAgain(Resend(words))
+        case .useRuntime(let runtime, let roles, let then):
+            guard let signer = await freshSigner(.setting) else { return false }
+            switch await unlocker.run({ await api.useRuntime(runtime: runtime, roles: roles, signer: signer) }) {
+            case .ok: break
+            case .failed(let e):
+                if case .NotSigned = e {} else { failed(e) }
+                return false
+            }
+            // then his message again, as FERB.app does; FERB's own turn has none: the switch is all
+            guard let then else { return true }
+            return await sendAgain(then)
+        case .openPlace(let pane, let tab, let page):
+            guard let signer = await freshSigner(.openPlace) else { return false }
+            switch await unlocker.run({ await api.openPlace(pane: pane, tab: tab, page: page, signer: signer) }) {
+            case .ok: return true
+            case .failed(let e):
+                if case .NotSigned = e {} else { failed(e) }
+                return false
+            }
+        case .openBrowser(let browser, let folder, let pair):
+            guard let signer = await freshSigner(.browser) else { return false }
+            switch await unlocker.run({ await api.openBrowser(browser: browser, folder: folder, pair: pair, signer: signer) }) {
+            case .ok(nil): return true
+            case .ok(let why?):
+                // the Mac's own words for why that profile didn't pair
+                note(Note("err_mac_said", why))
+                return false
+            case .failed(let e):
+                if case .NotSigned = e {} else { failed(e) }
+                return false
+            }
+        case .unlock:
+            await unlockMac().value
+            return true
+        case .pairAgain:
+            show(.forget)
+            return true
+        }
+    }
+
+    /// His message sent again as a typed one goes (a fix's Try again, a choice's words; APP-1165): to the temporary chat
+    /// while it shows, else through the outbox (PHN-401), with the quote it carried. True when it went.
+    private func sendAgain(_ r: Resend) async -> Bool {
+        if temporary != nil {
+            // his message shows at once, as the chat shows his outbox (APP-1126)
+            temporarySends += 1
+            temporarySending = OutboxItem(id: "temporary-\(temporarySends)", text: r.text, createdAt: ISO8601DateFormatter().string(from: now()),
+                                          state: "sending", waitingFor: nil, reason: nil, tried: false, attachments: [], replyTo: r.replyTo)
+            if let t = lastTemporary { showTemporary(t) }
+            var sent = false
+            await callTemporary {
+                let out = r.replyTo == nil
+                    ? await self.api.sendTemporary(r.text) : await self.api.sendTemporary(r.text, attachments: [], replyTo: r.replyTo)
+                if case .ok = out { sent = true }
+                return out
+            } failed: { e in
+                self.failed(e)
+            }
+            return sent
+        }
+        // a send from the earlier days goes to today, where his message is (kb PHN-698)
+        earlier = false
+        let out = r.replyTo == nil ? await api.send(r.text) : await api.sendWith(r.text, attachments: [], replyTo: r.replyTo)
+        switch out {
+        case .ok(let item):
+            if item.waitingFor == "unlock" { macLocked() }
+            await refresh()?.value
+            return true
+        case .failed(let e):
+            failed(e)
+            return false
+        }
+    }
+
+    /// A toast's button (APP-1165): the toast goes and its action runs. This phone's Settings pages are opened by the
+    /// screen (the model has no way to them).
+    public func act(on n: Note) {
+        if ui.note == n { note(nil) }
+        guard let a = n.action else { return }
+        switch a {
+        case .redial: retryLink()
+        case .unlock: unlockMac()
+        case .pairAgain: show(.forget)
+        case .scan: scanForFingerprint()
+        case .ownRelay: show(.ownRelay)
+        case .liftStop: liftStop()
+        case .appSettings, .notificationSettings: break
+        case .again(.temporary(let on)): setTemporary(on)
+        case .again(.settings): openSettings()
+        }
+    }
+
+    /// Try again on a message the Mac didn't take (APP-1165): its words (with what it quotes and its files already on the
+    /// Mac) go again as a new message, and the one that wasn't sent goes once the new one is in the outbox. Why it
+    /// failed is never shown in its raw words (ORCH-789). One job with its Remove (the same row).
+    @discardableResult
+    public func retryOutbox(_ item: OutboxItem) -> Task<Void, Never> {
+        busy("cancel:\(item.id)", tap: true) { [self] in
+            // a send from the earlier days goes to today, where his message is (kb PHN-698)
+            earlier = false
+            let again = item.attachments.isEmpty && item.replyTo == nil
+                ? await api.send(item.text) : await api.sendWith(item.text, attachments: item.attachments, replyTo: item.replyTo)
+            switch again {
+            case .ok(let sent):
+                _ = await api.cancel(outboxId: item.id)
+                if sent.waitingFor == "unlock" { macLocked() }
+            case .failed(let e):
+                failed(e)
+            }
+            await refresh()?.value
+        }
+    }
+
     // ---- helpers ---------------------------------------------------------------------------------------------------
 
     func failed(_ e: FerbError) { note(Self.errorNote(e)) }
@@ -2911,7 +3283,10 @@ public final class AppModel {
         case .NeedsBetterPath: return Note("err_needs_better_path")
         case .NeedsUnlock: return Note("err_needs_unlock")
         case .Refused, .NotFound: return Note("err_mac_said", e.detail)
-        default: return Note("err_other", e.detail)
+        default:
+            // the phone library's own failure: plain words, never its raw text (ORCH-789); the log keeps its code only
+            AppLog.i("failed: \(e.code) \(e.linkCode ?? "-")")
+            return Note("err_failed")
         }
     }
 
@@ -2929,7 +3304,10 @@ public final class AppModel {
         case "mac_unreachable", "offline": return Note("pair_unreachable")
         // the Mac's own words for an account it won't pair with (kb PHN-828): they name both accounts
         case let c? where accountRefusals.contains(c) && !(detail ?? "").isEmpty: return Note("err_mac_said", detail ?? "")
-        default: return Note("err_other", detail ?? "")
+        default:
+            // never a bare code or the link's raw words (ORCH-789); the log keeps the code only
+            AppLog.i("pairing failed: \(code ?? "-")")
+            return Note("err_failed")
         }
     }
 

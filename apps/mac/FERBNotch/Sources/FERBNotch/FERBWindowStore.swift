@@ -2,17 +2,18 @@ import AppKit
 import SwiftUI
 import NotchCore
 
-/// The FERB window's sections (L34 Phase E). The notch stays the quick interface; this window holds the detail.
+/// The FERB window's five places (T-1369, APP-1161, the redesign's sidebar): four for what FERB does, then one for all
+/// of Settings. No headings and no counts; a lamp sits on a place only while it needs the owner.
 enum FERBSection: Hashable, CaseIterable, Identifiable {
-    case tasks, schedules, noticed, memory, settings
+    case today, history, week, memory, settings
 
     var id: FERBSection { self }
 
     var title: String {
         switch self {
-        case .tasks: return "Tasks"
-        case .schedules: return "Schedules & Reminders"
-        case .noticed: return "Noticed"
+        case .today: return "Today"
+        case .history: return "History"
+        case .week: return "Week ahead"
         case .memory: return "Memory"
         case .settings: return "Settings"
         }
@@ -20,12 +21,42 @@ enum FERBSection: Hashable, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .tasks: return "checklist"
-        case .schedules: return "calendar"
-        case .noticed: return "eye"
+        case .today: return "sun.max"
+        case .history: return "clock.arrow.circlepath"
+        case .week: return "calendar"
         case .memory: return "brain"
         case .settings: return "gearshape"
         }
+    }
+}
+
+/// Settings' ten tabs, in the bar's order (T-1369, APP-1161: Settings as tabs). In place comes first and answers one
+/// question: is everything FERB needs here? Account is one step inside General, Privacy and Stored data inside Data,
+/// Advanced inside About.
+enum SettingsTab: Hashable, CaseIterable, Identifiable {
+    case inPlace, general, notch, sound, ai, browsers, permissions, phone, data, about
+
+    var id: SettingsTab { self }
+
+    /// The tab's name in the bar (FerbKit's `SettingsTabs.all`, the same words in the same order).
+    var title: String {
+        switch self {
+        case .inPlace: return "In place"
+        case .general: return "General"
+        case .notch: return "Notch"
+        case .sound: return "Sound"
+        case .ai: return "AI"
+        case .browsers: return "Browsers"
+        case .permissions: return "Permissions"
+        case .phone: return "Phone"
+        case .data: return "Data"
+        case .about: return "About"
+        }
+    }
+
+    init?(title: String) {
+        guard let tab = SettingsTab.allCases.first(where: { $0.title == title }) else { return nil }
+        self = tab
     }
 }
 
@@ -79,6 +110,17 @@ final class FERBWindowStore: ObservableObject {
     @Published var stopped = false
     @Published var recordingPaused = false
     @Published var watchers: [String] = []
+    /// The places that need the owner now: an amber lamp on their sidebar row (the redesign's sidebar), set by the page
+    /// that knows (Today: a question waits; Settings: In place found something to fix).
+    @Published var placeLamps: Set<FERBSection> = []
+    /// The Settings tabs that need the owner now: an amber lamp after the tab's name.
+    @Published var settingsLamps: Set<SettingsTab> = []
+    // MARK: Window pages (Today, History, Week ahead, Memory; their actions are in WindowPlacesStore.swift)
+    /// When FERB last answered what a place shows (`.today`: the list of requests, which History and a request's page
+    /// read too; `.week`: schedules and reminders; `.memory`: what it keeps). Until then the place shows the shapes of
+    /// what is coming; while FERB isn't answering, Today keeps its last page and says when it was true.
+    @Published var answeredAt: [FERBSection: Date] = [:]
+    // MARK: -
     /// Why the last request failed, in FERB's words (or the connection's); nil after a request that worked.
     @Published var problem: String?
     /// The result of the last action, one line ("Paused: …", "codex answered.").
@@ -106,7 +148,7 @@ final class FERBWindowStore: ObservableObject {
             problem = nil
             return reply
         } catch {
-            problem = error.localizedDescription
+            problem = ErrorWords.shown(error, otherwise: ErrorWords.noAnswer)
             return nil
         }
     }
@@ -114,10 +156,10 @@ final class FERBWindowStore: ObservableObject {
     func refresh(_ section: FERBSection) async {
         note = nil
         switch section {
-        case .tasks: await loadTasks(); await loadStopState()
-        case .schedules: await loadSchedules()
-        case .noticed: await loadNotices()
-        case .memory: await loadMemory()
+        case .today: await loadTasks(); await loadStopState()
+        case .history: await loadTasks()
+        case .week: await loadSchedules()
+        case .memory: await loadMemory(); await loadNotices()      // Noticed along the way lives in Memory now
         case .settings: await loadSettings()
         }
     }
@@ -160,12 +202,14 @@ final class FERBWindowStore: ObservableObject {
         stopped = false
     }
 
+    static let recordNotOpened = "FERB couldn’t open this task’s record. Try again in a moment."
+
     func inspect(_ row: TaskHistoryRow) async {
         guard let trace = await ask("trace.get", ["task_id": row.id]) else { return }
-        do { open(try await records.write(trace)) } catch { problem = error.localizedDescription }
+        do { open(try await records.write(trace)) } catch { problem = ErrorWords.shown(error, otherwise: FERBWindowStore.recordNotOpened) }
     }
 
-    // MARK: Schedules & Reminders
+    // MARK: Week ahead (schedules and reminders)
 
     func loadSchedules() async {
         if let reply = await ask("schedules.list") {
@@ -187,7 +231,7 @@ final class FERBWindowStore: ObservableObject {
         await loadSchedules()
     }
 
-    // MARK: Noticed
+    // MARK: Noticed along the way (on the Memory page)
 
     func loadNotices() async {
         guard let reply = await ask("notices.list") else { return }

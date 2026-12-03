@@ -1,12 +1,13 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import NotchCore
+import FerbKit
 
-/// FERB's one chat body: the transcript with its cards and questions, the work row, the composer with its
-/// attachments, dictation, the attached-context list, Tasks and the activity feed. The notch and the sticky window
-/// (APP-745) both show this view over the same NotchModel, so there is one conversation, never two; only the host that
-/// holds the chat now mounts it (`NotchModel.chatInWindow`), so a draft, attachments and the transcript's place move
-/// with it.
+/// FERB's one chat body: the transcript with its slips, the work row, the composer with its attachments and the
+/// question docked on it (APP-1161), dictation, the attached-context list, Tasks and the activity feed. The notch and
+/// the sticky window (APP-745) both show this view over the same NotchModel, so there is one conversation, never two;
+/// only the host that holds the chat now mounts it (`NotchModel.chatInWindow`), so a draft, attachments and the
+/// transcript's place move with it. Drawn with the design kit (T-1369): its type, fills, corners and motion.
 struct ChatBodyView: View {
     @ObservedObject var model: NotchModel
     /// The notch animates content changes with its spring; the window cross-fades only when FERB is animating.
@@ -17,6 +18,9 @@ struct ChatBodyView: View {
     @StateObject private var foot = TranscriptFoot()
     /// The alert toast's height while one shows, and the gap kept above it: the chat's end keeps that room (APP-1152).
     @State private var toastHeight: CGFloat = 0
+    /// FERB's panel holds the keyboard: the docked question's key hints are true only then. Held, never observed here:
+    /// only the band redraws when it changes.
+    @State private var panelKey = PanelKeyState()
     static let toastGap: CGFloat = 4
 
     var body: some View {
@@ -40,6 +44,7 @@ struct ChatBodyView: View {
             }
             .onChange(of: model.composerHeight) { _, _ in model.composerChanged() }
             .onChange(of: model.bodyVisible) { _, visible in if !visible { composerFocused = false } }
+            .panelIsKey(panelKey)
     }
 
     private func focusInput() {
@@ -52,7 +57,7 @@ struct ChatBodyView: View {
         if model.showingTasks { return "tasks" }
         if model.showingSources { return "sources" }
         if model.showingActivity { return "activity" }
-        return model.session.phase == .listening ? "listening" : "conversation"
+        return model.session.phase == .listening && model.listeningPlace == .panel ? "listening" : "conversation"
     }
 
     private var contentTransition: AnyTransition {
@@ -60,23 +65,22 @@ struct ChatBodyView: View {
                                             identity: NotchContentTransition(progress: 1))
     }
 
-
     @ViewBuilder private var content: some View {
         if model.showingTasks { TaskListView(model: model) }
         else if model.showingSources { sources }
         else if model.showingActivity {
-            VStack(spacing: 10) {
+            VStack(spacing: Space.m) {
                 ActivityFeed(session: model.session)
                 HStack {
-                    Button("Back", action: model.toggleActivity).buttonStyle(FerbButtonStyle(quiet: true))
+                    Button("Back", action: model.toggleActivity).buttonStyle(.ferb(.quiet, compact: true))
                     Spacer()
                     if model.session.phase == .working {
-                        Button("Stop this task", action: model.stopWork).buttonStyle(FerbButtonStyle())
+                        Button("Stop this task", action: model.stopWork).buttonStyle(.ferb(.regular, compact: true))
                     }
                 }
             }
         } else {
-            if model.session.phase == .listening { listening }
+            if model.session.phase == .listening && model.listeningPlace == .panel { listening }
             else { conversation }
         }
     }
@@ -84,41 +88,62 @@ struct ChatBodyView: View {
     private var conversation: some View {
         VStack(alignment: .leading, spacing: 9) {
             // The temporary chat's banner in the days' place: it shows on no day (TemporaryChatModel.swift)
-            if model.inTemporaryChat { TemporaryChatBanner() } else { days }
+            if model.inTemporaryChat {
+                // ending it asks first in the banner's place once it holds messages (APP-1168)
+                if model.askingFirst == .endTemporary {
+                    AskFirst(NotchAsk.endTemporary) { model.answerAsk($0) }
+                } else {
+                    TemporaryChatBanner()
+                }
+            } else { days }
             if (model.showingHistory || !model.viewingToday) && !model.inTemporaryChat {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
+                    HStack(spacing: Space.s) {
                         ForEach(model.listedDays, id: \.self) { day in
-                            Button { model.selectDay(day) } label: {
+                            let chosen = !model.viewingToday && Calendar.current.isDate(day, inSameDayAs: model.selectedDay)
+                            Hoverable(radius: Radius.chip, rest: chosen ? Tone.fill3 : Tone.fill1,
+                                      action: { model.selectDay(day) }) { hovered in
                                 Text(day, format: .dateTime.month(.abbreviated).day())
-                                    .font(.system(size: 11))
-                                    .padding(.horizontal, 8).padding(.vertical, 5)
-                                    .background(.white.opacity(0.08), in: Capsule())
-                            }.buttonStyle(.plain)
+                                    .ink(.label, chosen || hovered ? .primary : .dim)
+                                    .padding(.horizontal, Space.s)
+                                    .frame(height: Metric.controlCompact)
+                            }
                         }
-                        if model.listedDays.isEmpty { Text("Your conversations will appear here.").font(.system(size: 11)) }
+                        if model.listedDays.isEmpty {
+                            Text("Your conversations will appear here.").ink(.caption, .faint)
+                        }
                     }
                 }.frame(height: 28)
             }
             if let localSettingReply = model.localSettingReply {
-                // chat text draws through FERB's own text view (APP-788)
-                HStack(alignment: .top, spacing: 5) {
-                    Image(systemName: "checkmark.circle.fill").font(.system(size: 11)).foregroundStyle(Palette.green)
-                    NativeMessageText(localSettingReply, size: 11, color: Palette.greenText)
+                // A setting changed by asking (notch.chat.composer, "A setting changed"): said beside a green tick,
+                // in FERB's own text view (APP-788)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Tick(size: 9, color: Lamp.green)
+                    NativeMessageText(localSettingReply, size: Ink.caption.size, secondary: true)
                 }
+                .padding(.leading, Space.xs)
             }
             Group {
                 if model.showsTranscript {
+                    // the open questions are on the composer (APP-1161), never in the transcript
                     ConversationTranscript(entries: model.visibleEntries, earlier: model.earlierEntries,
-                                           questions: model.inlineQuestions, memoryImport: model.inlineMemoryImport,
+                                           questions: [], memoryImport: model.inlineMemoryImport,
                                            model: model, foot: foot,
                                            footRoom: toastHeight > 0 ? toastHeight + Self.toastGap : 0)
                 } else if model.shownDayLoading {
-                    // its first page on its way: the loader, in the chat's own height (APP-806)
-                    ProgressView().controlSize(.small).accessibilityLabel("Loading messages")
+                    // its first page on its way: the shape of what is coming, in the chat's own height (APP-806,
+                    // re.notch.days "Loading a day": never an empty sentence)
+                    DockBandReader(band: model.dockBand) {
+                        VStack(alignment: .leading, spacing: Space.m) {
+                            Spacer(minLength: 0)
+                            DayLoading()
+                        }
                         .frame(maxWidth: .infinity).frame(height: model.chatTranscriptHeight)
+                    }
+                    .accessibilityLabel("Loading messages")
                 } else if !model.viewingToday {
-                    Text("No messages on this day.").font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                    Text("No messages on this day.").ink(.note, .faint)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -138,111 +163,184 @@ struct ChatBodyView: View {
                            value: model.alerts.isEmpty)
             }
             if let error = model.promptError {
-                NativeMessageText(error, size: 11, color: Palette.amberText)
+                // what couldn't be confirmed or saved, said where it was sent, in quiet amber (re.notch.trouble), with
+                // the buttons that fix it beside it (APP-1165)
+                HStack(alignment: .center, spacing: Space.s) {
+                    NativeMessageText(error, size: Ink.note.size, color: Palette.amberText)
+                    PromptFixRow(model: model)
+                }
+                .padding(.horizontal, Space.xs)
             }
             if let line = model.introLine {
                 // The tour goes on in the open chat (its preview, its controls): FERB's line above the composer.
                 IntroNarrationView(line: line, cameraSpace: 0, act: model.introActions,
                                    inset: IntroNarrationView.chatInset,
                                    typed: $model.introTyped, canSkip: model.introSkippable)
-                    .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 13))
+                    .background(Tone.fill1, in: Radius.shape(Radius.surface))
             }
             if model.showsInsomniaLine { InsomniaLineView(model: model) }
             if model.showsWorkRow { WorkRowView(model: model) }
             if model.viewingToday || model.inTemporaryChat { composer.disabled(!model.canCompose) }
             else {
                 Button("Continue in Today") { model.selectDay(Date()) }
-                    .buttonStyle(FerbButtonStyle(quiet: true))
+                    .buttonStyle(.ferb(.quiet, compact: true))
             }
         }
     }
 
-    /// Today, the shown day, Tasks and History.
+    /// Today, the shown day, Tasks and History (re.notch.days): every word a quiet button, the one on show lit.
     private var days: some View {
-        HStack {
-            Button("Today") { model.selectDay(Date()) }
-                .font(.system(size: 11, weight: model.viewingToday ? .semibold : .regular))
-                .buttonStyle(.plain)
-            if !model.viewingToday {
-                Text(model.selectedDay, format: .dateTime.month(.abbreviated).day())
-                    .font(.system(size: 11, weight: .semibold))
+        HStack(spacing: Space.xs) {
+            if model.viewingToday {
+                Text("Today").ink(.label).padding(.horizontal, Space.s)
+            } else {
+                Button("Today") { model.selectDay(Date()) }.buttonStyle(.ferb(.quiet, compact: true))
+                Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(Tone.textFaint)
+                Text(model.selectedDay, format: .dateTime.month(.abbreviated).day()).ink(.label)
+                    .padding(.horizontal, Space.xs)
             }
-            Spacer()
-            Button("Tasks", action: model.toggleTasks)
-                .font(.system(size: 11)).buttonStyle(.plain)
-            Button {
+            Spacer(minLength: Space.s)
+            Button("Tasks", action: model.toggleTasks).buttonStyle(.ferb(model.showingTasks ? .regular : .quiet, compact: true))
+            Button("History") {
                 model.showingHistory.toggle()
                 if model.showingHistory { model.refreshHistoryDays() }
                 model.onPresentationChange?(true)
-            } label: { Text("History").font(.system(size: 11)) }
-                .buttonStyle(.plain).foregroundStyle(Palette.secondary)
+            }
+            .buttonStyle(.ferb(model.showingHistory ? .regular : .quiet, compact: true))
         }
+        .frame(height: Metric.controlCompact)
     }
 
+    /// The composer (APP-572, notch.chat.composer): the greeting above an empty chat, and the one place to type. While
+    /// a question waits it docks on the composer (APP-1161): its band on top, the composer's own field under it.
     private var composer: some View {
         VStack(alignment: .leading, spacing: 7) {
             if !model.showsTranscript && model.inTemporaryChat {
                 // the empty temporary chat says how it ends, in the greeting's place
                 Text(NotchModel.temporaryChatEmpty)
-                    .font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.secondary)
+                    .ink(.note, .dim)
                     .lineLimit(1).minimumScaleFactor(0.7)
                     .frame(maxWidth: .infinity)
                     .frame(height: 24)
-            } else if !model.showsTranscript { Text("Go ahead. I’m here.")
-                .font(.system(size: 14, weight: .medium))
-                .frame(maxWidth: .infinity)
-                .frame(height: 24) }
-            VStack(spacing: 0) {
-                // the message he is replying to (a quote), until he sends, presses Esc or its ✕
-                if let quote = model.shownComposerQuote {
-                    ComposerQuoteLine(quote: quote, model: model)
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
+            } else if !model.showsTranscript {
+                Text("Go ahead. I’m here.").ink(.heading, weight: .medium, .dim)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 24)
+            }
+            // The band of a docked question above the composer's field, one rounded surface: the field stays in the
+            // same place whether a question is docked or not, so its text view (caret, input method, keyboard) is never
+            // rebuilt as a question comes and goes
+            VStack(alignment: .leading, spacing: 0) {
+                if let question = model.dockedQuestion {
+                    QuestionDockBand(model: model, question: question, panelKey: panelKey)
                 }
-                if !model.session.attachments.isEmpty || !model.heldPastes.isEmpty || !model.receivingFiles.isEmpty {
-                    attachedContext
+                composerBox(docked: model.dockedQuestion != nil)
+            }
+            .clipShape(Radius.shape(Radius.surface))
+            .ferbGlass(in: Radius.shape(Radius.surface))
+            .animation(Motion.move, value: model.dockState)
+            .animation(Motion.move, value: model.dockedQuestion?.id)
+        }
+    }
+
+    /// The field with everything it can hold: the quote being replied to, files and held pastes, and the paperclip,
+    /// microphone and Send in one slot that swaps in place. `docked`: under a question's band, which draws the
+    /// surface around both.
+    private func composerBox(docked: Bool) -> some View {
+        VStack(spacing: 0) {
+            // the message he is replying to (a quote), until he sends, presses Esc or its ✕
+            if let quote = model.shownComposerQuote {
+                ComposerQuoteLine(quote: quote, model: model)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
+            }
+            if !model.session.attachments.isEmpty || !model.heldPastes.isEmpty || !model.receivingFiles.isEmpty {
+                attachedContext
+            }
+            if model.dictatingInComposer {
+                dictatingField
+            } else {
+                typingField
+            }
+        }
+        // APP-504: in with a small bounce, out critically damped; Reduce Motion cross-fades
+        .animation(reduceMotion ? .easeOut(duration: 0.15)
+                   : .spring(duration: 0.35, bounce: model.shownComposerQuote == nil ? 0 : 0.15),
+                   value: model.shownComposerQuote)
+        // under a question's band the field is the band's quiet ground; alone it brightens a step while it has the
+        // keyboard. Only the fill changes, never the views around the field (APP-896)
+        .background { if docked { Tone.fill1 } }
+        .overlay {
+            if !docked {
+                Radius.shape(Radius.surface).fill(composerFocused ? Tone.fill2 : Tone.fill1).allowsHitTesting(false)
+            }
+        }
+        .animation(Motion.hover, value: composerFocused)
+    }
+
+    /// The field while the owner dictates into it (voice.places; VOICE.md): the words fill it, the newest white, and
+    /// Silk lies on its bottom edge behind them, rising from the middle, at 85% so the words stay the brightest thing
+    /// in it; the microphone is filled ivory and finishes the dictation. A click on the words goes back to typing.
+    private var dictatingField: some View {
+        HStack(alignment: .center, spacing: Space.s) {
+            HeardText(words: model.heardWords, lines: 1)
+                .padding(.leading, Space.s)
+                .contentShape(Rectangle())
+                .onTapGesture { model.edit() }
+                .accessibilityHint("Type instead")
+            ZStack {
+                if model.voiceFinishing {
+                    Spinner(size: 12, color: Tone.text).frame(width: 24, height: 24).transition(.swap)
+                } else {
+                    IconButton("mic.fill", label: "Finish dictation", filled: true, tint: Tone.text, action: model.finishVoice)
+                        .transition(.swap)
                 }
-                HStack(alignment: .bottom, spacing: 3) {
-                    Button(action: model.chooseFiles) {
-                        Image(systemName: "paperclip").frame(width: 24, height: 30)
-                    }
-                    .buttonStyle(.plain).foregroundStyle(Palette.secondary)
-                    .help("Attach files").accessibilityLabel("Attach files")
-                    ChatInput(model: model)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: model.composerHeight - 6)
-                        .overlay(alignment: .topLeading) {
-                            if model.session.draft.isEmpty {
-                                Text("Message FERB…")
-                                    .font(.system(size: 14)).foregroundStyle(Palette.secondary)
-                                    .padding(.top, 6).allowsHitTesting(false)
-                            }
+            }
+            .padding(.bottom, 1)
+            .animation(Motion.quick, value: model.voiceFinishing)
+        }
+        .padding(.horizontal, 6)
+        .frame(height: model.composerHeight - 6)
+        .frame(minHeight: 36)
+        .background(alignment: .bottom) {
+            ListeningSilk(listening: model.voiceSignal, height: 18, anchor: .bottom)
+                .padding(.horizontal, 8)
+                .opacity(0.85)
+                .clipShape(Radius.shape(Radius.control))
+        }
+    }
+
+    private var typingField: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .bottom, spacing: 2) {
+                IconButton("paperclip", label: "Attach files", size: 24, action: model.chooseFiles)
+                    .padding(.bottom, 3)
+                ChatInput(model: model)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: model.composerHeight - 6)
+                    .overlay(alignment: .topLeading) {
+                        if model.session.draft.isEmpty {
+                            Text(model.composerPlaceholder).ink(.body, .faint)
+                                .padding(.top, 6).allowsHitTesting(false)
+                                .lineLimit(1)
                         }
-                    Button(action: model.startDictation) {
-                        Image(systemName: "mic").font(.system(size: 15)).frame(width: 27, height: 30)
                     }
-                    .buttonStyle(.plain)
-                    .help("Dictate · hold right ⌘ + ⌥").accessibilityLabel("Start dictation")
+                ZStack {
                     if model.canSend {
-                        Button(action: model.startWork) {
-                            Image(systemName: "arrow.up.circle.fill").font(.system(size: 22)).frame(width: 28, height: 30)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Submit · Return. New line · Shift–Return").accessibilityLabel("Submit request")
+                        IconButton("arrow.up", label: "Send · Return. New line · Shift-Return", filled: true,
+                                   tint: Tone.text, action: model.startWork)
+                            .accessibilityLabel("Submit request")
+                            .transition(.swap)
+                    } else {
+                        IconButton("mic", label: "Dictate · hold right ⌘ and ⌥", action: model.startDictation)
+                            .accessibilityLabel("Start dictation")
+                            .transition(.swap)
                     }
                 }
-                .padding(.horizontal, 7)
-                .frame(minHeight: 36)
+                .padding(.bottom, 3)
+                .animation(Motion.quick, value: model.canSend)
             }
-            // APP-504: in with a small bounce, out critically damped; Reduce Motion cross-fades
-            .animation(reduceMotion ? .easeOut(duration: 0.15)
-                       : .spring(duration: 0.35, bounce: model.shownComposerQuote == nil ? 0 : 0.15),
-                       value: model.shownComposerQuote)
-            .ferbGlass(in: RoundedRectangle(cornerRadius: 12))          // APP-785: the even heavy smear
-            .overlay {
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(.white.opacity(composerFocused ? 0.065 : 0.04))
-                    .allowsHitTesting(false)
-            }
+            .padding(.horizontal, 6)
+            .frame(minHeight: 36)
         }
     }
 
@@ -250,13 +348,13 @@ struct ChatBodyView: View {
         VStack(spacing: 0) {
             if let shown = model.shownHeldPaste { ShownPasteView(paste: shown, model: model) }
             ScrollView(.horizontal) {
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     ForEach(model.session.attachments, id: \.self) { url in
                         ComposerAttachmentCard(url: url, model: model)
                     }
                     ForEach(model.receivingFiles) { file in ReceivingFileCard(file: file, model: model) }
                     ForEach(model.heldPastes) { paste in HeldPasteCard(paste: paste, model: model) }
-                }.padding(8)
+                }.padding(Space.s)
             }
             .scrollIndicators(.hidden)
             .frame(height: 100)
@@ -264,83 +362,106 @@ struct ChatBodyView: View {
         .frame(height: model.attachmentStripHeight)
     }
 
+    /// The listening panel (cards.voice, voice.notch; VOICE.md): the voice as Silk across the panel, drawn from the
+    /// microphone and still in silence; the words so far under it, the newest white (a long dictation drops its start,
+    /// never its end); Type instead, and Done, which becomes its own progress while the last words are written.
     private var listening: some View {
-        VStack(spacing: 9) {
-            VoiceLight(meter: model.voiceMeter)
-            // The newest words stay in view: a long dictation drops its start from the preview, never its end.
-            Text(model.voiceFinishing ? "Finishing…" : (model.voiceTranscript.isEmpty ? "Listening…" : model.voiceTranscript))
-                .font(.system(size: 12)).foregroundStyle(Palette.secondary).lineLimit(3).truncationMode(.head)
-            HStack {
-                Button { model.edit() } label: { Image(systemName: "keyboard") }
-                    .buttonStyle(FerbButtonStyle(quiet: true))
-                    .help("Type instead").accessibilityLabel("Type instead")
-                Spacer()
+        VStack(alignment: .leading, spacing: Space.m) {
+            ListeningSilk(listening: model.voiceSignal, height: 46)
+                .padding(.horizontal, 34)
+                .opacity(model.voiceFinishing ? 0.5 : 1)
+                .animation(Motion.quick, value: model.voiceFinishing)
+            HeardText(words: model.heardWords)
+            HStack(spacing: Space.s) {
                 if model.voiceIsHeld {
-                    Text("Release ⌘⌥ to finish").font(.system(size: 11)).foregroundStyle(Palette.secondary)
+                    Text("Release ⌘⌥ to finish").ink(.caption, .dim)
                 }
-                Button(action: model.finishVoice) { Image(systemName: "stop.fill") }
-                    .buttonStyle(FerbButtonStyle(primary: true))
-                    .disabled(model.voiceFinishing)
-                    .help("Finish dictation").accessibilityLabel("Finish dictation")
+                Spacer(minLength: 0)
+                Button { model.edit() } label: { Label("Type instead", systemImage: "keyboard") }
+                    .buttonStyle(.ferb(.quiet, compact: true))
+                    .opacity(model.voiceFinishing ? 0.4 : 1)
+                ActionButton("Done", phase: model.voiceFinishing ? .working("Finishing") : .idle, rank: .primary,
+                             compact: true, action: model.finishVoice)
+                    .accessibilityLabel("Finish dictation")
             }
         }
+        .padding(.vertical, Space.xs)
     }
 
     private var sources: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.m) {
             HStack {
                 SectionCaption(text: "Attached context")
                 Spacer()
-                Button("Done", action: model.toggleSources).buttonStyle(FerbButtonStyle(quiet: true))
+                Button("Done", action: model.toggleSources).buttonStyle(.ferb(.quiet, compact: true))
             }
             ScrollView {
-                VStack(spacing: 8) {
+                VStack(spacing: Space.s) {
                     ForEach(model.session.attachments, id: \.self) { url in
-                        HStack(spacing: 8) {
+                        HStack(spacing: Space.s) {
                             Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
                                 .resizable().scaledToFit().frame(width: 20, height: 24)
-                            Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                            Text(url.lastPathComponent).ink(.note).lineLimit(1).truncationMode(.middle)
                             Spacer(minLength: 0)
-                            Button { model.removeAttachment(url) } label: {
-                                Image(systemName: "xmark").font(.system(size: 10)).frame(width: 26, height: 26)
-                            }.buttonStyle(.plain).accessibilityLabel("Remove \(url.lastPathComponent)")
-                        }.font(.system(size: 12))
+                            IconButton("xmark", label: "Remove \(url.lastPathComponent)", size: 22) {
+                                model.removeAttachment(url)
+                            }
+                        }
                     }
                 }
             }
             HStack {
-                Button("Add files…", action: model.chooseFiles).buttonStyle(FerbButtonStyle())
+                Button("Add files…", action: model.chooseFiles).buttonStyle(.ferb(.regular, compact: true))
                 Spacer()
-                Text("Files are shared when you submit").font(.system(size: 10)).foregroundStyle(Palette.secondary)
+                Text("Files are shared when you submit").ink(.micro, .faint)
             }
         }
     }
 }
 
-/// The work row under the chat: "N active tasks", the round pictures and View tasks; no time (APP-1156). The spinner
-/// turns only while work runs; a loop kept between its rounds is standing work (L31); a paused task is counted apart,
-/// with the pause glyph when nothing runs (APP-901).
-struct WorkRowView: View {
-    @ObservedObject var model: NotchModel
-
+/// The composer's own surface (APP-785: the even heavy smear behind it, with the kit's fill on it, one step lighter
+/// while it has the keyboard). Under a question's band the dock draws it.
+/// A day's first page on its way (re.notch.days, "Loading a day"): two slips' shapes, breathing.
+private struct DayLoading: View {
     var body: some View {
-        HStack(spacing: 8) {
-            if model.hasRunningWork { ProgressView().controlSize(.mini) }
-            else if model.pausedTaskCount > 0 { PausedGlyph(size: 13) }
-            Text(model.workRowText).font(.system(size: 11)).foregroundStyle(Palette.secondary)
-            if model.hasRunningWork || model.pausedTaskCount > 0 { TaskActivityBubble(model: model) }
-            Spacer()
-            Button("View tasks", action: model.toggleTasks)
-                .buttonStyle(.plain).font(.system(size: 11))
+        VStack(alignment: .leading, spacing: Space.m) {
+            HStack { Spacer(); Skeleton(width: 220, height: 30, radius: Radius.surface) }
+            VStack(alignment: .leading, spacing: Space.s) {
+                HStack {
+                    Skeleton(width: 150, height: 11)
+                    Spacer()
+                    Skeleton(width: 40, height: 9)
+                }
+                Skeleton(width: 260, height: 9)
+                Skeleton(width: 190, height: 9)
+            }
+            .card()
         }
     }
 }
 
-/// Insomnia mode is on (APP-980): the daemon's line and the owner's End, as the work row is drawn.
-/// FERB's alerts as a toast over the chat's foot (APP-1105, APP-1109): the newest one rises in, its words, "N alerts"
-/// and × on its first line; it leaves by itself after six seconds in front of the owner (put away on every device)
-/// unless it needs him, and waits while the pointer is on it or the stack is open. "N alerts" opens the stack: every
-/// waiting alert, each with its own ×; clicking it again closes it.
+/// The work row under the chat (re.notch.watch): "N active tasks", the round pictures and View tasks; no time
+/// (APP-1156, APP-1158). The spinner turns only while work runs; a loop kept between its rounds is standing work (L31);
+/// a paused task is counted apart, with the pause mark when nothing runs (APP-901).
+struct WorkRowView: View {
+    @ObservedObject var model: NotchModel
+
+    var body: some View {
+        HStack(spacing: Space.s) {
+            if model.hasRunningWork { Spinner(size: 10, color: Tone.textDim) }
+            else if model.pausedTaskCount > 0 { PausedGlyph(size: 13) }
+            Text(model.workRowText).ink(.caption, .dim).lineLimit(1)
+            if model.hasRunningWork || model.pausedTaskCount > 0 { TaskActivityBubble(model: model) }
+            Spacer()
+            Button("View tasks", action: model.toggleTasks).buttonStyle(.ferb(.quiet, compact: true))
+        }
+    }
+}
+
+/// FERB's alerts as a toast over the chat's foot (APP-1105, APP-1109; the kit's AlertToast): the newest one rises in,
+/// the amber lamp, its words, "N alerts" and × on its first line; it leaves by itself after six seconds in front of the
+/// owner (put away on every device) unless it needs him, and waits while the pointer is on it or the stack is open.
+/// "N alerts" opens the stack: every waiting alert, each with its own ×; clicking it again closes it.
 struct AlertToastView: View {
     @ObservedObject var model: NotchModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -348,7 +469,7 @@ struct AlertToastView: View {
 
     var body: some View {
         let alerts = model.alerts
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.s) {
             if model.alertsExpanded {
                 ForEach(alerts.dropLast()) { alert in row(alert, count: nil) }
             }
@@ -356,12 +477,12 @@ struct AlertToastView: View {
                 row(newest, count: alerts.count > 1 ? alerts.count : nil)
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 8)
+        .padding(.leading, Space.m).padding(.trailing, 6).padding(.vertical, Space.s)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(white: 0.16).opacity(0.96), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+        .background(Tone.floating, in: Radius.shape(Radius.surface))
+        .shadow(color: .black.opacity(0.4), radius: 14, y: 6)
         .padding(.horizontal, 2).padding(.bottom, 6)
-        .onHover { hovering = $0 }
+        .ferbHover(label: "toast") { hovering = $0 }
         .opacity(alerts.isEmpty ? 0 : 1)
         .offset(y: alerts.isEmpty ? (reduceMotion ? 0 : 14) : 0)
         .allowsHitTesting(!alerts.isEmpty)
@@ -378,69 +499,158 @@ struct AlertToastView: View {
         "\(OwnerAlerts.toast(model.alerts)?.id ?? "")|\(model.bodyVisible)|\(model.alertsExpanded)|\(hovering)"
     }
 
-    /// One alert: the mark, its words, then (on the newest, with more waiting) the count, and ×, on its first line.
+    /// One alert: the lamp, its words, then (on the newest, with more waiting) the count, and ×, on its first line.
     private func row(_ alert: OwnerAlert, count: Int?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Image(systemName: "exclamationmark.circle").font(.system(size: 11)).foregroundStyle(Palette.amber)
+        HStack(alignment: .center, spacing: Space.s) {
+            // amber for a warning; FERB's own news about itself (an update, FERB.app's "update-" family by its id)
+            // carries the owner's blue (cards.update)
+            LampDot(alert.id.hasPrefix("update-") && !alert.id.hasPrefix("update-ask-") ? Lamp.blue : Lamp.amber,
+                    size: 7, glow: true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(alert.text)
-                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.88))
+                    .ink(.note)
                     .lineLimit(model.alertsExpanded ? 4 : 2).truncationMode(.tail)
                     .help(alert.text).textSelection(.enabled)
                 if alert.card?.page == "phone" {
                     Button(alert.card?.line ?? PhoneWords.openPhoneSettings) { model.onOpenPhone?() }
-                        .buttonStyle(.plain).font(.system(size: 11, weight: .medium))
+                        .buttonStyle(.ferb(.regular, compact: true))
+                }
+                if alert.id == XPCCutover.notFERBAlertID, let site = URL(string: AccountSite.base.absoluteString + "/#download") {
+                    // MAC-25 (APP-1165): installing FERB again fixes it: its download, one click away
+                    Button("Download FERB…") { NSWorkspace.shared.open(site) }.buttonStyle(.ferb(.regular, compact: true))
+                }
+                if alert.id.hasPrefix(UpdatePlan.installFailedID) {
+                    // MAC-12 (APP-1165): the update FERB couldn't install, offered once more
+                    FixButtons(buttons: [FixButton(id: "update", label: FixWords.tryAgain, act: .installUpdate)],
+                               key: "alert|" + alert.id, model: model, fills: false)
                 }
             }
-            Spacer(minLength: 4)
+            Spacer(minLength: Space.xs)
             if let count {
                 Button { model.alertsExpanded.toggle() } label: {
+                    // the checklist's chevron: right, turning down as the stack opens (cards.toast)
                     HStack(spacing: 3) {
                         Text("\(count) alerts")
-                        Image(systemName: model.alertsExpanded ? "chevron.down" : "chevron.up").font(.system(size: 8, weight: .semibold))
+                        Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold))
+                            .rotationEffect(.degrees(model.alertsExpanded ? 90 : 0))
                     }
-                    .font(.system(size: 11)).foregroundStyle(Palette.secondary)
-                    .padding(.horizontal, 7).padding(.vertical, 2)
-                    .background(.white.opacity(0.08), in: Capsule())
+                    .font(.system(size: 10, weight: .medium)).monospacedDigit()
+                    .foregroundStyle(Tone.textDim)
+                    .padding(.horizontal, 6).frame(minHeight: 16)
+                    .background(Tone.fill1, in: Capsule())
                 }
                 .buttonStyle(.plain)
+                .pointingHand("button")
                 .accessibilityLabel(model.alertsExpanded ? "Show fewer alerts" : "Show all \(count) alerts")
             }
-            Button { model.dismissAlert(alert.id) } label: {
-                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).frame(width: 16, height: 16)
-            }
-            .buttonStyle(.plain).foregroundStyle(Palette.secondary)
-            .help("Dismiss").accessibilityLabel("Dismiss")
+            IconButton("xmark", label: "Dismiss", size: 20) { model.dismissAlert(alert.id) }
         }
         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
     }
 }
 
+/// Insomnia mode is on (APP-980; cards.insomnia, "Line in the notch"): the daemon's line and the owner's End, as the
+/// work row is drawn.
 struct InsomniaLineView: View {
     @ObservedObject var model: NotchModel
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(model.insomniaLine)
-                .font(.system(size: 11)).foregroundStyle(Palette.secondary)
+        // End while a task runs asks first, in the line's place (APP-1168)
+        if model.askingFirst == .endInsomnia {
+            AskFirst(NotchAsk.endInsomnia) { model.answerAsk($0) }
+        } else {
+            line
+        }
+    }
+
+    private var line: some View {
+        HStack(spacing: Space.s) {
+            // the mode named by its glyph (cards.insomnia, "Line in the notch")
+            Image(systemName: "lock.display").font(.system(size: 10, weight: .medium)).foregroundStyle(Tone.textDim)
+            Text(model.insomniaLine).ink(.caption, .dim)
                 .lineLimit(1).truncationMode(.tail)
-            Spacer(minLength: 4)
-            Button(InsomniaWords.end, action: model.endInsomnia)
-                .buttonStyle(.plain).font(.system(size: 11))
+            Spacer(minLength: Space.xs)
+            if model.insomniaAsksOK {       // APP-1162: macOS waits for his OK to FERB's helper
+                Button(InsomniaWords.openLoginItems, action: model.openLoginItemsForInsomnia)
+                    .buttonStyle(.ferb(.quiet, compact: true))
+            }
+            Button(InsomniaWords.end, action: model.askEndInsomnia).buttonStyle(.ferb(.quiet, compact: true))
         }
     }
 }
 
-/// "ferb." with its status dot (APP-564), the header's title in the notch and in the window.
+/// What the notch asks before something hard to undo the owner pressed (APP-1168), with its words.
+enum NotchAsk: Equatable {
+    case endTemporary
+    case endInsomnia
+
+    var question: String {
+        switch self {
+        case .endTemporary: return "End this temporary chat? Its messages won’t be kept."
+        case .endInsomnia: return "Turn off Keep my Mac working? A task is still running, and it can’t go on while your Mac sleeps."
+        }
+    }
+    var keep: String {
+        switch self {
+        case .endTemporary: return "Keep chatting"
+        case .endInsomnia: return "Keep it on"
+        }
+    }
+    var act: String {
+        switch self {
+        case .endTemporary: return "End chat"
+        case .endInsomnia: return "Turn off"
+        }
+    }
+}
+
+/// The notch's question before something hard to undo (the owner, 2026-12-03, APP-1168), in place of the line it is
+/// about: the kit's ConfirmSheet made to fit the notch, as the memory card's Forget asks. What goes in a line or two; the
+/// safe answer first, the act second and red; no key answers it.
+struct AskFirst: View {
+    let ask: NotchAsk
+    let answer: (Bool) -> Void
+
+    init(_ ask: NotchAsk, answer: @escaping (Bool) -> Void) {
+        self.ask = ask
+        self.answer = answer
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(ask.question).ink(.label).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                Button(ask.keep) { answer(false) }.buttonStyle(.ferb(.regular, compact: true))
+                Button(ask.act) { answer(true) }.buttonStyle(.ferb(.destructive, compact: true))
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .contain)
+        .transition(.opacity)
+    }
+}
+
+/// "ferb." with its lamp (APP-564; the kit's Wordmark), the header's title in the notch and in the window: the lamp
+/// breathes amber while FERB works, holds amber while it needs the owner, green when done.
 struct ChatTitle: View {
     @ObservedObject var model: NotchModel
 
     var body: some View {
-        Text("ferb\(Text(".").foregroundColor(model.indicatorPhase == .ready ? .white : Palette.taskColor(model.indicatorPhase)))")
-            .font(.system(size: 12, weight: .semibold)).tracking(-0.4)
+        Wordmark(mood: mood, size: 14)
             .accessibilityLabel("FERB")
             .accessibilityValue(statusLabel)
             .help(statusLabel)
+    }
+
+    private var mood: Mood {
+        switch model.indicatorPhase {
+        case .working: return .working
+        case .attention: return .asks
+        case .result: return .done
+        case .listening: return .listening
+        default: return .ready
+        }
     }
 
     private var statusLabel: String {

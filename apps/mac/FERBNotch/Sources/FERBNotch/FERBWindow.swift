@@ -1,32 +1,107 @@
 import AppKit
 import SwiftUI
 import NotchCore
+import FerbKit
 
-/// One sidebar route, derived from the existing menu/deep-link selection.
-enum FERBWindowDestination: Hashable {
-    case section(FERBSection)
-    case settings(SettingsTab)
+/// A page one step inside a Settings tab: the tab's card row with a chevron leads here, and the way back is at its top.
+/// Never two steps in (the redesign's Settings rule). Each tab's own file names its pages (`SettingsInside.account`…).
+struct SettingsInside: Hashable, Identifiable {
+    let id: String
+    /// Its name, beside the way back.
+    let title: String
+    init(_ id: String, _ title: String) {
+        self.id = id
+        self.title = title
+    }
+}
+
+/// Where FERB's window is: one of its five places, and in Settings a tab and the page one step inside it.
+struct WindowPlace: Hashable {
+    var section: FERBSection
+    var tab: SettingsTab = .inPlace
+    var inside: SettingsInside?
+
+    static func settings(_ tab: SettingsTab = .inPlace, inside: SettingsInside? = nil) -> WindowPlace {
+        WindowPlace(section: .settings, tab: tab, inside: inside)
+    }
+
+    /// The window's places before the redesign (T-1369), by their old names, so a route or a value saved by an older
+    /// FERB lands where that thing lives now (STORE-403): Tasks → Today, Schedules & Reminders → Week ahead, Noticed →
+    /// Memory, and the thirteen Settings pages → their tab, one step in where they moved (Account → General,
+    /// Stored data → Data, Advanced → About). Nil for a name FERB never had.
+    static func legacy(_ name: String) -> WindowPlace? {
+        switch name {
+        case "tasks", "Tasks": return WindowPlace(section: .today)
+        case "schedules", "Schedules & Reminders": return WindowPlace(section: .week)
+        case "noticed", "Noticed", "memory", "Memory": return WindowPlace(section: .memory)
+        case "settings", "Settings": return .settings()
+        case "account", "Account": return .settings(.general, inside: .account)
+        case "general", "General": return .settings(.general)
+        case "notch", "Notch & Shortcuts": return .settings(.notch)
+        case "notifications", "Sounds & Notifications": return .settings(.sound)
+        case "ai", "Thinking", "AI": return .settings(.ai)
+        case "browsers", "Browsers": return .settings(.browsers)
+        case "permissions", "Permissions": return .settings(.permissions)
+        case "phone", "Phone": return .settings(.phone)
+        case "privacy", "Privacy", "data", "Data": return .settings(.data)
+        case "stored", "Stored data": return .settings(.data, inside: .everythingStored)
+        case "advanced", "Advanced": return .settings(.about, inside: .advanced)
+        case "about", "About": return .settings(.about)
+        default: return nil
+        }
+    }
+}
+
+extension SettingsInside {
+    /// General › Account (the FERB account on this Mac, APP-1138).
+    static let account = SettingsInside("account", "Account")
+    /// Data › Everything FERB stores (the stored-data viewer, STORE-422).
+    static let everythingStored = SettingsInside("stored", "Everything FERB stores")
+    /// About › Advanced (checking FERB, diagnostics, logs and uninstalling).
+    static let advanced = SettingsInside("advanced", "Advanced")
+}
+
+/// A request opened from Today or History: its task, and the place the way back returns to.
+struct OpenedRequest: Hashable {
+    let taskID: String
+    let from: FERBSection
 }
 
 @MainActor
 final class FERBWindowSelection: ObservableObject {
-    @Published var section: FERBSection? = .tasks
-    @Published var settingsTab: SettingsTab = .general
+    /// The window opens on Today (the redesign: status is a place).
+    @Published var section: FERBSection? = .today {
+        didSet { if section != oldValue { opened = nil } }
+    }
+    /// Settings opens on In place, which answers whether everything FERB needs is here.
+    @Published var settingsTab: SettingsTab = .inPlace {
+        didSet { if settingsTab != oldValue { inside = nil } }
+    }
+    /// The page one step inside the tab; nil on the tab itself.
+    @Published var inside: SettingsInside?
+    /// A request opened from Today or History; nil on the place itself.
+    @Published var opened: OpenedRequest?
 
-    var destination: FERBWindowDestination? {
-        get { section == .settings ? .settings(settingsTab) : .section(section ?? .tasks) }
+    var place: WindowPlace {
+        get { WindowPlace(section: section ?? .today, tab: settingsTab, inside: section == .settings ? inside : nil) }
         set {
-            guard let newValue else { return }
-            switch newValue {
-            case .section(let next): section = next
-            case .settings(let tab):
-                settingsTab = tab
-                section = .settings
+            section = newValue.section
+            if newValue.section == .settings {
+                settingsTab = newValue.tab
+                inside = newValue.inside
             }
         }
     }
 
-    var title: String { section == .settings ? settingsTab.title : (section ?? .tasks).title }
+    /// Opens a page one step inside the current tab.
+    func open(_ page: SettingsInside) { inside = page }
+    /// Back to the tab from a page inside it.
+    func back() { inside = nil }
+
+    var title: String {
+        guard section == .settings else { return (section ?? .today).title }
+        return inside?.title ?? settingsTab.title
+    }
 }
 
 /// `setup.uninstall_browser_files`' answer (DMN-598) as Uninstall shows it: a line per file removed or refused, and
@@ -61,8 +136,10 @@ struct BrowserFilesRemoval: Equatable {
 struct FERBAppActions {
     let feedback: SoundFeedback
     let cursor: CursorController
+    /// The notch's model: the window's sidebar foot says what FERB is doing from it (nil in a test).
+    var notch: NotchModel?
     var setHoverEnabled: ((Bool) -> Void)?
-    /// Settings → Keyboard & voice records the owner's shortcut to open FERB here (D24).
+    /// Settings → Notch records the owner's shortcut to open FERB here (D24).
     var hotKeys: HotKeyCenter?
     var correctMemory: ((String) -> Void)?
     var appVersion: String? = NotchModel.appVersion
@@ -70,7 +147,7 @@ struct FERBAppActions {
     var setup: SetupModel?
     /// Settings → General → Replay intro: the first-run intro's every beat again (kb area app).
     var replayIntro: (() -> Void)?
-    /// Settings → Account (APP-1138): the owner's FERB account; nil in a development build that sets nothing up.
+    /// Settings → General → Account (APP-1138): the owner's FERB account; nil in a development build that sets nothing up.
     var account: AccountSession?
     /// Runs FERB.app's own `ferb` with these arguments (plan C's runner, one at a time): each output line, then the exit
     /// status. False when another run is under way.
@@ -85,9 +162,9 @@ struct FERBAppActions {
     /// Plan F's: Settings → General → Startup.
     var loginItems: LoginItemController?
     var updates: UpdateCoordinator?
-    /// Settings → Stored data deleted a turn (STORE-424): the chat this app holds drops it (its request id).
+    /// Settings → Data → Everything FERB stores deleted a turn (STORE-424): the chat this app holds drops it (its request id).
     var turnDeleted: ((String) -> Void)?
-    /// Settings → Stored data → Start a fresh conversation (STORE-425): nil when done, else why not.
+    /// Settings → Data → Start a fresh conversation (STORE-425): nil when done, else why not.
     var freshConversation: (() async -> String?)?
     /// Settings → Phone reaches the phone link's helper through this: the daemon's connection, which relays the
     /// `phone.link_status`, `phone.pair_*` and `phone.relay_*` calls to the helper (S4, T-1204); nil: no phone link
@@ -99,8 +176,12 @@ struct FERBAppActions {
     /// How many tasks run now: Turn FERB off asks first when any does.
     var runningTasks: @MainActor () -> Int = { 0 }
     var logsDirectory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ferb/logs", isDirectory: true)
+    /// MAC-13 (APP-1165): FERB's own row in Notifications, not the general pane.
     var openNotificationSettings: () -> Void = {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.notifications") { NSWorkspace.shared.open(url) }
+        let id = Bundle.main.bundleIdentifier ?? "com.ferb.FERB"
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=" + id) {
+            NSWorkspace.shared.open(url)
+        }
     }
 }
 
@@ -118,9 +199,8 @@ final class FERBWindowController: NSObject, NSWindowDelegate {
         self.actions = actions
     }
 
-    func select(_ section: FERBSection, tab: SettingsTab? = nil) {
-        selection.section = section
-        if let tab { selection.settingsTab = tab }
+    func select(_ place: WindowPlace) {
+        selection.place = place
     }
 
     /// The Memory page, filtered to one import's source when given (a memory import notice's page card).
@@ -130,8 +210,18 @@ final class FERBWindowController: NSObject, NSWindowDelegate {
         Task { await store.loadMemory() }
     }
 
-    func show(_ section: FERBSection, tab: SettingsTab? = nil) {
-        select(section, tab: tab)
+    /// One of the five places; Settings opens on In place.
+    func show(_ section: FERBSection) {
+        show(section == .settings ? .settings() : WindowPlace(section: section))
+    }
+
+    /// A Settings tab, or a page one step inside it.
+    func show(_ tab: SettingsTab, inside: SettingsInside? = nil) {
+        show(.settings(tab, inside: inside))
+    }
+
+    func show(_ place: WindowPlace) {
+        select(place)
         store.memoryReview.opened()        // MEM-485: the owner opened FERB's window
         if window == nil {
             let created = FERBAppWindow(contentRect: NSRect(x: 0, y: 0, width: 1020, height: 760),
@@ -165,6 +255,8 @@ final class FERBWindowController: NSObject, NSWindowDelegate {
     }
 }
 
+/// FERB's window (T-1369, the redesign): black glass like the notch, a sidebar of five places on the same sheet of glass
+/// with no line between it and the page (APP-632), FERB's status at the sidebar's foot, and the page beside it.
 struct FERBWindowView: View {
     @ObservedObject var store: FERBWindowStore
     @ObservedObject var selection: FERBWindowSelection
@@ -173,121 +265,238 @@ struct FERBWindowView: View {
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-            VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 7) {
-                    Text(selection.title).font(.system(size: 27, weight: .semibold)).tracking(-0.7)
-                    Text(subtitle).font(.system(size: 13)).foregroundStyle(.white.opacity(0.70))
-                }
-                .padding(.horizontal, 30).padding(.top, 55).padding(.bottom, 26)
-                if store.problem != nil || store.note != nil {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if let problem = store.problem {
-                            Label(problem, systemImage: "exclamationmark.circle")
-                                .foregroundStyle(.red).textSelection(.enabled)
-                        }
-                        if let note = store.note { Text(note).foregroundStyle(.secondary).textSelection(.enabled) }
-                    }
-                    .padding(.horizontal, 30).padding(.bottom, 16)
-                }
-                page
-                    .scrollContentBackground(.hidden)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // a place arriving rises into place while the last one fades out faster (re.window.frame, WindowPlacesParts)
+            ZStack(alignment: .topLeading) {
+                page.id(selection.section).transition(.placeArrives)
             }
+            .animation(Motion.enter, value: selection.section)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .task(id: selection.section) { await store.refresh(selection.section ?? .tasks) }
+            .task(id: selection.section) { await store.refresh(selection.section ?? .today) }
         }
         .frame(minWidth: 880, minHeight: 620)
-        .font(.system(size: 13))
-        .buttonStyle(SetupActionStyle())
-        .foregroundStyle(.white.opacity(0.92))
-        .background {
-            SetupGlass()
-                .overlay(LinearGradient(stops: [
-                    .init(color: .black.opacity(0.94), location: 0),
-                    .init(color: .black.opacity(0.66), location: 0.38),
-                    .init(color: .black.opacity(0.30), location: 1)
-                ], startPoint: .top, endPoint: .bottom))
-                .overlay(alignment: .leading) {
-                    HStack(spacing: 0) {
-                        Color.black.opacity(0.60).frame(width: 174)
-                        LinearGradient(colors: [.black.opacity(0.60), .clear],
-                                       startPoint: .leading, endPoint: .trailing).frame(width: 120)
-                    }.allowsHitTesting(false)
-                }
-        }
+        .font(Ink.body.font)
+        .foregroundStyle(Tone.text)
+        .background { WindowGlass() }
+        // Settings' models for the window's life, its questions over the whole window, its tabs' lamps (SettingsInPlace.swift)
+        .settingsHost(store: store, actions: actions)
+        .environment(\.colorScheme, .dark)
         .preferredColorScheme(.dark)
         .ignoresSafeArea(.container, edges: .top)
     }
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 1) {
-                Text("ferb").font(.system(size: 28, weight: .semibold)).tracking(-1.2)
-                Text(".").font(.system(size: 30, weight: .bold)).foregroundStyle(.orange)
+            Color.clear.frame(height: 52)                          // room for the window's own traffic lights
+            ScrollView(showsIndicators: false) {
+                // the five places, their hover, press and sliding light, and the lamps (WindowPlacesParts.swift)
+                PlacesList(store: store, selection: selection, notch: actions.notch)
+                    .padding(.horizontal, Space.m)
+                    .padding(.bottom, Space.l)
             }
-            .padding(.horizontal, 22).padding(.top, 53).padding(.bottom, 26)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(FERBSection.allCases.filter { $0 != .settings }) { section in
-                        sidebarButton(section.title, symbol: section.symbol, destination: .section(section))
-                    }
-                    settingsGroup("Experience", tabs: [.general, .notch, .notifications])
-                    settingsGroup("Connections", tabs: [.account, .ai, .browsers, .permissions, .phone])
-                    settingsGroup("Manage FERB", tabs: [.privacy, .data, .stored, .advanced, .about])
-                }.padding(.horizontal, 12).padding(.bottom, 24)
-            }.scrollIndicators(.automatic)
+            Spacer(minLength: 0)
+            SidebarFoot(notch: actions.notch).padding(.horizontal, 18).padding(.bottom, 18)
         }
         .frame(width: 224)
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
-    private func settingsGroup(_ title: String, tabs: [SettingsTab]) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title.uppercased()).font(.system(size: 9, weight: .semibold)).tracking(1.5)
-                .foregroundStyle(.white.opacity(0.55)).padding(.horizontal, 13)
-                .padding(.top, 17).padding(.bottom, 6)
-            ForEach(tabs) { tab in
-                sidebarButton(tab.title, symbol: tab.symbol, destination: .settings(tab))
-            }
-        }
-    }
-
-    private func sidebarButton(_ title: String, symbol: String, destination: FERBWindowDestination) -> some View {
-        let selected = selection.destination == destination
-        return Button { selection.destination = destination } label: {
-            HStack(spacing: 11) {
-                Image(systemName: symbol).font(.system(size: 14, weight: .regular)).frame(width: 19)
-                    .foregroundStyle(.white.opacity(selected ? 0.9 : 0.4))
-                Text(title).font(.system(size: 12, weight: selected ? .semibold : .medium))
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 13).frame(minHeight: 37)
-            .foregroundStyle(.white.opacity(selected ? 0.95 : 0.61))
-            .background(.white.opacity(selected ? 0.09 : 0), in: RoundedRectangle(cornerRadius: 10))
-            .contentShape(RoundedRectangle(cornerRadius: 10))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-    }
-
-    private var subtitle: String {
-        switch selection.section ?? .tasks {
-        case .tasks: return "What FERB is working on, and what’s done."
-        case .schedules: return "The things you want to happen, right on time."
-        case .noticed: return "The little things FERB picked up along the way."
-        case .memory: return "What FERB knows about you. Yours to change."
-        case .settings: return selection.settingsTab.subtitle
-        }
-    }
-
     @ViewBuilder private var page: some View {
-        switch selection.section ?? .tasks {
-        case .tasks: TasksPage(store: store)
-        case .schedules: SchedulesPage(store: store)
-        case .noticed: NoticedPage(store: store)
-        case .memory: MemoryPage(store: store, correctMemory: actions.correctMemory)
-        case .settings: SettingsView(store: store, selection: selection, actions: actions)
+        switch selection.section ?? .today {
+        case .today: TodayPage(store: store, selection: selection, actions: actions)
+        case .history: HistoryPage(store: store, selection: selection, actions: actions)
+        case .week: WeekAheadPage(store: store, selection: selection, actions: actions)
+        case .memory: MemoryPlacePage(store: store, selection: selection, actions: actions)
+        case .settings: SettingsFrame(store: store, selection: selection, actions: actions)
+        }
+    }
+}
+
+/// The window's glass: FERB's own behind-window frost (progressive, APP-785) under the design kit's ink, lighter toward
+/// the page so pages are readable (APP-631), the page side one step lighter with no edge (APP-632). With Reduce
+/// Transparency it is solid ink, as the kit's Frost is.
+struct WindowGlass: View {
+    @Environment(\.accessibilityReduceTransparency) private var solid
+
+    var body: some View {
+        ZStack {
+            if solid {
+                Tone.ink1
+            } else {
+                SetupGlass()
+                LinearGradient(stops: [.init(color: Tone.ink1.opacity(0.80), location: 0),
+                                       .init(color: Tone.ink1.opacity(0.66), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+            LinearGradient(stops: [.init(color: .clear, location: 0.12), .init(color: Tone.text.opacity(0.035), location: 0.34)],
+                           startPoint: .leading, endPoint: .trailing)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+/// The sidebar's foot: FERB's mark and what it is doing, in two short lines, from the same state the menu bar shows
+/// (MenuBarState). Without the notch (a test) it says nothing.
+struct SidebarFoot: View {
+    let notch: NotchModel?
+
+    var body: some View {
+        if let notch { Live(model: notch) }
+    }
+
+    private struct Live: View {
+        @ObservedObject var model: NotchModel
+        var body: some View {
+            let foot = WindowFoot(state: model.menuBarState, running: model.runningTasks.count,
+                                  questions: model.pendingApprovals.count)
+            SidebarStatus(foot.mood, foot.line, foot.detail)
+                .animation(Motion.quick, value: foot)
+                .accessibilityElement(children: .combine)
+            if model.menuBarState == .notRunning {
+                // MAC-5 (APP-1165): when it doesn't come back by itself, the menu's Restart FERB, here
+                FixButtons(buttons: [FixButton(id: "restart", label: FixWords.restart, act: .restart)],
+                           key: "foot|restart", model: model, fills: false)
+            }
+        }
+    }
+}
+
+/// The two lines at the sidebar's foot and the mark's mood, from the menu bar's state and its counts.
+struct WindowFoot: Equatable {
+    let mood: Mood
+    let line: String
+    let detail: String
+
+    init(state: MenuBarState, running: Int, questions: Int) {
+        let working = running == 0 ? "Not working on anything" : (running == 1 ? "Working on 1 task" : "Working on \(running) tasks")
+        let waiting = questions == 0 ? "Nothing is waiting for you"
+            : (questions == 1 ? "1 is waiting for you" : "\(questions) are waiting for you")
+        switch state {
+        case .connecting: (mood, line, detail) = (.paused, MenuBarState.connecting.statusLine, waiting)
+        case .settingUp: (mood, line, detail) = (.paused, MenuBarState.settingUp.statusLine, waiting)
+        case .notRunning: (mood, line, detail) = (.paused, "FERB isn’t answering", "It’s starting again by itself")
+        case .needsYou: (mood, line, detail) = (.asks, working, waiting)
+        case .stopped: (mood, line, detail) = (.paused, Self.head(.stopped), Self.rest(.stopped))
+        case .paused: (mood, line, detail) = (.paused, Self.head(.paused), Self.rest(.paused))
+        case .working: (mood, line, detail) = (.working, working, waiting)
+        case .ready: (mood, line, detail) = (.ready, "Ready", waiting)
+        }
+    }
+
+    /// The menu bar's own words for a state, as the foot's two short lines: "Stopped: tasks are blocked" is "Stopped",
+    /// then "Tasks are blocked", so neither is cut off in the sidebar's width.
+    static func head(_ state: MenuBarState) -> String {
+        String(state.statusLine.split(separator: ":", maxSplits: 1).first ?? "")
+    }
+
+    static func rest(_ state: MenuBarState) -> String {
+        let parts = state.statusLine.split(separator: ":", maxSplits: 1)
+        guard parts.count == 2 else { return "" }
+        let words = parts[1].trimmingCharacters(in: .whitespaces)
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+}
+
+/// A page of the window: its title, one line about it, and its content in a column that stays readable; with `back`,
+/// the way back above the title (a request opened from Today or History). The design kit's `Page` with that one
+/// addition.
+struct PlacePage<Trailing: View, Content: View>: View {
+    let title: String
+    let subtitle: String
+    var back: (title: String, action: () -> Void)?
+    @ViewBuilder var trailing: Trailing
+    @ViewBuilder var content: Content
+
+    init(_ title: String, _ subtitle: String, back: (title: String, action: () -> Void)? = nil,
+         @ViewBuilder trailing: () -> Trailing = { EmptyView() }, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.subtitle = subtitle
+        self.back = back
+        self.trailing = trailing()
+        self.content = content()
+    }
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: Space.xl) {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    if let back {
+                        Button(action: back.action) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "chevron.left").font(.system(size: 9, weight: .bold))
+                                Text(back.title)
+                            }
+                        }
+                        .buttonStyle(.ferb(.quiet, compact: true))
+                        .padding(.leading, -Space.s)
+                    }
+                    HStack(alignment: .firstTextBaseline) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(title).ink(.display)
+                            Text(subtitle).ink(.body, .dim).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: Space.m)
+                        trailing
+                    }
+                }
+                content
+            }
+            .frame(maxWidth: 760, alignment: .leading)
+            .padding(.horizontal, Space.xxl)
+            .padding(.top, 28)
+            .padding(.bottom, Space.xxl)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// Settings in the window: its title, the ten tabs, and the chosen tab's cards; inside a tab, the way back and the
+/// page's name above the page. Every tab fits the window without scrolling; a page inside may scroll.
+struct SettingsFrame: View {
+    @ObservedObject var store: FERBWindowStore
+    @ObservedObject var selection: FERBWindowSelection
+    let actions: FERBAppActions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Settings").ink(.display)
+            SettingsTabs(selection.settingsTab.title, lamps: Set(store.settingsLamps.map(\.title))) { name in
+                if let tab = SettingsTab(title: name) {
+                    withAnimation(Motion.panel) { selection.settingsTab = tab; selection.inside = nil }
+                }
+            }
+            .padding(.top, Space.l)
+            if let inside = selection.inside {
+                BackLink(to: selection.settingsTab.title, title: inside.title) { withAnimation(Motion.move) { selection.back() } }
+                    .padding(.top, Space.l)
+                    .transition(.opacity)
+            }
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    SettingsView(store: store, selection: selection, actions: actions)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, selection.inside == nil ? Space.xl : Space.m)
+                .padding(.bottom, Space.xxl)
+            }
+        }
+        .frame(maxWidth: 700, alignment: .leading)
+        .padding(.horizontal, Space.xxl)
+        .padding(.top, 28)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The window's problem and note lines, where a page shows them: what FERB refused or couldn't reach, in its words, and
+/// the last action's result.
+struct WindowNotes: View {
+    @ObservedObject var store: FERBWindowStore
+    var body: some View {
+        if store.problem != nil || store.note != nil {
+            VStack(alignment: .leading, spacing: Space.s) {
+                if let problem = store.problem { Problem(problem).textSelection(.enabled) }
+                if let note = store.note { Text(note).ink(.note, .dim).textSelection(.enabled) }
+            }
+            .transition(.arrive)
         }
     }
 }

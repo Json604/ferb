@@ -35,6 +35,32 @@ final class TemporaryChatTests: XCTestCase {
         return vm
     }
 
+    /// Ending a temporary chat that holds messages asks first: they aren't kept (APP-1168). Keep chatting leaves it on; End
+    /// chat ends it. An empty one ends at once. The same as Android's.
+    // decision: APP-1168
+    func testEndingATemporaryChatWithMessagesAsksFirst() async {
+        let vm = await opened()
+        await vm.toggleTemporary().value
+        XCTAssertEqual(vm.temporary?.rows, [])
+        // empty: no question
+        await vm.ask(.endTemporary)?.value
+        XCTAssertNil(vm.sheet)
+        XCTAssertNil(vm.temporary)
+        await vm.toggleTemporary().value
+        phone.temporaryReply = "Here's a fresh answer."
+        vm.typed("What is 2+2?")
+        await vm.send().value
+        XCTAssertFalse(vm.temporary?.rows.isEmpty ?? true)
+        XCTAssertNil(vm.ask(.endTemporary))
+        XCTAssertEqual(vm.sheet, .confirming(.endTemporary))
+        vm.show(nil)
+        XCTAssertNotNil(vm.temporary, "Keep chatting leaves it on")
+        vm.ask(.endTemporary)
+        await vm.confirmed(.endTemporary)?.value
+        XCTAssertNil(vm.sheet)
+        XCTAssertNil(vm.temporary, "End chat ends it")
+    }
+
     // decision: PHN-416
     // decision: PHN-837
     func testTheBubbleShowsOnlyTheTemporaryChatAndTheSameBubbleEndsIt() async {

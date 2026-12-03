@@ -21,12 +21,16 @@ public struct SignInButton: View {
     let provider: SignInProvider
     let title: String
     var height: CGFloat = 52
+    /// The redesign's phone.signin: the button pressed becomes its own progress ("Finishing in your browser") with the
+    /// spinner after its words.
+    var phase: ActionPhase = .idle
     var onClick: (() -> Void)?
 
-    public init(provider: SignInProvider, title: String, height: CGFloat = 52, onClick: (() -> Void)? = nil) {
+    public init(provider: SignInProvider, title: String, height: CGFloat = 52, phase: ActionPhase = .idle, onClick: (() -> Void)? = nil) {
         self.provider = provider
         self.title = title
         self.height = height
+        self.phase = phase
         self.onClick = onClick
     }
 
@@ -35,11 +39,25 @@ public struct SignInButton: View {
     public var body: some View {
         let form = onFerb ? SignInForm.light : SignInForm.dark
         let unit = height / 44
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        // the redesign's pill: a capsule, as every button of the phone's
+        let shape = Capsule()
         ZStack {
-            Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(form.words)
-                .multilineTextAlignment(.center).lineLimit(2)
-                .padding(.horizontal, unit * 48)
+            Group {
+                switch phase {
+                case .working(let words):
+                    HStack(spacing: 8) { Text(words); Spin(size: 14, color: form.words) }
+                case .done(let words):
+                    HStack(spacing: 7) { Tick(size: 14, color: form.words); Text(words) }
+                case .failed(let words):
+                    Text(words)
+                case .idle:
+                    Text(title)
+                }
+            }
+            .font(.system(size: 16, weight: .semibold)).foregroundStyle(form.words)
+            .multilineTextAlignment(.center).lineLimit(2)
+            .padding(.horizontal, unit * 48)
+            .animation(KitMotion.quick, value: phase)
             HStack(spacing: 0) {
                 Group {
                     switch provider {
@@ -52,9 +70,10 @@ public struct SignInButton: View {
                 }
                 .frame(width: unit * 20)
                 .accessibilityHidden(true)
+                .opacity(phase == .idle ? 1 : 0)
                 Spacer(minLength: 0)
             }
-            .padding(.leading, unit * 16)
+            .padding(.leading, unit * 20)
         }
         .frame(maxWidth: .infinity, minHeight: height)
         .background {
@@ -62,7 +81,7 @@ public struct SignInButton: View {
             shape.strokeBorder(form.line, lineWidth: 1)
         }
         .contentShape(shape)
-        .pressable(onClick)
+        .pressable(phase == .idle ? onClick : nil)
     }
 }
 

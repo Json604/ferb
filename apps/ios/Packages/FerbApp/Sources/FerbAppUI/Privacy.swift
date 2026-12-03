@@ -48,7 +48,7 @@ struct PrivacyCover: ViewModifier {
                 VStack(spacing: 18) {
                     FerbMark(size: 84)
                     if recording {
-                        Text(L.s("recording_cover")).type(15, .medium, .white).multilineTextAlignment(.center)
+                        Text(L.s("recording_cover")).phone(.body, .white).multilineTextAlignment(.center)
                             .padding(.horizontal, 40)
                     }
                 }

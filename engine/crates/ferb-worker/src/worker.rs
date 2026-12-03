@@ -964,8 +964,8 @@ impl Worker {
                     let retried = self.runs.retrying_of(worker_id);
                     let stall = fmt_g(self.config.stall_s);
                     let summary = match &retried {
-                        Some((runtime, message)) => {
-                            retry_stall_problem(runtime, message, self.config.stall_s, &route)
+                        Some((runtime, _)) => {
+                            retry_stall_problem(runtime, self.config.stall_s, &route)
                         }
                         None => format!(
                             "This attempt stopped responding: the service FERB thinks with showed no sign of life for {stall} s, so FERB stopped it."
@@ -1554,7 +1554,7 @@ impl Worker {
                             self.runs.set_retrying(worker_id, &name, &message);
                         }
                         if let Some(n) = &notice {
-                            n.retrying(host, &message)?; // the owner hears at once, once per outage
+                            n.retrying(host)?; // the owner hears at once, once per outage
                         }
                     }
                     RuntimeEventKind::Compacted => {

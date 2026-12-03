@@ -54,6 +54,10 @@ data class SkyMoment(val epochSeconds: Double, val place: SkyPlace) {
 data class SkyInk(val top: Color, val low: Color) {
     val topIsDark: Boolean get() = top == Color.Black
 
+    /** The quieter ink straight on the sky (Phone.swift `SkyTime.inkDim`): black at 62 % on a bright sky, white at 72 %. */
+    val dim: Color get() = if (low == Color.Black) Color.Black.copy(alpha = 0.62f) else Color.White.copy(alpha = 0.72f)
+    val topDim: Color get() = if (top == Color.Black) Color.Black.copy(alpha = 0.62f) else Color.White.copy(alpha = 0.72f)
+
     companion object {
         /** Mobile.swift SkyInk.init: the threshold is OKLab L 0.68. */
         const val THRESHOLD = 0.68

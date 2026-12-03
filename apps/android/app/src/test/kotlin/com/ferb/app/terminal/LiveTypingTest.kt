@@ -81,4 +81,43 @@ class LiveTypingTest {
         assertEquals(LiveTyping.SENTINEL, field.text.toString())
         assertEquals(4, field.selectionEnd)
     }
+    /**
+     * The owner's report (2026-12-03): in Claude Code he tapped in the middle of the line he was typing, then pressed
+     * Backspace, and the phone and the Mac disagreed. A tap or a caret moved into the middle never moves anything on
+     * the field: the cursor stays at the end, where the Mac's is, so each Backspace is one DEL there and typing goes
+     * there too. The Mac's cursor moves only by the arrow keys, which start the field over.
+     */
+    // decision: PHN-857, PHN-861
+    @Test
+    fun a_caret_moved_into_the_line_never_drifts_from_the_macs() {
+        val d = LiveTyping.DEL
+        val s = LiveTyping.SENTINEL.length
+        // the caret put into the middle of "hello world", then three Backspaces (the keyboard's delete), then XY
+        val moved = run(listOf(TypingStep.Commit("hello world"), TypingStep.Select(s + 5, s + 5), TypingStep.Delete(1),
+            TypingStep.Delete(1), TypingStep.Delete(1), TypingStep.Commit("XY")))
+        assertEquals(listOf(Sent("send", "hello world"), Sent("send", d), Sent("send", d), Sent("send", d), Sent("send", "XY")), moved)
+        // the same with the Backspace key held (each repeat is a key press)
+        val held = run(listOf(TypingStep.Commit("ab"), TypingStep.Select(s, s), TypingStep.Key("DEL"), TypingStep.Key("DEL"),
+            TypingStep.Key("DEL"), TypingStep.Key("DEL")))
+        assertEquals(listOf(Sent("send", "ab"), Sent("send", d), Sent("send", d), Sent("send", d), Sent("send", d)), held)
+        // the left arrow moves the Mac's cursor, then a Backspace deletes there and the field started over
+        val arrow = run(listOf(TypingStep.Commit("abc"), TypingStep.Key("LEFT"), TypingStep.Delete(1), TypingStep.Commit("x")))
+        assertEquals(listOf(Sent("send", "abc"), Sent("send", "\u001b[D"), Sent("send", d), Sent("send", "x")), arrow)
+    }
+
+    /**
+     * The keyboard's swipe left from Backspace selects the last words and deletes them: a selection over the tail is kept,
+     * so the words go as DELs; one reaching into the zero-width spaces is put back at the end (nothing the owner typed
+     * elsewhere is deleted).
+     */
+    // decision: PHN-857, PHN-861
+    @Test
+    fun a_swipe_from_backspace_deletes_the_last_words() {
+        val d = LiveTyping.DEL
+        val s = LiveTyping.SENTINEL.length
+        val swiped = run(listOf(TypingStep.Commit("git status"), TypingStep.Select(s + 4, s + 10), TypingStep.Commit("")))
+        assertEquals(listOf(Sent("send", "git status"), Sent("send", d.repeat(6))), swiped)
+        val all = run(listOf(TypingStep.Commit("git"), TypingStep.Select(0, s + 3), TypingStep.Commit("")))
+        assertEquals(listOf(Sent("send", "git")), all)
+    }
 }

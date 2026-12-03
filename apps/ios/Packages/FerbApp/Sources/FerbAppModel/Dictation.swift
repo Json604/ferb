@@ -1,3 +1,4 @@
+import FerbDesign
 import Foundation
 
 // Speaking to FERB from the phone (kb PHN-603..PHN-605): hold the microphone in the composer and speak; the words appear
@@ -158,8 +159,11 @@ public enum VoiceEvent: Equatable, Sendable {
     case failed(task: Int, noSpeech: Bool, languageMissing: Bool = false, code: Int = 0)
     /// The recogniser takes the sound now (kb PHN-643): until then the owner sees "Getting ready…".
     case ready(task: Int)
-    /// How loud the microphone hears him now, 0...1 (kb PHN-643): drawn as the ring around the microphone.
+    /// How loud the microphone hears him now, 0...1 (kb PHN-643).
     case level(task: Int, Float)
+    /// The microphone's newest 20 ms blocks (loudness and six bands, measured in the audio tap), oldest first: Silk
+    /// draws the last second of them (the redesign's voice shape, VOICE.md).
+    case frames(task: Int, [VoiceFrame])
 }
 
 /// The phone's recogniser (AppleSpeech in FerbAppUI; a fake in tests), on the main actor. Nothing is recorded: the
@@ -202,6 +206,7 @@ public final class Dictation {
 
     private let ready: () -> Void
     private let level: (Float) -> Void
+    private let frames: ([VoiceFrame]) -> Void
 
     public var text: String { capture.text }
     public var running: Bool { !over }
@@ -210,7 +215,9 @@ public final class Dictation {
 
     public init(input: VoiceInput, kind: SpeechKind, words: @escaping (String) -> Void, ended: @escaping (End) -> Void,
                 later: @escaping (TimeInterval, @escaping @MainActor () -> Void) -> (() -> Void),
-                ready: @escaping () -> Void = {}, level: @escaping (Float) -> Void = { _ in }) {
+                ready: @escaping () -> Void = {}, level: @escaping (Float) -> Void = { _ in },
+                frames: @escaping ([VoiceFrame]) -> Void = { _ in }) {
+        self.frames = frames
         self.input = input
         self.kind = kind
         self.words = words
@@ -245,6 +252,9 @@ public final class Dictation {
             return
         case .level(let task, let l):
             if task == capture.task { level(l) }
+            return
+        case .frames(let task, let f):
+            if task == capture.task { frames(f) }
             return
         }
         switch step {

@@ -401,6 +401,37 @@ impl Inner {
             .collect()
     }
 
+    /// APP-1166: the blocker the last call under `task_id` named by its result's structural `code` (a permission macOS
+    /// refused, a browser profile FERB couldn't reach), as recorded; None when its last call named none (an earlier
+    /// blocker may have been lifted since).
+    pub fn last_blocker(&self, task_id: &str) -> Option<Map<String, Value>> {
+        let (tree, p) = ferb_store::spans::tree_where(task_id);
+        let params: Vec<Sql> = p.into_iter().map(Sql::Text).collect();
+        let db = self.db();
+        let last = ferb_orchestrator::sql::rows(
+            db.conn(),
+            &format!(
+                "SELECT output_json AS out FROM spans WHERE kind = 'tool.call' AND {tree} AND output_json IS NOT NULL \
+                 ORDER BY rowid DESC LIMIT 1"
+            ),
+            &params,
+        )
+        .ok()?
+        .first()
+        .and_then(|r| r.get("out"))
+        .and_then(Value::as_str)
+        .and_then(|t| serde_json::from_str::<Value>(t).ok())
+        .and_then(|v| v.as_object().cloned())?;
+        let code = last.get("code").and_then(Value::as_str).unwrap_or("");
+        [
+            "needs_permission",
+            ferb_core::fix::EXTENSION_UNPAIRED,
+            ferb_core::fix::EXTENSION_OFF,
+        ]
+        .contains(&code)
+        .then_some(last)
+    }
+
     /// `spans.payload_outputs(root)` as carried.py reads them.
     pub fn payload_outputs(&self, root: &str) -> Vec<ferb_policy::carried::Output> {
         self.with_spans(|s| s.payload_outputs(root, 0, None).unwrap_or_default())

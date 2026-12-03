@@ -876,9 +876,11 @@ impl<'a> Checks<'a> {
                 .collect()
         };
         let (trash, delete) = (done("trash"), done("delete_permanent"));
+        // HAND-733: every item a call names (fs.delete's paths), not only its target
         let on_want = |r: &&cards::Recorded| {
-            let t = cards::target_path(&r.input);
-            !t.is_empty() && (same(&t, &want) || holds(&t, &want))
+            removed_paths(r)
+                .iter()
+                .any(|t| same(t, &want) || holds(t, &want))
         };
         let asked_kind = if trashed { &trash } else { &delete };
         let other_kind = if trashed { &delete } else { &trash };
@@ -891,8 +893,7 @@ impl<'a> Checks<'a> {
             let elsewhere: Vec<String> = asked_kind
                 .iter()
                 .filter(|r| !on_want(r))
-                .map(|r| cards::target_path(&r.input))
-                .filter(|t| !t.is_empty())
+                .flat_map(removed_paths)
                 .collect();
             if !elsewhere.is_empty() {
                 let mut out = ConditionResult::fact(
@@ -1288,6 +1289,23 @@ pub fn unknown_outcomes(db: &ferb_store::Db, task_id: &str) -> Result<Vec<String
 }
 
 /// Whether the folder `outer` holds `inner` (resolved as `same` resolves).
+/// The items a removing call names: its target's path, and each of `paths` for a tool that takes several (fs.delete,
+/// HAND-733).
+fn removed_paths(r: &&cards::Recorded) -> Vec<String> {
+    let mut out = vec![cards::target_path(&r.input)];
+    if let Some(paths) = r
+        .input
+        .get("args")
+        .and_then(|a| a.get("paths"))
+        .and_then(Value::as_array)
+    {
+        out.extend(paths.iter().filter_map(Value::as_str).map(str::to_string));
+    }
+    out.retain(|p| !p.is_empty());
+    out.dedup();
+    out
+}
+
 fn holds(outer: &str, inner: &str) -> bool {
     let home = std::env::var("HOME").unwrap_or_default();
     let real = |p: &str| ferb_fs::pypath::realpath(&ferb_fs::pypath::expanduser(p, &home));

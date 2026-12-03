@@ -46,7 +46,7 @@ func connection(_ model: AppModel) -> Connection {
 }
 
 /// The connection sheet: the Mac's name, the state, the path and (on the shared relay) what works there, the link's
-/// own words for why it can't connect, Try again while not connected, and the Mac tab for the rest.
+/// own words for what would bring it back, Try again while not connected, and the Mac tab for the rest.
 struct ConnectionSheetFor: View {
     @Bindable var model: AppModel
     let insets: PhoneInsets
@@ -56,7 +56,8 @@ struct ConnectionSheetFor: View {
         let mark = linkMark(model.ui.link, lost: model.ui.linkLost)
         let online = model.ui.link?.phase == .online
         ConnectionSheet(mac: model.ui.mac?.name ?? L.s("mac_name"), mark: mark, state: linkStateWords(mark), path: linkPathWords(mark),
-                        reason: mark == .unreachable ? model.ui.link?.problem?.detail : nil,
+                        // what would bring it back ("Open FERB on the Mac"), never the link's raw reason (ORCH-789)
+                        reason: mark == .unreachable ? model.ui.link?.problem?.allow.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } : nil,
                         relay: mark == .sharedRelay ? LabSample.relay : nil,
                         tryAgain: online ? nil : L.s("try_again"), onTryAgain: { model.retryLink() },
                         more: L.s("conn_more"), onMore: { close(); model.choose(.mac) }, insets: insets, onClose: close)

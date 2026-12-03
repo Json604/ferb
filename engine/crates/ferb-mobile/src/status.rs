@@ -194,6 +194,8 @@ pub struct InsomniaHelper {
     pub state: String,
     pub error: Option<String>,
     pub problem: Option<String>,
+    /// What FERB offers beside `problem` (APP-1165): Login Items, opened on the Mac; none from an older Mac.
+    pub fix: Option<crate::fold::model::Fix>,
 }
 
 /// Insomnia mode (APP-980..APP-985): FERB keeps the Mac working while the owner is away. The daemon's status object
@@ -228,6 +230,8 @@ pub struct Insomnia {
     /// The Mac's own words for closing the lid on battery, true to its helper's state now (on and off); none from an
     /// older Mac (the app then says its own words).
     pub lid_line: Option<String>,
+    /// What FERB offers beside `lid_line` while the helper isn't ready (APP-1165); none from an older Mac.
+    pub lid_fix: Option<crate::fold::model::Fix>,
     /// Whether FERB can keep working with the lid closed on battery: ready, absent or unknown; none from an older Mac.
     pub closed_lid: Option<String>,
     /// FERB's lid helper on the Mac; none from an older Mac.
@@ -304,6 +308,7 @@ impl Insomnia {
                     at: opt(&e["at"]),
                 }),
             lid_line: opt(&v["lid_line"]),
+            lid_fix: crate::fold::model::Fix::read(v.get("lid_fix")),
             closed_lid: opt(&v["closed_lid"]),
             helper: v
                 .get("helper")
@@ -312,6 +317,7 @@ impl Insomnia {
                     state: text(&h["state"]),
                     error: opt(&h["error"]),
                     problem: opt(&h["problem"]),
+                    fix: crate::fold::model::Fix::read(h.get("fix")),
                 }),
             asleep: v["asleep"].as_bool().unwrap_or(false),
             asleep_line: opt(&v["asleep_line"]),
@@ -750,6 +756,29 @@ mod tests {
             &json!({"on": true, "helper": {"state": "enabled", "error": null, "problem": null}}),
         );
         assert_eq!(fine.helper.unwrap().problem, None);
+        assert!(
+            h.fix.is_none() && waiting.lid_fix.is_none(),
+            "an older Mac offers none"
+        );
+    }
+
+    /// Beside the helper's problem and the lid's line, the Mac's fix: Login Items, opened on the Mac.
+    // decision: APP-1166
+    #[test]
+    fn the_helper_lines_carry_their_fix() {
+        let login = json!({"kind": "open_pane", "label": "Open Login Items…", "pane": "login_items",
+                           "url": "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"});
+        let off = Insomnia::read(
+            &json!({"on": false, "lid_line": "With the lid closed, your Mac sleeps.",
+            "lid_fix": login, "helper": {"state": "requires_approval", "problem": "Waiting for your OK.",
+            "fix": login}}),
+        );
+        let fix = off.helper.unwrap().fix.unwrap();
+        assert_eq!(
+            (fix.kind.as_str(), fix.label.as_str(), fix.pane.as_deref()),
+            ("open_pane", "Open Login Items…", Some("login_items"))
+        );
+        assert_eq!(off.lid_fix.unwrap().pane.as_deref(), Some("login_items"));
     }
 
     // decision: APP-1106, PHN-791

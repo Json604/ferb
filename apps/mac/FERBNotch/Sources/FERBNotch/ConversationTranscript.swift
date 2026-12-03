@@ -1,5 +1,6 @@
 import SwiftUI
 import NotchCore
+import FerbKit
 
 extension View {
     /// An item a scroll request can bring forward: a marker view the transcript list finds it by once its row is built
@@ -114,15 +115,13 @@ struct EarlierEntries: Equatable {
     var loading = false
 }
 
-/// The top of a day while the daemon's page of earlier entries is on its way (APP-806): a small loader.
+/// The top of a day while the daemon's page of earlier entries is on its way (APP-806): a small loader, no button
+/// (the kit's LoadingEarlier).
 private struct EarlierLoader: View {
     var body: some View {
-        HStack {
-            Spacer()
-            ProgressView().controlSize(.small).accessibilityLabel("Loading earlier messages")
-            Spacer()
-        }
-        .frame(height: 24)
+        LoadingEarlier()
+            .frame(height: 24)
+            .accessibilityLabel("Loading earlier messages")
     }
 }
 
@@ -154,13 +153,19 @@ struct ConversationTranscript: View {
     }
 
     var body: some View {
+        // The transcript gives up the docked question's band's room (APP-1161): read through the band's own object, so
+        // only this redraws as the band changes height, never the rows
+        DockBandReader(band: model.dockBand) { list }
+    }
+
+    private var list: some View {
         // An AppKit list (APP-815): every row's height is known before a frame is drawn, so the view can go anywhere at
         // once (the scroll thumb dragged to either end) and shows what is there; rows are built only near the view
         // (owner 2026-11-09: "when i pressed on 8nov(prev day) - it is laggggin sooooo much"; "i still saw blank screen
         // whiel usign teh scroll indicato to go fastly to top or bottom").
         TranscriptListView(list: place.list, rows: rows, viewport: model.chatTranscriptHeight,
                            content: { [model] row in Self.content(row, model: model) },
-                           scrolled: { offset, height in scrolled(offset, height) })
+                           scrolled: { offset, height, viewport in scrolled(offset, height, viewport) })
             .frame(height: model.chatTranscriptHeight)
             .mask {
                 // Fade the content itself into the existing native glass. A material
@@ -227,12 +232,15 @@ struct ConversationTranscript: View {
             }
     }
 
-    /// The list moved or its content changed (APP-720): the follow rules, the earlier page near the top (APP-806), the
-    /// pills.
-    private func scrolled(_ offset: CGFloat, _ height: CGFloat) {
-        let viewport = model.chatTranscriptHeight
+    /// The list moved, its content changed or its own height did (APP-720): the follow rules, the earlier page near the
+    /// top (APP-806), the pills. `viewport`: the list's height as laid out, which the chat's other rows change (the work
+    /// row, a docked question's band, a long draft in the window's composer).
+    private func scrolled(_ offset: CGFloat, _ height: CGFloat, _ shown: CGFloat) {
+        let viewport = shown > 0 ? shown : model.chatTranscriptHeight
         if place.follow.observe(offset: offset, contentHeight: height, viewport: viewport, at: Date()) {
+            // pinned to the end: the report after the move says where the view is (none in between shows the arrow)
             toBottom(animated: false)
+            return
         }
         // Within a screen of the top: earlier entries come in (APP-806)
         // (only once the owner scrolled, or when the day so far doesn't fill two screens: never as it opens)
@@ -313,10 +321,13 @@ struct ConversationTranscript: View {
         }
     }
 
-    /// New entries: pinned to the bottom while following, else the "New message" control.
+    /// New entries: pinned to the bottom while following, else the "New message" control. The owner's own message
+    /// (a `.sent` request not applied yet) is no news to him: `consume` takes him to the end.
     private func followNewest() {
         if place.follow.following {
             toBottom(animated: false)
+            foot.setUnseen(false)
+        } else if model.scrollRequests.contains(where: { $0.generation > model.scrollHandled && $0.reason == .sent }) {
             foot.setUnseen(false)
         } else if foot.pill == nil {
             foot.setUnseen(true)
@@ -324,7 +335,8 @@ struct ConversationTranscript: View {
     }
 
     /// The model's scroll requests not applied yet, once each (APP-720): the most urgent one that scrolls brings its
-    /// item's top into view; the others become one pill or nothing. Requests wait while another day is shown
+    /// item's top into view; the others become one pill or nothing. The owner's own message or answer (`.sent`, the
+    /// most urgent) takes the view to the end and follows the newest again. Requests wait while another day is shown
     /// (history), then apply to today's chat.
     private func consume() {
         let pending = model.scrollRequests.filter { $0.generation > model.scrollHandled }
@@ -333,6 +345,7 @@ struct ConversationTranscript: View {
         // After this update's rows are in the list, so a new item has its place.
         DispatchQueue.main.async {
             var scroll: (TranscriptScrollRequest.Reason, String, Bool)?
+            var end: Bool?
             for request in pending {
                 let target = frame(of: request.target).map { $0.minY...max($0.minY, $0.maxY) }
                 switch place.follow.decide(request, target: target,
@@ -341,12 +354,20 @@ struct ConversationTranscript: View {
                     break
                 case let .scroll(target, animated):
                     if scroll.map({ request.reason >= $0.0 }) ?? true { scroll = (request.reason, target, animated) }
+                case let .end(animated):
+                    end = animated
                 case let .pill(shown):
                     foot.setPill(TranscriptPill.merged(foot.pill, shown))
                     foot.setUnseen(false)
                 }
             }
-            if let (_, target, animated) = scroll {
+            if let animated = end {
+                // the owner's own message or answer: the end, followed from there (the arrow hides on the way)
+                place.follow.follow()
+                foot.setUnseen(false)
+                if animated { foot.goingDown() }
+                toBottom(animated: animated)
+            } else if let (_, target, animated) = scroll {
                 if foot.pill?.target == target { foot.setPill(nil) }
                 bring(target, animated: animated)
             }
@@ -359,9 +380,11 @@ struct ConversationTranscript: View {
         place.list.reveal(target, holder: place.list.holder(of: target), anchor: anchor, animated: animated)
     }
 
+    /// To the end, following from there: the settle outlasts the list's 0.3 s glide, so none of its frames counts as
+    /// the owner's scrolling (one that did stopped the following and held back FERB's next answer for 10 s).
     private func toBottom(animated: Bool) {
-        place.follow.scrolledByFERB(at: Date(), settle: animated ? 0.3 : 0.1)
-        place.ferbScrolledAt = Date().addingTimeInterval(animated ? 0.3 : 0.1)
+        place.follow.scrolledByFERB(at: Date(), settle: animated ? 0.6 : 0.1, toEnd: true)
+        place.ferbScrolledAt = Date().addingTimeInterval(animated ? 0.6 : 0.1)
         place.list.toEnd(animated: animated)
     }
 }
@@ -390,7 +413,7 @@ private struct TurnView: View {
             if turn.preview {
                 // The intro's suggested task (kb area app): how FERB would do it, nothing done.
                 Label("Preview · nothing here is done", systemImage: "eye")
-                    .font(.system(size: 10.5, weight: .medium)).foregroundStyle(Palette.secondary)
+                    .font(Ink.caption.font).foregroundStyle(Tone.textFaint)
             }
             RequestView(turn: turn, model: model, show: { model.showIdentifier($0, turnID: turn.id) })
             // under the owner's bubble, on the chat's whole width (not FERB's capped side), so it stays at the right
@@ -401,7 +424,15 @@ private struct TurnView: View {
                 MergedLabel(lead: leadIndex.map { turns[$0] },
                             leadIsAbove: (leadIndex ?? 0) < (turns.firstIndex { $0.id == turn.id } ?? 0))
             }
-            ferbSide.frame(maxWidth: ChatSide.width, alignment: .leading)
+            if NotchModel.isSlip(turn) {
+                // APP-1161 (re.request): a request FERB did something for is one slip that changes in place
+                // at most a message's width with its reply gutter in it, as FERB's side always was: a wider chat
+                // leaves the card as it was at the standard width (APP-816), so a resize never re-wraps its words
+                RequestSlip(turn: turn, answeredBelow: answeredBelow, hidden: hidden, model: model)
+                    .frame(maxWidth: ChatSide.width, alignment: .leading)
+            } else {
+                ferbSide.frame(maxWidth: ChatSide.width, alignment: .leading)
+            }
         }
     }
 
@@ -435,7 +466,7 @@ private struct TurnView: View {
                 FerbBubble { MarkdownContent(question).equatable() }
             }
             if answeredBelow {
-                Text("Answered below").font(.system(size: 10)).foregroundStyle(Palette.secondary)
+                Text("Answered below").ink(.caption, .faint)
             } else {
                 AnswerView(turn: turn, answerEntry: turn.answerEntryID, hidden: hidden, model: model)
             }
@@ -458,32 +489,37 @@ private struct RequestView: View {
     var body: some View {
         if let goal = turn.taskGoal {
             Label(goal.isEmpty ? "A task from earlier" : goal, systemImage: "arrow.triangle.2.circlepath")
-                .font(.system(size: 11)).foregroundStyle(Palette.secondary).lineLimit(2)
+                .font(Ink.caption.font).foregroundStyle(Tone.textFaint).lineLimit(2)
                 .help("A task this chat didn’t send")
                 .frame(maxWidth: ChatSide.width, alignment: .leading)
         } else {
             HStack {
                 Spacer(minLength: 0)
-                // the free space on its left is the message's too, for its reply arrow (QuotableBubble)
-                quotable(VStack(alignment: .leading, spacing: 5) {
+                // the free space on its left is the message's too, for its reply arrow (QuotableBubble); the owner's
+                // blue, the kit's corner (APP-576, notch.chat.owner)
+                quotable(VStack(alignment: .leading, spacing: 6) {
                     // the message it quotes (a reply), above his words
                     if let quote = turn.replyTo { SentQuoteLine(quote: quote, model: model) }
-                    if !turn.request.isEmpty { NativeMessageText(turn.request) }     // files sent without words
+                    if !turn.request.isEmpty {                                       // files sent without words
+                        NativeMessageText(turn.request, size: Ink.body.size, color: .white)
+                    }
                     ForEach(turn.sources, id: \.self) { url in
-                        Label(url.lastPathComponent, systemImage: "paperclip").font(.system(size: 10))
+                        Label(url.lastPathComponent, systemImage: "paperclip")
+                            .font(Ink.caption.font).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
                     }
                 }
-                .padding(.horizontal, 11).padding(.vertical, 8)
-                .background(Palette.chatBlue, in: RoundedRectangle(cornerRadius: 15))
+                .padding(.horizontal, Space.m).padding(.vertical, Space.s)
+                .background(Lamp.blue, in: Radius.shape(Radius.surface))
                 .help(turn.createdAt.formatted(date: .omitted, time: .shortened)))
                 .frame(maxWidth: ChatSide.width, alignment: .trailing)     // as wide as at the standard width
             }
-            // A secret FERB hid in the message (task 11): code's reminder under it
+            // A secret FERB hid in the message (task 11): code's reminder under it (notch.chat.owner, "A secret in
+            // your message")
             if let notice = turn.hiddenNotice {
                 HStack {
                     Spacer(minLength: 28)
                     Label(notice, systemImage: "eye.slash")
-                        .font(.system(size: 10)).foregroundStyle(Palette.secondary)
+                        .font(Ink.caption.font).foregroundStyle(Tone.textFaint)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: ChatSide.width - 28, alignment: .trailing)
                 }
@@ -492,11 +528,10 @@ private struct RequestView: View {
                     HStack {
                         Spacer(minLength: 28)
                         if kept.shown {
-                            Text("FERB can read “\(kept.name)” now.")
-                                .font(.system(size: 10)).foregroundStyle(Palette.secondary)
+                            Text("FERB can read “\(kept.name)” now.").ink(.caption, .faint)
                         } else if let show {
                             Button("Let FERB read “\(kept.name)”") { show(kept.name) }
-                                .buttonStyle(.link).font(.system(size: 10))
+                                .buttonStyle(.ferb(.quiet, compact: true))
                                 .help("FERB stops hiding this value from the service it thinks with, until you change it in Settings → Data.")
                         }
                     }
@@ -529,12 +564,13 @@ private struct LateReplyView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             if !model.shownArchive.followsItsTurn(reply) {
-                Label {
+                // a late answer quotes its request in one line (APP-580; notch.chat.ferb, "Late answers")
+                HStack(spacing: 5) {
+                    Image(systemName: "arrowshape.turn.up.left").font(.system(size: 9, weight: .semibold))
                     Text(turn.quote.isEmpty ? "A task from earlier" : turn.quote).lineLimit(1).truncationMode(.tail)
-                } icon: {
-                    Image(systemName: "arrowshape.turn.up.left")
                 }
-                .font(.system(size: 10)).foregroundStyle(Palette.secondary)
+                .font(Ink.caption.font).foregroundStyle(Tone.textFaint)
+                .padding(.leading, Space.xs)
                 .help(turn.taskGoal ?? turn.request)
                 .accessibilityLabel("Reply to: " + (turn.quote.isEmpty ? "a task from earlier" : turn.quote))
             }
@@ -582,17 +618,20 @@ struct NoticeView: View {
                     if proposal.kind == "guess" {
                         GuessRow(notice: notice, proposal: proposal, model: model)
                     } else {
-                        VStack(alignment: .leading, spacing: 5) {
+                        VStack(alignment: .leading, spacing: Space.s) {
                             NativeMessageText(proposal.text)
                             if let decision = proposal.decision {
-                                Text(decision == "confirmed" ? "Confirmed" : "Marked not right")
-                                    .font(.system(size: 10)).foregroundStyle(Palette.secondary)
+                                HStack(spacing: 5) {
+                                    if decision == "confirmed" { Tick(size: 9, color: Lamp.green, drawsIn: false) }
+                                    Text(decision == "confirmed" ? "Confirmed" : "Marked not right").ink(.caption, .faint)
+                                }
+                                .transition(.arrive)
                             } else {
-                                HStack(spacing: 8) {
+                                HStack(spacing: Space.s) {
                                     Button("Confirm") { model.decideLearning(noticeID: notice.id, proposalID: proposal.id, confirm: true) }
-                                        .buttonStyle(FerbButtonStyle())
+                                        .buttonStyle(.ferb(.regular, compact: true))
                                     Button("Not right") { model.decideLearning(noticeID: notice.id, proposalID: proposal.id, confirm: false) }
-                                        .buttonStyle(FerbButtonStyle(quiet: true))
+                                        .buttonStyle(.ferb(.quiet, compact: true))
                                 }
                             }
                         }
@@ -605,28 +644,26 @@ struct NoticeView: View {
                 ForEach(Array(CardLayout.pages(notice.cards ?? []).enumerated()), id: \.offset) { _, card in
                     if card.page == "memory" {
                         Button(card.line ?? "Open the Memory page") { model.onOpenMemory?(card.importedFrom) }
-                            .buttonStyle(FerbButtonStyle())
-                            .pointingHand("page")
+                            .buttonStyle(.ferb(.regular, compact: true))
                     } else if card.page == ResultCard.reviewPage {
                         // MEM-485: the day's note opens the review list, the Memory page's To check
                         Button(card.line ?? "Review") { model.openReview() }
-                            .buttonStyle(FerbButtonStyle(primary: true))
-                            .pointingHand("page")
+                            .buttonStyle(.ferb(.primary, compact: true))
                     } else if card.page == "phone" {
                         Button(card.line ?? PhoneWords.openPhoneSettings) { model.onOpenPhone?() }
-                            .buttonStyle(FerbButtonStyle())
-                            .pointingHand("page")
+                            .buttonStyle(.ferb(.regular, compact: true))
                     }
                 }
                 ForEach(Array(notice.quotes.enumerated()), id: \.offset) { _, quote in
+                    // words from outside, as a quote with where they came from (re.notch.notices)
                     VStack(alignment: .leading, spacing: 2) {
-                        NativeMessageText(quote.text, size: 11)
+                        NativeMessageText(quote.text, size: Ink.note.size)
                         if !quote.origin.isEmpty {
-                            Text(quote.origin).font(.system(size: 10)).foregroundStyle(Palette.secondary)
+                            Text(quote.origin).ink(.caption, .faint)
                         }
                     }
-                    .padding(.leading, 8)
-                    .overlay(alignment: .leading) { Capsule().fill(Palette.secondary.opacity(0.5)).frame(width: 2) }
+                    .padding(.leading, Space.s)
+                    .overlay(alignment: .leading) { Capsule().fill(Tone.textFaint.opacity(0.6)).frame(width: 2) }
                     .accessibilityLabel("Quote from \(quote.origin): \(quote.text)")
                 }
             }
@@ -647,15 +684,15 @@ private struct GuessRow: View {
             NativeMessageText(proposal.text)
             if let decision = proposal.decision {
                 Text(["kept": "Kept", "dropped": "Dropped", "edited": "Saved in your words"][decision] ?? decision)
-                    .font(.system(size: 10)).foregroundStyle(Palette.secondary)
+                    .ink(.caption, .faint).transition(.arrive)
             } else {
-                HStack(spacing: 8) {
+                HStack(spacing: Space.s) {
                     Button("Keep") {
                         model.decideGuess(noticeID: notice.id, proposalID: proposal.id, action: "keep", text: nil)
-                    }.buttonStyle(FerbButtonStyle())
+                    }.buttonStyle(.ferb(.regular, compact: true))
                     Button("Drop") {
                         model.decideGuess(noticeID: notice.id, proposalID: proposal.id, action: "drop", text: nil)
-                    }.buttonStyle(FerbButtonStyle(quiet: true))
+                    }.buttonStyle(.ferb(.quiet, compact: true))
                 }
                 TextField("Or type it in your own words…", text: $words)
                     .ferbField(inset: 6)
@@ -683,12 +720,15 @@ struct LiveLineView: View {
 
     var body: some View {
         let change = Self.wordChange(planning: progress.planning || progress.task, reduceMotion: reduceMotion)
-        ZStack(alignment: .leading) {
-            Text(progress.text)
-                .lineLimit(1).truncationMode(.tail)
-                .font(.system(size: 11)).foregroundStyle(Palette.secondary)
-                .id(progress.text)
-                .transition(change == nil ? .identity : .opacity)
+        HStack(spacing: 6) {
+            ZStack(alignment: .leading) {
+                // a planning or task line sweeps while it shows (the kit's Shimmer); a connection line stays plain
+                ShimmerText(progress.text, .caption, color: Tone.textDim, live: progress.planning || progress.task)
+                    .id(progress.text)
+                    .transition(change == nil ? .identity : .opacity)
+            }
+            // the kit's live line: the spinner after the words while the work is at it (APP-718)
+            if progress.planning || progress.task { Spinner(size: 9, color: Tone.textDim) }
         }
         .animation(change, value: progress.text)
         .accessibilityElement(children: .ignore)
@@ -702,7 +742,8 @@ struct LiveLineView: View {
     }
 }
 
-private struct AnswerView: View {
+struct AnswerView: View {
+    @Environment(\.inSlip) private var inSlip
     let turn: ConversationTurn
     /// The engine's id of the answer shown (its reply arrow's quote); nil: it offers no reply.
     var answerEntry: String?
@@ -792,49 +833,76 @@ private struct AnswerView: View {
             .transcriptAnchor(TranscriptTarget.answer(turn: turn.id))
         }
         if turn.showsDraftLine {
-            Text("Draft · still responding")
-                .font(.system(size: 10)).foregroundStyle(Palette.secondary)
-                .accessibilityLabel("Provisional response. FERB is still responding.")
+            HStack(spacing: 6) {
+                Text("Draft · still responding").ink(.caption, .faint)
+                Spinner(size: 9, color: Tone.textFaint)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Provisional response. FERB is still responding.")
         }
         if let notice = turn.responseNotice {
-            Text(notice).font(.system(size: 10)).foregroundStyle(Palette.secondary)
+            Text(notice).ink(.caption, .faint).fixedSize(horizontal: false, vertical: true)
         }
         if turn.responseNotice == nil && !["done", "working", "merged"].contains(turn.status) && turn.card == nil
-            && !turn.preview {
-            // ORCH-651: a task delivered with gaps says so in words, beside the answer's "Not done:" lines
-            Text(turn.status == "done_with_gaps" ? "Delivered, with parts not done"
-                 : turn.status.replacingOccurrences(of: "_", with: " ").capitalized)
-                .font(.system(size: 10)).foregroundStyle(turn.status == "done_with_gaps" ? Palette.amber : Palette.secondary)
+            && !turn.preview, let word = Self.statusWord(turn.status, inSlip: inSlip) {
+            // ORCH-651: a task delivered with gaps says so in words, beside the answer's "Not done:" lines; a small
+            // word on a quiet capsule (PHN-773). In a slip its head already says how it ended.
+            StatusWord(text: word, color: turn.status == "done_with_gaps" ? Lamp.amber
+                       : (turn.status == "failed" ? Lamp.redSoft : Tone.textDim))
         }
         if turn.offersReport { ReportRow(turn: turn, model: model) }
-        if turn.status == "failed", let offer = turn.runtimeSwitch { RuntimeSwitchRow(turn: turn, offer: offer, model: model) }
+        // APP-1165: the fix beside the answer, whatever its status; an answer saved before fixes keeps its offer of
+        // another service (ORCH-315), drawn by the same row
+        if let fix = turn.shownFix { FixRow(fix: fix, turn: turn, model: model) }
         ForEach(turn.artifacts.filter { !cardFiles.contains($0.path) }, id: \.self) { url in   // not drawn as a chip
             ArtifactRow(url: url, model: model)
         }
     }
 }
 
-/// A neutral FERB message on the left. With `reply` (its entry id is known) it can be replied to: the arrow sits in
-/// the free space on its right.
+extension AnswerView {
+    /// The status word under an answer, never a raw engine word (PHN-773): what was delivered with gaps, and how a
+    /// request ended otherwise. Inside a slip only the gaps' words show: the slip's head says the rest.
+    static func statusWord(_ status: String, inSlip: Bool) -> String? {
+        switch status {
+        case "done_with_gaps": return "Delivered, with parts not done"
+        case _ where inSlip: return nil
+        case "failed": return "Couldn’t finish"
+        case "stopped": return "Stopped by you"
+        case "interrupted": return "Not finished"
+        default: return status.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+}
+
+/// A neutral FERB message on the left (APP-576): frosted, the kit's bubble fill and corner. With `reply` (its entry id
+/// is known) it can be replied to: the arrow sits in the free space on its right. Inside a request's slip
+/// (APP-1161) it gives up its own surface: the slip is the one object, and its reply arrow is the slip's.
 struct FerbBubble<Content: View>: View {
     var reply: BubbleReply? = nil
     @ViewBuilder let content: Content
+    @Environment(\.inSlip) private var inSlip
 
     var body: some View {
-        Group {
-            if let reply {
-                bubble.modifier(QuotableBubble(quote: reply.quote, side: .ferb, model: reply.model))
-            } else {
-                bubble.padding(.trailing, QuotableBubble.gutter)
+        if inSlip {
+            content.frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            Group {
+                if let reply {
+                    bubble.modifier(QuotableBubble(quote: reply.quote, side: .ferb, model: reply.model,
+                                                   cornerRadius: Radius.surface))
+                } else {
+                    bubble.padding(.trailing, QuotableBubble.gutter)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     var bubble: some View {
         content
-            .padding(.horizontal, 11).padding(.vertical, 8)
-            .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 15))
+            .padding(.horizontal, Space.m).padding(.vertical, Space.s)
+            .background(Tone.fill2, in: Radius.shape(Radius.surface))
     }
 }
 
@@ -879,9 +947,7 @@ struct NoticeNotes: View {
                     }
                 }
                 Button(open ? MemoryReview.showLess : MemoryReview.showAll(cards.count)) { open.toggle() }
-                    .buttonStyle(.plain).font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.8))
-                    .pointingHand("button")
+                    .buttonStyle(.ferb(.quiet, compact: true))
             }
         }
     }

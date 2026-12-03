@@ -27,6 +27,8 @@ struct TerminalScreensFor: View {
     let onClose: () -> Void
     /// The session Close asks about.
     @State private var closing: String?
+    /// Close was pressed: the Mac is closing it (the red button says so until it is gone).
+    @State private var closingBusy = false
 
     /// The session's More menu is open (its own, as Android's `menu`).
     @State private var more: Bool
@@ -61,19 +63,29 @@ struct TerminalScreensFor: View {
                 }
             }
             MotionSwitch(t.newTerminal == nil ? nil : 1, kind: .sheet) { _ in NewTerminalView(t: t, insets: insets) }
-            // Close asks first (what runs in it stops): FERB's own sheet, as Android draws it (PHN-416)
+            // Close asks first (what runs in it stops): the shared question (Confirm, APP-1168), its Close in red words on a
+            // pale red wash that says it is at work until the Mac closed it (the redesign's phonemore.terminal.list; PHN-416)
             MotionSwitch(closing, kind: .sheet) { id in
-                let cancel = { closing = nil }
-                Plain(title: L.s("terminal_close_title"), text: L.s("terminal_close_text"), insets: insets, close: cancel) {
-                    Pill(title: L.s("terminal_close"), kind: .black) {
+                let cancel = { if !closingBusy { closing = nil } }
+                Confirm(title: L.s("terminal_close_title"), text: L.s("terminal_close_text"), act: L.s("terminal_close"), insets: insets,
+                        busy: closingBusy, close: cancel) {
+                    closingBusy = true
+                    Task {
+                        await t.closeSession(id).value
+                        closingBusy = false
                         closing = nil
-                        t.closeSession(id)
                     }
-                    .padding(.top, 18)
-                    Pill(title: L.s("cancel"), kind: .plain, height: 44, onClick: cancel).padding(.top, 4)
                 }
+                .sensoryFeedback(.warning, trigger: id)
+            }
+            // the lock came back (five idle minutes, the phone locked): while the phone's own prompt is up, the
+            // terminal's dark place says so, with the unlock as the one white pill at work and Close Terminal under it
+            // (the redesign's phonemore.terminal.way · Locked again; the same page as Android's)
+            if t.opening && t.screen != .closed {
+                TerminalLockedPage(insets: insets, onClose: onClose).transition(.opacity)
             }
         }
+        .animation(KitMotion.quick, value: t.opening && t.screen != .closed)
     }
 
     /// What a screen reader says for the marks without words: the catalog's, under Android's names (PHN-416).
@@ -115,9 +127,11 @@ private struct NewTerminalView: View {
                              moreTitle: L.s("terminal_more_folders"), canMore: n.next != nil && !n.loading,
                              status: n.loading ? L.s("terminal_folders_loading")
                                  : (n.problem?.text ?? (n.folders.isEmpty ? L.s("terminal_no_folders") : nil)),
+                             statusWorking: n.loading, statusProblem: !n.loading && n.problem != nil, retryTitle: L.s("try_again"),
+                             onRetry: { t.goTo(n.folder, locked: n.locked) },
                              commandLabel: L.s("terminal_command"), commands: NewTerminal.commands, command: n.command,
                              startTitle: L.s(n.starting ? "terminal_starting" : "terminal_start"), starting: n.starting,
-                             problem: nil, insets: insets,
+                             problem: n.startProblem?.text, insets: insets,
                              onClose: { t.cancelNew() },
                              onPlace: { i in t.goTo(places[i]) },
                              onUp: { if let p = n.parent { t.goTo(p) } },
@@ -186,7 +200,8 @@ private struct TerminalSessionView: View {
         let s = t.session
         TerminalPage(title: s?.title ?? "", place: s?.shortCwd ?? "", size: s.map { "\($0.cols)×\($0.rows)" } ?? "",
                      status: t.reconnecting ? L.s("terminal_reconnecting") : nil,
-                     connected: t.connected, fit: Self.fitWords(s?.fit ?? .auto), keys: keys, notice: t.notice?.text, insets: insets,
+                     connected: t.connected, fit: Self.fitWords(s?.fit ?? .auto), keys: keys, notice: t.notice?.text,
+                     lost: t.inputLost ? L.s("terminal_input_lost") : nil, insets: insets,
                      showsDraft: t.draftOpen, menu: TerminalMenu(scrollEnd: L.s("terminal_scroll_end"), close: L.s("terminal_close")),
                      menuOpen: more, spoken: TerminalScreensFor.spoken,
                      onBack: {
@@ -300,4 +315,34 @@ private struct TerminalSessionView: View {
 
 private extension Array {
     subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}
+
+
+/// Terminal locked again (the redesign's phonemore.terminal.way): the terminal's own dark place, the lock, what happened,
+/// the unlock as the one white pill (at work while the phone's own prompt is up) and Close Terminal under it.
+struct TerminalLockedPage: View {
+    let insets: PhoneInsets
+    let onClose: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black
+            VStack(spacing: 10) {
+                Image(systemName: "lock.fill").font(.system(size: 22)).foregroundStyle(.white.opacity(0.8))
+                Text(L.s("terminal_locked_title")).phone(.heading, .white).accessibilityAddTraits(.isHeader)
+                Text(L.bio("terminal_locked_text")).phone(.body, PhoneTone.onFerbDim).fixedSize(horizontal: false, vertical: true)
+            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 32)
+            VStack(spacing: 8) {
+                PhonePill(L.bio("terminal_unlock"), look: .white, phase: .working(L.bio("terminal_unlock")))
+                PhonePill(L.s("terminal_leave"), look: .grey, action: onClose).environment(\.onFerb, true)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, insets.bottom + 8)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+        .ignoresSafeArea()
+        .accessibilityIdentifier("terminal-locked")
+    }
 }

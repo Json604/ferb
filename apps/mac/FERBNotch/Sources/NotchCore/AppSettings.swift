@@ -44,19 +44,19 @@ public struct AppSetting {
 }
 
 public enum AppSettings {
-    static let notch = "Settings → Notch & Shortcuts"
-    static let sounds = "Settings → Sounds & Notifications → Sounds"
+    static let notch = "Settings → Notch"
+    static let sounds = "Settings → Sound"
 
     /// D19 (APP-745): the notch by default, or the sticky window.
     public static let whereFERBOpens = AppSetting(
-        keys: [ChatHost.defaultsKey], name: "Where FERB opens", place: notch + " → Where FERB opens",
+        keys: [ChatHost.defaultsKey], name: "Where FERB opens", place: notch,
         effect: "Notch: FERB opens in the notch. Window: FERB opens in a window that stays open until closed (close "
             + "button, ⌘W or Esc), floats above other apps' windows and shows on every Space; the shortcut, the menu bar's Open FERB, a file drop or "
             + "opening FERB.app again opens it") { defaults in
         ChatHost.setting(defaults) == .window ? "Window" : "Notch"
     }
     public static let hidePill = AppSetting.toggle(
-        ChatHost.hidePillKey, "Hide the pill", place: notch + " → Where FERB opens (window only)",
+        ChatHost.hidePillKey, "Hide the pill", place: notch + " (window mode only)",
         effect: "In window mode the notch handle and pill disappear and the menu bar icon shows FERB's status; the "
             + "menu bar icon, the shortcut and opening FERB.app again still bring FERB back", on: false)
     public static let windowPlace = AppSetting(
@@ -66,24 +66,24 @@ public enum AppSettings {
         return count == 0 ? "the default (top right)" : "saved on \(count) display\(count == 1 ? "" : "s")"
     }
     public static let hover = AppSetting.toggle(
-        "notch.hoverEnabled", "Open when I hover over FERB", place: notch + " → Notch & pill",
+        "notch.hoverEnabled", "Open when I hover over FERB", place: notch,
         effect: "Hovering over the notch or pill opens FERB; off, only the shortcut or a click opens it")
     public static let sendOnRelease = AppSetting.toggle(
-        "voice.sendOnRelease", "Send dictation when I let go of the keys", place: notch + " → Keyboard & voice",
+        "voice.sendOnRelease", "Send dictation when I let go of the keys", place: notch,
         effect: "Dictation is sent as soon as the dictation keys are released, instead of waiting in the composer",
         on: false)
     /// The owner's own keyboard shortcut to open FERB (APP-818: any combination with ⌘, ⌃ or ⌥; none by default).
     public static let openShortcut = AppSetting(
-        keys: [KeyCombo.defaultsKey], name: "Keyboard shortcut to open FERB", place: notch + " → Keyboard & voice",
+        keys: [KeyCombo.defaultsKey], name: "Keyboard shortcut to open FERB", place: notch,
         effect: "Pressing this combination anywhere opens FERB, or closes it when open; none is set at first") { defaults in
         KeyCombo.saved(in: defaults)?.display ?? "none"
     }
     public static let doubleTap = AppSetting.toggle(
-        "shortcut.doubleTapRightOption", "Double-tap right Option to open FERB", place: notch + " → Keyboard & voice",
+        "shortcut.doubleTapRightOption", "Double-tap right Option to open FERB", place: notch,
         effect: "Tapping the right Option key twice opens FERB, or closes it when open; holding right ⌘ + ⌥ to dictate "
             + "works either way")
     public static let pointer = AppSetting.toggle(
-        "cursor.enabled", "Show FERB's pointer when it acts on screen", place: notch + " → FERB’s pointer",
+        "cursor.enabled", "Show FERB's pointer when it acts on screen", place: notch,
         effect: "A small pointer shows where FERB clicks or types on screen")
     public static let placement = AppSetting(
         keys: ["notch.docked", "notch.indicatorEdge", "notch.indicatorFraction", "notch.indicatorDisplayID"],
@@ -119,7 +119,7 @@ public enum AppSettings {
         defaults.string(forKey: SoundPolicy.intensityKey) == "subtle" ? "Subtle" : "Standard"
     }
 
-    /// One switch per sound the owner can turn on or off (Settings → Sounds → Individual sounds).
+    /// One switch per sound the owner can turn on or off (Settings → Sound → Individual sounds).
     public static var soundSwitches: [AppSetting] {
         SoundSwitch.allCases.map { sound in
             AppSetting.toggle(sound.key, "Sound: " + sound.title, place: sounds + " → Individual sounds",

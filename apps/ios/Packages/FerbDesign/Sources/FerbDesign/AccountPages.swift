@@ -4,11 +4,11 @@ import SwiftUI
 // (MessagePage's mark and title over the sky, the pairing page's white card at the bottom, its pills and LinkPicture).
 // Stateless: the app passes its words and what to do.
 
-/// The sign-in, first after the lock: FERB's mark and the welcome over the sky; in the card the line, Continue with
-/// Google, Continue with Apple, and the footnote. `line` is what happened (cancelled, can't reach…) or the browser
-/// still open; `working` greys the two buttons while a sign-in is under way.
+/// The sign-in, first after the lock (the redesign's phone.signin): FERB's mark and the welcome on the sky, in one place
+/// whatever the card says; in the card the words, the line (a problem in red on its faint wash where the buttons are, a
+/// notice in plain grey), Continue with Google and Continue with Apple (the one pressed becomes its own progress with the
+/// spinner after its words; the other fades and stops taking taps), and the footnote.
 public struct SignInPage: View {
-    @Environment(\.skyInk) private var ink
     let title: String
     let text: String
     let google: String
@@ -19,9 +19,15 @@ public struct SignInPage: View {
     var insets: PhoneInsets
     var onGoogle: (() -> Void)?
     var onApple: (() -> Void)?
+    /// The line is a notice (cancelled, the sign-in ended), not a problem.
+    var notice: Bool
+    /// Which button's work is under way, and its words.
+    var googlePhase: ActionPhase
+    var applePhase: ActionPhase
 
     public init(title: String, text: String, google: String, apple: String, footnote: String, line: String? = nil,
-                working: Bool = false, insets: PhoneInsets = .lab, onGoogle: (() -> Void)? = nil, onApple: (() -> Void)? = nil) {
+                working: Bool = false, insets: PhoneInsets = .lab, onGoogle: (() -> Void)? = nil, onApple: (() -> Void)? = nil,
+                notice: Bool = false, googlePhase: ActionPhase = .idle, applePhase: ActionPhase = .idle) {
         self.title = title
         self.text = text
         self.google = google
@@ -32,44 +38,33 @@ public struct SignInPage: View {
         self.insets = insets
         self.onGoogle = onGoogle
         self.onApple = onApple
+        self.notice = notice
+        self.googlePhase = googlePhase
+        self.applePhase = applePhase
     }
 
     public var body: some View {
-        VStack(spacing: 14) {
-            Spacer(minLength: 12)
-            FerbMark(size: 84)
-            Text(title).type(28, .semibold, ink.top).multilineTextAlignment(.center).padding(.top, 6).padding(.horizontal, 24)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 12)
-            Card(padding: 20) {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text(text).type(15.5, .regular, Ink.detail).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
-                    if let line {
-                        HStack(alignment: .top, spacing: 10) {
-                            if working { Mark(kind: .running, size: 18).padding(.top, 1) }
-                            Text(line).type(15, .medium, Ink.black).fixedSize(horizontal: false, vertical: true)
-                        }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityAddTraits(.updatesFrequently)
-                    }
-                    // each provider's own logo (owner kb APP-1140), the same on every app
-                    SignInButton(provider: .google, title: google, onClick: working ? nil : onGoogle).padding(.top, 2)
-                    SignInButton(provider: .apple, title: apple, onClick: working ? nil : onApple)
-                    Text(footnote).type(13, .regular, Ink.detail).lineSpacing(1).fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 2)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.bottom, insets.bottom + 8)
+        let busy = googlePhase != .idle || applePhase != .idle
+        GatePage(insets: insets) {
+            SkyHero(title)
+        } card: {
+            Text(text).phone(.body, PhoneTone.onPaperDim).fixedSize(horizontal: false, vertical: true)
+            // while a button carries the work its words are the line's; otherwise the line stands above the buttons
+            if let line, !busy { PaperLine(line, working ? .working : (notice ? .info : .problem)) }
+            // each provider's own logo (owner kb APP-1140), the same on every app
+            SignInButton(provider: .google, title: google, phase: googlePhase, onClick: working ? nil : onGoogle)
+                .unavailable(applePhase != .idle)
+            SignInButton(provider: .apple, title: apple, phase: applePhase, onClick: working ? nil : onApple)
+                .unavailable(googlePhase != .idle)
+            Text(footnote).phone(.caption, PhoneTone.onPaperFaint).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
 
-/// Phone first (the owner: "how are we gonna do those cases where its phone download first???"): signed in, no Mac
-/// paired yet. The phone and the Mac as the pairing page draws them; in the card why, where to get FERB for the Mac
-/// (the address can be selected and copied), the way on to pairing, who is signed in (a tap opens the account) and
-/// another account (the owner, kb PHN-842: the phone may be on another account than the Mac's). `signingOut`: the
-/// pending state's words while signing out; the page's taps wait meanwhile.
+/// Phone first (the redesign's phone.macfirst): signed in, no Mac paired yet. The phone and the Mac as the pairing page
+/// draws them; in the card why, the Mac app's address as a row that opens the site, the way on to pairing, who is signed
+/// in (a tap opens the account) and "Use another account" (kb PHN-842) as a grey pill that becomes its own progress while
+/// it signs out, the pair button fading meanwhile.
 public struct MacFirstPage: View {
     let title: String
     let text: String
@@ -82,10 +77,11 @@ public struct MacFirstPage: View {
     var onPair: (() -> Void)?
     var onAccount: (() -> Void)?
     var onOther: (() -> Void)?
+    var onAddress: (() -> Void)?
 
     public init(title: String, text: String, address: String, pairTitle: String, signedInAs: String? = nil, otherTitle: String,
                 signingOut: String? = nil, insets: PhoneInsets = .lab, onPair: (() -> Void)? = nil,
-                onAccount: (() -> Void)? = nil, onOther: (() -> Void)? = nil) {
+                onAccount: (() -> Void)? = nil, onOther: (() -> Void)? = nil, onAddress: (() -> Void)? = nil) {
         self.title = title
         self.text = text
         self.address = address
@@ -97,32 +93,36 @@ public struct MacFirstPage: View {
         self.onPair = onPair
         self.onAccount = onAccount
         self.onOther = onOther
+        self.onAddress = onAddress
     }
 
     public var body: some View {
         let waiting = signingOut != nil
-        VStack(spacing: 0) {
-            Spacer(minLength: 8)
-            LinkPicture(kind: .search)
-            Spacer(minLength: 12)
-            Card(padding: 20) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(title).type(24, .semibold).accessibilityAddTraits(.isHeader)
-                    Text(text).type(15.5, .regular, Ink.detail).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 10) {
-                        Image(systemName: "laptopcomputer").font(.system(size: 16, weight: .medium)).foregroundStyle(Ink.black)
-                        Text(address).type(17, .semibold).textSelection(.enabled)
-                    }
-                    .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                    .background(Ink.fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .accessibilityElement(children: .combine)
-                    Pill(title: pairTitle, kind: .black, onClick: waiting ? nil : onPair).padding(.top, 2)
-                    AccountLines(signedInAs: signedInAs, other: otherTitle, signingOut: signingOut,
-                                 onAccount: waiting ? nil : onAccount, onOther: waiting ? nil : onOther)
+        GatePage(insets: insets) {
+            LinkPicture(kind: .search).padding(.top, 72)
+        } card: {
+            Text(title).phone(.heading, .black).accessibilityAddTraits(.isHeader)
+            Text(text).phone(.body, PhoneTone.onPaperDim).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 12) {
+                Image(systemName: "laptopcomputer").font(.system(size: 15, weight: .medium))
+                Text(address).phone(.strong, .black).textSelection(.enabled)
+                Spacer()
+                if onAddress != nil {
+                    Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .bold)).foregroundStyle(PhoneTone.onPaperDim)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, insets.bottom + 8)
+            .foregroundStyle(.black)
+            .padding(.horizontal, 18)
+            .frame(minHeight: 48)
+            .background(PhoneTone.paperFill, in: Capsule())
+            .contentShape(Capsule())
+            .pressable(onAddress, label: address)
+            PhonePill(pairTitle, action: onPair).unavailable(waiting)
+            Rectangle().fill(PhoneTone.paperLine).frame(height: 1).padding(.top, 2)
+            if let signedInAs {
+                Text(signedInAs).phone(.note, PhoneTone.onPaperDim).pressable(waiting ? nil : onAccount, label: signedInAs)
+            }
+            PhonePill(otherTitle, look: .grey, phase: signingOut.map { .working($0) } ?? .idle, height: PhoneMetric.hitTarget, action: onOther)
         }
     }
 }
@@ -147,20 +147,20 @@ public struct AccountLines: View {
     public var body: some View {
         VStack(spacing: 2) {
             if let signedInAs {
-                Text(signedInAs).type(14, .medium, Ink.detail).multilineTextAlignment(.center)
+                Text(signedInAs).phone(.note, Ink.detail).multilineTextAlignment(.center)
                     .padding(.horizontal, 12).padding(.vertical, 4)
                     .pressable(onAccount, label: signedInAs)
             }
             if let signingOut {
                 HStack(spacing: 8) {
                     Mark(kind: .running, size: 16)
-                    Text(signingOut).type(15, .semibold, Ink.detail)
+                    Text(signingOut).phone(.strong, Ink.detail)
                 }
                 .padding(.horizontal, 12).padding(.vertical, 6)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.updatesFrequently)
             } else {
-                Text(other).type(15, .semibold, Ink.black).multilineTextAlignment(.center)
+                Text(other).phone(.strong, Ink.black).multilineTextAlignment(.center)
                     .padding(.horizontal, 12).padding(.vertical, 6)
                     .pressable(onOther, label: other)
             }

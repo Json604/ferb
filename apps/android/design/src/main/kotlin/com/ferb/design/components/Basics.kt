@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.positionChanged
@@ -136,6 +137,22 @@ fun PhoneText(
     BasicText(text, modifier, if (align != null) style.copy(textAlign = align) else style, maxLines = maxLines, overflow = overflow)
 }
 
+/** A text in one of the redesign's roles (Phone.swift `Text.phone(role, color)`). */
+@Composable
+fun PhoneText(
+    text: String,
+    role: com.ferb.design.PhoneInk,
+    color: Color,
+    modifier: Modifier = Modifier,
+    maxLines: Int = Int.MAX_VALUE,
+    lineSpacing: Float = 0f,
+    overflow: TextOverflow = TextOverflow.Ellipsis,
+    align: androidx.compose.ui.text.style.TextAlign? = null,
+) {
+    val style = FerbType.role(role, color, lineSpacing)
+    BasicText(text, modifier, if (align != null) style.copy(textAlign = align) else style, maxLines = maxLines, overflow = overflow)
+}
+
 /** Mobile.swift Card: a white card of rows, PairIt's settings card. */
 @Composable
 fun Card(modifier: Modifier = Modifier, padding: Dp = Phone.cardPadding, content: @Composable ColumnScope.() -> Unit) {
@@ -172,8 +189,8 @@ fun CardRow(
         Spacer(Modifier.width(Phone.rowGap))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val ink = CardInk.current()
-            PhoneText(title, 16.5f, FerbType.Semibold, if (danger) ink.red else ink.primary, maxLines = 2)
-            if (detail != null) PhoneText(detail, 14f, color = ink.secondary, maxLines = 1)
+            PhoneText(title, com.ferb.design.PhoneInk.STRONG, if (danger) ink.red else ink.primary, maxLines = 2)
+            if (detail != null) PhoneText(detail, com.ferb.design.PhoneInk.NOTE, ink.secondary, maxLines = 1)
         }
         Spacer(Modifier.width(8.dp))
         trailing()
@@ -235,7 +252,7 @@ fun Mark(kind: MarkKind, size: Dp = Phone.mark, modifier: Modifier = Modifier) {
  * the lab's Mark(.running) gives it its 2.5 line and inset 2 where no thinner line is asked for.
  */
 @Composable
-fun RunningArc(size: Dp, color: Color, modifier: Modifier = Modifier, stroke: Dp = 2.5.dp) {
+fun RunningArc(size: Dp, color: Color, modifier: Modifier = Modifier, stroke: Dp = 2.5.dp, inset: Dp? = null) {
     val reduced = rememberReducedMotion()
     val turn: androidx.compose.runtime.State<Float>? = if (reduced) null else {
         val transition = rememberInfiniteTransition(label = "running")
@@ -245,17 +262,22 @@ fun RunningArc(size: Dp, color: Color, modifier: Modifier = Modifier, stroke: Dp
     // nothing, wherever it sits (kb PHN-711).
     Canvas(modifier.size(size).graphicsLayer()) {
         val w = stroke.toPx()
-        val inset = (if (stroke < 2.5.dp) 1.dp else 2.dp).toPx() + w / 2
+        val pad = (inset ?: if (stroke < 2.5.dp) 1.dp else 2.dp).toPx() + w / 2
         drawArc(
             color, startAngle = turn?.value ?: 0f, sweepAngle = Motion.RUNNING_SWEEP * 360f, useCenter = false,
-            topLeft = Offset(inset, inset), size = Size(this.size.width - 2 * inset, this.size.height - 2 * inset),
+            topLeft = Offset(pad, pad), size = Size(this.size.width - 2 * pad, this.size.height - 2 * pad),
             style = Stroke(w, cap = StrokeCap.Round),
         )
     }
 }
 
-/** Mobile.swift Pill: black is the one thing to do, grey the other choice, plain a way out. */
-enum class PillKind { BLACK, GREY, PLAIN }
+/**
+ * The phone's button (Phone.swift `PhonePill`): black is the one thing to do, grey the other choice, plain a way out, red
+ * stops or deletes (red words on a pale red wash, never a solid red block); on FERB's dark surface the one thing to do is
+ * white and the other choice its quiet grey. A capsule; while its work is under way it says so in its own words with
+ * the spinner after them ([phase]), and it never just goes dead.
+ */
+enum class PillKind { BLACK, GREY, PLAIN, RED, WHITE, ON_COLOUR }
 
 @Composable
 fun Pill(
@@ -265,33 +287,43 @@ fun Pill(
     icon: ImageVector? = null,
     height: Dp = Phone.pillHeight,
     fill: Boolean = true,
+    phase: ActionPhase = ActionPhase.Idle,
     onClick: (() -> Unit)? = {},
 ) {
-    // on FERB's surface the one thing to do is the black pill's inverse, the other choice the dark fill
     val dark = LocalOnFerb.current
-    val fg = if ((kind == PillKind.BLACK) != dark) Ink.white else Ink.black
+    val fg = when (kind) {
+        PillKind.BLACK -> if (dark) Ink.black else Ink.white
+        PillKind.GREY -> if (dark) Ink.white else Ink.black
+        PillKind.PLAIN -> if (dark) Ink.white else Ink.black
+        PillKind.RED -> if (dark) com.ferb.design.PhoneTone.redOnFerb else com.ferb.design.PhoneTone.red
+        PillKind.WHITE -> Ink.black
+        PillKind.ON_COLOUR -> Ink.white
+    }
     val bg = when (kind) {
         PillKind.BLACK -> if (dark) Ink.white else Ink.black
         PillKind.GREY -> if (dark) Ink.darkFill else Ink.fill
         PillKind.PLAIN -> Color.Transparent
+        PillKind.RED -> if (dark) com.ferb.design.Lamp.red.copy(alpha = 0.20f) else com.ferb.design.PhoneTone.red.copy(alpha = 0.10f)
+        PillKind.WHITE -> Ink.white
+        PillKind.ON_COLOUR -> Ink.white.copy(alpha = 0.14f)
     }
-    Row(
-        modifier.then(if (fill) Modifier.fillMaxWidth() else Modifier).pressable(onClick).heightIn(min = height)
-            .background(bg, RoundedCornerShape(Phone.pillCorner)).padding(horizontal = if (fill) 12.dp else 28.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
+    Box(
+        modifier.then(if (fill) Modifier.fillMaxWidth() else Modifier).pressable(if (phase is ActionPhase.Working) null else onClick)
+            .heightIn(min = height).background(bg, CircleShape).padding(horizontal = 20.dp, vertical = 6.dp)
+            .semantics(mergeDescendants = true) {},
+        contentAlignment = Alignment.Center,
     ) {
-        if (icon != null) FerbIcon(icon, 17f, fg)
-        PhoneText(title, 16f, FerbType.Semibold, fg, maxLines = 2)
+        PhaseLabel(title, phase, if (height < 44.dp) com.ferb.design.PhoneInk.LABEL else com.ferb.design.PhoneInk.STRONG, fg,
+            icon = icon, iconPoints = 15f, spinner = 14.dp)
     }
 }
 
-/** Mobile.swift SkyLabel: a label that sits straight on the sky, in the sky's ink. */
+/** Phone.swift `SkyLabel`: a section's name written straight on the sky, in the sky's quieter ink. */
 @Composable
 fun SkyLabel(text: String, modifier: Modifier = Modifier) {
     PhoneText(
-        text, 15f, FerbType.Semibold, LocalSkyInk.current.low,
-        modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 22.dp, bottom = 8.dp).semantics { heading() },
+        text, com.ferb.design.PhoneInk.LABEL, LocalSkyInk.current.dim,
+        modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 14.dp, bottom = 8.dp).semantics { heading() },
     )
 }
 
@@ -323,7 +355,7 @@ fun SheetIcon(icon: ImageVector, asking: Boolean = true) {
     }
 }
 
-/** Mobile.swift Switch: 52 by 32, black when on; the knob 24. */
+/** Phone.swift `PhoneSwitch`: 50 by 30, black when on (the phone has no blue); the knob 24 with a soft shadow. */
 @Composable
 fun PhoneSwitch(on: Boolean, onChange: ((Boolean) -> Unit)? = null, label: String? = null) {
     // the knob's place is read while placing it: its slide recomposes nothing (kb PHN-711)
@@ -335,6 +367,8 @@ fun PhoneSwitch(on: Boolean, onChange: ((Boolean) -> Unit)? = null, label: Strin
             .size(Phone.switchWidth, Phone.switchHeight)
             .background(if (on) Ink.black else LabColors.switchOff, CircleShape),
     ) {
-        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset((4 + 20 * position.value).dp.roundToPx(), 4.dp.roundToPx()) }.size(24.dp).background(Color.White, CircleShape))
+        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset((3 + 20 * position.value).dp.roundToPx(), 3.dp.roundToPx()) }.size(24.dp)
+            .shadow(2.dp, CircleShape, clip = false, ambientColor = Color.Black.copy(alpha = 0.15f), spotColor = Color.Black.copy(alpha = 0.15f))
+            .background(Color.White, CircleShape))
     }
 }

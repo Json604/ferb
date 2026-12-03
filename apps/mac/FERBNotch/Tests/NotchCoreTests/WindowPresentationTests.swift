@@ -11,7 +11,7 @@ final class WindowPresentationTests: XCTestCase {
         _ = NSApplication.shared
         let controller = FERBWindowController(store: FERBWindowStore(rpc: ScriptedRPC()),
             actions: FERBAppActions(feedback: SoundFeedback(), cursor: CursorController(makePanels: false)))
-        controller.show(.tasks)
+        controller.show(.today)
         let window = try XCTUnwrap(controller.window)
         defer { window.orderOut(nil) }
         window.close()
@@ -21,11 +21,11 @@ final class WindowPresentationTests: XCTestCase {
         window.miniaturize(nil)
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertTrue(window.isMiniaturized)
-        controller.show(.schedules)
+        controller.show(.week)
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertFalse(window.isMiniaturized)
         XCTAssertTrue(window.isVisible)
-        XCTAssertEqual(controller.selection.section, .schedules)
+        XCTAssertEqual(controller.selection.section, .week)
     }
 
     /// Owner, 2026-11-04: Command-Q in Settings quit FERB, notch included. Command-Q closes FERB's window when it's in
@@ -53,7 +53,7 @@ final class WindowPresentationTests: XCTestCase {
         guard !NSScreen.screens.isEmpty else { throw XCTSkip("Needs a display") }
         let controller = FERBWindowController(store: FERBWindowStore(rpc: ScriptedRPC()),
             actions: FERBAppActions(feedback: SoundFeedback(), cursor: CursorController(makePanels: false)))
-        controller.show(.tasks)
+        controller.show(.today)
         let window = try XCTUnwrap(controller.window)
         defer { window.orderOut(nil) }
         window.setFrameOrigin(NSPoint(x: -20000, y: -20000))

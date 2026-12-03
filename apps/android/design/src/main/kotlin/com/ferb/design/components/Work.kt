@@ -20,6 +20,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -64,8 +67,10 @@ data class WorkWords(val text: String) {
 }
 
 /**
- * The work row (FERB.app's WorkRowView): the running mark (a paused glyph when nothing runs), its words (no time,
- * APP-1156), the round pictures and "View tasks".
+ * The work row (FERB.app's WorkRowView; the redesign's phonechat.workrow): on FERB's dark capsule so its words read on
+ * every sky, the first two tasks' round live pictures overlapping, "+N" in its own small box (APP-753), a paused glyph
+ * when nothing runs, the count in words (what is paused in soft blue) with the spinner after it, and View tasks, 44 to
+ * hit. No time (APP-1156).
  */
 @Composable
 fun ActiveWorkRow(
@@ -77,57 +82,82 @@ fun ActiveWorkRow(
     onViewTasks: () -> Unit,
     modifier: Modifier = Modifier,
     viewTasks: String = "View tasks",
+    /** The word that marks what is paused in [words] ("paused"): drawn in soft blue. */
+    paused: String = "paused",
 ) {
-    val ink = LocalSkyInk.current
+    val shown = tasks.take(2)
     Row(
-        modifier.fillMaxWidth().heightIn(min = 40.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier.fillMaxWidth().heightIn(min = 44.dp).background(com.ferb.design.LocalFerb.current, CircleShape)
+            .padding(start = if (shown.isNotEmpty()) 7.dp else 14.dp, end = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // the words give way first (one line, cut at its end); the pictures follow them and "View tasks" keeps its room
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (running) RunningArc(16.dp, ink.top) else PausedGlyph(15.dp)
-            Box(Modifier.weight(1f, fill = false)) {
-                PhoneText(words.text, 14f, FerbType.Medium, ink.low, maxLines = 1)
-            }
-            for (t in tasks.take(2)) RoundPicture(t, 30.dp, Modifier.pressable({ onPicture(t) }, label = "Live preview of ${t.title}"))
-            if (tasks.size > 2) {
-                Box(Modifier.size(30.dp).background(Ink.black.copy(alpha = 0.55f), CircleShape).pressable(onMore, label = "${tasks.size - 2} more running tasks"),
-                    contentAlignment = Alignment.Center) { PhoneText("+${tasks.size - 2}", 13f, FerbType.Semibold, Ink.white) }
+        if (shown.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
+            for (t in shown) PreviewCircle(t.picture, label = "Live preview of ${t.title}", onClick = { onPicture(t) })
+        }
+        if (tasks.size > 2) {
+            Box(Modifier.heightIn(min = 24.dp).background(com.ferb.design.PhoneTone.ferbFill, RoundedCornerShape(7.dp))
+                .pressable(onMore, label = "${tasks.size - 2} more running tasks").padding(horizontal = 7.dp), contentAlignment = Alignment.Center) {
+                PhoneText("+${tasks.size - 2}", 13f, FerbType.Semibold, Ink.white)
             }
         }
-        Box(Modifier.heightIn(min = 40.dp).pressable(onViewTasks, label = viewTasks).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-            PhoneText(viewTasks, 14f, FerbType.Semibold, ink.top, maxLines = 1)
+        if (!running) PausedGlyph(15.dp)
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            val text = androidx.compose.ui.text.buildAnnotatedString {
+                words.text.split(" · ").forEachIndexed { i, piece ->
+                    pushStyle(androidx.compose.ui.text.SpanStyle(color = if (paused in piece) com.ferb.design.PhoneTone.blueOnFerb else com.ferb.design.PhoneTone.onFerbDim))
+                    append((if (i > 0) " · " else "") + piece)
+                    pop()
+                }
+            }
+            androidx.compose.foundation.text.BasicText(text, Modifier.weight(1f, fill = false), style = FerbType.role(com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onFerbDim),
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (running) Spinner(11.dp, com.ferb.design.PhoneTone.onFerbDim)
+        }
+        Box(Modifier.heightIn(min = 44.dp).pressable(onViewTasks, label = viewTasks), contentAlignment = Alignment.Center) {
+            PhoneText(viewTasks, com.ferb.design.PhoneInk.LABEL, Ink.white, maxLines = 1)
         }
     }
 }
 
-/** A paused task's mark where a running one has its spinner (FERB.app's PausedGlyph). */
+/** A paused task's mark where a running one has its spinner (the lab's pause.circle, in FERB's dim ink). */
 @Composable
 fun PausedGlyph(size: androidx.compose.ui.unit.Dp) {
-    val ink = LocalSkyInk.current
-    Box(Modifier.size(size).border(1.5.dp, ink.low, CircleShape).semantics { contentDescription = "Paused" }, contentAlignment = Alignment.Center) {
+    val ink = com.ferb.design.PhoneTone.onFerbDim
+    Box(Modifier.size(size).border(1.5.dp, ink, CircleShape).semantics { contentDescription = "Paused" }, contentAlignment = Alignment.Center) {
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            Box(Modifier.size(2.dp, size * 0.4f).background(ink.low))
-            Box(Modifier.size(2.dp, size * 0.4f).background(ink.low))
+            Box(Modifier.size(2.dp, size * 0.4f).background(ink))
+            Box(Modifier.size(2.dp, size * 0.4f).background(ink))
         }
     }
 }
 
-/** A task's round live picture with its amber ring and dot (FERB.app's work row circles); the sky's dark until a frame comes. */
+/** A task's round live picture (the redesign's PreviewCircle): its amber ring and dot; a small spinner until a frame comes. */
 @Composable
 fun RoundPicture(task: WorkTask, size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
-    Box(modifier.size(size)) {
-        Box(Modifier.fillMaxSize().clip(CircleShape).background(Ink.darkFill).border(1.dp, Ink.amber.copy(alpha = 0.65f), CircleShape)) {
-            task.picture?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-        }
-        Box(Modifier.align(Alignment.BottomEnd).offset(1.dp, 1.dp).size(7.dp).background(Ink.amber, CircleShape))
-    }
+    PreviewCircle(task.picture, modifier, size, label = "Live preview of ${task.title}")
 }
 
+/** Where a task's Stop stands in its short view or Watch live (the redesign's phonemore.sheet.task, phonemore.live). */
+enum class StopStage { IDLE, ASKING, STOPPING, STOPPED }
+
+/** The words of Stop's question and phases, the same on both phones (strings.xml task_stop_*). */
+@Immutable
+data class StopWords(
+    val stop: String = "Stop",
+    val ask: String = "Stop this task? What FERB found so far stays in the chat.",
+    val keepGoing: String = "Keep going",
+    val stopTask: String = "Stop task",
+    val stopping: String = "Stopping",
+    val stopped: String = "Stopped",
+)
+
 /**
- * A task's short view (FERB.app's TaskShortView): its larger picture (or, with none, why), its title, what it is doing
- * now, and Watch live and Stop. Shown in a sheet; the screen is kept out of screenshots while it shows.
+ * A task's short view (FERB.app's TaskShortView; the redesign's phonemore.sheet.task): its larger picture in the paper's
+ * grey well (or why there is none), what it is doing now with the spinner after it (amber while it waits for him), its
+ * steps' track and count, Watch live and Stop. Stop is red words on a pale red wash and asks first, in the sheet itself
+ * ([StopStage.ASKING]: "Stop this task?" with Keep going and Stop task); then "Stopping" with the spinner, then
+ * "Stopped" with the tick. Shown in a sheet; the screen is kept out of screenshots while it shows.
  */
 @Composable
 fun TaskShortView(
@@ -136,23 +166,80 @@ fun TaskShortView(
     onWatch: (() -> Unit)?,
     onStop: (() -> Unit)?,
     watchLive: String = "Watch live",
-    stop: String = "Stop",
+    words: StopWords = StopWords(),
+    stage: StopStage = StopStage.IDLE,
+    onAsk: ((Boolean) -> Unit)? = null,
+    progress: Pair<Int, Int>? = null,
+    count: (Int, Int) -> String = { a, b -> "$a of $b" },
 ) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(Ink.darkFill), contentAlignment = Alignment.Center) {
-            task.picture?.let { Image(it, "Live preview of ${task.title}", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-                ?: empty?.let { PhoneText(it, 14.5f, FerbType.Medium, Ink.onDark, Modifier.padding(20.dp), align = androidx.compose.ui.text.style.TextAlign.Center) }
+    val stopped = stage == StopStage.STOPPED
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(com.ferb.design.PhoneRadius.inner))
+            .background(com.ferb.design.PhoneTone.paperFill).alpha(if (stopped) 0.5f else 1f), contentAlignment = Alignment.Center) {
+            task.picture?.let {
+                Image(it, "Live preview of ${task.title}", Modifier.fillMaxSize().padding(6.dp).clip(RoundedCornerShape(com.ferb.design.PhoneRadius.inner - 6.dp)),
+                    contentScale = ContentScale.Fit)
+            } ?: empty?.let {
+                PhoneText(it, com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onPaperDim, Modifier.padding(horizontal = 24.dp),
+                    align = androidx.compose.ui.text.style.TextAlign.Center)
+            } ?: Spinner(16.dp, com.ferb.design.PhoneTone.onPaperDim)
         }
-        Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (task.paused) PausedGlyph(18.dp) else RunningArc(18.dp, Ink.black)
-            Column(Modifier.weight(1f).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                PhoneText(task.title, 16.5f, FerbType.Semibold, maxLines = 2)
-                PhoneText(task.line, 14.5f, color = if (task.waiting) Ink.amber else Ink.detail, maxLines = 2)
+        Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                PhoneText(task.line, if (task.waiting) com.ferb.design.PhoneInk.NOTE else com.ferb.design.PhoneInk.BODY,
+                    if (task.waiting) com.ferb.design.PhoneTone.amberOnPaper else Ink.black, Modifier.weight(1f, fill = false), maxLines = 2)
+                if (!task.waiting && !task.paused && !stopped && task.line.isNotEmpty()) Spinner(12.dp, Ink.black)
+            }
+            progress?.takeIf { it.second > 1 }?.let { (done, total) ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PhoneTrack(done, total, Modifier.size(60.dp, 4.dp), running = !task.paused && !task.waiting && !stopped, ink = Ink.black)
+                    PhoneText(count(done, total), com.ferb.design.PhoneInk.CAPTION, com.ferb.design.PhoneTone.onPaperDim)
+                }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        StopControls(words, stage, onAsk, onStop, onDark = false) {
             Pill(watchLive, Modifier.weight(1f), PillKind.GREY, FerbIcons.eye, 46.dp, onClick = onWatch)
-            Pill(stop, Modifier.weight(1f), PillKind.BLACK, FerbIcons.stop, 46.dp, onClick = onStop)
+        }
+    }
+}
+
+/**
+ * Stop's controls, as the short view and Watch live draw them: at rest, [other] (Watch live, or Close) and Stop in red;
+ * asking, the question in words with Keep going (grey) and Stop task (red); then Stop task at work ("Stopping" with the
+ * spinner), then done ("Stopped" with the tick). On FERB's dark page the red is the soft red on a deep red wash.
+ */
+@Composable
+fun StopControls(
+    words: StopWords,
+    stage: StopStage,
+    onAsk: ((Boolean) -> Unit)?,
+    onStop: (() -> Unit)?,
+    onDark: Boolean,
+    other: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    val height = if (onDark) 48.dp else 46.dp
+    androidx.compose.animation.AnimatedContent(stage, Modifier.fillMaxWidth(), transitionSpec = {
+        androidx.compose.animation.fadeIn(com.ferb.design.KitMotion.quick()) togetherWith androidx.compose.animation.fadeOut(com.ferb.design.KitMotion.quick())
+    }, label = "stop") { s ->
+        androidx.compose.runtime.CompositionLocalProvider(LocalOnFerb provides onDark) {
+            when (s) {
+                StopStage.ASKING -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PhoneText(words.ask, if (onDark) com.ferb.design.PhoneInk.BODY else com.ferb.design.PhoneInk.NOTE,
+                        if (onDark) Ink.white else com.ferb.design.PhoneTone.onPaperDim)
+                    Row(horizontalArrangement = Arrangement.spacedBy(if (onDark) 8.dp else 10.dp)) {
+                        Pill(words.keepGoing, Modifier.weight(1f), PillKind.GREY, height = height, onClick = { onAsk?.invoke(false) })
+                        Pill(words.stopTask, Modifier.weight(1f).testTag("stop-task"), PillKind.RED, FerbIcons.stop, height, onClick = onStop)
+                    }
+                }
+                StopStage.STOPPING -> Pill(words.stopTask, kind = PillKind.RED, height = height, phase = ActionPhase.Working(words.stopping), onClick = null)
+                StopStage.STOPPED -> Pill(words.stop, kind = PillKind.GREY, height = height, phase = ActionPhase.Done(words.stopped), onClick = null)
+                StopStage.IDLE -> Row(horizontalArrangement = Arrangement.spacedBy(if (onDark) 8.dp else 10.dp)) {
+                    other()
+                    Pill(words.stop, Modifier.weight(1f).testTag("stop"), PillKind.RED, FerbIcons.stop, height,
+                        onClick = if (onAsk != null) ({ onAsk(true) }) else onStop)
+                }
+            }
         }
     }
 }

@@ -1,5 +1,6 @@
 import SwiftUI
 import NotchCore
+import FerbKit
 
 /// Keep unsaved words until the daemon accepts them, including across category changes.
 @MainActor
@@ -30,30 +31,64 @@ final class SettingsListDraft: ObservableObject {
     }
 }
 
-struct StringListEditor: View {
+/// One of Data's ignore lists (`privacy.exclude_apps`, `privacy.exclude_domains`): its items, each with Remove… (asked
+/// first, since FERB would start noticing it again), and a row to add one. A row answers on its own line: "Adding",
+/// the item added, or what went wrong; words typed are kept until FERB has them (APP-637).
+struct IgnoreList: View {
+    let caption: String
     let key: String
+    let addTitle: String
     let placeholder: String
+    let line: String
+    let addedLine: (String) -> String
     @ObservedObject var store: FERBWindowStore
     @ObservedObject var draft: SettingsListDraft
+    @State private var removing: String?
+    @State private var added: String?
     private var items: [String] { store.settings.strings(key) }
 
     var body: some View {
-        ForEach(items, id: \.self) { item in
-            HStack {
-                Text(item).textSelection(.enabled)
-                Spacer()
-                Button("Remove") { Task { await draft.save(items.filter { $0 != item }, key: key, store: store) } }
-                    .disabled(draft.saving)
+        ListCard(caption) {
+            ForEach(items, id: \.self) { item in
+                ListRow(item, note: added == item ? .done(addedLine(item)) : nil) {
+                    Button("Remove…") { removing = item }.buttonStyle(.ferb(.quiet, compact: true)).disabled(draft.saving)
+                }
+                .textSelection(.enabled)
+            }
+            ListRow(addTitle, note: note) {
+                HStack(spacing: Space.s) {
+                    FerbKit.FerbField(placeholder, text: $draft.text).frame(width: 230).onSubmit(add)
+                    ActionButton(draft.problem == nil ? "Add" : "Try Again",
+                                 phase: draft.saving ? .working("Adding") : .idle, compact: true, action: add)
+                        .disabled(!draft.canAdd)
+                }
             }
         }
-        HStack {
-            TextField(placeholder, text: $draft.text).ferbField().onSubmit(add)
-            Button(draft.saving ? "Saving…" : "Add", action: add).disabled(!draft.canAdd)
-        }
-        if let problem = draft.problem { Text(problem).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+        .settingsAsk(removing.map { item in
+            SettingsAsk(id: "stopIgnoring:" + key + item, title: "Stop ignoring \(item)?",
+                        message: "FERB will notice what happens " + (key == "privacy.exclude_domains" ? "on \(item)" : "in \(item)")
+                            + " again, as it does everywhere else.",
+                        confirm: "Stop Ignoring", working: "Saving", destructive: false,
+                        onCancel: { removing = nil },
+                        act: {
+                            await draft.save(items.filter { $0 != item }, key: key, store: store)
+                            removing = nil
+                        })
+        })
     }
 
-    private func add() { Task { await draft.add(to: items, key: key, store: store) } }
+    private var note: RowNote {
+        if let problem = draft.problem { return .failed(problem) }
+        return .plain(line)
+    }
+
+    private func add() {
+        let value = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task {
+            await draft.add(to: items, key: key, store: store)
+            if draft.problem == nil && items.contains(value) { added = value }
+        }
+    }
 }
 
 @MainActor
@@ -84,38 +119,68 @@ final class SettingsDaysDraft: ObservableObject {
     }
 }
 
-struct DaysField: View {
+/// A number of days as a row (APP-637: editable day counts): its name, its line, and a field with "days" inside it so
+/// the two read as one value: a blue ring while typing, a red one when the number won't do. Return saves it, Esc puts
+/// the saved number back, and the row's line says Saving, Saved or what is wrong.
+struct DaysRow: View {
     let title: String
+    let line: String
     let key: String
     @ObservedObject var store: FERBWindowStore
     @StateObject private var draft = SettingsDaysDraft()
     @FocusState private var focused: Bool
+    @State private var saved = false
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 6) {
-            HStack(spacing: 10) {
-                Text(title)
-                Spacer(minLength: 16)
+        ListRow(title, note: note) {
+            HStack(spacing: 4) {
                 TextField(title, text: $draft.text)
-                    .labelsHidden().multilineTextAlignment(.trailing).monospacedDigit()
-                    .ferbField().frame(width: 96).focused($focused).disabled(draft.saving)
+                    .textFieldStyle(.plain)
+                    .labelsHidden()
+                    .multilineTextAlignment(.trailing)
+                    .font(Ink.body.font)
+                    .monospacedDigit()
+                    .foregroundStyle(Tone.text)
+                    .focused($focused)
+                    .disabled(draft.saving)
                     .accessibilityLabel("\(title), days")
                     .onSubmit(commit)
                     .onExitCommand { draft.reset(to: store.settings.int(key)); focused = false }
-                Text("days").foregroundStyle(.secondary).frame(width: 32, alignment: .leading)
+                Text("days").ink(.note, .faint)
             }
-            if let problem = draft.problem {
-                Text(problem).font(.caption).foregroundStyle(.red)
-            } else if draft.saving {
-                Text("Saving…").font(.caption).foregroundStyle(.secondary)
-            }
+            .padding(.horizontal, Space.s)
+            .frame(width: 96, height: Metric.control - 2)
+            .background(focused ? Tone.fill2 : Tone.fill1, in: Radius.shape(Radius.control))
+            .overlay(Radius.shape(Radius.control).strokeBorder(ring, lineWidth: 1.5))
+            .animation(Motion.quick, value: focused)
         }
         .onAppear { draft.reset(to: store.settings.int(key)) }
-        .onChange(of: focused) { _, active in if !active { commit() } }
+        .onChange(of: focused) { _, active in
+            if active { saved = false } else { commit() }
+        }
         .onChange(of: store.settings.int(key)) { _, days in
             if !focused && !draft.saving && draft.problem == nil { draft.reset(to: days) }
         }
     }
 
-    private func commit() { Task { await draft.commit(key: key, store: store) } }
+    private var ring: Color {
+        if draft.problem != nil { return Lamp.red.opacity(0.8) }
+        return focused ? Lamp.blue.opacity(0.7) : .clear
+    }
+
+    private var note: RowNote {
+        if let problem = draft.problem { return .failed(problem) }
+        if draft.saving { return .working("Saving") }
+        if saved { return .done("Saved. FERB keeps the \(title.lowercased()) \(store.settings.int(key)) days.") }
+        if focused { return .plain("Return saves it; Esc puts back \(store.settings.int(key))") }
+        return .plain(line)
+    }
+
+    private func commit() {
+        let before = store.settings.int(key)
+        Task {
+            await draft.commit(key: key, store: store)
+            if draft.problem == nil && store.settings.int(key) != before { saved = true }
+        }
+    }
 }

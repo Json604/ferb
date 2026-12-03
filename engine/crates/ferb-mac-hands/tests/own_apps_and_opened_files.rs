@@ -687,3 +687,53 @@ fn every_path_a_script_names_is_reported_as_a_change() {
         ]
     );
 }
+
+// ---------- the installed apps ----------
+
+/// mac.apps lists the running apps; with installed: true also every installed app, as "Name (bundle id)" sorted by
+/// name, the invisible marks some names carry taken out and one entry per bundle id; without a way to read them it
+/// says so rather than an empty list (which would read as "nothing installed").
+// decision: HAND-734
+#[tokio::test]
+async fn mac_apps_lists_the_installed_apps_when_asked() {
+    let m = mac(FINDER, false, vec![]);
+    let mut t = tools(&m.driver);
+    let plain = t.run("mac.apps", &json!({}), &ctx(None)).await.unwrap();
+    assert!(!plain.is_error);
+    assert!(plain.content.contains_key("apps"));
+    assert!(!plain.content.contains_key("installed"));
+
+    let none = t
+        .run("mac.apps", &json!({"installed": true}), &ctx(None))
+        .await
+        .unwrap();
+    assert!(none.is_error, "{:?}", none.content);
+
+    t.installed = Some(Arc::new(|| {
+        vec![
+            (
+                "\u{200e}WhatsApp".to_string(),
+                "net.whatsapp.WhatsApp".to_string(),
+            ),
+            ("Spotify".to_string(), "com.spotify.client".to_string()),
+            ("calculator".to_string(), "com.apple.calculator".to_string()),
+            ("Spotify copy".to_string(), "com.spotify.client".to_string()),
+            ("".to_string(), "com.example.noname".to_string()),
+        ]
+    }));
+    let out = t
+        .run("mac.apps", &json!({"installed": true}), &ctx(None))
+        .await
+        .unwrap();
+    assert!(!out.is_error, "{:?}", out.content);
+    assert_eq!(out.content["apps"], plain.content["apps"]);
+    assert_eq!(
+        out.content["installed"],
+        json!([
+            "calculator (com.apple.calculator)",
+            "com.example.noname (com.example.noname)",
+            "Spotify (com.spotify.client)",
+            "WhatsApp (net.whatsapp.WhatsApp)"
+        ])
+    );
+}

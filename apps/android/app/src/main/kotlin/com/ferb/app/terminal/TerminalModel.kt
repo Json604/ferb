@@ -89,6 +89,11 @@ data class TerminalView(
     val closing: Boolean = false,
     /** A short line over Terminal; it goes by itself. */
     val note: Note? = null,
+    /**
+     * Keys may not have reached the Mac (the link dropped with them on their way): said above the keys with an amber
+     * dot until the next key is sent (the redesign's phonemore.terminal.session "Typing may be lost").
+     */
+    val inputLost: Boolean = false,
 ) {
     /** The unwrapped terminals to tell about: shown only when there is at least one (kb HAND-730). */
     val banner: List<UnwrappedTerminal> get() = list?.unwrapped.orEmpty().filter { it.tty !in dismissed }
@@ -381,17 +386,22 @@ class TerminalModel(
         rejoinTries = 0
         surface?.reset()
         _view.update { it?.copy(session = s, attached = true, reconnecting = false) }
-        // Mac Width keeps the Mac's columns; the other fits take the phone's (the experiment's init)
-        surface?.setFixedCols(if (s.fit == TerminalFit.MAC) s.cols else 0)
+        // Mac Width keeps the Mac's columns and rows; the other fits take the phone's (the experiment's init)
+        fixTo(s)
     }
 
     private fun changedTo(s: TerminalSession) {
         val old = _view.value?.session
         _view.update { it?.copy(session = s) }
         when {
-            s.fit == TerminalFit.MAC && (old?.fit != TerminalFit.MAC || old.cols != s.cols) -> surface?.setFixedCols(s.cols)
-            s.fit != TerminalFit.MAC && old?.fit == TerminalFit.MAC -> surface?.setFixedCols(0)
+            s.fit == TerminalFit.MAC && (old?.fit != TerminalFit.MAC || old.cols != s.cols || old.rows != s.rows) -> fixTo(s)
+            s.fit != TerminalFit.MAC && old?.fit == TerminalFit.MAC -> fixTo(s)
         }
+    }
+
+    /** Mac Width: the screen keeps the Mac's whole size (its rows too: the owner's gap, 2026-12-03); else it fits. */
+    private fun fixTo(s: TerminalSession) {
+        if (s.fit == TerminalFit.MAC) surface?.setFixedSize(s.cols, s.rows) else surface?.setFixedSize(0, 0)
     }
 
     /** A stream ended: closed by the app (nothing), the grant ended, an older Mac, the session gone, or the link. */
@@ -410,8 +420,8 @@ class TerminalModel(
             TerminalApi.FRESH_UNLOCK -> needUnlock()
             TerminalApi.MAC_OLDER -> older()
             TerminalApi.NOT_FOUND -> toList()
-            // the link dropped with keys on their way: they may not have arrived
-            else -> note(Note(R.string.terminal_input_lost))
+            // the link dropped with keys on their way: they may not have arrived (said above the keys until the next one)
+            else -> _view.update { it?.copy(inputLost = true) }
         }
     }
 
@@ -515,6 +525,7 @@ class TerminalModel(
         } else {
             raw
         }
+        if (_view.value?.inputLost == true) _view.update { it?.copy(inputLost = false) }
         api.terminalInput(id, payload)
     }
 
@@ -522,6 +533,7 @@ class TerminalModel(
     fun paste(text: String) {
         val id = typingId() ?: return
         if (text.isEmpty()) return
+        if (_view.value?.inputLost == true) _view.update { it?.copy(inputLost = false) }
         api.terminalPaste(id, text, submit = false)
         surface?.scrollToBottom()
     }
@@ -558,7 +570,7 @@ class TerminalModel(
             when (r) {
                 is Outcome.Ok -> if (liveId() == s.id) {
                     _view.update { it?.copy(session = r.value) }
-                    surface?.setFixedCols(if (r.value.fit == TerminalFit.MAC) r.value.cols else 0)
+                    fixTo(r.value)
                 }
                 is Outcome.Failed -> refused(r.error, attach = false)
             }

@@ -184,7 +184,7 @@ final class UpdateCoordinator: ObservableObject {
     /// Sparkle is ready to install `version`; `install` replaces FERB.app and relaunches it.
     @discardableResult
     func readyToInstall(version: String, install: @escaping () -> Void) -> Task<Void, Never> {
-        record("FERB \(version) downloaded and verified.", failed: false)
+        record("FERB \(version) is downloaded and checked.", failed: false)
         ownerInstalling = false
         pendingVersion = version
         pendingInstall = install
@@ -227,7 +227,8 @@ final class UpdateCoordinator: ObservableObject {
             prepared = true                              // FERB isn't running: no task can be
             return .ready
         } catch {
-            return .waiting(["FERB couldn't say whether a task is running (\(error.localizedDescription))"])
+            NSLog("FERB update: task.running failed: %@", String(describing: error))   // the reason to the log only
+            return .waiting(["FERB couldn't say whether a task is running."])
         }
     }
 

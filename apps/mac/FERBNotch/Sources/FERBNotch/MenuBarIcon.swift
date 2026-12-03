@@ -1,20 +1,51 @@
 import AppKit
+import SwiftUI
 import NotchCore
+import FerbKit
 
 /// FERB's menu bar icon (APP-960..APP-963): the logo itself (site/logo.svg, Resources/ferb-mark.svg), drawn in code
-/// from the logo's own path as a template image (black with alpha only) so macOS tints it for a light or dark menu
-/// bar, its highlight and the pill-hidden status colour (APP-747). `MenuBarMark.style` picks the app icon's tile with
-/// the f and dot cut out, or the bare letter with its dot after it; the dot says the state (MenuBarState.mark). The
-/// stem, baseline, crossbar and top are snapped to the device pixels it is drawn at, so it is crisp at 1x and 2x.
-/// Nothing animates: a still image costs the menu bar nothing between states.
+/// from the logo's own path as a template image (black with alpha only) so macOS draws it for a light or dark menu
+/// bar and its highlight. `MenuBarMark.style` picks the app icon's tile with the f and dot cut out, or the bare letter
+/// with its dot after it; the dot says the state (MenuBarState.mark), and paused, stopped and not running quiet the
+/// whole mark (the redesign's menu bar icon, notch.menubar, T-1369). With the pill hidden in window mode the dot alone
+/// takes the pill's colour in FERB's own lamps (`image(for:tint:)`, APP-747). The stem, baseline, crossbar and top
+/// are snapped to the device pixels it is drawn at, so it is crisp at 1x and 2x. Nothing animates: a still image
+/// costs the menu bar nothing between states.
 enum MenuBarIcon {
     /// The image's size in points: the square a status item of squareLength centres in a 22-point bar.
     static let size = NSSize(width: 18, height: 18)
-    /// The letter's opacity when FERB isn't doing anything for the owner (paused, stopped, not running).
-    static let dimmedAlpha: CGFloat = 0.38
+    /// The mark's opacity when FERB isn't doing anything for the owner (paused, stopped, not running): the redesign's
+    /// quiet ink (0.42 of the bar's 0.92).
+    static let dimmedAlpha: CGFloat = 0.46
 
     /// The menu bar's image for a state, its accessibility description the state's line.
     static func image(for state: MenuBarState) -> NSImage { image(state.mark, description: state.statusLine) }
+
+    /// The menu bar's image with the pill hidden in window mode (APP-747): the f in the bar's own ink, the dot in
+    /// FERB's lamp colour for `tint` (MenuBarState.dotTint). Two colours can't be a template, so it is drawn each time
+    /// in the bar's appearance (light or dark). Nil: the template image.
+    static func image(for state: MenuBarState, tint: StatusTint?) -> NSImage {
+        guard let tint else { return image(for: state) }
+        let mark = state.mark
+        let image = NSImage(size: size, flipped: false) { rect in
+            let scale = NSGraphicsContext.current.map { abs($0.cgContext.userSpaceToDeviceSpaceTransform.a) } ?? 2
+            draw(mark, in: rect, scale: max(1, scale), ink: .labelColor, dot: colour(tint))
+            return true
+        }
+        image.isTemplate = false
+        image.cacheMode = .never
+        image.accessibilityDescription = state.statusLine
+        return image
+    }
+
+    /// The pill-hidden colours: FERB's own amber, green and red (the design kit's lamps), never the system's.
+    static func colour(_ tint: StatusTint) -> NSColor {
+        switch tint {
+        case .amber: return NSColor(Lamp.amber)
+        case .green: return NSColor(Lamp.green)
+        case .red: return NSColor(Lamp.red)
+        }
+    }
 
     static func image(_ mark: MenuBarMark, description: String,
                       style: MenuBarMark.Style = MenuBarMark.style) -> NSImage {
@@ -144,8 +175,10 @@ enum MenuBarIcon {
         }
     }
 
+    /// `ink`: the letter's colour (black for the template); `dot`: the state's shape in its own colour, drawn at full
+    /// strength (nil: the ink, quieted with the letter).
     static func draw(_ mark: MenuBarMark, style: MenuBarMark.Style = MenuBarMark.style, in rect: NSRect,
-                     scale: CGFloat) {
+                     scale: CGFloat, ink: NSColor = .black, dot dotColour: NSColor? = nil) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let p = placement(style, scale: scale)
         // Round shapes sit on the pixel grid: centred on a pixel's centre with an odd number of pixels across, a ring's
@@ -198,8 +231,8 @@ enum MenuBarIcon {
             shapes.fill.forEach { $0.fill() }
             shapes.stroke.forEach { $0.stroke() }
         }
-        NSColor.black.setFill()
-        NSColor.black.setStroke()
+        ink.setFill()
+        ink.setStroke()
         context.saveGState()
         switch style {
         case .tile:
@@ -231,15 +264,21 @@ enum MenuBarIcon {
             }
             context.endTransparencyLayer()
         case .letter:
+            // Quiet states quiet the whole mark, letter and state alike; a coloured dot keeps its full strength.
             context.setAlpha(mark.dimmed ? dimmedAlpha : 1)
             p.letter.fill()
-            context.setAlpha(1)
+            if let dotColour {
+                context.setAlpha(1)
+                dotColour.setFill()
+                dotColour.setStroke()
+            }
             if mark.dot == .badge {
                 // The dot, as big, rises to the hook's height, still to the right of the letter.
                 disc(r, at: CGPoint(x: c.x, y: centre(p.oy + 41 * p.unit))).fill()
             } else {
                 paint(dotShapes())
             }
+            context.setAlpha(1)
         }
         context.restoreGState()
     }
@@ -251,5 +290,53 @@ enum MenuBarIcon {
         let r = badgeRadius(p)
         func down(_ v: CGFloat) -> CGFloat { (v * p.scale).rounded(.down) / p.scale }
         return CGPoint(x: down(min(tile.maxX - 1.2, 17.5 - r)), y: down(min(tile.maxY - 1.2, 17.5 - r)))
+    }
+}
+
+// MARK: - The menu's lines
+
+/// How the menu bar icon's menu draws its lines (the redesign's menu, setup.menubar.menu): the state as a heading with
+/// its lamp, instead of a greyed-out item, and quiet notes under an item (an update's cost, the helper's problem). The
+/// menu itself stays the Mac's own (APP-572); FERB only writes the words.
+enum StatusMenuLook {
+    /// The state's lamp in the menu: green when ready, amber while working, connecting, setting up or needing you,
+    /// red for the emergency stop, faint when paused or not running.
+    static func lamp(_ state: MenuBarState) -> NSColor {
+        switch state {
+        case .ready: return NSColor(Lamp.green)
+        case .working, .needsYou, .connecting, .settingUp: return NSColor(Lamp.amber)
+        case .stopped: return NSColor(Lamp.red)
+        case .paused, .notRunning: return .tertiaryLabelColor
+        }
+    }
+
+    /// The first line: the state in the menu's own ink at medium weight, its lamp before it. It does nothing.
+    static func heading(_ state: MenuBarState) -> NSMenuItem {
+        let item = NSMenuItem(title: state.statusLine, action: nil, keyEquivalent: "")
+        item.attributedTitle = NSAttributedString(string: state.statusLine, attributes: [
+            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .medium),
+            .foregroundColor: NSColor.labelColor,
+        ])
+        let colour = lamp(state)
+        let dot = NSImage(size: NSSize(width: 8, height: 8), flipped: false) { rect in
+            colour.setFill()
+            NSBezierPath(ovalIn: rect.insetBy(dx: 0.5, dy: 0.5)).fill()
+            return true
+        }
+        dot.cacheMode = .never
+        item.image = dot
+        item.isEnabled = false
+        return item
+    }
+
+    /// A quiet line under an item, at the menu's small size.
+    static func note(_ text: String) -> NSMenuItem {
+        let item = NSMenuItem(title: text, action: nil, keyEquivalent: "")
+        item.attributedTitle = NSAttributedString(string: text, attributes: [
+            .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+            .foregroundColor: NSColor.secondaryLabelColor,
+        ])
+        item.isEnabled = false
+        return item
     }
 }
