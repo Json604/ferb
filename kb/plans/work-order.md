@@ -4,10 +4,9 @@ Status: the owner asked for this list on 2026-11-30 ("make a list so you remembe
 the order agreed in that conversation; each item's what and why is in its task or decision. Update it as items land
 (a finished item is struck from here in the commit that finishes it).
 
-## 0. Next (owner, 2026-12-02)
-1. Terminal sessions on the phone (HAND-730, HAND-731, PHN-857, PHN-858): built on the engine, Android, iPhone and
-   FERB.app's switch (journal 349-351); his live check on the Mac and the moto.
-Dropped by the owner the same day: the Codex CLI discussion ("its just unsolvable") and the Yes/No card kept open
+## 0. Done 2026-12-03: terminal sessions on the phone (HAND-730, HAND-731, PHN-857, PHN-858; journal 349-351),
+passed live on the Mac and the moto (LIVE-1261); the live probe's second round of fixes (journal 352).
+Dropped by the owner on 2026-12-02: the Codex CLI discussion ("its just unsolvable") and the Yes/No card kept open
 (ORCH-801, T-1365).
 
 ## 1. Done: the prompt audit's fixes (ORCH-777, PRM-397) and Codex/agy speed fixes (RUN-499, RUN-500)
@@ -66,7 +65,7 @@ HAND-729, PRM-402). Live: LIVE-1253..1259.
 - T-1243: an iPhone to connect for the real-device checks (which one?).
 - Questions: T-1067 (which claims code checks against records), T-1068 (the real-task test plan), T-1268 (how old the
   phone's unlock may be), T-1020 (the helper reporting the Keychain's error).
-- Live checks on the installed build: LIVE-1220..1242 (the newest: 1236-1242).
+- Live checks on the installed build: LIVE-1220..1260 (the newest, 2026-12-02/03: 1253-1260).
 
 ## Later (the owner put off)
 

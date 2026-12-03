@@ -5632,3 +5632,4 @@ request = "Turn on Settings, Phone, Terminal sessions on your phone; open a new 
 pass = "Terminal asks the fingerprint once; the Mac tab is listed and its claude looks as on the Mac; / opens claude's menu at once and the correction lands in the prompt; the new terminal opens in that folder; after FERB's restart the Mac tab is still open and comes back on the phone; it works off Wi-Fi; closing the Mac tab removes it at once."
 decisions = ["HAND-730", "HAND-731", "PHN-857", "PHN-858"]
 sitting = "about 10 minutes"
+result = "passed 2026-12-03 202612030210: owner, \"ok the terminal session worked\""
