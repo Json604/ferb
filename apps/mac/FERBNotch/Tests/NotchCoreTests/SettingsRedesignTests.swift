@@ -31,6 +31,20 @@ final class SettingsRedesignTests: XCTestCase {
         XCTAssertFalse(report.loading)
     }
 
+    // decision: APP-1165
+    /// `fingerprint_key` says only that FERB holds a fingerprint key for the phone, which is how a healthy phone is:
+    /// only the phone can tell when that key stopped working. The Mac never warns about it (owner, 2026-12-04).
+    func testAPhoneWithAFingerprintKeyIsNoProblem() async {
+        let rig = SetupRig()
+        rig.rpc.replies["phone.list"] = ["phones": [["id": "ep1", "name": "Pixel 8", "fingerprint_key": true]],
+                                         "pairing": NSNull(), "max": 5, "unused_days": 30]
+        let (report, _) = report(rig)
+        await report.models.phone.loadPhones()
+        XCTAssertEqual(report.models.phone.phones.map(\.fingerprintKey), [true])
+        XCTAssertFalse(report.problems.contains { $0.id.hasPrefix("fingerprint") })
+        XCTAssertFalse(report.lamps.contains(.phone))
+    }
+
     // decision: APP-508, APP-925, APP-613
     func testEveryMissingPermissionIsAProblemLocationIncluded() async {
         let rig = SetupRig()

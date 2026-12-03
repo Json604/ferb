@@ -281,12 +281,6 @@ struct SettingsReport {
             found.append(InPlaceProblem(id: "pairing", title: PhoneLines.wantsToPair(request), note: .asks("Compare its code and answer"),
                                         button: "Answer…", fix: .answerPairing, tab: .phone))
         }
-        for phone in models.phone.phones where phone.fingerprintKey {
-            found.append(InPlaceProblem(id: "fingerprint:" + phone.id, title: PhoneWords.updateHeading(phone.name),
-                                        note: .asks(PhoneLines.fingerprintChanged), button: "Update…",
-                                        fix: .phone(phone.id, name: phone.name), tab: .phone,
-                                        fixed: PhoneWords.fingerprintUpdated(phone.name)))
-        }
         if let browsers = actions.setup?.browsers {
             for browser in browsers.browsers {
                 guard let profile = browser.profiles.first(where: { !$0.ferbIdentity && ($0.needsAttention || $0.staleKey) })

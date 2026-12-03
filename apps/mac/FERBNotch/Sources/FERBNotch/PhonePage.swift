@@ -5,7 +5,6 @@ import FerbKit
 
 /// The phone's words this page adds to PhoneWords, one line each.
 enum PhoneLines {
-    static let fingerprintChanged = "It can’t use your fingerprint here until you update it"
     static func wantsToPair(_ request: PairRequest) -> String {
         request.update ? PhoneWords.updateHeading(request.name) : PhoneWords.wantsToPair(request.name).replacingOccurrences(of: ".", with: "")
     }
@@ -139,7 +138,6 @@ struct PhoneTab: View {
     }
 
     private func note(_ phone: PhoneEntry) -> RowNote {
-        if phone.fingerprintKey { return .asks("Its fingerprint changed: update it on its page") }
         if phone.unusedWarning { return .plain(PhoneWords.unused(model.unusedDays)) }
         if case .ended(let words) = model.pairing, words == PhoneWords.paired(phone.name) { return .done("Paired just now") }
         return .plain(PhoneLines.line(phone))
@@ -205,7 +203,7 @@ struct PhoneTab: View {
 // MARK: - Phone › a phone
 
 /// One paired phone: how it connects, when it was paired and last used; Rename… and Remove…, which asks first. A phone
-/// whose fingerprints changed asks for its fingerprint key's update (a code for that phone only).
+/// with a fingerprint key offers its update (a code for that phone only), for when its fingerprints changed.
 struct PhoneDetailPage: View {
     @ObservedObject var model: PhoneSettingsModel
     @ObservedObject var selection: FERBWindowSelection
@@ -218,13 +216,6 @@ struct PhoneDetailPage: View {
     var body: some View {
         Group {
             if let phone = model.phones.first(where: { $0.id == id }) {
-                if phone.fingerprintKey {
-                    ListCard(tint: .asks) {
-                        ListRow("Its fingerprint changed", note: .asks(PhoneLines.fingerprintChanged)) {
-                            ActionButton("\(PhoneWords.updateFingerprint)…", compact: true) { Task { await model.updateFingerprint(phone.id) } }
-                        }
-                    }
-                }
                 ListCard {
                     ListRow("Connected", "A direct connection works on any Wi-Fi and on mobile data") {
                         RowValue(PhoneLines.connection(phone.connection))
@@ -235,6 +226,13 @@ struct PhoneDetailPage: View {
                     if let seen = phone.lastSeen {
                         ListRow("Last used", note: phone.unusedWarning ? .plain(PhoneWords.unused(model.unusedDays)) : nil) {
                             RowValue(seen.formatted(.relative(presentation: .named)))
+                        }
+                    }
+                    // only the phone can tell its fingerprint key stopped working (fingerprints added or removed): the Mac
+                    // offers the update and never says it changed (the flag means only that a key is held)
+                    if phone.fingerprintKey {
+                        ListRow("Fingerprint") {
+                            ActionButton("\(PhoneWords.updateFingerprint)…", compact: true) { Task { await model.updateFingerprint(phone.id) } }
                         }
                     }
                 }
