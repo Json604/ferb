@@ -26,6 +26,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var coordinator: PanelCoordinator?
     private let appSetup = AppSetupController()
     private var ferbWindow: FERBWindowController?
+    /// Says In place's problems in the chat too (owner, 2026-12-04).
+    private var inPlaceAlerts: InPlaceAlerts?
     private let dock = DockPresence()
     private var loginItems: LoginItemController?
     private var updates: UpdateCoordinator?
@@ -189,7 +191,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             actions.notch = coordinator.model                 // the window's sidebar foot says what FERB is doing
             let store = FERBWindowStore(rpc: coordinator.model.rpc)
             store.memoryReview = coordinator.model.memoryReview          // MEM-460: one review, chat and Memory page
-            let window = FERBWindowController(store: store, actions: actions)
+            let settingsModels = SettingsModels(store: store, actions: actions)
+            let window = FERBWindowController(store: store, actions: actions, settingsModels: settingsModels)
             coordinator.hasWindow = true                      // plan D's menu shows Open FERB Window
             coordinator.onOpenWindow = { [window] in window.show(.today) }
             coordinator.onOpenSettings = { [window] in window.show(.settings) }
@@ -198,6 +201,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             // APP-1165: a fix's buttons open Settings at a tab, and sign in or take a key as Settings → AI does
             coordinator.model.fixActions.wire(window: window, setup: appSetup.isPackaged ? appSetup.model : nil)
             ferbWindow = window
+            // owner, 2026-12-04: what In place finds is also said once in the chat, with its fix
+            let inPlace = InPlaceAlerts(store: store, actions: actions, models: settingsModels, notch: coordinator.model,
+                                        open: { [window] tab, inside in window.show(tab, inside: inside) })
+            inPlace.start()
+            inPlaceAlerts = inPlace
         }
         appSetup.notch = coordinator?.model
         appSetup.introControls = coordinator?.introControls

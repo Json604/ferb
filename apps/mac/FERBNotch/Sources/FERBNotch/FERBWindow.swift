@@ -192,11 +192,14 @@ final class FERBWindowController: NSObject, NSWindowDelegate {
     let store: FERBWindowStore
     let selection = FERBWindowSelection()
     private let actions: FERBAppActions
+    /// Settings' models, shared with what says In place's problems in the chat (InPlaceAlerts); nil: the window's own.
+    private let settingsModels: SettingsModels?
     private(set) var window: NSWindow?
 
-    init(store: FERBWindowStore, actions: FERBAppActions) {
+    init(store: FERBWindowStore, actions: FERBAppActions, settingsModels: SettingsModels? = nil) {
         self.store = store
         self.actions = actions
+        self.settingsModels = settingsModels
     }
 
     func select(_ place: WindowPlace) {
@@ -238,7 +241,8 @@ final class FERBWindowController: NSObject, NSWindowDelegate {
             created.isReleasedWhenClosed = false
             created.delegate = self
             created.contentView = NSHostingView(rootView: FERBWindowView(store: store, selection: selection,
-                                                                         actions: actions))
+                                                                         actions: actions)
+                .environment(\.settingsModels, settingsModels))
             created.center()
             created.setFrameAutosaveName("FERBWindow")
             window = created

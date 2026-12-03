@@ -31,6 +31,8 @@ public enum OwnerAlerts {
         // FERB.app's own: "Updated to …", an update that failed or asks first, a restart put off, a phone asking to
         // pair, the "Are you back?" line (GATE-618), insomnia's end said by FERB.app
         "update-", "restart-after-tasks-", "phone-pair-", "screen-back-",
+        // a problem Settings › In place found, said in the chat too with its fix (owner, 2026-12-04)
+        "inplace-",
     ]
 
     /// Whether a notice id names one of FERB's alerts.
@@ -73,6 +75,7 @@ public enum OwnerAlerts {
     /// for an update FERB couldn't install, Download FERB… when the program at the other end isn't FERB.
     public static func hasFix(_ alert: OwnerAlert) -> Bool {
         alert.id.hasPrefix(UpdatePlan.installFailedID) || alert.id == XPCCutover.notFERBAlertID
+            || alert.id.hasPrefix("inplace-")
     }
 
     /// The toast shown while the stack is closed: the newest alert.

@@ -5197,3 +5197,14 @@ words_source = "Owner 2026-12-03 in his redesign lab's research/VOICE.md: Silk f
 rule = "Supersedes APP-674. Silk shows that FERB hears him: sheer sheets of light, every sound born at the centre and running outward, halves mirrored, drawn only from the microphone (loudness and six bands), still in silence, no idle animation. In the listening panel; behind the words on the bottom edge of the Mac composer, a question's field and the phones' composer (PHN-643's ring goes); with the notch closed and the keys held, as the drop at the camera, the chat opening when they are let go (narrows APP-552's \"voice opens at once\" there)."
 why = "He disliked the bars and chose Silk after several rounds; VOICE.md is the spec. Pearl, the drop for a closed notch and the ring's replacement were the design agent's picks, standing when he said \"ok its final\". The numbers are not tuned by ear yet."
 paths = ["apps/mac/FERBNotch/Sources/FerbKit/VoiceSilk.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ListeningPlace.swift", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/Voice/VoiceSilk.swift", "apps/android/design/src/main/kotlin/com/ferb/design/voice/Silk.kt"]
+
+[APP-1173]
+title = "Every problem Settings › In place finds is also said once in the chat, with its fix"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "not only, BUT also. so its in both places"
+words_source = "Owner 2026-12-04, answering the agent's question whether every real problem should also show once as a banner in the chat with its fix button (e.g. \"Screen Recording is off · Open Settings…\")."
+rule = "A problem In place shows (a permission off, signed out, no AI or a refused one, notifications off, a browser to pair, FERB's service off) is also an alert in the Mac chat with In place's own title and one button, doing what In place's button does. It stays until he acts or puts it away; fixed, it goes by itself; put away, it is said again only after it was fixed and came back. A phone asking to pair keeps its own alert. Nothing during setup."
+why = "He found a problem only as a dot on Settings and asked why it wasn't said in the chat. With APP-1165, the fix comes with the words wherever they are said."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/InPlaceAlerts.swift", "apps/mac/FERBNotch/Sources/FERBNotch/SettingsInPlace.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ChatBody.swift"]

@@ -288,6 +288,8 @@ final class NotchModel: ObservableObject {
     @Published var alertsExpanded = false
     /// Alerts put away this run: a status read before the daemon took the ack never brings one back.
     var dismissedAlerts = Set<String>()
+    /// The buttons FERB.app's own alerts carry, by alert id (an In place problem's fix, InPlaceAlerts).
+    var alertFixes: [String: AlertFix] = [:]
     /// The questions whose answer is on its way to the daemon, by approval id. Each card waits only on its own answer:
     /// another open question stays answerable meanwhile (several are open at once: a plan's asks, a safety check).
     @Published var sendingAnswers: Set<String> = []

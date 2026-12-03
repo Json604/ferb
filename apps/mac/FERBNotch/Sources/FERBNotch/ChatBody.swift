@@ -519,6 +519,10 @@ struct AlertToastView: View {
                     // MAC-25 (APP-1165): installing FERB again fixes it: its download, one click away
                     Button("Download FERB…") { NSWorkspace.shared.open(site) }.buttonStyle(.ferb(.regular, compact: true))
                 }
+                if let fix = model.alertFixes[alert.id] {
+                    // a problem In place found, with In place's own button (owner, 2026-12-04)
+                    Button(fix.label) { fix.run() }.buttonStyle(.ferb(.regular, compact: true))
+                }
                 if alert.id.hasPrefix(UpdatePlan.installFailedID) {
                     // MAC-12 (APP-1165): the update FERB couldn't install, offered once more
                     FixButtons(buttons: [FixButton(id: "update", label: FixWords.tryAgain, act: .installUpdate)],

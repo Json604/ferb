@@ -501,25 +501,33 @@ struct InPlaceTab: View {
     }
 
     private func fix(_ problem: InPlaceProblem) {
+        problem.perform(actions: actions, open: open)
+    }
+}
+
+extension InPlaceProblem {
+    /// What its one button does, wherever it shows: In place, and the chat's alert for it (owner, 2026-12-04).
+    @MainActor
+    func perform(actions: FERBAppActions, open: (SettingsTab, SettingsInside?) -> Void) {
         guard let setup = actions.setup else { return }
-        switch problem.fix {
+        switch fix {
         case .openLoginItems: setup.openLoginItems()
-        case .signInToFERB: open(.general, inside: .signIn)
-        case .chooseAI: open(.ai)
+        case .signInToFERB: open(.general, .signIn)
+        case .chooseAI: open(.ai, nil)
         case .signIn(let runtime):
             if runtime == "codex" { setup.signInWithChatGPT() } else { Task { await setup.signInWithClaude() } }
-            open(.ai)
+            open(.ai, nil)
         case .grant(let id):
             if let row = setup.allRows.first(where: { $0.id == id }) { Task { await setup.grant(row) } }
         case .restart: Task { await setup.restartService() }
-        case .permissions: open(.permissions)
+        case .permissions: open(.permissions, nil)
         case .pairProfile(let id):
             if let (_, profile) = setup.browserProfile(id) { Task { await setup.pairProfile(profile) } }
-        case .browser(let name, let label): open(.browsers, inside: .browser(name, label: label))
-        case .answerPairing: open(.phone, inside: .pair)
-        case .phone(let id, let name): open(.phone, inside: .phone(id, name: name))
+        case .browser(let name, let label): open(.browsers, .browser(name, label: label))
+        case .answerPairing: open(.phone, .pair)
+        case .phone(let id, let name): open(.phone, .phone(id, name: name))
         case .showAgent: setup.showAgentApp()
-        case .provider(let runtime): open(.ai, inside: .provider(runtime))
+        case .provider(let runtime): open(.ai, .provider(runtime))
         case .notifications: actions.openNotificationSettings()
         case .openProfile(let id):
             if let (_, profile) = setup.browserProfile(id) { Task { await setup.addExtension(profile, watch: false) } }
