@@ -249,12 +249,15 @@ internal fun Composer(vm: FerbViewModel, draft: String, placeholder: String, mod
     // FERB's question takes over the composer (the owner's redesign, kb APP-1161): one at a time, the one a notification
     // or the Tasks tab chose, else the first; the field under it takes his words for it
     val asked = if (questions.isEmpty()) null else docked?.value?.let { id -> questions.firstOrNull { it.approvalId == id } } ?: questions.first()
-    // answered: the amber lets go and one line keeps what he said for a moment, until the field returns (the lab's
-    // phonechat.question.play · Answered)
-    var answered by remember { mutableStateOf<Pair<String, String>?>(null) }
-    val stillAsked = answered?.let { (id, _) -> questions.any { it.approvalId == id } } == true
-    LaunchedEffect(answered, stillAsked) {
-        if (answered != null && !stillAsked) { kotlinx.coroutines.delay(2_500); answered = null }
+    // answered (the lab's phonechat.question.play · Answered): once the Mac has it the box lets go of the amber and keeps
+    // the question and one line with what he said, so the choice stays in sight; it goes when he sends what he types
+    // under it or another question docks (kb APP-1192, AC-G18)
+    var answered by remember { mutableStateOf<AnsweredAsk?>(null) }
+    val stillAsked = answered?.let { a -> questions.any { it.approvalId == a.id } } == true
+    var hadDraft by remember { mutableStateOf(false) }
+    LaunchedEffect(draft) {
+        if (draft.isNotBlank()) hadDraft = true
+        else if (hadDraft) { hadDraft = false; if (answered != null && !stillAsked) answered = null }
     }
     val chips by vm.outgoing.chips.collectAsState()
     val ready by vm.transfers.ready.collectAsState()
@@ -297,10 +300,15 @@ internal fun Composer(vm: FerbViewModel, draft: String, placeholder: String, mod
         running?.let { WorkRowFor(vm, it) }
         val onMacText = stringResource(R.string.attach_on_mac)
         val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-        val said = answered?.takeIf { !stillAsked && it.second.isNotEmpty() }
+        // what a question feels like where it docks (the lab's phonechat.feel); Home feels its own Needs you
+        if (alerts == null) {
+            val now by vm.ui.collectAsState()
+            FeelQuestions(questions, now.busy, now.note)
+        }
+        val said = answered?.takeIf { !stillAsked && it.label.isNotEmpty() }
         if (said != null && asked == null) {
-            com.ferb.design.components.AskDock(Modifier.testTag("ask-dock-answered"), answered = said.second,
-                answeredWords = stringResource(R.string.question_answered, "").trimEnd(), field = {
+            com.ferb.design.components.AskDock(Modifier.testTag("ask-dock-answered"), answered = stringResource(R.string.question_answered, said.label),
+                question = said.question, field = {
                     PhoneComposer(Modifier, placeholder = placeholder, typed = draft, onValueChange = vm::typed, onSend = { vm.send() },
                         onAttach = null, attach = false, surface = false)
                 }) {}
@@ -332,7 +340,7 @@ internal fun Composer(vm: FerbViewModel, draft: String, placeholder: String, mod
                 }
             }) {
                 CompositionLocalProvider(LocalQuestions provides questions, LocalBusy provides (alerts?.busy ?: vm.ui.collectAsState().value.busy),
-                    LocalAnswered provides { id, label -> answered = id to label }) {
+                    LocalAnswered provides { id, label, question -> answered = AnsweredAsk(id, label, question) }) {
                     QuestionBox(vm, asked.approvalId, asked.title, null, docked = true, count = count)
                 }
             }
@@ -1498,6 +1506,9 @@ internal fun SecretRow(vm: FerbViewModel, card: com.ferb.design.components.Resul
             phase = com.ferb.design.components.SecretPhase.Kept
             copied = false
         },
+        // while the phone asks for his fingerprint to show it (the lab's phonechat.secret "Asking for Face ID")
+        asking = "secret:${card.place}/${card.name}" in vm.ui.collectAsState().value.busy,
+        askingWords = stringResource(R.string.secret_asking),
     )
 }
 
