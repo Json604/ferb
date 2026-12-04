@@ -45,6 +45,9 @@ public struct ResultCard: Codable, Equatable {
     public var recipient: String?
     public var app: String?
     public var account: String?
+    /// note (RQ-G24, e1 §8): the owner's exact words this memory was kept from; nil when it was kept before this, or
+    /// in FERB's own words only
+    public var kept: String?
     // link
     public var host: String?
     // file
@@ -75,7 +78,7 @@ public struct ResultCard: Codable, Equatable {
         case type, line, title, due, repeatRule, nextRun, scheduleID, until, kind, id, what, when, watch, started
         case timerID, repeatOf, itemID, text, state, amount, merchant, site, savedCard, recipient, app, account, host
         case path, name, page, importedFrom, changed, wasRepeat, wasRequest, request, count, schedules
-        case place, shownPlace
+        case place, shownPlace, kept
     }
 
     /// Read tolerantly (APP-801): only `type` is required; a key saved before it existed reads as a new card's value
@@ -100,6 +103,7 @@ public struct ResultCard: Codable, Equatable {
         count = try c.decodeIfPresent(Int.self, forKey: .count)
         schedules = try c.lossyList(ScheduleListRow.self, .schedules)
         place = try words(.place); shownPlace = try words(.shownPlace)
+        kept = try words(.kept)
     }
 
     public init?(_ value: Any?) {
@@ -123,6 +127,7 @@ public struct ResultCard: Codable, Equatable {
         count = value["count"] as? Int
         schedules = (value["schedules"] as? [Any]).map { $0.compactMap { ScheduleListRow($0) } }
         place = words("place"); shownPlace = words("shown_place")
+        kept = words("kept")
         importedFrom = ((value["filter"] as? [String: Any])?["imported_from"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         // A card with nothing to show isn't one.
         switch type {
@@ -327,4 +332,30 @@ public enum Countdown {
         if hours < 24 { return "in \(hours)h \(minutes % 60)m" }
         return "in \(hours / 24)d \(hours % 24)h"
     }
+}
+
+// RQ-G24 (re.memory.kept): what FERB kept is a mark on the owner's own words, not a card
+public extension ResultCard {
+    /// Where the words this memory was kept from first sit in his message; nil: no mark (kept before this build, in an
+    /// earlier message, or in FERB's words only).
+    func keptRange(in message: String) -> Range<String.Index>? {
+        guard type == "note", let kept = kept?.trimmingCharacters(in: .whitespacesAndNewlines), !kept.isEmpty else {
+            return nil
+        }
+        return message.range(of: kept)
+    }
+
+    /// The one quiet line under his bubble: "Kept for next time" when FERB kept his own words, "Kept: <FERB's words>"
+    /// when they differ, "Not kept" once undone or forgotten.
+    func keptLine(in message: String) -> String {
+        if ["retracted", "forgotten"].contains(state ?? "") { return "Not kept" }
+        func plain(_ s: String?) -> String {
+            (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "."))).lowercased()
+        }
+        if keptRange(in: message) != nil, plain(kept) == plain(text) { return "Kept for next time" }
+        return "Kept: " + (text ?? "")
+    }
+
+    /// Undo is offered while the memory is kept.
+    var keptUndoable: Bool { type == "note" && !["retracted", "forgotten"].contains(state ?? "") }
 }
