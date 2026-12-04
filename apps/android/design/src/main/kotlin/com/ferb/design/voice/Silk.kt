@@ -53,7 +53,9 @@ fun Silk(signal: VoiceSignal, modifier: Modifier = Modifier, height: Dp = 24.dp,
     val dim = if (calm) 0.25 + 0.75 * SilkMath.mean(signal) { it.level } else 1.0
     val blur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     BoxWithConstraints(modifier.clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
-        val room = height * 0.7f
+        // as much room as the glow can reach (its 1.3 rise and its blur), and it fades to nothing before the drawing's
+        // edges, so no edge of Silk's own box ever shows as a line (owner 2026-12-04: "silk's own bounding box")
+        val room = height * 1.6f
         val w = maxWidth
         val layer = { radius: Float, alpha: Float ->
             Modifier.requiredSize(w + room * 2, height + room * 2)
@@ -73,7 +75,8 @@ fun Silk(signal: VoiceSignal, modifier: Modifier = Modifier, height: Dp = 24.dp,
         }
         val unit = height.value / 20f
         val all = (if (bottom) 0.85 else 1.0) * dim
-        Box(Modifier.requiredSize(w + room * 2, height + room * 2).graphicsLayer { alpha = all.toFloat(); compositingStrategy = CompositingStrategy.Offscreen }) {
+        Box(Modifier.requiredSize(w + room * 2, height + room * 2).graphicsLayer { alpha = all.toFloat(); compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent { drawContent(); softEdges(room.toPx()) }) {
             if (blur) {
                 Canvas(layer(12 * unit, 1f)) { SilkMath.glow(this, inner(room), sheets, bottom) }
                 Canvas(layer(3.2f * unit, 1f)) { SilkMath.veil(this, inner(room), sheets, bottom) }
@@ -82,6 +85,19 @@ fun Silk(signal: VoiceSignal, modifier: Modifier = Modifier, height: Dp = 24.dp,
             Canvas(layer(1.8f * unit, 1f)) { SilkMath.heart(this, inner(room), sheets, bottom) }
         }
     }
+}
+
+/** Clear at the drawing's outer edge, opaque [room] in from it: light in the room around the sheets thins away. */
+private fun DrawScope.softEdges(room: Float) {
+    fun stops(share: Float): Array<Pair<Float, Color>> {
+        val ease = listOf(0f to 0f, 0.25f to 0.08f, 0.5f to 0.35f, 0.75f to 0.75f, 1f to 1f)
+        val s = share.coerceIn(0f, 0.5f)
+        return (ease.map { (it.first * s) to Color.Black.copy(alpha = it.second) } +
+            ease.reversed().map { (1f - it.first * s) to Color.Black.copy(alpha = it.second) }).toTypedArray()
+    }
+    if (size.width <= 0f || size.height <= 0f) return
+    drawRect(Brush.verticalGradient(*stops(room / size.height)), blendMode = BlendMode.DstIn)
+    drawRect(Brush.horizontalGradient(*stops(room / size.width)), blendMode = BlendMode.DstIn)
 }
 
 private fun DrawScope.inner(room: Dp): Rect {

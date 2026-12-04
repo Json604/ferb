@@ -221,7 +221,7 @@ class ChatListTest {
 
     /**
      * [yesterday] lines of yesterday and [todays] of today, drawn by the app's real Main, its page (today or the earlier
-     * days) the view model's own; [earlier]: "Earlier messages" was opened.
+     * days) the view model's own; [earlier]: the earlier days were opened.
      */
     private fun days(yesterday: Int, todays: Int, earlier: Boolean = false): Shown {
         val items = (1..yesterday).map { said("y$it", "Yesterday line $it.", today.minusDays(1), hour = 8) } +
@@ -240,7 +240,7 @@ class ChatListTest {
         val shown = {
             val d = today.toEpochDay()
             val p = ChatModel.split(ChatModel.withDays(ui.rows, ui.days, d), d)
-            if (vm.earlier.value) p.earlier else if (p.earlier.isNotEmpty() && p.today.isNotEmpty()) listOf<ChatRow>(ChatRow.EarlierLink("earlier-link")) + p.today else p.today
+            if (vm.earlier.value) p.earlier else p.today
         }
         return Shown(vm, shown, { ui = ui.copy(rows = ui.rows + it) })
     }
@@ -250,22 +250,94 @@ class ChatListTest {
         compose.waitForIdle()
     }
 
-    // decision: PHN-696, PHN-698
+    /**
+     * His finger on today's chat at its top, pulled down [by] pixels in short moves, held there [holdMs] on the chat's
+     * clock, then lifted.
+     */
+    private fun pullAndHold(holdMs: Long, by: Float = 400f) {
+        compose.onNodeWithTag("chat-list").performScrollToIndex(0)
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("chat-list").performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(centerX, top + 120f))
+            repeat(20) { moveBy(androidx.compose.ui.geometry.Offset(0f, by / 20f)) }
+        }
+        compose.mainClock.advanceTimeBy(holdMs)
+        compose.onNodeWithTag("chat-list").performTouchInput { up() }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+    }
+
+    // decision: PHN-696, PHN-698, PHN-865
     @Test
-    fun today_shows_only_todays_rows_with_the_way_to_earlier_days_at_its_top() {
+    fun today_shows_only_todays_rows_and_a_held_pull_at_its_top_opens_the_earlier_days() {
         val chat = days(30, 5)
         compose.onNodeWithText("Today line 5.").assertIsDisplayed()
         compose.onNodeWithText("Yesterday line", substring = true).assertDoesNotExist()
-        compose.onNodeWithTag("earlier-link").assertIsDisplayed().performClick()
-        compose.waitForIdle()
-        assertTrue("the earlier days", chat.vm.earlier.value)
+        // no button any more (the owner, 2026-12-04): the way is the pull and hold
+        compose.onNodeWithTag("earlier-link").assertDoesNotExist()
+        compose.onNodeWithText("Earlier messages").assertDoesNotExist()
+        pullAndHold(com.ferb.design.components.HoldPull.HOLD_MS + 200)
+        assertTrue("held until the ring filled: the earlier days", chat.vm.earlier.value)
         compose.onNodeWithText("Yesterday line 30.").assertIsDisplayed()
         compose.onNodeWithText("Today line", substring = true).assertDoesNotExist()
+        // the way back is as it was
         compose.onNodeWithTag("chat-jump").assert(hasText("Today")).performClick()
         compose.waitForIdle()
         assertFalse("back to today", chat.vm.earlier.value)
         compose.onNodeWithText("Today line 5.").assertIsDisplayed()
         compose.onNodeWithText("Yesterday line", substring = true).assertDoesNotExist()
+    }
+
+    // decision: PHN-698, PHN-865
+    @Test
+    fun a_pull_let_go_early_or_eased_back_springs_back_and_opens_nothing() {
+        val chat = days(30, 5)
+        pullAndHold(com.ferb.design.components.HoldPull.HOLD_MS / 2)
+        assertFalse("let go before the ring filled", chat.vm.earlier.value)
+        // held most of the way, eased back up, pulled down again and held most of the way: longer than the hold in all,
+        // but easing back started it over
+        val most = com.ferb.design.components.HoldPull.HOLD_MS * 7 / 10
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("chat-list").performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(centerX, top + 120f))
+            repeat(20) { moveBy(androidx.compose.ui.geometry.Offset(0f, 20f)) }
+        }
+        compose.mainClock.advanceTimeBy(most)
+        compose.onNodeWithTag("chat-list").performTouchInput { repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, -30f)) } }
+        compose.mainClock.advanceTimeBy(100)
+        compose.onNodeWithTag("chat-list").performTouchInput { repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, 30f)) } }
+        compose.mainClock.advanceTimeBy(most)
+        compose.onNodeWithTag("chat-list").performTouchInput { up() }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertFalse("eased back: the hold started over", chat.vm.earlier.value)
+        // too short a pull: the ring never starts
+        pullAndHold(com.ferb.design.components.HoldPull.HOLD_MS + 200, by = 100f)
+        assertFalse("never pulled far enough", chat.vm.earlier.value)
+        compose.onNodeWithText("Today line 5.").assertIsDisplayed()
+        compose.onNodeWithTag("earlier-link").assertDoesNotExist()
+    }
+
+    // decision: PHN-698, PHN-865
+    @Test
+    fun the_hold_pull_is_only_in_todays_chat_with_earlier_days_to_open() {
+        // nothing said before today: nothing to open
+        val alone = days(0, 5)
+        pullAndHold(com.ferb.design.components.HoldPull.HOLD_MS + 200)
+        assertFalse(alone.vm.earlier.value)
+    }
+
+    // decision: PHN-698, PHN-865
+    @Test
+    fun a_screen_reader_keeps_the_way_as_a_row_at_todays_top() {
+        val d = today.toEpochDay()
+        val p = ChatModel.Places(listOf(ChatRow.Ferb("t1", "Today.")), listOf(ChatRow.Day("day:1", d - 1), ChatRow.Ferb("y1", "Yesterday.")))
+        assertEquals(listOf("t1"), ChatModel.shown(p, earlier = false, loose = emptyList(), card = null).map { it.key })
+        assertEquals(listOf("earlier-link", "t1"), ChatModel.shown(p, earlier = false, loose = emptyList(), card = null, link = true).map { it.key })
+        assertEquals("never in the earlier days", listOf("day:1", "y1"), ChatModel.shown(p, earlier = true, loose = emptyList(), card = null, link = true).map { it.key })
+        val none = ChatModel.Places(listOf(ChatRow.Ferb("t1", "Today.")), listOf(ChatRow.Day("day:1", d - 1)))
+        assertEquals("nothing earlier: no row", listOf("t1"), ChatModel.shown(none, earlier = false, loose = emptyList(), card = null, link = true).map { it.key })
     }
 
     // decision: PHN-662, PHN-664, PHN-696

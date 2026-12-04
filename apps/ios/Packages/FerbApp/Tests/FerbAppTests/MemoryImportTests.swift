@@ -47,7 +47,7 @@ final class MemoryImportTests: XCTestCase {
 
         // today: its rows, the loose question, then the card
         let today = ChatModel.shown(vm.places, earlier: vm.earlier, loose: loose, importing: vm.ui.status?.memoryImport)
-        XCTAssertEqual(today.map(\.key), ["earlier-link", "e2", "q:ap-1", ChatModel.importKey])
+        XCTAssertEqual(today.map(\.key), ["e2", "q:ap-1", ChatModel.importKey])
         guard case .importProgress(_, let shown) = today.last else { return XCTFail("the card is last") }
         XCTAssertEqual(shown, card, "the Mac's card as it came")
         XCTAssertEqual(ChatModel.words(today.last!), "Bringing in what Claude Code knows about you\nReading what you've typed\n33 of 40\n221 things found so far")
@@ -65,7 +65,7 @@ final class MemoryImportTests: XCTestCase {
         await vm.refresh()?.value
         await eventually("the next status") { vm.ui.status != nil && vm.ui.status?.memoryImport == nil }
         let after = ChatModel.shown(vm.places, earlier: vm.earlier, loose: loose, importing: vm.ui.status?.memoryImport)
-        XCTAssertEqual(after.map(\.key), ["earlier-link", "e2", "q:ap-1"])
+        XCTAssertEqual(after.map(\.key), ["e2", "q:ap-1"])
         XCTAssertFalse(vm.rows.contains { $0.key == ChatModel.importKey }, "live state, never a chat entry")
     }
 

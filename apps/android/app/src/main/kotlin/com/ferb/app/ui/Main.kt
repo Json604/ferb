@@ -10,6 +10,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.gestures.animateScrollBy
 import com.ferb.design.components.replySwipe
+import com.ferb.design.components.holdPull
+import com.ferb.design.components.holdPullContent
+import com.ferb.design.components.HoldPullMark
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -579,8 +582,8 @@ private fun Chat(vm: FerbViewModel, ui: UiState, draft: String, insets: PhoneIns
 private fun ChatOf(vm: FerbViewModel, ui: UiState, temporary: com.ferb.app.TemporaryUi?, draft: String, insets: PhoneInsets, waiting: PhoneTab?,
                    onTab: (PhoneTab) -> Unit, onProfile: () -> Unit, host: Host) {
     val list = rememberLazyListState()
-    // two places, as FERB.app separates days (kb PHN-696): today's chat (only today's rows, the way to earlier days at
-    // its top) or the earlier days (one continuous chat with a day's start between days, PHN-627), never both; a
+    // two places, as FERB.app separates days (kb PHN-696): today's chat (only today's rows, the way to earlier days a
+    // pull and hold at its top) or the earlier days (one continuous chat with a day's start between days, PHN-627), never both; a
     // temporary chat shows only itself
     val earlier = vm.earlier.collectAsState().value && temporary == null
     val today = chatDayOf(ui)
@@ -606,8 +609,12 @@ private fun ChatOf(vm: FerbViewModel, ui: UiState, temporary: com.ferb.app.Tempo
     // the memory import's live card, last in today's chat while the Mac's status has one (kb MEM-456)
     val memoryImport = ui.status?.memoryImport?.takeIf { temporary == null }
     val importCard = remember(memoryImport) { ChatModel.importRow(memoryImport) }
-    // today's chat (the way to earlier days at its top when there are any) or the earlier days (kb PHN-696, PHN-698)
-    val shownRows = remember(places, earlier, loose, importCard) { ChatModel.shown(places, earlier, loose, importCard) }
+    // today's chat or the earlier days (kb PHN-696, PHN-698). The way from today to the earlier days, when there are
+    // any, is a pull past its top held until the ring fills (the owner, 2026-12-04: "scroll down and hold for 1-2
+    // seconds to go back"); a screen reader, which can't feel for a pull, keeps it as the row at today's top.
+    val screenReader = com.ferb.design.components.rememberScreenReader()
+    val shownRows = remember(places, earlier, loose, importCard, screenReader) { ChatModel.shown(places, earlier, loose, importCard, link = screenReader) }
+    val pull = com.ferb.design.components.rememberHoldPull(enabled = !earlier && temporary == null && ChatModel.hasEarlier(places)) { vm.openChat() }
     // a request as one slip under his words, and FERB's questions out of the scroll: they are answered on the composer
     // (the owner's redesign, kb APP-1161)
     val requests = temporary?.requests ?: ui.requests
@@ -693,8 +700,16 @@ private fun ChatOf(vm: FerbViewModel, ui: UiState, temporary: com.ferb.app.Tempo
             }
             // the list's scroll bar, drawn as its own layer over the list's place (APP-1175)
             androidx.compose.foundation.layout.Spacer(Modifier.fillMaxSize().scrollbar(list))
+            // today's top pulled down and held opens the earlier days: its mark in the room the rows leave, above the
+            // first row where it rests (under the sun's strip in a full chat, just above the rows of a short one)
+            HoldPullMark(pull, stringResource(R.string.older_available), firstRow = {
+                val info = list.layoutInfo
+                info.visibleItemsInfo.firstOrNull()?.takeIf { it.index == 0 }?.let { (it.offset - info.viewportStartOffset).toFloat() }
+                    ?: with(density) { 56.dp.toPx() }
+            })
             LazyColumn(
-                Modifier.fillMaxSize().skyStripFade().testTag("chat-list"),
+                // the rows come down under the strip's fade, which stays where it is
+                Modifier.fillMaxSize().holdPull(pull).skyStripFade().holdPullContent(pull).testTag("chat-list"),
                 state = list,
                 // with the way to today always there, the end keeps room for it (kb PHN-698); the conversation is anchored
                 // to its newest row, and keeps the sun's strip under the tab bar clear (the redesign's chat page: 40 above

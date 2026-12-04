@@ -51,17 +51,43 @@ public struct VoiceSilk: View {
         let sheets = Self.sheets(signal, calm: calm)
         let dim = calm ? 0.25 + 0.75 * Self.mean(signal) { $0.level } : 1
         let tint = tint, anchor = anchor
-        // The light spills past the sheets, so the drawing has room around it.
-        let room = height * 0.7
+        // The light spills past the sheets, so the drawing has room around it: as much as the glow can reach (its 1.3
+        // rise and its blur), and it fades to nothing before the drawing's edges, so no edge of Silk's own box ever
+        // shows as a line (owner 2026-12-04: "i was talking about silk's own bounding box").
+        let room = height * 1.6
         Canvas { context, size in
             Self.draw(&context, CGRect(origin: .zero, size: size).insetBy(dx: room, dy: room), sheets, tint, anchor)
         }
+        .mask { SoftEdges(room: room) }
         .padding(-room)
         .opacity(dim)
         .frame(height: height)
         .frame(maxWidth: .infinity)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    /// Opaque inside, clear at the drawing's outer edge: light reaching into the room around the sheets thins away over
+    /// that room instead of stopping at a straight edge.
+    struct SoftEdges: View {
+        var room: CGFloat
+        var body: some View {
+            GeometryReader { proxy in
+                let size = proxy.size
+                let fy = size.height > 0 ? min(0.5, room / size.height) : 0
+                let fx = size.width > 0 ? min(0.5, room / size.width) : 0
+                LinearGradient(stops: Self.stops(fy), startPoint: .top, endPoint: .bottom)
+                    .mask(LinearGradient(stops: Self.stops(fx), startPoint: .leading, endPoint: .trailing))
+            }
+        }
+        /// Clear at both ends, eased in to opaque at `share` from each.
+        static func stops(_ share: CGFloat) -> [Gradient.Stop] {
+            guard share > 0 else { return [.init(color: .black, location: 0), .init(color: .black, location: 1)] }
+            let ease: [(CGFloat, Double)] = [(0, 0), (0.25, 0.08), (0.5, 0.35), (0.75, 0.75), (1, 1)]
+            let near = ease.map { Gradient.Stop(color: .black.opacity($0.1), location: $0.0 * share) }
+            let far = ease.reversed().map { Gradient.Stop(color: .black.opacity($0.1), location: 1 - $0.0 * share) }
+            return near + far
+        }
     }
 
     // MARK: The sheets

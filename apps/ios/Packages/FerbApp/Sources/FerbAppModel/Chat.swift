@@ -101,7 +101,7 @@ public enum ChatRow: Equatable, Identifiable {
     case day(key: String, day: Int)
     /// A message he sent with files, held on the phone until its files are on the Mac (kb PHN-691).
     case withFiles(key: String, item: Sending)
-    /// At the top of today's chat: the way to earlier days, as the home page has it (kb PHN-698).
+    /// At the top of today's chat for VoiceOver: the way to earlier days, as the home page has it (kb PHN-698).
     case earlierLink(key: String)
     /// The memory import's live card at the end of today's chat while one runs (kb MEM-456): live state from the Mac's
     /// status, never an entry of the chat; its notice takes its place when it ends.
@@ -239,16 +239,21 @@ public enum ChatModel {
     /// The memory import card's one key: it stays while the import runs, so its bar moves in place (kb MEM-456).
     public static let importKey = "memory-import"
 
-    /// What the chat draws (kb PHN-696): the earlier days as they are; or today's rows with the way to earlier days at
-    /// their top when there are some, then the questions the chat doesn't hold yet (`loose`, kb PHN-770), then the
-    /// memory import's card while the Mac's status has one (kb MEM-456; FERB.app's ConversationTranscript rows,
-    /// Android's Chat()). The card is never in the earlier days.
-    public static func shown(_ places: Places, earlier: Bool, loose: [ChatRow], importing: ImportCard?) -> [ChatRow] {
+    /// What the chat draws (kb PHN-696): the earlier days as they are; or today's rows, then the questions the chat
+    /// doesn't hold yet (`loose`, kb PHN-770), then the memory import's card while the Mac's status has one (kb MEM-456;
+    /// FERB.app's ConversationTranscript rows, Android's Chat()). The card is never in the earlier days. The way to
+    /// earlier days is a pull and hold at today's top (the owner, 2026-12-04); with `link` (VoiceOver, which can't feel
+    /// for it) it is a row at their top.
+    public static func shown(_ places: Places, earlier: Bool, loose: [ChatRow], importing: ImportCard?, link: Bool = false) -> [ChatRow] {
         if earlier { return places.earlier }
-        let hasEarlier = places.earlier.contains { if case .day = $0 { return false } else { return true } }
         let card: [ChatRow] = importing.map { [.importProgress(key: importKey, card: $0)] } ?? []
         let today = places.today + loose + card
-        return hasEarlier && !places.today.isEmpty ? [.earlierLink(key: "earlier-link")] + today : today
+        return link && hasEarlier(places) ? [.earlierLink(key: "earlier-link")] + today : today
+    }
+
+    /// Today's chat has earlier days to open: something said today, and something said before it (kb PHN-698).
+    public static func hasEarlier(_ places: Places) -> Bool {
+        !places.today.isEmpty && places.earlier.contains { if case .day = $0 { return false } else { return true } }
     }
 
     /// Something was said on `day` or after (kb PHN-696): one of its rows, or a message of his still in the outbox.

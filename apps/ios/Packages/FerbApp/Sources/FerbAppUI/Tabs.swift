@@ -485,6 +485,10 @@ struct ChatView: View {
     @State private var toastHeight: CGFloat = 0
     /// He is at the chat's end (its newest slips in view): the work row then says only what the chat doesn't show.
     @State private var atEnd = true
+    /// The pull and hold at the top of today's chat that opens the earlier days (the owner, 2026-12-04).
+    @State private var pull = HoldPullState()
+    /// VoiceOver can't feel for a pull: it keeps the way to earlier days as a row at today's top.
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     var body: some View {
         VStack(spacing: 0) {
@@ -508,7 +512,8 @@ struct ChatView: View {
                     .padding(.horizontal, 16).padding(.top, 12)
             }
             // two places, as FERB.app separates days (kb PHN-696): today's chat (only today's rows, the way to earlier
-            // days at its top) or the earlier days (one continuous chat with a day's start between days), never both
+            // days a pull past its top held until the ring fills) or the earlier days (one continuous chat with a day's
+            // start between days), never both
             let earlier = model.earlier
             let todayDay = chatDayOf(model.ui)
             // messages he sent with files go at the end, after the outbox, until their files are on the Mac (PHN-691)
@@ -521,7 +526,10 @@ struct ChatView: View {
             let rows = Requests.group(temporary.map { t in
                 t.shown(model.ui.questions)
                     + model.outgoing.messages.filter(\.temporary).map { ChatRow.withFiles(key: "send:\($0.id)", item: $0) }
-            } ?? ChatModel.shown(places, earlier: earlier, loose: [], importing: model.ui.status?.memoryImport), requests)
+            } ?? ChatModel.shown(places, earlier: earlier, loose: [], importing: model.ui.status?.memoryImport, link: voiceOver), requests)
+            // the earlier days, when there are any, are a pull and hold away from today's top (the owner, 2026-12-04:
+            // "scroll down and hold for 1-2 seconds to go back"); never in them or in a temporary chat
+            let canPull = !earlier && temporary == nil && ChatModel.hasEarlier(places)
             let endDay = ChatModel.dayAt(rows, rows.count - 1)
             // the day he is looking at and the latest messages' day: the sticky label and the way back (PHN-662, 663)
             let shownDay = { (s: ListScroll) -> Int? in
@@ -555,6 +563,7 @@ struct ChatView: View {
                               toEnd: model.chatToEnd, reveal: reveal(rows),
                               // the toasts take room of their own at the end: the last rows rise above them (kb APP-1152)
                               room: model.ui.alerts.isEmpty && model.ui.note == nil ? 0 : toastHeight,
+                              pull: (pull, L.s("older_available")),
                               jump: { s in
                                   let jump = ChatJump.of(atEnd: s.atEnd, unseen: s.unseen, shownDay: shownDay(s), endDay: endDay, earlier: earlier)
                                   if jump == .none { return nil }
@@ -602,6 +611,10 @@ struct ChatView: View {
                 .environment(\.cardsLive, !earlier)
                 .environment(\.questions, model.ui.questions)
                 .environment(\.busy, model.ui.busy)
+                .onChange(of: canPull, initial: true) { _, on in
+                    pull.enabled = on
+                    pull.onOpen = { [model] in model.openChat() }
+                }
             }
             Composer(model: model, placeholder: L.s("chat_placeholder"), picking: picking, dock: dock,
                      workRow: showsWorkRow(rows, temporary: temporary != nil), onStop: earlier ? nil : stopAction(temporary: temporary != nil))

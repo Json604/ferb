@@ -338,7 +338,7 @@ public struct FilesMessage: View {
 
 /// The way to earlier days (Kit+RPhoneGaps.swift `EarlierDays`; kb PHN-626, PHN-698, APP-806): an up arrow and `text`
 /// ("Earlier messages") in the sky's ink on a faint capsule of FERB's surface, centred. On Home under the tabs, and at
-/// the top of today's chat.
+/// the top of today's chat for VoiceOver (the others pull and hold there: `HoldPullMark`).
 public struct EarlierLink: View {
     let text: String
     let onClick: (() -> Void)?
@@ -405,6 +405,7 @@ public struct ListReveal: Equatable, Sendable {
 /// jump control whenever he is not at the end; the keyboard goes as he drags down; `toEnd` (a change) goes to the end
 /// and `reveal` brings a row into view. `fade` dissolves rows under what sits above the list instead of cutting them at
 /// its edge. `still` draws the rows' end without a scroll view (a still picture: the screenshots cannot draw one).
+/// `pull`: a pull past the top held until its ring fills does what it says (`HoldPull`; today's chat: the earlier days).
 public struct FollowingList<Value: Equatable, Rows: View, Over: View>: View {
     let end: ListEnd<Value>?
     let keys: [String]
@@ -417,6 +418,8 @@ public struct FollowingList<Value: Equatable, Rows: View, Over: View>: View {
     /// Room at the end for what floats over the list's foot (an alert's toast, kb APP-1152): at the end the list goes
     /// with it, so the last rows rise above it as it comes and come back down as it goes.
     var room: CGFloat
+    /// The hold pull at the top and its words (nil: the top is only the list's own edge).
+    var pull: (state: HoldPullState, text: String)?
     let jump: (ListScroll) -> ListJump?
     let over: (ListScroll) -> Over
     let rows: Rows
@@ -424,7 +427,8 @@ public struct FollowingList<Value: Equatable, Rows: View, Over: View>: View {
     static var endId: String { "list-end" }
 
     public init(end: ListEnd<Value>?, keys: [String], spacing: CGFloat = 12, padding: EdgeInsets, toEnd: Int = 0, reveal: ListReveal? = nil,
-                fade: CGFloat = 0, still: Bool = false, room: CGFloat = 0, jump: @escaping (ListScroll) -> ListJump?,
+                fade: CGFloat = 0, still: Bool = false, room: CGFloat = 0, pull: (state: HoldPullState, text: String)? = nil,
+                jump: @escaping (ListScroll) -> ListJump?,
                 @ViewBuilder over: @escaping (ListScroll) -> Over, @ViewBuilder rows: () -> Rows) {
         self.end = end
         self.keys = keys
@@ -435,6 +439,7 @@ public struct FollowingList<Value: Equatable, Rows: View, Over: View>: View {
         self.fade = fade
         self.still = still
         self.room = room
+        self.pull = pull
         self.jump = jump
         self.over = over
         self.rows = rows()
@@ -455,6 +460,8 @@ public struct FollowingList<Value: Equatable, Rows: View, Over: View>: View {
         let shown = jump(scroll)
         return ScrollViewReader { reader in
             ZStack(alignment: .bottom) {
+                // a pull past the top: its mark in the room the rows leave, above where the first row rests
+                if let pull { HoldPullMark(pull.state, text: pull.text, gap: padding.top) }
                 ScrollView {
                     LazyVStack(spacing: spacing) {
                         rows
@@ -466,6 +473,7 @@ public struct FollowingList<Value: Equatable, Rows: View, Over: View>: View {
                             .onDisappear { scroll.atEnd = false }
                     }
                     .scrollTargetLayout()
+                    .modifier(PullProbe(state: pull?.state))
                     .animation(FerbMotion.item.animation, value: keys)
                     .animation(FerbMotion.item.animation, value: room)
                     .padding(padding)
@@ -526,5 +534,13 @@ struct ListFade: View {
                 Color.black
             }
         }
+    }
+}
+
+/// The list's content tells a hold pull where its scroll view is, when there is one.
+private struct PullProbe: ViewModifier {
+    let state: HoldPullState?
+    func body(content: Content) -> some View {
+        if let state { content.holdPull(state) } else { content }
     }
 }

@@ -2819,7 +2819,7 @@ public final class AppModel {
         api.retryLink()
     }
 
-    /// "Earlier messages" (the home page's, or the top of today's chat): the earlier days (kb PHN-696).
+    /// "Earlier messages" (the home page's, or the pull and hold at the top of today's chat): the earlier days (kb PHN-696).
     public func openChat(focus: Bool = false) {
         tab = .chat
         earlier = true

@@ -110,7 +110,10 @@ final class AppleSpeech: VoiceInput {
     private func startMicrophone(task: Int, events: @escaping @MainActor (VoiceEvent) -> Void) {
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+            // other sound keeps playing, lowered, and is back at its volume after (the owner, 2026-12-04: "lower volume
+            // all on devices and not stop"): `.record` silences every other app whatever its options, so the category
+            // that plays and records, ducking the others; FERB's own ticks still come from the speaker
+            try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
             try session.setActive(true, options: .notifyOthersOnDeactivation)
             let input = engine.inputNode
             let feed = self.feed

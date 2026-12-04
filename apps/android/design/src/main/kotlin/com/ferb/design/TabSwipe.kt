@@ -47,8 +47,10 @@ import kotlinx.coroutines.launch
  * back gesture. While a drag runs only the two pages' offsets change, in their graphics layers: neither recomposes per
  * frame.
  *
- * [onSwiped] is told the tab the swipe landed on, after its page is in place; the caller switches to it at once (no
- * second slide).
+ * [onSwiped] is told the tab the swipe landed on the moment the finger lets go (the owner's video, 2026-12-04: told only
+ * once the page had settled, the bar showed the old tab for most of a second); the caller switches to it at once (no
+ * second slide) and the page carries on settling from where it was: every page is placed from [anchor], the tab the
+ * drag began on, so the tab changing under a moving page moves nothing.
  */
 @Composable
 fun TabSwipe(
@@ -64,7 +66,12 @@ fun TabSwipe(
     val offset = remember { mutableFloatStateOf(0f) }
     var width by remember { mutableIntStateOf(0) }
     var next by remember { mutableStateOf<PhoneTab?>(null) }
-    val settle = remember { Animatable(0f) }
+    // the tab [offset] is measured from: the one the drag began on, until the page has settled on the new one
+    var anchor by remember { mutableStateOf(tab) }
+    // a drag or its settling is under way; otherwise every page is placed from the tab itself (a tap changes it too)
+    var moving by remember { mutableStateOf(false) }
+    val settle = remember { Animatable(0f, visibilityThreshold = 0.5f) }
+    var settling by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val current by rememberUpdatedState(tab)
     val landed by rememberUpdatedState(onSwiped)
     val reduced = rememberReducedMotion()
@@ -103,8 +110,14 @@ fun TabSwipe(
                             break
                         }
                     }
+                    // caught while the last swipe settles: carry on from where its page is, measured from today's tab
+                    settling?.cancel()
+                    val start = offset.floatValue + (anchor.ordinal - current.ordinal) * width.toFloat()
+                    anchor = current
+                    next = null
+                    moving = true
                     val velocity = VelocityTracker()
-                    var raw = 0f
+                    var raw = start
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Main)
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -123,27 +136,29 @@ fun TabSwipe(
                     val from = offset.floatValue
                     val go = n != null && (abs(from) > width * 0.35f || (abs(fling) > 1200f && (fling < 0) == (from < 0)))
                     val to = if (go) (if (from < 0) -width.toFloat() else width.toFloat()) else 0f
-                    scope.launch {
+                    // the tab changes now; its page, already beside, settles into place from where the finger left it
+                    if (go && n != null) landed(n)
+                    settling = scope.launch {
                         settle.snapTo(from)
                         if (!reduced) settle.animateTo(to, Motion.tab.spec(), initialVelocity = fling) { place(value) } else place(to)
-                        if (go && n != null) {
-                            landed(n)
-                            // the page stays where it landed until the tab has changed under it, so nothing jumps back
-                            kotlinx.coroutines.withTimeoutOrNull(500) { androidx.compose.runtime.snapshotFlow { current }.first { it == n } }
-                        }
+                        // the page stays where it landed until the tab has changed under it, so nothing jumps back
+                        if (go && n != null) kotlinx.coroutines.withTimeoutOrNull(500) { androidx.compose.runtime.snapshotFlow { current }.first { it == n } }
+                        anchor = current
                         place(0f)
                         next = null
+                        moving = false
                         swipe?.floatValue = 0f
                     }
                 }
             },
     ) {
-        Box(Modifier.fillMaxSize().graphicsLayer { translationX = offset.floatValue }) { content() }
-        next?.let { n ->
-            // the page beside it: drawn as it is, taking no part in the bar (its own TopBar stays quiet) and no touch
-            val side = if (n.ordinal > tab.ordinal) 1 else -1
+        val base = if (moving) anchor else tab
+        Box(Modifier.fillMaxSize().graphicsLayer { translationX = offset.floatValue + (tab.ordinal - base.ordinal) * width }) { content() }
+        // the page beside it: the one the drag goes to, or once the tab has changed under the moving page, the one it left
+        (if (tab != base) base else next)?.let { n ->
+            // drawn as it is, taking no part in the bar (its own TopBar stays quiet) and no touch
             val quiet = remember { MotionPresence(1f, 0).also { it.leaving = true } }
-            Box(Modifier.fillMaxSize().graphicsLayer { translationX = offset.floatValue + side * width }.inert().testTag("tab-swipe-next")) {
+            Box(Modifier.fillMaxSize().graphicsLayer { translationX = offset.floatValue + (n.ordinal - base.ordinal) * width }.inert().testTag("tab-swipe-next")) {
                 CompositionLocalProvider(LocalMotionPresence provides quiet) { neighbour(n) }
             }
         }

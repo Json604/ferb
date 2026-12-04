@@ -1489,6 +1489,8 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
             Self.spacesLog.debug("\(line, privacy: .public)")
         }
         presentation.compactSize = isDocked ? cutoutFrame.size : CGSize(width: 58, height: 30)
+        // the listening drop hangs below the housing, outside the surface: the window's shape must take it in
+        presentation.backdrop.drawsOutsideSurface = notchSurfaceVisible && model.voiceDropShows
         // the chat shows: what the peek held is in it now (APP-1161), however it was opened
         if notchBodyVisible { model.clearPeek() }
         model.noteTextPresentation(expanded: model.surfaceVisible)

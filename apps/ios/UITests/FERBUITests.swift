@@ -218,6 +218,32 @@ final class FERBUITests: XCTestCase {
         shoot(app, "pager-tiles")
     }
 
+    /// The pull and hold at the top of today's chat (the owner, 2026-12-04: "scroll down and hold for 1-2 seconds to go
+    /// back", `-FERBUITestHoldPull`: the real chat list on a real scroll view): pulled down and let go at once, nothing;
+    /// held half the time, nothing; held until the ring fills and let go, it opens once.
+    func testAPullHeldUntilTheRingFillsOpensAndAShortOneDoesNot() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-FERBUITestHoldPull", "YES"]
+        app.launch()
+        let opened = app.staticTexts["opened"]
+        XCTAssertTrue(opened.waitForExistence(timeout: 20))
+        let window = app.windows.firstMatch
+        func pull(hold: TimeInterval) {
+            let a = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+            let b = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+            a.press(forDuration: 0.05, thenDragTo: b, withVelocity: .fast, thenHoldForDuration: hold)
+        }
+        pull(hold: 0.1)
+        sleep(1)
+        XCTAssertEqual(opened.label, "opened-0", "let go at once: nothing")
+        pull(hold: 0.75)
+        sleep(1)
+        XCTAssertEqual(opened.label, "opened-0", "let go before the ring filled: nothing")
+        pull(hold: 2.2)
+        expect(opened, "opened-1")
+        shoot(app, "hold-pull-opened")
+    }
+
     private func expectSelected(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         let done = expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: element)
         wait(for: [done], timeout: 5)

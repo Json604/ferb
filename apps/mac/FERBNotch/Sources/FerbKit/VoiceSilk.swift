@@ -43,14 +43,20 @@ public struct VoiceSilk: View {
     }
 
     public var body: some View {
-        let sheets = Self.sheets(signal, calm: calm)
+        let _ = Self.draws += 1
+        let signal = signal, calm = calm
         let dim = calm ? 0.25 + 0.75 * Self.mean(signal) { $0.level } : 1
         let tint = tint, anchor = anchor
-        // The light spills past the sheets, so the drawing has room around it.
-        let room = height * 0.7
-        Canvas { context, size in
-            Self.draw(&context, CGRect(origin: .zero, size: size).insetBy(dx: room, dy: room), sheets, tint, anchor)
+        // The light spills past the sheets, so the drawing has room around it: as much as the glow can reach (its 1.3
+        // rise and its blur), and it fades to nothing before the drawing's edges, so no edge of Silk's own box ever
+        // shows as a line (owner 2026-12-04: "i was talking about silk's own bounding box").
+        let room = height * 1.6
+        // Drawn off the main thread: the sheets and their soft light are worked out and rasterized there, so a drawing
+        // on every display frame costs the main thread little (owner 2026-12-04: "the animation is lagging a LOT").
+        Canvas(rendersAsynchronously: true) { context, size in
+            Self.draw(&context, CGRect(origin: .zero, size: size).insetBy(dx: room, dy: room), Self.sheets(signal, calm: calm), tint, anchor)
         }
+        .mask { SoftEdges(room: room) }
         .padding(-room)
         .opacity(dim)
         .frame(height: height)
@@ -58,6 +64,32 @@ public struct VoiceSilk: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
+
+    /// Opaque inside, clear at the drawing's outer edge: light reaching into the room around the sheets thins away over
+    /// that room instead of stopping at a straight edge.
+    struct SoftEdges: View {
+        var room: CGFloat
+        var body: some View {
+            GeometryReader { proxy in
+                let size = proxy.size
+                let fy = size.height > 0 ? min(0.5, room / size.height) : 0
+                let fx = size.width > 0 ? min(0.5, room / size.width) : 0
+                LinearGradient(stops: Self.stops(fy), startPoint: .top, endPoint: .bottom)
+                    .mask(LinearGradient(stops: Self.stops(fx), startPoint: .leading, endPoint: .trailing))
+            }
+        }
+        /// Clear at both ends, eased in to opaque at `share` from each.
+        static func stops(_ share: CGFloat) -> [Gradient.Stop] {
+            guard share > 0 else { return [.init(color: .black, location: 0), .init(color: .black, location: 1)] }
+            let ease: [(CGFloat, Double)] = [(0, 0), (0.25, 0.08), (0.5, 0.35), (0.75, 0.75), (1, 1)]
+            let near = ease.map { Gradient.Stop(color: .black.opacity($0.1), location: $0.0 * share) }
+            let far = ease.reversed().map { Gradient.Stop(color: .black.opacity($0.1), location: 1 - $0.0 * share) }
+            return near + far
+        }
+    }
+
+    /// How often Silk was drawn again (its body evaluated), in this process: the tests count it.
+    @MainActor public static var draws = 0
 
     // MARK: The sheets
 
@@ -150,16 +182,52 @@ public struct VoiceSilk: View {
         }
     }
 
+    /// The points along the line, from one end to the other; both halves mirror the centre.
+    static let points = 72
+
+    /// A sheet's height at each distance from the centre the path visits (index 0 the centre, `points / 2` the ends),
+    /// before its scale: `amp` worked out once a drawing, for every path of the sheet (the glow, the veil, the sheet and
+    /// its split each drew it again, 1,168 times a drawing).
+    struct Profile {
+        /// rest + the sound heard there, which the scale multiplies and caps at 1.
+        var sound: [Double]
+        /// The envelope and the ripple there.
+        var shape: [Double]
+
+        init(_ sheet: Sheet) {
+            let half = VoiceSilk.points / 2
+            sound = []; shape = []
+            sound.reserveCapacity(half + 1); shape.reserveCapacity(half + 1)
+            for index in 0...half {
+                let x = Double(index) / Double(half) / sheet.span
+                guard x < 1 else { sound.append(0); shape.append(0); continue }
+                let envelope = pow(4 / (4 + pow(2 * x, 2)), 2) * pow(1 - x * x, 1.1)
+                let ripple = 1 - sheet.depth * (0.5 - 0.5 * cos(2 * .pi * sheet.waves * x - sheet.phase))
+                sound.append(sheet.rest + sheet.heard(x * sheet.reach))
+                shape.append(envelope * ripple)
+            }
+        }
+
+        /// Sheet.amp at the path's `index`-th distance from the centre.
+        func amp(_ index: Int, scale: Double = 1) -> Double { min(1, sound[index] * scale) * shape[index] }
+    }
+
     static func path(_ sheet: Sheet, _ rect: CGRect, _ anchor: Anchor, scale: Double = 1, dy: CGFloat = 0) -> Path {
-        let count = 72
-        let (base, half) = line(rect, anchor)
+        path(sheet, Profile(sheet), rect, anchor, scale: scale, dy: dy)
+    }
+
+    static func path(_ sheet: Sheet, _ profile: Profile, _ rect: CGRect, _ anchor: Anchor, scale: Double = 1,
+                     dy: CGFloat = 0) -> Path {
+        let count = points, half = points / 2
+        let (base, size) = line(rect, anchor)
         var top: [CGPoint] = [], bottom: [CGPoint] = []
+        top.reserveCapacity(count + 1); bottom.reserveCapacity(count + 1)
         for step in 0...count {
             let u = Double(step) / Double(count)
-            let amp = sheet.amp(abs(2 * u - 1), scale: scale)
+            let amp = profile.amp(abs(step - half), scale: scale)
             let x = rect.minX + CGFloat(u) * rect.width
-            top.append(CGPoint(x: x, y: base - CGFloat(half * amp * sheet.rise) + dy))
-            bottom.append(CGPoint(x: x, y: base + CGFloat(half * amp * sheet.fall) + dy))
+            top.append(CGPoint(x: x, y: base - CGFloat(size * amp * sheet.rise) + dy))
+            bottom.append(CGPoint(x: x, y: base + CGFloat(size * amp * sheet.fall) + dy))
         }
         var path = Path()
         path.move(to: top[0])
@@ -183,9 +251,11 @@ public struct VoiceSilk: View {
     }
 
     /// A sheet's light: full at the rim that catches it, thinning toward the other.
-    private static func shading(_ sheet: Sheet, _ rect: CGRect, _ anchor: Anchor, _ color: Color, _ strength: Double) -> GraphicsContext.Shading {
+    /// `centre`: the sheet's height at the centre (Sheet.amp(0)).
+    private static func shading(_ sheet: Sheet, _ centre: Double, _ rect: CGRect, _ anchor: Anchor, _ color: Color,
+                                _ strength: Double) -> GraphicsContext.Shading {
         let (base, half) = line(rect, anchor)
-        let reach = CGFloat(half * sheet.amp(0)) + 1
+        let reach = CGFloat(half * centre) + 1
         let stops: [Gradient.Stop]
         switch sheet.lit {
         case .above: stops = [.init(color: color.opacity(strength), location: 0), .init(color: color.opacity(strength * 0.5), location: 0.35),
@@ -202,6 +272,8 @@ public struct VoiceSilk: View {
     static func draw(_ context: inout GraphicsContext, _ rect: CGRect, _ sheets: [Sheet], _ tint: Tint, _ anchor: Anchor) {
         let unit = CGFloat(line(rect, anchor).half) / 20
         let white = Color(red: ivory.0, green: ivory.1, blue: ivory.2)
+        // Each sheet's heights once, for all its paths.
+        let profiles = sheets.map(Profile.init)
         // On an edge, only the side that rises from it is drawn.
         switch anchor {
         case .centre: break
@@ -216,7 +288,7 @@ public struct VoiceSilk: View {
             glow.blendMode = .plusLighter
             for (index, sheet) in sheets.enumerated() {
                 let color = tint == .ivory ? white : pass([1, 2, 0][index], tint)
-                glow.fill(path(sheet, rect, anchor, scale: 1.3), with: .color(color.opacity(0.26 * sheet.strength)))
+                glow.fill(path(sheet, profiles[index], rect, anchor, scale: 1.3), with: .color(color.opacity(0.26 * sheet.strength)))
             }
         }
 
@@ -224,8 +296,8 @@ public struct VoiceSilk: View {
         context.drawLayer { veil in
             veil.addFilter(.blur(radius: 3.2 * unit))
             veil.blendMode = .plusLighter
-            for sheet in sheets {
-                veil.fill(path(sheet, rect, anchor, scale: 1.2), with: .color(white.opacity(0.2 * sheet.strength)))
+            for (index, sheet) in sheets.enumerated() {
+                veil.fill(path(sheet, profiles[index], rect, anchor, scale: 1.2), with: .color(white.opacity(0.2 * sheet.strength)))
             }
         }
 
@@ -233,16 +305,20 @@ public struct VoiceSilk: View {
         context.drawLayer { silk in
             silk.addFilter(.blur(radius: 0.55 * unit))
             silk.blendMode = .plusLighter
-            for sheet in sheets {
+            for (index, sheet) in sheets.enumerated() {
+                let profile = profiles[index]
+                let shape = path(sheet, profile, rect, anchor)
+                let centre = profile.amp(0)
                 if tint == .ivory {
-                    silk.fill(path(sheet, rect, anchor), with: shading(sheet, rect, anchor, white, sheet.strength * 0.8))
+                    silk.fill(shape, with: shading(sheet, centre, rect, anchor, white, sheet.strength * 0.8))
                 } else {
-                    let spread = CGFloat(0.7 + 2.2 * sheet.amp(0)) * unit
+                    let spread = CGFloat(0.7 + 2.2 * centre) * unit
                     let lean = [sheet.lean.0, sheet.lean.1, sheet.lean.2]
                     let weight = tint == .prism ? 0.8 : 0.6
                     for index in 0..<3 {
-                        silk.fill(path(sheet, rect, anchor, dy: shift[index] * spread),
-                                  with: shading(sheet, rect, anchor, pass(index, tint), min(1, sheet.strength * weight * lean[index])))
+                        // the same sheet, moved up or down by the split
+                        silk.fill(shape.offsetBy(dx: 0, dy: shift[index] * spread),
+                                  with: shading(sheet, centre, rect, anchor, pass(index, tint), min(1, sheet.strength * weight * lean[index])))
                     }
                 }
             }

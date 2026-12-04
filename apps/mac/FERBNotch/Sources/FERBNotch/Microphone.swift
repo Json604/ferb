@@ -1,3 +1,5 @@
+import AppKit
+import QuartzCore
 import AVFoundation
 import AudioCapture
 import NotchCore
@@ -298,31 +300,87 @@ final class Microphone: VoiceCapturing {
 
 /// What the listening shape draws (VOICE.md, Silk): the microphone's last second as 20 ms frames, newest first, and how
 /// much voice there has been since listening began (`travel`, which runs Silk's ripples). Only the shape observes it, so
-/// the microphone's ~50 frames a second never redraw the rest of the notch; and in silence nothing in it changes, so
-/// the shape lies still and nothing is drawn again ("it should move when voice comes").
+/// the microphone's frames never redraw the rest of the notch; and in silence nothing in it changes, so the shape lies
+/// still and nothing is drawn again ("it should move when voice comes").
+///
+/// The tap brings frames five at a time, ten times a second (VoicePlayout); they are shown on the display's own frames,
+/// one display frame at a time, so the shape moves smoothly instead of jumping by 100 ms of voice (owner 2026-12-04:
+/// "the animation is lagging a LOT"). The display link runs only while there is voice still to show.
 @MainActor
 final class ListeningSignal: ObservableObject {
     @Published private(set) var signal = VoiceSignal.silent
+    private var playout = VoicePlayout()
+    private let clock: () -> CFTimeInterval
+    private let ticker: FrameTicker
 
     /// Below this a loudness or a band is silence: the shape lies still instead of drifting on room noise, and a
     /// level easing toward zero ends there instead of moving the ripples forever.
     static let quiet = 0.002
 
-    func add(_ frames: [VoiceFrame]) {
-        guard !frames.isEmpty else { return }
-        var next = signal
-        for frame in frames {
-            let heard = Self.floored(frame)
-            next.frames.insert(heard, at: 0)
-            next.travel += heard.level * VoiceSignal.step
-        }
-        if next.frames.count > VoiceSignal.length { next.frames.removeLast(next.frames.count - VoiceSignal.length) }
-        if next != signal { signal = next }
+    init(clock: @escaping () -> CFTimeInterval = CACurrentMediaTime, ticker: FrameTicker? = nil) {
+        self.clock = clock
+        let ticker = ticker ?? DisplayTicker()
+        self.ticker = ticker
+        ticker.tick = { [weak self] in self?.tick() }
     }
 
-    func reset() { if signal != .silent { signal = .silent } }
+    func add(_ frames: [VoiceFrame]) {
+        guard !frames.isEmpty else { return }
+        playout.add(frames.map(Self.floored), at: clock())
+        tick()
+    }
+
+    /// One display frame: what shows now, and whether another frame is needed.
+    func tick() {
+        let now = clock()
+        let next = playout.signal(at: now)
+        if next != signal { signal = next }
+        if playout.moving(at: now) { ticker.start() } else { ticker.stop() }
+    }
+
+    func reset() {
+        playout = VoicePlayout()
+        ticker.stop()
+        if signal != .silent { signal = .silent }
+    }
 
     static func floored(_ frame: VoiceFrame) -> VoiceFrame {
         VoiceFrame(level: frame.level < quiet ? 0 : frame.level, bands: frame.bands.map { $0 < quiet ? 0 : $0 })
     }
+}
+
+/// Calls `tick` once per display frame while started.
+@MainActor
+protocol FrameTicker: AnyObject {
+    var tick: (() -> Void)? { get set }
+    func start()
+    func stop()
+}
+
+/// The main display's frames (CADisplayLink), or 60 a second when there is no display.
+@MainActor
+final class DisplayTicker: NSObject, FrameTicker {
+    var tick: (() -> Void)?
+    private var link: CADisplayLink?
+    private var timer: Timer?
+
+    func start() {
+        guard link == nil, timer == nil else { return }
+        if let screen = NSScreen.main ?? NSScreen.screens.first {
+            let link = screen.displayLink(target: self, selector: #selector(frame))
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        } else {
+            timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.tick?() }
+            }
+        }
+    }
+
+    func stop() {
+        link?.invalidate(); link = nil
+        timer?.invalidate(); timer = nil
+    }
+
+    @objc private func frame(_ link: CADisplayLink) { tick?() }
 }

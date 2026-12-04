@@ -118,4 +118,18 @@ class TabSwipeTest {
         compose.waitForIdle()
         assertEquals("the row took its own drag", PhoneTab.CHAT, tab)
     }
+
+    // decision: APP-1161
+    /** The owner's video (2026-12-04): the bar kept the old tab for most of a second after the page had landed. */
+    @Test
+    fun a_swipe_changes_the_tab_as_soon_as_its_page_is_in_place() {
+        show()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("tab-swipe").performTouchInput { swipeLeft(startX = width * 0.8f, endX = width * 0.1f, durationMillis = 300) }
+        var waited = 0L
+        while (tab != PhoneTab.TASKS && waited < 2000) { compose.mainClock.advanceTimeBy(16); waited += 16 }
+        assertEquals(PhoneTab.TASKS, tab)
+        assertTrue("the tab changed ${waited} ms after the finger left", waited <= 50)
+        compose.mainClock.autoAdvance = true
+    }
 }

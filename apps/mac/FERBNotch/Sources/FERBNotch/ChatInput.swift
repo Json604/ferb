@@ -56,11 +56,7 @@ struct ChatInput: NSViewRepresentable {
         ChatWork.composer += 1
         guard let view = scroll.documentView as? ChatTextView else { return }
         if view.string != model.session.draft {
-            let previousSelection = view.selectedRange()
-            view.string = model.session.draft
-            let end = view.string.utf16.count
-            let location = min(previousSelection.location, end)
-            view.setSelectedRange(NSRange(location: location, length: min(previousSelection.length, end - location)))
+            Self.take(model.session.draft, into: view)
         }
         view.isEditable = model.canCompose
         if context.coordinator.focusRequest != model.focusRequest {
@@ -74,6 +70,22 @@ struct ChatInput: NSViewRepresentable {
             } else {
                 view.pendingFocus = false
             }
+        }
+    }
+
+    /// A draft the field didn't type itself (dictation's words, a restored draft). Words added after what the field
+    /// held (dictation fills the field the composer gave up while listening, so a new field starts empty) put the
+    /// insertion point after the last word, as typing them would have; any other change keeps the selection where it
+    /// was, as far as the new text reaches. Owner 2026-12-04: "after dictation the cursor comes to the front".
+    static func take(_ draft: String, into view: NSTextView) {
+        let before = view.string, previous = view.selectedRange()
+        view.string = draft
+        let end = draft.utf16.count
+        if draft.hasPrefix(before) {
+            view.setSelectedRange(NSRange(location: end, length: 0))
+        } else {
+            let location = min(previous.location, end)
+            view.setSelectedRange(NSRange(location: location, length: min(previous.length, end - location)))
         }
     }
 

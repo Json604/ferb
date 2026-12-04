@@ -18,6 +18,7 @@ public struct FerbRoot: View {
         if UserDefaults.standard.bool(forKey: "FERBUITestShield") { ShieldCheckPage() }
         else if UserDefaults.standard.bool(forKey: "FERBUITestTerminal") { TerminalCheckPage() }
         else if UserDefaults.standard.bool(forKey: "FERBUITestPager") { PagerCheckPage() }
+        else if UserDefaults.standard.bool(forKey: "FERBUITestHoldPull") { HoldPullCheckPage() }
         else { root }
         #else
         root

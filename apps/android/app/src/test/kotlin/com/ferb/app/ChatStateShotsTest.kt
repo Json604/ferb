@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.runtime.getValue
@@ -203,6 +204,38 @@ class ChatStateShotsTest {
         shoot("chat-today-only.png")
     }
 
+    /**
+     * Today's chat (yesterday behind it) pulled down at its top and held [heldMs] on the chat's clock, the finger still
+     * down: the ring as it fills, or full (the owner, 2026-12-04: "scroll down and hold for 1-2 seconds to go back").
+     */
+    private fun pulled(name: String, heldMs: Long, hour: Double) {
+        val rows = listOf(
+            ChatRow.Owner("y1", "Compare the three standing desks", emptyList(), null),
+            ChatRow.Ferb("y2:answer", "The Flexispot E7 is cheapest at $389, delivered Thursday."),
+            ChatRow.Owner("t1", "Did the desk ship?", emptyList(), null),
+            ChatRow.Ferb("t2:answer", "Yes, it arrives Thursday."),
+        )
+        val days = mapOf("y1" to today - 1, "y2" to today - 1, "t1" to today, "t2" to today)
+        compose.setContent { Frame(base.copy(conversation = "c1", rows = rows, days = days, chatDay = today), hour = hour) }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("chat-list").performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(centerX, top + 120f))
+            repeat(20) { moveBy(androidx.compose.ui.geometry.Offset(0f, 20f)) }
+        }
+        compose.mainClock.advanceTimeBy(heldMs)
+        compose.onNodeWithTag("phone").captureRoboImage("src/test/screenshots/$name", roborazziOptions = ScreenShotsTest.options)
+        org.junit.Assert.assertFalse("nothing opens while the finger is down", vm.earlier.value)
+    }
+
+    // decision: PHN-698
+    @Test
+    fun todays_top_pulled_down_and_held_fills_the_ring() = pulled("chat-pull-holding.png", com.ferb.design.components.HoldPull.HOLD_MS / 2, 12.5)
+
+    // decision: PHN-698
+    @Test
+    fun held_until_full_the_mark_is_solid() = pulled("chat-pull-full.png", com.ferb.design.components.HoldPull.HOLD_MS + 100, 22.5)
+
     // decision: PHN-696, PHN-698
     @Test
     fun the_earlier_days_are_their_own_place_with_the_way_back_to_today() {
@@ -303,7 +336,7 @@ class ChatStateShotsTest {
         compose.setContent { Frame(base.copy(conversation = "c1", rows = rows, days = days, chatDay = today)) }
         compose.waitForIdle()
         val places = ChatModel.split(ChatModel.withDays(rows, days, today), today)
-        val shown = if (earlier) places.earlier else listOf<ChatRow>(ChatRow.EarlierLink("earlier-link")) + places.today
+        val shown = if (earlier) places.earlier else places.today
         compose.onNodeWithTag("chat-list").performScrollToIndex(shown.indexOfFirst { it.key == key })
         compose.waitForIdle()
         shoot(name)

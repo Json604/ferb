@@ -27,8 +27,11 @@ class AndroidSpeech(private val context: Context) : VoiceInput {
     private var recognizer: SpeechRecognizer? = null
     private val audio = context.getSystemService(AudioManager::class.java)
 
-    /** Music or a video pauses while FERB listens (kb PHN-643), and plays on after. */
-    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+    /**
+     * Music or a video keeps playing, quieter, while FERB listens, and is back at its volume after (the owner,
+     * 2026-12-04: "lower volume", never stopped): a transient focus that lets others duck, which Android does for them.
+     */
+    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
         .setOnAudioFocusChangeListener { }
         .build()
@@ -48,12 +51,17 @@ class AndroidSpeech(private val context: Context) : VoiceInput {
         release()
         runCatching { audio?.requestAudioFocus(focus) }
         var ready = false
+        // what the recogniser got, for the log line at its end (never the words): the loudest level and how many partials
+        var loudest = -100f
+        var partials = 0
+        fun ended(how: String) = com.ferb.app.AppLog.i("voice ended $how: loudest ${"%.1f".format(loudest)} dB, $partials partials")
         val r = if (kind == SpeechKind.ON_DEVICE && Build.VERSION.SDK_INT >= 31) SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         else SpeechRecognizer.createSpeechRecognizer(context)
         recognizer = r
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onPartialResults(partialResults: Bundle?) { heard(partialResults, false)?.let(events) }
+            override fun onPartialResults(partialResults: Bundle?) { partials++; heard(partialResults, false)?.let(events) }
             override fun onResults(results: Bundle?) {
+                ended("with results")
                 events(heard(results, true) ?: VoiceEvent.Heard(task, RecognizedSpeech("", isFinal = true)))
             }
             override fun onError(error: Int) {
@@ -64,6 +72,7 @@ class AndroidSpeech(private val context: Context) : VoiceInput {
                     android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ if (recognizer === r) startTask(kind, task, events, retried = true) }, RETRY_MS)
                     return
                 }
+                ended("with error $error")
                 val missing = error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
                 if (missing && kind == SpeechKind.ON_DEVICE) onDeviceMissing = true
                 events(VoiceEvent.Failed(task, noSpeech = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
@@ -72,7 +81,7 @@ class AndroidSpeech(private val context: Context) : VoiceInput {
             override fun onReadyForSpeech(params: Bundle?) { ready = true; events(VoiceEvent.Ready(task)) }
             override fun onBeginningOfSpeech() = Unit
             // rmsdB runs about -2 (quiet) to 10 (loud speech)
-            override fun onRmsChanged(rmsdB: Float) = events(VoiceEvent.Level(task, ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)))
+            override fun onRmsChanged(rmsdB: Float) = events(VoiceEvent.Level(task, ((rmsdB.also { if (it > loudest) loudest = it } + 2f) / 12f).coerceIn(0f, 1f)))
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEndOfSpeech() = Unit
             override fun onEvent(eventType: Int, params: Bundle?) = Unit

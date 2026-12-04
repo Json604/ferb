@@ -119,7 +119,7 @@ sealed interface ChatRow {
     /** A message he sent with files, held on the phone until its files are on the Mac (kb PHN-691). */
     data class WithFiles(override val key: String, val item: Sending) : ChatRow
 
-    /** At the top of today's chat: the way to earlier days, as the home page has it (kb PHN-698). */
+    /** At the top of today's chat for a screen reader: the way to earlier days, as the home page has it (kb PHN-698). */
     data class EarlierLink(override val key: String) : ChatRow
 
     /** The top of the chat: older messages can be fetched, or wait for a better path. */
@@ -210,18 +210,20 @@ object ChatModel {
     private fun int(n: UInt): Int = minOf(n, Int.MAX_VALUE.toUInt()).toInt()
 
     /**
-     * What the chat draws (kb PHN-696, PHN-698): the earlier days alone, or today's rows (the way to earlier days at
-     * their top when there are any), then [loose] (open questions the chat doesn't hold yet, PHN-770) and, last, the
-     * memory import's card while one runs ([card], kb MEM-456). The card and the questions are live: never in the
-     * earlier days.
+     * What the chat draws (kb PHN-696, PHN-698): the earlier days alone, or today's rows, then [loose] (open questions
+     * the chat doesn't hold yet, PHN-770) and, last, the memory import's card while one runs ([card], kb MEM-456). The
+     * card and the questions are live: never in the earlier days. The way to earlier days is a pull and hold at today's
+     * top (the owner, 2026-12-04); with [link] (a screen reader, which can't feel for it) it is a row at their top.
      */
-    fun shown(places: Places, earlier: Boolean, loose: List<ChatRow>, card: ChatRow.ImportProgress?): List<ChatRow> {
+    fun shown(places: Places, earlier: Boolean, loose: List<ChatRow>, card: ChatRow.ImportProgress?, link: Boolean = false): List<ChatRow> {
         if (earlier) return places.earlier
         val end = if (card == null) loose else loose + card
-        return if (places.today.isNotEmpty() && places.earlier.any { it !is ChatRow.Day }) {
-            listOf<ChatRow>(ChatRow.EarlierLink("earlier-link")) + places.today + end
-        } else places.today + end
+        return if (link && hasEarlier(places)) listOf<ChatRow>(ChatRow.EarlierLink("earlier-link")) + places.today + end
+        else places.today + end
     }
+
+    /** Today's chat has earlier days to open: something said today, and something said before it (kb PHN-698). */
+    fun hasEarlier(places: Places): Boolean = places.today.isNotEmpty() && places.earlier.any { it !is ChatRow.Day }
 
     /**
      * Something was said today (kb PHN-626): an entry of today, or a message of his still in the outbox. False for an

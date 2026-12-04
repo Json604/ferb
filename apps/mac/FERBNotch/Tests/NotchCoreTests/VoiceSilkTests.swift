@@ -54,36 +54,85 @@ final class VoiceSilkTests: XCTestCase {
         }
     }
 
-    /// Silence changes nothing the shape draws, so nothing is drawn again; the voice moves it, and the ripples run only
-    /// as far as there has been voice ("it should move when voice comes").
+    /// Silence changes nothing the shape draws, so nothing is drawn again and no display frame is asked for; the voice
+    /// moves it, and the ripples run only as far as there has been voice ("it should move when voice comes"). The
+    /// frames are shown at the pace they were spoken, one display frame at a time (VoicePlayout), on a clock the test
+    /// moves.
     // decision: APP-1161, APP-1172
     func testTheShapeIsStillInSilenceAndMovesWithTheVoice() {
-        let listening = ListeningSignal()
+        var now = 0.0
+        let ticker = CountingTicker()
+        let listening = ListeningSignal(clock: { now }, ticker: ticker)
         var published = 0
         let watch = listening.objectWillChange.sink { published += 1 }
         defer { watch.cancel() }
         let meter = VoiceMeter(sampleRate: Self.rate)
-        listening.add(measure(meter, tone(300, amplitude: 0.0005, seconds: 1)))        // a quiet room, about −66 dBFS
+        /// The frames as the tap brings them: five every 100 ms, the display's frames between.
+        func hear(_ samples: [Float]) {
+            let frames = measure(meter, samples)
+            for start in stride(from: 0, to: frames.count, by: 5) {
+                listening.add(Array(frames[start..<min(frames.count, start + 5)]))
+                for _ in 0..<6 {
+                    now += 1.0 / 60
+                    if ticker.running { listening.tick() }
+                }
+            }
+        }
+        hear(tone(300, amplitude: 0.0005, seconds: 1))        // a quiet room, about −66 dBFS
         XCTAssertEqual(listening.signal, .silent)
         XCTAssertEqual(published, 0, "a quiet room redraws nothing")
+        XCTAssertFalse(ticker.running, "and asks for no display frames")
 
         var syllables: [Float] = []
         for block in 0..<40 { syllables += tone(300, amplitude: block % 8 < 5 ? 0.07 : 0.002, seconds: 0.02) }
-        listening.add(measure(meter, syllables))
-        XCTAssertGreaterThan(published, 0)
+        let before = published
+        hear(syllables)
+        XCTAssertGreaterThan(published - before, 30, "the voice moves it on the display's frames, not ten times a second")
         XCTAssertGreaterThan(listening.signal.now.level, 0)
         XCTAssertGreaterThan(listening.signal.travel, 0)
         XCTAssertEqual(listening.signal.frames.count, VoiceSignal.length, "the last second, newest first")
 
         // the level lets go in 300 ms and is silence below the floor after about 1.7 s; a second of frames later,
         // everything the shape draws is still
-        listening.add(measure(meter, [Float](repeating: 0, count: Int(Self.rate * 3))))
+        hear([Float](repeating: 0, count: Int(Self.rate * 3)))
         let travelled = listening.signal.travel
         let settled = published
-        listening.add(measure(meter, [Float](repeating: 0, count: Int(Self.rate * 1))))
+        XCTAssertFalse(ticker.running, "still: no display frames")
+        hear([Float](repeating: 0, count: Int(Self.rate * 1)))
         XCTAssertEqual(listening.signal.travel, travelled, "the ripples stop with the voice")
         XCTAssertEqual(published, settled, "and silence redraws nothing")
         XCTAssertEqual(listening.signal.frames, VoiceSignal.silent.frames)
+    }
+
+    /// The tap's batches (five 20 ms frames at once) are shown one display frame at a time, in order and between
+    /// frames, a batch and a frame behind; the shown voice never runs ahead of what was heard, and a late batch holds
+    /// it rather than jumping.
+    // decision: APP-1172
+    func testThePlayoutShowsTheVoiceAtThePaceItWasSpoken() {
+        var playout = VoicePlayout()
+        let frames = (0..<100).map { SpokenSample.frame(at: 1.6 + Double($0) * VoiceSignal.step) }
+        var time = 0.0, last: VoiceSignal?
+        var shownTravel: [Double] = []
+        var moved = 0, still = 0
+        for batch in 0..<20 {
+            playout.add(Array(frames[(batch * 5)..<(batch * 5 + 5)]), at: time)
+            XCTAssertEqual(playout.delay, 6, "a batch and a frame behind")
+            for _ in 0..<6 {
+                let shown = playout.signal(at: time)
+                if let last, batch > 0 { if shown != last { moved += 1 } else { still += 1 } }
+                last = shown
+                shownTravel.append(shown.travel)
+                time += 1.0 / 60
+            }
+        }
+        XCTAssertGreaterThan(moved, 19 * 6 - 6, "the display's frames move with the voice (\(still) still)")
+        XCTAssertEqual(shownTravel, shownTravel.sorted(), "the voice is shown in order, never backwards")
+        let heard = frames.reduce(0) { $0 + $1.level * VoiceSignal.step }
+        XCTAssertLessThan(shownTravel.last ?? 0, heard, "never ahead of what was heard")
+        // the tap is late: the shown voice stops at the newest frame heard, and moves on when the batch comes
+        let held = playout.signal(at: time + 1)
+        XCTAssertEqual(held.travel, heard, accuracy: 1e-9)
+        XCTAssertFalse(playout.moving(at: time + 1))
     }
 
     /// Where the voice is drawn (VOICE.md "Where Silk goes"): the keys held with the notch closed in the hardware notch
@@ -99,6 +148,49 @@ final class VoiceSilkTests: XCTestCase {
         XCTAssertEqual(place(held: true, open: true), .composer)
         XCTAssertEqual(place(held: false, open: true), .composer, "the composer's own microphone")
         XCTAssertEqual(place(held: true, open: false, tour: true), .panel, "the tour speaks over the panel")
+    }
+
+    /// The light never stops at a straight edge of Silk's own drawing (owner 2026-12-04: "silk's own bounding box"):
+    /// at the loudest word, rows near the top of the drawing hold no light, and the haze above the sheets thins out
+    /// row by row instead of ending in a step.
+    // decision: APP-1172, APP-1176
+    func testSilksLightThinsAwayBeforeTheEdgeOfItsDrawing() throws {
+        let height: CGFloat = 18, size = CGSize(width: 420, height: 140)
+        let signal = SpokenSample.signal(at: SpokenSample.Moment.phrase)
+        // the sheets' line 30 points above the foot, the room above them well inside the picture
+        let view = VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            VoiceSilk(signal, height: height, anchor: .bottom).padding(.horizontal, 20)
+            Color.clear.frame(height: 30)
+        }
+        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height).background(Color.black)
+            .environment(\.colorScheme, .dark))
+        host.frame = CGRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let scale = CGFloat(rep.pixelsHigh) / size.height
+        func light(_ yPoints: CGFloat) -> Double {
+            // the brightest of a few columns around the middle, at that height from the top
+            let y = Int(yPoints * scale)
+            return (-3...3).map { dx -> Double in
+                let c = rep.colorAt(x: rep.pixelsWide / 2 + dx * Int(scale) * 8, y: y)?.usingColorSpace(.deviceRGB)
+                return Double(max(c?.redComponent ?? 0, c?.greenComponent ?? 0, c?.blueComponent ?? 0))
+            }.max() ?? 0
+        }
+        let line = size.height - 30
+        XCTAssertGreaterThan(light(line - 2), 0.5, "the sheets are lit at the loudest word")
+        // the drawing reaches 1.6 heights above the sheets' box; its top rows hold nothing
+        let top = line - height - height * 1.6
+        XCTAssertLessThan(light(top + 1), 1.0 / 255, "no light at the top edge of Silk's drawing")
+        // coming down from the top, the first light there is is faint: it thinned to nothing, it wasn't cut off
+        var y = top - 20, first = 0.0
+        while y < line - height {
+            let now = light(y)
+            if now > 0.5 / 255 { first = now; break }
+            y += 1 / scale
+        }
+        XCTAssertLessThan(first, 1.6 / 255, "the haze above the sheets fades out; it doesn't end at an edge")
     }
 
     /// Holding the keys with the notch closed shows the drop and keeps the chat closed; letting go opens it with the
@@ -178,4 +270,13 @@ private final class HeldVoice: VoiceCapturing {
 
     func finish() {}
     func cancel() { completion = nil }
+}
+
+/// Display frames, run by the test.
+@MainActor
+private final class CountingTicker: FrameTicker {
+    var tick: (() -> Void)?
+    private(set) var running = false
+    func start() { running = true }
+    func stop() { running = false }
 }

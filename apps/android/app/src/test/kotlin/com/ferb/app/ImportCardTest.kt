@@ -39,7 +39,7 @@ class ImportCardTest {
     fun with_an_import_under_way_its_card_is_the_last_row_of_todays_chat() {
         val card = ChatModel.importRow(reading)!!
         val rows = ChatModel.shown(places, earlier = false, loose = loose, card = card)
-        assertEquals(listOf("earlier-link", "t1", "t2:answer", "q:a1", ChatModel.IMPORT_KEY), rows.map { it.key })
+        assertEquals(listOf("t1", "t2:answer", "q:a1", ChatModel.IMPORT_KEY), rows.map { it.key })
         assertTrue(rows.last() is ChatRow.ImportProgress)
         // with nothing else at the end it is still last
         assertEquals(ChatModel.IMPORT_KEY, ChatModel.shown(places, earlier = false, loose = emptyList(), card = card).last().key)
@@ -51,7 +51,7 @@ class ImportCardTest {
         assertNull(ChatModel.importRow(null))
         assertNull("a card with no row is none", ChatModel.importRow(ImportCard("Bringing in", emptyList())))
         val rows = ChatModel.shown(places, earlier = false, loose = loose, card = ChatModel.importRow(null))
-        assertEquals(listOf("earlier-link", "t1", "t2:answer", "q:a1"), rows.map { it.key })
+        assertEquals(listOf("t1", "t2:answer", "q:a1"), rows.map { it.key })
         assertTrue(rows.none { it is ChatRow.ImportProgress })
     }
 

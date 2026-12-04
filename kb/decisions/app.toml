@@ -5230,3 +5230,36 @@ words_source = "Owner 2026-12-04 on FERB's window, Memory, which scrolled with n
 rule = "On the Mac every scroll view keeps the native scroller (the window's sidebar and pages, Settings, the activity feed, the attachment strips, the composer past four lines); none is hidden. Android's lists, which have none of their own, draw a thin scroll bar at the right edge while they move, fading after (design Scrollbar.kt). The iPhone keeps the system's; sideways chip rows and the tab pager stay as the system draws them there."
 why = "The redesign hid the scrollers, so a long page gave no sign it went on or where he was in it."
 paths = ["apps/mac/FERBNotch/Sources/FERBNotch/FERBWindow.swift", "apps/mac/FERBNotch/Sources/FerbKit/MacShell.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ChatBody.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ActivityFeed.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ChatInput.swift", "apps/android/design/src/main/kotlin/com/ferb/design/Scrollbar.kt"]
+
+[APP-1176]
+title = "Silk runs smoothly and shows no box of its own"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "in mac app the animation is lagggina a LOTTT / PLEASE jsut make it a smooth silk animation only - dont have this box here / so i think you understood wrong about the box, i was not talking about the text input box being there. i was talking about silk's own bounding box NOT the input box - PLEASE FIX."
+words_source = "Owner 2026-12-04 on the installed FERB.app's dictation, with a screen recording of the composer while listening; the last words corrected the agent's first reading (it had removed the message box)."
+rule = "For APP-1172. Silk moves on every display frame while there is voice: the microphone's frames are played out one per display frame, in order, about 120 ms behind, and nothing is drawn in silence. Its light has room for as far as its glow reaches and thins to nothing before every edge of its own drawing, on the Mac and both phones, so no straight line of its box ever shows. The message box around it stays as it was."
+why = "The audio tap delivered five frames at once ten times a second, so Silk jumped; its glow, blurred past its drawing's top, was cut straight across and showed as a faint band with a hard edge."
+paths = ["apps/mac/FERBNotch/Sources/FerbKit/VoiceSilk.swift", "apps/mac/FERBNotch/Sources/FerbKit/VoicePlayout.swift", "apps/mac/FERBNotch/Sources/FERBNotch/Microphone.swift", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/Voice/VoiceSilk.swift", "apps/android/design/src/main/kotlin/com/ferb/design/voice/Silk.kt"]
+
+[APP-1177]
+title = "After dictation on the Mac the cursor is after the last word"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "after dictation teh cursor comes to the front, fix it to be where the last word is - this only happnes in mac dictation"
+words_source = "Owner 2026-12-04 with a screenshot of the Mac composer after dictating."
+rule = "When dictation puts words into the Mac composer after what it held, the insertion point goes after the last word and stays there when the field takes focus; a draft changed any other way keeps its selection as far as the new text reaches."
+why = "The field was rebuilt after dictation and kept the empty field's position 0."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ChatInput.swift"]
+
+[APP-1178]
+title = "While FERB listens, other sound keeps playing, lowered, on the Mac and the phones"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "when i use thsi microphone in phone/mac all the other things playing - there sound shoudl be cut off, not paused just cut off / lets jsut lower volume all on devices and not stop voice"
+words_source = "Owner 2026-12-04; the second words, after he was told iOS cannot silence other apps without stopping them, decide."
+rule = "Refines APP-566 (the system volume is FERB's to lower only while it listens) and replaces PHN-643's music pausing. Mac: half a second after the start cue, the default output plays at 30% of its volume until listening ends (finish, cancel, failure, closing, quit; a crash's note restores it at the next launch); an output that appears meanwhile is lowered too, a volume he sets himself stands, the end cue plays after the volume is back. Android: a transient audio focus that lets others duck. iPhone: play-and-record with duckOthers. Nothing is paused or muted."
+why = "Music or a video playing while he dictates competes with his voice; he wants it quieter, never stopped."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ListeningDuck.swift", "apps/android/app/src/main/kotlin/com/ferb/app/AndroidSpeech.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/AppleSpeech.swift"]

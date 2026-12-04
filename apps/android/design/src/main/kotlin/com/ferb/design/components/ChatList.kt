@@ -389,7 +389,8 @@ fun AttachmentRow(modifier: Modifier = Modifier, content: @Composable () -> Unit
 
 /**
  * The way to earlier days (kb PHN-626, PHN-698): an up arrow and [text] ("Earlier messages"), small in the sky's ink,
- * centred. On the home page under the tabs, and at the top of today's chat.
+ * centred. On the home page under the tabs, and at the top of today's chat for a screen reader (the others pull and
+ * hold there: [HoldPullMark]).
  */
 @Composable
 fun EarlierLink(text: String, modifier: Modifier = Modifier, onClick: (() -> Unit)?) {

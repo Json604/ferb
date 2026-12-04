@@ -2774,7 +2774,7 @@ title = "The microphone shows getting ready, listening with its level, finishing
 by = "agent"
 date = 2026-11-17
 status = "active"
-rule = "For PHN-642, PHN-603. A lighter circle on touch-down; Getting ready… until the recogniser takes the sound; Listening… with Silk in the composer (APP-1172, which replaced the ring by its level); a tick at start and stop. A finger sliding off keeps it; a press while finishing keeps those words and listens again; busy or client errors retry once quietly; music pauses."
+rule = "For PHN-642, PHN-603. A lighter circle on touch-down; Getting ready… until the recogniser takes the sound; Listening… with Silk in the composer (APP-1172, which replaced the ring by its level); a tick at start and stop. A finger sliding off keeps it; a press while finishing keeps those words and listens again; busy or client errors retry once quietly; other sound plays lowered (APP-1178)."
 why = "Each failure is said: nothing heard, the speech service unreachable, the microphone busy, recognition busy, no on-device speech for the language (how to add it). Log tag ferb-app: start, ready ms, partial count, end, error code; never the words."
 evidence = "Android VoiceTest 3 new, SpeechOnPhoneTest on the emulator (ready, level, code 13 = no language pack); iPhone VoiceTests 3 new. Not heard by a real recogniser with a voice: the owner's phone."
 
@@ -3402,7 +3402,7 @@ by = "agent"
 date = 2026-11-18
 status = "active"
 supersedes = ["PHN-695"]
-rule = "For PHN-696. Earlier messages (the home page's, and at the top of today's chat) opens the earlier days: one continuous chat with day starts, the sticky day and older pages on scroll, ending at yesterday's last message, with no open questions (they are in today). \"Today\" floats at its foot everywhere, its end too; the Chat tab tapped there and a send also go back to today. The message box stays in the earlier days (least surprising: he can always type), and a send shows his message in today."
+rule = "For PHN-696. Earlier messages (the home page's, and today's chat's held pull at its top, PHN-865) opens the earlier days: one continuous chat with day starts, the sticky day and older pages on scroll, ending at yesterday's last message, with no open questions (they are in today). \"Today\" floats at its foot everywhere, its end too; the Chat tab tapped there and a send also go back to today. The message box stays in the earlier days (least surprising: he can always type), and a send shows his message in today."
 why = "FERB.app (ChatBody.swift:83-111, Conversation.swift:32-39) shows one day with a Today button; the phone keeps its scroll through earlier days but never mixes them into today."
 evidence = "Android ChatListTest (today only, earlier and back, anywhere in earlier, Chat tab, after another tab and with the keyboard, the split), goldens chat-today-only, chat-earlier, home-typing; iPhone ChatListTests 4 new."
 
@@ -4663,3 +4663,14 @@ words = "Yes, as the lab draws it"
 words_source = "Owner 2026-12-03, asked whether Home on both phones drops the work row as his redesign lab draws it (running work on Home's own shelf)."
 rule = "Narrows PHN-725. Home on Android and the iPhone shows no work row above the message box; running work shows on Home as the lab draws it. The chat keeps the work row (PHN-725)."
 paths = ["apps/android/app/src/main/kotlin/com/ferb/app/ui/Main.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Tabs.swift"]
+
+[PHN-865]
+title = "Earlier messages: pull down at the top of today's chat and hold"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "also in phone apps, i dont wantthe earlier message button to be always there, it should be like a scroll down adn hold for 1-2 seconds ot go back. the animation like in chatgpt app to open new chat and in whatsapp too. BUT today box stays as is - no change. just do this for earlier messages. reference: ref1.mp4 ref2.mp4 (both in desktop)"
+words_source = "Owner 2026-12-04 with screen recordings of WhatsApp and the ChatGPT app."
+rule = "For PHN-698. Today's chat on both phones has no Earlier messages button at its top. Pulled down past its top and held 1.5 s, a ring fills under the pull with \"Earlier messages\" beneath it; full, it turns into the arrow with a light haptic and letting go opens the earlier days; let go early or eased back, it springs back and nothing opens. Reduce Motion fills it in steps. With TalkBack or VoiceOver on, the row stays at the top. Today's way back and the home page's link are unchanged."
+why = "A button always at the top of today's chat was in the way; WhatsApp and ChatGPT use a held pull for the same kind of move."
+paths = ["apps/android/design/src/main/kotlin/com/ferb/design/components/HoldPull.kt", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/HoldPull.swift", "apps/android/app/src/main/kotlin/com/ferb/app/ui/Main.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Tabs.swift"]

@@ -40,7 +40,8 @@ extension NotchModel {
     }
 }
 
-/// Silk drawn from the microphone. Only this view observes the signal, so its frames redraw nothing else.
+/// Silk drawn from the microphone. Only this view observes the signal, so its frames redraw nothing else; they come on
+/// the display's frames while there is voice (ListeningSignal), none in silence.
 struct ListeningSilk: View {
     @ObservedObject var listening: ListeningSignal
     var height: CGFloat

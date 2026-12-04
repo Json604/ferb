@@ -133,6 +133,18 @@ final class ChatListTests: XCTestCase {
         XCTAssertEqual(p.today.map(\.key), ["b", "q"], "today's rows, then the open question of an earlier day")
     }
 
+    // decision: PHN-698
+    func testTodaysTopHasNoButtonAndVoiceOverKeepsTheWayAsARow() {
+        let p = ChatModel.split([.day(key: "day:9", day: 9), .ferb(key: "y1", text: "Yesterday."), .day(key: "day:10", day: 10), .ferb(key: "t1", text: "Today.")], day: 10)
+        XCTAssertTrue(ChatModel.hasEarlier(p), "earlier days to open: the pull and hold is on")
+        XCTAssertEqual(ChatModel.shown(p, earlier: false, loose: [], importing: nil).map(\.key), ["t1"], "no button: the way is the pull and hold")
+        XCTAssertEqual(ChatModel.shown(p, earlier: false, loose: [], importing: nil, link: true).map(\.key), ["earlier-link", "t1"], "VoiceOver: a row")
+        XCTAssertEqual(ChatModel.shown(p, earlier: true, loose: [], importing: nil, link: true).map(\.key), ["day:9", "y1"], "never in the earlier days")
+        let none = ChatModel.split([.day(key: "day:10", day: 10), .ferb(key: "t1", text: "Today.")], day: 10)
+        XCTAssertFalse(ChatModel.hasEarlier(none), "nothing earlier: no pull")
+        XCTAssertEqual(ChatModel.shown(none, earlier: false, loose: [], importing: nil, link: true).map(\.key), ["t1"])
+    }
+
     // decision: PHN-697
     func testADayChangeWhileTheAppIsOpenWaitsForANaturalMoment() async {
         let cal = Calendar.current

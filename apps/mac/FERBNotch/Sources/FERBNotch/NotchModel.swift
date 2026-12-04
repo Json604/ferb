@@ -420,7 +420,9 @@ final class NotchModel: ObservableObject {
     var openReportFile: (URL) -> Void = { HandOff.open($0) }
 
     init(rpc: DaemonRPCTransport = DaemonRPC(), preferences: UserDefaults = .standard, microphone: VoiceCapturing? = nil) {
-        self.microphone = microphone ?? Microphone()
+        // While FERB listens the Mac's other sound is lowered, never paused, and put back after (owner, 2026-12-04)
+        self.microphone = microphone ?? DuckingVoice(Microphone(), duck: ListeningDuck(outputs: CoreAudioOutputs(),
+                                                                                       defaults: preferences))
         self.rpc = rpc
         self.clickThrough = ClickThroughReport(rpc: rpc)
         self.insomnia = InsomniaController(rpc: rpc, clickThrough: clickThrough, ownBundle: Bundle.main.bundleIdentifier,
@@ -1007,8 +1009,8 @@ final class NotchModel: ObservableObject {
         guard !voiceFinishing else { return }
         voiceFinishing = true
         voiceIsHeld = false
+        microphone.finish()                     // the Mac's sound comes back first (ListeningDuck), then the cue
         feedback.play(.listeningEnd)
-        microphone.finish()
     }
 
     /// Sends the draft. An open question never blocks this (spec §4.7): a typed message can answer it or be new
