@@ -63,6 +63,9 @@ public enum AppSheet: Equatable, Sendable {
     case terminal
     /// The question before something hard to undo he pressed (kb APP-1168): the act it asks about.
     case confirming(Ask)
+    /// Notifications were refused for FERB: what that means, and Open Settings (phonemore.sheet.notifications
+    /// "Notifications are off").
+    case cantNotify
 }
 
 /// What the owner pressed that is hard to undo and asks first (kb APP-1168; the owner, 2026-12-03): the shared question
@@ -338,6 +341,11 @@ public struct UiState: Equatable {
     public var linkLost = false
     public var busy: Set<String> = []
     public var note: Note? = nil
+    /// What a sheet's own action ended with, said in the sheet where it happened instead of a toast (the redesign's
+    /// phonemore.sheet.*, APP-1192), by place: "lock", "keys", "city" (This phone), "settings" (its read), "saved:<key>"
+    /// (a switch), "days:<key>" (a wrong number), "stop-all", "forget", "location", "pair", "insomnia". Cleared when the
+    /// sheet changes.
+    public var said: [String: Note] = [:]
     /// What FERB has waiting, as the Mac last said it (PHN-125): its questions' needs, Stop everything.
     public var status: PhoneStatus? = nil
     /// The Mac's own name and this phone's pairing date (kept by the library).
@@ -436,7 +444,7 @@ public final class AppModel {
 
     /// Everything but the chat's rows. Set only when something in it changed: every view that reads it runs again on a
     /// set, so an apply that changes nothing here (a streamed word) runs none of them (kb PHN-714).
-    public private(set) var ui: UiState {
+    public internal(set) var ui: UiState {
         get {
             access(keyPath: \.ui)
             return uiValue
@@ -1053,9 +1061,10 @@ public final class AppModel {
             if l.paired && l.phase == .online { ui.pairing = false }
             else if l.phase == .stopped || l.phase == .waiting || l.phase == .idle, let p = l.problem {
                 ui.pairing = false
-                ui.pairError = Self.pairNote(p.code, p.detail)
-                ui.pairErrorCode = p.code
+                pairRefused(Self.pairNote(p.code, p.detail), code: p.code)
             }
+            // the Mac has the code and asks its owner: the typed code's sheet gives way to the six digits
+            if sheet == .typeCode && (l.phase == .pairingWaitForMac || l.paired) { sheet = nil }
         }
         ui.gate = gate
         ui.pairReason = reason
@@ -1476,7 +1485,7 @@ public final class AppModel {
             case .ok:
                 prefs.lockOnOpen = false
                 refreshProfile()
-                note(Note("profile_lock_off_note"))
+                say("lock", Note("profile_lock_off_note"), in: .profile)
             case .failed(let e):
                 if case .NotSigned = e {} else { failed(e) }
             }
@@ -1682,7 +1691,8 @@ public final class AppModel {
             switch await api.registerKeys({ kind in kind == .strong ? strong : lock }) {
             case .ok(let did):
                 ui.newKeys = false
-                if did { note(Note("keys_registered")) }
+                // the row stays, "Done" under it, while the sheet shows (phonemore.sheet.phone "Face ID changed")
+                if did { say("keys", Note("keys_registered"), in: .profile) }
             case .failed(let e):
                 if case .NotSigned = e { return }
                 failed(e)
@@ -1702,10 +1712,12 @@ public final class AppModel {
             ui.pairing = true
             ui.pairError = nil
             ui.pairErrorCode = nil
-            sheet = nil
+            ui.said["pair"] = nil
+            // typed: the sheet stays while it reaches the Mac and says a refusal under its field (phonemore.sheet.pairing)
+            if sheet != .typeCode { sheet = nil }
             guard let endpoint = await api.endpointId(), !endpoint.isEmpty else {
                 ui.pairing = false
-                ui.pairError = Self.errorNote(.Closed(detail: "FERB is not open.", linkCode: nil))
+                pairRefused(Self.errorNote(.Closed(detail: "FERB is not open.", linkCode: nil)), code: nil)
                 return
             }
             let assertion: String
@@ -1713,23 +1725,30 @@ public final class AppModel {
             case .ok(let a): assertion = a
             case .offline:
                 ui.pairing = false
-                ui.pairError = Note("pair_needs_internet")
+                pairRefused(Note("pair_needs_internet"), code: nil)
                 return
             case .down:
                 ui.pairing = false
-                ui.pairError = Note("signin_not_answering")
+                pairRefused(Note("signin_not_answering"), code: nil)
                 return
             case .signedOut:
                 // the gate shows the sign-in now
                 ui.pairing = false
+                if sheet == .typeCode { sheet = nil }
                 return
             }
             if case .failed(let e) = await api.pair(text, account: assertion) {
                 ui.pairing = false
-                ui.pairError = Self.pairNote(e.linkCode ?? e.code, e.detail)
-                ui.pairErrorCode = e.linkCode ?? e.code
+                pairRefused(Self.pairNote(e.linkCode ?? e.code, e.detail), code: e.linkCode ?? e.code)
             }
         }
+    }
+
+    /// A pairing that didn't take: under the typed code's field while that sheet shows (the field keeps what he typed,
+    /// phonemore.sheet.pairing "Wrong code"), else on the pairing page.
+    private func pairRefused(_ n: Note, code: String?) {
+        ui.pairErrorCode = code
+        if sheet == .typeCode { ui.said["pair"] = n } else { ui.pairError = n }
     }
 
     // ---- Update fingerprint (PHN-849) --------------------------------------------------------------------------------
@@ -2219,8 +2238,10 @@ public final class AppModel {
             switch await unlocker.run({ await api.startInsomnia(variant: variant, screenYes: screenYes, signer: signer) }) {
             case .ok(let r):
                 ui.status?.insomnia = r.insomnia
-                if sheet == .insomnia { sheet = nil }
-                if r.already { note(Note("insomnia_already")) }
+                // already on: said in the sheet, which stays with Close (phonemore.sheet.insomnia "Already on")
+                if r.already && sheet == .insomnia { ui.said["insomnia"] = Note("insomnia_already") }
+                else if sheet == .insomnia { sheet = nil }
+                else if r.already { note(Note("insomnia_already")) }
             case .failed(let e):
                 if case .NotSigned = e {} else { failed(e) }
             }
@@ -2296,15 +2317,16 @@ public final class AppModel {
     @discardableResult
     public func stopEverything() -> Task<Void, Never> {
         busy("stop-all", tap: true) { [self] in
-            sheet = nil
             switch await api.stopEverything() {
             case .ok:
-                // the Mac in reach: the toast says only that, with Let FERB work again, as the Mac tab's stopped row; out
-                // of reach it keeps the Mac's words and offers nothing (APP-1165)
-                note(Note(ui.link?.phase == .online ? "stop_all_stopped" : "stop_all_done"))
+                // "Stopped" with its tick on the sheet's own button, then the sheet folds and the Mac tab's row says it
+                // (phonemore.sheet.stop); no toast
+                if sheet == .stopAll { ui.said["stop-all"] = Note("sheet_stopped") }
+                else { note(Note(ui.link?.phase == .online ? "stop_all_stopped" : "stop_all_done")) }
                 _ = await api.status()
                 await apply(nil, statusOnly: true)
             case .failed(let e):
+                if sheet == .stopAll { sheet = nil }
                 failed(e)
             }
         }
@@ -2732,13 +2754,21 @@ public final class AppModel {
     public func openSettings() -> Task<Void, Never> {
         busy("settings", tap: true) { [self] in
             show(.settings)
+            ui.said["settings"] = nil
             switch await unlocker.run({ await api.settings() }) {
             case .ok(let values): ui.settings = MacSettings.rows(values)
             case .failed(let e):
-                // the words' own fix (the way to the Mac, its unlock), else the read again after the library's own
-                // failure; never after the Mac's No (APP-1165)
-                if case .NotSigned = e {} else { note(Self.errorNote(e).orAgain(.settings)) }
-                if ui.settings == nil && sheet == .settings { sheet = nil }
+                if case .NotSigned = e {
+                    if ui.settings == nil && sheet == .settings { sheet = nil }
+                } else if ui.settings == nil && sheet == .settings {
+                    // the sheet stays and says it in red with Try again (phonemore.sheet.settings "Couldn't read")
+                    let n = Self.errorNote(e)
+                    ui.said["settings"] = n.key == "err_offline" ? Note("sheet_settings_unreachable") : n
+                } else {
+                    // the words' own fix (the way to the Mac, its unlock), else the read again after the library's own
+                    // failure; never after the Mac's No (APP-1165)
+                    note(Self.errorNote(e).orAgain(.settings))
+                }
             }
         }
     }
@@ -2754,6 +2784,8 @@ public final class AppModel {
                 let row = MacSettings.row(spec, stored)
                 ui.settings = ui.settings?.map { $0.spec.key == key ? row : $0 }
                 if case .days = sheet { sheet = .settings }
+                // "Saved" with its tick under the switch (phonemore.sheet.settings "Saved")
+                else if sheet == .settings, case .toggle = spec.kind { ui.said["saved:\(key)"] = Note("sheet_saved") }
             case .failed(let e):
                 if case .NotSigned = e {} else { failed(e) }
             }
@@ -2812,7 +2844,8 @@ public final class AppModel {
     @discardableResult
     public func setDays(_ key: String, text: String) -> Task<Void, Never>? {
         guard let days = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)), days >= 1 else {
-            note(Note("set_days_invalid"))
+            // in red under the field (phonemore.sheet.settings "Days: not a number")
+            if case .days(key)? = sheet { ui.said["days:\(key)"] = Note("set_days_invalid") } else { note(Note("set_days_invalid")) }
             return nil
         }
         return setSetting(key, valueJson: String(days))
@@ -2867,11 +2900,20 @@ public final class AppModel {
         if watching(sheet) && !watching(s) { live.stop() }
         if sheet == .camera && s != .camera { camera.stop() }
         if sheet == .terminal && s != .terminal { terminal?.leave() }
+        if sheet != s { ui.said = [:] }
         sheet = s
         if s == nil && pendingLocation != nil { showPending() }
     }
 
     public func note(_ n: Note?) { ui.note = n }
+
+    /// Says `n` in `place` on the sheet it belongs to while that sheet shows (APP-1192), else as a toast.
+    func say(_ place: String, _ n: Note, in shown: AppSheet) {
+        if sheet == shown { ui.said[place] = n } else { note(n) }
+    }
+
+    /// Clears what a sheet said at `place` (a field typed again).
+    public func unsay(_ place: String) { if ui.said[place] != nil { ui.said[place] = nil } }
 
     /// The profile's switches changed outside the model: read them again.
     public func refreshProfile() {
@@ -2895,21 +2937,31 @@ public final class AppModel {
     @discardableResult
     public func forget() -> Task<Void, Never> {
         busy("forget", tap: true) { [self] in
-            sheet = nil
-            await forgetHere(quiet: false)
+            let inSheet = sheet == .forget
+            if !inSheet { sheet = nil }
+            let told = await forgetHere(quiet: false, inSheet: inSheet)
+            guard inSheet, sheet == .forget else { return }
+            if told == false {
+                // the Mac couldn't be told: said in the sheet, its button "Forgotten on this phone", then it closes
+                ui.said["forget"] = Note("forget_mac_kept")
+                try? await Task.sleep(for: .seconds(4))
+            }
+            if sheet == .forget { show(nil) }
         }
     }
 
     /// Forget this Mac's work: the Mac is told first when it can be (`link.forget`, the daemon's `phone.forget_self`,
     /// PHN-646), then everything of that pairing goes here. `quiet` (signing out, another account): no line about a Mac
     /// that couldn't be told, and none at all when no Mac was paired.
-    private func forgetHere(quiet: Bool) async {
+    /// Whether the Mac was told (nil: nothing was forgotten).
+    @discardableResult
+    private func forgetHere(quiet: Bool, inSheet: Bool = false) async -> Bool? {
         live.stop()
         camera.stop()
         let wasPaired = api.link?.paired == true
         if quiet && !wasPaired && prefs.pairedSince == 0 {
             // nothing paired: the link's identity stays (no Mac knows it)
-            return
+            return nil
         }
         switch await api.forget() {
         case .ok(let told):
@@ -2921,7 +2973,7 @@ public final class AppModel {
             pairChosen = false
             // PHN-646: the Mac removed this phone too, or it couldn't be told (then it still lists it until removed)
             AppLog.i("forgot the Mac; the Mac was \(told ? "told" : "not reachable")")
-            if !told && !quiet { note(Note("forget_mac_kept")) }
+            if !told && !quiet && !inSheet { note(Note("forget_mac_kept")) }
             prefs.forgetPairing()
             temporary = nil
             lastTemporary = nil
@@ -2938,8 +2990,11 @@ public final class AppModel {
             ui.status = nil
             review.locked()
             refreshProfile()
+            return told
         case .failed(let e):
+            if inSheet && sheet == .forget { sheet = nil }
             failed(e)
+            return nil
         }
     }
 
@@ -2979,7 +3034,7 @@ public final class AppModel {
             let can = granted && (l?.allowed() ?? false)
             let fix = can ? await l?.exact(timeout: Self.exactWait) : nil
             let why: String? = fix != nil ? nil : (can ? L.s("loc_why_none") : L.s("loc_why_denied"))
-            await answerLocation(requestId, fix, why)
+            await answerLocation(requestId, fix, why, shared: true)
         }
     }
 
@@ -2989,18 +3044,30 @@ public final class AppModel {
         busy("location") { [self] in await answerLocation(requestId, nil, L.s("loc_why_no")) }
     }
 
-    private func answerLocation(_ requestId: String, _ fix: LocationFix?, _ why: String?) async {
-        if case .location(let id) = sheet, id == requestId { sheet = nil }
+    /// `shared`: he said Share once (the sheet stays and says how it went: "Sent to your Mac" with its tick, then it
+    /// folds; or the red line and Close, phonemore.sheet.location); a No closes it at once.
+    private func answerLocation(_ requestId: String, _ fix: LocationFix?, _ why: String?, shared: Bool = false) async {
+        var here = false
+        if case .location(let id) = sheet, id == requestId { if shared { here = true } else { sheet = nil } }
         locationAnswered()
         switch await api.answerLocation(requestId: requestId, fix: fix, whyNot: why) {
-        case .ok: note(Note(fix != nil ? "exact_sent" : "exact_not_sent"))
-        case .failed(let e): failed(e)
+        case .ok:
+            guard here, case .location(requestId)? = sheet else { return note(Note(fix != nil ? "exact_sent" : "exact_not_sent")) }
+            ui.said["location"] = Note(fix != nil ? "sheet_exact_sent" : "sheet_exact_not_shared")
+            if fix != nil {
+                try? await Task.sleep(for: .seconds(1.2))
+                if case .location(requestId)? = sheet { show(nil) }
+            }
+        case .failed(let e):
+            if case .location(requestId)? = sheet { sheet = nil }
+            failed(e)
         }
     }
 
     /// The owner's switch for sharing the city changed (the screen asked iOS first): read the profile again.
     public func cityChanged(granted: Bool) {
-        if !granted { note(Note("city_denied")) }
+        // in red under the city's switch (phonemore.sheet.phone "City refused")
+        if !granted { say("city", Note("city_denied"), in: .profile) }
         refreshProfile()
     }
 
