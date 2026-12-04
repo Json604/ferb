@@ -42,13 +42,24 @@ pub fn register(server: &Server, p: &Parts) {
     {
         let clock = p.clock.clone();
         let stop = p.stop.clone();
-        server.register_unary(
-            "ping",
-            ferb_rpc::server::ping(
-                move || ferb_core::when::isoformat(&clock.now()),
-                move || stop.engaged(),
-            ),
-        );
+        let sup = p.supervisor.clone();
+        // decision: ORCH-816 — while stopped, ping also says when the stop was engaged and how many requests it ended
+        // (`ferb_rpc::server::ping`'s members first, in its order)
+        server.register_unary("ping", move |session: Session, _params: Params| {
+            let mut result = Params::new();
+            result.insert("pid".to_owned(), std::process::id().into());
+            result.insert("role".to_owned(), session.role.as_str().into());
+            result.insert(
+                "now".to_owned(),
+                ferb_core::when::isoformat(&clock.now()).into(),
+            );
+            let stopped = stop.engaged();
+            result.insert("stopped".to_owned(), stopped.into());
+            if stopped {
+                result.extend(sup.inner().stop_facts());
+            }
+            std::future::ready(Ok(result))
+        });
     }
     // tools.list / tools.call (chat.py:181-189): the shim's run token is its grant
     {

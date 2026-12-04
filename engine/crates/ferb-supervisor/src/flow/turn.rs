@@ -1113,6 +1113,10 @@ impl Inner {
         emit: &Emit,
         cancel: &Cancel,
     ) -> Flow<SupervisorOutcome> {
+        // decision: ORCH-815 — a carry-on's decision is code's (the button's press): no planner, no front door
+        if let Some(out) = self.carried_on(turn) {
+            return Ok(out);
+        }
         // decision: ORCH-735 — the front door decides in place of the planner's answer form and its repair round;
         // everything after `decide` is the same
         if self.deps.daemon.front_door() {
@@ -3256,6 +3260,10 @@ impl Inner {
             );
             secret_lines.push(line);
         }
+        // decision: ORCH-821 — the pictures the front door showed for this reply (`owner.show_image`), as cards; the
+        // bytes stay in the gateway's memory
+        let shown_by = format!("{}{LOOKUPS}", turn.lock().unwrap().request_id);
+        cards.extend(self.deps.daemon.shown_cards(&shown_by));
         // code's lines: what was saved, what changed, the reminders set, the login's box, then each refusal (the
         // reminders' not set and already set, the memory not saved, the quote check's)
         let mut refused: Vec<(String, String)> = timers.not_set;

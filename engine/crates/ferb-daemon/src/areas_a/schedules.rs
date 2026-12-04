@@ -1369,8 +1369,30 @@ fn schedule_last_result(st: &State, sid: &str) -> Result<Value, HandlerError> {
         .latest_of_schedule(sid)
         .map_err(sched_err)?;
     Ok(match row {
-        Some(r) => json!({"at": r.get("at"), "status": r.get("status"),
-                          "answer": st.redact_text(&ferb_py::value::py_str(r.get("answer").unwrap_or(&Value::Null)))}),
+        Some(r) => {
+            let mut last = json!({"at": r.get("at"), "status": r.get("status"),
+                          "answer": st.redact_text(&ferb_py::value::py_str(r.get("answer").unwrap_or(&Value::Null)))});
+            // decision: ORCH-819 — a failed run's fix, as its outcome recorded it (APP-1165), for the row to offer
+            if r.get("status").and_then(Value::as_str) == Some("failed") {
+                let task = ferb_py::value::py_str(r.get("task_id").unwrap_or(&Value::Null));
+                let fix = st
+                    .db()
+                    .conn()
+                    .query_row(
+                        "SELECT json_extract(outcome_json, '$.fix') FROM tasks WHERE id = ?1 AND json_valid(outcome_json)",
+                        [&task],
+                        |row| row.get::<_, Option<String>>(0),
+                    )
+                    .ok()
+                    .flatten()
+                    .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                    .filter(Value::is_object);
+                if let Some(fix) = fix {
+                    last["fix"] = fix;
+                }
+            }
+            last
+        }
         None => Value::Null,
     })
 }
@@ -1391,10 +1413,17 @@ pub(crate) fn handlers() -> Vec<(&'static str, Handler)> {
 async fn schedules_list(st: Rc<State>, _p: Params) -> HandlerResult {
     let mut out = Vec::new();
     for s in listed_schedules(&st)? {
-        out.push(json!({"id": s.id, "request": s.request, "name": label(&s), "rule": s.when_said(),
+        let mut last = schedule_last_result(&st, &s.id)?;
+        // decision: ORCH-819 — the fix sits on the row; `last_result` stays as it was
+        let fix = last.as_object_mut().and_then(|l| l.remove("fix"));
+        let mut row = json!({"id": s.id, "request": s.request, "name": label(&s), "rule": s.when_said(),
                         "state": s.state, "next_run": iso_or_null(s.next_run.as_ref()), "failures": s.failures,
                         "until": iso_or_null(s.until.as_ref()), "watch": s.watch,
-                        "last_result": schedule_last_result(&st, &s.id)?}));
+                        "last_result": last});
+        if let Some(fix) = fix {
+            row["fix"] = fix;
+        }
+        out.push(row);
     }
     ok(json!({"schedules": out}))
 }

@@ -172,6 +172,11 @@ pub struct MessageBody {
     /// optional field: absent when he quoted nothing, so every body written before reads the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_to: Option<ReplyTo>,
+    /// APP-1197: what he gave with it, as facts beside its words (ferb-core `given`): each file (what it is, its
+    /// size), each paste and each web address in his own words (UTF-16 ranges of `text`). Absent when he gave none,
+    /// so every body written before reads the same.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub given: Vec<Value>,
 }
 
 /// What a message replies to: an entry of the same conversation, its kind, whose words it held and the first
@@ -293,6 +298,11 @@ pub struct PlanBody {
     pub goal: Option<String>,
     pub card: Option<Card>,
     pub checklist: Option<Checklist>,
+    /// "Picking up “<title>” from <day>.": code's line when this plan carries an ended task on (APP-1158), kept apart
+    /// from the plan's words (ORCH-820). Added under ENG-8 as an optional field: absent when there is none, so every
+    /// body written before reads the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picking_up: Option<String>,
 }
 
 /// An answer's body (and an error's).
@@ -347,6 +357,14 @@ pub struct QuestionAnswer {
     pub choice: Option<String>,
     /// A typed answer's first line; always null for a hidden input or an answer FERB hid a secret in (DMN-583).
     pub said: Option<String>,
+    /// GATE-641: the paired phone that answered (`{"device": "phone", "name", "app"}`); absent for an answer given
+    /// at the Mac, so every body written before reads the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<Value>,
+    /// GATE-641: code's reason a question was closed unanswered (`stopped`: its task was stopped); absent when
+    /// unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
 }
 
 /// A question's body: the approval as it was asked, and its answer once given.

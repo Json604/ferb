@@ -534,15 +534,26 @@ async fn review_answer(st: Rc<State>, params: Params) -> HandlerResult {
 /// `memory.import.lines {}`: what FERB brought in from other assistants, by memory item: where it applies and the
 /// offer it carries with the owner's answer (MEM-442..444), for the Memory page.
 async fn lines(st: Rc<State>, _params: Params) -> HandlerResult {
-    let out: Vec<Value> = job(&st)
+    let j = job(&st);
+    // decision: MEM-493 — when the line was brought in (its row's first write) and the day it was last said there
+    let brought = j.brought().map_err(learning_error)?;
+    let out: Vec<Value> = j
         .lines()
         .map_err(learning_error)?
         .into_iter()
         .filter(|l| !l.gone())
         .map(|l| {
-            json!({"item_id": l.item_id, "scope": l.s("scope"), "scope_by": l.s("scope_by"), "offer": l.offer(),
+            let mut row = json!({"item_id": l.item_id, "scope": l.s("scope"), "scope_by": l.s("scope_by"),
+                   "offer": l.offer(),
                    "offer_answer": l.data.get("offer_answer").and_then(|a| a.get("what")).cloned()
-                       .unwrap_or(Value::Null)})
+                       .unwrap_or(Value::Null)});
+            if let Some(at) = brought.get(&l.id).filter(|a| !a.is_empty()) {
+                row["brought_at"] = json!(at);
+            }
+            if !l.said().is_empty() {
+                row["said_at"] = json!(l.said());
+            }
+            row
         })
         .collect();
     ok(json!({"lines": out}))

@@ -104,7 +104,7 @@ fn waiting_for_the_owners_turn_and_the_runs_end_keep_the_counts_and_a_gap_is_sai
     assert_eq!(row["count"], "9 of 10");
     assert_eq!(
         row["note"],
-        "1 part couldn't be read just now. I'll go back to it next time."
+        "1 part couldn't be read just now. FERB goes back to it next time."
     );
     let mut two = claude_code();
     two.progress(&reading(
@@ -112,7 +112,7 @@ fn waiting_for_the_owners_turn_and_the_runs_end_keep_the_counts_and_a_gap_is_sai
     ));
     assert_eq!(
         one_row(&card(&[two], &[], &days()))["note"],
-        "2 parts couldn't be read just now. I'll go back to them next time."
+        "2 parts couldn't be read just now. FERB goes back to them next time."
     );
 }
 
@@ -126,10 +126,11 @@ fn placing_has_its_own_bar_from_batches_and_keeps_what_was_found() {
     r.placing();
     let row = one_row(&card(std::slice::from_ref(&r), &[], &days())).clone();
     assert_eq!(row["stage"], "placing");
-    assert_eq!(row["line"], "Putting together what I found");
+    // decision: MEM-494
+    assert_eq!(row["line"], "Putting together what FERB found");
     assert_eq!(
         row["detail"],
-        "Many things come up more than once, so I'm joining them up."
+        "Many things come up more than once, so FERB joins them up."
     );
     assert_eq!(row["count"], "", "no bar before the first batch");
     assert_eq!(row["found_line"], "274 things found");

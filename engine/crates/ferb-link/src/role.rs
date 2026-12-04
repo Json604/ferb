@@ -67,6 +67,8 @@ pub const SECRET_KINDS: &[&str] = &["owner_login_code", "owner_admin_password", 
 pub const PICTURES: &[&str] = &[
     "insomnia.camera",
     "phone.thing_picture",
+    // ORCH-807: none of FERB's shown pictures on the shared relay
+    "pictures.get",
     "questions.picture",
     "seen.image",
     "sites.icon",
