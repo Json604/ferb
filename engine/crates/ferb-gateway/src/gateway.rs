@@ -414,6 +414,8 @@ struct Inner {
     amount_asked: HashMap<String, HashSet<(String, Option<String>)>>,
     outside: HashMap<String, OutsideTexts>,
     pictures: PayPictures,
+    /// ORCH-821: the pictures FERB shows the owner (`owner.show_image`, and its own questions' surface), by id.
+    shown: crate::shown::Shown,
     task_folders: HashMap<String, Vec<String>>,
     confirming: HashMap<String, Arc<tokio::sync::Mutex<()>>>,
     /// Calls waiting for their tree's question lock while another call's question is open: (job, worker, cancel).
@@ -880,6 +882,11 @@ impl Gateway {
         out
     }
 
+    /// GATE-641: the next answer to `approval_id` comes from `from` (the phone's gate says which phone).
+    pub fn answering(&self, approval_id: &str, from: Value) {
+        lock(&self.inner).approvals.answering(approval_id, from);
+    }
+
     /// `Approvals.supersede`: a correction set the question aside (not a No).
     pub fn supersede(&self, id: &str) -> Option<Approval> {
         let out = lock(&self.inner).approvals.supersede(id).cloned();
@@ -896,9 +903,64 @@ impl Gateway {
         self.answers.notify_waiters();
     }
 
-    /// GATE-579: FERB.app's one fetch of a payment question's picture.
+    /// GATE-579, ORCH-821: a question's first picture (the payment page's), for the owner's apps. Held while the
+    /// question is open, so FERB.app and his phone can both show it; it goes with the question.
     pub fn take_picture(&self, approval_id: &str) -> Option<Vec<u8>> {
-        lock(&self.inner).pictures.take(approval_id)
+        let i = lock(&self.inner);
+        i.pictures
+            .peek(approval_id)
+            .or_else(|| i.shown.first_on(approval_id))
+            .map(<[u8]>::to_vec)
+    }
+
+    /// ORCH-821: a shown picture's bytes and type, for the owner's apps only (`pictures.get`). None once it is no
+    /// longer held: its question was answered, set aside or closed, its task ended, or the daemon restarted.
+    pub fn shown_picture(&self, id: &str) -> Option<(Vec<u8>, String)> {
+        let mut i = lock(&self.inner);
+        if let Some(bytes) = id.strip_prefix("pic-").and_then(|ap| i.pictures.peek(ap)) {
+            return Some((bytes.to_vec(), picture_mime(bytes).to_string()));
+        }
+        let question = i.shown.get(id)?.2.map(str::to_string);
+        if let Some(q) = question {
+            let open = i
+                .approvals
+                .get(&q)
+                .is_some_and(|a| a.state == State::Pending);
+            if !open {
+                i.shown.drop_question(&q);
+                return None;
+            }
+        }
+        i.shown
+            .get(id)
+            .map(|(bytes, mime, _)| (bytes.to_vec(), mime.to_string()))
+    }
+
+    /// ORCH-821: the picture cards a task tree's work (or the front door's turn, by its own task) showed for its
+    /// reply, in order.
+    pub fn shown_cards(&self, tree: &str) -> Vec<Value> {
+        lock(&self.inner).shown.reply_cards(tree)
+    }
+
+    /// ORCH-821: hold what a tool's run showed; each picture's facts as his apps get them.
+    fn hold_shown(&self, c: &Call, shown: Vec<crate::shown::ShownPicture>) -> Vec<Value> {
+        let by = crate::shown::By {
+            task: c.grant.task_id.clone(),
+            tree: c.root(),
+            request: c.rec.request_id.clone(),
+            front: self.is_quick(&c.grant.task_id),
+        };
+        let mut i = lock(&self.inner);
+        // pictures of questions that ended some other way than through their own call go now
+        let open: HashSet<String> = i.approvals.pending().iter().map(|a| a.id.clone()).collect();
+        i.shown.keep_open(|q| open.contains(q));
+        shown
+            .into_iter()
+            .map(|p| {
+                let id = format!("pic-{}", self.d.ids.new_id());
+                i.shown.hold(&id, &by, p)
+            })
+            .collect()
     }
 
     pub fn has_picture(&self, approval_id: &str) -> bool {
@@ -1378,6 +1440,7 @@ impl Gateway {
         lock(&self.payments).forget(&ids);
         let mut i = lock(&self.inner);
         i.pictures.forget(&ids);
+        i.shown.forget(&ids);
         i.steps.forget(task_ids);
         for t in task_ids {
             i.cancelled.remove(t);
@@ -4686,6 +4749,9 @@ impl Gateway {
                         self.built(if made.no.is_empty() { NO } else { &made.no }, false),
                     ]
                 };
+                // decision: GATE-640 — the check as facts, from the same redacted values as its words
+                ap.check =
+                    ferb_policy::check_facts::check_facts(&self.redacted_needs(needs), &made);
             }
             Err(e) => {
                 (self.d.journal_problem)(
@@ -4699,6 +4765,11 @@ impl Gateway {
                 ap.basis = String::new();
                 ap.exact = String::new();
                 ap.labels = Vec::new();
+                ap.check = ferb_policy::check_facts::check_facts(
+                    &self.redacted_needs(needs),
+                    &Default::default(),
+                );
+                ap.check.remove("thing");
             }
         }
         if ap.summary.is_empty() {
@@ -4913,7 +4984,16 @@ impl Gateway {
             }
         }
         if out.refused.is_none() && !ask.is_empty() {
-            let picture = c.pay.is_some() && ask.iter().any(|n| Some(&n.key) == c.pay_key.as_ref());
+            // decision: ORCH-821 — every question FERB asks itself about a send or a payment gets the surface's
+            // picture (ORCH-807: payment, new recipient, private-data send, bulk send), not the payment alone
+            let picture = (c.pay.is_some()
+                && ask.iter().any(|n| Some(&n.key) == c.pay_key.as_ref()))
+                || ask.iter().any(|n| {
+                    matches!(
+                        ferb_policy::check_facts::topic_of(n),
+                        "money" | "sending" | "link"
+                    )
+                });
             let grant = c.grant.clone();
             let rec = c.rec.clone();
             let answer = self
@@ -5282,22 +5362,30 @@ impl Gateway {
                 quoted(&self.value(why), REASON_CHARS)
             };
             ap.why = self.built(&confirm::reason_line(&why_q), false);
-            if picture.is_some() {
-                if let Some(bytes) = &shot {
-                    if !bytes.is_empty() {
-                        lock(&self.inner)
-                            .pictures
-                            .hold(&ap.id, &root, bytes.clone());
-                    }
+            let pays = needs.iter().any(|n| n.rule == confirm::ALWAYS_PAY);
+            if let Some(c) = picture {
+                let taken = shot.as_ref().is_some_and(|b| !b.is_empty());
+                if let Some(bytes) = shot.as_ref().filter(|_| taken) {
+                    lock(&self.inner)
+                        .pictures
+                        .hold(&ap.id, &root, bytes.clone());
+                    ap.pictures.push(surface_facts(&ap.id, c));
                 }
-                ap.picture = if shot.as_ref().is_some_and(|b| !b.is_empty()) {
-                    "shown".into()
-                } else {
-                    NOT_CAPTURED.into()
-                };
-            } else if needs.iter().any(|n| n.rule == confirm::ALWAYS_PAY) {
+                // GATE-578: only a payment says its page couldn't be captured
+                if taken {
+                    ap.picture = "shown".into();
+                } else if pays {
+                    ap.picture = NOT_CAPTURED.into();
+                }
+            } else if pays {
                 ap.picture = NOT_CAPTURED.into();
             }
+            // ORCH-821: what this task showed for its next question
+            let more =
+                lock(&self.inner)
+                    .shown
+                    .onto_question(&grant.task_id, &rec.request_id, &ap.id);
+            ap.pictures.extend(more);
             let mut event = obj(json!({
                 "approval_id": ap.id, "capability": CONFIRM_ASK, "kind": "owner_question", "reason": text,
                 "options": options, "task_id": grant.task_id, "summary": ap.summary, "why": ap.why
@@ -5317,7 +5405,11 @@ impl Gateway {
         self.observer().tool_call(grant, false);
         let state = self.wait_answer(grant, &ap_id, cancel, left).await;
         self.observer().tool_call(grant, true);
-        lock(&self.inner).pictures.drop_picture(&ap_id);
+        {
+            let mut i = lock(&self.inner);
+            i.pictures.drop_picture(&ap_id);
+            i.shown.drop_question(&ap_id);
+        }
         let state = match state {
             Ok(s) => s,
             Err(e) => {
@@ -5558,6 +5650,8 @@ impl Gateway {
                 if self.task_stopped(&grant.task_id)
                     && lock(&self.inner).approvals.supersede(id).is_some()
                 {
+                    // decision: GATE-641 — closed by code because its task was stopped
+                    self.with_approval(id, |ap| ap.closed_why = "stopped".into());
                     self.answers.notify_waiters();
                     self.publish(
                         "approval.resolved",
@@ -5597,6 +5691,32 @@ impl Gateway {
             take,
         );
         Ok(c.cancel.guard(limited).await?.ok().flatten())
+    }
+}
+
+/// ORCH-821: the facts of the gateway's own capture of the surface a call works on, as the question lists it. Its id
+/// is the question's (`pic-<approval id>`): the bytes are the payment picture's (`PayPictures`).
+fn surface_facts(approval_id: &str, c: &Call) -> Value {
+    let name = c.tool.name();
+    let mut m = Map::new();
+    m.insert("id".into(), json!(format!("pic-{approval_id}")));
+    if name.starts_with("mac.") {
+        m.insert("from".into(), json!("window"));
+        if let Some(app) = c.args.get("app").and_then(Value::as_str) {
+            m.insert("app".into(), json!(app));
+        }
+    } else {
+        m.insert("from".into(), json!("page"));
+    }
+    Value::Object(m)
+}
+
+/// A picture's type from its first bytes (PNG's signature, else JPEG).
+fn picture_mime(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        "image/png"
+    } else {
+        "image/jpeg"
     }
 }
 
@@ -5805,6 +5925,11 @@ impl Gateway {
             };
             ap.from_task = from_task;
             ap.corrects = !retry.is_empty();
+            // ORCH-821: what this task showed for its next question
+            ap.pictures =
+                lock(&self.inner)
+                    .shown
+                    .onto_question(&grant.task_id, &rec.request_id, &ap.id);
             if !retry.is_empty() {
                 ap.detail = self.built(&retry_detail(&attempts), false);
                 ap.why = if ferb_py::value::strip(&asked).is_empty() {
@@ -6933,7 +7058,7 @@ impl Gateway {
         if !measured.is_empty() {
             self.spans(|s| s.update_input(&span.id, &Value::Object(measured)))?;
         }
-        let out = match result {
+        let mut out = match result {
             Ok(out) => out,
             Err(e) => {
                 return self
@@ -6941,6 +7066,11 @@ impl Gateway {
                     .await
             }
         };
+        // decision: ORCH-821 — what the run shows the owner is held here, in memory, and never recorded
+        let shown = std::mem::take(&mut out.shown);
+        if !shown.is_empty() && !out.result.is_error {
+            self.hold_shown(c, shown);
+        }
         let screen = self.hooks().screen_after(&span.id).await;
         self.mark(
             &intent,

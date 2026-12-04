@@ -134,6 +134,9 @@ pub trait Questions: Send + Sync {
     ) -> Result<(), String> {
         Err("FERB can't tell now when you're back at your Mac, so this needs a plain Yes.".into())
     }
+    /// GATE-641: this phone is about to answer the question (the gate admitted the call): the answer's record says
+    /// it came from this phone. Nothing by default.
+    fn answering(&self, _approval_id: &str, _from: Value) {}
     /// Ends it with why (`UNTIL_BACK_*`); `phone`: only when that phone gave it.
     fn end_until_back(&self, _why: &str, _phone: Option<&str>) {}
     /// What a phone shows of it: `{active, since?, phone?, phone_name?, can_offer}`.

@@ -2383,6 +2383,121 @@
     "file_paths": "<method>",
     "locks": "<method>"
    }
+  },
+  {
+   "decision": "ORCH-821",
+   "after": "owner.ask",
+   "name": "owner.show_image",
+   "description": "Show the owner one image, for his eyes only. Give exactly one of path (an image file on this Mac), tab (a task tab), app (a Mac app's window) or url (an https image on the web). with says where: reply puts it in your reply, only when the owner asked to see it or you show it so he can confirm something; question puts it on the next question you ask him. The image never comes back to you: look at it yourself first (fs.look, a screenshot) when you need to know what it shows. FERB's own questions about a payment or a send already carry the page's picture. Never use it to hand over a file: name the file in your answer instead.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "an image file on this Mac: absolute, ~/… or relative to FERB's workspace",
+      "title": "Path"
+     },
+     "tab": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "a task tab id (e.g. t1): FERB takes its picture now",
+      "title": "Tab"
+     },
+     "app": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "a Mac app (exact unique name, bundle id or pid:<process id>): FERB takes its window's picture now",
+      "title": "App"
+     },
+     "window": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "with app: the exact window id or title from mac.snapshot; omitted only for a sole window",
+      "title": "Window"
+     },
+     "url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "an https address of an image on the web: one the owner gave or one found on a page you read",
+      "title": "Url"
+     },
+     "caption": {
+      "default": "",
+      "description": "a few plain words shown under the image",
+      "maxLength": 200,
+      "title": "Caption",
+      "type": "string"
+     },
+     "with": {
+      "default": "reply",
+      "description": "reply: in your reply to the owner. question: on the next question you ask him",
+      "enum": [
+       "reply",
+       "question"
+      ],
+      "title": "With",
+      "type": "string"
+     },
+     "why": {
+      "type": "string",
+      "description": "Optional short explanation of what this action does toward the owner's request."
+     }
+    },
+    "title": "Input",
+    "type": "object"
+   },
+   "added_by_gateway": [
+    "why"
+   ],
+   "acts": false,
+   "scopes": [],
+   "identities": [
+    "ferb",
+    "owner"
+   ],
+   "facts": {
+    "risk": 1,
+    "reversible": true,
+    "observation": false,
+    "origin": "ferb",
+    "file_paths": "<method>"
+   }
   }
  ]
 }

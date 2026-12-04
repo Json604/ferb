@@ -3591,3 +3591,14 @@ rule = "For APP-1192 (RQ-G23); refines APP-1158. The plan event of a continue th
 why = "The lab draws it as a grey line before the request's card, not as the plan's first words."
 paths = ["engine/crates/ferb-supervisor/src/flow/control.rs", "engine/crates/ferb-supervisor/src/flow/tree.rs", "engine/crates/ferb-supervisor/src/flow/entries.rs", "engine/crates/ferb-core/src/chat_entry.rs"]
 evidence = "ferb-supervisor tests/waiting_ends.rs, tests/chat_entries.rs."
+
+[ORCH-821]
+title = "owner.show_image: one tool for every runtime; pictures held by the gateway, read by pictures.get"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For ORCH-806, ORCH-807 (T-1372). One gateway tool for every runtime, owner.show_image {path | tab | app | url, caption, with: reply|question}, offered where owner.ask is and to the front door. Its result holds no pixel. The gateway keeps the pictures in memory by id: on the asker's next question (pictures on approval.requested; FERB's own money, send and link questions capture the surface themselves) or as a picture card of the reply. The owner's apps read them with pictures.get, never over the shared relay. A question's pictures go with the question; no count limit."
+why = "ORCH-719: one path for every runtime means the gateway, not an adapter. The tool cannot hold the gateway, so its pictures ride ToolOutput and the gateway keeps them, as it keeps the payment picture. Take-once cannot serve the Mac and a phone together."
+rejected = ["Returning the image to the model as fs.look does: the tool is for the owner's eyes; a model that needs to see it has fs.look and the screenshots.", "Bytes in the event or the chat entry: they would reach the journal, the store and the relays.", "A cap on pictures or a time limit for a reply's pictures: caps and retention are the owner's (rule 18); asked in the ledger.", "A prompt rule on when to show: the tool's own description says it; no runtime Markdown changed."]
+paths = ["engine/crates/ferb-gateway/src/shown.rs", "engine/crates/ferb-gateway/src/gateway.rs", "engine/crates/ferb-gateway/src/catalog_additions.json", "engine/crates/ferbd/src/compose/tools/show.rs", "engine/crates/ferbd/src/areas_c/records.rs", "engine/crates/ferb-rpc/src/auth.rs", "engine/crates/ferb-rpc/src/classes.rs", "engine/crates/ferb-link/src/role.rs", "engine/crates/ferb-supervisor/src/flow/turn.rs", "engine/crates/ferb-supervisor/src/flow/tree.rs"]
+evidence = "ferb-gateway shown.rs tests, scenarios.rs a_shown_picture_is_on_the_asker_s_next_question_or_a_card_of_its_reply_and_never_in_a_result, catalog.rs; ferb-rpc golden.rs, phone_classes.rs; ferb-link remote.rs; ferbd every_tool_through_the_program, every_method_answers."

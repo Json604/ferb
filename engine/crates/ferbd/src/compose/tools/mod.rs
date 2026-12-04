@@ -15,6 +15,7 @@ pub mod mac;
 pub mod misc;
 pub mod project;
 pub mod shell;
+pub mod show;
 pub mod small_mac;
 pub mod waits;
 pub mod wrap;

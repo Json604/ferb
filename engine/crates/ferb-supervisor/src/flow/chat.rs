@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use ferb_sanitize::origin;
-use ferb_sanitize::untrusted::mark;
+use ferb_sanitize::untrusted::mark_with_pastes;
 use serde_json::{json, Map, Value};
 use tokio::sync::mpsc;
 
@@ -277,7 +277,25 @@ impl Inner {
             &json!({"session_id": session, "request_id": request_id, "received_at": received}),
         );
         let (row_id, at) = (self.new_id(), self.now_iso());
-        let message = ferb_orchestrator::py::strip(&mark(&text).for_model).to_string();
+        let (marked, pastes) = mark_with_pastes(&text);
+        let message = ferb_orchestrator::py::strip(&marked.for_model).to_string();
+        // decision: APP-1197 — what he gave, as facts beside his words: the files' kinds and sizes (metadata only),
+        // and where the pastes and the web addresses are in the stored text. In the message entry only: the ack frame
+        // a client's stream gets is unchanged
+        let ranges: &[(usize, usize)] = if message.len() == marked.for_model.len() {
+            &pastes
+        } else {
+            &[]
+        };
+        let given = ferb_core::given::given(
+            &message,
+            ranges,
+            params
+                .input_paths
+                .iter()
+                .map(|p| ferb_core::given::file(p))
+                .collect(),
+        );
         let mut ack = Map::new();
         ack.insert("type".into(), json!("ack"));
         ack.insert("request_id".into(), json!(request_id));
@@ -318,6 +336,9 @@ impl Inner {
                 super::store::journal_row(self.db().conn(), &row_id, &at, "chat.ack", &data, None);
             let mut frame = Value::Object(ack.clone());
             frame["input_paths"] = json!(params.input_paths);
+            if !given.is_empty() {
+                frame["given"] = json!(given);
+            }
             if let Some(client) = &params.client_id {
                 frame["client_id"] = json!(client);
             }
@@ -333,7 +354,13 @@ impl Inner {
                 self,
                 &session,
                 &request_id,
-                &Value::Object(ack.clone()),
+                &{
+                    let mut frame = Value::Object(ack.clone());
+                    if !given.is_empty() {
+                        frame["given"] = json!(given);
+                    }
+                    frame
+                },
                 // the files as the client sent them (what FERB.app's turn keeps)
                 &params.input_paths,
                 params.client_id.as_deref(),

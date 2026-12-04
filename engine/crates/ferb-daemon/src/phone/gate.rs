@@ -906,6 +906,15 @@ impl Gate {
             }
         }
         drop(st);
+        // decision: GATE-641 — an answer admitted from this phone is recorded as given from it
+        if matches!(method, "chat.approve" | "chat.answer" | "chat.correct") {
+            if let Some(id) = params.get("approval_id").and_then(Value::as_str) {
+                inner.questions().answering(
+                    id,
+                    json!({"device": "phone", "name": dev.name, "app": dev.app}),
+                );
+            }
+        }
         if let Some(id) = until_back {
             inner
                 .questions()

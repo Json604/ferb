@@ -132,6 +132,44 @@ pub fn mark(message: &str) -> Marked {
     }
 }
 
+/// [`mark`], and where the composer's pastes are in what it records (APP-1197): each paste as a byte range
+/// (start, end; end exclusive) of `for_model`, in order, read from the composer's own brackets before they are
+/// removed. A paste left open runs to the message's end; an empty one is left out. Structure only: nothing here reads
+/// what was pasted.
+pub fn mark_with_pastes(message: &str) -> (Marked, Vec<(usize, usize)>) {
+    let cleaned =
+        checked(|| without_leaked_markers(message)).unwrap_or_else(|_| message.to_string());
+    let (mut plain, mut ranges) = (String::with_capacity(cleaned.len()), Vec::new());
+    let (mut pos, mut open): (usize, Option<usize>) = (0, None);
+    while let Some((marker, at)) = next_marker(&cleaned, pos) {
+        plain.push_str(&cleaned[pos..at]);
+        if marker == PASTE_START {
+            open.get_or_insert(plain.len());
+        } else if let Some(start) = open.take() {
+            ranges.push((start, plain.len()));
+        }
+        pos = at + marker.len();
+    }
+    plain.push_str(&cleaned[pos..]);
+    if let Some(start) = open {
+        ranges.push((start, plain.len()));
+    }
+    // `for_model` is `plain` without the white space around it: the ranges move with it and stay inside it
+    let kept = u::strip(&plain);
+    let lead = plain.len() - u::lstrip(&plain).len();
+    let ranges = ranges
+        .into_iter()
+        .map(|(a, b)| {
+            (
+                a.saturating_sub(lead).min(kept.len()),
+                b.saturating_sub(lead).min(kept.len()),
+            )
+        })
+        .filter(|(a, b)| a < b)
+        .collect();
+    (mark(message), ranges)
+}
+
 fn parts_of(text: &str) -> Vec<String> {
     PARTS
         .caps_all(text)
@@ -235,4 +273,30 @@ pub fn recorded_own_words(for_model: &str, pasted: Option<usize>) -> Option<Stri
         return None;
     }
     Some(u::squeeze(&without(for_model, &found, " ")))
+}
+
+#[cfg(test)]
+mod paste_tests {
+    use super::*;
+
+    // decision: APP-1197
+    #[test]
+    fn a_paste_is_a_range_of_the_recorded_message_and_the_message_is_recorded_as_before() {
+        let m = format!(
+            "  see {PASTE_START}line one\nline two{PASTE_END} and say hi{PASTE_START}{PASTE_END}"
+        );
+        let (marked, pastes) = mark_with_pastes(&m);
+        assert_eq!(marked, mark(&m));
+        assert_eq!(marked.for_model, "see line one\nline two and say hi");
+        assert_eq!(pastes, vec![(4, 21)]);
+        assert_eq!(&marked.for_model[4..21], "line one\nline two");
+        // a paste left open runs to the end; white space cut from the end is not in it
+        let (marked, pastes) = mark_with_pastes(&format!("a {PASTE_START}pasted \n"));
+        assert_eq!(
+            (marked.for_model.as_str(), pastes),
+            ("a pasted", vec![(2, 8)])
+        );
+        // none: no range
+        assert!(mark_with_pastes("just words").1.is_empty());
+    }
 }
