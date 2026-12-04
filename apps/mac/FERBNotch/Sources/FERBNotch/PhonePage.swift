@@ -8,6 +8,16 @@ enum PhoneLines {
     static func wantsToPair(_ request: PairRequest) -> String {
         request.update ? PhoneWords.updateHeading(request.name) : PhoneWords.wantsToPair(request.name).replacingOccurrences(of: ".", with: "")
     }
+    /// The pairing question's words in the settings lab's (settings.phone: Phone asks to pair, Fingerprint update asks).
+    static let pairMessage = "Pair it only if your phone shows this code. It can then send tasks, answer FERB’s questions and "
+        + "see what FERB is doing; opening files on this Mac and changing settings also ask for its fingerprint or PIN."
+    static func updateTitle(_ name: String) -> String { "Update the fingerprint for “\(name)”?" }
+    static let updateMessage = "Its fingerprints changed. Say Yes only if you added the fingerprint yourself and the phone "
+        + "shows this code."
+    static func answerWithin(_ seconds: Int) -> String {
+        let words = PhoneWords.answerWithin(seconds)
+        return words.hasSuffix(".") ? String(words.dropLast()) : words
+    }
     /// "Connected directly · last used 5 min ago".
     static func line(_ phone: PhoneEntry) -> String {
         [phone.connection?.words, phone.lastSeen.map(PhoneWords.lastSeen)].compactMap { $0 }.joined(separator: " · ")
@@ -50,7 +60,11 @@ struct PhoneSection: View {
                 PhoneTab(model: model, terminal: terminal, selection: selection)
             }
         }
-        .task { await model.load() }
+        .task {
+            // the tab's Terminal sessions row says On or Off (settings.phone: Resting), so its state is read here too
+            if terminal.installed == nil { terminal.load() }
+            await model.load()
+        }
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
@@ -75,12 +89,12 @@ struct PhoneSection: View {
         let left = model.secondsLeft
         return SettingsAsk(
             id: "pair:" + (request.requestID ?? request.phone),
-            title: request.update ? PhoneWords.updateTitle(request.name) : PhoneWords.wantsToPair(request.name),
-            message: request.update ? PhoneWords.updateCheckCode : PhoneWords.pairExplain,
+            title: request.update ? PhoneLines.updateTitle(request.name) : PhoneLines.wantsToPair(request),
+            message: request.update ? PhoneLines.updateMessage : PhoneLines.pairMessage,
             confirm: request.update ? "Yes" : "Pair It", working: request.update ? "Updating" : "Pairing", destructive: false,
             cancel: request.update ? "No" : "Don’t Pair", mood: .asks,
             detail: request.code.isEmpty ? nil : AnyView(SettingsDigits(digits: request.code)),
-            foot: AnyView(SettingsExpiry(words: PhoneWords.answerWithin(left), fraction: Double(left) / 120)),
+            foot: AnyView(SettingsExpiry(words: PhoneLines.answerWithin(left), fraction: Double(left) / 120)),
             onCancel: { Task { await model.decide(yes: false) } },
             act: { await model.decide(yes: true) })
     }
@@ -128,7 +142,7 @@ struct PhoneTab: View {
                 }
                 if let folder = model.uploadFolder { filesRow(folder) }
                 SettingsLinkRow(action: { selection.open(.activity) }) {
-                    ListRow("Recent activity", model.activity.first.map { $0.line(names: model.names) } ?? PhoneWords.noActivity) { RowChevron() }
+                    ListRow("Recent activity", model.activity.first.map { latest($0) } ?? PhoneWords.noActivity) { RowChevron() }
                 }
             }
         }
@@ -159,7 +173,7 @@ struct PhoneTab: View {
     }
 
     private var relayValue: String? {
-        guard let link = model.link else { return model.hasLink ? nil : "Not in this version" }
+        guard let link = model.link else { return model.hasLink ? nil : "Not set up" }   // settings.phone: Pairing not in this version
         switch link.relay {
         case .own: return link.alwaysUseRelay ? "Always" : "In use"
         case .ownDown: return "Not connected yet"
@@ -229,7 +243,7 @@ struct PhoneDetailPage: View {
                     }
                     if let seen = phone.lastSeen {
                         ListRow("Last used", note: phone.unusedWarning ? .plain(PhoneWords.unused(model.unusedDays)) : nil) {
-                            RowValue(seen.formatted(.relative(presentation: .named)))
+                            RowValue(PhoneWords.ago(seen))
                         }
                     }
                     // a daemon that doesn't yet say whether the key stopped working (`fingerprint_changed` absent):
@@ -459,7 +473,7 @@ struct RelayPage: View {
         }
         .settingsAsk(stopping ? SettingsAsk(
             id: "stopRelay", title: PhoneWords.stopRelayTitle, message: PhoneWords.stopRelayMessage,   // decision: APP-1142
-            confirm: PhoneWords.stopRelayConfirm, working: "Stopping", destructive: false,
+            confirm: PhoneWords.stopRelayConfirm, working: "Stopping",
             onCancel: { stopping = false },
             act: { await model.stopUsingRelay(); stopping = false }) : nil)
     }
@@ -497,7 +511,7 @@ struct RelayPage: View {
 
     private func sharedNote(_ link: LinkStatus) -> RowNote {
         if case .shared(false) = link.relay { return .plain("This Mac isn’t connected to a relay yet; phones still connect directly") }
-        return .plain("Messages, questions and Stop; pictures and files wait for a direct connection")
+        return .plain("Messages, questions and Stop; pictures and files wait for direct")
     }
 
     // MARK: The owner's relay, in use
@@ -640,14 +654,33 @@ struct ActivityPage: View {
         let title = refused ? String(words.dropLast(PhoneWords.refused.count + 3)) : words
         return ListRow(title, note: refused ? .failed("Not allowed") : nil) {
             if let at = row.at {
-                RowValue(Calendar.current.isDateInToday(at) ? at.formatted(date: .omitted, time: .shortened)
-                         : at.formatted(date: .abbreviated, time: .shortened))
+                RowValue(Self.when(at))
             }
         }
     }
 }
 
+extension ActivityPage {
+    /// "14:32" today, "Yesterday, 18:40", then "3 Nov, 09:12" (settings.phone: Recent activity).
+    static func when(_ at: Date) -> String {
+        let time = at.formatted(date: .omitted, time: .shortened)
+        if Calendar.current.isDateInToday(at) { return time }
+        if Calendar.current.isDateInYesterday(at) { return "Yesterday, \(time)" }
+        return "\(at.formatted(.dateTime.day().month(.abbreviated))), \(time)"
+    }
+}
+
 extension PhoneTab {
+    /// The newest thing a phone did, with when: "Sam’s iPhone sent a message at 14:32" (settings.phone: Resting); a day
+    /// before today is named ("on 3 Dec at 14:32").
+    func latest(_ row: PhoneAuditRow) -> String {
+        let words = row.line(names: model.names)
+        guard let at = row.at else { return words }
+        let time = at.formatted(date: .omitted, time: .shortened)
+        return Calendar.current.isDateInToday(at) ? "\(words) at \(time)"
+            : "\(words) on \(at.formatted(.dateTime.day().month(.abbreviated))) at \(time)"
+    }
+
     /// The relay's setup script when FERB.app carries it (Contents/Resources/relay/setup.sh); nil in a build without.
     static var bundledScript: URL? { Bundle.main.url(forResource: "setup", withExtension: "sh", subdirectory: "relay") }
 }

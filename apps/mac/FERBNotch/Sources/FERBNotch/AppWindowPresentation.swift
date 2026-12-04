@@ -496,6 +496,8 @@ extension AppWindowPresentation {
         .init(name: "Memory → Import from… file", mechanism: .opening, file: "WindowMemory.swift", code: "NSOpenPanel()"),
         .init(name: "Settings → Phone → Files from your phone → Choose…", mechanism: .opening, file: "PhonePage.swift",
               code: "NSOpenPanel()"),
+        .init(name: "Settings → About → Advanced → Export a diagnostic file → Export…", mechanism: .opening,
+              file: "SettingsAbout.swift", code: "NSSavePanel()"),
         // Quick Look and the update window
         .init(name: "Quick Look of an artifact", mechanism: .opening, file: "PanelCoordinator.swift",
               code: "QLPreviewPanel.shared()"),
