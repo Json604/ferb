@@ -24,9 +24,11 @@ struct ResultCardsView: View {
     let cards: [ResultCard]
     let turnID: UUID
     @ObservedObject var model: NotchModel
+    /// The turn has the owner's bubble: what FERB kept is marked there (RQ-G24), never a card here.
+    var keptAtBubble = true
 
     var body: some View {
-        let below = CardLayout.below(cards), links = CardLayout.links(cards), files = CardLayout.files(cards)
+        let below = CardLayout.below(cards).filter { !(keptAtBubble && $0.type == "note") }, links = CardLayout.links(cards), files = CardLayout.files(cards)
         if !below.isEmpty || !links.isEmpty || !files.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array(below.enumerated()), id: \.offset) { _, card in
@@ -735,6 +737,21 @@ extension NotchModel {
             do {
                 _ = try await rpc.call("memory.edit", params: ["id": itemID, "content": text])
                 conversation.settleNote(itemID: itemID, text: text)
+                saveConversation()
+                done(true)
+            } catch {
+                showProblem(error, otherwise: FixWords.memoryNotChanged)
+                done(false)
+            }
+        }
+    }
+
+    /// RQ-G24's Undo: the memory is set aside (`memory.retract`; the Memory page can bring it back), never deleted.
+    func retractMemory(itemID: String, done: @escaping (Bool) -> Void) {
+        Task {
+            do {
+                _ = try await rpc.call("memory.retract", params: ["id": itemID, "reason": "the owner, in the chat"])
+                conversation.settleNote(itemID: itemID, retracted: true)
                 saveConversation()
                 done(true)
             } catch {

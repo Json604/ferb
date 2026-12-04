@@ -128,12 +128,16 @@ struct QueueStepper: View {
 
 /// The closed notch saying one line: the acknowledgement or the plan (APP-1145, six seconds, APP-624), its words alone:
 /// no lamp before them (the owner, 2026-12-04: "remove the dot from there", APP-1180).
+/// One or two lines (re.notch.closed: a peek, not a box of text), a spinner after the words while they still come.
 struct NotchSays: View {
     let words: String
+    var working = false
+    var lines = 2
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            Text(words).ink(.body).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(words).ink(.body).lineSpacing(2).lineLimit(lines).fixedSize(horizontal: false, vertical: true)
+            if working { Spinner(size: 9, color: Tone.textDim).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 } }
             Spacer(minLength: 0)
         }
     }

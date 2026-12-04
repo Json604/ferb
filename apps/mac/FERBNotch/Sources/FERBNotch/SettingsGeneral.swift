@@ -8,9 +8,26 @@ import FerbKit
 // Sign in to FERB). Every word about the account, login, updates and turning off is FERB's own (AccountWords,
 // LoginItemPlan, UpdatePlan, TurnOffPlan), shortened to one line where a row needs it.
 
-/// The account's lines, one line each: the first sentence of FERB's own words.
+/// The account's lines, one line each, as the settings lab writes them (settings.account).
 enum AccountLines {
-    static func ended(_ ended: AccountEnded) -> String { firstSentence(ended.words) }
+    static func ended(_ ended: AccountEnded) -> String {
+        switch ended {
+        case .deleted: return "Your FERB account was deleted on another device"
+        case .expired: return "Your sign-in ended after 180 days without use"
+        case .ended: return "Your sign-in to FERB on this Mac ended"
+        }
+    }
+    static let sameAccount = "The same account on your Mac and your phone"
+    static let checkTrouble = "FERB couldn’t check your sign-in just now. It tries again later."
+    static let deleteFailed = "FERB couldn’t delete your account. Check your connection and try again."
+    static let deleteNeedsSignIn = "FERB needs you to sign in again before it can delete it"
+    static let waiting = "Continue in your browser. FERB comes back here when you’re done."
+    static let signOutTitle = "Sign out of FERB on this Mac?"
+    static let signOutMessage = "You’ll need to sign in again to keep using FERB."
+    static let deleteTitle = "Delete your FERB account?"
+    static func deleteMessage(_ email: String) -> String {
+        "This deletes \(email)’s account and signs FERB out on all your devices. It can’t be undone."
+    }
     /// "Google and Apple", from the providers the account signs in with.
     static func providers(_ info: AccountInfo) -> String {
         joinedWords(AccountProvider.allCases.filter { info.providers.contains($0.rawValue) }.map(\.title))
@@ -22,7 +39,9 @@ struct GeneralTab: View {
     let actions: FERBAppActions
     @ObservedObject var models: SettingsModels
     @State private var automaticSaid: RowNote?
-    @State private var turnOffQuestion: String?
+    @State private var turnOffQuestion: (title: String, message: String)?
+    /// The last Turn Off didn't work: said on its row's line until tried again.
+    @State private var turnOffFailed = false
 
     private var testCopy: Bool { actions.setup == nil }
 
@@ -42,7 +61,8 @@ struct GeneralTab: View {
                         .disabled(actions.replayIntro == nil)
                 }
                 // APP-1110: off for good, kept out of the menu bar; opening FERB.app turns it on again
-                ListRow(TurnOffPlan.action, TurnOffPlan.detail, dimmed: actions.turnOff == nil) {
+                ListRow(TurnOffPlan.action, note: turnOffFailed ? .failed(TurnOffPlan.failed) : .plain(TurnOffPlan.detail),
+                        dimmed: actions.turnOff == nil) {
                     Button(TurnOffPlan.confirm) { turnOff() }
                         .buttonStyle(.ferb(.destructive, compact: true))
                         .disabled(actions.turnOff == nil)
@@ -110,15 +130,10 @@ struct GeneralTab: View {
                 .help(LoginItemPlan.approvalNote)
             } else {
                 ListRow("Open FERB at login", note: loginNote(login), dimmed: !login.available) {
-                    HStack(spacing: Space.s) {
-                        if login.note == LoginItemController.couldntSet {
-                            // MAC-27 (APP-1165): where he switches it on by hand
-                            Button("Open Login Items…") { login.openSystemSettings() }.buttonStyle(.ferb(.regular, compact: true))
-                        }
-                        FerbSwitch("Open FERB at login", isOn: Binding(get: { login.enabled }, set: { login.setEnabled($0) }))
-                            .disabled(!login.available)
-                            .opacity(login.available ? 1 : 0.45)
-                    }
+                    // the switch only: a failure is said on the line (settings.general, Login failed; APP-1192)
+                    FerbSwitch("Open FERB at login", isOn: Binding(get: { login.enabled }, set: { login.setEnabled($0) }))
+                        .disabled(!login.available)
+                        .opacity(login.available ? 1 : 0.45)
                 }
                 .help(login.note ?? "")
             }
@@ -157,18 +172,20 @@ struct GeneralTab: View {
 
     private func turnOff() {
         guard let turnOff = actions.turnOff else { return }
-        if let question = TurnOffPlan.question(running: actions.runningTasks()) {
-            turnOffQuestion = question
+        turnOffFailed = false
+        let running = actions.runningTasks()
+        if let question = TurnOffPlan.question(running: running.count) {
+            turnOffQuestion = (question, TurnOffPlan.message(running))
         } else {
-            Task { await turnOff() }
+            Task { turnOffFailed = !(await turnOff()) }
         }
     }
 
     private var turnOffAsk: SettingsAsk? {
         guard let question = turnOffQuestion, let turnOff = actions.turnOff else { return nil }
-        return SettingsAsk(id: "turnOff", title: question, message: TurnOffPlan.detail, confirm: TurnOffPlan.confirm,
+        return SettingsAsk(id: "turnOff", title: question.title, message: question.message, confirm: TurnOffPlan.stopAndConfirm,
                            working: "Turning off", onCancel: { turnOffQuestion = nil },
-                           act: { await turnOff(); turnOffQuestion = nil })
+                           act: { turnOffFailed = !(await turnOff()); turnOffQuestion = nil })
     }
 }
 
@@ -192,23 +209,28 @@ struct UpdateRows: View {
                 + ($0.failed ? UpdateWords.didntFinish : $0.text) } ?? "")
     }
 
+    /// The row's line, in the lab's words (settings.general).
     private var note: RowNote {
+        let mine = version.map { "FERB \($0)" } ?? "FERB"
         switch updates.status {
         case .quiet:
-            let shown = version.map { "FERB \($0)" } ?? "FERB"
-            guard let last = updates.lastResult else { return .plain(shown) }
-            let when = last.at.formatted(.relative(presentation: .named))
+            guard let last = updates.lastResult else { return .plain(mine) }
             // APP-658: a failure is seen here, not only kept
-            if last.failed { return .failed("\(shown) · last check \(when): " + UpdateWords.didntFinish) }
-            return .plain("\(shown) · last checked \(when)")
-        case .checking: return .working(workingWords(UpdatePlan.checkingLine))
-        case .checkFailed: return .failed(UpdatePlan.checkFailedLine)
-        case .upToDate: return .done(updates.status.line ?? "FERB is up to date.")
-        case .available: return .plain(updates.status.line ?? "")
-        case .asking: return .asks(updates.status.line ?? "")
-        case .waiting: return .plain(updates.status.line ?? "")
-        case .installing: return .working(workingWords(updates.status.line ?? ""))
-        case .failed: return .failed(UpdatePlan.installFailedLine)
+            if last.failed { return .failed("\(mine) · last check \(UpdateWhen.said(last.at)): " + UpdateWords.didntFinish) }
+            return .plain("\(mine) · last checked \(UpdateWhen.said(last.at))")
+        case .checking: return .working("Checking for updates")
+        case .checkFailed: return .failed("FERB couldn’t check just now. It tries again later.")
+        case .upToDate:
+            let when = updates.lastResult.map { Date().timeIntervalSince($0.at) < 60 ? "just now" : UpdateWhen.said($0.at) } ?? "just now"
+            return .done("\(mine) is up to date. Checked \(when).")
+        case .available(let found):
+            return .plain("FERB \(found) is available." + (version.map { " You have \($0)." } ?? ""))
+        case .asking(let found): return .asks("FERB \(found) is ready. You’ll allow its permissions once more after it.")
+        case .waiting(let found, let work): return .plain("FERB \(found) installs when \(UpdateWhen.finishes(work))")
+        case .installing(let found): return .working("Installing FERB \(found). It reopens as you left it.")
+        case .failed: return .failed("FERB couldn’t install the update. It tries again later.")
+        case .downloading(let found, _, _): return .working("Downloading FERB \(found)")
+        case .downloaded(let found): return .done("FERB \(found) is downloaded and checked")
         }
     }
 
@@ -216,6 +238,12 @@ struct UpdateRows: View {
         switch updates.status {
         case .waiting, .installing:
             EmptyView()
+        case .downloading(_, let received, let total):
+            RowDownload(received: received, total: total)
+        case .downloaded:
+            ActionButton("Install and Restart", rank: .primary, compact: true) { updates.installDownloaded() }
+        case .failed:
+            ActionButton("Try Again", compact: true) { updates.check() }
         default:
             switch updates.button {
             case .install(let title):
@@ -225,6 +253,42 @@ struct UpdateRows: View {
             case .check:
                 Button("Check Now") { updates.check() }.buttonStyle(.ferb(.regular, compact: true))
             }
+        }
+    }
+}
+
+/// When an update line says FERB last checked: "today at 9:12", "yesterday at 18:20", "on 3 Dec at 9:12".
+enum UpdateWhen {
+    static func said(_ date: Date, now: Date = Date()) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened)
+        let calendar = Calendar.current
+        if calendar.isDate(date, inSameDayAs: now) { return "today at " + time }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
+            return "yesterday at " + time
+        }
+        return "on " + date.formatted(.dateTime.day().month(.abbreviated)) + " at " + time
+    }
+
+    /// "“Book a table for four” finishes", "“A” and “B” finish".
+    static func finishes(_ work: [String]) -> String {
+        let named = work.map { "“\($0)”" }
+        guard named.count > 1 else { return (named.first ?? "a task") + " finishes" }
+        return named.dropLast().joined(separator: ", ") + " and " + named[named.count - 1] + " finish"
+    }
+}
+
+/// A measured download in a row's control place: a thin bar and the count in megabytes beside it (the lab's RowDownload).
+struct RowDownload: View {
+    let received: UInt64
+    let total: UInt64
+
+    var body: some View {
+        let megabytes = { (bytes: UInt64) in Int((Double(bytes) / 1_000_000).rounded()) }
+        HStack(spacing: Space.s) {
+            ProgressBar(total > 0 ? min(Double(received) / Double(total), 1) : 0, tint: Lamp.blue, height: 3).frame(width: 120)
+            Text(total > 0 ? "\(megabytes(received)) of \(megabytes(total)) MB" : "\(megabytes(received)) MB")
+                .ink(.note, .dim).monospacedDigit()
+                .contentTransition(.numericText()).frame(width: 74, alignment: .trailing)
         }
     }
 }
@@ -266,8 +330,8 @@ struct AccountPage: View {
         Group {
             if let info = account.account {
                 ListCard {
-                    ListRow("Signed in as", note: account.checkTrouble ? .plain(AccountWords.checkTrouble)
-                            : .plain(firstSentence(AccountWords.sameAccount))) {
+                    ListRow("Signed in as", note: account.checkTrouble ? .plain(AccountLines.checkTrouble)
+                            : .plain(AccountLines.sameAccount)) {
                         RowValue(info.email)
                     }
                     if !info.providers.isEmpty {
@@ -297,7 +361,8 @@ struct AccountPage: View {
 
     private var deleteNote: RowNote {
         if let failure {
-            return failure == AccountWords.deleteNeedsSignIn ? .asks(failure) : .failed(failure)
+            if failure == AccountWords.deleteNeedsSignIn { return .asks(AccountLines.deleteNeedsSignIn) }
+            return .failed(failure == AccountWords.deleteFailed ? AccountLines.deleteFailed : failure)
         }
         return .plain("Signs FERB out on all your devices. It can’t be undone.")
     }
@@ -305,12 +370,12 @@ struct AccountPage: View {
     private var ask: SettingsAsk? {
         switch asking {
         case .signOut?:
-            let (title, message) = Self.split(AccountWords.signOutQuestion)
-            return SettingsAsk(id: "signOut", title: title, message: message, confirm: "Sign Out", working: "Signing out",
+            return SettingsAsk(id: "signOut", title: AccountLines.signOutTitle, message: AccountLines.signOutMessage,
+                               confirm: "Sign Out", working: "Signing out",
                                onCancel: { asking = nil }, act: { await account.signOut(); asking = nil })
         case .delete(let email)?:
-            let (title, message) = Self.split(AccountWords.deleteQuestion(email))
-            return SettingsAsk(id: "delete", title: title, message: message, confirm: "Delete Account", working: "Deleting",
+            return SettingsAsk(id: "delete", title: AccountLines.deleteTitle, message: AccountLines.deleteMessage(email),
+                               confirm: "Delete Account", working: "Deleting",
                                onCancel: { asking = nil },
                                act: {
                                    if !(await account.deleteAccount()) { failure = account.line ?? AccountWords.deleteFailed }
@@ -331,6 +396,39 @@ struct AccountPage: View {
 }
 
 // MARK: - General › Sign in to FERB
+
+/// The provider's own mark (APP-1140) and "Continue" on a white button a row's control high (settings.account's
+/// SignInButton): white at 0.92, the control's radius, pure white with the pointing hand under the pointer. The row
+/// names the provider, so the button doesn't say it again.
+struct SettingsSignInButton: View {
+    let provider: AccountProvider
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                switch provider {
+                case .google: GoogleG(size: 12)
+                case .apple:
+                    Image(systemName: "apple.logo").resizable().scaledToFit().frame(height: 12).foregroundStyle(Color.black)
+                }
+                Text("Continue")
+            }
+            .frame(minWidth: 96)
+            .font(Ink.label.font)
+            .foregroundStyle(Tone.ink0)
+            .padding(.horizontal, Space.m)
+            .frame(minHeight: Metric.control)
+            .background(hovered ? Color.white : Tone.text.opacity(0.92), in: Radius.shape(Radius.control))
+            .contentShape(Radius.shape(Radius.control))
+        }
+        .buttonStyle(SinkOnly())
+        .onHover { hovered = $0 }
+        .pointingHand()
+        .animation(Motion.hover, value: hovered)
+    }
+}
 
 /// Signing in to FERB from Settings (APP-1138, APP-1140): Google and Apple, each a row with its own button; the browser
 /// does the rest and FERB comes back here. The link can be copied when the browser didn't open; each failure is said
@@ -375,9 +473,7 @@ struct SignInPage: View {
             if waiting && mine {
                 Button(AccountWords.cancel) { account.cancelSignIn() }.buttonStyle(.ferb(.regular, compact: true))
             } else {
-                SignInButton(provider: provider, title: "Continue", height: Metric.control,
-                             font: .system(size: Ink.label.size, weight: .medium)) { start(provider) }
-                    .frame(width: 124)
+                SettingsSignInButton(provider: provider) { start(provider) }
                     .opacity(waiting ? 0.4 : 1)
                     .disabled(waiting)
                     .accessibilityLabel(provider == .google ? AccountWords.google : AccountWords.apple)
@@ -387,7 +483,7 @@ struct SignInPage: View {
 
     private func note(_ provider: AccountProvider) -> RowNote? {
         guard using == provider else { return nil }
-        if account.busy { return .working(AccountWords.waiting) }
+        if account.busy { return .working(AccountLines.waiting) }
         if let line = account.line { return line == AccountWords.cancelled ? .plain(line) : .failed(line) }
         return nil
     }

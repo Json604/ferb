@@ -419,6 +419,28 @@
         }
       }
     },
+    "ch_live": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Working now"
+          }
+        }
+      }
+    },
+    "ch_live_desc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What FERB is doing right now, with Stop"
+          }
+        }
+      }
+    },
     "chat_loading": {
       "extractionState": "manual",
       "localizations": {
@@ -463,13 +485,36 @@
         }
       }
     },
-    "chat_placeholder_files": {
+    "chat_placeholder_empty": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add a note or just send"
+            "value": "Ask anything…"
+          }
+        }
+      }
+    },
+    "chat_placeholder_things": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Say what to do with this…"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Say what to do with these…"
+                }
+              }
+            }
           }
         }
       }
@@ -1565,6 +1610,29 @@
         }
       }
     },
+    "given_pages_size": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld page · %2$@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld pages · %2$@"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "help_text": {
       "extractionState": "manual",
       "localizations": {
@@ -1924,6 +1992,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Watch live"
+          }
+        }
+      }
+    },
+    "live_update_answer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Answer"
+          }
+        }
+      }
+    },
+    "live_update_count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "live_update_public": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FERB is working"
           }
         }
       }
@@ -2357,6 +2458,17 @@
         }
       }
     },
+    "n_answer_saving": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving it"
+          }
+        }
+      }
+    },
     "n_check_text": {
       "extractionState": "manual",
       "localizations": {
@@ -2627,7 +2739,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sending to your Mac…"
+            "value": "Sending to your Mac"
           }
         }
       }
@@ -3501,6 +3613,17 @@
         }
       }
     },
+    "question_getting_details": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Getting the details from your Mac"
+          }
+        }
+      }
+    },
     "question_gone": {
       "extractionState": "manual",
       "localizations": {
@@ -4192,6 +4315,17 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "secret_asking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Asking for your fingerprint"
           }
         }
       }
@@ -5043,6 +5177,29 @@
         }
       }
     },
+    "slip_sites": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d site"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d sites"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "slip_stopped": {
       "extractionState": "manual",
       "localizations": {
@@ -5336,6 +5493,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Couldn't start a temporary chat. Try again."
+          }
+        }
+      }
+    },
+    "temporary_starting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting a temporary chat"
           }
         }
       }
@@ -5835,6 +6003,17 @@
         }
       }
     },
+    "tr_card_amount": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ of %2$@"
+          }
+        }
+      }
+    },
     "tr_card_getting": {
       "extractionState": "manual",
       "localizations": {
@@ -5853,6 +6032,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Paused. Tap to go on"
+          }
+        }
+      }
+    },
+    "tr_card_paused_rest": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ". Tap to go on"
+          }
+        }
+      }
+    },
+    "tr_card_paused_word": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paused"
           }
         }
       }

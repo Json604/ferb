@@ -131,6 +131,7 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
     /// Space changes, screen-parameter notices, wake, presentations, yields and hover, at notice level so the system
     /// log keeps them (APP-729): states, frames and window numbers only, never chat text.
     private static let spacesLog = Logger(subsystem: "com.ferb.FERB", category: "spaces")
+    private static let log = Logger(subsystem: "com.ferb.FERB", category: "menu")
     private static let overlayBehavior: NSWindow.CollectionBehavior = [
         .canJoinAllSpaces, .canJoinAllApplications, .stationary,
         .ignoresCycle, .fullScreenAuxiliary, .fullScreenDisallowsTiling
@@ -438,6 +439,11 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
         shortcuts.onDoubleTap = { [weak self] in self?.modifierDoubleTapped() }
         shortcuts.doubleTapEnabled = { [defaults] in AppSettings.doubleTap.read(defaults) == "on" }
         KeyCombo.layoutCharacter = KeyboardLayout.character
+        // Settings → Notch → Where FERB rests names the display the pill is on (settings.notch)
+        AppSettings.displayName = { id in
+            NSScreen.screens.first { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.intValue == id }?
+                .localizedName
+        }
         hotKeys.start()
         shortcuts.onHoldBegan = { [weak self] in
             self?.hoverTask?.cancel()
@@ -940,10 +946,26 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
         indicatorDragPointer = nil
         indicatorDragFrame = nil
         pointerIsInside = false
+        let letGo = indicatorPanel.frame
         updateScreen()
+        settleIndicator(from: letGo)
         presentation.backdrop.moving = false               // its mask image once, where it came to rest (APP-971)
         updatePointer()
         queueTimerActivity()
+    }
+
+    /// Let go away from the notch, the pill settles onto the nearest edge with the panel's spring rather than jumping
+    /// there (notch.shell.docking, "Settled on an edge"); with Reduce Motion it is placed at once.
+    private func settleIndicator(from start: CGRect) {
+        let target = indicatorPanel.frame
+        guard start != target, start.size == target.size,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        indicatorPanel.setFrame(start, display: true)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.4
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 1.1, 0.35, 1)   // a little overshoot
+            indicatorPanel.animator().setFrame(target, display: true)
+        }
     }
 
     private func startMagneticClock(on screen: NSScreen) {
@@ -1562,6 +1584,10 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
                                             y: isDocked ? 0 : (indicatorEdge == .top ? 28 : (indicatorEdge == .bottom ? 12 : 0)))
         let anchor = CGPoint(x: indicatorFrame.midX - panel.frame.minX,
                              y: isDocked ? cutoutFrame.height / 2 : panel.frame.maxY - indicatorFrame.midY)
+        // With Reduce Motion the notch fades in and out instead of cutting (notch.shell.opening): the new state is set
+        // at once and fades in
+        let fade = shouldAnimate && reduceMotion && wasExpanded != notchSurfaceVisible
+        if fade { panel.alphaValue = 0 }
         presentation.present(size: targetSize, expanded: notchSurfaceVisible,
                              anchor: wasExpanded ? nil : anchor,
                              animate: shouldAnimate && !reduceMotion) { [weak self] in
@@ -1569,6 +1595,14 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
             if self.indicatorDragPointer == nil { self.panel.setFrame(targetFrame, display: true) }
             self.model.completeTextReveal()
             self.hostingView?.scheduleTextDisplayRefresh()
+        }
+        if fade {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.2
+                self.panel.animator().alphaValue = 1
+            }
+        } else if panel.alphaValue < 1 {
+            panel.alphaValue = 1
         }
         windowYield.showPanel()
         placeEdgeRow()
@@ -2026,13 +2060,26 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
                 model: model, gap: place.gap, height: place.frame.height, pill: !isDocked))
         }
         let appearing = !timerActivityPanel.isVisible
-        // it grows out of the housing or the pill with the notch's spring, and folds back into it (cards.timer.closed)
-        if appearing, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            timerActivityPanel.setFrame(place.housing, display: false)
+        if appearing && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            // the ears grow out of the pill or housing with the panel's spring (notch.closed.elsewhere, "No notch,
+            // timer"), rather than appearing at once
+            let core = min(place.frame.width, isDocked ? model.handleWidth : 58)
+            timerActivityPanel.setFrame(place.frame.insetBy(dx: (place.frame.width - core) / 2, dy: 0), display: false)
+            timerActivityPanel.alphaValue = 0
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.4
+                    context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 1.1, 0.35, 1)
+                    self.timerActivityPanel.animator().setFrame(place.frame, display: true)
+                    self.timerActivityPanel.animator().alphaValue = 1
+                }
+            }
         } else if timerActivityPanel.frame != place.frame {
             timerActivityPanel.setFrame(place.frame, display: true)
+            timerActivityPanel.alphaValue = 1
         }
-        if appearing {
+        if !timerActivityPanel.isVisible {
             // Under the handle, so what it draws at the camera still shows over the black that now runs behind the
             // camera too (APP-771); the glow's window sits a level higher. Ordered in first, then kept in the overlay
             // space, as orderInOverlay does.
@@ -2046,13 +2093,6 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
                 overlaySpace.ensure(timerActivityPanel)
             }
         }
-        if appearing, timerActivityPanel.frame != place.frame {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.3
-                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
-                timerActivityPanel.animator().setFrame(place.frame, display: true)
-            }
-        }
         // It ends by itself when the last timer runs out: look again once a second while it shows
         if timerActivityTick == nil {
             timerActivityTick = Task { [weak self] in
@@ -2064,11 +2104,11 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
         }
     }
 
-    /// The live activity folds back into the housing or the pill, faster than it came, then leaves (at once under
-    /// Reduce Motion). Coming back mid-fold turns it around.
     /// How long the ears take to fold back into the housing (cards.timer.closed).
     static let timerFoldSeconds = 0.2
 
+    /// The live activity folds back into the housing or the pill, faster than it came, then leaves (at once under
+    /// Reduce Motion). Coming back mid-fold turns it around.
     private func foldTimerActivity() {
         guard !timerActivityFolding else { return }
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
@@ -2105,6 +2145,9 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
         timerActivityPanel.animationBehavior = .none
     }
 
+    /// A pause, resume or lift that failed, said under the menu's status line until one succeeds (notch.menubar.menu).
+    var menuProblem: String?
+
     private func updateStatusItem() {
         let state = model.menuBarState
         let tint = statusTint
@@ -2114,8 +2157,10 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
             // FERB's "f." with the state in its dot (APP-961); with the pill hidden the dot alone in FERB's lamp
             // colour, the f in the bar's own ink (APP-747)
             button.image = MenuBarIcon.image(for: state, tint: tint)
-            button.toolTip = state.statusLine
         }
+        // what finished, until the owner has seen it (notch.menubar, "Done")
+        statusItem?.button?.toolTip = state == .ready ? model.doneTitle.map(MenuBarState.doneLine) ?? state.statusLine
+                                                      : state.statusLine
         statusItem?.button?.contentTintColor = nil
     }
 
@@ -2134,7 +2179,8 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
                                         canSetUp: onSetUp != nil, hasWindow: hasWindow, updateOffer: updateOffer,
                                         updateAsks: updateAsks, keepingAwake: model.insomniaStatus.map(\.on),
                                         helperProblem: model.insomniaStatus?.helper?.problem,
-                                        helperFix: model.insomniaStatus?.helper?.fix) {
+                                        helperFix: model.insomniaStatus?.helper?.fix,
+                                        done: model.doneTitle, problem: menuProblem) {
             switch entry {
             case .status(let text):
                 // the first line is the state with its lamp; later ones are quiet notes
@@ -2186,12 +2232,18 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
             guard let self else { return }
             do {
                 _ = try await self.model.rpc.call(paused ? "sense.pause" : "sense.resume", params: [:])
+                self.menuProblem = nil
                 self.model.daemonPaused = paused
                 if paused {
                     self.model.feedback.play(.paused)
                     self.introControls.saw(.pause)
                 }
-            } catch { self.model.showProblem(error, otherwise: paused ? FixWords.notPaused : FixWords.notResumed) }
+            } catch {
+                // said in a sentence under the menu's status line, not in the chat (notch.menubar.menu); the raw error
+                // goes to the log only
+                Self.log.error("pause/resume failed: \(String(describing: error), privacy: .public)")
+                self.menuProblem = paused ? FixWords.notPaused : FixWords.notResumed
+            }
         }
     }
 
@@ -2200,8 +2252,12 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
             guard let self else { return }
             do {
                 _ = try await self.model.rpc.call("stop.lift", params: [:])
+                self.menuProblem = nil
                 self.model.daemonStopped = false
-            } catch { self.model.showProblem(error, otherwise: FixWords.notLifted) }
+            } catch {
+                Self.log.error("lifting the stop failed: \(String(describing: error), privacy: .public)")
+                self.menuProblem = FixWords.notLifted
+            }
         }
     }
 

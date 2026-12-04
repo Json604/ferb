@@ -104,7 +104,7 @@ final class WindowPlacesShotsTests: XCTestCase {
                         .padding(.horizontal, Space.m)
                         .padding(.bottom, Space.l)
                     Spacer(minLength: 0)
-                    SidebarFoot(notch: world.notch).padding(.horizontal, 18).padding(.bottom, 18)
+                    SidebarFoot(notch: world.notch, store: world.store).padding(.horizontal, 18).padding(.bottom, 18)
                 }
                 .frame(width: 224)
                 .frame(maxHeight: .infinity, alignment: .top)
