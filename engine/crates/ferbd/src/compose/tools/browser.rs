@@ -470,6 +470,7 @@ impl ferb_browser::driver::OwnerInput for GatewayInput {
             shown: None,
             field: ask.field,
             kind: ask.kind,
+            boxes: ask.boxes,
         };
         Box::pin(async move {
             let p = p?;

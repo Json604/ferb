@@ -109,15 +109,15 @@ fn send(v: &Values, bulk: bool) -> Map<String, Value> {
     t.insert("kind".into(), json!("send"));
     let calls = v.get("verb") == Some("calls") || v.get("what") == Some("call");
     t.insert("verb".into(), json!(if calls { "call" } else { "send" }));
-    put(
-        &mut t,
-        "to",
-        if bulk {
-            v.opt("sample")
-        } else {
-            v.opt("recipients")
-        },
-    );
+    // who it goes to, one per line of the card's words (a list: the Mac's letter reads one)
+    let to = lines(if bulk {
+        v.opt("sample")
+    } else {
+        v.opt("recipients")
+    });
+    if !to.is_empty() {
+        t.insert("to".into(), json!(to));
+    }
     put(&mut t, "place", v.opt("place"));
     put(&mut t, "from", v.opt("account"));
     if bulk {
@@ -331,7 +331,7 @@ mod tests {
         let f = check_facts(&[s], &Card::default());
         assert_eq!(
             f["thing"],
-            json!({"kind": "send", "verb": "send", "to": "Sam Okafor", "place": "Mail", "from": "me@studio.example"})
+            json!({"kind": "send", "verb": "send", "to": ["Sam Okafor"], "place": "Mail", "from": "me@studio.example"})
         );
         assert_eq!(f["progress_labels"], json!(["Sending", ""]));
     }

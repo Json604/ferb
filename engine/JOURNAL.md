@@ -20688,3 +20688,34 @@ reply's `picture` card are facts only (id, from, name, path, site, url, app, cap
 engine's table and not also in `PICTURES`.
 
 **Unverified.** Against the stand-in daemon only; not on a phone or a real relay.
+
+## 2026-12-05 · 379 · A question's hint, a code's length, and the page's refusal as facts (GATE-642)
+
+Three more facts on a question for the redesign's cards (APP-1192), all an agent's ruling, all additive and absent
+when FERB has no such fact. They ride `Approval.check`, so `card_parts` sends them on `approval.requested` and on
+`chat.status` approvals alike.
+
+- **`hint`.** `owner.ask` takes an optional `hint` (a row in `fixtures/catalog/tool_changes.json`, the HAND-734
+  way: a property in front of `retry_action`; 207 bytes more in every listing that carries the tool's schema, inside
+  the cached part). The gateway keeps it only for a question with no options that is not a retry, cleans and marks
+  it as it does a task's options (`from_task`), and never routes it or puts it in the question's key, so a question
+  asked again with another hint is still the same question.
+- **`code_length`.** `browser.secret` with `split_elements` names the code's boxes one by one and the driver has
+  already checked each is a textbox of one tab, frame and snapshot; their count goes with the ask
+  (`SecretAsk.boxes`, ferb-browser and ferb-gateway) and onto the hidden question. Not for `login_code`: there only
+  the extension sees the boxes, at fill time, after the question (it would need an extension protocol change).
+- **`again`.** GATE-562's refusal (the page asked for the same field again after the value he gave) is now also a
+  fact on the question asked after it: `{"what", "refused"}`, `refused` the page's own new words cut as the detail
+  cuts them. Never the value. On both hidden questions (`ask_secret`, `ask_login_code`).
+- **A send's `thing.to`** is a list, one recipient per line of the card (GATE-640 had it as one string; FERB.app's
+  letter reads a list).
+
+**Named differences.** `LAB_KEYS` gains `hint`, `code_length` and `again`, so every comparison with a recorded
+question takes them out as it does the others; the recorded `hidden_secret_after_a_refused_fill` now carries `again`
+and compares as before. `tool_changes.json` gains the one row; nothing recorded was regenerated.
+
+**Not built, with the reason.** A refused code on the still-open question (`approval.updated`): FERB's question is
+answered before the fill, so the refusal is known only at the next ask. A code's expiry: FERB has no such fact.
+
+**Unverified.** The box count through a real `browser.secret` call (the test hands the gateway the count); nothing
+live; no real runtime has been offered the new `hint` property.

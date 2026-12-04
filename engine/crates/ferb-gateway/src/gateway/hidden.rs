@@ -64,6 +64,8 @@ pub struct SecretAsk {
     pub field: Option<String>,
     /// The field's kind as the page marks it (GATE-206).
     pub kind: Option<String>,
+    /// GATE-642: how many boxes the value goes into, one character each (a split code the call named box by box).
+    pub boxes: Option<usize>,
 }
 
 /// The waiting itself, undone whether it ends or is dropped (Python's `except CancelledError` and `finally` in
@@ -278,6 +280,9 @@ impl Gateway {
             self.built(&self.value(&paying), false)
         };
         let why = self.why_of(ctx);
+        let again = self.again_fact(refused.as_ref());
+        // GATE-642: a code the call named box by box has that many characters
+        let boxes = ask.boxes.filter(|n| *n >= 2);
         let labels = if remember.is_some() {
             SAVE_LABELS
         } else {
@@ -300,6 +305,12 @@ impl Gateway {
                 ap.why = why.clone();
                 ap.secret_labels = labels.iter().map(|s| s.to_string()).collect();
                 ap.title = title.into();
+                if let Some(n) = boxes {
+                    ap.check.insert("code_length".into(), json!(n));
+                }
+                if let Some(a) = &again {
+                    ap.check.insert("again".into(), a.clone());
+                }
             },
             |ap| {
                 let mut e = obj(json!({
@@ -524,6 +535,7 @@ impl Gateway {
             self.built(&exact, false)
         };
         let why = self.why_of(ctx);
+        let again = self.again_fact(refused.as_ref());
         let id = self.hidden_question(
             "browser.login_code",
             (&ctx.task_id, &ctx.request_id),
@@ -536,6 +548,9 @@ impl Gateway {
                 ap.detail = detail.clone();
                 ap.exact = exact.clone();
                 ap.why = why.clone();
+                if let Some(a) = &again {
+                    ap.check.insert("again".into(), a.clone());
+                }
             },
             |ap| {
                 let mut e = obj(json!({
@@ -736,6 +751,19 @@ impl Gateway {
     fn root_of(&self, task: &str) -> String {
         let tree = self.tree_of(task).unwrap_or_else(|| task.to_string());
         tree.split('.').next().unwrap_or(&tree).to_string()
+    }
+
+    /// GATE-642: that the page asked for this field again after the value he gave, as a fact beside the detail's
+    /// words (`refused_line`): what it was and the page's own new words, cut as the detail cuts them. Never the value.
+    fn again_fact(&self, refused: Option<&Refusal>) -> Option<Value> {
+        let r = refused?;
+        let mut m = Map::new();
+        m.insert("what".into(), json!(r.what));
+        let words = self.value(&page_label(Some(&r.words)));
+        if !words.is_empty() {
+            m.insert("refused".into(), json!(words));
+        }
+        Some(Value::Object(m))
     }
 
     /// `_refused` (GATE-562, owner GATE-563): the page refused this field in this task. Past ASKS_AFTER_REFUSAL
