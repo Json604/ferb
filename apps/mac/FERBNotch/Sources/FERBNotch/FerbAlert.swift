@@ -18,6 +18,9 @@ struct FerbAlertView: View {
     var width: CGFloat = 300
     /// A command to copy, drawn in a code box under the message ("ferb setup").
     var code: String? = nil
+    /// What the alert asks him to choose, drawn between the words and the buttons (the lab's accessory: the keep-awake
+    /// question's two options and its switch).
+    var accessory: AnyView? = nil
     /// The button pressed, by its index in `buttons`.
     var pick: (Int) -> Void = { _ in }
 
@@ -32,6 +35,7 @@ struct FerbAlertView: View {
                 }
             }
             if let code { CodeBox(code) }
+            if let accessory { accessory }
             Group {
                 if buttons.count == 2 && buttons.allSatisfy({ $0.title.count <= 16 }) {
                     HStack(spacing: Space.s) { ForEach(Array(buttons.enumerated()), id: \.offset) { button($0.offset) } }
@@ -89,8 +93,10 @@ enum FerbAlert {
         panel.level = .modalPanel
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        // Escape answers as the quietest way out: the one button that isn't the primary, else the only one
-        let way = view.buttons.indices.last { view.buttons[$0].rank != .primary } ?? 0
+        // Escape answers as the plain way out: the regular button ("Not now"), else the one that isn't the primary,
+        // else the only one
+        let way = view.buttons.indices.last { view.buttons[$0].rank == .regular }
+            ?? view.buttons.indices.last { view.buttons[$0].rank != .primary } ?? 0
         panel.cancel = {
             picked = way
             NSApp.stopModal()
@@ -108,8 +114,9 @@ enum FerbAlert {
     /// Shows the alert on the Space showing (APP-796) and returns the index of the button pressed.
     @discardableResult
     static func show(_ title: String, message: String? = nil, buttons: [FerbAlertButton] = [.init(title: "OK", rank: .primary)],
-                     width: CGFloat = 300, code: String? = nil) -> Int {
-        let view = FerbAlertView(title: title, message: message, buttons: buttons, width: width, code: code)
+                     width: CGFloat = 300, code: String? = nil, accessory: AnyView? = nil) -> Int {
+        let view = FerbAlertView(title: title, message: message, buttons: buttons, width: width, code: code,
+                                 accessory: accessory)
         return AppWindowPresentation.opening("an alert", activating: true) { run(view) }
     }
 }

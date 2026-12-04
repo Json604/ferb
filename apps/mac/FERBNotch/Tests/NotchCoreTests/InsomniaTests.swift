@@ -376,13 +376,12 @@ final class InsomniaTests: XCTestCase {
         XCTAssertEqual(InsomniaChoice(variant: .locked, screenYes: true).startParams as NSDictionary,
                        ["variant": "locked", "screen_yes": false])     // the Yes is about apps under the cover
 
-        let form = InsomniaDialog.Form()                                 // its buttons only: nothing is shown
+        let form = InsomniaDialog.Form()                                 // its choices only: nothing is shown
         XCTAssertEqual(form.choice, InsomniaChoice(variant: .shield, screenYes: true))   // the defaults
-        form.pick(.locked)
-        XCTAssertFalse(form.screenYes.isEnabled)
+        form.pick(.locked)                                               // the switch is drawn only under the cover
         XCTAssertEqual(form.choice.startParams as NSDictionary, ["variant": "locked", "screen_yes": false])
         form.pick(.shield)
-        form.screenYes.state = .off
+        form.screenYes = false
         XCTAssertEqual(form.choice.startParams as NSDictionary, ["variant": "shield", "screen_yes": false])
         XCTAssertEqual(InsomniaWords.ends(minutes: 10),
                        "This ends when you’re back, when you end it, or 10 minutes after FERB’s work is done.")

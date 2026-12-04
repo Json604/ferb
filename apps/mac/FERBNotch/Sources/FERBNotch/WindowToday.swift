@@ -9,38 +9,30 @@ import FerbKit
 
 // MARK: - What Today shows
 
-/// When the owner stopped everything and what it stopped (`ping`: `stopped_at`, `stopped_tasks`, `stopped_questions`),
-/// for the stopped card's sentence (re.window.today, FERB is stopped).
+/// When the owner stopped everything and what it stopped (`ping`: `stopped_at`, `stopped_tasks`), for the stopped
+/// card's sentence (re.window.today, FERB is stopped). FERB keeps no record of the questions a stop left waiting (e1 7).
 struct StopFacts: Equatable {
     var at: Date?
     var tasks: Int?
-    var questions: Int?
 
-    init(at: Date? = nil, tasks: Int? = nil, questions: Int? = nil) {
+    init(at: Date? = nil, tasks: Int? = nil) {
         self.at = at
         self.tasks = tasks
-        self.questions = questions
     }
 
     init?(_ reply: [String: Any]) {
         at = WindowTime.parse(reply["stopped_at"])
         tasks = (reply["stopped_tasks"] as? NSNumber)?.intValue
-        questions = (reply["stopped_questions"] as? NSNumber)?.intValue
-        if at == nil && tasks == nil && questions == nil { return nil }
+        if at == nil && tasks == nil { return nil }
     }
 
-    /// "You stopped everything at 11:20: two tasks and the question waiting for you. Nothing new starts until you
-    /// resume." Without FERB's facts, only the last sentence.
+    /// "You stopped everything at 11:20: two tasks. Nothing new starts until you resume." Without FERB's facts, only
+    /// the last sentence.
     static func sentence(_ facts: StopFacts?, now: Date = Date()) -> String {
         let rest = "Nothing new starts until you resume."
         guard let facts, let at = facts.at else { return rest }
         let when = Calendar.current.isDate(at, inSameDayAs: now) ? "at " + PlaceTime.clock(at) : PlaceTime.spoken(at)
-        var what: [String] = []
-        if let tasks = facts.tasks, tasks > 0 { what.append(PlaceCount.words(tasks) + (tasks == 1 ? " task" : " tasks")) }
-        if let questions = facts.questions, questions > 0 {
-            what.append(questions == 1 ? "the question waiting for you" : "the \(PlaceCount.words(questions)) questions waiting for you")
-        }
-        let stopped = what.isEmpty ? "" : ": " + what.joined(separator: " and ")
+        let stopped = facts.tasks.flatMap { $0 > 0 ? ": " + PlaceCount.words($0) + ($0 == 1 ? " task" : " tasks") : nil } ?? ""
         return "You stopped everything \(when)\(stopped). " + rest
     }
 }
@@ -532,7 +524,8 @@ struct TodayQuestion: View {
             let label = approval.optionLabel(index)
             let key = QuestionDock.key(approval, index: index)
             if sending && pressed == index {
-                ActionButton(label, phase: .working("Sending your answer"), rank: index == 0 ? .primary : .regular)
+                // the answer's own working words ("Paying", e2 `progress_labels`, QU-G1), else its words with the spinner (WN-G13)
+                ActionButton(label, phase: .working(approval.progressLabel(index) ?? label), rank: index == 0 ? .primary : .regular)
             } else {
                 Button { choose(index) } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {

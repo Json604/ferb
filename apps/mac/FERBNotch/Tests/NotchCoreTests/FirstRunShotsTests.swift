@@ -348,7 +348,22 @@ final class FirstRunShotsTests: XCTestCase {
                 message: "From a checkout, run:", buttons: [.init(title: "OK", rank: .primary)], width: 280,
                 code: "ferb setup")),
         ]
-        for (name, alert) in alerts {
+        // Keep your Mac working while you're away? (AV-G40 / SU-G22): the two options and the switch, as the daemon's lid
+        // line says it; with Open Login Items… while the helper waits for his switch
+        func keepWorking(_ lid: PowerHelperPlan.ClosedLid) -> FerbAlertView {
+            let titles = InsomniaDialog.buttons(lid)
+            let ranks: [ButtonRank] = [.primary, .regular, .quiet]
+            return FerbAlertView(title: InsomniaWords.title, message: InsomniaWords.lead,
+                                 buttons: titles.enumerated().map { .init(title: $1, rank: ranks[min($0, 2)]) }, width: 400,
+                                 accessory: AnyView(InsomniaDialog.Choices(form: InsomniaDialog.Form(),
+                                                                           lidLine: InsomniaWords.closedLid(lid),
+                                                                           ends: InsomniaWords.ends(minutes: 10))))
+        }
+        let keepAwake: [(String, FerbAlertView)] = [
+            ("setup.alerts--keep-working-while-away", keepWorking(.keepsWorking)),
+            ("setup.alerts--keep-working:-login-items", keepWorking(.needsApproval)),
+        ]
+        for (name, alert) in alerts + keepAwake {
             try write(alert.padding(48).background(LinearGradient(colors: [Tone.ink4, Tone.ink2], startPoint: .top,
                                                                   endPoint: .bottom)), name)
         }

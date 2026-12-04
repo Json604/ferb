@@ -152,12 +152,22 @@ struct RequestPlacePage: View {
             case "failed": couldnt(row)
             case "cancelled": stoppedCard(row)
             default:
-                // APP-1183: the thing it came to beside what came back (the lab's ThingGlyph at 52)
-                HStack(alignment: .top, spacing: Space.m) {
-                    if let thing = row.thing { ThingGlyph(Thing(thing), size: 52) }
-                    answer(row, stepsShown: stepsShown)
+                let cards = (full?.cards ?? row.cards).filter { !["note", "used_memory", "link"].contains($0.type) }   // sites: the trail
+                if let notch, !(CardLayout.below(cards) + CardLayout.files(cards)).isEmpty {
+                    // WN-G5: what it came to drawn as the chat draws it (results' things, their verbs and quiet undo),
+                    // one surface the way a slip holds them (re.window.request, Finished)
+                    ResultCardsView(cards: cards, turnID: EntryFold.uuid("request " + row.id), model: notch)
+                        .environment(\.inSlip, true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .card(padding: Space.m + 2)
+                } else {
+                    // APP-1183: the thing it came to beside what came back (the lab's ThingGlyph at 52)
+                    HStack(alignment: .top, spacing: Space.m) {
+                        if let thing = row.thing { ThingGlyph(Thing(thing), size: 52) }
+                        answer(row, stepsShown: stepsShown)
+                    }
+                    .card(padding: Space.m + 2)
                 }
-                .card(padding: Space.m + 2)
             }
         }
     }
@@ -251,7 +261,7 @@ struct RequestPlacePage: View {
         let item = notch?.taskItems.first { $0.backendID == row.id }
         let status = item.map { ["needs_user", "paused"].contains($0.status) ? $0.status : row.status } ?? row.status
         let line = status == "needs_user" || status == "paused" ? PlaceRequest.statusLine(status)
-            : item?.currentLine ?? PlaceRequest.statusLine(status)
+            : item.flatMap { $0.activity.isEmpty ? nil : $0.currentLine } ?? row.line ?? PlaceRequest.statusLine(status)
         return VStack(alignment: .leading, spacing: Space.m) {
             HStack(spacing: Space.s) {
                 if status == "needs_user" {

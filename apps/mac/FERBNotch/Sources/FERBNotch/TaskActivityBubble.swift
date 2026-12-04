@@ -102,7 +102,7 @@ struct TaskActivityBubble: View {
                     } large: {
                         TaskVideoView(preview: model.preview(for: item))
                             .frame(width: EnlargedPreview.size.width, height: EnlargedPreview.size.height)
-                            .clipShape(RoundedRectangle(cornerRadius: 9))
+                            .clipShape(Radius.shape(Radius.control))
                     }
                     VStack(alignment: .leading, spacing: 1) {
                         Text(item.title).ink(.label).lineLimit(1)
@@ -349,7 +349,7 @@ struct DetachedTaskActivityView: View {
                     } large: {
                         TaskVideoView(preview: preview)
                             .frame(width: EnlargedPreview.size.width, height: EnlargedPreview.size.height)
-                            .clipShape(RoundedRectangle(cornerRadius: 9))
+                            .clipShape(Radius.shape(Radius.control))
                     }
                     // APP-890: the one line of what FERB is doing now, as the short view says it
                     HStack(spacing: Space.s) {
