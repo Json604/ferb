@@ -185,7 +185,9 @@ fun FerbRoot(vm: FerbViewModel, activity: MainActivity) {
     // the sites' own icons where the Mac has them (contract e3 §1): a host drawn asks once; the letter tile meanwhile
     val siteIcons by vm.siteIcons.collectAsState()
     val siteIcon = remember(siteIcons) { { host: String -> siteIcons[host] ?: run { vm.wantSiteIcon(host); null } } }
-    CompositionLocalProvider(LocalLaunch provides launch, com.ferb.design.components.LocalSiteIcon provides siteIcon) {
+    CompositionLocalProvider(LocalLaunch provides launch, com.ferb.design.components.LocalSiteIcon provides siteIcon,
+        com.ferb.design.components.LocalCardWords provides com.ferb.design.components.CardWords(
+            stringResource(R.string.result_directions), stringResource(R.string.result_their_email), stringResource(R.string.result_copy))) {
         PhoneScreen(
             moment,
             insets = insets,

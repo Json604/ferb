@@ -342,6 +342,14 @@ fun AttachmentChip(
     length: String? = null,
     /** Still being copied in (re.phone.given · Still arriving): how far, the tile at 0.72 with a 3 black bar at its foot. */
     arriving: Float? = null,
+    /**
+     * A pasted address (re.phone.given · A link): its site. [name] is the page's title (the site when it couldn't be
+     * read), [detail] the site (or why it wasn't read); [reading] while the Mac reads the page.
+     */
+    link: String? = null,
+    reading: Boolean = false,
+    /** A long paste (re.phone.given · A long paste): its line count; [name] is its words, the first two lines shown. */
+    pasted: Int? = null,
 ) {
     // the redesign's PhoneGivenTile: what he gives FERB stays a thing, a white tile (it is his) 64 high: a picture its
     // picture, a document its page with its name and size; its × to take it away at the corner
@@ -366,6 +374,10 @@ fun AttachmentChip(
         } else if (thumbnail != null) {
             androidx.compose.foundation.Image(thumbnail, null, Modifier.size(64.dp).clip(RoundedCornerShape(com.ferb.design.PhoneRadius.chip))
                 .semantics { contentDescription = "$name, $detail" }, contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        } else if (link != null) {
+            GivenLinkFace(name, detail, link, reading, onPaper)
+        } else if (pasted != null) {
+            GivenPasteFace(name, detail, onPaper)
         } else {
             Row(
                 Modifier.height(64.dp).then(if (onPaper) Modifier.fillMaxWidth() else Modifier.widthIn(max = 240.dp))
@@ -453,11 +465,7 @@ fun SentThingsBubble(text: String, things: List<SentThing>, modifier: Modifier =
                     }
                 }
             }
-            for (o in others) when {
-                o.link != null -> SentLinkTile(o)
-                o.pasted != null -> SentPasteTile(o)
-                else -> AttachmentChip(o.name, o.detail, onPaper = true)
-            }
+            for (o in others) AttachmentChip(o.name, o.detail, onPaper = true, link = o.link, reading = o.reading, pasted = o.pasted)
             if (text.isNotEmpty()) {
                 PhoneText(text, com.ferb.design.PhoneInk.BODY, Ink.black, lineSpacing = 2f,
                     modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 3.dp))
@@ -467,39 +475,46 @@ fun SentThingsBubble(text: String, things: List<SentThing>, modifier: Modifier =
 }
 
 /**
- * A pasted address in his message (the redesign's PhoneGivenTile `.link`): the site's icon, the page's title and the
- * site, on the paper's grey 64 high; while the Mac reads the page a grey square and bar stand in for the icon and the
- * title (re.given.phone "Pasting a link").
+ * A pasted address (the redesign's PhoneGivenTile `.link`): the site's icon, the page's title and the site, 64 high;
+ * while the Mac reads the page a grey square and bar stand in for the icon and the title, the tile already its final
+ * size (re.given.phone "Pasting a link"). White on the box (at most 250 wide, 236 while read), the paper's grey in his
+ * message (its width).
  */
 @Composable
-private fun SentLinkTile(thing: SentThing) {
+private fun GivenLinkFace(name: String, detail: String, site: String, reading: Boolean, onPaper: Boolean) {
     Row(
-        Modifier.height(64.dp).fillMaxWidth().background(com.ferb.design.PhoneTone.paperFill, RoundedCornerShape(com.ferb.design.PhoneRadius.chip))
-            .padding(horizontal = 12.dp).semantics(mergeDescendants = true) { contentDescription = listOf(thing.name, thing.detail).filter { it.isNotEmpty() }.joinToString(", ") },
+        Modifier.height(64.dp).then(if (onPaper) Modifier.fillMaxWidth() else if (reading) Modifier.width(236.dp) else Modifier.widthIn(max = 250.dp))
+            .background(if (onPaper) com.ferb.design.PhoneTone.paperFill else Ink.white, RoundedCornerShape(com.ferb.design.PhoneRadius.chip))
+            .padding(horizontal = 12.dp).semantics(mergeDescendants = true) { contentDescription = listOf(name, detail).filter { it.isNotEmpty() }.joinToString(", ") },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (thing.reading) Box(Modifier.size(34.dp).background(com.ferb.design.hexColor(0xE6E6E6), RoundedCornerShape(9.dp)))
-        else Favicon(thing.link ?: "", 34.dp)
+        if (reading) Box(Modifier.size(34.dp).background(com.ferb.design.hexColor(0xE6E6E6), RoundedCornerShape(9.dp)))
+        else Favicon(site, 34.dp)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (thing.reading) Box(Modifier.padding(vertical = 3.dp).size(130.dp, 11.dp).background(com.ferb.design.hexColor(0xE6E6E6), CircleShape))
-            else PhoneText(thing.name, com.ferb.design.PhoneInk.LABEL, Ink.black, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            if (thing.detail.isNotEmpty()) PhoneText(thing.detail, com.ferb.design.PhoneInk.CAPTION, com.ferb.design.PhoneTone.onPaperDim, maxLines = 1,
+            if (reading) Box(Modifier.padding(vertical = 3.dp).size(130.dp, 11.dp).background(com.ferb.design.hexColor(0xE6E6E6), CircleShape))
+            else PhoneText(name, com.ferb.design.PhoneInk.LABEL, Ink.black, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (detail.isNotEmpty()) PhoneText(detail, com.ferb.design.PhoneInk.CAPTION, com.ferb.design.PhoneTone.onPaperDim, maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
 }
 
-/** A long paste in his message (the redesign's PhoneGivenTile `.text`): its first two lines and "Pasted text · N lines". */
+/**
+ * A long paste (the redesign's PhoneGivenTile `.text`): its first two lines and "Pasted text · N lines", 64 high; 220
+ * wide on the box, the message's width in his message.
+ */
 @Composable
-private fun SentPasteTile(thing: SentThing) {
+private fun GivenPasteFace(name: String, detail: String, onPaper: Boolean) {
     Column(
-        Modifier.height(64.dp).fillMaxWidth().background(com.ferb.design.PhoneTone.paperFill, RoundedCornerShape(com.ferb.design.PhoneRadius.chip))
-            .padding(horizontal = 12.dp).semantics(mergeDescendants = true) { contentDescription = thing.detail },
+        Modifier.height(64.dp).then(if (onPaper) Modifier.fillMaxWidth() else Modifier.width(220.dp))
+            .background(if (onPaper) com.ferb.design.PhoneTone.paperFill else Ink.white, RoundedCornerShape(com.ferb.design.PhoneRadius.chip))
+            .padding(horizontal = 12.dp).semantics(mergeDescendants = true) { contentDescription = detail },
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
-        PhoneText(thing.name, com.ferb.design.PhoneInk.CAPTION, Ink.black, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        PhoneText(thing.detail, com.ferb.design.PhoneInk.CAPTION, com.ferb.design.PhoneTone.onPaperDim, maxLines = 1)
+        // the words drawn are only their start: a long paste is never laid out whole for two lines
+        PhoneText(name.take(400), com.ferb.design.PhoneInk.CAPTION, Ink.black, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        PhoneText(detail, com.ferb.design.PhoneInk.CAPTION, com.ferb.design.PhoneTone.onPaperDim, maxLines = 1)
     }
 }
 

@@ -206,6 +206,10 @@
     <string name="given_pasted_line">Pasted text · 1 line</string>
     <!-- a pasted address whose page the Mac couldn't read (re.given.phone, PhoneThing .link unread) -->
     <string name="given_link_unread">Couldn’t read the page</string>
+    <!-- the verbs under a result's thing (re.phone.results "A booking"; the Mac lab's refund, comparison and list, PHN-887) -->
+    <string name="result_directions">Directions</string>
+    <string name="result_their_email">Their email</string>
+    <string name="result_copy">Copy</string>
     <plurals name="given_pages">
         <item quantity="one">%1$d page</item>
         <item quantity="other">%1$d pages</item>
