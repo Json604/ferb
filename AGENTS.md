@@ -184,7 +184,9 @@ older FERB build must keep working (STORE-403).
 - **Say where each item comes from.** In any list for the owner, mark what he decided, what an agent found (a bug, an
   undecided case, a proposal) and what is waiting on him; never present an agent's finding or proposal as agreed work.
 - **Show before landing.** Owner-facing wording and screens (the exact text, a picture) are shown to the owner before
-  they land.
+  they land. UI work is shown as a temporary lab he runs (APP-1191): each screen as the redesign lab draws it beside
+  what FERB draws now on the Mac and both phones (or that it is missing), what differs and which older decision it
+  touches, with his choice per item saved in the lab; never as code snippets or loose pictures in chat.
 - **One path for every AI.** A behaviour or cost fix lives where FERB controls every runtime (its tools, the tools it
   offers, its instructions, when runs start and end, the planner's and checker's input), never inside one runtime only
   (ORCH-719, `kb/plans/context.md`).

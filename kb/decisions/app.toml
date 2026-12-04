@@ -5386,3 +5386,13 @@ status = "active"
 words = "[a History page whose What came back was the saved index of a request in parts] why isnt it in full??? whats this half ass reposnes confusing peolpe even more??? who decided this summary in hostory page???"
 words_source = "Owner 2026-12-04, on the Norway request's History page (30 November): its parts cut to a first line, and You asked showing FERB's restated goal."
 rule = "Refines APP-1161 (re.window.request). You asked is his own message as the chat keeps it (the goal FERB restated only when the chat has none); What came back is, for a request in parts, each part's label and whole answer with what wasn't confirmed, as the chat shows them. ORCH-535's index stays the saved answer the planner reads; tasks.list {task_id} carries asked and parts."
+
+[APP-1191]
+title = "UI work is shown to him as a temporary lab: the design, FERB now, what's missing, his choice"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "ok, BUT dont jsut say or show me snippets. another temporary lab would be better for whats now and whats missing etcetc whatever. i can decide better taht way -lets keep in instrcutions htat we'll do UIs this way only"
+words_source = "Owner 2026-12-04, as the lab gaps and the image tool (APP-1189) were about to start."
+rule = "Refines Show before landing (AGENTS.md). For any UI work an agent builds a temporary lab he runs, outside the repo: per item the redesign lab's screen, what FERB draws now on the Mac, Android and iPhone or that it is missing, what differs and any older decision it touches, and his choice per item saved there and read back. Never code snippets or loose pictures in chat."
+untestable = "How work is presented to the owner, not app behaviour."
