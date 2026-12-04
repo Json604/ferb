@@ -279,7 +279,12 @@ struct MemoryBoard: View {
                         }
                     }
                     if review.review.all.count > 1 {
-                        Button(review.review.all[1].label) { Task { await review.answerAll(approve: false) } }
+                        // the Memory page's own words for leaving them all out (the lab; FERB sends the chat's "Keep
+                        // none": e1 8)
+                        let leave = review.review.all[1]
+                        Button(leave.answer == "decline" ? "Leave all out" : leave.label) {
+                            Task { await review.answerAll(approve: false) }
+                        }
                             .buttonStyle(.ferb(.quiet, compact: true))
                             .disabled(review.sendingAll)
                     }

@@ -369,10 +369,13 @@ final class FERBWindowStore: ObservableObject {
         return true
     }
 
-    /// A stopped request carried on from where it was (WN-G7; e1 §6 `task.carry_on`: the same task goes on, its done
-    /// steps not run again). FERB's refusal ("This request has nothing left to do.") shows as the page's problem.
+    /// The chat's one way to carry a stopped request on (`NotchModel.carryOn`, e1 §6 `chat.send {carry_on}`).
+    var carryOnRequest: ((_ taskID: String, _ words: String) -> Void)?
+
+    /// A stopped request carried on from where it was (WN-G7; e1 §6: the same task goes on, its done steps not run
+    /// again), as the chat's Do the rest does: the button's words go as his message, FERB's refusal comes back there.
     func carryOn(_ row: TaskHistoryRow) async {
-        guard await ask("task.carry_on", ["task_id": row.id]) != nil else { return }
+        carryOnRequest?(row.id, "Carry on")
         await loadTasks()
     }
 

@@ -124,12 +124,6 @@ public struct UsedMemory: Equatable {
         self.words = words
         keptAt = WindowTime.parse(used["kept_at"])
     }
-
-    /// The items of an outcome's `used_memory` card (`{"type": "used_memory", "items": [{id, words, origin, kept_at}]}`).
-    static func list(cards: Any?) -> [UsedMemory] {
-        let card = (cards as? [Any] ?? []).compactMap { $0 as? [String: Any] }.first { $0["type"] as? String == "used_memory" }
-        return (card?["items"] as? [Any] ?? []).compactMap(UsedMemory.init)
-    }
 }
 
 /// The part of his own message FERB kept, and the memory it became (WN-G4): the `note` card's `kept` (contract e1 §8).
@@ -207,6 +201,8 @@ public struct TaskHistoryRow: Identifiable, Equatable {
     /// The outcome's cards as the chat got them (e1 §7): the page draws the things they are with the chat's views
     /// (WN-G5); empty when it sent none.
     public let cards: [ResultCard]
+    /// A running request's live line, as FERB shows it now (e1 7, `line`); nil when there is none.
+    public let line: String?
 
     public static func == (a: TaskHistoryRow, b: TaskHistoryRow) -> Bool {
         a.id == b.id && a.goal == b.goal && a.name == b.name && a.status == b.status && a.createdAt == b.createdAt
@@ -215,7 +211,7 @@ public struct TaskHistoryRow: Identifiable, Equatable {
             && a.sites == b.sites && a.thing == b.thing && a.asked == b.asked && a.parts == b.parts
             && a.trail == b.trail && a.usedMemory == b.usedMemory && a.kept == b.kept && a.fix == b.fix
             && a.stopped == b.stopped && a.canCarryOn == b.canCarryOn && a.endedAt == b.endedAt
-            && a.doneWords == b.doneWords && a.cards == b.cards
+            && a.doneWords == b.doneWords && a.cards == b.cards && a.line == b.line
     }
 
     /// The status as the row says it: "working · 2 of 4", "done · 4 of 4".
@@ -247,8 +243,10 @@ public struct TaskHistoryRow: Identifiable, Equatable {
         asked = (row["asked"] as? String).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         parts = (row["parts"] as? [Any] ?? []).compactMap(RequestPart.init)
         trail = (row["trail"] as? [Any] ?? []).compactMap(TrailStepRow.init)
-        // what it had in hand from memory: the outcome's `used_memory` card (e1 §8: a card, not a row field)
-        usedMemory = UsedMemory.list(cards: row["cards"])
+        // e1 §8: the result's `used_memory` card (an older shape sent `used_memory` on the row)
+        let usedCard = (row["cards"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }
+            .first { $0["type"] as? String == "used_memory" }
+        usedMemory = ((usedCard?["items"] as? [Any]) ?? (row["used_memory"] as? [Any] ?? [])).compactMap(UsedMemory.init)
         kept = KeptSpan(cards: row["cards"])
         // a failed request's ways out: the chat's fix; Try again sends his message again (e1 §6)
         fix = Fix(row["fix"])?.buttons(resends: true) ?? []
@@ -257,6 +255,7 @@ public struct TaskHistoryRow: Identifiable, Equatable {
         endedAt = WindowTime.parse(row["ended_at"])
         doneWords = Self.verb(row["cards"])
         cards = ResultCard.list(row["cards"]) ?? []
+        line = (row["line"] as? String).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
     }
 
     /// The past-tense verb an outcome's cards give (e1 §7: FERB has no verb of its own without a model call): a payment

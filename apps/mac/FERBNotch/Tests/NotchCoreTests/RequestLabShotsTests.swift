@@ -28,8 +28,8 @@ final class RequestLabShotsTests: XCTestCase {
     static let weekSites = ["northgrid.example", "lanternkitchen.example"]
     static let tableSteps = ["Find places near the office", "Compare three places near the office", "Check Thursday at 8", "Book it"]
 
-    private func model(_ name: String) -> NotchModel {
-        let model = NotchModel(rpc: ScriptedRPC(), preferences: scratchDefaults("ferb-request-\(name)"))
+    private func model(_ name: String, rpc: ScriptedRPC = ScriptedRPC()) -> NotchModel {
+        let model = NotchModel(rpc: rpc, preferences: scratchDefaults("ferb-request-\(name)"))
         model.onPresentationChange = { _ in }
         model.onBackgroundChange = { _ in }
         model.isNotchDocked = true
@@ -47,7 +47,8 @@ final class RequestLabShotsTests: XCTestCase {
     private func task(_ archive: inout ConversationArchive, _ asked: String, task: String, name: String,
                       checklist: [String]? = nil, states: [String: [String: Any]] = [:],
                       parts: [(String, String, String?)]? = nil, partSteps: [String: [String: Any]] = [:],
-                      plan: Int = 0, finished: Bool = false, headline: String? = nil, minutes: Double = 2) -> UUID {
+                      plan: Int = 0, finished: Bool = false, headline: String? = nil, minutes: Double = 2,
+                      pickingUp: String? = nil) -> UUID {
         let id = UUID()
         archive.begin(id: id, request: asked, sources: [], date: Date().addingTimeInterval(-minutes * 60))
         archive.bind(id: id, taskID: task)
@@ -80,6 +81,7 @@ final class RequestLabShotsTests: XCTestCase {
             if let headline { card["headline"] = headline }
             details["card"] = card
         }
+        if let pickingUp { details["picking_up"] = pickingUp }
         archive.showPlan(id: id, text: "I’ll do this in a few steps.", details: details)
         return id
     }
@@ -145,6 +147,17 @@ final class RequestLabShotsTests: XCTestCase {
         try open(working, "re.request--working")
         try open(working, "re.sites--while-working")
 
+        // re.notch.trouble "Reconnecting": the working slip's line waits for FERB, nothing red (NC-G50)
+        let away = model("away")
+        away.savedConversation = archive
+        away.runningTasks["T1"] = "A table for Thursday"
+        away.stepLive["T1.s1"] = LiveProgress(text: "Comparing three places near the office", startedAt: Date())
+        away.liveSites["T1"] = Array(Self.places.prefix(3))
+        away.watchesConnection = true
+        away.daemonLink.succeeded()
+        away.daemonLink.failed(unreachable: false)
+        try open(away, "re.notch.trouble--reconnecting-while-working")
+
         let asks = model("asks")
         var waiting = ConversationArchive()
         task(&waiting, Self.table, task: "T1", name: "A table for Thursday", checklist: Self.tableSteps,
@@ -202,6 +215,180 @@ final class RequestLabShotsTests: XCTestCase {
         }
     }
 
+    private func settle(_ seconds: Double = 0.3) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+
+    private func index(_ archive: ConversationArchive, _ id: UUID) -> Int { archive.turns.firstIndex { $0.id == id }! }
+
+    // MARK: The trail, links in an answer (RQ-G4, RQ-G5)
+
+    func testTrailAndLinksInAnAnswer() throws {
+        let rpc = ScriptedRPC()
+        rpc.replies["tasks.list"] = ["tasks": [["task_id": "T1", "trail_sites": [
+            ["site": "tablemap.example", "took": "Found eleven places within ten minutes of the office"],
+            ["site": "cityeats.example", "took": "Three had a table for four at 8"],
+            ["site": "reviews.example", "took": "Lantern Kitchen was rated best for groups"],
+            ["site": "lanternkitchen.example", "title": "Book a table · Lantern Kitchen", "took": "Booked here, under your name",
+             "chosen": true]]]]]
+        let trail = model("trail", rpc: rpc)
+        var archive = ConversationArchive()
+        let turn = task(&archive, Self.table, task: "T1", name: "A table for Thursday", checklist: Self.tableSteps)
+        archive.finish(id: turn, answer: "Booked: Lantern Kitchen, Thursday at 8:00 PM, a table for four under your name.",
+                       status: "done", artifacts: [])
+        setCards(&archive, turn, links(Self.places))
+        trail.savedConversation = archive
+        trail.toggleTrail(archive.turns[index(archive, turn)])
+        settle()
+        try open(trail, "re.sites--the-trail,-opened")
+
+        let answer = model("in-an-answer")
+        var asked = ConversationArchive()
+        let found = task(&asked, Self.table, task: "T3", name: "A table for Thursday", checklist: ["Look for a table"])
+        asked.finish(id: found, answer: "Three places had a table. I booked Lantern Kitchen; the other two are here if you’d rather.\n\n- https://harbourroom.example/book\n- https://oldmill.example/tables",
+                     status: "done", artifacts: [])
+        setCards(&asked, found, [ResultCard(["type": "link", "host": "harbourroom.example", "title": "The Harbour Room"])!,
+                                 ResultCard(["type": "link", "host": "oldmill.example", "title": "Old Mill"])!])
+        answer.savedConversation = asked
+        try open(answer, "re.sites--in-an-answer")
+    }
+
+    // MARK: Changing it, stopping it, picking it up (RQ-G13, RQ-G14, RQ-G23)
+
+    func testSteerStopAndPickingUp() throws {
+        let steered = model("steer")
+        var archive = ConversationArchive()
+        task(&archive, Self.week, task: "T2", name: "Get the week ready", parts: [
+            ("Monday’s brief", "done", "Ready: three decisions, nothing else needs you"),
+            ("The electricity bill", "working", nil), ("The supplier call", "working", nil),
+            ("Sam, about the venue", "waiting", nil)], minutes: 3)
+        let change = UUID()
+        archive.begin(id: change, request: "Make the supplier call Wednesday, not Tuesday.", sources: [],
+                      date: Date().addingTimeInterval(-30))
+        archive.turns[index(archive, change)].requestID = "r-steer"
+        XCTAssertTrue(archive.steer(taskID: "T2", requestID: "r-steer", said: nil))
+        steered.savedConversation = archive
+        steered.runningTasks["T2"] = "Get the week ready"
+        steered.liveSites["T2"] = ["northgrid.example"]
+        steered.stepLive["T2.s1"] = LiveProgress(text: "Opening Northgrid’s payment page", startedAt: Date())
+        steered.stepLive["T2.s2"] = LiveProgress(text: "Finding a time on Wednesday instead", startedAt: Date())
+        try open(steered, "re.notch.steer--taken-in")
+
+        let stopped = model("stopped")
+        var halted = ConversationArchive()
+        let week = task(&halted, Self.week, task: "T2", name: "Get the week ready", parts: [
+            ("Monday’s brief", "done", "Ready: three decisions, nothing else needs you"),
+            ("The electricity bill", "stopped", nil), ("The supplier call", "stopped", nil),
+            ("Sam, about the venue", "stopped", nil)], finished: true)
+        halted.finish(id: week, answer: "Stopped.", status: "stopped", artifacts: [])
+        setCards(&halted, week, links(["northgrid.example"]))
+        halted.turns[index(halted, week)].answerEntryID = "e-week"
+        stopped.savedConversation = halted
+        try open(stopped, "re.notch.stop--stopped")
+
+        let picking = model("picking-up")
+        var again = ConversationArchive()
+        task(&again, "Carry on with the venue notes.", task: "T5", name: "Venue notes", checklist: ["Read the notes", "Write them up"],
+             states: ["s0": ["status": "running"]], pickingUp: "Picking up “Venue notes” from yesterday.")
+        picking.savedConversation = again
+        picking.runningTasks["T5"] = "Venue notes"
+        picking.stepLive["T5.s0"] = LiveProgress(text: "Reading the venue notes", startedAt: Date())
+        try open(picking, "re.notch.slip--picking-up")
+    }
+
+    // MARK: A long day (RQ-G21)
+
+    func testALongDay() throws {
+        let day = model("long-day")
+        var archive = ConversationArchive()
+        // the whole day stays today when the test runs soon after midnight (their order is what counts)
+        let sinceMidnight = Date().timeIntervalSince(Calendar.current.startOfDay(for: Date())) / 60
+        let scale = min(1, max(sinceMidnight - 0.2, 0.05) / 310)
+        let earlier: [(String, String, String)] = [
+            ("Morning brief", "What’s on today?", "Three decisions today; the lease by Friday"),
+            ("A table for Thursday", Self.table, "Lantern Kitchen, Thursday at 8, a table for four"),
+            ("The lease", "Read the lease and tell me what to sign.", "Sign pages 3 and 7 by Friday"),
+            ("A reply to Maya", "Reply to Maya that Tuesday works.", "Sent to Maya: Tuesday works"),
+            ("Printer ink", "Order printer ink.", "Ordered: two black cartridges, arriving Monday"),
+            ("The parking permit", "Renew the parking permit.", "Renewed until next December")]
+        for (offset, item) in earlier.enumerated() {
+            let id = task(&archive, item.1, task: "E\(offset)", name: item.0, checklist: ["Do it"], minutes: Double(300 - offset * 20) * scale)
+            archive.finish(id: id, answer: item.2, status: "done", artifacts: [])
+            if offset == 1 { setCards(&archive, id, links(Array(Self.places.prefix(3)))) }
+        }
+        for (offset, item) in [("Venue notes", "Write up the venue notes.", "The venue notes are in Notes"),
+                               ("Sam", "Tell Sam about the venue.", "Sent to Sam: Lantern Kitchen, Thursday at 8"),
+                               ("The invoices", "Collect this week’s invoices.", "The mail account needs to be reconnected before FERB can read the invoices. Nothing was moved.")].enumerated() {
+            let id = task(&archive, item.1, task: "L\(offset)", name: item.0, checklist: ["Do it"], minutes: Double(40 - offset * 10) * scale)
+            archive.finish(id: id, answer: item.2, status: offset == 2 ? "failed" : "done", artifacts: [])
+        }
+        day.savedConversation = archive
+        XCTAssertEqual(day.earlierToday.requests, 6)
+        try open(day, "re.notch.finished--a-long-day")
+        // every request before the newest folds to what it came to; a click opens one with his words in it
+        let short = model("short-day")
+        var three = ConversationArchive()
+        three.turns = Array(archive.turns.suffix(4))
+        short.savedConversation = three
+        XCTAssertEqual(short.earlierToday.requests, 0)
+        try open(short, "re.notch.finished--folded")
+        short.expandedText.toggle(ExpansionState.key(turn: three.turns[1].id, item: "slip"))
+        try open(short, "re.notch.finished--one-opened")
+    }
+
+    // MARK: Memory used (RQ-G25)
+
+    func testMemoryUsed() throws {
+        let words = "keep morning briefs short, with decisions first"
+        for (name, state) in [("used", nil), ("corrected", "corrected"), ("forgotten", "forgotten")] as [(String, String?)] {
+            let used = model("used-" + name)
+            var chat = ConversationArchive()
+            let id = UUID()
+            chat.begin(id: id, request: "Morning brief", sources: [], date: Date().addingTimeInterval(-60))
+            chat.finish(id: id, answer: "Decide today: sign the lease by 5, and pick Tuesday or Wednesday for the supplier.\n\nNothing else needs you.",
+                        status: "done", artifacts: [])
+            chat.turns[index(chat, id)].usedMemory = [AnswerMemory(id: "m-1", words: state == "corrected"
+                ? "keep morning briefs to three lines, decisions first" : words, state: state)]
+            used.savedConversation = chat
+            try open(used, "re.memory.used--" + name)
+        }
+        let model = model("used-pieces")
+        // e1 §8: a memory that isn't his own words is never said back as "you said"
+        try piece(UsedMemoryLine(use: AnswerMemory(id: "m-2", words: "the office is on Curtain Road", origin: "inferred"),
+                                 model: model), "re.memory.used--not-his-words")
+        try piece(UsedMemoryLine(use: AnswerMemory(id: "m-1", words: words), model: model,
+                                 editing: "Keep morning briefs short, with decisions first."), "re.memory.used--changing-it")
+        try piece(UsedMemoryLine(use: AnswerMemory(id: "m-1", words: words), model: model, forgetting: [
+            "“Keep morning briefs short, with decisions first.”", "Its earlier wording, from Tuesday",
+            "Where it came from: your message on Tuesday at 8:14 AM"]), "re.memory.used--forgetting")
+    }
+
+    // MARK: History's days (NC-G16)
+
+    func testHistoryDays() throws {
+        let rpc = ScriptedRPC()
+        let calendar = Calendar.current
+        let days = (1...3).map { calendar.date(byAdding: .day, value: -$0, to: calendar.startOfDay(for: Date()))! }
+        rpc.replies["chat.history.days"] = ["days": days.map { HistoryEntry.day($0) }]
+        rpc.replies["tasks.list"] = ["tasks": [
+            ["task_id": "H1", "name": "A table for Thursday", "status": "done", "answer": "Booked Lantern Kitchen.",
+             "sites": ["tablemap.example", "lanternkitchen.example"]],
+            ["task_id": "H2", "name": "The lease", "status": "needs_user", "answer": ""],
+            ["task_id": "H3", "name": "A reply to Maya", "status": "done", "answer": "Sent."],
+            ["task_id": "H4", "name": "Printer ink", "status": "failed", "answer": "The shop’s checkout didn’t load.",
+             "sites": ["inkshop.example"]],
+            ["task_id": "H5", "name": "The parking permit", "status": "done", "answer": "Renewed."]], "more": false]
+        let history = model("history", rpc: rpc)
+        history.chatStore.store = .daemon
+        history.historyDays = days
+        history.showingHistory = true
+        for day in days { history.loadDaySummary(day) }
+        settle()
+        try open(history, "re.notch.days--history")
+        history.showingHistory = false
+        history.selectDay(days[0])
+        settle()
+        try open(history, "re.notch.days--a-day")
+    }
+
     // MARK: A request in parts
 
     func testARequestInParts() throws {
@@ -243,6 +430,16 @@ final class RequestLabShotsTests: XCTestCase {
         setCards(&ended, turn, links(Self.weekSites))
         done.savedConversation = ended
         try open(done, "re.notch.parts--all-done")
+        // RS-G38: a thing FERB's records tie to one part (`part`, e1 7) shows under that part, the rest after the parts
+        let paidPart = model("parts-done-paid")
+        var paid = ended
+        if let index = paid.turns.firstIndex(where: { $0.id == turn }) {
+            paid.turns[index].cards = (paid.turns[index].cards ?? []) + [ResultCard([
+                "type": "payment", "part": "p1", "merchant": "Northgrid", "site": "northgrid.example", "amount": "$84.20",
+                "line": "Paid Northgrid $84.20"])].compactMap { $0 }
+        }
+        paidPart.savedConversation = paid
+        try open(paidPart, "re.notch.parts--all-done-a-part's-thing")
 
         let many = model("parts-many")
         var lots = ConversationArchive()

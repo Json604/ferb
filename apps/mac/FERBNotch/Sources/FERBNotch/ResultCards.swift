@@ -19,6 +19,16 @@ extension EnvironmentValues {
     }
 }
 
+/// A request stopped part-way, carried on from its thing (re.thing.failed "Stopped by you": "Finish it" on what was left
+/// half done); nil: no thing offers it (the slip's foot offers Do the rest).
+private struct FinishStoppedKey: EnvironmentKey { static let defaultValue: (() -> Void)? = nil }
+extension EnvironmentValues {
+    var finishStopped: (() -> Void)? {
+        get { self[FinishStoppedKey.self] }
+        set { self[FinishStoppedKey.self] = newValue }
+    }
+}
+
 /// The things a turn came to, under FERB's text (APP-1192, re.thing.family): one anatomy each, several divided by
 /// hairlines with no box of their own, then the sites. Several files are one thing. Outside a request's slip (a plain
 /// answer that set a reminder) they sit on the card surface a slip has.
@@ -789,6 +799,7 @@ extension NotchModel {
             do {
                 _ = try await rpc.call("memory.edit", params: ["id": itemID, "content": text])
                 conversation.settleNote(itemID: itemID, text: text)
+                conversation.settleMemoryUse(itemID: itemID, words: text)
                 saveConversation()
                 done(true)
             } catch {
@@ -832,6 +843,7 @@ extension NotchModel {
             do {
                 _ = try await rpc.call("memory.forget", params: ["id": itemID, "confirm": true])
                 conversation.settleNote(itemID: itemID, forgotten: true)
+                conversation.settleMemoryUse(itemID: itemID, forgotten: true)
                 saveConversation()
                 done(true)
             } catch {

@@ -261,7 +261,7 @@ struct RequestPlacePage: View {
         let item = notch?.taskItems.first { $0.backendID == row.id }
         let status = item.map { ["needs_user", "paused"].contains($0.status) ? $0.status : row.status } ?? row.status
         let line = status == "needs_user" || status == "paused" ? PlaceRequest.statusLine(status)
-            : item?.currentLine ?? PlaceRequest.statusLine(status)
+            : item.flatMap { $0.activity.isEmpty ? nil : $0.currentLine } ?? row.line ?? PlaceRequest.statusLine(status)
         return VStack(alignment: .leading, spacing: Space.m) {
             HStack(spacing: Space.s) {
                 if status == "needs_user" {

@@ -117,6 +117,42 @@ extension NotchModel {
             ?? turn.backendTaskID.flatMap { liveSiteTitles[$0]?[host] }
     }
 
+    /// RQ-G4 (re.sites "The trail, opened"): the trail in place of the slip's foot, read from FERB's records each time
+    /// it opens (e1 §3); closing it shows the foot again.
+    func toggleTrail(_ turn: ConversationTurn) {
+        let key = ExpansionState.key(turn: turn.id, item: "trail")
+        let opening = !expandedText.isOpen(key)
+        toggleExpanded(key, target: TranscriptTarget.answer(turn: turn.id))
+        guard opening, let task = turn.backendTaskID else { return }
+        Task { [weak self] in
+            guard let self, let reply = try? await self.rpc.call("tasks.list", params: ["task_id": task, "trail": true]),
+                  let sites = TrailSite.list(reply, taskID: task) else { return }
+            self.trails[task] = sites
+        }
+    }
+
+    /// RQ-G14 (re.notch.stop, e1 §6): Do the rest carries the stopped request on in place, the button's words as his
+    /// message.
+    func doTheRest(_ turn: ConversationTurn) {
+        guard let task = turn.backendTaskID else { return }
+        carryOn(taskID: task, words: "Do the rest")
+    }
+
+    /// RQ-G21: the requests folded under "N earlier today" on today's chat (shown folded once the line opens).
+    var earlierToday: (ids: [UUID], requests: Int) {
+        guard viewingToday, !inTemporaryChat else { return ([], 0) }
+        return EarlierToday.folded(visibleEntries)
+    }
+
+    /// RQ-G21 (re.notch.finished "Folded"): a request that ended folds to what it came to once another follows it;
+    /// the newest stays as it came.
+    func foldsToOutcome(_ turn: ConversationTurn) -> Bool {
+        guard !inTemporaryChat, NotchModel.isSlip(turn), EarlierToday.ended.contains(turn.status) else { return false }
+        return EarlierToday.newestTurn(visibleEntries) != turn.id
+    }
+
+    static let earlierTodayKey = "earlier-today"
+
     func slipSites(_ turn: ConversationTurn) -> [String] {
         var seen = Set<String>()
         let fromCards = LinkCardsRow.sites((turn.receiptCards ?? []) + (turn.cards ?? [])).all
@@ -163,17 +199,87 @@ struct RequestSlip: View {
     let turn: ConversationTurn
     let answeredBelow: Bool
     var hidden: Set<String> = []
+    /// RQ-G21: an earlier request of a long day: folded to what it came to, his words inside it once it opens.
+    var folded = false
     @ObservedObject var model: NotchModel
 
+    private var openKey: String { ExpansionState.key(turn: turn.id, item: "slip") }
+
     var body: some View {
+        if folded && !model.expandedText.isOpen(openKey) && turn.card == nil && turn.status != "failed" {
+            foldedSlip
+        } else {
+            slip
+                .contentShape(Rectangle())
+                .onTapGesture { if folded && !model.expandedText.isOpen(openKey) { open() } }
+        }
+    }
+
+    private func open() {
+        model.toggleExpanded(openKey, target: TranscriptTarget.answer(turn: turn.id))
+    }
+
+    /// re.notch.finished "Folded": its outcome in one line, the sites it used at the line's right; a click opens it.
+    private var foldedSlip: some View {
+        let line = turn.visibleAnswer.split(whereSeparator: \.isNewline).first.map(String.init)?
+            .trimmingCharacters(in: .whitespaces) ?? ""
+        let shown = (try? AttributedString(markdown: line)).map { String($0.characters) } ?? line
+        let sites = model.slipSites(turn)
+        return SlipCard(title: NotchModel.slipTitle(turn), tint: model.slipTint(model.slipMark(turn)), progress: nil) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                Text(shown.isEmpty ? TaskListView.words(turn.status, answer: nil) : shown).ink(.note)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if !sites.isEmpty { FaviconStack(sites, size: 14, shown: 3).fixedSize() }
+            }
+        } foot: { EmptyView() }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: open)
+        .pointingHand()
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// A waiting slip with nothing else in it (no words, steps, things or sites) keeps its waiting line: an empty box
+    /// says less than the line does.
+    private var slipIsEmptyWithout: Bool {
+        !turn.firstReplySays && turn.checklist == nil && turn.card == nil && (turn.receiptCards ?? []).isEmpty
+            && model.slipSites(turn).isEmpty
+    }
+
+    /// Whether the slip's step lines are drawn with a step waiting for him, which shows its question's reason.
+    private func stepLineSaysReason(stepsEnded: Bool, checklistKey: String) -> Bool {
+        guard let checklist = turn.checklist, turn.card == nil, !stepsEnded,
+              !model.expandedText.isOpen(checklistKey) else { return false }
+        return StepChecklistView.lines(checklist, live: true, model: model).contains { $0.kind == .needsYou }
+    }
+
+    private var slip: some View {
         let mark = model.slipMark(turn)
         let checklistKey = ExpansionState.key(turn: turn.id, item: "checklist")
         let stepsEnded = turn.card == nil && turn.checklist.map { list in
             list.finished || !model.slipLive(turn) && !["working", "needs_user"].contains(turn.status)
         } == true
-        SlipCard(title: NotchModel.slipTitle(turn), tint: model.slipTint(mark), progress: model.slipProgress(turn)) {
-            // waiting on its question: one dim line saying what it waits for, under the head (re.ask.*, QU-G28)
-            if let waits = model.slipQuestions(turn).first?.slipLine {
+        let trailKey = ExpansionState.key(turn: turn.id, item: "trail")
+        let trail = model.expandedText.isOpen(trailKey) ? turn.backendTaskID.flatMap { model.trails[$0] } : nil
+        // re.notch.trouble "Reconnecting": a request at work while FERB isn't answering says it waits for FERB, in its
+        // working line, never that it failed (NC-G50)
+        // (a message FERB hasn't had yet waits in his bubble instead: "Sends when FERB is back")
+        let waitsForFERB = model.slipLive(turn) && model.connectionTroubleLine != nil
+            && !model.sendingTurns.contains(turn.id)
+        let stepLinesShown = turn.checklist != nil && turn.card == nil && !stepsEnded && !model.expandedText.isOpen(checklistKey)
+        return SlipCard(title: NotchModel.slipTitle(turn), tint: model.slipTint(mark), progress: model.slipProgress(turn)) {
+            // re.notch.finished "One opened": his words in blue at its head, once an earlier request opens
+            if folded && model.expandedText.isOpen(openKey) { SlipSaid(said: turn.request) }
+            // re.notch.steer: a change he sent while it ran, in his blue, where it landed
+            ForEach(Array((turn.steers ?? []).enumerated()), id: \.offset) { _, said in
+                SlipSaid(said: said, saidAs: "You changed it:")
+            }
+            // waiting on its question: one dim line saying what it waits for (re.ask.*, QU-G28), only where nothing
+            // else says it: not for the question on the composer (its why is right below) nor when the slip's step
+            // line already gives its reason (the owner, 2026-12-04: "remove if its redundant")
+            if let question = model.slipQuestions(turn).first, let waits = question.slipLine,
+               slipIsEmptyWithout || (model.dockedQuestion?.id != question.id
+                                      && !stepLineSaysReason(stepsEnded: stepsEnded, checklistKey: checklistKey)) {
                 Text(waits).ink(.note, .dim).fixedSize(horizontal: false, vertical: true).transition(.arrive)
             }
             FirstReplyView(turn: turn, model: model)
@@ -191,14 +297,17 @@ struct RequestSlip: View {
                 } else if !stepsEnded {
                     // re.request: while it works, the step at work in code's words (APP-1159); while it waits, the
                     // question's own words; the bottom line carries "1 of 4", the foot opens every step once it ends
-                    SlipStepLines(checklist: checklist, turn: turn, questions: model.slipQuestions(turn), model: model)
+                    SlipStepLines(checklist: checklist, turn: turn, questions: model.slipQuestions(turn),
+                                  waitsForFERB: waitsForFERB, model: model)
                 }
             }
             if let card = turn.card {
-                TurnCardView(card: card, turn: turn, model: model)
-                if let cards = turn.cards {
-                    ResultCardsView(cards: CardBoxes.shown(cards, hiding: hidden), turnID: turn.id, model: model,
-                                    keptAtBubble: turn.taskGoal == nil)
+                let things = CardBoxes.shown(turn.cards ?? [], hiding: hidden)
+                TurnCardView(card: card, turn: turn, model: model, things: things)
+                // RS-G38: a thing tied to one part shows under that part; the rest after the parts
+                let rest = things.filter { !TurnCardView.placed($0, in: card) }
+                if turn.cards != nil {
+                    ResultCardsView(cards: rest, turnID: turn.id, model: model, keptAtBubble: turn.taskGoal == nil)
                 }
             }
             ForEach(Array((turn.parts ?? []).enumerated()), id: \.offset) { _, part in    // parts saved before cards
@@ -217,24 +326,71 @@ struct RequestSlip: View {
             }
             // The turn's one live line, last in its body (APP-1153): a connection line, a hand-off's planning line, the
             // task's own line where no part or step says it (APP-1159)
-            if let live = turn.shownLiveLine {
+            if waitsForFERB {
+                if !stepLinesShown { LiveLine(SlipStepLines.waitingForFERB).transition(.arrive) }
+            } else if let live = turn.shownLiveLine {
                 SlipLiveLine(turn: turn, live: live, model: model)
             }
         } foot: {
-            // re.sites, re.request: the sites' own icons and "N sites" at the left (gathering while it works), "N steps ›"
-            // at the right once it ended. No Stop on the card (APP-1180), and no empty bar when there is neither (the
-            // owner, 2026-12-04: "what is this empty space???")
-            let sites = model.slipSites(turn)
-            let steps = stepsLine(checklistKey, ended: stepsEnded)
-            if !sites.isEmpty || steps != nil {
-                SlipFoot(steps: steps) {
-                    if !sites.isEmpty { SlipSites(sites: sites, title: model.slipSiteTitle(turn, sites[0]), model: model) }
-                } trailing: { EmptyView() }
+            if let trail {
+                // re.sites "The trail, opened": each site, what FERB took from it, the one it chose; then Hide the trail
+                VStack(alignment: .leading, spacing: Space.s) {
+                    Hairline().padding(.vertical, 2)
+                    VStack(spacing: 0) {
+                        ForEach(Array(trail.enumerated()), id: \.offset) { _, site in
+                            TrailRow(site.site, took: site.line, chosen: site.chosen)
+                        }
+                    }
+                    HStack {
+                        Spacer()
+                        Button("Hide the trail") { model.toggleTrail(turn) }.buttonStyle(.ferb(.quiet, compact: true))
+                    }
+                }
+            } else {
+                // re.sites, re.request: the sites' own icons and "N sites" at the left (gathering while it works), "N
+                // steps ›" at the right once it ended. No Stop on the card (APP-1180), and no empty bar when there is
+                // neither (the owner, 2026-12-04: "what is this empty space???"). A stopped request offers Do the rest
+                // at its right (re.notch.stop).
+                // a site the answer already shows as a link (RQ-G5) isn't said again at the foot
+                let linked = Set(AnswerLinks.split(turn.visibleAnswer,
+                                                   titles: AnswerLinks.titles((turn.receiptCards ?? []) + (turn.cards ?? [])))
+                                    .chips.map(\.host))
+                let sites = model.slipSites(turn).filter { !linked.contains($0) }
+                let steps = stepsLine(checklistKey, ended: stepsEnded)
+                // e1 §6: offered on a request that ended stopped part-way; FERB refuses the send when it can't
+                // (a thing left half done offers it on itself instead, as "Finish it": re.thing.failed)
+                let rest = stoppedPartWay && !finishesOnThing
+                if !sites.isEmpty || steps != nil || rest {
+                    SlipFoot(steps: steps) {
+                        if !sites.isEmpty {
+                            SlipSites(sites: sites, title: model.slipSiteTitle(turn, sites[0]), model: model,
+                                      openTrail: turn.backendTaskID == nil ? nil : { model.toggleTrail(turn) })
+                        }
+                    } trailing: {
+                        if rest {
+                            Button("Do the rest") { model.doTheRest(turn) }.buttonStyle(.ferb(.quiet, compact: true))
+                        }
+                    }
+                }
             }
         }
         .environment(\.inSlip, true)
+        .environment(\.finishStopped, stoppedPartWay && finishesOnThing
+                     ? { if let task = turn.backendTaskID { model.carryOn(taskID: task, words: "Finish it") } } : nil)
         .modifier(SlipReply(turn: turn, model: model))
         .modifier(WaitingSlipTap(question: model.slipQuestions(turn).first?.id, model: model))
+    }
+
+    /// e1 §6: a request that ended stopped part-way can be carried on (FERB refuses the send when it can't, and says
+    /// why). (A request done with parts not done offers each part's own way out, as the lab draws it: re.thing.partial.)
+    private var stoppedPartWay: Bool {
+        (model.slipMark(turn) == .stopped || turn.status == "cancelled") && turn.backendTaskID != nil
+            && !model.inTemporaryChat
+    }
+
+    /// A thing it came to was left half done (files partly moved): that thing carries the way to finish.
+    private var finishesOnThing: Bool {
+        ((turn.receiptCards ?? []) + (turn.cards ?? [])).contains(where: MovesThing.partly)
     }
 
     /// “4 steps ›” once the request ended (re.request, re.notch.parts): opens every step in place (APP-894). A request in
@@ -292,7 +448,11 @@ private struct SlipStepLines: View {
     let checklist: StepChecklist
     let turn: ConversationTurn
     var questions: [DaemonApproval] = []
+    /// FERB isn't answering: the step at work says it waits for FERB (re.notch.trouble, "Reconnecting").
+    var waitsForFERB = false
     @ObservedObject var model: NotchModel
+
+    static let waitingForFERB = "Waiting for FERB to reconnect"
 
     var body: some View {
         // re.request: working, only the live line; waiting for him, the question's own words (it is answered on the
@@ -303,7 +463,7 @@ private struct SlipStepLines: View {
             ForEach(lines) { line in
                 HStack(spacing: Space.s) {
                     if line.isRunning {
-                        LiveLine(line.words ?? line.step.label)
+                        LiveLine(waitsForFERB ? Self.waitingForFERB : line.words ?? line.step.label)
                     } else {
                         Text(questions.first?.visibleReason ?? line.words ?? line.step.label)
                             .ink(.note, .dim).fixedSize(horizontal: false, vertical: true)
@@ -353,11 +513,13 @@ struct SlipSites: View {
     /// The one site's page name (the lab's SiteChip); nil: its host.
     var title: String? = nil
     @ObservedObject var model: NotchModel
+    /// RQ-G4: a click opens the request's trail in place (re.sites); nil: the one site, or the list of all.
+    var openTrail: (() -> Void)? = nil
     @State private var listOpen = false
 
     var body: some View {
         Button {
-            if sites.count == 1 { _ = model.openSite(sites[0]) } else { listOpen = true }
+            if let openTrail { openTrail() } else if sites.count == 1 { _ = model.openSite(sites[0]) } else { listOpen = true }
         } label: {
             HStack(spacing: Space.s) {
                 FaviconStack(sites, size: 14).fixedSize()
@@ -372,5 +534,18 @@ struct SlipSites: View {
             VisitedSitesList(sites: sites, model: model)
         }
         .onChange(of: model.expanded) { _, visible in if !visible { listOpen = false } }
+    }
+}
+
+/// His own words inside a slip, in his blue (the lab's RSlip `said`): a change he sent while it ran ("You changed it:"),
+/// or what he asked, once an earlier request of the day opens.
+struct SlipSaid: View {
+    let said: String
+    var saidAs: String? = nil
+
+    var body: some View {
+        (Text(saidAs.map { $0 + " " } ?? "").foregroundColor(Tone.textFaint) + Text("“\(said)”").foregroundColor(Lamp.blue))
+            .font(Ink.note.font).fixedSize(horizontal: false, vertical: true)
+            .transition(.arrive)
     }
 }

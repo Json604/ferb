@@ -496,10 +496,10 @@ extension AppWindowPresentation {
               code: "NSOpenPanel()"),
         .init(name: "Settings → About → Advanced → Export a diagnostic file → Export…", mechanism: .opening,
               file: "SettingsAbout.swift", code: "NSSavePanel()"),
-        .init(name: "A long answer's Save as a file (its reader and its slip)", mechanism: .opening,
-              file: "LongAnswer.swift", code: "NSSavePanel()"),
-        .init(name: "A picture's Save (a picture FERB gave back)", mechanism: .opening,
-              file: "ResultThingsFiles.swift", code: "NSSavePanel()"),
+        .init(name: "A long answer's Save as a file (re.thing.answers)", mechanism: .opening, file: "LongAnswer.swift",
+              code: "NSSavePanel()"),
+        .init(name: "A file FERB made → Save (re.thing.files)", mechanism: .opening, file: "ResultThingsFiles.swift",
+              code: "NSSavePanel()"),
         // Quick Look and the update window
         .init(name: "Quick Look of an artifact", mechanism: .opening, file: "PanelCoordinator.swift",
               code: "QLPreviewPanel.shared()"),
@@ -546,7 +546,8 @@ extension AppWindowPresentation {
               code: ".popover("),
         .init(name: "An enlarged picture: a payment page or a task's live preview (APP-889, APP-890)",
               mechanism: .withParent, file: "VisualComponents.swift", code: ".popover("),
-        // (A question's basis shows in place on hover or click since QU-G29: its info popover is gone.)
+        .init(name: "A request slip's sites, listed under their icons (re.sites)", mechanism: .withParent,
+              file: "RequestSlip.swift", code: ".popover("),
     ]
     // What counts as a presenter in the sources is listed by the build's scan (Tools/SettingsKeyScan, SourcePresenters).
 }

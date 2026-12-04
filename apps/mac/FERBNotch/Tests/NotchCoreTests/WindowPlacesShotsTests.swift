@@ -68,7 +68,7 @@ final class WindowPlacesShotsTests: XCTestCase {
         rpc.replies["notices.list"] = ["notices": notices]
         rpc.replies["memory.review"] = review
         // WN-G9: when he stopped everything and what it stopped (contract/requests/window.md)
-        rpc.replies["ping"] = stopped ? ["stopped": true, "stopped_at": iso(at(11, 20)), "stopped_tasks": 2, "stopped_questions": 1]
+        rpc.replies["ping"] = stopped ? ["stopped": true, "stopped_at": iso(at(11, 20)), "stopped_tasks": 2]
             : ["stopped": false]
         rpc.replies["settings.get"] = ["values": settings]
         rpc.replies["notifications.categories"] = ["categories": [String: Bool]()]
@@ -626,13 +626,13 @@ final class WindowPlacesShotsTests: XCTestCase {
             "count": 3, "source": "chatgpt",
             "parts": [["part": "imported", "title": "Brought in from ChatGPT", "hint": "Tick what’s right; the rest are left out.",
                        "groups": [["title": "", "items": [
-                           ["id": "i1", "text": "Lives in Hackney, London.", "note": "From 4 chats"],
-                           ["id": "i2", "text": "Has a sister called Maya.", "note": "From 3 chats"],
-                           ["id": "i3", "text": "Is learning Portuguese.", "note": "From 1 chat in 2024"]]]],
+                           ["id": "i1", "text": "Lives in Hackney, London.", "note": "Last said 9 October", "chats": 4],
+                           ["id": "i2", "text": "Has a sister called Maya.", "note": "Last said 2 September", "chats": 3],
+                           ["id": "i3", "text": "Is learning Portuguese.", "note": "Last said in 2024", "chats": 1]]]],
                        "answers": [["answer": "approve", "label": "Keep"], ["answer": "decline", "label": "Leave out"]],
                        "all": [["answer": "approve", "label": "Keep all"], ["answer": "decline", "label": "Leave all out"]]]],
-            // the lab's words for the whole list, as FERB sends them (contract e1 §8, WN-G28)
-            "all": [["answer": "approve", "label": "Keep {n}"], ["answer": "decline", "label": "Leave all out"]],
+            // the words for the whole list as FERB sends them (contract e1 §8, WN-G28); the page says its own "Leave all out"
+            "all": [["answer": "approve", "label": "Keep 3"], ["answer": "decline", "label": "Keep none"]],
             "some": "Keep {n}",
         ]) { _, b in b }
         world = await memoryWorld("memory-review", review: review)
