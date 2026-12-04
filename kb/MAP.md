@@ -19,7 +19,7 @@ Before editing a file: `tools/kb/run kb show <file>`. Work: `tools/kb/run kb nex
 | prompts | Prompts and abilities | `engine/runtime/orchestrator/prompts`, `engine/runtime/abilities` | 89 | 3 | 12 |
 | release | Packaging and release | `scripts`, `assets`, `site`, `pyproject.toml`, `uv.lock`, `.python-version` | 37 | 9 | 7 |
 | runtimes | Model runtimes | `ferb/runtimes`, `package.json`, `package-lock.json` | 92 | 7 | 13 |
-| storage | Storage | `engine/runtime/store` | 37 | 4 | 4 |
+| storage | Storage | `engine/runtime/store` | 38 | 4 | 4 |
 | tests | Tests | `tests`, `engine/trials` | 21 | 9 | 0 |
 | voice | Voice | `ferb/voice` | 3 | 0 | 0 |
 

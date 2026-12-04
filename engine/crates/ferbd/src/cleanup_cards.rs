@@ -172,6 +172,11 @@ pub fn apply(
             stop,
             say: &|line: &str| (said.borrow_mut())(line),
             free: &ferb_store::disk_free,
+            // decision: STORE-433 — one JSON line per count, between the said lines; the result line stays last
+            progress: &|p| {
+                (said.borrow_mut())(&ferb_py::json::dumps(&serde_json::json!({
+                    "step": p.step, "table": p.table, "done": p.done, "total": p.total})))
+            },
         },
     )
     .map_err(fail)

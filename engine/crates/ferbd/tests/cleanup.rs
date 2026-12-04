@@ -73,5 +73,28 @@ fn the_cleanup_previews_refuses_a_stale_ok_and_runs_with_the_right_one() {
         .collect();
     assert!(!journaled.is_empty(), "the run is journaled: {done}");
     assert!(!said.borrow().is_empty());
+    // decision: STORE-433 — each step's count is said as a JSON line: the rollup's step ends with all its rows
+    let counts: Vec<Value> = said
+        .borrow()
+        .iter()
+        .filter(|l| l.starts_with("{\"step\": "))
+        .map(|l| serde_json::from_str(l).expect("a JSON line"))
+        .collect();
+    let steps = plan["steps"].as_array().unwrap();
+    assert!(!counts.is_empty(), "{:?}", said.borrow());
+    for c in &counts {
+        let step = &steps[c["step"].as_u64().unwrap() as usize];
+        assert_eq!(c["table"], step["table"], "{c}");
+        assert!(
+            c["done"].as_i64().unwrap() <= c["total"].as_i64().unwrap(),
+            "{c}"
+        );
+    }
+    let nodes = counts
+        .iter()
+        .rfind(|c| c["table"] == "learning_nodes")
+        .expect("the rollups' step");
+    assert_eq!(nodes["done"], nodes["total"], "{nodes}");
+    assert!(nodes["total"].as_i64().unwrap() >= 1);
     let _: Value = done;
 }
