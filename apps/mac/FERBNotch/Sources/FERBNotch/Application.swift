@@ -199,10 +199,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 actions.account = appSetup.account
                 actions.runFerb = { [setup] arguments, line, done in setup.runner.run(arguments, line: line, done: done) }
             }
-            actions.correctMemory = { [weak coordinator] text in
-                coordinator?.model.prepareMemoryCorrection(text)
-                coordinator?.showFromMenu()
-            }
             actions.notch = coordinator.model                 // the window's sidebar foot says what FERB is doing
             let store = FERBWindowStore(rpc: coordinator.model.rpc)
             SiteIcons.shared.loader = FERBWindowStore.siteIcon(coordinator.model.rpc)   // APP-1183: the sites' own icons
