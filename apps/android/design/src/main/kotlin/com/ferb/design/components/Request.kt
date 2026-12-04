@@ -118,7 +118,7 @@ fun PhoneTrack(done: Int, total: Int, modifier: Modifier = Modifier, running: Bo
 }
 
 /**
- * What FERB is doing right now, in code's words, with the spinner after them (Kit+RPhone.swift `PhoneLiveLine`): new
+ * What FERB is doing right now, in code's words, swept, with no spinner after them (APP-1186): new
  * words rise in and the old lift away, so the line reads as an indicator and never as frozen text (APP-1145).
  */
 @Composable
@@ -139,7 +139,7 @@ fun PhoneLiveLine(words: String, modifier: Modifier = Modifier, working: Boolean
             // the band sweeps across the words while the work runs (Shimmer.kt)
             PhoneText(w, PhoneInk.NOTE, color, Modifier.liveShimmer(working, color, PhoneInk.NOTE.size), maxLines = maxLines)
         }
-        if (working) Spinner(12.dp, color)
+        // no spinner after the words: the sweep shows they're live (the owner, 2026-12-04, APP-1186)
     }
 }
 
@@ -285,9 +285,10 @@ private fun PartRow(
             for (n in part.notes) NoteLine(n)
             part.detail?.takeIf { it.isNotEmpty() }?.let { d ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PhoneText(d, PhoneInk.NOTE, if (state == PartState.DONE && part.tone == PartTone.DIM) Color.White else lineColor,
-                        Modifier.weight(1f, fill = false))
-                    if (state == PartState.RUNNING) Spinner(11.dp, PhoneTone.onFerbDim)
+                    // a running part's words sweep, as on the Mac and the iPhone, with no spinner after them (APP-1186)
+                    val ink = if (state == PartState.DONE && part.tone == PartTone.DIM) Color.White else lineColor
+                    PhoneText(d, PhoneInk.NOTE, ink,
+                        Modifier.weight(1f, fill = false).liveShimmer(state == PartState.RUNNING, ink, PhoneInk.NOTE.size))
                 }
             }
             if (part.sub.isNotEmpty() && (state == PartState.WAITING || state == PartState.RUNNING)) {
@@ -343,10 +344,9 @@ private fun NestedStep(step: PlanPart) {
 }
 
 /**
- * One request on the phone (Kit+RPhone.swift `PhoneSlip`): FERB's dark card, radius 28, 16 inside; red-tinted when it
- * failed as a whole, cooled blue while paused or once updated, never amber (the question on the composer carries the
- * amber, one amber surface at a time). [head] words: the count and track while it works, "Waiting for you" in amber,
- * nothing when it ended well (its title alone, APP-1185). No live picture and no Stop on it: the work row under the
+ * One request on the phone (Kit+RPhone.swift `PhoneSlip`): FERB's dark card, radius 28, 16 inside, with no row at its
+ * top (APP-1187, APP-1188): amber while it waits for him, red when it failed as a whole, cooled blue while paused or once
+ * updated; how far it got is a line at its bottom. No live picture and no Stop on it: the work row under the
  * chat has every running task's picture (APP-1180). [parts]: the request in parts, as the slip's body. [outcome]: what it came to. [foot]: the sites (and the like) at its foot.
  */
 @Composable
@@ -362,20 +362,19 @@ fun PhoneSlip(
 ) {
     val failed = state is SlipState.Failed
     val cool = state is SlipState.Paused || state is SlipState.Updated
-    val tint = when { failed -> Tint.FAILED; cool -> Tint.PAUSED; else -> Tint.NONE }
+    // its colour says where it stands, as before the redesign (APP-1188): amber while it waits for him
+    val tint = when { state is SlipState.Asks -> Tint.ASKS; failed -> Tint.FAILED; cool -> Tint.PAUSED; else -> Tint.NONE }
     val dim = tint.inkDim
     val ferb = LocalFerb.current
     val shape = RoundedCornerShape(PhoneRadius.card)
     Column(
         modifier.fillMaxWidth().background(ferb, shape).background(tint.wash, shape).padding(16.dp)
             .animateContentSize(androidx.compose.animation.core.spring(stiffness = KitMotion.move.stiffness, dampingRatio = KitMotion.move.dampingRatio))
-            .testTag("slip"),
+            .testTag("slip").semantics { contentDescription = title },   // still named for TalkBack, never drawn
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 22.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            PhoneText(title, PhoneInk.STRONG, Color.White, Modifier.weight(1f), maxLines = 1)
-            SlipHeadWord(state, words, partsNotDone)
-        }
+        // no row at its top (the owner, 2026-12-04, APP-1187, APP-1188): no task name, no state words; its colour, the
+        // question on the composer and the progress line at its bottom say where it stands, as before the redesign
         CompositionLocalProviderInSlip {
             when {
                 parts != null -> {
@@ -414,6 +413,9 @@ fun PhoneSlip(
                 else -> outcome()
             }
         }
+        slipProgress(state, words, partsNotDone)?.let {
+            PhoneText(it, PhoneInk.CAPTION, PhoneTone.onFerbDim, maxLines = 1, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
         if (foot != null) Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically) { foot() }
     }
@@ -448,24 +450,14 @@ data class SlipWords(
     val partsDone: (Int, Int) -> String = { a, b -> "$a of $b done" },
 )
 
-@Composable
-private fun SlipHeadWord(state: SlipState, words: SlipWords, partsNotDone: Pair<Int, Int>?) {
-    when (state) {
-        is SlipState.Working -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (state.total >= 2) PhoneTrack(state.done, state.total, Modifier.width((state.total * 15).coerceAtMost(84).dp))
-            if (state.total >= 2) PhoneText(words.count(state.done, state.total), PhoneInk.CAPTION, PhoneTone.onFerbDim, maxLines = 1,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-        }
-        is SlipState.Asks -> PhoneText(words.waiting, PhoneInk.CAPTION, PhoneTone.amber, maxLines = 1)
-        is SlipState.Paused -> PhoneText(words.paused, PhoneInk.CAPTION, Tint.PAUSED.accent, maxLines = 1)
-        is SlipState.Updated -> PhoneText(words.updated, PhoneInk.CAPTION, Tint.PAUSED.accent, maxLines = 1)
-        // ended well: the title alone, no tick (the owner, 2026-12-04: "remove this green tick ... i dont want it anywhere",
-        // APP-1185); a request in parts where some didn't run to the end still says so
-        SlipState.Done -> if (partsNotDone != null) PhoneText(words.partsDone(partsNotDone.first, partsNotDone.second), PhoneInk.CAPTION, PhoneTone.onFerbDim, maxLines = 1)
-        is SlipState.Failed -> PhoneText(words.failed, PhoneInk.CAPTION, Tint.FAILED.accent, maxLines = 1)
-        is SlipState.Stopped -> PhoneText(words.stopped, PhoneInk.CAPTION, PhoneTone.onFerbDim, maxLines = 1)
-        is SlipState.Unfinished -> PhoneText(words.unfinished, PhoneInk.CAPTION, PhoneTone.onFerbDim, maxLines = 1)
-    }
+/**
+ * How far it got, the line at the card's bottom as before the redesign (APP-1188): "1 of 4" while it works from two
+ * steps on, "1 of 2 done" for a request in parts where some didn't run to the end; null otherwise.
+ */
+fun slipProgress(state: SlipState, words: SlipWords, partsNotDone: Pair<Int, Int>?): String? = when {
+    state is SlipState.Working && state.total >= 2 -> words.count(state.done, state.total)
+    state == SlipState.Done && partsNotDone != null -> words.partsDone(partsNotDone.first, partsNotDone.second)
+    else -> null
 }
 
 /**

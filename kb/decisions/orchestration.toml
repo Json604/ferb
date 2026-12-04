@@ -3438,3 +3438,12 @@ why = "Live 2026-12-03 task 4df78616: the worker pressed WhatsApp's Send file…
 rejected = ["A \"may have sent\" line: the owner (2026-12-03, relayed) wants the stop line short and true; nothing here likely completed.", "A \"Not sent\" card state: three apps' card views change; no card says nothing false."]
 paths = ["engine/crates/ferb-orchestrator/src/cards.rs", "engine/crates/ferb-supervisor/src/flow/tree.rs", "engine/crates/ferb-supervisor/src/flow/card.rs"]
 evidence = "ferb-supervisor tests/action_routes.rs a_send_in_a_task_that_did_not_end_done_gets_no_sent_card (fails without); work_done_through_the_window_and_confirmed_by_the_check_ends_done keeps the done task's card."
+
+[ORCH-806]
+title = "FERB can show the owner any image, anywhere it suits: in a reply, on a question, on the phones"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "lets add that tool - i think it'll be helpful. [which images] anythign ferb wanna show or i just ask to show - this can be usefull while senidn somethign, jsut like the payment question. [where] anywhere it suits"
+words_source = "Owner 2026-12-04 after asking whether FERB can show an image on a question or in chat; answers to which images, where and which parts of FERB."
+rule = "Any part of FERB that talks to the owner (the front door and a task's worker) can show him an image when it helps or when he asks: an image file on this Mac, a picture FERB takes of a window or page, or an image from the web. It shows in a chat reply, on a question (as a payment question's picture does, e.g. what is about to be sent) and on the phones."

@@ -331,23 +331,13 @@ struct RowStateLine: View {
     var body: some View {
         HStack(spacing: 6) {
             // a retrying row is one line (APP-724); its middle gives way so the attempt and the live line's end stay.
-            // A working row's words sweep (the kit's Shimmer), stopped with its spinner while out of view.
+            // A working row's words sweep (the kit's Shimmer), stopped while out of view.
             ShimmerText(display.words ?? "", .caption, color: display.kind == .waiting ? Tone.textFaint : Tone.textDim,
                         lines: display.kind == .retrying ? 1 : 2,
                         truncation: display.kind == .retrying ? .middle : .tail,
                         live: display.spinner, paused: !visible)
-            if display.spinner { RowSpinner(paused: !visible) }
+            // no spinner after the words: the sweep shows they're live (the owner, 2026-12-04, APP-1186)
         }
-    }
-}
-
-/// The small inline spinner after a running row's words: the kit's spinner, a still dot under Reduce Motion; it stops
-/// while its row is out of view, so a long day's running rows draw nothing off screen (APP-800).
-struct RowSpinner: View {
-    let paused: Bool
-
-    var body: some View {
-        Spinner(size: 9, color: Tone.textDim, paused: paused).accessibilityHidden(true)
     }
 }
 

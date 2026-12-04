@@ -184,6 +184,27 @@ final class ChatPiecesTests: XCTestCase {
                               relay: nil, tryAgain: true), size: PhoneInsets.labSize, path: "components/connection-sheet-unreachable.png")
     }
 
+    /// Owner 2026-12-04, of the bold task name at a card's top: "ofc remove it" (APP-1187), and, shown how a request looked
+    /// before the redesign, "yeah its good" (APP-1188): no row at a card's top; how far it got is a line at its bottom.
+    // decision: APP-1187, APP-1188
+    func testACardHasNoTopRow() {
+        let words = SlipWords()
+        XCTAssertNil(PhoneSlip<EmptyView, EmptyView, EmptyView>.progress(.done, words: words, partsNotDone: nil))
+        XCTAssertNil(PhoneSlip<EmptyView, EmptyView, EmptyView>.progress(.working(done: 0, total: 1, line: "Running a command"), words: words, partsNotDone: nil))
+        XCTAssertEqual(PhoneSlip<EmptyView, EmptyView, EmptyView>.progress(.working(done: 1, total: 3, line: nil), words: words, partsNotDone: nil), "1 of 3")
+        XCTAssertEqual(PhoneSlip<EmptyView, EmptyView, EmptyView>.progress(.done, words: words, partsNotDone: (1, 2)), "1 of 2 done")
+        func height<V: View>(_ view: V) -> CGFloat {
+            Snapshot.render(view.frame(width: 360).stillMotion(), size: nil).size.height
+        }
+        let bare = Text("Which phone?").phone(.body, .white).padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        for state: SlipState in [.done, .failed(nil)] {
+            let card = PhoneSlip("Pair phone with ADB", state: state) { EmptyView() } outcome: {
+                Text("Which phone?").phone(.body, .white)
+            } foot: { EmptyView() }
+            XCTAssertEqual(height(card), height(bare), accuracy: 0.5, "nothing at its top: \(state)")
+        }
+    }
+
     /// The pixels near FERB's green (Lamp.green, 0x60DB89) in `view`, drawn still.
     private func greens<V: View>(_ view: V) -> Int {
         let p = Snapshot.pixels(Snapshot.render(view.frame(width: 360).stillMotion(), size: nil).cgImage!)

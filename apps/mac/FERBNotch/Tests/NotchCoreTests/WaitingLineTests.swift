@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+import FerbKit
 @testable import FERBNotch
 @testable import NotchCore
 
@@ -134,6 +135,15 @@ final class WaitingLineTests: XCTestCase {
             let live = width(LiveProgress(text: "Reading", startedAt: Date(), planning: planning, task: task))
             XCTAssertLessThan(abs(live - plain), 1, "the words alone, nothing after them")
         }
+        // the kit's live line, which a request's step and the window's pages draw: the same
+        func kitWidth(_ view: some View) -> CGFloat {
+            let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
+            host.frame = CGRect(origin: .zero, size: host.fittingSize)
+            host.layoutSubtreeIfNeeded()
+            return host.fittingSize.width
+        }
+        XCTAssertLessThan(abs(kitWidth(LiveLine("Running a command")) - kitWidth(LiveLine("Running a command", working: false))), 1,
+                          "a working step's line has no spinner after it")
     }
 
     /// The open notch's chat in each state of a turn, for the owner's review: sent, a waiting line arriving (the dots

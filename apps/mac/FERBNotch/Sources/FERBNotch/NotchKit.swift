@@ -163,48 +163,30 @@ enum SlipMark: Equatable {
 /// the question at the composer carries the amber, one amber surface at a time).
 struct SlipCard<Content: View, Foot: View>: View {
     let title: String
-    let mark: SlipMark
     var tint: CardTint = .none
-    var counts: String?
+    /// While it works in steps or parts, how far it has got ("1 of 4 done · 2 running"), at its bottom as before the
+    /// redesign (APP-1188); nil otherwise.
+    var progress: String?
     @ViewBuilder let content: Content
     @ViewBuilder let foot: Foot
 
     var body: some View {
+        // no row at its top (the owner, 2026-12-04, APP-1187, APP-1188): no task name, no state words; the card's
+        // colour, the question on the composer and the progress line at its bottom say where it stands, as before the
+        // redesign
         VStack(alignment: .leading, spacing: Space.s) {
-            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                Text(title).ink(.strong).lineLimit(1)
-                Spacer(minLength: Space.s)
-                ZStack(alignment: .trailing) { head }
-            }
-            if let counts {
-                Text(counts).ink(.caption, .faint).monospacedDigit().lineLimit(1).padding(.top, -Space.xs)
-                    .accessibilityLabel(counts)
-            }
             content
+            if let progress {
+                Text(progress).ink(.caption, .faint).monospacedDigit().lineLimit(1).truncationMode(.tail)
+                    .accessibilityLabel(progress)
+            }
             foot
         }
         // no spring on its content: the transcript's rows take their final height at once (APP-813, APP-809), so a
         // card that grew or shrank over 0.3 s would draw over the next row meanwhile; its colour still fades (.card)
         .card(tint)
-    }
-
-    @ViewBuilder private var head: some View {
-        switch mark {
-        case .track(let states, let words):
-            HStack(spacing: Space.s) {
-                StepTrack(states).frame(width: min(CGFloat(states.count) * 14, 84))
-                Text(words).ink(.caption, .dim).monospacedDigit().contentTransition(.numericText()).fixedSize()
-            }
-            .transition(.swap)
-        case .asks: Text("Waiting for you").ink(.caption, weight: .medium, color: Lamp.amber).transition(.swap)
-        case .done: EmptyView()       // its title alone: no green tick (the owner, 2026-12-04, APP-1185)
-        case .failed: Text("Couldn’t finish").ink(.caption, weight: .medium, color: Lamp.redSoft).transition(.swap)
-        case .stopped: Text("Stopped").ink(.caption, weight: .medium, .dim).transition(.swap)
-        case .blue(let words): Text(words).ink(.caption, weight: .medium, color: Lamp.blue).transition(.swap)
-        case .word(let words, let amber):
-            Text(words).ink(.caption, weight: .medium, color: amber ? Lamp.amber : Tone.textDim).transition(.swap)
-        case .none: EmptyView()
-        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)          // still named for VoiceOver, never drawn
     }
 }
 

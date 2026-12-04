@@ -73,18 +73,28 @@ extension NotchModel {
         }
     }
 
-    /// The whole slip's colour (APP-621): red only for a request that failed as a whole, the owner's blue while paused
-    /// or once updated, neutral otherwise.
+    /// The whole slip's colour, as the request's card had before the redesign (APP-621, APP-1188): amber while it waits
+    /// for the owner, red for a request that failed as a whole, the owner's blue while paused or once updated, neutral
+    /// otherwise.
     func slipTint(_ mark: SlipMark) -> CardTint {
         switch mark {
+        case .asks, .word("Waiting for you", _): return .asks
         case .failed: return .failed
         case .blue: return .paused
         default: return .none
         }
     }
 
-    /// The quiet count line under a running card's head: its parts by state beside the head's “1 of 4 done” (APP-718,
-    /// no clock, APP-752).
+    /// How far a request in parts or steps has got while it works, at the card's bottom as before the redesign
+    /// (APP-1188): a request in parts as its card's status line said it ("1 of 4 done · 2 running · 1 waiting"), one ask's
+    /// steps as "1 of 4"; nil for one step or once it ended.
+    func slipProgress(_ turn: ConversationTurn) -> String? {
+        guard case .track(_, let words) = slipMark(turn) else { return nil }
+        guard turn.card != nil else { return words }
+        return [words, slipCounts(turn)].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// A running card's parts by state, after its “1 of 4 done” (APP-718, no clock, APP-752).
     func slipCounts(_ turn: ConversationTurn) -> String? {
         guard let card = turn.card, let task = turn.backendTaskID, isRunning(task: task), !turn.preview else { return nil }
         let rows = card.shownRows
@@ -143,8 +153,7 @@ struct RequestSlip: View {
         let stepsEnded = turn.card == nil && turn.checklist.map { list in
             list.finished || !model.slipLive(turn) && !["working", "needs_user"].contains(turn.status)
         } == true
-        SlipCard(title: NotchModel.slipTitle(turn), mark: mark, tint: model.slipTint(mark),
-                 counts: model.slipCounts(turn)) {
+        SlipCard(title: NotchModel.slipTitle(turn), tint: model.slipTint(mark), progress: model.slipProgress(turn)) {
             FirstReplyView(turn: turn, model: model)
             if let cards = turn.receiptCards {
                 ResultCardsView(cards: CardBoxes.shown(cards, hiding: hidden), turnID: turn.id, model: model)

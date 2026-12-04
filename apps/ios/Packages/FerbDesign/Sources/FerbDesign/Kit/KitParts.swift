@@ -126,7 +126,7 @@ public struct PhoneLiveLine: View {
             ShimmerText(words, .note, color: color, lines: lines, live: working)
                 .id(words)
                 .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 6)), removal: .opacity.combined(with: .offset(y: -6))))
-            if working { Spin(size: 12, color: color).transition(.opacity) }
+            // no spinner after the words: the sweep shows they're live (the owner, 2026-12-04, APP-1186)
         }
         .animation(FerbMotion.enter.animation, value: words)
         .accessibilityElement(children: .combine)

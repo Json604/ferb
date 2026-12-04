@@ -836,3 +836,11 @@ kind = "build"
 status = "open"
 why = "APP-1161: his lab ~/Desktop/ferb-ui-redesign, gaps closed on 2026-12-03; a plan per part first (tokens, Settings, window, first run, phones, then the request card and the rest), each superseding the decisions it replaces as it lands."
 decisions = ["APP-1161"]
+
+[T-1372]
+title = "Build ORCH-806: a tool to show the owner an image in a reply or on a question, on the Mac and phones"
+area = "orchestration"
+kind = "build"
+status = "open"
+why = "Owner 2026-12-04 (ORCH-806). Today only a payment question carries a picture (GATE-579) and a task's files show as files to open; nothing draws an image in chat."
+decisions = ["ORCH-806"]

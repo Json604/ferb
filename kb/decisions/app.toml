@@ -5346,5 +5346,25 @@ date = 2026-12-04
 status = "active"
 words = "lets remove teh spinner fromt this moving color log words - no spinner there. [asked: live line only, or also the Draft line?] live line only."
 words_source = "Owner 2026-12-04 with a picture of a request card whose live line read Reading with a spinner after it; then answered which lines."
-rule = "Refines APP-718 and APP-1161. A request's live line (planning or a task's step, its words swept by the shimmer) has no spinner after its words, on the card and under a reply. The Draft line keeps its spinner; card rows, answer buttons and loops keep theirs."
+rule = "Refines APP-718 and APP-1161. A live line (planning, or a task's step or part in code's words, swept by the shimmer: on the card, a part's row, under a reply, in Tasks and the window's pages) has no spinner after its words. The Draft line keeps its spinner; card rows, answer buttons and loops keep theirs."
 paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift::LiveLineView"]
+
+[APP-1187]
+title = "No task name at the top of a request card, on the Mac or the phones"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "ofc remove it. [asked: Mac only, or Mac and both phones?] Mac and phones (Recommended)"
+words_source = "Owner 2026-12-04 with a picture of a request card headed Pair phone with ADB in bold, asking why the heading was there."
+rule = "Refines APP-1161. A request's card has no task name at its top, on the Mac and both phones. What stands at the right of that row (the steps' track and count, Waiting for you, Paused, a failure's word) stays."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/RequestSlip.swift", "apps/mac/FERBNotch/Sources/FERBNotch/NotchKit.swift"]
+
+[APP-1188]
+title = "No top row on a request card: its colour and a bottom progress line say where it stands"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "[asked where the top row's words should sit] what was it like befire?? [shown: before the redesign no top row; amber card and the question box while waiting, a 1 of 4 done line at the bottom, red or blue when failed or paused] yeah its good"
+words_source = "Owner 2026-12-04, after APP-1187 left a request card's state words alone at the right of an empty top row on the Mac and phones."
+rule = "Refines APP-1187 and APP-1161. A request's card has no top row at all: no name, no state words. While it waits for the owner the card is amber and the question sits on the composer; failed is red, paused or updated blue; while it works in steps or parts a grey line at its bottom says how far it got (1 of 4 done, 2 running, 1 waiting; one ask's steps 1 of 4). On the Mac and both phones."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/NotchKit.swift::SlipCard", "apps/mac/FERBNotch/Sources/FERBNotch/RequestSlip.swift"]

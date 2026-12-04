@@ -235,7 +235,8 @@ public struct TypingDots: View {
 
 // MARK: The live line
 
-/// What FERB is doing right now, in code's words ("Checking the result"), with the spinner after the words.
+/// What FERB is doing right now, in code's words ("Checking the result"): the swept words alone, no spinner after them
+/// (the owner, 2026-12-04, APP-1186; `working` no longer draws anything).
 /// When the words change the old line lifts away and the new one rises in, so the line reads as an indicator
 /// and never as frozen text (APP-1145). It moves only when the work does.
 public struct LiveLine: View {
@@ -264,7 +265,6 @@ public struct LiveLine: View {
                     .transition(.asymmetric(insertion: .modifier(active: Arrives(shown: false, rise: 5, blur: 3), identity: Arrives(shown: true)),
                                             removal: .modifier(active: Arrives(shown: false, rise: -5, blur: 3), identity: Arrives(shown: true))))
             }
-            if working { Spinner(size: 9, color: tone.color, paused: paused).transition(.opacity) }
         }
         .animation(Motion.enter, value: words)
         .animation(Motion.quick, value: working)
