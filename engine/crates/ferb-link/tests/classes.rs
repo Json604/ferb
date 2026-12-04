@@ -54,3 +54,23 @@ fn the_link_s_classes_are_the_engine_s_table() {
         errors::APP_OLDER
     );
 }
+
+/// ORCH-807, ORCH-822: on the public relays the one thing taken out of an answer is a picture's bytes (`given.link`'s
+/// `picture`, null there); a shown picture's file path and web address are text and cross with the question.
+// decision: ORCH-822
+// decision: ORCH-807
+#[test]
+fn a_shown_picture_s_path_and_address_cross_as_text_and_only_bytes_are_taken_out() {
+    let mut status = json!({"approvals": [{"approval_id": "ap-1", "pictures": [
+        {"id": "pic-1", "from": "file", "path": "/Users/sam/Desktop/plan.png"},
+        {"id": "pic-2", "from": "web", "url": "https://lanternkitchen.example/menu.png"}]}]});
+    let before = status.clone();
+    for (method, _) in role::PICTURE_FIELDS {
+        assert_ne!(*method, "chat.status");
+    }
+    role::without_pictures("chat.status", &mut status);
+    assert_eq!(status, before);
+    let mut link = json!({"title": "Autumn menu", "picture": "aW52ZW50ZWQ="});
+    role::without_pictures("given.link", &mut link);
+    assert_eq!(link, json!({"title": "Autumn menu", "picture": null}));
+}
