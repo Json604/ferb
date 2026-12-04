@@ -18,7 +18,8 @@ struct NotchView: View {
                 if case .intro(let line)? = model.compactContent {
                     IntroNarrationView(line: line, cameraSpace: model.isNotchDocked ? model.cutoutHeight : 0,
                                        act: model.introActions, typed: $model.introTyped,
-                                       canSkip: model.introSkippable)
+                                       canSkip: model.introSkippable, track: model.introTrack,
+                                       voice: model.voiceSignal)
                         .frame(height: presentation.size.height, alignment: .top)
                 } else if model.compactContent == .dropWell {
                     // a drag under way anywhere: the place to drop it, under the camera (re.given.drop)

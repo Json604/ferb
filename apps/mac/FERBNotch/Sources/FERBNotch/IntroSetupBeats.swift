@@ -164,9 +164,12 @@ extension IntroController {
                let row = progress.rows.first(where: { $0.id == rowID }) {
                 await addAndPair(row, into: &progress)
                 guard live else { return }
-                line = progress.rows.allSatisfy({ $0.state == .paired }) ? IntroCopy.paired
-                    : IntroCopy.notPaired(progress, message: setup.message ?? "")
-                if line == IntroCopy.paired { say(line); await dwell(Timing.line); return }
+                if progress.rows.allSatisfy({ $0.state == .paired }) {
+                    say(IntroCopy.paired(progress))
+                    await dwell(Timing.line)
+                    return
+                }
+                line = IntroCopy.notPaired(progress, message: setup.message ?? "")
                 continue
             }
             guard case .choice(Pick.pairAll)? = picked else { return }
@@ -193,7 +196,7 @@ extension IntroController {
                     : IntroCopy.notPaired(progress, message: why))
                 continue
             }
-            say(IntroCopy.noting(unsupported, on: IntroCopy.paired))
+            say(IntroCopy.noting(unsupported, on: IntroCopy.paired(progress)))
             await dwell(Timing.line)
             return
         }

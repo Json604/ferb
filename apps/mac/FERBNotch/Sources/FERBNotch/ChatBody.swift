@@ -214,7 +214,7 @@ struct ChatBodyView: View {
                 // The tour goes on in the open chat (its preview, its controls): FERB's line above the composer.
                 IntroNarrationView(line: line, cameraSpace: 0, act: model.introActions,
                                    inset: IntroNarrationView.chatInset,
-                                   typed: $model.introTyped, canSkip: model.introSkippable)
+                                   typed: $model.introTyped, voice: model.voiceSignal)
                     .background(Tone.fill1, in: Radius.shape(Radius.surface))
             }
             if model.showsInsomniaLine { InsomniaLineView(model: model) }
