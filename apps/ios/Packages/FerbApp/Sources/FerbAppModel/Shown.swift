@@ -34,6 +34,18 @@ public struct AnswerUi: Equatable, Sendable {
     public var used: [UsedShown] = []
     /// A link card's exact page by its site, so a site opens the page FERB read (e3 §9a `url`), not only the site.
     public var pageOf: [String: String] = [:]
+    /// The pictures FERB shows with its words (e3 §10c `AnswerShown.pictures`), in order: their bytes come from the Mac
+    /// by id (`picture(id)`) while it still holds them.
+    public var pictures: [PictureShown] = []
+}
+
+/// One picture FERB shows (e3 §10c): its id for the bytes, what to call it, and whether it is a picture of a window on
+/// the Mac (kept out of screenshots on this phone).
+public struct PictureShown: Equatable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    public let window: Bool
+    public init(id: String, name: String, window: Bool) { self.id = id; self.name = name; self.window = window }
 }
 
 /// A memory FERB used, in his own words (e3 §9a `UsedMemory`): what the "Because you said" capsule and the "What FERB
@@ -339,7 +351,10 @@ public enum Present {
                     .map { UsedShown(id: $0.id, words: $0.words, keptAt: time($0.keptAt)) },
                 pageOf: Dictionary((a.cards ?? []).filter { $0.kindOf == "link" }.compactMap { c in
                     c.host.flatMap { h in c.url.flatMap { u in webPage(u).map { _ in (h, u) } } }
-                }, uniquingKeysWith: { first, _ in first }))
+                }, uniquingKeysWith: { first, _ in first }),
+                pictures: s.pictures.compactMap { c in
+                    c.id.flatMap { $0.isEmpty ? nil : PictureShown(id: $0, name: c.caption ?? c.name ?? "", window: c.source == "window") }
+                })
         }
     }
 
@@ -350,6 +365,14 @@ public enum Present {
         let size = c.size.flatMap { $0 > 0 ? ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) : nil }
         let parts = [size, c.folder ?? ChatModel.folderOf(path), c.source.map { "From " + $0 }].compactMap { $0 }.filter { !$0.isBlank }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// Maps' directions to an address (the booking's Directions).
+    static func directions(_ address: String) -> URL? {
+        guard !address.isBlank else { return nil }
+        var u = URLComponents(string: "https://maps.apple.com/")
+        u?.queryItems = [URLQueryItem(name: "daddr", value: address)]
+        return u?.url
     }
 
     /// An http(s) page the phone may open; nil for anything else.
@@ -483,6 +506,16 @@ public enum Present {
                 return ScheduleShown(name: r.name, rule: cap(r.repeatRule) + (r.watch.map { ", " + $0 } ?? ""), state: r.state == "active" ? nil : r.state,
                                      day: next.map { day($0) }, time: next.map(clock))
             })
+        case "booking":
+            // the worker's booking (e3 §11a): the lab's BookingThing; a `when` that can't be read leaves the day out
+            let at = time(c.when)
+            let nonEmpty: ([String?]) -> String? = { parts in
+                let p = parts.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                return p.isEmpty ? nil : p.joined(separator: " · ")
+            }
+            let lines = [nonEmpty([at.map(clock), c.detail]), nonEmpty([c.foot, c.address])].compactMap { $0 }
+            guard let place = c.place ?? c.title ?? c.site, !place.isBlank else { return nil }
+            return .booking(place: place, at: at, lines: lines, directions: c.address.flatMap(directions))
         case "secret":
             // kb GATE-634: a saved secret the owner asked to see, drawn by its own live card (place and name, no value)
             return c.place.map { .secret(name: c.name ?? "Secret", place: $0, shownPlace: c.shownPlace) }

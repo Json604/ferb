@@ -28,6 +28,24 @@ public struct Question: Equatable, Sendable {
     public var temporary: Bool = false
     /// The task's title FERB.app puts under the card's header (`questionContext`, kb PHN-855): `Questions.withContext`.
     public var context: String? = nil
+    /// The Mac's words for a pressed answer, per option in the options' order (e3 §10a `progressLabels`: ["Paying", ""]):
+    /// the pressed button says it while the answer goes; empty: the app's own words.
+    public var progressLabels: [String] = []
+
+    /// What the pressed answer says while it goes, when the Mac names it (e3 §10a): its option's progress label.
+    public func progress(_ input: AnswerInput) -> String? {
+        let index: Int?
+        switch input {
+        case .approve(let granted, let choice):
+            index = granted ? choice.map { Int($0) - 1 } : (yesNo ? 1 : nil)
+        default: index = nil
+        }
+        guard let i = index, i >= 0, i < progressLabels.count else { return nil }
+        let words = progressLabels[i].trimmingCharacters(in: .whitespacesAndNewlines)
+        return words.isEmpty ? nil : words
+    }
+
+    func withProgress(_ labels: [String]) -> Question { var q = self; q.progressLabels = labels; return q }
     /// `lines` as `Questions.withContext` made them, once per change of the chat or the status (not per drawing).
     var madeLines: [QuestionLine]? = nil
 
@@ -178,7 +196,7 @@ public enum Questions {
                  kind: s.kind == Question.clarifyKind ? Question.clarifyKind : s.needs.hidden ? "owner_secret" : "owner_question",
                  capability: s.capability,
                  options: s.held ? [] : s.options, labels: words?.buttons ?? [], hidden: s.needs.hidden, needs: s.needs, held: s.held, shown: words)
-            .withTemporary(s.temporary)
+            .withTemporary(s.temporary).withProgress(s.held ? [] : s.progressLabels)
     }
 
     /// The transcript's open questions, each with its needs from `status`, then the status's questions the transcript
@@ -200,6 +218,7 @@ public enum Questions {
             var q = q
             q.needs = s.needs
             q.temporary = s.temporary
+            q.progressLabels = s.held ? [] : s.progressLabels
             if !s.held, let words = s.words {
                 q.shown = words
                 q.title = words.question

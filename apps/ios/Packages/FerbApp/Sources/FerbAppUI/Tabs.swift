@@ -766,6 +766,23 @@ struct ChatRowView: View {
                          video: shown && kind == "video", image: model.givenPictures[path])
     }
 
+    /// A paste or an address as its tile shows it (the redesign's re.given.phone "Pasting a link"): an address is a grey
+    /// square and bar till the Mac says what its page is, then its page's name and site, or its site and that the page
+    /// couldn't be read; while the Mac can't be asked, its site alone.
+    private func givenPiece(_ part: GivenPart) -> GivenPiece {
+        switch part.kind {
+        case .paste(let first, let lines):
+            return .paste(first: first, detail: lines == 1 ? L.s("given_pasted_line") : L.s("given_pasted_lines", lines))
+        case .link(let url, let site):
+            guard let page = model.linkPages[url] else {
+                return .link(site: site, first: nil, second: site, reading: model.linkAsking(url))
+            }
+            let shownSite = page.site ?? site
+            if !page.read { return .link(site: shownSite, first: shownSite, second: L.s("given_link_unread"), reading: false) }
+            return .link(site: shownSite, first: page.title ?? shownSite, second: page.title == nil ? "" : shownSite, reading: false)
+        }
+    }
+
     /// "12 pages · 2.1 MB", its size, "Folder", or that it is gone (Android's Main.kt `givenDetail`).
     static func givenDetail(_ t: GivenThing?) -> String {
         guard let t else { return "" }
@@ -778,17 +795,21 @@ struct ChatRowView: View {
 
     @ViewBuilder private var content: some View {
         switch row {
-        case .owner(_, let text, let files, let note, let kept):
+        case .owner(_, let text, let files, let note, let kept, let given):
             VStack(alignment: .trailing, spacing: 6) {
                 let quote = reply?.quoting.map { quoteShown($0, model: model) }
-                if files.isEmpty {
+                if files.isEmpty && given.isEmpty {
                     OwnerBubble(text, quote: quote, mark: kept.flatMap { model.undone.contains($0.undo.id) ? nil : $0.words })
                 } else {
                     // what he gave, as the things they are (APP-1189, the redesign's PhoneThingBubble): what each file
                     // is comes from the Mac, asked as the row is drawn; till then each shows its name (Android's
-                    // Main.kt `SentMessage`, the same)
-                    SentThingsBubble(text, things: files.map { sentThing($0) }, quote: quote)
+                    // Main.kt `SentMessage`, the same). A paste or an address is its tile, its words out of the text
+                    // (e3 §10d); an address's page is asked of the Mac as it is drawn (§10e)
+                    let urls = given.compactMap { if case .link(let url, _) = $0.kind { return url } else { return nil } }
+                    SentThingsBubble(GivenPart.words(text, without: given), things: files.map { sentThing($0) },
+                                     pieces: given.map { givenPiece($0) }, quote: quote)
                         .task(id: files) { model.askGiven(files) }
+                        .task(id: urls) { model.askLinkPages(urls) }
                 }
                 if let note { StatusChip(note) }
                 if let kept { KeptCapsule(model: model, kept: kept) }
@@ -1539,7 +1560,7 @@ struct AnswerRow: View {
                     UndoLine(model: model, target: i < a.aboveUndo.count ? a.aboveUndo[i] : nil)
                 }.padding(.trailing, inSlip ? 0 : 28)
             }
-            if a.bubble {
+            if a.bubble || !a.pictures.isEmpty {
                 FerbRichBubble(copy: a.copy) {
                     let tail = a.gaps.map { (GapLines.label + " " + $0, true) }
                         + (a.note.map { [("Couldn't confirm: " + $0, true)] } ?? []) + a.lines.map { ($0, false) }
@@ -1557,7 +1578,19 @@ struct AnswerRow: View {
                         }.buttonStyle(.plain)
                         if details { RichBlocksView(a.details, look: .onBlack, key: key + ":full").transition(.arrive) }
                     }
+                    // the pictures FERB shows, under its words (e3 §10c, the redesign's re.given.phone "In FERB’s
+                    // answer"): only those the Mac still holds; a picture of a window on the Mac stays out of screenshots
+                    ForEach(a.pictures) { p in
+                        if let data = model.answerPictures[p.id] {
+                            if p.window {
+                                AnswerPictures([(p.id, data, p.name)]).screenshotShielded()
+                            } else {
+                                AnswerPictures([(p.id, data, p.name)])
+                            }
+                        }
+                    }
                 }
+                .task(id: a.pictures.map(\.id)) { model.askPictures(a.pictures.map(\.id)) }
             }
             if !a.below.isEmpty {
                 VStack(spacing: 8) {

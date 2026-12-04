@@ -420,6 +420,17 @@ final class FakePhone: PhoneApi {
     }
     func tasks(limit: Int, before: String?) async -> Outcome<TaskPage> { calls.append("tasks"); return tasks }
     func siteIcon(host: String) async -> Outcome<Data?> { .ok(nil) }
+    /// A pasted address's page and FERB's shown pictures (e3 §10c, §10e): unknown ones fail as on the shared relay.
+    @ObservationIgnored var linkPages: [String: LinkPage] = [:]
+    @ObservationIgnored var shownPictures: [String: Data] = [:]
+    func linkPage(url: String) async -> Outcome<LinkPage> {
+        calls.append("linkPage")
+        return linkPages[url].map { .ok($0) } ?? .failed(.NeedsBetterPath(detail: "the shared relay", linkCode: nil))
+    }
+    func picture(id: String) async -> Outcome<Picture?> {
+        calls.append("picture:\(id)")
+        return .ok(shownPictures[id].map { Picture(mime: "image/png", bytes: $0) })
+    }
     var undoRefused = false
     func cancelReminder(id: String) async -> Outcome<Void> {
         calls.append("cancelReminder:\(id)")

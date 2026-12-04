@@ -939,8 +939,11 @@ private fun SentMessage(vm: FerbViewModel, row: ChatRow.Owner, bubble: Modifier)
     // each paste and address he gave, as its own tile (e3 §10d-e): a link's page from the Mac, read once per address
     val pasted = row.given.filter { it.kind == "paste" || it.kind == "link" }.mapNotNull { g ->
         val words = com.ferb.app.model.GivenWords.pasted(g, row.text) ?: return@mapNotNull null
-        if (g.kind == "paste") com.ferb.design.components.SentThing(words.trim(),
-            stringResource(R.string.given_pasted_lines, com.ferb.app.model.GivenWords.lines(g, words)), pasted = com.ferb.app.model.GivenWords.lines(g, words))
+        if (g.kind == "paste") {
+            val n = com.ferb.app.model.GivenWords.lines(g, words)
+            com.ferb.design.components.SentThing(words.trim(),
+                if (n == 1) stringResource(R.string.given_pasted_line) else stringResource(R.string.given_pasted_lines, n), pasted = n)
+        }
         else {
             val url = g.url ?: words.trim()
             LaunchedEffect(url) { vm.askLinkPage(url) }
