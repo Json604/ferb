@@ -259,6 +259,46 @@ mirror! {
         #[serde(skip_serializing)]
         #[uniffi(default = None)]
         height: Option<i64>,
+        /// PHN-885: `worker` on a card from the worker's own report (its word, not FERB's record).
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        by: Option<String>,
+        /// PHN-885: a booking's, refund's or calendar event's line, a file's caption.
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        detail: Option<String>,
+        /// PHN-885: a booking's foot ("Under Sam") and address.
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        foot: Option<String>,
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        address: Option<String>,
+        /// PHN-885: a calendar event's end (ISO with offset) and calendar.
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        end_time: Option<String>,
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        calendar: Option<String>,
+        /// PHN-885: a call's outcome and what was said.
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        outcome: Option<String>,
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        said: Option<String>,
+        /// PHN-885: a refund's or a pick's reason; the comparison's pick (the table column or row to light).
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        reason: Option<String>,
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        pick: Option<String>,
+        /// PHN-885: a `list` card's items.
+        #[serde(skip_serializing)]
+        #[uniffi(default = [])]
+        list_items: Vec<String>,
     }
 }
 
