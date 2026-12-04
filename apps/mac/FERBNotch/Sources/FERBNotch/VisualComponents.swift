@@ -46,7 +46,8 @@ struct NotchSurfaceShape: Shape {
     func path(in rect: CGRect) -> Path {
         if let joining, joining < 1 {
             let t = max(0, joining)
-            let radius = min(rect.height / 2, 18 * (0.75 + 0.25 * expansion))
+            // the card's corners are the window's 16 pt at every opening (notch.shell.edges)
+            let radius = min(rect.height / 2, Radius.window)
             let shoulder = 10 * expansion * t
             let top = radius * (1-t)
             let bottom = radius * (1-t) + (12+7*expansion)*t

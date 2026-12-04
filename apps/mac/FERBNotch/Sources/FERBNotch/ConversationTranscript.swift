@@ -488,10 +488,10 @@ private struct RequestView: View {
 
     var body: some View {
         if let goal = turn.taskGoal {
-            Label(goal.isEmpty ? "A task from earlier" : goal, systemImage: "arrow.triangle.2.circlepath")
-                .font(Ink.caption.font).foregroundStyle(Tone.textFaint).lineLimit(2)
-                .help("A task this chat didn’t send")
-                .frame(maxWidth: ChatSide.width, alignment: .leading)
+            // a task this chat didn't send (scheduled, from the phone): its name, no bubble (notch.chat.owner)
+            Text(goal.isEmpty ? "A task from earlier" : "A task from earlier: " + goal).ink(.caption, .faint)
+                .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         } else {
             HStack {
                 Spacer(minLength: 0)
@@ -621,14 +621,10 @@ struct NoticeView: View {
                     if proposal.kind == "guess" {
                         GuessRow(notice: notice, proposal: proposal, model: model)
                     } else {
-                        VStack(alignment: .leading, spacing: Space.s) {
-                            NativeMessageText(proposal.text)
+                        VStack(alignment: .leading, spacing: 6) {
+                            NativeMessageText(proposal.text, size: Ink.note.size)
                             if let decision = proposal.decision {
-                                HStack(spacing: 5) {
-                                    if decision == "confirmed" { Tick(size: 9, color: Lamp.green, drawsIn: false) }
-                                    Text(decision == "confirmed" ? "Confirmed" : "Marked not right").ink(.caption, .faint)
-                                }
-                                .transition(.arrive)
+                                NoticeResult(words: decision == "confirmed" ? "Confirmed" : "Marked not right")
                             } else {
                                 HStack(spacing: Space.s) {
                                     Button("Confirm") { model.decideLearning(noticeID: notice.id, proposalID: proposal.id, confirm: true) }
@@ -638,35 +634,38 @@ struct NoticeView: View {
                                 }
                             }
                         }
-                        .padding(.top, 2)
+                        .noticeRow()
                     }
                 }
                 // Step 12c: its cards (an import's examples as note cards) and a button for each page it names. More than
                 // one (a burst told as one notice, MEM-463) is a list that opens.
                 NoticeNotes(cards: (notice.cards ?? []).filter { $0.type == "note" }, model: model)
-                ForEach(Array(CardLayout.pages(notice.cards ?? []).enumerated()), id: \.offset) { _, card in
-                    if card.page == "memory" {
-                        Button(card.line ?? "Open the Memory page") { model.onOpenMemory?(card.importedFrom) }
-                            .buttonStyle(.ferb(.regular, compact: true))
-                    } else if card.page == ResultCard.reviewPage {
-                        // MEM-485: the day's note opens the review list, the Memory page's To check
-                        Button(card.line ?? "Review") { model.openReview() }
-                            .buttonStyle(.ferb(.primary, compact: true))
-                    } else if card.page == "phone" {
-                        Button(card.line ?? PhoneWords.openPhoneSettings) { model.onOpenPhone?() }
-                            .buttonStyle(.ferb(.regular, compact: true))
+                // a page to open: Review the one regular button, the others quiet (re.notch.notices)
+                HStack(spacing: Space.s) {
+                    ForEach(Array(CardLayout.pages(notice.cards ?? []).enumerated()), id: \.offset) { _, card in
+                        if card.page == "memory" {
+                            Button(card.line ?? "Open the Memory page") { model.onOpenMemory?(card.importedFrom) }
+                                .buttonStyle(.ferb(.quiet, compact: true))
+                        } else if card.page == ResultCard.reviewPage {
+                            // MEM-485: the day's note opens the review list, the Memory page's To check
+                            Button(card.line ?? "Review") { model.openReview() }
+                                .buttonStyle(.ferb(.regular, compact: true))
+                        } else if card.page == "phone" {
+                            Button(card.line ?? PhoneWords.openPhoneSettings) { model.onOpenPhone?() }
+                                .buttonStyle(.ferb(.quiet, compact: true))
+                        }
                     }
                 }
                 ForEach(Array(notice.quotes.enumerated()), id: \.offset) { _, quote in
                     // words from outside, as a quote with where they came from (re.notch.notices)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 3) {
                         NativeMessageText(quote.text, size: Ink.note.size)
                         if !quote.origin.isEmpty {
                             Text(quote.origin).ink(.caption, .faint)
                         }
                     }
                     .padding(.leading, Space.s)
-                    .overlay(alignment: .leading) { Capsule().fill(Tone.textFaint.opacity(0.6)).frame(width: 2) }
+                    .overlay(alignment: .leading) { Capsule().fill(Tone.textFaint).frame(width: 2) }
                     .accessibilityLabel("Quote from \(quote.origin): \(quote.text)")
                 }
             }
@@ -683,11 +682,10 @@ private struct GuessRow: View {
     @State private var words = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            NativeMessageText(proposal.text)
+        VStack(alignment: .leading, spacing: 6) {
+            NativeMessageText(proposal.text, size: Ink.note.size)
             if let decision = proposal.decision {
-                Text(["kept": "Kept", "dropped": "Dropped", "edited": "Saved in your words"][decision] ?? decision)
-                    .ink(.caption, .faint).transition(.arrive)
+                NoticeResult(words: ["kept": "Kept", "dropped": "Dropped", "edited": "Saved in your words"][decision] ?? decision)
             } else {
                 HStack(spacing: Space.s) {
                     Button("Keep") {
@@ -697,8 +695,14 @@ private struct GuessRow: View {
                         model.decideGuess(noticeID: notice.id, proposalID: proposal.id, action: "drop", text: nil)
                     }.buttonStyle(.ferb(.quiet, compact: true))
                 }
-                TextField("Or type it in your own words…", text: $words)
-                    .ferbField(inset: 6)
+                // the lab's quiet field (re.notch.notices, "Older guesses"): fill1, no border
+                TextField("", text: $words, prompt: Text("Or type it in your own words…").foregroundStyle(Tone.textFaint))
+                    .textFieldStyle(.plain)
+                    .font(.system(size: Ink.note.size))
+                    .foregroundStyle(Tone.text)
+                    .padding(.horizontal, Space.s)
+                    .frame(maxWidth: .infinity, minHeight: Metric.control, alignment: .leading)
+                    .background(Tone.fill1, in: Radius.shape(Radius.control))
                     .onSubmit {
                         let typed = words.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !typed.isEmpty else { return }
@@ -708,7 +712,28 @@ private struct GuessRow: View {
                     }
             }
         }
-        .padding(.top, 2)
+        .noticeRow()
+    }
+}
+
+/// What the owner answered to a notice's row, in the buttons' place (re.notch.notices): a dim tick and the words.
+struct NoticeResult: View {
+    let words: String
+    var body: some View {
+        HStack(spacing: 5) {
+            Tick(size: 9, color: Tone.textDim, drawsIn: false)
+            Text(words).ink(.caption, .dim)
+        }
+        .transition(.arrive)
+    }
+}
+
+extension View {
+    /// One thing in a notice to answer, in its own inner box (re.notch.notices, NoticeRow).
+    func noticeRow() -> some View {
+        padding(Space.s)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Tone.fill1, in: Radius.shape(Radius.inner))
     }
 }
 
@@ -802,29 +827,35 @@ struct AnswerView: View {
                 }
                 // Nothing left once the cards say their lines (a timer's "Timer set"): no empty bubble
                 let details = turn.displayText != nil && turn.visibleAnswer != turn.answer
-                let shown = CardLayout.bubble(visibleParts.answer, cards, note: split.note, lines: codeLines)
-                if shown != nil || details {
+                // what didn't happen (ORCH-789) is under the bubble in the dim ink, not inside it (notch.chat.ferb)
+                let shown = CardLayout.bubble(visibleParts.answer, cards, note: split.note, lines: [])
+                if let shown {
                     FerbBubble(reply: model.bubbleReply(entryID: answerEntry, kind: "answer", owner: false,
                                                         text: turn.visibleAnswer)) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            if let shown {
-                                // An answer taller than the chat area shows about half of it, the rest on Show all:
-                                // the same text (APP-719, APP-725). The threshold follows the height the owner set
-                                // (APP-587).
-                                CollapsibleText(key: ExpansionState.key(turn: turn.id, item: "answer"),
-                                                kind: .answer(viewport: model.preferredTranscriptHeight),
-                                                target: TranscriptTarget.answer(turn: turn.id),
-                                                more: "Show all", model: model, whenCollapsed: collapsedLines) {
-                                    MarkdownContent(shown, note: split.note, lines: codeLines).equatable()
-                                }
-                            }
-                            if details {
-                                DisclosureGroup("Details") {
-                                    MarkdownContent(fullParts.answer).equatable()
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }.font(.system(size: 11))
-                            }
+                        // An answer taller than the chat area shows about half of it, the rest on Show more: the
+                        // same text (APP-719, APP-725). The threshold follows the height the owner set (APP-587).
+                        // One pair of words for every fold (notch.chat.ferb, APP-1192).
+                        CollapsibleText(key: ExpansionState.key(turn: turn.id, item: "answer"),
+                                        kind: .answer(viewport: model.preferredTranscriptHeight),
+                                        target: TranscriptTarget.answer(turn: turn.id),
+                                        more: "Show more", model: model, whenCollapsed: collapsedLines) {
+                            MarkdownContent(shown, note: split.note).equatable()
                         }
+                    }
+                }
+                if !codeLines.isEmpty {
+                    NativeMessageText(MarkdownTextAttributes.annotations(note: nil, lines: codeLines))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, Space.xs + 3)
+                        .padding(.top, 2)
+                }
+                if details {
+                    // the rest of what FERB said, under the answer, opening in place (notch.chat.ferb, Details)
+                    DetailsFold(key: ExpansionState.key(turn: turn.id, item: "details"),
+                                target: TranscriptTarget.answer(turn: turn.id), model: model) {
+                        MarkdownContent(DetailsWords.rest(of: fullParts.answer, after: visibleParts.answer),
+                                        size: Ink.note.size, secondary: true).equatable()
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 ResultCardsView(cards: drawn, turnID: turn.id, model: model)
@@ -835,15 +866,20 @@ struct AnswerView: View {
             .transcriptAnchor(TranscriptTarget.answer(turn: turn.id))
         }
         if turn.showsDraftLine {
+            // the kit's ChatLine with its spinner after the words (notch.chat.ferb; APP-1186 keeps this one)
             HStack(spacing: 6) {
-                Text("Draft · still responding").ink(.caption, .faint)
+                Text("Draft, still answering").ink(.caption, .faint)
                 Spinner(size: 9, color: Tone.textFaint)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, Space.xs)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Provisional response. FERB is still responding.")
+            .accessibilityLabel("Draft, still answering")
         }
         if let notice = turn.responseNotice {
+            // the draft stopped before its final answer: one grey line, the kit's ChatLine (notch.chat.ferb)
             Text(notice).ink(.caption, .faint).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, Space.xs)
         }
         if turn.responseNotice == nil && !["done", "working", "merged"].contains(turn.status) && turn.card == nil
             && !turn.preview, let word = Self.statusWord(turn.status, inSlip: inSlip) {
@@ -871,8 +907,8 @@ extension AnswerView {
         case _ where inSlip: return nil
         case "failed": return "Couldn’t finish"
         case "stopped": return "Stopped by you"
-        case "interrupted": return "Not finished"
-        default: return status.replacingOccurrences(of: "_", with: " ").capitalized
+        case "interrupted": return "Stopped when FERB restarted"
+        default: return nil                       // never a raw engine word (notch.chat.ferb)
         }
     }
 }
@@ -942,14 +978,23 @@ struct NoticeNotes: View {
         if cards.count == 1, let card = cards.first {
             NoteCard(card: card, model: model)
         } else if cards.count > 1 {
+            // one shows, then "Show all N" opens the rest in place (re.notch.notices, "Notes")
             VStack(alignment: .leading, spacing: 6) {
-                if open {
-                    ForEach(Array(cards.enumerated()), id: \.offset) { _, card in
-                        NoteCard(card: card, model: model)
-                    }
+                ForEach(Array((open ? cards : Array(cards.prefix(1))).enumerated()), id: \.offset) { _, card in
+                    NoteCard(card: card, model: model)
                 }
-                Button(open ? MemoryReview.showLess : MemoryReview.showAll(cards.count)) { open.toggle() }
-                    .buttonStyle(.ferb(.quiet, compact: true))
+                Hoverable(radius: Radius.chip, rest: .clear, action: { withAnimation(Motion.move) { open.toggle() } }) { hover in
+                        HStack(spacing: 4) {
+                            Text(open ? MemoryReview.showLess : MemoryReview.showAll(cards.count))
+                                .ink(.label, hover ? .primary : .dim)
+                            Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(Tone.textFaint).rotationEffect(.degrees(open ? 180 : 0))
+                        }
+                        .padding(.horizontal, 6)
+                        .frame(height: 20)
+                }
+                .padding(.leading, -6)
+                .accessibilityLabel(open ? MemoryReview.showLess : MemoryReview.showAll(cards.count))
             }
         }
     }

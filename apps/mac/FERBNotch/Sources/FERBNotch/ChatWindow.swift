@@ -247,8 +247,25 @@ final class ChatWindowController: NSObject, NSWindowDelegate, WindowDragOwner {
     func show(focus: Bool) {
         handedOff = false
         overrideAtNextCheck = true
-        if !panel.isVisible { place() }
+        let appearing = !panel.isVisible
+        if appearing { place() }
+        // it rises into place: fading in from 8 pt above (notch.chat.window, WindowRise); with Reduce Motion, a fade
+        let settled = panel.frame
+        if appearing {
+            panel.alphaValue = 0
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                panel.setFrame(settled.offsetBy(dx: 0, dy: 8), display: false)
+            }
+        }
         panel.orderFrontRegardless()
+        if appearing {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.28
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().alphaValue = 1
+                if panel.frame != settled { panel.animator().setFrame(settled, display: true) }
+            }
+        }
         applyPlace()
         // in the space, or, stepped back (perhaps while it was hidden), out of it on the Space showing (APP-767)
         if fixed { if steppedBack { space?.stepBack(panel) } else { space?.stepForward(panel) } }
@@ -259,6 +276,7 @@ final class ChatWindowController: NSObject, NSWindowDelegate, WindowDragOwner {
     func hide() {
         guard panel.isVisible else { return }
         panel.orderOut(nil)
+        panel.alphaValue = 1
         watch?.cancel()
         watch = nil
     }
@@ -516,6 +534,7 @@ struct ChatWindowView: View {
             }
         }
         .background { ChatWindowBackdrop().ignoresSafeArea() }
+        .clipShape(Radius.shape(Radius.window))        // FERB's window radius, not the system's (notch.chat.window)
         .ignoresSafeArea()
         .environment(\.selectableTextGeneration, model.textRenderGeneration)
         .foregroundStyle(Palette.ink)
