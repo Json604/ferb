@@ -346,6 +346,29 @@ fn an_older_store_with_a_waiting_message_upgrades() {
     assert_eq!(store.version().unwrap(), MIGRATIONS.len() as i64);
     let rows = store.outbox().unwrap();
     assert_eq!((rows[0].text.as_str(), &rows[0].reply_to), ("old", &None));
+    assert_eq!(rows[0].carry_on, None);
+}
+
+/// Carry on (PHN-877, ORCH-815): the button's words go as his message with `chat.send`'s `carry_on`, through the
+/// outbox like any message; a plain message carries none.
+// decision: PHN-877
+#[test]
+fn carry_on_goes_as_his_message_with_the_request_it_carries_on() {
+    let mac = FakeMac::with("C1", &chat());
+    let phone = Phone::new();
+    let m = phone.open();
+    m.connect(Arc::new(mac.clone())).unwrap();
+    m.link_event(&online("direct"));
+    phone.jobs.run();
+    let queued = m.carry_on("t-9", "Do the rest").unwrap();
+    assert_eq!(queued.text, "Do the rest");
+    let sent = mac.lock().sends.last().cloned().unwrap();
+    assert_eq!(
+        (sent["carry_on"].as_str(), sent["text"].as_str()),
+        (Some("t-9"), Some("Do the rest"))
+    );
+    m.send("thanks").unwrap();
+    assert!(mac.lock().sends.last().unwrap().get("carry_on").is_none());
 }
 
 /// The phone's database as an older build left it (SQLCipher under the tests' key).

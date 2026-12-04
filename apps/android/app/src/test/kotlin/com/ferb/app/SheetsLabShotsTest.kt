@@ -174,6 +174,22 @@ class SheetsLabShotsTest {
         shot("phonemore.sheet.sites--a-few-sites", base.copy(rows = rows), Sheet.Sites(rows.first { it is ChatRow.Answer }.key), PhoneTab.CHAT)
     }
 
+    // the trail (re.phone.request · The trail, as a sheet; e3 §9b): the lab's four sites, the last one chosen
+    @Test fun trail() {
+        fun site(host: String, took: String, chosen: Boolean = false) = com.ferb.mobile.TrailSite(host, null, took, chosen, emptyList())
+        fun step(id: String, host: String) = com.ferb.mobile.TrailStep(id, "Looked", "done", host, listOf(host), null, null, null)
+        val hosts = listOf("tablemap.example", "cityeats.example", "reviews.example", "lanternkitchen.example")
+        phone.requestPage = com.ferb.mobile.RequestPage(
+            com.ferb.mobile.TaskRow("t-trail", "Table for four on Thursday", "", "done", null, null, "", null, null),
+            "Book a table for four on Thursday", emptyList(), emptyList(), null, null, null,
+            hosts.mapIndexed { i, h -> step("s$i", h) },
+            listOf(site(hosts[0], "Found eleven places within ten minutes of the office"), site(hosts[1], "Three had a table for four at 8"),
+                site(hosts[2], "Lantern Kitchen was rated best for groups"), site(hosts[3], "Booked here, under your name", chosen = true)),
+            hosts)
+        vm.showTrail("t-trail")
+        shot("re.phone.request--the-trail", base, Sheet.Trail("t-trail"), PhoneTab.CHAT)
+    }
+
     // review (PS-G31..G34)
     @Test fun review_reading() = shot("phonemore.sheet.review--reading", base, Sheet.Review, PhoneTab.CHAT)
     @Test fun review_list() { vm.openReview(); shot("phonemore.sheet.review--list", base, Sheet.Review, PhoneTab.CHAT) }

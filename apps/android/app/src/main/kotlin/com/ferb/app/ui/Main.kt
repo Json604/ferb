@@ -1015,6 +1015,29 @@ internal fun ChatRowContent(vm: FerbViewModel, today: Long, olderLoading: Boolea
 }
 
 /**
+ * Undo under a result (the lab's `Verbs` with Undo, re.phone.results; e3 §9f): the quiet pill (the fingerprint's mark
+ * when it asks for it), then "Removed", "Stopped" or "Not kept" with no way back; gone when the Mac refused it.
+ */
+@Composable
+private fun UndoLine(vm: FerbViewModel, t: com.ferb.app.model.UndoTarget?) {
+    if (t == null) return
+    val undone by vm.undone.collectAsState()
+    val gone by vm.undoGone.collectAsState()
+    if (t.id in gone) return
+    val timer = (t as? com.ferb.app.model.UndoTarget.Reminder)?.timer == true
+    if (t.id in undone) {
+        PhoneText(stringResource(when { t is com.ferb.app.model.UndoTarget.Memory -> R.string.undo_not_kept; timer -> R.string.undo_stopped; else -> R.string.undo_removed }),
+            com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onFerbDim)
+    } else {
+        val verb = stringResource(if (timer) R.string.undo_stop else R.string.undo)
+        val busy = "undo:${t.id}" in vm.ui.collectAsState().value.busy
+        com.ferb.design.components.VerbPill(verb, Modifier.testTag("undo:${t.id}"), look = com.ferb.design.components.VerbLook.QUIET,
+            icon = if (t.signed) FerbIcons.fingerprint else null,
+            phase = if (busy) com.ferb.design.components.ActionPhase.Working(verb) else com.ferb.design.components.ActionPhase.Idle) { vm.undo(t) }
+    }
+}
+
+/**
  * A turn's answer as FERB.app draws it (kb PHN-723, PHN-724; ConversationTranscript.swift AnswerView): a reminder that
  * came due above, the bubble with FERB's words (Markdown, folded past the chat's height with "Show all") and code's
  * own lines under them, "Details" with the whole answer when FERB shortened it, the cards by kind, the sites row, the
@@ -1025,7 +1048,12 @@ private fun AnswerRow(vm: FerbViewModel, row: ChatRow.Answer, host: Host) {
     val a = row.ui
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (c in a.above) ResultCard(c, Modifier.padding(end = 28.dp))
+        a.above.forEachIndexed { i, c ->
+            Column(Modifier.padding(end = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ResultCard(c)
+                UndoLine(vm, a.aboveUndo.getOrNull(i))
+            }
+        }
         if (a.bubble) FerbRichBubble(copy = a.copy, bubble = Modifier.replyOn(vm, row.quote, com.ferb.design.components.RoundedFerb)) {
             val tail = remember(a.gaps, a.note, a.lines) {
                 a.gaps.map { "${com.ferb.app.model.GapLines.LABEL} $it" to true } +
@@ -1043,7 +1071,13 @@ private fun AnswerRow(vm: FerbViewModel, row: ChatRow.Answer, host: Host) {
             }
         }
         if (a.below.isNotEmpty()) Column(Modifier.padding(end = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (c in a.below) if (c is com.ferb.design.components.ResultShown.Secret) SecretRow(vm, c) else ResultCard(c)
+            a.below.forEachIndexed { i, c ->
+                if (c is com.ferb.design.components.ResultShown.Secret) SecretRow(vm, c)
+                else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ResultCard(c)
+                    UndoLine(vm, a.belowUndo.getOrNull(i))
+                }
+            }
         }
         // inside a request's slip the sites are at the slip's foot
         if (a.sites.isNotEmpty() && !com.ferb.design.components.LocalInSlip.current) SitesChip(a.sites, onOpen = { h -> com.ferb.app.model.Present.siteLink(h)?.let { runCatching { uri.openUri(it) } } },

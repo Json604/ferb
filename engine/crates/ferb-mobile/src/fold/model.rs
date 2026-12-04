@@ -336,6 +336,10 @@ pub struct ResultCard {
     /// PHN-874: a `used_memory` card's memories, at most 5.
     #[serde(skip_serializing)]
     pub items: Vec<UsedMemory>,
+    /// PHN-876 (ORCH-818): the part of a request in parts a link, payment or file card belongs to (a `parts[].id`),
+    /// when FERB's records tie it to exactly one.
+    #[serde(skip_serializing)]
+    pub part: Option<String>,
 }
 
 /// The card types FERB.app draws (`ResultCard.types`).
@@ -426,6 +430,7 @@ impl ResultCard {
                 .and_then(Value::as_array)
                 .map(|a| a.iter().filter_map(UsedMemory::read).collect())
                 .unwrap_or_default(),
+            part: w("part"),
         };
         let has_nothing = match c.kind_of.as_str() {
             "note" => c.item_id.is_none() || c.text.is_none(),
@@ -505,6 +510,7 @@ impl ResultCard {
             folders: Vec::new(),
             kept: None,
             items: Vec::new(),
+            part: None,
         })
     }
 

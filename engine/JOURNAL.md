@@ -20636,7 +20636,36 @@ question it never asks stays in memory until the daemon stops, as a reply's does
 is the owner's to say). The token shape will refuse some ordinary long ids (a document id): they say `one_time`.
 The whole workspace's suite was not run by this agent (the lab's build slots), only the binaries named above.
 
-## 2026-12-05 · 377 · A pasted page's picture stays off the shared relay (ORCH-807; APP-1198 corrected)
+## 2026-12-05 · 377 · The phones' data for the redesign, fourth part: the Mac's own live line, Picking up, Carry on, a card's part, the review's source (APP-1192, PHN-875..PHN-878)
+
+**Why.** e1's journals 374 and 375 (ORCH-815..820, MEM-493) put on the wire what journal 372 had to work around or
+leave out; this part hands it to the phone apps (contract: `~/Desktop/ferb-play-lab/contract/e3.md`).
+
+- **The live line on the Mac's own rows (PHN-876, ORCH-817).** `StatusTask` gains `line`, `steps_done`,
+  `steps_total` from `chat.status`'s running rows; `TaskRow.line` is now the `tasks.list` row's own `line`, and journal
+  372's extra `tasks.list {task_id, trail}` call per unended row is gone (a refresh is one call again).
+  `RequestPage::live_line` went with it. The Live Activity takes the chat's live line and count where the chat holds
+  the task, else the status row's; held words still show none.
+- **Picking up (PHN-875, ORCH-820).** The plan entry's `picking_up` (no longer among the plan's `text`, `receipts`
+  or `said_first`) comes to `TurnItem.picking_up`, read as FERB.app's EntryFold `showPlan` reads it, and from its
+  saved form's `pickingUp`. Skip-serialised: the transcript golden is unchanged.
+- **Carry on (PHN-877, ORCH-815).** `Mobile::carry_on(task_id, text)`: the button's words go as his message through
+  the outbox with `chat.send`'s `carry_on`. The phone store's migration v5 adds the outbox's `carry_on` column, so a
+  queued one keeps it across a restart. `RequestPage.can_carry_on` says when to offer it. Not signed:
+  `chat.send` is plain.
+- **A card's part (ORCH-818).** `ResultCard.part`.
+- **The review (PHN-878, MEM-493).** `MemoryReview.source` and `ReviewItem.chats`; the button words were already the
+  Mac's own labels.
+- Not carried: `ping`'s `stopped_at` / `stopped_tasks` (no phone screen reads `ping`); `schedules.list`'s `fix` and
+  `memory.import.lines`' dates (the phones call neither).
+
+**Tests.** ferb-mobile `remote.rs` (the row's own line, one call per refresh, `can_carry_on`, a card's part),
+`things.rs` (Picking up into the turn; a task the chat doesn't hold shows the Mac's line and count, held words none),
+`reply.rs` (Carry on goes as `chat.send`'s `carry_on`; an older store upgrades with none) against the fake Mac.
+
+**Unverified.** No phone app reads these yet; not against a real Mac.
+
+## 2026-12-05 · 378 · A pasted page's picture stays off the shared relay (ORCH-807; APP-1198 corrected)
 
 **The defect** (found by e3, checked by the lead and by me in `ferb-link/src/role.rs`): `given.link` (journal 376)
 answers with the page's picture as base64, and the method was not one the phone link keeps off the public relays, so

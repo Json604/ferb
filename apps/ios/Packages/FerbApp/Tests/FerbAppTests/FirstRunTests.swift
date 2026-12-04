@@ -174,6 +174,7 @@ final class FirstRunAskerTests: XCTestCase {
     func testHisAnswerAfterTheWaitIsKeptAndTheQuestionsGoOn() async {
         let asker = asker()
         asker.answerWait = .zero                            // he takes longer than the wait over iOS's prompt
+        asker.allSetPause = .zero
         await asker.refresh()
         let rows = asker.pending
         asker.start()

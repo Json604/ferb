@@ -413,6 +413,13 @@ final class NotchModel: ObservableObject {
     @Published var sendingTurns: Set<UUID> = []
     /// His messages that couldn't be sent, with why: one red line under the message, with Try again.
     @Published var unsentTurns: [UUID: String] = [:]
+    /// His messages sent while FERB couldn't be reached, in the order he sent them: each still dim with “Sends when FERB
+    /// is back” under it, and sent once, in order, when the connection returns (re.notch.trouble, `submitToDaemon`).
+    @Published var waitingTurns: [UUID] = []
+    /// How the moment before a pasted thing lifts into the row passes (tests end it at once).
+    var liftWait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    /// How a waiting message's look for FERB's return passes (tests end it at once).
+    var reconnectWait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     /// Why a file in the composer can't go (FERB's `files.check`): it says so on itself and stays behind (re.given.many).
     @Published var fileProblems: [URL: String] = [:]
     /// A drag FERB can take is under way somewhere on the Mac: the closed notch grows a place to drop it (re.given.drop).
@@ -1449,12 +1456,16 @@ final class NotchModel: ObservableObject {
         return true
     }
 
-    /// Everything one drop carries (APP-930, APP-936): files attach at once; a picture with no file is written as a PNG
-    /// FERB owns and attached; each promised file shows as arriving and is attached when its source has written it. An
-    /// item that can't be read or received is said in a plain line, never dropped silently. The chat opens as for files.
+    /// Everything one drop carries (APP-936, APP-1192): files attach at once; a picture with no file is written as a
+    /// PNG FERB owns and attached, a contact card as a .vcf; each promised file shows as arriving and is attached when
+    /// its source has written it; words and links become things in the row, as pasted ones do (a link the link, words
+    /// held as a paste and drawn as their kind when they wholly are one), and go out at the end of his words, marked
+    /// as pasted. An item that can't be read or received is said in a plain line, never dropped silently. The drop
+    /// place goes and the chat opens as for files.
     @discardableResult
     func drop(_ items: DroppedItems) -> Bool {
         guard acceptsDroppedFiles, !items.isEmpty else { return false }
+        dropWell = nil
         var files = items.files.filter(\.isFileURL)
         var failed = items.unreadable > 0
         for png in items.images {
@@ -1464,7 +1475,24 @@ final class NotchModel: ObservableObject {
                 failed = true
             }
         }
+        for card in items.cards {
+            if let url = try? receivedFiles.save(card, named: Self.cardName(card)) { files.append(url) } else { failed = true }
+        }
         for promise in items.promises { receive(promise) }
+        if !items.words.isEmpty {
+            objectWillChange.send()
+            for words in items.words {
+                let end = (session.draft as NSString).length
+                if let address = GivenLink.address(words) {
+                    let id = pasteProvenance.hold(address.absoluteString, at: end, in: session.draft)
+                    heldLinks.insert(id)
+                    GivenLinkPages.shared.read(address.absoluteString)
+                } else {
+                    pasteProvenance.hold(words, at: end, in: session.draft)
+                }
+            }
+            liftedLink = nil
+        }
         openForDrop(attaching: files)
         if failed { promptError = Self.receiveFailed }
         return true
@@ -1491,6 +1519,12 @@ final class NotchModel: ObservableObject {
     }
 
     static let receiveFailed = "FERB couldn’t get the file you dropped. Save it first, then drop the saved file."
+
+    /// A dropped contact card's file name: the contact's name as the card says it ("Maya Chen.vcf"), else "Contact.vcf".
+    static func cardName(_ card: Data) -> String {
+        if case .person(let name, _)? = GivenKind.person(vCard: card) { return name + ".vcf" }
+        return "Contact.vcf"
+    }
     static let stillReceiving = "FERB is still getting a file you dropped. Send again in a moment."
 
     /// A promised file asked of its source into a folder of its own; it shows as arriving until it is written.

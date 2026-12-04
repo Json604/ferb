@@ -4741,7 +4741,7 @@ title = "The phones read a request whole, its live line, its sites as reached, e
 by = "agent"
 date = 2026-12-04
 status = "active"
-rule = "For APP-1192. Mobile.request(task_id, trail) is tasks.list {task_id, trail}: asked, parts, cards, fix, stopped, paused_why, trail, trail_sites, sites_so_far. A list row not yet ended asks its own row once for line (running step's line, else why it waits). tasks_on(day). LiveView and ActivityTask get the sites task.site names. ResultCard carries e1's url, days, at, size, folder, from, from_path, folders, kept and the moves type. Undo uses the Mac's existing calls."
+rule = "For APP-1192. Mobile.request(task_id, trail) is tasks.list {task_id, trail}: asked, parts, cards, fix, stopped, paused_why, trail, trail_sites, sites_so_far. tasks_on(day). LiveView and ActivityTask get the sites task.site names. ResultCard carries e1's url, days, at, size, folder, from, from_path, folders, kept and the moves type. Undo uses the Mac's existing calls."
 paths = ["engine/crates/ferb-mobile/src/request.rs", "engine/crates/ferb-mobile/src/remote.rs", "engine/crates/ferb-mobile/src/live.rs", "engine/crates/ferb-mobile/src/fold/model.rs", "engine/crates/ferb-mobile-ffi/src/records.rs", "engine/crates/ferb-mobile-ffi/src/mobile.rs"]
 
 [PHN-874]
@@ -4751,3 +4751,35 @@ date = 2026-12-04
 status = "active"
 rule = "For APP-1192 (AC-G25, IC-G35, IC-G36). ResultCard.items: a used_memory card's memories (ORCH-814): id, words, origin, kept_at; an item without its id or words is left out, a card with none is not drawn. The card is drawn below the answer's words. Only origin owner_stated is his own words (\"Because you said\"); change and forget in place are PHN-873's edit_memory and forget_memory. Not in FERB.app's transcript bytes."
 paths = ["engine/crates/ferb-mobile/src/fold/model.rs", "engine/crates/ferb-mobile/src/shown.rs", "engine/crates/ferb-mobile-ffi/src/records.rs"]
+
+[PHN-875]
+title = "The phones draw the plan's own Picking up sentence before the slip, as FERB.app does"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192 (RQ-G23), ORCH-820. A plan entry's body.picking_up (the plan of a request that carries an ended one on) comes to TurnItem.picking_up, as FERB.app's EntryFold showPlan reads it; it is no longer among the plan's text, receipts or said_first. Not in FERB.app's transcript bytes."
+paths = ["engine/crates/ferb-mobile/src/fold/mod.rs", "engine/crates/ferb-mobile-ffi/src/records.rs"]
+
+[PHN-876]
+title = "A running task's live line and count come on the Mac's own rows; no call per row"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192 (PT-G3, PH-G9, PH-G10), ORCH-817, ORCH-818. StatusTask carries chat.status running rows' line and steps; TaskRow.line is the tasks.list row's own line (PHN-873's extra call per unended row is removed). The Live Activity uses the chat's live line and count where the chat holds the task, else the status row's; held words show none. ResultCard.part names the part a link, payment or file card belongs to."
+paths = ["engine/crates/ferb-mobile/src/status.rs", "engine/crates/ferb-mobile/src/activity.rs", "engine/crates/ferb-mobile/src/remote.rs", "engine/crates/ferb-mobile/src/fold/model.rs", "engine/crates/ferb-mobile-ffi/src/records.rs"]
+
+[PHN-877]
+title = "Carry on from a phone is his message with chat.send's carry_on, through the outbox"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192 (RQ-G14, WN-G7), ORCH-815. Mobile.carry_on(task_id, text): the button's own words go as his message through the outbox (kept across a restart, store v5's carry_on column) with chat.send's carry_on naming the request; the Mac decides without a planner call and refuses when it can't, which fails the message with its words. RequestPage.can_carry_on says when to offer it."
+paths = ["engine/crates/ferb-mobile/src/api.rs", "engine/crates/ferb-mobile/src/store.rs", "engine/crates/ferb-mobile/src/request.rs", "engine/crates/ferb-mobile-ffi/src/mobile.rs"]
+
+[PHN-878]
+title = "The phones' memory review carries the one assistant its lines came from and each line's chats"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192 (QU-G31), MEM-493. MemoryReview.source: the assistant every listed line came in from, none when FERB's own facts or two assistants are among them; ReviewItem.chats: how many of that assistant's chats a line rests on, none at 12 or more. The review's button words stay the Mac's own labels."
+paths = ["engine/crates/ferb-mobile/src/review.rs", "engine/crates/ferb-mobile-ffi/src/records.rs"]

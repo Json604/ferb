@@ -163,9 +163,13 @@ pub fn shown(
         .iter()
         .map(|r| {
             let turn = turns.get(r.task_id.as_str());
+            // the chat's live count first; else the turn's; else the Mac's own for a task the chat doesn't hold (PHN-876)
             let (done, total) = match turn.and_then(|t| counts.get(t.entry.as_str())) {
                 Some((d, n)) => (Some(*d), Some(*n)),
-                None => turn.map(|t| count(t)).unwrap_or((None, None)),
+                None => match turn.map(|t| count(t)) {
+                    Some((Some(d), Some(n))) => (Some(d), Some(n)),
+                    _ => (r.steps_done, r.steps_total),
+                },
             };
             ActivityTask {
                 task_id: r.task_id.clone(),
@@ -176,6 +180,7 @@ pub fn shown(
                     None
                 } else {
                     turn.and_then(|t| lines.get(t.entry.as_str()).cloned())
+                        .or_else(|| r.line.clone().filter(|l| !l.trim().is_empty()))
                 },
                 sites: turn
                     .and_then(|t| sites.get(t.entry.as_str()).cloned())
