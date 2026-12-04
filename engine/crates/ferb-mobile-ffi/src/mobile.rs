@@ -12,11 +12,11 @@ use crate::callbacks::{
 use crate::error::{FerbError, guard, guard_or};
 use crate::link::{Link, LinkInner};
 use crate::records::{
-    Attachment, CameraFrame, Cancelled, Conv, ConversationInfo, DeviceReport, Fetched, Folder,
-    FoundFiles, GivenThing, GroupStarted, Insomnia, InsomniaEnded, InsomniaStarted, LinkState,
-    LocationFix, MacInfo, MacLocked, MemoryReview, OlderState, OutboxItem, PhoneStatus,
-    PreviewFrame, RecentFiles, ReplyQuote, ScreenUse, ScreenUseEnd, SettingValue, TaskPage,
-    TemporaryChat, TranscriptView, Tree, Uploaded,
+    ActivityShown, Attachment, CameraFrame, Cancelled, Conv, ConversationInfo, DeviceReport,
+    Fetched, Folder, FoundFiles, GivenThing, GroupStarted, Insomnia, InsomniaEnded,
+    InsomniaStarted, LinkState, LocationFix, MacInfo, MacLocked, MemoryReview, OlderState,
+    OutboxItem, PhoneStatus, PreviewFrame, RecentFiles, ReplyQuote, ScreenUse, ScreenUseEnd,
+    SettingValue, TaskPage, TemporaryChat, TranscriptView, Tree, Uploaded,
 };
 
 fn signer_of(s: Arc<dyn Signer>) -> Arc<dyn ferb_mobile::Signer> {
@@ -952,6 +952,20 @@ impl Mobile {
     /// on the public relays: the tile shows its shape there. Network.
     pub fn given_picture(&self, path: String) -> Result<Vec<u8>, FerbError> {
         guard(|| Ok(self.core()?.given_picture(&path)?))
+    }
+
+    /// A site's own icon (PNG, at most 64 px a side) as the Mac keeps it (`sites.icon`, APP-1183; PHN-870); none when
+    /// the Mac has no usable icon. Needs the unlock; refused on the public relays (a picture): draw the lettered
+    /// stand-in then. Network.
+    pub fn site_icon(&self, host: String) -> Result<Option<Vec<u8>>, FerbError> {
+        guard(|| Ok(self.core()?.site_icon(&host)?))
+    }
+
+    /// What runs and what waits, for the Live Activity / Live Update (PHN-872), from the last status and the current
+    /// chat, through the lock screen's rules; `hide_checks` the owner's switch for FERB's checks on the lock screen
+    /// (PHN-422). None before the first status. No call to the Mac.
+    pub fn activity(&self, hide_checks: bool) -> Result<Option<ActivityShown>, FerbError> {
+        guard(|| Ok(self.core()?.activity(hide_checks)?.conv()))
     }
 
     /// Finds files and folders whose names hold `query` under `path` on the Mac (`~` when none); never by contents;

@@ -61,13 +61,15 @@ pub const OWN_CHECKS: &[&str] = &[
 /// with the phone's unlock proof; the value is never logged, stored or echoed by the bridge.
 pub const SECRET_KINDS: &[&str] = &["owner_login_code", "owner_admin_password", "owner_secret"];
 
-/// Methods whose answer is a picture (a screenshot of FERB's work, a question's picture, a remembered image): never
-/// on the public relays (kb PHN-444). Structure only: what the method returns, never what it shows.
+/// Methods whose answer is a picture (a screenshot of FERB's work, a question's picture, a remembered image, a site's
+/// icon): never on the public relays (kb PHN-444, ORCH-807; PHN-870). Structure only: what the method returns, never
+/// what it shows.
 pub const PICTURES: &[&str] = &[
     "insomnia.camera",
     "phone.thing_picture",
     "questions.picture",
     "seen.image",
+    "sites.icon",
     "tasks.preview",
 ];
 /// A terminal's keys and sizes (HAND-730): a call per burst of typing, counted apart from the phone's other calls
