@@ -97,8 +97,8 @@ final class ChatTextRevealTests: XCTestCase {
         model.preferredTranscriptHeight = 2400
         await settle(host)
         let strings = textViews(in: host).map(\.string)
-        for said in [failedText, "Run this in Terminal?", "To list the folder.", "ls -la",
-                     "my dentist is Dr. Rao"] {
+        // a memory kept from his words is a caption under his bubble now (RQ-G24), not a card's text
+        for said in [failedText, "Run this in Terminal?", "To list the folder.", "ls -la"] {
             XCTAssertTrue(strings.contains { $0.contains(said) }, "\(said) is FERB's own text view")
         }
         XCTAssertTrue(strings.contains { $0.hasPrefix("Won’t run") }, "the won't-run row is FERB's own text view")

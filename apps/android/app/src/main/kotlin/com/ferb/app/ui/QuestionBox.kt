@@ -1,6 +1,13 @@
 package com.ferb.app.ui
 
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
@@ -49,6 +58,7 @@ import com.ferb.app.model.Question
 import com.ferb.design.FerbIcon
 import com.ferb.design.FerbIcons
 import com.ferb.design.FerbType
+import com.ferb.design.KitMotion
 import com.ferb.design.LocalFerb
 import com.ferb.design.PhoneInk
 import com.ferb.design.PhoneRadius
@@ -62,6 +72,7 @@ import com.ferb.design.components.LocalOnFerb
 import com.ferb.design.components.PhoneText
 import com.ferb.design.components.Pill
 import com.ferb.design.components.PillKind
+import com.ferb.design.components.Spinner
 import com.ferb.design.components.pressable
 import com.ferb.mobile.AnswerInput
 
@@ -107,12 +118,20 @@ fun QuestionBox(vm: FerbViewModel, approvalId: String, title: String?, reason: S
     Column(
         modifier.fillMaxWidth().background(ferb, shape).background(Tint.ASKS.wash, shape)
             .then(if (onOpen != null) Modifier.pressable(onOpen) else Modifier)
-            .padding(16.dp).animateContentSize().testTag("question:$approvalId"),
+            // insets: the phone chat's card (16) docked or in the chat; Home's Needs you is re.phone's AskBody (18)
+            .padding(if (home) 18.dp else 16.dp).animateContentSize().testTag("question:$approvalId"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (q == null || lines.isEmpty()) {
+            // its words not in yet (held back while the Mac's side is locked, PHN-126, or the status not read): the box says
+            // what it waits for, the spinner after the words (the lab's phonechat.question.more "Before it is known")
             AskHeader(reason ?: stringResource(R.string.question_needs_answer), null, count)
-            PhoneText(title ?: stringResource(R.string.question_needs_answer), PhoneInk.HEADING, Color.White)
+            PhoneText(title ?: stringResource(R.string.question_default_title), PhoneInk.HEADING, Color.White)
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.semantics(mergeDescendants = true) {}) {
+                PhoneText(stringResource(R.string.question_getting_details), PhoneInk.NOTE, Tint.ASKS.inkDim)
+                Spinner(11.dp, Tint.ASKS.inkDim)
+            }
             return@Column
         }
         // kb PHN-855: FERB.app's card, line for line and in its order (ferb-mobile `question::lines`); the phone adds only
@@ -130,6 +149,7 @@ fun QuestionBox(vm: FerbViewModel, approvalId: String, title: String?, reason: S
                 onDispose { vm.hiddenShown(q.approvalId, false) }
             }
         }
+        val view = LocalView.current
         val rest = parts(lines.drop(head.size))
         // what a Yes covers sits just above the buttons, with the fingerprint line (the lab's terminal card)
         val note = rest.firstNotNullOfOrNull { (it as? Part.Line)?.line?.takeIf { l -> l.role == "note" }?.text }
@@ -142,7 +162,7 @@ fun QuestionBox(vm: FerbViewModel, approvalId: String, title: String?, reason: S
                     "evidence" -> Evidence(part.line.text.split("\n"))
                     "note" -> if (!q.onlyOnMac && !hasOptions) QLine(part.line.text)
                     "field" -> when {
-                        q.onlyOnMac -> OnlyOnMac(q)
+                        q.onlyOnMac -> OnlyOnMac()
                         // on Home a private answer is typed in the chat too
                         home -> Unit
                         q.hidden && q.isCode -> {
@@ -161,7 +181,7 @@ fun QuestionBox(vm: FerbViewModel, approvalId: String, title: String?, reason: S
                     else -> PhoneText(part.line.text, PhoneInk.NOTE, Tint.ASKS.inkDim)
                 }
                 is Part.Options -> if (q.onlyOnMac) {
-                    if (lines.none { it.role == "field" }) OnlyOnMac(q)
+                    if (lines.none { it.role == "field" }) OnlyOnMac()
                 } else {
                     Answers(vm, q, busy)
                     // what a Yes covers sits under the buttons, after the unlock line (the lab's AskBody)
@@ -177,6 +197,7 @@ fun QuestionBox(vm: FerbViewModel, approvalId: String, title: String?, reason: S
                                 Pill(send, Modifier.weight(1f), PillKind.WHITE, height = 44.dp,
                                     phase = if (busy) ActionPhase.Working(stringResource(R.string.question_sending)) else ActionPhase.Idle,
                                     onClick = if (empty) null else ({
+                                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                                         if (q.isCode) {
                                             // the digits go into the library's SecretInput one by one and this array is zeroed at once (kb PHN-536)
                                             val n = code.intValue
@@ -269,9 +290,18 @@ private fun parts(lines: List<QuestionLine>): List<Part> {
     return out
 }
 
+/**
+ * Only on the Mac (the lab's onMacQuestion): the laptop and "This one can be answered only in FERB on your Mac." in
+ * white on the card's quiet chip. The link's own words for why (`needs.problem`, code's) are not shown (ORCH-789).
+ */
 @Composable
-private fun OnlyOnMac(q: Question) {
-    PhoneText(listOfNotNull(q.needs?.problem, stringResource(R.string.question_on_mac)).joinToString("\n\n"), PhoneInk.NOTE, Color.White)
+private fun OnlyOnMac() {
+    Row(Modifier.fillMaxWidth().background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(PhoneRadius.chip))
+        .padding(horizontal = 12.dp, vertical = 11.dp).semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+        FerbIcon(FerbIcons.laptop, 15f, Color.White, Modifier.padding(top = 1.dp))
+        PhoneText(stringResource(R.string.question_on_mac), PhoneInk.LABEL, Color.White)
+    }
 }
 
 /** The review's list in its question's box: read from the Mac when the box first shows, answered in place (MEM-486). */
@@ -280,7 +310,7 @@ private fun ReviewIn(vm: FerbViewModel, ink: CardInk) {
     val review by vm.review.collectAsState()
     val unticked by vm.unticked.collectAsState()
     review?.let { r ->
-        MemoryReviewList(r, unticked, LocalBusy.current, ink, onToggle = vm::toggleReview, onAll = { vm.answerReviewAll(it) })
+        MemoryReviewList(r, unticked, LocalBusy.current, ink, inQuestion = true, onToggle = vm::toggleReview, onAll = { vm.answerReviewAll(it) })
     }
 }
 
@@ -323,15 +353,26 @@ private fun Head(lines: List<QuestionLine>, count: String?) {
     }
 }
 
-/** "App-use evidence": what FERB tried before it asks for the screen, folded until opened. */
+/**
+ * "App-use evidence": what FERB tried before it asks, folded until opened (the lab's evidenceQuestion): the chevron turns
+ * a quarter as it opens, the label in white, the lines arrive in the card's dim ink with the card making room.
+ */
 @Composable
 private fun Evidence(lines: List<String>) {
     var open by remember(lines) { mutableStateOf(false) }
-    Row(Modifier.pressable({ open = !open }).heightIn(min = 32.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        FerbIcon(if (open) FerbIcons.chevronDown else FerbIcons.chevronRight, 12f, Tint.ASKS.inkDim)
-        PhoneText("App-use evidence", PhoneInk.LABEL, Tint.ASKS.inkDim)
+    val turn by animateFloatAsState(if (open) 90f else 0f, KitMotion.move.spec(), label = "evidence")
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.pressable({ open = !open }).heightIn(min = 32.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            FerbIcon(FerbIcons.chevronRight, 11f, Color.White, Modifier.rotate(turn))
+            PhoneText("App-use evidence", PhoneInk.LABEL, Color.White)
+        }
+        AnimatedVisibility(open, enter = fadeIn(KitMotion.move.spec()) + expandVertically(KitMotion.move.spec()),
+            exit = fadeOut(KitMotion.move.spec()) + shrinkVertically(KitMotion.move.spec())) {
+            Column(Modifier.padding(start = 17.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                for (line in lines) QLine(line)
+            }
+        }
     }
-    if (open) for (line in lines) PhoneText(line, PhoneInk.NOTE, Tint.ASKS.inkDim, modifier = Modifier.padding(start = 18.dp))
 }
 
 /** A small line on the card (the lab's QLine): what a Yes covers, that it asks for the fingerprint. */
@@ -345,44 +386,64 @@ private fun QLine(words: String, icon: androidx.compose.ui.graphics.vector.Image
 
 /**
  * The answers, as the lab's re.phone AskBody lays them out (the same on both phones): the first answer first, the
- * card's white pill filling the row, with the fingerprint glyph when it asks for it; the others after it on the card's
- * quiet wash; under them the phone's line that Yes asks for the fingerprint. Further options and "until I'm back" are
- * the card's quiet pills, full width, "until I'm back" with its note. Other choices one under another, the first white.
- * While the answer is on its way the pressed one says so and the rest dim.
+ * card's white pill filling the row, with the fingerprint glyph when it asks for it; No after it on the card's quiet
+ * wash, hugging its words; under them the phone's line that Yes asks for the fingerprint. Further options and "until I'm
+ * back" are the card's quiet pills, full width, "until I'm back" with its note. A task's own choices are all the same
+ * quiet pill side by side, so none looks chosen before he chooses (the lab's phonechat.question.choose). While the answer
+ * is on its way the pressed one says so in its own words (the Mac's progress words, "Holding it", else "Sending your
+ * answer…") with the spinner after them, and the rest dim (0.45).
  */
 @Composable
 private fun Answers(vm: FerbViewModel, q: Question, busy: Boolean) {
     val choices = q.choices
     val told = LocalAnswered.current
-    val labels = choices.associate { it.input to it.label }
-    val act = { input: AnswerInput -> if (busy) null else ({ told?.invoke(q.approvalId, labels[input] ?: ""); vm.answer(q.approvalId, input); Unit }) }
+    val view = LocalView.current
+    // which one he pressed: it carries the answer on its way (a press from a notification: the Yes, else the first)
+    var pressed by remember(q.approvalId) { mutableStateOf<AnswerInput?>(null) }
+    val act = { input: AnswerInput, label: String ->
+        if (busy) null else ({
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            pressed = input
+            told?.invoke(q.approvalId, label, q.shown?.question ?: q.title)
+            vm.answer(q.approvalId, input)
+            Unit
+        })
+    }
     val sending = stringResource(R.string.question_sending)
-    val quiet = Modifier.alpha(if (busy) DIMMED else 1f)
+    val carrier: AnswerInput? = if (!busy) null else pressed ?: (choices.firstOrNull { it.yes } ?: choices.firstOrNull())?.input
+    fun phaseOf(c: Question.Choice) = if (c.input == carrier) ActionPhase.Working(c.progress ?: sending) else ActionPhase.Idle
+    fun quiet(input: AnswerInput) = Modifier.alpha(if (busy && input != carrier) DIMMED else 1f)
     if (q.yesNo) {
         val (no, yes) = choices[0] to choices[1]
         // the phone's own line, said only where the Mac's status says the Yes needs the fingerprint-only key
         val proof = q.needsProof && q.needs?.fingerprint == true
         Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill(yes.label, Modifier.weight(1f), PillKind.WHITE, icon = if (proof) FerbIcons.fingerprint else null, height = 44.dp,
-                phase = if (busy) ActionPhase.Working(sending) else ActionPhase.Idle, onClick = act(yes.input))
-            // while the Yes is on its way it takes the row; the other steps back to a dimmed stub (as on the iPhone)
-            if (busy) Box(quiet.size(44.dp).background(Color.White.copy(alpha = 0.14f), CircleShape))
-            else Pill(no.label, kind = PillKind.ON_COLOUR, fill = false, height = 44.dp, onClick = act(no.input))
+            Pill(yes.label, Modifier.weight(1f).then(quiet(yes.input)), PillKind.WHITE, icon = if (proof) FerbIcons.fingerprint else null, height = 44.dp,
+                phase = phaseOf(yes), onClick = act(yes.input, yes.label))
+            Pill(no.label, quiet(no.input), PillKind.ON_COLOUR, fill = false, height = 44.dp, phase = phaseOf(no), onClick = act(no.input, no.label))
         }
-        for (c in choices.drop(2)) Pill(c.label, quiet, PillKind.ON_COLOUR, height = 44.dp, onClick = act(c.input))
+        for (c in choices.drop(2)) Pill(c.label, quiet(c.input), PillKind.ON_COLOUR, height = 44.dp, phase = phaseOf(c), onClick = act(c.input, c.label))
         if (proof) PhoneText(stringResource(R.string.question_yes_fingerprint), PhoneInk.CAPTION, Tint.ASKS.inkDim)
         if (q.untilBack) {
-            Pill(stringResource(R.string.until_back_yes), quiet, PillKind.ON_COLOUR, height = 44.dp, onClick = act(AnswerInput.UntilBack))
+            val back = stringResource(R.string.until_back_yes)
+            Pill(back, quiet(AnswerInput.UntilBack), PillKind.ON_COLOUR, height = 44.dp,
+                phase = if (carrier == AnswerInput.UntilBack) ActionPhase.Working(sending) else ActionPhase.Idle,
+                onClick = act(AnswerInput.UntilBack, back))
             QLine(stringResource(R.string.until_back_note))
         }
-    } else {
-        choices.forEachIndexed { i, c ->
-            if (i == 0) Pill(c.label, kind = PillKind.WHITE, height = 44.dp, phase = if (busy) ActionPhase.Working(sending) else ActionPhase.Idle,
-                onClick = act(c.input))
-            else Pill(c.label, quiet, PillKind.ON_COLOUR, height = 44.dp, onClick = act(c.input))
+    } else if (choices.size <= ROW_CHOICES) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (c in choices) Pill(c.label, Modifier.weight(1f).then(quiet(c.input)), PillKind.ON_COLOUR, height = 44.dp, phase = phaseOf(c),
+                onClick = act(c.input, c.label))
         }
+    } else {
+        // more than fit side by side: the same quiet pills, one under another
+        for (c in choices) Pill(c.label, quiet(c.input), PillKind.ON_COLOUR, height = 44.dp, phase = phaseOf(c), onClick = act(c.input, c.label))
     }
 }
+
+/** A task's choices side by side up to this many (the lab's row of three). */
+private const val ROW_CHOICES = 3
 
 /** The others while an answer is on its way (the lab's AskBody: 0.45). */
 private const val DIMMED = 0.45f
@@ -465,8 +526,52 @@ private const val MAX_CODE = 10
 /** The open questions as the view model merged them (their needs from the Mac's status), for the boxes. */
 val LocalQuestions = androidx.compose.runtime.compositionLocalOf<List<Question>> { emptyList() }
 
-/** Told which answer was pressed (its question and its words): the composer keeps "You answered" a moment after it. */
-val LocalAnswered = androidx.compose.runtime.compositionLocalOf<((String, String) -> Unit)?> { null }
+/** Told which answer was pressed (its question's id, the answer's words, the question): the composer keeps "You answered" after it. */
+val LocalAnswered = androidx.compose.runtime.compositionLocalOf<((String, String, String?) -> Unit)?> { null }
+
+/** An answer he gave on the docked question: [label] the button's words, [question] what it answered. */
+data class AnsweredAsk(val id: String, val label: String, val question: String?)
 
 /** What is on its way (`answer:<id>` while a box's answer is sent). */
 val LocalBusy = androidx.compose.runtime.compositionLocalOf<Set<String>> { emptySet() }
+
+/**
+ * What a question feels like (the lab's phonechat.feel, Android's constants): one arriving while he is here LONG_PRESS
+ * (Android has no warning); the press is felt at once where the buttons are (VIRTUAL_KEY); CONFIRM when the Mac has it
+ * (the question leaves the list after its answer went); REJECT when the answer failed (its note came as it ended).
+ * Pure: [step] says what to feel for each new look at the list.
+ */
+class QuestionFeel {
+    private var seen: Set<String>? = null
+    /** Answers on their way or sent, with the note that showed when each went. */
+    private val going = mutableMapOf<String, Any?>()
+
+    /** [ids]: the questions now; [sending]: those whose answer is on its way; [note]: the note showing. */
+    fun step(ids: List<String>, sending: Set<String>, note: Any?): List<Int> {
+        val out = mutableListOf<Int>()
+        val before = seen
+        if (before != null && ids.any { it !in before }) out += HapticFeedbackConstants.LONG_PRESS
+        seen = ids.toSet()
+        for (id in sending) if (id !in going) going[id] = note
+        for ((id, noteThen) in going.entries.toList()) {
+            if (id in sending) continue
+            when {
+                note != null && note !== noteThen -> { out += HapticFeedbackConstants.REJECT; going.remove(id) }
+                id !in ids -> { out += HapticFeedbackConstants.CONFIRM; going.remove(id) }
+            }
+        }
+        return out
+    }
+}
+
+/** Feels [questions] as [QuestionFeel] says, where they are shown (the docked question, Home's Needs you). */
+@Composable
+internal fun FeelQuestions(questions: List<Question>, busy: Set<String>, note: Any?) {
+    val view = LocalView.current
+    val feel = remember { QuestionFeel() }
+    val ids = questions.map { it.approvalId }
+    val sending = busy.mapNotNullTo(mutableSetOf()) { it.removePrefix("answer:").takeIf { _ -> it.startsWith("answer:") } }
+    LaunchedEffect(ids, sending, note) {
+        for (k in feel.step(ids, sending, note)) view.performHapticFeedback(k)
+    }
+}

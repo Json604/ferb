@@ -97,9 +97,6 @@ struct PhoneTab: View {
             SettingsSkeleton(rows: 2, control: 14)
             SettingsSkeleton(rows: 4, control: 80)
         } else {
-            if let problem = model.problem {
-                ListCard(tint: .failed) { ListRow("Your phones", note: .failed(problem)) }
-            }
             // GATE-615: "Until I'm back at my Mac"
             if let screen = model.screenUse, screen.active {
                 ListCard(tint: .asks) {
@@ -216,21 +213,28 @@ struct PhoneDetailPage: View {
     var body: some View {
         Group {
             if let phone = model.phones.first(where: { $0.id == id }) {
+                if phone.fingerprintChanged == true {
+                    ListCard(tint: .asks) {
+                        ListRow("Its fingerprint changed", note: .asks("It can’t use your fingerprint here until you update it")) {
+                            ActionButton("\(PhoneWords.updateFingerprint)…", compact: true) { Task { await model.updateFingerprint(phone.id) } }
+                        }
+                    }
+                }
                 ListCard {
                     ListRow("Connected", "A direct connection works on any Wi-Fi and on mobile data") {
                         RowValue(PhoneLines.connection(phone.connection))
                     }
                     if let paired = phone.pairedAt {
-                        ListRow("Paired") { RowValue(paired.formatted(date: .abbreviated, time: .omitted)) }
+                        ListRow("Paired") { RowValue(paired.formatted(.dateTime.day().month(.abbreviated))) }
                     }
                     if let seen = phone.lastSeen {
                         ListRow("Last used", note: phone.unusedWarning ? .plain(PhoneWords.unused(model.unusedDays)) : nil) {
                             RowValue(seen.formatted(.relative(presentation: .named)))
                         }
                     }
-                    // only the phone can tell its fingerprint key stopped working (fingerprints added or removed): the Mac
-                    // offers the update and never says it changed (the flag means only that a key is held)
-                    if phone.fingerprintKey {
+                    // a daemon that doesn't yet say whether the key stopped working (`fingerprint_changed` absent):
+                    // the update stays offered on its own row, as before
+                    if phone.fingerprintKey && phone.fingerprintChanged == nil {
                         ListRow("Fingerprint") {
                             ActionButton("\(PhoneWords.updateFingerprint)…", compact: true) { Task { await model.updateFingerprint(phone.id) } }
                         }
@@ -296,11 +300,15 @@ struct PairPage: View {
         switch model.pairing {
         case let .showing(invite, until):
             code(invite, until: until)
-        case let .asking(request, _):
-            ListCard(tint: .asks) {
-                ListRow(PhoneLines.wantsToPair(request), note: .asks("Compare its code with your phone’s and answer"))
-            }
+        case .asking:
+            // the code and its rows stay under the question (settings.phone: Phone asks to pair)
+            if let shown = model.shownInvite { code(shown.invite, until: shown.until) } else { showCode }
         default:
+            showCode
+        }
+    }
+
+    private var showCode: some View {
             ListCard {
                 ListRow(model.updating != nil ? "Show a code for the phone to scan" : "Show a code for your phone to scan", note: note) {
                     ActionButton(shown ? "Show a New Code" : "Show Code", phase: model.pairing == .starting ? .working("Making a code") : .idle,
@@ -310,7 +318,6 @@ struct PairPage: View {
                     .disabled(model.pairing == .starting || (!model.hasLink) || (model.isFull && model.updating == nil))
                 }
             }
-        }
     }
 
     /// A code was shown before (it expired, or ended): the button offers a new one.
@@ -335,7 +342,7 @@ struct PairPage: View {
 
     @ViewBuilder private func code(_ invite: PairingInvite?, until: Date?) -> some View {
         HStack(alignment: .center, spacing: Space.l) {
-            if let invite, !invite.rows.isEmpty { PairingCodeView(rows: invite.rows) }
+            if let invite, !invite.rows.isEmpty { PairingCodeView(rows: invite.rows, fit: 136) }
             VStack(alignment: .leading, spacing: Space.s) {
                 if let name = model.updatingName { Text(PhoneWords.updateHeading(name)).ink(.strong) }
                 Text(PhoneWords.scanThis).ink(.strong).fixedSize(horizontal: false, vertical: true)
@@ -362,9 +369,6 @@ struct PairPage: View {
                 ListRow("Make a new code", "This one stops working") {
                     Button("New Code") { copied = false; Task { await model.newCode() } }.buttonStyle(.ferb(.regular, compact: true))
                 }
-                ListRow("Stop showing this code", "No phone can pair with it after this") {
-                    Button("Cancel") { Task { await model.cancelPairing() } }.buttonStyle(.ferb(.quiet, compact: true))
-                }
             }
         }
     }
@@ -385,10 +389,6 @@ struct TerminalPage: View {
                     Skeleton(width: 34, height: 20, radius: 10)
                 } else {
                     HStack(spacing: Space.s) {
-                        if model.failed != nil && !model.busy {
-                            // MAC-28 (APP-1165): what didn't take, run again
-                            ActionButton("Try Again", compact: true) { changed = true; model.tryAgain() }
-                        }
                         FerbSwitch(TerminalSessionsWords.title, isOn: Binding(get: { model.installed ?? false }, set: { on in
                             changed = true
                             model.set(on)
@@ -425,8 +425,6 @@ struct RelayPage: View {
     @ObservedObject var model: PhoneSettingsModel
     @State private var byAddress = false
     @State private var stopping = false
-    /// The link's status asked again after it didn't answer (MAC-16).
-    @State private var asking = false
 
     var body: some View {
         Group {
@@ -437,10 +435,8 @@ struct RelayPage: View {
                         ListCard(tint: .asks) {
                             ListRow(handover.phonesWaiting == 1 ? "1 phone can’t find this Mac now"
                                     : "\(handover.phonesWaiting) phones can’t find this Mac now",
-                                    note: .asks("Stop using your relay, open FERB on the phone, then set the relay again")) {
-                                // MAC-17 (APP-1165): the first step, here; it asks first as below (APP-1142)
-                                Button("Stop Using Relay…") { stopping = true }.buttonStyle(.ferb(.regular, compact: true))
-                            }
+                                    note: .asks("Stop using your relay below, open FERB on it, then set the relay again"))
+                            // the way back is the row below, Stop using my relay: no button here (settings.phone)
                             .help(PhoneWords.phonesLeftBehind(handover.phonesWaiting))
                         }
                     } else {
@@ -456,15 +452,7 @@ struct RelayPage: View {
                 if let address = link.ownRelay { ownRelay(link, address: address) } else { entry }
             } else {
                 ListCard {
-                    ListRow("How phones connect", note: model.linkProblem.map { .failed($0) } ?? .working("Asking FERB’s phone link")) {
-                        if let problem = model.linkProblem, problem != PhoneWords.noLinkInThisVersion {
-                            // MAC-16 (APP-1165): asked again on his press
-                            ActionButton("Try Again", phase: asking ? .working("Asking") : .idle, compact: true) {
-                                asking = true
-                                Task { await model.load(); asking = false }
-                            }
-                        }
-                    }
+                    ListRow("How phones connect", note: model.linkProblem.map { .failed($0) } ?? .working("Asking FERB’s phone link"))
                 }
             }
             if model.link?.ownRelay == nil && !(answered) { howTo }
@@ -599,7 +587,7 @@ struct RelayPage: View {
     }
 
     private var resultNote: RowNote {
-        if model.relayBusy { return .working("Testing your relay") }
+        if model.relayBusy { return .working("Testing " + (model.relayHost ?? "your relay")) }
         switch model.relayResult {
         case .reachable?: return .done(PhoneWords.reachable)
         case .saved?: return .done(PhoneWords.savedNow)
@@ -676,8 +664,11 @@ struct PairingCodeView: View {
         max(2, (fit / CGFloat(count + 2 * quiet)).rounded(.down))
     }
 
+    /// The side it is drawn within: 136 points on Settings' pairing page, as the lab draws it (settings.phone).
+    var fit: CGFloat = 320
+
     var body: some View {
-        let unit = Self.module(rows.count), side = unit * CGFloat(rows.count + 2 * Self.quiet)
+        let unit = Self.module(rows.count, fit: fit), side = unit * CGFloat(rows.count + 2 * Self.quiet)
         Canvas(rendersAsynchronously: false) { context, _ in
             context.withCGContext { cg in
                 cg.setShouldAntialias(false)

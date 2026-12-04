@@ -35,6 +35,7 @@ final class SparkleUpdater: NSObject, UpdaterDriving, SPUUpdaterDelegate, SPUSta
         super.init()
         let standard = SPUStandardUserDriver(hostBundle: .main, delegate: self)
         let driver = FERBUserDriver(standard: standard)
+        driver.coordinator = coordinator
         userDriver = driver
         updater = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: driver, delegate: self)
     }
@@ -158,6 +159,8 @@ final class SparkleUpdater: NSObject, UpdaterDriving, SPUUpdaterDelegate, SPUSta
 @MainActor
 final class FERBUserDriver: NSObject, SPUUserDriver {
     nonisolated(unsafe) private let standard: SPUStandardUserDriver
+    /// Hears the download's progress and its ready step, for Settings' Updates row (settings.general).
+    weak var coordinator: UpdateCoordinator?
 
     init(standard: SPUStandardUserDriver) {
         self.standard = standard
@@ -217,14 +220,17 @@ final class FERBUserDriver: NSObject, SPUUserDriver {
     }
 
     func showDownloadInitiated(cancellation: @escaping () -> Void) {
+        coordinator?.downloadStarted()
         standard.showDownloadInitiated(cancellation: cancellation)
     }
 
     func showDownloadDidReceiveExpectedContentLength(_ expectedContentLength: UInt64) {
+        coordinator?.downloadExpected(expectedContentLength)
         standard.showDownloadDidReceiveExpectedContentLength(expectedContentLength)
     }
 
     func showDownloadDidReceiveData(ofLength length: UInt64) {
+        coordinator?.downloadReceived(length)
         standard.showDownloadDidReceiveData(ofLength: length)
     }
 
@@ -232,8 +238,16 @@ final class FERBUserDriver: NSObject, SPUUserDriver {
 
     func showExtractionReceivedProgress(_ progress: Double) { standard.showExtractionReceivedProgress(progress) }
 
+    /// Sparkle's window and Settings' row both offer Install and Restart; the first answer is the only one sent.
     func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) {
-        standard.showReady(toInstallAndRelaunch: reply)
+        var answered = false
+        let once: (SPUUserUpdateChoice) -> Void = { choice in
+            guard !answered else { return }
+            answered = true
+            reply(choice)
+        }
+        coordinator?.downloaded { install in once(install ? .install : .dismiss) }
+        standard.showReady(toInstallAndRelaunch: once)
     }
 
     func showInstallingUpdate(withApplicationTerminated applicationTerminated: Bool,

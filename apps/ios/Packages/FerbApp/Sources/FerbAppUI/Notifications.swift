@@ -1,5 +1,6 @@
 import FerbAppModel
 import Foundation
+import LocalAuthentication
 import UserNotifications
 
 /// FERB's notifications on iPhone (kb PHN-415, PHN-417, PHN-422, PHN-566): LOCAL notifications posted by FERB while
@@ -35,6 +36,11 @@ final class NotificationPoster: NSObject, UNUserNotificationCenterDelegate {
     /// Asks iOS once whether FERB may show notifications (after FERB's own words, the notifications sheet).
     static func ask() async -> Bool {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+    }
+
+    /// iOS has notifications off for FERB (refused, or turned off in Settings).
+    static func refused() async -> Bool {
+        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
     }
 
     static func notAsked() async -> Bool {
@@ -90,14 +96,31 @@ final class NotificationPoster: NSObject, UNUserNotificationCenterDelegate {
             if let choice = b.choice {
                 // insomnia's Show me opens the app (its unlock, then the camera)
                 let options: UNNotificationActionOptions = choice == NotificationButton.showMe ? [.foreground] : unlock
-                return UNNotificationAction(identifier: choicePrefix + String(choice), title: b.label, options: options)
+                return UNNotificationAction(identifier: choicePrefix + String(choice), title: b.label, options: options, icon: icon(b))
             }
-            return UNTextInputNotificationAction(identifier: typedAction, title: b.label, options: unlock,
+            return UNTextInputNotificationAction(identifier: typedAction, title: b.label, options: unlock, icon: icon(b),
                                                  textInputButtonTitle: b.label, textInputPlaceholder: b.placeholder ?? "")
         }
         if publicText.isEmpty { return UNNotificationCategory(identifier: id, actions: actions, intentIdentifiers: [], options: []) }
         return UNNotificationCategory(identifier: id, actions: actions, intentIdentifiers: [],
                                       hiddenPreviewsBodyPlaceholder: publicText, options: [])
+    }
+
+    /// An action's symbol (phonemore.notifications, Kit+PhoneMore.swift `IOSActions`): an answer that asks for the
+    /// phone's unlock carries Face ID's (Touch ID's on such a phone), Show me the camera, Lock my Mac the lock.
+    nonisolated static func icon(_ b: NotificationButton) -> UNNotificationActionIcon? {
+        switch b.choice {
+        case NotificationButton.showMe?: return UNNotificationActionIcon(systemImageName: "camera")
+        case NotificationButton.lockMac?: return UNNotificationActionIcon(systemImageName: "lock")
+        default: return b.unlock ? UNNotificationActionIcon(systemImageName: bioSymbol) : nil
+        }
+    }
+
+    /// Face ID's symbol, or Touch ID's on a phone that has it.
+    nonisolated static var bioSymbol: String {
+        let c = LAContext()
+        _ = c.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        return c.biometryType == .touchID ? "touchid" : "faceid"
     }
 
     // ---- UNUserNotificationCenterDelegate ----------------------------------------------------------------------------
