@@ -31,7 +31,7 @@ struct ChatBodyView: View {
         content
             .id(contentID)
             .transition(contentTransition)
-            .animation(animates ? .easeOut(duration: 0.16) : nil, value: contentID)
+            .animation(animates ? Motion.quick : nil, value: contentID)
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
                 if model.followsToday {
                     model.selectedDay = Calendar.current.startOfDay(for: Date())

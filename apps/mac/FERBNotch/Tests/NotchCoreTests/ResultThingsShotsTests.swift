@@ -320,14 +320,14 @@ final class ResultThingsShotsTests: XCTestCase {
                  "note": "FERB will fill in the time once it’s booked"],
                 ["type": "link", "host": "lanternkitchen.example"]],
             status: "failed", answer: "Lantern Kitchen is full at 8 on Thursday. It has a table at 9:15, or at 8 on Friday."))
-        let moves: [String: Any] = ["type": "moves", "from": "Downloads", "count": 21, "moved": 21,
+        let moves: [String: Any] = ["type": "moves", "from": "Downloads", "count": 38, "moved": 21,
             "undo": ["id": "u-m2", "state": "can"],
             "folders": [["name": "Pictures", "count": 9, "names": ["IMG_2041.jpeg", "Lantern menu.png", "Scan 3.png"]],
                         ["name": "Documents", "count": 7, "names": ["Lease agreement.pdf", "Sign drawings.pdf", "Rota.pdf"]],
                         ["name": "Installers", "count": 3, "names": ["Zoom.pkg", "Printer driver.dmg"]],
                         ["name": "Archives", "count": 2, "names": ["Photos from Maya.zip", "Old site.zip"]]]]
         try shoot("re.thing.failed--stopped-by-you", request("Tidy my Downloads.", name: "Tidy Downloads", cards: [moves],
-                                                              status: "stopped", answer: ""))
+                                                              status: "stopped"))
     }
 
     // MARK: re.thing.undo

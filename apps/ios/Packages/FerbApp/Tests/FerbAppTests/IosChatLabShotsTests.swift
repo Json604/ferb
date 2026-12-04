@@ -274,7 +274,7 @@ final class IosChatLabShotsTests: XCTestCase {
             .heading(2, [RichRun("Sunday")]),
             .item(marker: "1.", level: 0, [RichRun("Market in Stow from 9.")]),
             .item(marker: "2.", level: 0, [RichRun("Train back from Moreton at 4:12.")]),
-        ], name: "phonechat.ferb--rich-headings-and-lists")
+        ], name: "phonechat.ferb--rich")
         rich("How do I make the Mac stop sleeping while it downloads?", [
             .paragraph([RichRun("Run this in Terminal; it keeps the Mac awake until the download finishes:")]),
             .code("caffeinate -i -w $(pgrep -n curl)", language: "Terminal"),
@@ -322,7 +322,7 @@ final class IosChatLabShotsTests: XCTestCase {
             result("Set a tea timer for 4 minutes.", "Tea timer", .event(meta: "Timer set", symbol: "timer", what: "Tea", day: nil, time: nil, repeats: false,
                                                                           rule: nil, changes: [], countdown: CountdownShown(at: sixPM.addingTimeInterval(-3600 * 3 + 192), caption: "", dueCaption: ""), at: nil))
         }
-        write("re.phone.results--an-event-changed") {
+        write("re.phone.results--an-event,-changed") {
             result("Move parents’ evening to 6.", "Parents’ evening", .event(meta: "Schedule changed", symbol: "calendar", what: "Parents’ evening", day: "Thursday",
                                                                               time: "6:00 PM", repeats: false, rule: nil,
                                                                               changes: ["Was: Thursday at 5:40 PM", "Now: Thursday at 6:00 PM"], countdown: nil, at: thu))

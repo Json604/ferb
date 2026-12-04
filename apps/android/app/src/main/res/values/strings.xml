@@ -500,6 +500,21 @@
     <string name="alerts_all">Show all %1$d alerts</string>
     <string name="alerts_fewer">Show fewer alerts</string>
     <string name="sites_visited">Sites visited</string>
+    <!-- the slip's trail (the lab's re.phone.request "The trail"; the counts in words, e3 §9b) -->
+    <string name="trail_title">How it went</string>
+    <string name="trail_chosen">Chosen.</string>
+    <string name="trail_line">%1$s, %2$s. Tap a site to open the page FERB used.</string>
+    <string name="trail_sites_one">%1$s site</string>
+    <string name="trail_sites">%1$s sites</string>
+    <string name="trail_steps_one">%1$s step</string>
+    <string name="trail_steps">%1$s steps</string>
+    <string name="trail_loading">Getting it from your Mac…</string>
+    <!-- Undo on a result (the lab's re.phone.results and re.phone.memory, e3 §9f) -->
+    <string name="undo">Undo</string>
+    <string name="undo_removed">Removed</string>
+    <string name="undo_not_kept">Not kept</string>
+    <string name="undo_stop">Stop</string>
+    <string name="undo_stopped">Stopped</string>
     <!-- insomnia mode (APP-980..APP-985): the contract's drafts; the owner reviews all wording before shipping -->
     <string name="insomnia_row">Keep my Mac working</string>
     <string name="insomnia_title">Keep your Mac working while you\'re away?</string>

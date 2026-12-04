@@ -2303,6 +2303,10 @@ impl Session {
             return Ok(out);
         }
         let mut v = self.daemon(&method, params, proof).await?;
+        // decision: ORCH-807 — a picture inside an answer never crosses the public relays; the answer's words do
+        if !self.tier().carries_bulk() {
+            role::without_pictures(&method, &mut v);
+        }
         if method == "chat.status" {
             // decision: PHN-763
             crate::status_for_level(&mut v, self.live.lock().unwrap().level);

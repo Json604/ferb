@@ -64,6 +64,8 @@ final class FirstRunAsker {
     @ObservationIgnored private var notificationsDecided: Bool?
     /// How long the buttons wait for iOS (its settings answer comes in milliseconds, a question's as he answers it).
     @ObservationIgnored var answerWait: Duration = .seconds(1)
+    /// How long "All set" shows before the page rises away (tests: zero, TEST-508).
+    @ObservationIgnored var allSetPause: Duration = .milliseconds(400)
     /// iOS's questions not answered yet, one per ask (never asked twice); each answer is kept whenever it comes.
     @ObservationIgnored private var questions: [FirstRun.Ask: Task<Bool, Never>] = [:]
     /// Continue's run under way; a stop starts the count again, so a run waiting on iOS ends when it wakes.
@@ -157,7 +159,7 @@ final class FirstRunAsker {
                 states[a] = granted ? .allowed : .refused
             }
             allSet = true
-            try? await Task.sleep(for: .milliseconds(400))
+            if allSetPause > .zero { try? await Task.sleep(for: allSetPause) }
             allSet = false
             guard runID == me else { return }
             running = false

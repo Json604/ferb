@@ -3458,7 +3458,7 @@ words = "the image enlarged but theres no lcose button"
 words_source = "Owner 2026-11-11, live on build 202611102239: the payment card \"Pay INR 72.05?\" in the chat window; the checkout picture enlarged and nothing showed how to make it small again."
 rule = "Refines APP-828 and APP-888. A picture FERB shows small (the payment page in its card, a row's live preview) shows larger on a click, in a popover hidden from screen sharing, with a ✕ in its top corner. A click on the larger picture, its ✕, a click outside it or Esc makes it small again; Esc does that first, before it hides the chat or closes the notch. One picture is enlarged at a time, and the keyboard focus goes back to the view that had it (the card's box, the chat field). The payment page in its card is at most 180 points tall, so it never reads as enlarged in the wide chat window."
 why = "The popover had no visible way back: a click outside it was the only one, and nothing said so."
-paths = ["ui/mac/FERBNotch/Sources/FERBNotch/VisualComponents.swift::EnlargeablePicture", "ui/mac/FERBNotch/Sources/FERBNotch/NotchModel.swift::NotchModel.closeEnlargedPicture", "ui/mac/FERBNotch/Sources/FERBNotch/PaymentPicture.swift::PaymentPictureView", "ui/mac/FERBNotch/Sources/FERBNotch/TurnCardView.swift", "ui/mac/FERBNotch/Sources/FERBNotch/ChatWindow.swift::ChatWindowPanel", "ui/mac/FERBNotch/Sources/FERBNotch/PanelCoordinator.swift"]
+paths = ["ui/mac/FERBNotch/Sources/FERBNotch/VisualComponents.swift::EnlargeablePicture", "ui/mac/FERBNotch/Sources/FERBNotch/NotchModel.swift::NotchModel.closeEnlargedPicture", "ui/mac/FERBNotch/Sources/FERBNotch/QuestionThings.swift::QuestionPicture", "ui/mac/FERBNotch/Sources/FERBNotch/TurnCardView.swift", "ui/mac/FERBNotch/Sources/FERBNotch/ChatWindow.swift::ChatWindowPanel", "ui/mac/FERBNotch/Sources/FERBNotch/PanelCoordinator.swift"]
 live = ["LIVE-902"]
 
 [APP-890]
@@ -5471,11 +5471,11 @@ title = "given.link: the daemon reads a pasted address's page for its own title,
 by = "agent"
 date = 2026-12-04
 status = "active"
-rule = "For APP-1192. given.link {url} (FERB.app's own; private for a phone) answers {url, site, read: true, title, summary, picture} from the page's own head (og:title or title, og:description or description, og:image as a small JPEG), or {read: false, why}. The daemon fetches as sites.icon does (https, internet addresses only, no cookies or login, 512 KB, 8 s); never FERB.app, never a model. An address shaped like a token (16+ mixed letters and digits, 24+ hex, or what the redactor would hide) is never fetched, so a one-time link is not used up. sites.icon also answers for a site he gave."
+rule = "For APP-1192. given.link {url} (FERB.app's own; private for a phone) answers {url, site, read: true, title, summary, picture} from the page's own head, or {read: false, why}. The daemon fetches as sites.icon does (https, internet addresses only, no cookies or login, 512 KB, 8 s); never a model. An address shaped like a token is never fetched, so a one-time link is not used up. sites.icon also answers for a site he gave. On the shared relay the phone link answers with picture null (ORCH-807; ferb-link PICTURE_FIELDS)."
 why = "The lab draws a pasted link as its page before sending. The app must not fetch (rule 6's proxy and the private-address rules live in the daemon), and a preview must not spend a reset or share link."
 rejected = ["A model-written summary: no model call the owner didn't ask for (MEM-466).", "A list of query names (token, key, sig) to spot one-time links: a keyword list; the shape of the value is a structural fact.", "Fetching through the owner's browser: it would send his cookies."]
-paths = ["engine/crates/ferbd/src/areas_c/links.rs", "engine/crates/ferbd/src/areas_c/sites.rs", "engine/crates/ferb-store/src/site_icons.rs", "engine/crates/ferb-rpc/src/auth.rs", "engine/crates/ferb-rpc/src/classes.rs"]
-evidence = "ferbd areas_c/links.rs tests (3, a stand-in fetcher in memory); ferb-rpc golden.rs and phone_classes.rs; ferbd every_method_answers. Not verified: a real site, the token shape's false positives on real links, sites.icon for a given site through a daemon."
+paths = ["engine/crates/ferbd/src/areas_c/links.rs", "engine/crates/ferbd/src/areas_c/sites.rs", "engine/crates/ferb-store/src/site_icons.rs", "engine/crates/ferb-rpc/src/auth.rs", "engine/crates/ferb-rpc/src/classes.rs", "engine/crates/ferb-link/src/role.rs", "engine/crates/ferb-link/src/bridge.rs"]
+evidence = "ferbd areas_c/links.rs tests (a stand-in fetcher); ferb-link remote.rs: picture null on the shared relay, the bytes on the owner's own relay. Not verified: a real site, a phone, a real relay; no test asks sites.icon for a given site."
 
 [APP-1199]
 title = "A drag brings the drop place forward, chat open or closed, and it takes the drop; words too"
@@ -5489,3 +5489,13 @@ rule = "Supersedes APP-930. When a drag FERB takes starts, the drop place comes 
 why = "The lab draws the drop place taking the drop without opening the chat, and drops of words and links as things; FERB kept opening the chat after a 300 ms hold and refused words and links (APP-930)."
 paths = ["apps/mac/FERBNotch/Sources/NotchCore/FileDrop.swift", "apps/mac/FERBNotch/Sources/FERBNotch/NotchFileDrop.swift", "apps/mac/FERBNotch/Sources/FERBNotch/NotchModel.swift::NotchModel.drop", "apps/mac/FERBNotch/Sources/FERBNotch/NotchModel+Given.swift", "apps/mac/FERBNotch/Sources/FERBNotch/NotchView.swift", "apps/mac/FERBNotch/Sources/FERBNotch/PanelCoordinator.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ChatInput.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ChatWindow.swift"]
 live = ["LIVE-792"]
+
+[APP-1200]
+title = "The 300 ms spring of a held drag opens only the sticky window now"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "Narrows APP-739 for APP-1199. A file drag still un-rests the pill, a drop still attaches once (NotchModel.drop) and files still send without words; but a drag held 300 ms over the handle or pill opens the chat only while the chat lives in the sticky window (FileDropSession.springs, set by PanelCoordinator to chatInWindow), and a window so opened with nothing dropped folds when the drag ends. In the notch the drop place takes the drop and the drop opens the chat."
+why = "APP-1199 (owner): a held drag no longer opens the notch's chat, and in the sticky window a held drag still opens it. APP-739's spring stays only where that decision keeps it."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/NotchFileDrop.swift", "apps/mac/FERBNotch/Sources/FERBNotch/PanelCoordinator.swift"]
+evidence = "FileDropTests testTheSpringOpenedChatWaitsForThePointerToLeaveAndFoldsWhenTheDragEnds and testAHeldDragOpensNothingInTheNotchAndTheDropOpensTheChat (agent given2's, on rust 411106b7)."

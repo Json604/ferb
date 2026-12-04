@@ -27,4 +27,16 @@ class WorkWaitingTest {
         assertEquals(listOf("ap-1", null), w.waiting.map { it.approvalId })
         assertEquals(listOf("Compare desks"), w.running.map { it.title })
     }
+
+    // decision: PHN-873
+    @Test
+    fun a_running_row_says_the_macs_live_line_never_its_goal() {
+        val rows = listOf(
+            TaskRow("t2", "Compare standing desks", "Find me a desk", "running", null, null, "", null, null, line = "Comparing price and delivery"),
+            TaskRow("t4", "Book a table", "Book a table for Friday", "running", null, null, "", null, null),
+        )
+        val w = WorkModel.fromMac(rows, emptyList(), Work(emptyList(), emptyList(), emptyList()))
+        // the Mac's line for a task this phone doesn't follow; none at all rather than the goal
+        assertEquals(listOf("Comparing price and delivery", ""), w.running.map { it.detail })
+    }
 }

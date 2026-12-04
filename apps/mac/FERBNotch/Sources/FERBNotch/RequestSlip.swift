@@ -261,6 +261,12 @@ struct RequestSlip: View {
         } == true
         let trailKey = ExpansionState.key(turn: turn.id, item: "trail")
         let trail = model.expandedText.isOpen(trailKey) ? turn.backendTaskID.flatMap { model.trails[$0] } : nil
+        // re.notch.trouble "Reconnecting": a request at work while FERB isn't answering says it waits for FERB, in its
+        // working line, never that it failed (NC-G50)
+        // (a message FERB hasn't had yet waits in his bubble instead: "Sends when FERB is back")
+        let waitsForFERB = model.slipLive(turn) && model.connectionTroubleLine != nil
+            && !model.sendingTurns.contains(turn.id)
+        let stepLinesShown = turn.checklist != nil && turn.card == nil && !stepsEnded && !model.expandedText.isOpen(checklistKey)
         return SlipCard(title: NotchModel.slipTitle(turn), tint: model.slipTint(mark), progress: model.slipProgress(turn)) {
             // re.notch.finished "One opened": his words in blue at its head, once an earlier request opens
             if folded && model.expandedText.isOpen(openKey) { SlipSaid(said: turn.request) }
@@ -291,14 +297,17 @@ struct RequestSlip: View {
                 } else if !stepsEnded {
                     // re.request: while it works, the step at work in code's words (APP-1159); while it waits, the
                     // question's own words; the bottom line carries "1 of 4", the foot opens every step once it ends
-                    SlipStepLines(checklist: checklist, turn: turn, questions: model.slipQuestions(turn), model: model)
+                    SlipStepLines(checklist: checklist, turn: turn, questions: model.slipQuestions(turn),
+                                  waitsForFERB: waitsForFERB, model: model)
                 }
             }
             if let card = turn.card {
-                TurnCardView(card: card, turn: turn, model: model)
-                if let cards = turn.cards {
-                    ResultCardsView(cards: CardBoxes.shown(cards, hiding: hidden), turnID: turn.id, model: model,
-                                    keptAtBubble: turn.taskGoal == nil)
+                let things = CardBoxes.shown(turn.cards ?? [], hiding: hidden)
+                TurnCardView(card: card, turn: turn, model: model, things: things)
+                // RS-G38: a thing tied to one part shows under that part; the rest after the parts
+                let rest = things.filter { !TurnCardView.placed($0, in: card) }
+                if turn.cards != nil {
+                    ResultCardsView(cards: rest, turnID: turn.id, model: model, keptAtBubble: turn.taskGoal == nil)
                 }
             }
             ForEach(Array((turn.parts ?? []).enumerated()), id: \.offset) { _, part in    // parts saved before cards
@@ -317,7 +326,9 @@ struct RequestSlip: View {
             }
             // The turn's one live line, last in its body (APP-1153): a connection line, a hand-off's planning line, the
             // task's own line where no part or step says it (APP-1159)
-            if let live = turn.shownLiveLine {
+            if waitsForFERB {
+                if !stepLinesShown { LiveLine(SlipStepLines.waitingForFERB).transition(.arrive) }
+            } else if let live = turn.shownLiveLine {
                 SlipLiveLine(turn: turn, live: live, model: model)
             }
         } foot: {
@@ -347,8 +358,8 @@ struct RequestSlip: View {
                 let sites = model.slipSites(turn).filter { !linked.contains($0) }
                 let steps = stepsLine(checklistKey, ended: stepsEnded)
                 // e1 §6: offered on a request that ended stopped part-way; FERB refuses the send when it can't
-                let rest = (mark == .stopped || turn.status == "cancelled") && turn.backendTaskID != nil
-                    && !model.inTemporaryChat
+                // (a thing left half done offers it on itself instead, as "Finish it": re.thing.failed)
+                let rest = stoppedPartWay && !finishesOnThing
                 if !sites.isEmpty || steps != nil || rest {
                     SlipFoot(steps: steps) {
                         if !sites.isEmpty {
@@ -364,8 +375,22 @@ struct RequestSlip: View {
             }
         }
         .environment(\.inSlip, true)
+        .environment(\.finishStopped, stoppedPartWay && finishesOnThing
+                     ? { if let task = turn.backendTaskID { model.carryOn(taskID: task, words: "Finish it") } } : nil)
         .modifier(SlipReply(turn: turn, model: model))
         .modifier(WaitingSlipTap(question: model.slipQuestions(turn).first?.id, model: model))
+    }
+
+    /// e1 §6: a request that ended stopped part-way can be carried on (FERB refuses the send when it can't, and says
+    /// why). (A request done with parts not done offers each part's own way out, as the lab draws it: re.thing.partial.)
+    private var stoppedPartWay: Bool {
+        (model.slipMark(turn) == .stopped || turn.status == "cancelled") && turn.backendTaskID != nil
+            && !model.inTemporaryChat
+    }
+
+    /// A thing it came to was left half done (files partly moved): that thing carries the way to finish.
+    private var finishesOnThing: Bool {
+        ((turn.receiptCards ?? []) + (turn.cards ?? [])).contains(where: MovesThing.partly)
     }
 
     /// “4 steps ›” once the request ended (re.request, re.notch.parts): opens every step in place (APP-894). A request in
@@ -423,7 +448,11 @@ private struct SlipStepLines: View {
     let checklist: StepChecklist
     let turn: ConversationTurn
     var questions: [DaemonApproval] = []
+    /// FERB isn't answering: the step at work says it waits for FERB (re.notch.trouble, "Reconnecting").
+    var waitsForFERB = false
     @ObservedObject var model: NotchModel
+
+    static let waitingForFERB = "Waiting for FERB to reconnect"
 
     var body: some View {
         // re.request: working, only the live line; waiting for him, the question's own words (it is answered on the
@@ -434,7 +463,7 @@ private struct SlipStepLines: View {
             ForEach(lines) { line in
                 HStack(spacing: Space.s) {
                     if line.isRunning {
-                        LiveLine(line.words ?? line.step.label)
+                        LiveLine(waitsForFERB ? Self.waitingForFERB : line.words ?? line.step.label)
                     } else {
                         Text(questions.first?.visibleReason ?? line.words ?? line.step.label)
                             .ink(.note, .dim).fixedSize(horizontal: false, vertical: true)

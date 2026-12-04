@@ -149,7 +149,7 @@ final class InsomniaTests: XCTestCase {
         XCTAssertEqual(n.title, L.s("n_insomnia_touched"))
         XCTAssertEqual(n.body, touched.text)
         XCTAssertFalse(n.quietly, "a new notice alerts")
-        XCTAssertEqual(n.buttons.map(\.label), ["Show me", "Lock my Mac", "It's fine"])
+        XCTAssertEqual(n.buttons.map(\.label), ["Show me", "Lock my Mac", "It’s fine"])
         XCTAssertEqual(n.buttons.map(\.choice), [NotificationButton.showMe, NotificationButton.lockMac, NotificationButton.fine])
         XCTAssertTrue(look(on(touched)).isEmpty, "posted once")
         var again = touched

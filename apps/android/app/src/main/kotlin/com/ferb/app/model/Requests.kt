@@ -26,6 +26,9 @@ data class Request(
     val live: String?,
     /** FERB's first reply says only the plan (no asks answered at once, no receipts): the slip's head stands for it. */
     val planOnly: Boolean,
+    /** The sites FERB reached while it works, each once in order (e3 §9e, `LiveView.sites`): the slip's foot while it
+     *  runs; empty once it ended (the answer's own sites then). */
+    val sites: List<String> = emptyList(),
 )
 
 /** One request's slip in the chat: its request, its rows (in the fold's order) and where it stands. */
@@ -62,7 +65,7 @@ object Requests {
             val first = t.firstReply
             val planOnly = first == null || (first.direct.isEmpty() && first.receiptsShown.isEmpty())
             val title = WorkModel.title(t).ifEmpty { t.card?.headline.orEmpty() }
-            out[t.entry] = Request(t.entry, taskId, title, t.status, live[t.entry]?.state, planOnly)
+            out[t.entry] = Request(t.entry, taskId, title, t.status, live[t.entry]?.state, planOnly, live[t.entry]?.sites.orEmpty())
         }
         return out
     }

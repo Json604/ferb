@@ -66,8 +66,8 @@ object WorkModel {
      * The Tasks tab from the Mac's own list (`tasks.list`: every task, not only the ones this chat started): what waits
      * for the owner is [waiting] (the open questions); a task runs while its status is not a finished one; [chat]
      * gives the chat entry of a task this conversation holds, so a tap opens it there. A running row's line is what FERB
-     * is doing now in code's words ([live], the running tasks this phone follows, by task id; else the row's own `line`
-     * once the Mac sends it), never its goal (the redesign's phonemore.tasks, PT-G3).
+     * is doing now in code's words ([live], the running tasks this phone follows, by task id; else the row's own `line`:
+     * the Mac's running step, or why it waits), never its goal (the redesign's phonemore.tasks, PT-G3).
      */
     fun fromMac(rows: List<TaskRow>, waiting: List<WorkItem>, chat: Work, live: List<RunTask> = emptyList()): Work {
         val lines = live.filter { it.taskId != null }.associateBy { it.taskId }
@@ -83,7 +83,7 @@ object WorkModel {
             if (!finished) {
                 val kind = if (mark == MarkKind.ASKING) MarkKind.ASKING else MarkKind.RUNNING
                 val now = lines[r.taskId]
-                place(WorkItem(kind, title, now?.line.orEmpty(), progress, entries[r.taskId], taskId = r.taskId,
+                place(WorkItem(kind, title, now?.line?.takeIf { it.isNotEmpty() } ?: r.line.orEmpty(), progress, entries[r.taskId], taskId = r.taskId,
                     paused = r.status == "paused" || now?.paused == true), waiting, running)
             } else {
                 earlier.add(WorkItem(mark, title, said(ChatModel.plain(r.answer), mark), null, entries[r.taskId], taskId = r.taskId,
