@@ -3456,3 +3456,66 @@ status = "active"
 words = "[asked: caps of 4 per reply or question, 12 per task] ok bty wgy limit x per reply/task . [kept how long] they're one time ig liek teh paymetn question?? [which of FERB's own questions] they all should get [shared relay] yeah no pic on shared relay at all [web images: only his links, or also ones on pages FERB read] everythign that can be done [with the result or as made; wording] lets stick to questiosn and when i ask or when ferb wants to show for confimration."
 words_source = "Owner 2026-12-04, answering the ORCH-806 design's questions (sizes and counts, retention, own questions, shared relay, web images, when shown)."
 rule = "Refines ORCH-806. No count limit on pictures shown. A shown picture is held in memory only, like the payment picture (GATE-579), and dropped once its question is answered. Every question FERB asks itself gets the picture (payment, new recipient, private-data send, bulk send). None travel on the shared relay. Web images: his links and links found on pages FERB read, with the private-data check. Pictures go on questions, and in a reply only when he asks or FERB shows something for confirmation; never posted with a task's result by themselves."
+
+[ORCH-808]
+title = "A request's trail and a link's page name are read from FERB's recorded tool calls"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192. A link card adds `title` and `url`: the page FERB last read on that host in the task, as the browser named it. `tasks.list {task_id, trail: true}` adds `trail` (per plan step: label, state, its sites, its worker's first reported line as `took` or `line`, `seen`: its newest evidence picture, served by seen.image), `trail_sites` (per site: page name, each recorded call in code's fixed words from its own and the gateway's measured kinds, the owner's Yes, a failed call's error line, `chosen` only for the one site acted on in a done step) and `sites_so_far`. No model call; redacted."
+why = "The redesign lab's slips and request page show where FERB went and what it did there (RQ-G3, RQ-G4, RS-G31, RS-G46, RS-G47, WN-G1, WN-G2); FERB.app had only hosts."
+rejected = ["A worker-written line per site (the lab's own note): a change to what every worker call returns; the step's reported line and code's words cover the screens without it.", "Storing new pictures for the trail: the evidence store already keeps painted pictures for 7 days; nothing new is kept."]
+paths = ["engine/crates/ferb-orchestrator/src/trail.rs", "engine/crates/ferb-supervisor/src/flow/trail.rs", "engine/crates/ferb-supervisor/src/flow/tree.rs", "engine/crates/ferb-supervisor/src/flow/chat_rpc.rs"]
+evidence = "ferb-orchestrator tests/trail.rs; ferb-supervisor tests/request_trail.rs one_request_s_trail_is_its_steps_with_their_sites_and_its_sites_with_their_calls."
+
+[ORCH-809]
+title = "A running task tells each site once as it reaches it (task.site), and its icon can be fetched then"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192. When an authorized browser call of a running request starts on a host that request hasn't reached before, the supervisor journals and publishes `task.site {task_id (the root), host, step, part}` once. The chat's entries log passes it to watchers as live state, never stored as an entry. sites.icon also fetches the icon of a host a journaled task.site names (APP-1183's rule named only hosts in a result's cards). A request's sites so far are also in `tasks.list {task_id, trail: true}` `sites_so_far`."
+why = "The lab's working slip gathers the sites' icons at its foot as the request reaches each one (RQ-G2); FERB sent no site until the result."
+paths = ["engine/crates/ferb-supervisor/src/flow/trail.rs", "engine/crates/ferb-supervisor/src/flow/watch.rs", "engine/crates/ferb-supervisor/src/flow/chat_log.rs", "engine/crates/ferb-store/src/site_icons.rs"]
+evidence = "ferb-supervisor tests/request_trail.rs a_site_is_told_only_for_a_running_request; ferb-store tests/task_search.rs (the icon rule)."
+
+[ORCH-810]
+title = "task.paused says why: the question FERB paused to ask"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192. The `task.paused` bus event adds `why`: the question the pause asks, redacted, as the journal's `task.paused` record already keeps it (\"\" when the owner paused the task himself). `tasks.list {task_id}` adds `paused: {why}` while the request is paused."
+why = "The lab's paused slip says why in its body (RQ-G15); the event carried only the task's id."
+paths = ["engine/crates/ferb-supervisor/src/flow/control.rs", "engine/crates/ferb-supervisor/src/flow/chat_rpc.rs"]
+evidence = "None yet: no test drives a pause (T-1375)."
+
+[ORCH-811]
+title = "One request read by its id carries its result's cards, its fix and who stopped it"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192, refining APP-1190. `tasks.list {task_id}` (one request, never a page of the list) adds `cards` (the result's cards as the chat got them), `fix` (a failed request's, APP-1165's shape), and for a cancelled one `stopped: {by: you | ferb, why}` from its recorded stop reason."
+why = "The lab's request page draws the result as its thing with its verbs, the ways out of a failure and who stopped it (WN-G5, WN-G6, WN-G7); the row had only the answer's words."
+paths = ["engine/crates/ferb-supervisor/src/flow/chat_rpc.rs"]
+evidence = "ferb-supervisor tests/request_trail.rs."
+
+[ORCH-812]
+title = "Result cards carry FERB's own facts: a file's kind and place, files moved, a payment's page, a week"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192. A `file` card adds `kind` (from its name, as phone.things), `size`, `folder` (from the owner's home down) and `from` (its download record's host); nothing for a path FERB may not read. Two or more files moved to another folder with fs.move make one `moves` card (`count`, `folders` with their first three `names`, `from` when they share one). A `payment` card adds `url` (the https page the pay call ran on). An `event` card of a daily, weekday or weekly repeat adds `days` (Monday first) and `at`. The chat's entries keep `moves` cards. No file, page or answer is read."
+why = "The redesign lab draws a file with its size and place, a tidy-up as its folders, a payment with its receipt and a repeat as its week (RS-G8, RS-G11, RS-G19, RS-G26, RS-G43, T20); the cards carried a path, an amount and words."
+rejected = ["A PDF's page count and a video's length: the readers are FERB.app-side seams of the phone's file listing, not reachable from the supervisor; left out.", "`count` of how many the worker meant to move: only in the worker's words."]
+paths = ["engine/crates/ferb-supervisor/src/flow/card_facts.rs", "engine/crates/ferb-supervisor/src/flow/tree.rs", "engine/crates/ferb-supervisor/src/flow/schedules_chat.rs", "engine/crates/ferb-supervisor/src/flow/side.rs", "engine/crates/ferb-supervisor/src/flow/entries.rs"]
+evidence = "ferb-supervisor tests/request_trail.rs (the_files_a_task_moved_are_one_card_by_folder, a_repeat_by_the_day_says_its_week_and_any_other_none, a_file_s_kind_is_its_name_s_and_its_folder_is_said_from_home)."
+
+[ORCH-813]
+title = "tasks.list {day} answers one day of History: the requests whose chat began that day"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192. `tasks.list {day: YYYY-MM-DD}` answers the root tasks whose first chat entry (not deleted) is on that day of the chat's own calendar (the day chat.history.days lists), in the order asked, at most 200, never a temporary chat's; rows as tasks.list's, with `sites` and `thing` when `cards` is true. A day that isn't a date is refused."
+why = "The lab's History shows another day as what each request came to (NC-G16); the list paged only by time."
+rejected = ["A new tasks.days method with each day's names and sites: the view reads them from the day's rows; no new method to class for the phones."]
+paths = ["engine/crates/ferb-supervisor/src/flow/chat_rpc.rs", "engine/crates/ferb-store/src/task_results.rs"]
+evidence = "ferb-supervisor tests/request_trail.rs one_day_of_history_is_the_requests_whose_chat_began_that_day."

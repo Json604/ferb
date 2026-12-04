@@ -20314,3 +20314,61 @@ classes table; the link's suite; Android `LabCompareShotsTest.given_things_sent`
 live on a phone. No video length or frame (a video is its shape with the play mark), no folder count; a picture refused
 on the public relay is not asked again until the app starts again; ImageIO and PDFKit are reached only through stand-ins
 in the tests.
+
+## 2026-12-04 · 369 · A request's trail, its sites as it reaches them, its page's row and its cards' facts, from FERB's own records (APP-1192; ORCH-808..813, MEM-491)
+
+The redesign lab's slips and request page show where FERB went and what it did there; the engine sent only hosts.
+First of the engine pieces for APP-1192 (agent e1; the contract the Mac views build against is
+`~/Desktop/ferb-play-lab/contract/e1.md`). Nothing here calls a model, reads a page's text or changes what a model
+receives; every word goes through the redactor.
+
+- **A link card's page (ORCH-808).** `ferb-orchestrator` `trail.rs` reads the gateway's `tool.call` spans of a tree
+  (through `cards::recorded`): each finished browser call on a web page is a visit (its host, the page's address and
+  name as the browser gave them after the call, its own kind and the gateway's measured kinds, the owner's Yes, the
+  tool's error). `tree.rs result_cards` now builds link cards through `trail::links`: a link adds `title` and `url`
+  when FERB read a page with a name on that host (none for a host it only connected to).
+- **The trail (ORCH-808).** `tasks.list {task_id, trail: true}` (`flow/trail.rs trail_of`) adds `trail` (one row per
+  plan step, or the request itself: id, title, state, site, sites, `took` = the first line the step's worker reported
+  when it ended done, `line` = a failed step's reported line or a running one's live line, `seen` = the newest
+  picture the evidence store still holds of that step, served by the existing `seen.image`), `trail_sites` (one row
+  per site in the order reached: its page's name, each call in code's fixed words, "You approved this", a failed
+  call's first error line, `chosen` only when exactly one site had a submit, send, post, reply, pay or call in a step
+  that ended done) and `sites_so_far`.
+- **Sites while it works (ORCH-809).** The supervisor's `tool_started` (an authorized call) calls `site_reached`:
+  the first browser call of a running request on a host journals and publishes `task.site {task_id, host, step,
+  part}` once (kept per tree in `Live.sites_reached`, dropped at the tree's end). `chat_log::TOPICS` takes it, so a
+  `chat.entries.watch` client gets it as a live frame; nothing is stored as an entry. `site_icons::named_by_a_result`
+  also admits a host a journaled `task.site` names, so `sites.icon` answers while the task still runs.
+- **Why it paused (ORCH-810).** The `task.paused` bus event adds `why` (the question, redacted; "" when he paused it).
+- **The page's row (ORCH-811).** `tasks.list {task_id}` adds `cards`, `fix`, `stopped {by, why}` and `paused {why}`.
+- **What the cards hold (ORCH-812).** `flow/card_facts.rs`, applied in `result_cards`: a `file` card adds `kind`
+  (by its name, as `phone.things`), `size`, `folder` (from the owner's home down) and `from` (the host its download
+  record names), nothing for a path FERB may not read; a `payment` card adds `url` (the https page the pay call ran
+  on); one `moves` card for a task that moved two or more files to another folder with `fs.move` (a rename in place
+  is not a move, a file moved on counts once); an `event` card of a schedule set or changed, or a repeating
+  reminder set, adds `days` (Monday first) and `at` when the repeat is daily, weekdays or weekly. `entries.rs
+  CARD_TYPES` keeps `moves` cards (ferb-mobile's list is e3's to extend).
+- **One day of History (ORCH-813).** `tasks.list {day}`: the root tasks whose first chat entry that isn't deleted is
+  on that day (`task_results::ids_on`, the chat's own `day`), in the order asked, at most 200.
+- **The kept words (MEM-491).** `remember.rs`: a saved item's note card adds `kept`, the quote of the owner's
+  message the save was checked against.
+- **No new method, no migration, nothing a model receives changed.** Undo stays the existing calls per card
+  (`reminders.cancel`, `schedules.change`, `memory.retract`); the contract says so.
+
+**New words** (code's, for a call on a page; shown to the lead in the ledger, not yet to the owner): "Opened a page",
+"Read the page", "Looked at the page", "Searched", "Clicked", "Filled in a form", "Submitted it", "Sent it",
+"Replied", "Posted it", "Started a call", "Paid", "Used a saved sign-in", "Downloaded a file", "You approved this".
+
+**Tests.** `ferb-orchestrator tests/trail.rs` (2), `ferb-supervisor tests/request_trail.rs` (7), `ferb-store tests/task_search.rs` (the icon rule), `ferb-daemon
+tests/a_remember_kept.rs`. **Unverified.** Nothing live: no real browser call has produced a `task.site`,
+and `site_reached` on a running tree is covered only by its refusal for a task that isn't running. The lab's line per
+site in FERB's own sentence ("Chose Thursday, 8:30 PM, four people") is not built: only a model could write it; the
+trail carries the step's reported line and code's words. `took` is the worker's own first line, not checked. A
+request older than the evidence's 7 days has no `seen`. `tasks.list`'s `trail` reads every `tool.call` span of the
+tree on each call (one indexed read per request page opened; not measured on a long task), and every result now
+reads them once more for its cards. Not tested through a real run: a file card's facts on a real artifact, a payment's
+`url`, the week on a card made by the schedule and reminder paths (the helper is tested, its three call sites
+compile). `task.paused`'s `why` and the row's `paused` are compiled only: no test drives a pause (T-1375). **Not built** (in the ledger `~/Desktop/ferb-play-lab/ledger/e1.md`): carrying a stopped request on by a
+button, any way back after an Undo, Undo for files, the memory an answer used, the stop's counts on `ping`, a
+schedule's fix, a PDF's pages on a card, which part a card belongs to, and everything only the worker can say (a
+booking, a calendar event, a call's outcome, a refund, a pick).

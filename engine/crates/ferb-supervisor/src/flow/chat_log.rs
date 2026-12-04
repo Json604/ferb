@@ -53,12 +53,14 @@ pub const GRACE_MS: u64 = 10;
 /// How many changes a watcher may have waiting before it is told it is behind and its stream ends.
 pub const WATCH_QUEUE: usize = 2048;
 /// The bus topics the log reads (ENG-9's inputs; the rest of the bus is live state a stream carries).
-pub const TOPICS: [&str; 5] = [
+pub const TOPICS: [&str; 6] = [
     "task.result",
     "task.part",
     "approval.requested",
     "approval.resolved",
     "attention.notice",
+    // ORCH-809: live state only (a site a running task reached); a watcher gets it as a live frame
+    "task.site",
 ];
 
 /// One thing queued for the projector.
