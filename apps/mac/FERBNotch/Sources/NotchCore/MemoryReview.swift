@@ -49,6 +49,8 @@ public struct MemoryReview: Equatable {
     public var some: String = ""
     /// The line above the items ("Untick anything that isn't right.").
     public var hint: String = ""
+    /// The assistant what is listed came from ("chatgpt"), when it all came from one (WN-G28).
+    public var source: String?
 
     public static let empty = MemoryReview(parts: [], count: 0)
     /// The question's capability: a question with it is drawn as this list.
@@ -87,6 +89,7 @@ public struct MemoryReview: Equatable {
         all = buttons(reply["all"])
         some = words(reply, "some")
         hint = words(reply, "hint")
+        source = (reply["source"] as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
 
     /// Every line's id, in the order shown.
@@ -96,7 +99,8 @@ public struct MemoryReview: Equatable {
     /// none is (only Decline all is left).
     public func approveLabel(ticked: Int) -> String? {
         guard ticked > 0, let first = all.first else { return nil }
-        if ticked >= ids.count || some.isEmpty { return first.label }
+        // e1 §8 (WN-G28): the main button may carry {n} itself ("Keep {n}")
+        if ticked >= ids.count || some.isEmpty { return first.label.replacingOccurrences(of: "{n}", with: String(ticked)) }
         return some.replacingOccurrences(of: "{n}", with: String(ticked))
     }
 

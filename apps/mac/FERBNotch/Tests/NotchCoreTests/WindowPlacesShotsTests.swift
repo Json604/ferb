@@ -67,7 +67,9 @@ final class WindowPlacesShotsTests: XCTestCase {
         rpc.replies["memory.import.status"] = importStatus ?? ["current": NSNull(), "runs": [Any](), "paused": true]
         rpc.replies["notices.list"] = ["notices": notices]
         rpc.replies["memory.review"] = review
-        rpc.replies["ping"] = ["stopped": stopped]
+        // WN-G9: when he stopped everything and what it stopped (contract/requests/window.md)
+        rpc.replies["ping"] = stopped ? ["stopped": true, "stopped_at": iso(at(11, 20)), "stopped_tasks": 2, "stopped_questions": 1]
+            : ["stopped": false]
         rpc.replies["settings.get"] = ["values": settings]
         rpc.replies["notifications.categories"] = ["categories": [String: Bool]()]
         rpc.replies["sense.status"] = ["paused": false, "watchers": [String]()]
@@ -95,6 +97,7 @@ final class WindowPlacesShotsTests: XCTestCase {
         var size = CGSize(width: 1020, height: 760)
         var hovered: FERBSection?
         @ViewBuilder var page: Page
+        @State private var confirming = false
 
         var body: some View {
             HStack(spacing: 0) {
@@ -104,11 +107,13 @@ final class WindowPlacesShotsTests: XCTestCase {
                         .padding(.horizontal, Space.m)
                         .padding(.bottom, Space.l)
                     Spacer(minLength: 0)
-                    SidebarFoot(notch: world.notch).padding(.horizontal, 18).padding(.bottom, 18)
+                    SidebarFoot(notch: world.notch, store: world.store).padding(.horizontal, 18).padding(.bottom, 18)
                 }
                 .frame(width: 224)
                 .frame(maxHeight: .infinity, alignment: .top)
+                .modifier(PlaceConfirmDim(shown: confirming))
                 page.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .onPreferenceChange(PlaceConfirmingKey.self) { confirming = $0 }
             }
             .frame(width: size.width, height: size.height)
             .font(Ink.body.font)
@@ -293,11 +298,58 @@ final class WindowPlacesShotsTests: XCTestCase {
         world.notch.savedConversation.turns.append(turn)
     }
 
+    /// The trail FERB sends with the request read by its id (contract e1 §3, WN-G1), as the lab's
+    /// table for Thursday has it in each state.
+    private func tableTrail(_ status: String) -> [[String: Any]] {
+        var trail: [[String: Any]] = [
+            ["title": "Looked for places near the office", "state": "done", "site": "tablemap.example",
+             "took": "Eleven places within ten minutes’ walk"],
+            ["title": "Checked who had a table for four at 8", "state": "done", "site": "cityeats.example",
+             "took": "Three: Lantern Kitchen, The Harbour Room, Old Mill"]]
+        switch status {
+        case "running":
+            trail += [["title": "Reading reviews of all three", "state": "running", "site": "reviews.example", "line": "On Lantern Kitchen now"],
+                      ["title": "Book the best one", "state": "waiting"]]
+        case "failed":
+            trail += [["title": "Read reviews of all three", "state": "done", "site": "reviews.example",
+                       "took": "Lantern Kitchen is quietest, and best for groups"],
+                      ["title": "Tried to book a quiet table", "state": "failed", "site": "lanternkitchen.example",
+                       "line": "The page refused a card from outside the UK"]]
+        case "cancelled":
+            trail += [["title": "Read reviews of all three", "state": "stopped", "site": "reviews.example"],
+                      ["title": "Book the best one", "state": "waiting"]]
+        default:
+            trail += [["title": "Read reviews of all three", "state": "done", "site": "reviews.example",
+                       "took": "Lantern Kitchen is quietest, and best for groups"],
+                      ["title": "Booked a quiet table", "state": "done", "site": "lanternkitchen.example",
+                       "took": "Confirmation LK-4471, under your name"]]
+        }
+        return trail
+    }
+
     private func request(_ name: String, status: String, answer: String, verdict: String? = nil, steps: (Int, Int)? = nil,
-                         states: [String: String] = [:]) async throws {
-        let row = tile(task("t-table", status, "A table for Thursday", goal: tableGoal, answer: answer, asked: at(9, 2),
+                         states: [String: String] = [:], sent: Bool = true) async throws {
+        var row = tile(task("t-table", status, "A table for Thursday", goal: tableGoal, answer: answer, asked: at(9, 2),
                             ended: status == "running" ? nil : (status == "cancelled" ? at(9, 4) : at(9, 6)), steps: steps, verdict: verdict),
                        ["kind": "booking", "at": iso(thursday(20, 0))], ["tablemap.example", "lanternkitchen.example"])
+        if sent {
+            // what FERB sends with the request read by its id (contract e1 §3, §7, §8; WN-G1..WN-G7)
+            row["asked"] = tableGoal
+            row["trail"] = tableTrail(status)
+            row["cards"] = [["type": "note", "item_id": "m-quiet", "text": "Always wants a quiet table when booking a restaurant.",
+                             "kept": "I always want a quiet table.", "state": "saved"]]
+            row["used_memory"] = [["id": "m-office", "words": "the office is on Curtain Road", "kept_at": iso(at(9, 0, daysAgo: 22))],
+                                  ["id": "m-name", "words": "book things under my name, not FERB’s", "kept_at": iso(at(9, 0, daysAgo: 63))]]
+            if status == "failed" {
+                row["fix"] = ["kind": "choose", "label": "Book The Harbour Room",
+                              "choices": ["Book The Harbour Room instead", "Give me Lantern Kitchen’s number"],
+                              "labels": ["Book The Harbour Room", "Call Lantern Kitchen"]]
+            }
+            if status == "cancelled" {
+                row["stopped"] = ["by": "you", "at": iso(at(9, 4))]
+                row["can_carry_on"] = true
+            }
+        }
         let world = await self.world("request-" + name, tasks: [row])
         if status == "running" {
             world.notch.runningTasks = ["t-table": "A table for Thursday"]
@@ -305,26 +357,27 @@ final class WindowPlacesShotsTests: XCTestCase {
         }
         if !states.isEmpty { installSteps(world, states, ended: status != "running") }
         world.selection.opened = OpenedRequest(taskID: "t-table", from: .today)
+        await world.store.readRequest("t-table")
         try draw("re.window.request--" + name, world) {
             RequestPlacePage(store: world.store, selection: world.selection, opened: OpenedRequest(taskID: "t-table", from: .today),
                              notch: world.notch)
         }
     }
 
-    // decision: APP-1161
+    // decision: APP-1161, APP-1192
     func testARequestOpened() async throws {
         let booked = "Booked **Lantern Kitchen** for Thursday 10 December, 8:00 PM: a quiet table for four, under your name.\n\nConfirmation LK-4471."
         let allDone = ["look": "done", "check": "done", "read": "done", "book": "done"]
-        try await request("finished", status: "done", answer: booked, steps: (4, 4), states: allDone)
-        try await request("your-verdict-given", status: "done", answer: booked, verdict: "pass", steps: (4, 4), states: allDone)
-        try await request("running", status: "running", answer: "", steps: (2, 4),
-                          states: ["look": "done", "check": "done", "read": "running"])
+        try await request("finished", status: "done", answer: booked, steps: (4, 4))
+        try await request("your-verdict-given", status: "done", answer: booked, verdict: "pass", steps: (4, 4))
+        try await request("running", status: "running", answer: "", steps: (2, 4))
         try await request("couldn’t", status: "failed",
-                          answer: "Couldn’t book Lantern Kitchen: their booking page only takes cards from a UK bank, and your Visa isn’t one. They take bookings by phone on 020 7946 0321, or FERB can book The Harbour Room, which also had a table at 8.",
-                          states: ["look": "done", "check": "done", "read": "done", "book": "failed"])
-        try await request("stopped", status: "cancelled", answer: "FERB had found three places with a table for four at 8.",
-                          states: ["look": "done", "check": "done", "read": "stopped", "book": "stopped"])
-        try await request("one-step", status: "done", answer: booked)
+                          answer: "Couldn’t book Lantern Kitchen: their booking page only takes cards from a UK bank, and your Visa isn’t one.")
+        try await request("stopped", status: "cancelled",
+                          answer: "FERB had found three places with a table for four at 8. They’re in the trail, so carrying on starts from there.")
+        // without FERB's trail: the steps the chat still holds, and a request with none
+        try await request("finished-from-the-chat", status: "done", answer: booked, steps: (4, 4), states: allDone, sent: false)
+        try await request("one-step", status: "done", answer: booked, sent: false)
     }
 
     // decision: APP-1190
@@ -441,6 +494,9 @@ final class WindowPlacesShotsTests: XCTestCase {
             flight["failures"] = 2
             flight["last_result"] = ["at": iso(on(now, 7, 30)), "status": "failed",
                                      "answer": "The airline’s site asks to confirm you’re a person, which FERB can’t do alone."]
+            // WN-G23: the fix FERB sends with it (APP-1165's shape; contract/requests/window.md)
+            flight["fix"] = ["kind": "choose", "label": "Check it yourself",
+                             "choices": ["Open the Lisbon flight price page for me to check myself"]]
         }
         let schedules: [[String: Any]] = [
             flight,
@@ -459,7 +515,7 @@ final class WindowPlacesShotsTests: XCTestCase {
         plan = week(briefPaused: true)
         world = await self.world("week-pausing", reminders: plan.reminders, schedules: plan.schedules)
         try draw("re.window.week--pausing-one", world) {
-            WeekBoard(store: world.store, answers: ["schedule brief": "Paused: Morning brief."])
+            WeekBoard(store: world.store, answers: ["schedule brief": WeekRow.pausedWords])
         }
         plan = week(failing: true)
         world = await self.world("week-failing", reminders: plan.reminders, schedules: plan.schedules)
@@ -473,37 +529,53 @@ final class WindowPlacesShotsTests: XCTestCase {
 
     // MARK: Memory
 
-    private let memories: [[String: Any]] = [
-        ["id": "m-brief", "kind": "preference", "content": "Keep morning briefs short, with decisions first.",
-         "label": "Your words", "about": "how you like things", "in_profile": true],
-        ["id": "m-quiet", "kind": "preference", "content": "Always wants a quiet table when booking a restaurant.",
-         "label": "Your words", "about": "food and places"],
-        ["id": "m-office", "kind": "fact", "content": "The office is on Curtain Road, not the old place.",
-         "label": "FERB's understanding", "about": "work", "in_profile": true],
-        ["id": "m-name", "kind": "preference", "content": "Books things under the owner’s name, not FERB’s.",
-         "label": "Your words", "about": "how you like things"],
-    ]
+    /// Memories as `memory.list` sends them, with his message, the part kept, when he said it and the last request that
+    /// had it in hand (contract e1 §8, WN-G26).
+    private var memories: [[String: Any]] {
+        [["id": "m-brief", "kind": "preference", "content": "Keep morning briefs short, with decisions first. Three lines at most.",
+          "label": "Your words", "about": "how you like things", "in_profile": true,
+          "said": ["text": "Good, but keep morning briefs short, with decisions first.",
+                   "kept": "keep morning briefs short, with decisions first.", "at": iso(at(10, 0, daysAgo: 7))],
+          "used": ["at": iso(at(8, 0, daysAgo: 6)), "task_id": "t-brief", "name": "the morning brief"]],
+         ["id": "m-quiet", "kind": "preference", "content": "Always wants a quiet table when booking a restaurant.",
+          "label": "Your words", "about": "food and places",
+          "said": ["text": "Find a table for four on Thursday… I always want a quiet table.",
+                   "kept": "I always want a quiet table.", "at": iso(at(9, 2))]],
+         ["id": "m-office", "kind": "fact", "content": "The office is on Curtain Road, not the old place.",
+          "label": "FERB's understanding", "about": "work", "in_profile": true,
+          "said": ["text": "Somewhere near the office, it’s on Curtain Road, not the old place.",
+                   "kept": "it’s on Curtain Road", "at": iso(at(9, 0, daysAgo: 22))],
+          "used": ["at": iso(at(9, 2)), "task_id": "t-table", "name": "A table for Thursday"]],
+         ["id": "m-name", "kind": "preference", "content": "Books things under the owner’s name, not FERB’s.",
+          "label": "Your words", "about": "how you like things",
+          "said": ["text": "Book things under my name, not FERB’s.", "kept": "Book things under my name, not FERB’s.",
+                   "at": iso(at(9, 0, daysAgo: 63))],
+          "used": ["at": iso(at(9, 2)), "task_id": "t-table", "name": "A table for Thursday"]]]
+    }
     private let profile: [String: Any] = ["sections": [["title": "Preferences", "items": [["id": "m-brief"], ["id": "m-office"]]]],
                                           "used_tokens": 1840, "budget_tokens": 4000]
     private var notices: [[String: Any]] {
         [["id": "n1", "text": "Sam is the one who books the venue for team dinners.",
-          "quotes": [["text": "I’ll sort the venue again, same as last time", "origin": "Sam’s email on mail.example"]],
+          "quotes": [["text": "I’ll sort the venue again, same as last time", "origin": "Sam’s email"]],
           "at": iso(at(9, 15, daysAgo: 1)), "shown": true],
-         ["id": "n2", "text": "Maya’s birthday is on 14 December.", "quotes": [Any](), "at": iso(at(18, 0, daysAgo: 2)), "shown": true]]
+         ["id": "n2", "text": "Maya’s birthday is on 14 December.", "quotes": [["text": "Maya’s birthday", "origin": "your calendar"]],
+          "at": iso(at(18, 0, daysAgo: 3)), "shown": true]]
     }
     private let imported: [[String: Any]] = [
         ["id": "m-hackney", "kind": "fact", "content": "Lives in Hackney, London.", "label": "FERB's understanding",
          "about": "imported from ChatGPT", "can_always_on": false],
-        ["id": "m-energy", "kind": "fact", "content": "Offered to compare energy tariffs before the winter.",
+        ["id": "m-energy", "kind": "fact", "content": "Has a sister called Maya.",
          "label": "FERB's understanding", "about": "imported from ChatGPT", "can_always_on": false],
         ["id": "m-spell", "kind": "preference", "content": "Uses British spelling in anything written for work.",
          "label": "FERB's understanding", "about": "imported from ChatGPT", "can_always_on": false],
     ]
-    private let importedLines: [[String: Any]] = [
-        ["item_id": "m-hackney", "scope": "", "offer": "", "offer_answer": ""],
-        ["item_id": "m-energy", "scope": "", "offer": "to compare energy tariffs before the winter", "offer_answer": ""],
-        ["item_id": "m-spell", "scope": "Work", "scope_by": "owner", "offer": "", "offer_answer": ""],
-    ]
+    private var importedLines: [[String: Any]] {
+        [["item_id": "m-hackney", "scope": "", "offer": "", "offer_answer": "", "brought_at": iso(at(9, 0, daysAgo: 3))],
+         ["item_id": "m-energy", "scope": "", "offer": "Offered to compare energy tariffs before the winter.", "offer_answer": "",
+          "brought_at": iso(at(9, 0, daysAgo: 3)), "said_at": iso(at(9, 0, daysAgo: 56))],
+         ["item_id": "m-spell", "scope": "Work", "scope_by": "owner", "offer": "", "offer_answer": "",
+          "brought_at": iso(at(9, 0, daysAgo: 3))]]
+    }
 
     private func memoryWorld(_ name: String, items: [[String: Any]]? = nil, review: [String: Any] = [:],
                              notices: [[String: Any]]? = nil, lines: [[String: Any]] = [],
@@ -519,10 +591,10 @@ final class WindowPlacesShotsTests: XCTestCase {
     func testMemory() async throws {
         var world = await memoryWorld("memory")
         try draw("re.window.memory--what-ferb-keeps", world) { MemoryBoard(store: world.store) }
-        try draw("re.window.memory--changing-one", world) { MemoryBoard(store: world.store, correctMemory: { _ in }, opened: "m-brief") }
+        try draw("re.window.memory--changing-one", world) { MemoryBoard(store: world.store, opened: "m-brief") }
         let brief = try XCTUnwrap(world.store.activeMemory.first { $0.id == "m-brief" })
         try draw("re.window.memory--forget-asks-first", world) {
-            MemoryBoard(store: world.store, correctMemory: { _ in }, opened: "m-brief",
+            MemoryBoard(store: world.store, opened: "m-brief",
                         asking: PlaceConfirmation(title: "Forget this for good?",
                                                   message: "FERB deletes: “Keep morning briefs short, with decisions first.”; its 2 earlier versions; the chat it was noticed in.",
                                                   act: "Forget") {})
@@ -536,11 +608,11 @@ final class WindowPlacesShotsTests: XCTestCase {
         }
         world = await memoryWorld("memory-imported", items: imported + memories, lines: importedLines)
         try draw("re.window.memory--only-in-a-project", world) {
-            MemoryBoard(store: world.store, correctMemory: { _ in }, opened: "m-spell", scoping: "m-spell")
+            MemoryBoard(store: world.store, opened: "m-spell", scoping: "m-spell")
         }
         try draw("re.window.memory--an-older-offer", world) { MemoryBoard(store: world.store) }
         let review: [String: Any] = MemoryReviewTests.top.merging([
-            "count": 3,
+            "count": 3, "source": "chatgpt",
             "parts": [["part": "imported", "title": "Brought in from ChatGPT", "hint": "Tick what’s right; the rest are left out.",
                        "groups": [["title": "", "items": [
                            ["id": "i1", "text": "Lives in Hackney, London.", "note": "From 4 chats"],
@@ -548,8 +620,12 @@ final class WindowPlacesShotsTests: XCTestCase {
                            ["id": "i3", "text": "Is learning Portuguese.", "note": "From 1 chat in 2024"]]]],
                        "answers": [["answer": "approve", "label": "Keep"], ["answer": "decline", "label": "Leave out"]],
                        "all": [["answer": "approve", "label": "Keep all"], ["answer": "decline", "label": "Leave all out"]]]],
-        ]) { a, _ in a }
+            // the lab's words for the whole list, as FERB sends them (contract e1 §8, WN-G28)
+            "all": [["answer": "approve", "label": "Keep {n}"], ["answer": "decline", "label": "Leave all out"]],
+            "some": "Keep {n}",
+        ]) { _, b in b }
         world = await memoryWorld("memory-review", review: review)
+        world.store.memoryReview.toggle("i3")
         try draw("re.window.memory--brought-in-from-chatgpt", world) { MemoryBoard(store: world.store) }
         world = await memoryWorld("memory-filter", items: imported, lines: importedLines)
         world.store.memoryFilter = "chatgpt"
@@ -584,6 +660,7 @@ final class WindowPlacesShotsTests: XCTestCase {
         world = await memoryWorld("import-off", items: one, notices: [], importStatus: ready,
                                   settings: ["memory.local_import": true, "memory.sites_import": false])
         world.store.importSwitchSaid = "Off. FERB asks for nothing more and downloads nothing; what it learned stays here."
+        world.store.importSwitchTurned = .sites
         try draw("window.memory.import--switched-off", world) { MemoryBoard(store: world.store) }
     }
 

@@ -141,7 +141,6 @@ struct FERBAppActions {
     var setHoverEnabled: ((Bool) -> Void)?
     /// Settings → Notch records the owner's shortcut to open FERB here (D24).
     var hotKeys: HotKeyCenter?
-    var correctMemory: ((String) -> Void)?
     var appVersion: String? = NotchModel.appVersion
     /// Plan C's: Settings → AI, Permissions and Browsers embed its step views on this model.
     var setup: SetupModel?
@@ -265,10 +264,12 @@ struct FERBWindowView: View {
     @ObservedObject var store: FERBWindowStore
     @ObservedObject var selection: FERBWindowSelection
     let actions: FERBAppActions
+    /// A page's confirmation is up: the sidebar dims with the page (WN-G19).
+    @State private var confirming = false
 
     var body: some View {
         HStack(spacing: 0) {
-            sidebar
+            sidebar.modifier(PlaceConfirmDim(shown: confirming))
             // a place arriving rises into place while the last one fades out faster (re.window.frame, WindowPlacesParts)
             ZStack(alignment: .topLeading) {
                 page.id(selection.section).transition(.placeArrives)
@@ -276,6 +277,7 @@ struct FERBWindowView: View {
             .animation(Motion.enter, value: selection.section)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .task(id: selection.section) { await store.refresh(selection.section ?? .today) }
+            .onPreferenceChange(PlaceConfirmingKey.self) { confirming = $0 }
         }
         .frame(minWidth: 880, minHeight: 620)
         .font(Ink.body.font)
@@ -298,7 +300,7 @@ struct FERBWindowView: View {
                     .padding(.bottom, Space.l)
             }
             Spacer(minLength: 0)
-            SidebarFoot(notch: actions.notch).padding(.horizontal, 18).padding(.bottom, 18)
+            SidebarFoot(notch: actions.notch, store: store).padding(.horizontal, 18).padding(.bottom, 18)
         }
         .frame(width: 224)
         .frame(maxHeight: .infinity, alignment: .top)
@@ -339,55 +341,64 @@ struct WindowGlass: View {
 }
 
 /// The sidebar's foot: FERB's mark and what it is doing, in two short lines, from the same state the menu bar shows
-/// (MenuBarState). Without the notch (a test) it says nothing.
+/// (MenuBarState), and "Settings needs you" while a Settings tab's lamp is on and nothing else waits
+/// (re.window.sidebar). The lab's foot is the two lines only: no button under it (APP-1192). Without the notch (a test)
+/// it says nothing.
 struct SidebarFoot: View {
     let notch: NotchModel?
+    var store: FERBWindowStore?
 
     var body: some View {
-        if let notch { Live(model: notch) }
+        if let notch {
+            if let store { WithSettings(model: notch, store: store) } else { Status(model: notch, settings: false) }
+        }
     }
 
-    private struct Live: View {
+    private struct WithSettings: View {
         @ObservedObject var model: NotchModel
+        @ObservedObject var store: FERBWindowStore
+        var body: some View { Status(model: model, settings: !store.settingsLamps.isEmpty) }
+    }
+
+    private struct Status: View {
+        @ObservedObject var model: NotchModel
+        let settings: Bool
         var body: some View {
             let foot = WindowFoot(state: model.menuBarState, running: model.runningTasks.count,
-                                  questions: model.pendingApprovals.count)
+                                  questions: model.pendingApprovals.count, settingsNeedsYou: settings)
             SidebarStatus(foot.mood, foot.line, foot.detail)
                 .animation(Motion.quick, value: foot)
                 .accessibilityElement(children: .combine)
-            if model.menuBarState == .notRunning {
-                // MAC-5 (APP-1165): when it doesn't come back by itself, the menu's Restart FERB, here
-                FixButtons(buttons: [FixButton(id: "restart", label: FixWords.restart, act: .restart)],
-                           key: "foot|restart", model: model, fills: false)
-            }
         }
     }
 }
 
-/// The two lines at the sidebar's foot and the mark's mood, from the menu bar's state and its counts.
+/// The two lines at the sidebar's foot and the mark's mood, from the menu bar's state and its counts, in the lab's
+/// words (re.window.sidebar's `Foot`): a question waiting keeps the working mood while tasks run, and stopped says how
+/// to resume.
 struct WindowFoot: Equatable {
     let mood: Mood
     let line: String
     let detail: String
 
-    init(state: MenuBarState, running: Int, questions: Int) {
+    init(state: MenuBarState, running: Int, questions: Int, settingsNeedsYou: Bool = false) {
         let working = running == 0 ? "Not working on anything" : (running == 1 ? "Working on 1 task" : "Working on \(running) tasks")
-        let waiting = questions == 0 ? "Nothing is waiting for you"
+        let waiting = questions == 0 ? (settingsNeedsYou ? "Settings needs you" : "Nothing is waiting for you")
             : (questions == 1 ? "1 is waiting for you" : "\(questions) are waiting for you")
         switch state {
         case .connecting: (mood, line, detail) = (.paused, MenuBarState.connecting.statusLine, waiting)
         case .settingUp: (mood, line, detail) = (.paused, MenuBarState.settingUp.statusLine, waiting)
         case .notRunning: (mood, line, detail) = (.paused, "FERB isn’t answering", "It’s starting again by itself")
-        case .needsYou: (mood, line, detail) = (.asks, working, waiting)
-        case .stopped: (mood, line, detail) = (.paused, Self.head(.stopped), Self.rest(.stopped))
+        case .needsYou: (mood, line, detail) = (running > 0 ? .working : .asks, working, waiting)
+        case .stopped: (mood, line, detail) = (.paused, "FERB is stopped", "Resume it on Today")
         case .paused: (mood, line, detail) = (.paused, Self.head(.paused), Self.rest(.paused))
         case .working: (mood, line, detail) = (.working, working, waiting)
         case .ready: (mood, line, detail) = (.ready, "Ready", waiting)
         }
     }
 
-    /// The menu bar's own words for a state, as the foot's two short lines: "Stopped: tasks are blocked" is "Stopped",
-    /// then "Tasks are blocked", so neither is cut off in the sidebar's width.
+    /// The menu bar's own words for a state, as the foot's two short lines: "Paused: FERB records nothing" is "Paused",
+    /// then "FERB records nothing", so neither is cut off in the sidebar's width.
     static func head(_ state: MenuBarState) -> String {
         String(state.statusLine.split(separator: ":", maxSplits: 1).first ?? "")
     }
