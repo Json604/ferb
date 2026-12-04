@@ -484,14 +484,12 @@ extension AppWindowPresentation {
         .init(name: "FERB's window (Settings and every page)", mechanism: .window, file: "FERBWindow.swift",
               code: "FERBAppWindow(contentRect"),
         // Alerts
-        .init(name: "Set Up From This App? (setup)", mechanism: .opening, file: "AppSetupController.swift", code: "NSAlert()"),
         .init(name: "Quit and Install? (update)", mechanism: .opening, file: "UpdateCoordinator.swift", code: "NSAlert()"),
-        .init(name: "The artifact couldn't be opened; the service isn't installed", mechanism: .opening,
-              file: "PanelCoordinator.swift", code: "NSAlert()"),
+        .init(name: "FERB's own alerts (setup.alerts): Set Up From This App?, a file FERB couldn't open, the service "
+                  + "isn't installed, FERB couldn't turn off", mechanism: .opening, file: "FerbAlert.swift",
+              code: "FerbAlertPanel: NSPanel"),
         .init(name: "Keep your Mac working while you're away? (insomnia mode's warning, APP-980)", mechanism: .opening,
               file: "InsomniaDialog.swift", code: "NSAlert()"),
-        .init(name: "FERB couldn't turn off (Settings → General → Turn FERB off, APP-1110)", mechanism: .opening,
-              file: "Application.swift", code: "NSAlert()"),
         // File pickers
         .init(name: "The chat's file picker (notch and sticky window)", mechanism: .opening, file: "NotchModel.swift",
               code: "NSOpenPanel()"),

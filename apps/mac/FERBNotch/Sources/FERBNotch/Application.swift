@@ -107,9 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if appSetup.isPackaged {
                 actions.turnOff = {
                     if await DaemonService().turnOff() { NSApp.terminate(nil); return }
-                    let alert = NSAlert()
-                    alert.messageText = TurnOffPlan.failed
-                    _ = AppWindowPresentation.runModal(alert)
+                    FerbAlert.show(TurnOffPlan.failed, message: TurnOffPlan.failedDetail, width: 280)
                 }
             }
             let loginItems = LoginItemController.installed(available: appSetup.isPackaged)

@@ -247,8 +247,6 @@ public enum MenuAction: String, Equatable {
     case openFERB, openWindow, pause, resume, liftStop, restart, settings, setUp, quit, installUpdate
     /// Insomnia mode (APP-980): the warning, or the owner's own end.
     case keepWorking, endKeepWorking
-    /// APP-1165: the fix beside the root helper's problem (Open Login Items…).
-    case helperFix
 }
 
 public enum MenuEntry: Equatable {
@@ -267,8 +265,7 @@ public enum StatusMenu {
     /// quit. An update that asks for the permissions again says so on a quiet line under its item.
     public static func entries(state: MenuBarState, paused: Bool, stopped: Bool, appName: String, canSetUp: Bool,
                                hasWindow: Bool, updateOffer: String? = nil, updateAsks: Bool = false,
-                               keepingAwake: Bool? = nil, helperProblem: String? = nil,
-                               helperFix: Fix? = nil) -> [MenuEntry] {
+                               keepingAwake: Bool? = nil, helperProblem: String? = nil) -> [MenuEntry] {
         var entries: [MenuEntry] = [.status(state.statusLine), .separator, .item("Open FERB", .openFERB, key: "")]
         if hasWindow { entries.append(.item("Open FERB Window", .openWindow, key: "")) }
         if state == .notRunning {
@@ -280,12 +277,8 @@ public enum StatusMenu {
             if let keepingAwake {             // APP-980: the warning first; on, the owner's end
                 entries.append(keepingAwake ? .item(InsomniaWords.menuEnd, .endKeepWorking, key: "")
                                             : .item(InsomniaWords.menuStart, .keepWorking, key: ""))
-                if let helperProblem {                   // the root helper's problem, one line, and its fix (APP-1165)
-                    entries.append(.status(helperProblem))
-                    if let helperFix, !helperFix.buttons(resends: false).isEmpty {
-                        entries.append(.item(helperFix.label, .helperFix, key: ""))
-                    }
-                }
+                // the root helper's problem, one quiet line under it and nothing to press (setup.menubar.menu)
+                if let helperProblem { entries.append(.status(helperProblem)) }
             }
         }
         entries += [.separator, .item("Settings…", .settings, key: ",")]
@@ -301,5 +294,5 @@ public enum StatusMenu {
     }
 
     /// Under the update that asks first: what it costs, on a quiet line.
-    public static let updateAsksLine = "You’ll allow FERB’s permissions once more"
+    public static let updateAsksLine = "You’ll grant FERB’s permissions once more."
 }

@@ -46,12 +46,13 @@ final class FirstRunShotsTests: XCTestCase {
     }
 
     /// A line as the notch says it: grown out of the camera's band on FERB's black, on a dim desk.
-    private func surface(_ line: IntroLine, _ name: String, skip: Bool = false, room: CGFloat? = nil) throws {
+    private func surface(_ line: IntroLine, _ name: String, skip: Bool = false, room: CGFloat? = nil,
+                         track: IntroTrack? = nil) throws {
         let width = Self.surfaceWidth
         let natural = IntroNarrationView.height(line, width: width, inset: IntroNarrationView.surfaceInset,
                                                 interactive: true, cameraSpace: Self.cameraBand)
         let height = min(natural, room ?? .greatestFiniteMagnitude)
-        let view = IntroNarrationView(line: line, cameraSpace: Self.cameraBand, act: { _ in }, canSkip: skip)
+        let view = IntroNarrationView(line: line, cameraSpace: Self.cameraBand, act: { _ in }, canSkip: skip, track: track)
             .frame(width: width, height: height, alignment: .top)
             .background(Color.black, in: NotchShape())
             .overlay(alignment: .top) {                          // the camera housing, for scale
@@ -66,10 +67,9 @@ final class FirstRunShotsTests: XCTestCase {
     }
 
     /// The same line in the open chat, as the strip above the composer.
-    private func strip(_ line: IntroLine, _ name: String, skip: Bool = true) throws {
+    private func strip(_ line: IntroLine, _ name: String) throws {
         let width = Metric.chatWidth - 50
-        let view = IntroNarrationView(line: line, cameraSpace: 0, act: { _ in }, inset: IntroNarrationView.chatInset,
-                                      canSkip: skip)
+        let view = IntroNarrationView(line: line, cameraSpace: 0, act: { _ in }, inset: IntroNarrationView.chatInset)
             .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 13))
             .frame(width: width)
             .padding(Space.l)
@@ -86,7 +86,7 @@ final class FirstRunShotsTests: XCTestCase {
         try surface(IntroCopy.hello, "setup.meet--hello")
         try surface(IntroCopy.gettingReady.waiting(since: since), "setup.meet--getting-ready")
         try surface(IntroCopy.loginItems, "setup.meet--macos-wants-your-ok")
-        try surface(IntroCopy.loginItems.waiting(since: since), "setup.meet--in-login-items")
+        try surface(IntroCopy.loginItemsWaiting.waiting(since: since), "setup.meet--in-login-items")
         try surface(IntroCopy.serviceFailed("macOS didn’t start FERB’s background service (it’s switched off in Login Items). Check System Settings → General → Login Items → allow FERB, then choose Try again."),
                     "setup.meet--couldn’t-start")
         // Your FERB account
@@ -124,7 +124,7 @@ final class FirstRunShotsTests: XCTestCase {
         try surface(IntroCopy.waitingForAdd(brave, added: false).waiting(since: since), "setup.browsers--waiting-to-be-added")
         try surface(IntroCopy.waitingForAdd(brave, added: true).waiting(since: since), "setup.browsers--turn-it-on-there")
         try surface(IntroCopy.readyToPair(brave), "setup.browsers--pair-it-now?")
-        try surface(IntroCopy.paired, "setup.browsers--paired")
+        try surface(IntroCopy.paired(Self.pairing(done: 3)), "setup.browsers--paired")
         try surface(IntroCopy.noProfiles("FERB found no browser profiles on this Mac. Open your browser once, then try again."),
                     "setup.browsers--none-found")
         // FERB's own email
@@ -162,9 +162,9 @@ final class FirstRunShotsTests: XCTestCase {
                     skip: true)
         try surface(IntroCopy.control(.toggle, open: .init(doubleTap: false, combo: nil)), "setup.control--no-keys-set", skip: true)
         try surface(IntroCopy.control(.talk), "setup.control--talk", skip: true)
-        try strip(IntroCopy.control(.talk, lit: true, listening: true), "setup.control--talking")
+        try surface(IntroCopy.control(.talk, lit: true, listening: true), "setup.control--talking", skip: true)
         try surface(IntroCopy.control(.stop), "setup.control--stop", skip: true)
-        try strip(IntroCopy.stopOffer(suggestions[0]).waiting(since: since), "setup.control--task-still-running")
+        try surface(IntroCopy.stopOffer(suggestions[0]), "setup.control--task-still-running", skip: true)
         try strip(IntroCopy.stopping.waiting(since: since), "setup.control--stopping")
         try strip(IntroCopy.stopped, "setup.control--stopped")
         try strip(IntroCopy.finishedFirst, "setup.control--let-it-finish")
@@ -185,6 +185,38 @@ final class FirstRunShotsTests: XCTestCase {
                     "setup.overflow--long-quote", skip: true)
     }
 
+    // decision: APP-1192
+    func testTheTrackAndTheRecapDraw() throws {
+        let beats = IntroBeat.allCases
+        let lines: [(IntroBeat, IntroLine)] = [
+            (.meet, IntroCopy.hello), (.account, IntroCopy.account), (.signIn, IntroCopy.signIn),
+            (.browsers, IntroCopy.browsers), (.identity, IntroCopy.identity),
+            (.control, IntroCopy.control(.toggle)), (.home, IntroCopy.home())]
+        for (beat, line) in lines {
+            let name = "setup.track--" + IntroCopy.beatName(beat).lowercased().replacingOccurrences(of: " ", with: "-")
+            try surface(line, name, skip: beat >= .permissions, track: IntroTrack(plan: beats, at: beat))
+        }
+        var permissions = IntroLine(text: "A few permissions, one step at a time.",
+                                    detail: "5 of 8 allowed. Pick any permission, or follow along below.",
+                                    choices: [.primary(IntroCopy.Pick.permissionsNext, "Set up Accessibility")])
+        try surface(permissions, "setup.track--permissions", skip: true, track: IntroTrack(plan: beats, at: .permissions))
+        permissions.detail = "7 of 8 allowed. Pick any permission, or follow along below."
+        permissions.choices = [.primary(IntroCopy.Pick.permissionsNext, "Set up Screen Recording")]
+        try surface(permissions, "setup.track--partial-tour", skip: true,
+                    track: IntroTrack(plan: [.permissions, .home], at: .permissions))
+        try surface(IntroCopy.running(.step(2, 3, "Moving pictures into Pictures")), "setup.track--try", skip: true,
+                    track: IntroTrack(plan: beats, at: .tryIt))
+        let task = "Sort the 214 files in Downloads into folders"
+        var all = IntroCopy.Recap(email: "maya@example.com", ai: "Claude", permissions: (8, 8, []),
+                                  browsers: (3, 3, nil, false), ownEmail: true, firstTask: (task, .done))
+        let home = IntroTrack(plan: beats, at: .home)
+        try surface(IntroCopy.recap(all), "setup.recap--everything-set", skip: true, track: home)
+        all.permissions = (7, 8, ["Screen Recording"])
+        all.browsers = (2, 3, "Brave’s Default profile", true)
+        all.ownEmail = false
+        try surface(IntroCopy.recap(all), "setup.recap--something-left", skip: true, track: home)
+    }
+
     // decision: APP-613, APP-510, APP-1156
     func testThePermissionChecklistDraws() throws {
         let since = Date()
@@ -200,7 +232,7 @@ final class FirstRunShotsTests: XCTestCase {
                 return row(id, on.contains(id) ? .granted : (id == "notifications" ? notifications : .denied), restart: restart)
             }
         }
-        let quick: Set<String> = ["microphone", "location", "clipboard", "notifications", "accessibility"]
+        let quick: Set<String> = ["microphone", "location", "clipboard", "notifications"]
         func overview(_ rows: [PermissionRow], selected: String? = nil, requesting: Bool = false, added: Bool = false,
                       busy: Bool = false, wait: GrantWait.Step? = nil, confirmed: String? = nil) -> IntroLine {
             IntroCopy.permissionOverview(rows: rows, selected: selected, requesting: requesting, added: added, busy: busy,
@@ -226,13 +258,13 @@ final class FirstRunShotsTests: XCTestCase {
         let im = quick.union(["input_monitoring"])
         try surface(overview(rows(im, notifications: .granted), confirmed: "input_monitoring"),
                     "setup.permissions--confirmed", skip: true)
-        try surface(overview(rows(im, notifications: .granted), selected: "full_disk_access", busy: true, wait: .checking),
+        try surface(overview(rows(im, notifications: .granted), selected: "accessibility", busy: true, wait: .checking),
                     "setup.permissions--checking-with-macos", skip: true)
-        try surface(overview(rows(im.union(["full_disk_access"]), notifications: .granted), selected: "screen_recording",
+        try surface(overview(rows(im.union(["accessibility", "full_disk_access"]), notifications: .granted), selected: "screen_recording",
                              busy: true, wait: .restarting(seenOn: false)), "setup.permissions--restarting-to-check", skip: true)
-        try surface(overview(rows(im.union(["full_disk_access"]), blocked: "screen_recording", notifications: .granted)),
+        try surface(overview(rows(im.union(["accessibility", "full_disk_access"]), blocked: "screen_recording", notifications: .granted)),
                     "setup.permissions--one-needs-attention", skip: true)
-        var all = overview(rows(Set(quick).union(["input_monitoring", "full_disk_access", "screen_recording"]),
+        var all = overview(rows(Set(quick).union(["input_monitoring", "accessibility", "full_disk_access", "screen_recording"]),
                                 notifications: .granted))
         all.text = IntroCopy.allAllowed.text
         all.done = true
@@ -240,7 +272,7 @@ final class FirstRunShotsTests: XCTestCase {
         try surface(all, "setup.permissions--all-allowed", skip: true)
         // A short screen: the rows scroll inside the notch, the line and the choice stay
         try surface(overview(rows([])), "setup.overflow--small-screen", skip: true, room: 360)
-        try surface(overview(rows(Set(quick).union(["input_monitoring", "full_disk_access"]), notifications: .granted)),
+        try surface(overview(rows(Set(quick).union(["input_monitoring", "accessibility", "full_disk_access"]), notifications: .granted)),
                     "setup.reentry--a-permission-switched-off", skip: true)
         try surface(overview(rows(Set(quick).union(["input_monitoring", "accessibility", "full_disk_access"]),
                                   notifications: .granted), confirmed: "full_disk_access"),
@@ -296,6 +328,31 @@ final class FirstRunShotsTests: XCTestCase {
             }
             .background(LinearGradient(colors: [Color(white: 0.86), Color(white: 0.74)], startPoint: .top, endPoint: .bottom))
             try write(view, name, appearance: .aqua)
+        }
+    }
+
+    // MARK: FERB's alerts
+
+    // decision: APP-1192
+    func testFERBsAlertsDraw() throws {
+        let alerts: [(String, FerbAlertView)] = [
+            ("setup.alerts--set-up-from-this-app", FerbAlertView(title: "Set up FERB from this app?",
+                message: "FERB’s background service currently runs ~/Code/ferb/target/release/ferb. Setting up from this "
+                    + "app runs it from /Applications/FERB.app instead. Your data in ~/.ferb stays.",
+                buttons: [.init(title: "Not Now", rank: .regular), .init(title: "Set Up From This App", rank: .primary)],
+                width: 340)),
+            ("setup.alerts--a-file-couldnt-open", FerbAlertView(title: "FERB couldn’t open “Q3 report.pdf”.",
+                message: "Try Quick Look, or reveal the file in Finder.", buttons: [.init(title: "OK", rank: .primary)],
+                width: 280)),
+            ("setup.alerts--service-not-installed", FerbAlertView(title: "FERB’s background service isn’t installed.",
+                message: "From a checkout, run:", buttons: [.init(title: "OK", rank: .primary)], width: 280,
+                code: "ferb setup")),
+            ("setup.alerts--couldnt-turn-off", FerbAlertView(title: TurnOffPlan.failed, message: TurnOffPlan.failedDetail,
+                buttons: [.init(title: "OK", rank: .primary)], width: 280)),
+        ]
+        for (name, alert) in alerts {
+            try write(alert.padding(48).background(LinearGradient(colors: [Tone.ink4, Tone.ink2], startPoint: .top,
+                                                                  endPoint: .bottom)), name)
         }
     }
 

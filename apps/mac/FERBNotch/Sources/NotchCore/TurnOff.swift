@@ -9,8 +9,9 @@ public enum TurnOffPlan {
     public static let action = "Turn FERB off until I open it again"
     public static let detail = "FERB stops completely, including its background work, until you open FERB.app again."
     public static let confirm = "Turn Off"
-    /// FERB couldn't write the file that keeps it off: nothing was stopped.
-    public static let failed = "FERB couldn't turn off. Nothing was stopped; try again."
+    /// FERB couldn't write the file that keeps it off: nothing was stopped (setup.alerts: title, then message).
+    public static let failed = "FERB couldn’t turn off."
+    public static let failedDetail = "Nothing was stopped. Try again."
 
     /// The question before turning off while work runs; nil when nothing runs (FERB turns off at once).
     public static func question(running: Int) -> String? {
