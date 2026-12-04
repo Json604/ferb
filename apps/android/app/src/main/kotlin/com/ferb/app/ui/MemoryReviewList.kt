@@ -29,6 +29,13 @@ import com.ferb.app.model.Review
 import com.ferb.design.FerbIcon
 import com.ferb.design.FerbIcons
 import com.ferb.design.FerbType
+import com.ferb.design.PhoneInk
+import com.ferb.design.PhoneRadius
+import com.ferb.design.Tint
+import com.ferb.design.components.ActionPhase
+import com.ferb.design.components.Pill
+import com.ferb.design.components.PillKind
+import androidx.compose.ui.draw.alpha
 import com.ferb.design.components.CardInk
 import com.ferb.design.components.PhoneText
 import com.ferb.design.components.pressable
@@ -52,11 +59,34 @@ fun MemoryReviewList(
     busy: Set<String>,
     ink: CardInk,
     showHint: Boolean = false,
+    /**
+     * Inside its question's card (the lab's QReview in phonechat.question.more "Review list", in what both of the lab's
+     * review versions share): each part's question in white with its line in the card's dim ink, the lines on quiet washes
+     * with no outline, and Approve all and Decline all as the card's own answers at its foot (Approve all first, the
+     * white pill filling the row, as every question's first answer is; Decline all after it on the quiet wash).
+     */
+    inQuestion: Boolean = false,
     onToggle: (String) -> Unit,
     /** Approve all (true: the ticked lines approved, the unticked declined) or Decline all (false). */
     onAll: (approve: Boolean) -> Unit,
 ) {
     val sending = Review.ALL in busy
+    if (inQuestion) {
+        Column(Modifier.fillMaxWidth().testTag("review"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (part in review.parts) QuestionPart(part, unticked, sending, onToggle)
+            if (review.parts.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Review.approveLabel(review, unticked)?.let { label ->
+                    Pill(label, Modifier.weight(1f).testTag("review:approve"), PillKind.WHITE, height = 44.dp,
+                        phase = if (sending) ActionPhase.Working(label) else ActionPhase.Idle, onClick = if (sending) null else ({ onAll(true) }))
+                }
+                review.all.getOrNull(1)?.let { b ->
+                    Pill(b.label, Modifier.alpha(if (sending) 0.45f else 1f).testTag("review:decline"), PillKind.ON_COLOUR, fill = false, height = 44.dp,
+                        onClick = if (sending) null else ({ onAll(false) }))
+                }
+            }
+        }
+        return
+    }
     Column(Modifier.fillMaxWidth().padding(top = 4.dp).testTag("review"), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (review.parts.isNotEmpty()) {
             if (showHint && review.hint.isNotEmpty()) PhoneText(review.hint, 13.5f, color = ink.secondary)
@@ -110,13 +140,47 @@ private fun ItemRow(item: ReviewItem, ticked: Boolean, sending: Boolean, ink: Ca
     }
 }
 
+/** One part inside the question's card (the lab's QReview): its question, its line, its lines to tick. */
+@Composable
+private fun QuestionPart(part: ReviewPart, unticked: Set<String>, sending: Boolean, onToggle: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            PhoneText(part.title, PhoneInk.STRONG, Color.White)
+            if (part.hint.isNotEmpty()) PhoneText(part.hint, PhoneInk.NOTE, Tint.ASKS.inkDim)
+        }
+        for (group in part.groups) {
+            if (group.title.isNotEmpty()) PhoneText(group.title, PhoneInk.CAPTION, Tint.ASKS.inkDim, Modifier.padding(top = 2.dp))
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (item in group.items) {
+                    val ticked = item.id !in unticked
+                    Row(
+                        Modifier.fillMaxWidth().background(Color.White.copy(alpha = if (ticked) 0.1f else 0.04f), RoundedCornerShape(PhoneRadius.chip))
+                            .pressable(if (sending) null else ({ onToggle(item.id) }), label = item.text)
+                            .semantics { role = Role.Checkbox; selected = ticked; stateDescription = if (ticked) "Ticked" else "Not ticked" }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("review-item:${item.id}"),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Tick(ticked, CardInk.ferb, 22.dp, Color.White.copy(alpha = 0.45f))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            PhoneText(item.text, PhoneInk.NOTE, Color.White)
+                            if (item.note.isNotEmpty()) PhoneText(item.note, PhoneInk.CAPTION, Tint.ASKS.inkDim)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** A round tick: filled with a check while ticked, an empty ring once unticked. */
 @Composable
-private fun Tick(ticked: Boolean, ink: CardInk) {
+private fun Tick(ticked: Boolean, ink: CardInk, size: androidx.compose.ui.unit.Dp = 20.dp, ring: Color = ink.secondary) {
     Box(
-        Modifier.padding(top = 1.dp).size(20.dp)
+        Modifier.padding(top = 1.dp).size(size)
             .background(if (ticked) ink.primary else Color.Transparent, CircleShape)
-            .border(1.5.dp, if (ticked) ink.primary else ink.secondary, CircleShape),
+            .border(1.5.dp, if (ticked) ink.primary else ring, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         if (ticked) FerbIcon(FerbIcons.check, 12f, ink.card)

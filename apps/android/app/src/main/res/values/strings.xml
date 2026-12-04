@@ -654,4 +654,7 @@
     <string name="task_stopping">Stopping</string>
     <!-- re.phone.android: a typed answer from the shade, until the Mac has it -->
     <string name="n_reply_sending">Sending to your Mac…</string>
+    <!-- and-chat-ask (APP-1192): the questions as the redesign lab draws them -->
+    <string name="question_getting_details">Getting the details from your Mac</string>
+    <string name="secret_asking">Asking for your fingerprint</string>
 </resources>
