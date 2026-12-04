@@ -76,7 +76,7 @@ pub fn files(paths: &[String], home: &str) -> Vec<Value> {
         .collect()
 }
 
-fn tree_args(tree_id: &str) -> (&'static str, Vec<rusqlite::types::Value>) {
+pub fn tree_args(tree_id: &str) -> (&'static str, Vec<rusqlite::types::Value>) {
     let (w, p) = tree_where(tree_id);
     (w, p.iter().map(|x| text(x)).collect())
 }

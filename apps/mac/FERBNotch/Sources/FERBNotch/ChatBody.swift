@@ -21,6 +21,8 @@ struct ChatBodyView: View {
     /// FERB's panel holds the keyboard: the docked question's key hints are true only then. Held, never observed here:
     /// only the band redraws when it changes.
     @State private var panelKey = PanelKeyState()
+    /// A long answer opened to read (re.thing.answers "Reading it").
+    @ObservedObject private var reader = AnswerReader.shared
     static let toastGap: CGFloat = 4
     /// The greeting's room above an empty chat's composer (notch.chat.greeting: 44).
     static let greetingHeight: CGFloat = 44
@@ -123,7 +125,12 @@ struct ChatBodyView: View {
                 .padding(.leading, Space.xs)
             }
             Group {
-                if model.showingHistory && !model.inTemporaryChat {
+                if let reading = reader.reading {
+                    // a long answer opened: the notch is a page to read, the chat one click away (re.thing.answers)
+                    AnswerReaderView(answer: reading, model: model)
+                        .frame(maxWidth: .infinity).frame(height: model.chatTranscriptHeight, alignment: .top)
+                        .transition(.opacity)
+                } else if model.showingHistory && !model.inTemporaryChat {
                     // History (re.notch.days): the days by what they came to, in the chat's own height
                     // the room the composer would take is the list's too: History draws no composer (re.notch.days)
                     HistoryList(model: model)
@@ -202,7 +209,7 @@ struct ChatBodyView: View {
                 // The tour goes on in the open chat (its preview, its controls): FERB's line above the composer.
                 IntroNarrationView(line: line, cameraSpace: 0, act: model.introActions,
                                    inset: IntroNarrationView.chatInset,
-                                   typed: $model.introTyped, canSkip: model.introSkippable)
+                                   typed: $model.introTyped, voice: model.voiceSignal)
                     .background(Tone.fill1, in: Radius.shape(Radius.surface))
             }
             if model.showsInsomniaLine { InsomniaLineView(model: model) }

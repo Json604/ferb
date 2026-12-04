@@ -518,6 +518,8 @@ final class NotchModel: ObservableObject {
     var onOpenMemory: ((String?) -> Void)?
     /// A phone asking to pair (T-1205): its notice's button opens Settings → Phone, where the owner answers.
     var onOpenPhone: (() -> Void)?
+    /// A schedule's Change (re.thing.when): the FERB window's Week ahead, where its schedules are changed.
+    var onOpenWeek: (() -> Void)?
     let acknowledgement = AcknowledgementNotice()
     var onAttentionArrival: (() -> Void)?
     var onOpenDocument: ((URL) -> Void)?
@@ -597,6 +599,8 @@ final class NotchModel: ObservableObject {
     var introHoldsWork = false
     /// The running tour is at the permissions beat or later: its line offers Skip tour (APP-685).
     @Published var introSkippable = false
+    /// The running tour's beats and the one on now: the dots in the notch's left ear (setup.track).
+    @Published var introTrack: IntroTrack?
     /// The tour wants System Settings in front of it: the notch steps behind Settings' window when it lies under the
     /// tour's surface, as when Settings comes forward (APP-642).
     var onStepBehindSettings: (() -> Void)?
