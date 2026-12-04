@@ -15,11 +15,11 @@ use serde_json::Value;
 /// object with its `kind` and `label`); the recordings have none, so it is taken out the same way, at any depth and
 /// inside JSON text. A `fix` that is a string (runtimes.status's words for a runtime) is compared as recorded.
 ///
-/// GATE-640, ORCH-815 (a deliberate difference, journal 374): a question (an object with an `approval_id`) carries the
+/// GATE-640, ORCH-821 (a deliberate difference, journal 376): a question (an object with an `approval_id`) carries the
 /// facts the redesign's cards draw (`ferb_gateway::questions::LAB_KEYS`); the recordings have none, so they are taken
 /// out the same way.
 ///
-/// APP-1197, GATE-641 (deliberate differences, journal 374): the frame a message's entry is made from and the entry's
+/// APP-1197, GATE-641 (deliberate differences, journal 376): the frame a message's entry is made from and the entry's
 /// body say what he gave (`given`), and an answered question's record and entry say why code closed it (`why`:
 /// "stopped") and the phone an answer came from (`from`); the recordings and the engine's own goldens written before
 /// have none, so they are taken out the same way. The stream's own ack never has `given` (reply_to.rs asserts it).
@@ -54,7 +54,7 @@ pub fn app_1159_entry(entry: &mut Value) {
         if body.get("fix").is_some_and(offered_fix) {
             body.remove("fix");
         }
-        // decision: APP-1197 — what he gave as facts, in the message's entry only (journal 374): not in the goldens
+        // decision: APP-1197 — what he gave as facts, in the message's entry only (journal 376): not in the goldens
         if body.get("given").is_some_and(Value::is_array) {
             body.shift_remove("given");
         }
@@ -89,7 +89,7 @@ pub fn app_1159(v: &Value) -> Value {
             m.iter()
                 .filter(|(k, x)| !(k.as_str() == "checklist" && two_steps(x)))
                 .filter(|(k, x)| !(k.as_str() == "fix" && offered_fix(x)))
-                // decision: GATE-640, ORCH-815 — a question's facts for the redesign's cards are not Python's
+                // decision: GATE-640, ORCH-821 — a question's facts for the redesign's cards are not Python's
                 .filter(|(k, _)| {
                     !(m.contains_key("approval_id")
                         && ferb_gateway::questions::LAB_KEYS.contains(&k.as_str()))
@@ -143,7 +143,7 @@ pub fn without_step_answers(parts: &Value, taken: &mut Vec<String>) -> Value {
     Value::Array(rest)
 }
 
-/// GATE-641 (a deliberate difference, journal 374): the journal's `question.answered` row says the phone an answer
+/// GATE-641 (a deliberate difference, journal 376): the journal's `question.answered` row says the phone an answer
 /// came from (`from`) and why code closed a question (`why`); Python's row had neither. The written row is compared
 /// without them when the recorded row has none.
 // decision: GATE-641

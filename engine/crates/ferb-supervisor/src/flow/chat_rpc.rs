@@ -265,7 +265,16 @@ impl ChatRpc {
                     r.insert("started_at".into(), started);
                 }
                 if let Some(checklist) = inner.checklist_state(&t) {
+                    // decision: ORCH-817 — the checklist's count, for a client that shows a running row without it
+                    if ferb_py::value::truthy(&checklist) {
+                        let (done, total) = ferb_orchestrator::plans::steps_done(&checklist);
+                        r.insert("steps".into(), json!({"done": done, "total": total}));
+                    }
                     r.insert("checklist".into(), inner.redact(&checklist));
+                }
+                // decision: ORCH-817 — the live line FERB shows for it now
+                if let Some(line) = inner.running_line(&t) {
+                    r.insert("line".into(), json!(line));
                 }
                 if inner.temporary_task(&t) {
                     r.insert("temporary".into(), json!(true));
@@ -536,6 +545,10 @@ impl ChatRpc {
         if let Some(fix) = outcome.get("fix").filter(|f| f.is_object()) {
             row.insert("fix".into(), fix.clone());
         }
+        // decision: ORCH-815 — whether the page may offer to carry it on
+        if inner.can_carry_on(&id, None).is_ok() {
+            row.insert("can_carry_on".into(), json!(true));
+        }
         let status = r.get("status").and_then(Value::as_str).unwrap_or("");
         if status == "cancelled" {
             let why = outcome
@@ -583,6 +596,12 @@ impl ChatRpc {
         if let Some(c) = checklist {
             let (done, total) = ferb_orchestrator::plans::steps_done(&c);
             row.insert("steps".into(), json!({"done": done, "total": total}));
+        }
+        // decision: ORCH-817 — a running row's live line
+        if inner.root(&shown.id).is_some() {
+            if let Some(line) = inner.running_line(&shown.id) {
+                row.insert("line".into(), json!(line));
+            }
         }
         if tile {
             super::history::tile(&mut row, r);

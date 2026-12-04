@@ -91,7 +91,7 @@ pub struct Approval {
     /// its Yes is hard to undo, which answer deletes for good, the exact thing as facts, and what a pressed answer
     /// is doing. Empty for a question the gateway's rules didn't ask.
     pub check: Map<String, Value>,
-    /// ORCH-815: the pictures shown on this question (each one's facts; the bytes are held in memory by id).
+    /// ORCH-821: the pictures shown on this question (each one's facts; the bytes are held in memory by id).
     pub pictures: Vec<Value>,
     /// GATE-641: who answered: `{"device": "mac"}` or `{"device": "phone", "name", "kind"}`. None while pending.
     pub from: Option<Value>,
@@ -276,7 +276,7 @@ pub fn card_parts(ap: &Approval) -> Map<String, Value> {
     {
         m.insert((*k).into(), s(v));
     }
-    // GATE-640, ORCH-815: added beside the rest, never in place of it; absent when FERB has no such fact
+    // GATE-640, ORCH-821: added beside the rest, never in place of it; absent when FERB has no such fact
     for (k, v) in &ap.check {
         m.insert(k.clone(), v.clone());
     }
@@ -286,7 +286,7 @@ pub fn card_parts(ap: &Approval) -> Map<String, Value> {
     m
 }
 
-/// The keys [`card_parts`] adds for the redesign (GATE-640, ORCH-815). A test that compares a question with one
+/// The keys [`card_parts`] adds for the redesign (GATE-640, ORCH-821). A test that compares a question with one
 /// recorded before them takes these out first (a named difference from the fixtures).
 pub const LAB_KEYS: [&str; 6] = [
     "topic",

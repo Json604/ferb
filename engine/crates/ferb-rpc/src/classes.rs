@@ -238,7 +238,7 @@ pub const PHONE_METHODS: &[PhoneMethod] = &[
     private("trace.get", "what a task did, with its content"),
     private("timeline.get", "what FERB did, with its content"),
     private("questions.picture", "a question's picture, such as a payment page (PHN-403)"),
-    private("pictures.get", "a picture FERB showed the owner, on a question or in a reply (ORCH-815)"),
+    private("pictures.get", "a picture FERB showed the owner, on a question or in a reply (ORCH-821)"),
     plain("results.ack", "marks a result seen"),
     plain("attention.ack", "marks a notice seen"),
     plain("notices.list", "FERB's notices"),

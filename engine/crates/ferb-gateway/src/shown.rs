@@ -1,4 +1,4 @@
-//! Pictures FERB shows the owner (ORCH-806, ORCH-807; the tool is `owner.show_image`, ORCH-815): on a question or in
+//! Pictures FERB shows the owner (ORCH-806, ORCH-807; the tool is `owner.show_image`, ORCH-821): on a question or in
 //! a reply, for his eyes only.
 //!
 //! Owner-only by construction, as the payment picture (GATE-579): the bytes live in this process's memory only, by
@@ -211,7 +211,7 @@ mod tests {
         }
     }
 
-    // decision: ORCH-815
+    // decision: ORCH-821
     #[test]
     fn a_question_s_pictures_go_with_it_and_a_reply_s_stay_until_the_daemon_stops() {
         let mut s = Shown::default();
@@ -245,7 +245,7 @@ mod tests {
         assert!(s.get("pic-2").is_some());
     }
 
-    // decision: ORCH-815
+    // decision: ORCH-821
     #[test]
     fn debug_never_shows_the_bytes() {
         let shown = format!("{:?}", pic("x", false));

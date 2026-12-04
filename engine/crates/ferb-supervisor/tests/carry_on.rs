@@ -1,0 +1,175 @@
+//! Carrying a stopped request on by a button (ORCH-815): `chat.send {carry_on}` continues the task in place with no
+//! planner call; what `ping` adds while FERB is stopped (ORCH-816). A recorded scenario (a task stopped by the Stop
+//! button) with a test's own steps after it; stand-in models, a temporary store.
+
+mod common;
+mod support_control;
+
+use ferb_supervisor::flow::carry_on::{CARRY_ON_ID, CARRY_ON_NOTHING, CARRY_ON_TEMPORARY};
+use serde_json::{json, Value};
+
+/// The recorded scenario's task (its `task.stop` step names it).
+const TASK: &str = "id-000021";
+
+fn send(params: Value) -> String {
+    json!({"jsonrpc": "2.0", "id": 9, "method": "chat.send", "params": params}).to_string()
+}
+
+// decision: ORCH-815
+#[test]
+fn a_stopped_request_is_carried_on_by_a_button_without_a_planner_call() {
+    let name = "stop_by_task_stop";
+    // the run that carries on: a worker that finishes and its check, as `one_step_task` recorded them
+    let (_, done) = support_control::scenario("one_step_task");
+    let more: Vec<Value> = done["model_calls"].as_array().unwrap()[1..].to_vec();
+    let mut w = support_control::world_with(name, |calls| calls.extend(more));
+    // the harness reads a turn's environment from a recorded planner call: the carry-on's turn has none of its own,
+    // so the first message's stands in (the turn reads it and calls no planner)
+    let first = w.daemon.supervise.lock().unwrap()[0].clone();
+    w.daemon.supervise.lock().unwrap().push(first);
+    let _ = support_control::run_with(&mut w, name, |steps| {
+        steps.push(json!({"do": "stream", "conn": "again", "lines": [
+            {"send": send(json!({"session_id": "s1", "text": "Carry on", "carry_on": TASK}))}]}));
+        steps.push(json!({"do": "stream_end", "conn": "again", "lines": []}));
+    });
+    let made = w.daemon.calls.lock().unwrap().made.clone();
+    let by = |role: &str| {
+        made.iter()
+            .filter(|c| {
+                c["runtime_role"]
+                    .as_str()
+                    .is_some_and(|r| r.starts_with(role))
+            })
+            .count()
+    };
+    // the first message's planner call only: the carry-on's turn called none
+    assert_eq!(by("orchestrator"), 1, "{made:?}");
+    // the stopped run's worker, then the run that carried on
+    assert!(by("worker") >= 2, "{made:?}");
+    let db = w.db.lock().unwrap();
+    let carried: String = db
+        .conn()
+        .query_row(
+            "SELECT data_json FROM journal WHERE kind = 'chat.carry_on'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(carried.contains(TASK), "{carried}");
+    let (status, rows): (String, i64) = db
+        .conn()
+        .query_row(
+            "SELECT (SELECT status FROM tasks WHERE id = ?1), (SELECT COUNT(*) FROM tasks WHERE parent_id IS NULL)",
+            [TASK],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    // the same task went on (no second request was made) and no longer reads as stopped
+    assert_eq!(rows, 1);
+    assert_ne!(status, "cancelled");
+}
+
+// decision: ORCH-815
+#[test]
+fn the_page_offers_it_for_a_stopped_request_and_ferb_refuses_what_it_cannot_carry_on() {
+    let name = "stop_by_task_stop";
+    let mut w = support_control::world(name);
+    let _ = support_control::run(&mut w, name);
+    let inner = w.sup.inner();
+    assert_eq!(inner.can_carry_on(TASK, None), Ok(()));
+    assert_eq!(inner.can_carry_on(TASK, Some("s1")), Ok(()));
+    // another chat's request, and one FERB never had
+    assert_eq!(inner.can_carry_on(TASK, Some("s9")), Err(CARRY_ON_NOTHING));
+    assert_eq!(inner.can_carry_on("id-nope", None), Err(CARRY_ON_NOTHING));
+    let refused = |params: Value| {
+        w.sup
+            .chat_send_params(params.as_object().unwrap())
+            .err()
+            .map(|r| r.0)
+    };
+    assert_eq!(
+        refused(json!({"session_id": "s1", "text": "Carry on", "carry_on": 7})).as_deref(),
+        Some(CARRY_ON_ID)
+    );
+    assert_eq!(
+        refused(json!({"session_id": "s1", "text": "Carry on", "carry_on": "id-nope"})).as_deref(),
+        Some(CARRY_ON_NOTHING)
+    );
+    assert_eq!(
+        refused(json!({"text": "Carry on", "carry_on": TASK, "fresh": true})).as_deref(),
+        Some(CARRY_ON_TEMPORARY)
+    );
+}
+
+// decision: ORCH-816
+#[test]
+fn ping_s_stop_facts_are_when_the_stop_was_engaged_and_the_requests_it_ended() {
+    let w = support_control::world("plain_reply");
+    let inner = w.sup.inner();
+    assert!(inner.stop_facts().is_empty());
+    {
+        let db = w.db.lock().unwrap();
+        let c = db.conn();
+        let task = |id: &str, parent: Option<&str>, status: &str, at: &str, reason: &str| {
+            c.execute(
+                "INSERT INTO tasks (id, tree_id, parent_id, request_id, goal, identity, role, scopes_json, status, \
+                 outcome_json, created_at, updated_at) VALUES (?1, ?1, ?2, ?1, 'A goal', 'owner', 'worker', '[]', ?3, \
+                 ?4, ?5, ?5)",
+                rusqlite::params![id, parent, status, json!({"stop_reason": reason}).to_string(), at],
+            )
+            .unwrap();
+        };
+        let note = |id: &str, kind: &str, at: &str| {
+            c.execute(
+                "INSERT INTO journal (id, at, kind, data_json) VALUES (?1, ?2, ?3, '{}')",
+                rusqlite::params![id, at, kind],
+            )
+            .unwrap();
+        };
+        // an earlier stop and its lift, with the request that stop ended
+        task(
+            "t-old",
+            None,
+            "cancelled",
+            "2026-12-03T08:00:01+00:00",
+            "FERB was stopped",
+        );
+        note("j1", "stop.engaged", "2026-12-03T08:00:00+00:00");
+        note("j2", "stop.lifted", "2026-12-03T09:00:00+00:00");
+        // this stop: two requests it ended (one a moment before its journal row), one he stopped himself, a step
+        task(
+            "t-a",
+            None,
+            "cancelled",
+            "2026-12-04T11:19:59+00:00",
+            "FERB was stopped",
+        );
+        note("j3", "stop.engaged", "2026-12-04T11:20:00+00:00");
+        task(
+            "t-b",
+            None,
+            "cancelled",
+            "2026-12-04T11:20:02+00:00",
+            "FERB was stopped",
+        );
+        task(
+            "t-c",
+            None,
+            "cancelled",
+            "2026-12-04T11:10:00+00:00",
+            "stopped by you",
+        );
+        task(
+            "t-b.step.s1",
+            Some("t-b"),
+            "cancelled",
+            "2026-12-04T11:20:02+00:00",
+            "FERB was stopped",
+        );
+        task("t-d", None, "done", "2026-12-04T11:00:00+00:00", "");
+    }
+    assert_eq!(
+        Value::Object(inner.stop_facts()),
+        json!({"stopped_at": "2026-12-04T11:20:00+00:00", "stopped_tasks": 2})
+    );
+}

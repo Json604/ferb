@@ -225,7 +225,7 @@ pub const METHODS: &[Method] = &[
     m("phone.unlock_statement", &[], false),
     // PHN-581: where a phone's files land, chosen in FERB.app's Settings → Phone (PHONE_ADDITIONS, FERB.app's own)
     m("phone.upload_folder", &[Role::Cli], true),
-    // ORCH-815: a picture FERB showed the owner (on a question or in a reply), by its id. Not Python's:
+    // ORCH-821: a picture FERB showed the owner (on a question or in a reply), by its id. Not Python's:
     // SHOWN_ADDITIONS.
     m("pictures.get", &[Role::Cli], true),
     m("ping", &[Role::Cli, Role::McpShim], false),
@@ -350,7 +350,7 @@ pub const HISTORY_ADDITIONS: [&str; 2] = ["sites.icon", "tasks.search"];
 /// (private). Not Python's.
 pub const GIVEN_ADDITIONS: [&str; 1] = ["given.link"];
 
-/// ORCH-815: the pictures FERB shows the owner. FERB.app's own (`app_only`); a phone reaches it by class (private),
+/// ORCH-821: the pictures FERB shows the owner. FERB.app's own (`app_only`); a phone reaches it by class (private),
 /// never over the shared relay. Not Python's.
 pub const SHOWN_ADDITIONS: [&str; 1] = ["pictures.get"];
 

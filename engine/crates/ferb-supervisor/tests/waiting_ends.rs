@@ -290,6 +290,14 @@ fn continued(made_at: &str) -> (World, Vec<Value>) {
     (w, frames)
 }
 
+fn plan_frame(frames: &[Value]) -> Value {
+    frames
+        .iter()
+        .find(|f| f["type"] == "plan")
+        .cloned()
+        .unwrap_or_else(|| panic!("no plan frame: {frames:?}"))
+}
+
 fn plan_text(frames: &[Value]) -> String {
     frames
         .iter()
@@ -305,7 +313,15 @@ fn plan_text(frames: &[Value]) -> String {
 fn a_continue_of_an_older_task_says_picking_up_with_its_day() {
     let (w, frames) = continued("2025-11-27T10:20:00+00:00");
     let said = "Picking up “Build watch” from 27 Nov.";
-    assert!(plan_text(&frames).starts_with(said), "{frames:?}");
+    // decision: ORCH-820 — the plan event's own member, no longer among the plan's words
+    assert_eq!(plan_frame(&frames)["picking_up"], said, "{frames:?}");
+    assert!(!plan_text(&frames).contains("Picking up"), "{frames:?}");
+    assert!(
+        !plan_frame(&frames)["receipts"]
+            .to_string()
+            .contains("Picking up"),
+        "{frames:?}"
+    );
     assert!(
         journal(&w, "chat.reply").iter().any(|r| r["text"] == said),
         "recorded as the turn's reply"
@@ -334,7 +350,9 @@ fn a_continue_of_an_older_task_says_picking_up_with_its_day() {
 #[test]
 fn a_continue_of_todays_task_says_picking_up_without_a_date() {
     let (_, frames) = continued("2026-01-01T09:00:00+00:00");
-    let text = plan_text(&frames);
-    assert!(text.starts_with("Picking up “Build watch”."), "{text}");
-    assert!(!text.contains(" from "), "{text}");
+    assert_eq!(
+        plan_frame(&frames)["picking_up"],
+        "Picking up “Build watch”.",
+        "{frames:?}"
+    );
 }

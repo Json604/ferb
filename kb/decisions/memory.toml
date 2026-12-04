@@ -1350,3 +1350,24 @@ why = "The lab's Memory page shows a memory inside his own words with the kept p
 rejected = ["Storing his words on the memory item: the journal already holds the message, so a forget needs no second purge."]
 paths = ["engine/crates/ferb-daemon/src/areas_a/memory.rs"]
 evidence = "ferb-daemon tests/a_memory_said.rs."
+
+[MEM-493]
+title = "The review says Keep N and Keep none and names its one assistant; an imported line says when it came"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192; replaces MEM-485's and MEM-488's button words only (the day's one review, the five and the note hold). `memory.review`: `all` is approve \"Keep N\" (N = `count`) and decline \"Keep none\", `some` \"Keep {n}\", the card's question \"Keep these about you?\"; `source` when every listed line came in from one assistant alone; an imported item's `chats` (the chats it rests on, when under 12). `memory.import.lines` rows add `brought_at` (the row's first write) and `said_at` (the day last said there). An unticked line still gets its part's no."
+why = "The lab's review counts what it keeps on its button and its Memory page dates what was brought in (QU-G31, WN-G28, WN-G29)."
+rejected = ["Sending the lab's \"Only what is ticked is kept\": a declined always-on suggestion stays remembered, so the sentence would be untrue."]
+paths = ["engine/crates/ferb-learning/src/import_review.rs", "engine/crates/ferb-learning/src/import_profile.rs", "engine/crates/ferb-daemon/src/areas_a/memory_import.rs"]
+evidence = "ferb-learning tests/review_dates.rs; ferb-daemon tests/a_memory_said.rs."
+
+[MEM-494]
+title = "The import's live card says FERB, never I"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192 (RQ-G39). `memory.import.live` rows say \"… couldn't be read just now. FERB goes back to it next time.\" (them, for more than one), \"Putting together what FERB found\" and \"Many things come up more than once, so FERB joins them up.\" The chat message of an import that didn't finish is FERB speaking in the chat and keeps I."
+why = "The lab's rule for the import card: FERB doesn't speak of itself in the first person in a status line."
+paths = ["engine/crates/ferb-learning/src/import_live.rs"]
+evidence = "ferb-learning tests/import_live.rs."

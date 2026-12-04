@@ -177,7 +177,8 @@ fn run_row(r: &RunNow) -> Value {
     let failed = int(c, "failed_chunks");
     let note = if failed > 0 {
         format!(
-            "{} couldn't be read just now. I'll go back to {} next time.",
+            // decision: MEM-494 — a status line says FERB, never I (the redesign lab's rule, APP-1192)
+            "{} couldn't be read just now. FERB goes back to {} next time.",
             plural(failed, "part", "parts"),
             if failed == 1 { "it" } else { "them" }
         )
@@ -195,9 +196,9 @@ fn run_row(r: &RunNow) -> Value {
             &r.source,
             &r.name,
             PLACING,
-            "Putting together what I found".into(),
+            "Putting together what FERB found".into(),
             if found > 1 {
-                "Many things come up more than once, so I'm joining them up.".into()
+                "Many things come up more than once, so FERB joins them up.".into()
             } else {
                 String::new()
             },

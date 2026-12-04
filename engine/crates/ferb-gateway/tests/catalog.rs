@@ -223,8 +223,8 @@ fn the_rust_additions_are_listed_as_written() {
             ("HAND-728", "mac.reveal"),
             // decision: HAND-733: delete for good, after fs.trash
             ("HAND-733", "fs.delete"),
-            // decision: ORCH-815: one image for the owner's eyes, after owner.ask
-            ("ORCH-815", "owner.show_image")
+            // decision: ORCH-821: one image for the owner's eyes, after owner.ask
+            ("ORCH-821", "owner.show_image")
         ]
     );
     for a in a {
@@ -250,7 +250,7 @@ fn the_rust_additions_are_listed_as_written() {
         // time.remind_at sets FERB's own timer; so do the front door's six (ORCH-736): each hands a part of the
         // chat turn's answer to the supervisor, which applies it as today's answer form
         let acting = a.row["acts"].as_bool().unwrap();
-        // owner.show_image (ORCH-815) too: it shows the owner something of FERB's own, changing nothing outside
+        // owner.show_image (ORCH-821) too: it shows the owner something of FERB's own, changing nothing outside
         let internal = a.name == "memory.import"
             || a.name.starts_with("chat.")
             || a.name == ferb_gateway::shown::SHOW;

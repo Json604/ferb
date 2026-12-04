@@ -365,6 +365,10 @@ impl Inner {
                 st.said_first = std::mem::take(&mut t.said_first);
                 st.said_first_cards = std::mem::take(&mut t.said_first_cards);
             }
+            if !t.picking_up.is_empty() && !restored {
+                // ORCH-820: told once, in this plan event
+                tree.lock().picking_up = std::mem::take(&mut t.picking_up);
+            }
         }
         let mut request = self.deps.daemon.request(request_id);
         if request.payload.is_empty() {
@@ -801,13 +805,18 @@ impl Inner {
 
     /// supervisor.py:4677 `_said_first` (ORCH-638).
     fn said_first(&self, tree: &Arc<Tree>, mut event: Map<String, Value>) -> Map<String, Value> {
-        let (first, cards) = {
+        let (first, cards, picking) = {
             let mut st = tree.lock();
             (
                 std::mem::take(&mut st.said_first),
                 std::mem::take(&mut st.said_first_cards),
+                std::mem::take(&mut st.picking_up),
             )
         };
+        if !picking.is_empty() {
+            // decision: ORCH-820
+            event.insert("picking_up".into(), json!(picking));
+        }
         if first.is_empty() {
             return event;
         }
@@ -3713,7 +3722,7 @@ impl Inner {
         let side = tree.lock().side_cards.clone();
         let mut out: Vec<Value> = side.iter().map(|c| self.redact(c)).collect();
         out.extend(self.deps.daemon.ran_cards(&tree.id));
-        // decision: ORCH-815 — a picture the task's worker showed for its reply
+        // decision: ORCH-821 — a picture the task's worker showed for its reply
         out.extend(self.deps.daemon.shown_cards(&tree.id));
         let visits = {
             let db = self.db();

@@ -79,7 +79,7 @@ const NO_ANSWER: &str = "No answer was recorded.";
 const NOT_STARTED: &str = "FERB could not start this request.";
 /// ResultCard.types: the typed cards FERB.app draws.
 const CARD_TYPES: [&str; 12] = [
-    // ORCH-815: a picture FERB showed (its bytes by `pictures.get`)
+    // ORCH-821: a picture FERB showed (its bytes by `pictures.get`)
     "picture",
     "reminder",
     "event",
@@ -720,6 +720,10 @@ impl ChatProjector {
         let said = text(details, "text").unwrap_or_default();
         if !said.is_empty() {
             turn.plan.text = Some(said);
+        }
+        // decision: ORCH-820
+        if let Some(picking) = words(details, "picking_up") {
+            turn.plan.picking_up = Some(picking);
         }
         if details.get("name").is_some() || details.get("goal").is_some() {
             turn.plan.name = text(details, "name");

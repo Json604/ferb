@@ -3532,6 +3532,67 @@ paths = ["engine/crates/ferb-supervisor/src/flow/card_facts.rs", "engine/crates/
 evidence = "ferb-supervisor tests/request_trail.rs the_memories_a_request_had_in_hand_are_the_ones_ferb_showed_it_and_the_ones_it_opened."
 
 [ORCH-815]
+title = "chat.send {carry_on} carries an ended request on in place; code makes the choice, no planner call"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192. `chat.send {carry_on: <task id>}` is a turn whose choice code writes (continue that task, no new goal): no planner or front door call; everything after is the planner's continue path (same task id, done steps kept, confirmations asked as before). Refused before the ack when the request is running, FERB keeps no task for it in that chat, it did not end cancelled or done_with_gaps, or the chat is temporary. A carry-on that arrives with another message is read by the planner. `tasks.list {task_id}` adds `can_carry_on`. Journaled chat.carry_on."
+why = "The lab's Carry on / Do the rest / Finish it (RQ-G14, RS-G43, WN-G7). Which button was pressed is a fact, not intent to read."
+rejected = ["A task.carry_on method: carrying on is a chat turn with its stream; a second path would need its own.", "A fix kind on the stopped outcome: it changes every recorded stop's outcome."]
+paths = ["engine/crates/ferb-supervisor/src/flow/carry_on.rs", "engine/crates/ferb-supervisor/src/flow/chat.rs", "engine/crates/ferb-supervisor/src/flow/turn.rs"]
+evidence = "ferb-supervisor tests/carry_on.rs (a stopped task carried on with one planner call in all; the refusals)."
+
+[ORCH-816]
+title = "ping says, while FERB is stopped, when the stop was engaged and how many requests it ended"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192. While the global stop is on, `ping` adds `stopped_at` (the newest stop.engaged journal row's time) and `stopped_tasks` (root tasks cancelled with the global stop's reason since the stop before it was lifted). Nothing new is recorded; the questions waiting at the stop are not counted (FERB keeps no record of them). Not stopped: ping is unchanged."
+why = "The lab's Today card says when everything was stopped and what (WN-G9)."
+paths = ["engine/crates/ferb-supervisor/src/flow/carry_on.rs", "engine/crates/ferbd/src/compose/rpc.rs"]
+evidence = "ferb-supervisor tests/carry_on.rs ping_s_stop_facts_are_when_the_stop_was_engaged_and_the_requests_it_ended (the reader; ping's own reply is compiled only)."
+
+[ORCH-817]
+title = "A running request's row says its live line and its checklist's count"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192. `chat.status` `running[]` rows add `line` (the live line FERB shows for the request now, redacted; absent when none) and `steps` {done, total} (absent without a checklist); a running `tasks.list` row adds the same `line`."
+why = "The phones' Tasks tab and live activity show a running task their chat doesn't hold (e3's R1)."
+paths = ["engine/crates/ferb-supervisor/src/flow/chat_rpc.rs", "engine/crates/ferb-supervisor/src/flow/carry_on.rs"]
+evidence = "None yet: no test reads a running row (T-1376)."
+
+[ORCH-818]
+title = "A result card says which part of the request it belongs to, when FERB's records tie it to one"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192. In a request with parts, a link or payment card adds `part` (the part's id) when every recorded call on its site was made by that part's steps, and a file card when exactly one part's step reported the file among its artifacts. Absent otherwise and on cards code made at the turn."
+why = "The lab draws each done part as its thing in the part's place (RS-G38)."
+paths = ["engine/crates/ferb-supervisor/src/flow/card_facts.rs"]
+evidence = "None yet: no test ends a request with parts through card_facts (T-1376)."
+
+[ORCH-819]
+title = "schedules.list offers a failing schedule's fix: its last failed run's own"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192. A `schedules.list` row adds `fix` when the schedule's latest finished run failed and that run's recorded outcome has one (APP-1165's object, unchanged). `last_result` is as before."
+why = "The lab's failing schedule row has a button for what to do (WN-G23)."
+paths = ["engine/crates/ferb-daemon/src/areas_a/schedules.rs"]
+evidence = "None yet: no test lists a schedule with a failed run (T-1376)."
+
+[ORCH-820]
+title = "A plan that carries an ended task on says so in picking_up, apart from the plan's words"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192 (RQ-G23); refines APP-1158. The plan event of a continue that carries an ended task on adds `picking_up` (\"Picking up “<title>” from <day>.\", no day for a task of today); the sentence is no longer the first of the event's `text` and `receipts`. The plan entry's body keeps it (`picking_up`, absent when there is none, so older bodies read the same). It is still journaled as the turn's reply. A client that doesn't read the member doesn't show the sentence."
+why = "The lab draws it as a grey line before the request's card, not as the plan's first words."
+paths = ["engine/crates/ferb-supervisor/src/flow/control.rs", "engine/crates/ferb-supervisor/src/flow/tree.rs", "engine/crates/ferb-supervisor/src/flow/entries.rs", "engine/crates/ferb-core/src/chat_entry.rs"]
+evidence = "ferb-supervisor tests/waiting_ends.rs, tests/chat_entries.rs."
+
+[ORCH-821]
 title = "owner.show_image: one tool for every runtime; pictures held by the gateway, read by pictures.get"
 by = "agent"
 date = 2026-12-04

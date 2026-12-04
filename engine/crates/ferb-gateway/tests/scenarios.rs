@@ -548,7 +548,7 @@ impl Tool for SpecTool {
                 return Err(err);
             }
             let content = r.get("content").cloned().unwrap_or(json!({"ok": true}));
-            // ORCH-815: a result that shows the owner a picture (`{"shows": [{"bytes", "with", ...facts}]}`)
+            // ORCH-821: a result that shows the owner a picture (`{"shows": [{"bytes", "with", ...facts}]}`)
             let shown: Vec<ferb_gateway::shown::ShownPicture> = r
                 .get("shows")
                 .and_then(Value::as_array)
@@ -848,7 +848,7 @@ fn build(sc: &Value, root: &Root) -> Run {
                 None => data,
             };
             let mut data = ferb_gateway::gateway::py_value(&data);
-            // GATE-640, ORCH-815 (the named difference): a question's facts for the redesign's cards are not in
+            // GATE-640, ORCH-821 (the named difference): a question's facts for the redesign's cards are not in
             // Python's recordings; they are kept apart (`asked_full`) and every other byte replays as recorded
             if topic == "approval.requested" {
                 full.lock().unwrap().push(data.clone());
@@ -1162,7 +1162,7 @@ impl Run {
             self.set_page(change);
         }
         if a.get("look").is_some() {
-            // ORCH-815: each of the question's pictures, read while it is open
+            // ORCH-821: each of the question's pictures, read while it is open
             for p in &ap.pictures {
                 let id = p["id"].as_str().unwrap();
                 let got = self.gw.shown_picture(id);
@@ -2001,7 +2001,7 @@ fn basis_moved(sc: &Value) -> Value {
     sc
 }
 
-/// ORCH-815 (the named difference from GATE-579's "taken once"): a question's picture is held while the question is
+/// ORCH-821 (the named difference from GATE-579's "taken once"): a question's picture is held while the question is
 /// open, so FERB.app and the owner's phone can both show it; Python removed it at the first read. A recorded second
 /// read of an open question (`[picture, null]`) gives the picture again; a read after the answer is still nothing.
 fn held_while_open(sc: &Value) -> Value {
@@ -2030,7 +2030,7 @@ fn held_while_open(sc: &Value) -> Value {
 
 // decision: ENG-3, GATE-219, GATE-220
 // decision: GATE-605
-// decision: ORCH-815
+// decision: ORCH-821
 #[test]
 fn every_scenario_replays_as_python_ran_it() {
     let f = fixture();
@@ -3298,7 +3298,7 @@ fn delete_for_good_that_macos_wont_let_ferb_count_offers_full_disk_access_unaske
     assert!(std::path::Path::new(&format!("{closed}/main.rs")).exists());
 }
 
-// ---------- GATE-640, GATE-641, ORCH-815: a question's facts for the redesign's cards, and the pictures FERB shows ----------
+// ---------- GATE-640, GATE-641, ORCH-821: a question's facts for the redesign's cards, and the pictures FERB shows ----------
 
 fn recorded(name: &str) -> Value {
     fixture()["scenarios"]
@@ -3310,12 +3310,12 @@ fn recorded(name: &str) -> Value {
         .clone()
 }
 
-/// GATE-640, ORCH-815: FERB's own question about a payment says, beside its words, that it is about money, that its
+/// GATE-640, ORCH-821: FERB's own question about a payment says, beside its words, that it is about money, that its
 /// Yes is hard to undo, the payment itself and what a pressed Yes is doing, and lists the page's picture; the picture
 /// is read any number of times while the question is open and is gone once it is answered. None of the picture is in
 /// an event.
 // decision: GATE-640
-// decision: ORCH-815
+// decision: ORCH-821
 // decision: GATE-579
 #[test]
 fn a_payment_question_carries_its_facts_and_the_page_s_picture_while_it_is_open() {
@@ -3367,10 +3367,10 @@ fn a_payment_question_carries_its_facts_and_the_page_s_picture_while_it_is_open(
     }
 }
 
-/// ORCH-806, ORCH-807, ORCH-815: a picture a tool shows for the asker's next question is on that question (and no
+/// ORCH-806, ORCH-807, ORCH-821: a picture a tool shows for the asker's next question is on that question (and no
 /// other step's), goes when it is answered, and never enters the tool's result; one shown for the reply is a card of
 /// that task tree's result and stays readable.
-// decision: ORCH-815
+// decision: ORCH-821
 #[test]
 fn a_shown_picture_is_on_the_asker_s_next_question_or_a_card_of_its_reply_and_never_in_a_result() {
     const ASKED: &str = "WINDOW-PIXELS-41";

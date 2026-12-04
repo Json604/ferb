@@ -1714,6 +1714,37 @@ fn by_kind(p: &ChatProjector, kind: EntryKind) -> Vec<Entry> {
     p.entries().into_iter().filter(|e| e.kind == kind).collect()
 }
 
+/// A plan that carries an ended task on keeps code's "Picking up …" line apart from its words; a plan without one
+/// writes no such member, so every body written before reads the same.
+// decision: ORCH-820
+#[test]
+fn a_plan_that_carries_a_task_on_keeps_its_picking_up_line_apart() {
+    use ferb_core::chat_entry::PlanBody;
+    let (mut p, mut c) = (ChatProjector::new("s1", 1), Clock { n: 0, seq: 0 });
+    frame(
+        &mut p,
+        &mut c,
+        "r1",
+        json!({"type": "ack", "request_id": "r1", "message": "carry on with the notes"}),
+    );
+    let said = "Picking up “Venue notes” from 27 Nov.";
+    let mut start = plan(
+        "r1",
+        "t1",
+        "Venue notes",
+        "Finish the invented venue notes",
+        "Working on the notes.",
+        1,
+    );
+    start["picking_up"] = json!(said);
+    frame(&mut p, &mut c, "r1", start);
+    let body: PlanBody = by_kind(&p, EntryKind::Plan)[0].body_as().unwrap();
+    assert_eq!(body.picking_up.as_deref(), Some(said));
+    assert_eq!(body.text.as_deref(), Some("Working on the notes."));
+    let plain = serde_json::to_value(PlanBody::default()).unwrap();
+    assert!(plain.get("picking_up").is_none(), "{plain}");
+}
+
 // decision: APP-580
 #[test]
 fn an_answer_to_a_message_the_chat_no_longer_ends_on_goes_below_and_names_it() {

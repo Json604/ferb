@@ -1186,7 +1186,7 @@
       "on_mac_screen": false,
       "refused_params": [],
       "owner_to_confirm": false,
-      "why": "a picture FERB showed the owner, on a question or in a reply (ORCH-815)"
+      "why": "a picture FERB showed the owner, on a question or in a reply (ORCH-821)"
     },
     "ping": {
       "class": "plain",
