@@ -123,7 +123,7 @@ class AnswerReceiver : BroadcastReceiver() {
                     return@launch
                 }
                 // a typed answer says it is on its way in the shade until the Mac has it (re.phone.android)
-                if (input is AnswerInput.Words) app.notifier.sending(id)
+                app.notifier.sending(id, typed = input is AnswerInput.Words)
                 when (val r = app.api.answer(id, input, null)) {
                     is Outcome.Ok -> app.notifier.answered(id, null, false)
                     is Outcome.Failed -> {

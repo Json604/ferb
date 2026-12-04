@@ -42,6 +42,12 @@ data class Question(
     val context: String? = null,
     /** [lines] as [Questions.withContext] made them, off the main thread with the rest of the chat (kb PHN-682). */
     private val madeLines: List<com.ferb.mobile.QuestionLine>? = null,
+    /**
+     * What each option's button turns into while its answer goes (the lab's re.phone AskBody: "Hold it" becomes
+     * "Holding it"), in the order of [options]; "" or missing: "Sending your answer…". The Mac's `progress_labels`
+     * (requested from e2/e3 for APP-1192, PH-G2); empty until the Mac sends them.
+     */
+    val progress: List<String> = emptyList(),
 ) {
     /**
      * The card's lines, as FERB.app draws it at the end of the chat (ferb-mobile `question::lines`, kb PHN-855): the box
@@ -99,17 +105,22 @@ data class Question(
             if (options.size >= 2 && options[0] == "Yes" && options[1] == "No") {
                 // the gateway's yes/no: No is a plain No (it needs nothing, PHN-470); Yes is option 1, as FERB.app sends it.
                 // Any option the Mac adds after them (PHN-607) is its own number, as FERB.app's numbering has it.
-                return listOf(Choice(label(1), AnswerInput.Approve(false, null), yes = false), Choice(label(0), AnswerInput.Approve(true, 1L), yes = true)) +
-                    (2 until options.size).map { Choice(label(it), AnswerInput.Approve(true, (it + 1).toLong()), yes = false) }
+                return listOf(Choice(label(1), AnswerInput.Approve(false, null), yes = false, progress(1)),
+                    Choice(label(0), AnswerInput.Approve(true, 1L), yes = true, progress(0))) +
+                    (2 until options.size).map { Choice(label(it), AnswerInput.Approve(true, (it + 1).toLong()), yes = false, progress(it)) }
             }
-            return options.indices.map { Choice(label(it), AnswerInput.Approve(true, (it + 1).toLong()), yes = it == 0) }
+            return options.indices.map { Choice(label(it), AnswerInput.Approve(true, (it + 1).toLong()), yes = it == 0, progress(it)) }
         }
 
     /** The button's words: FERB.app's (the card's `buttons`), else the option's label, else the option. */
     private fun label(i: Int): String = shown?.buttons?.getOrNull(i)?.takeIf { it.isNotEmpty() }
         ?: labels.getOrNull(i)?.trim()?.takeIf { it.isNotEmpty() } ?: options[i]
 
-    data class Choice(val label: String, val input: AnswerInput, val yes: Boolean)
+    /** What option [i]'s button says while its answer goes, when the Mac gave it. */
+    private fun progress(i: Int): String? = progress.getOrNull(i)?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** [progress]: the button's own words while its answer goes (null: "Sending your answer…"). */
+    data class Choice(val label: String, val input: AnswerInput, val yes: Boolean, val progress: String? = null)
 
     /**
      * The Mac offers "until I'm back at my Mac" on this question (PHN-610, PHN-611: the screen-use question, its
@@ -150,6 +161,7 @@ object Questions {
             labels = body.strings("labels"),
             hidden = kind in Question.SECRET_KINDS || body.bool("secret"),
             shown = shown,
+            progress = body.strings("progress_labels"),
         )
     }
 

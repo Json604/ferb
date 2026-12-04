@@ -1,5 +1,10 @@
 package com.ferb.design.components
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.zIndex
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,29 +70,124 @@ object CardIcons {
 }
 
 /**
- * The sites row (APP-700: "one site plus rest under +x"): a globe, the first site as a link, and "+N" opening the list
- * of all of them. A tap on the name opens that site; on "+N" or anywhere else on the row, the list (or the one site).
+ * A site's own icon where FERB has it ([LocalSiteIcon]: the Mac's `sites.icon` for a host a result names, APP-1183),
+ * else FerbKit's `Favicon`: a rounded tile in one of nine inks chosen by the host, with its first letter in white.
+ */
+@Composable
+fun Favicon(site: String, size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
+    val host = remember(site) { faviconName(site) }
+    val icon = LocalSiteIcon.current(host)
+    val shape = RoundedCornerShape(size * 0.26f)
+    if (icon != null) {
+        androidx.compose.foundation.Image(icon, null, modifier.size(size).clip(shape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        return
+    }
+    val sum = remember(host) { host.codePoints().toArray().fold(0) { acc, c -> (acc * 31 + c) % 9973 } }
+    Box(modifier.size(size).background(com.ferb.design.hexColor(FAVICON_INKS[sum % FAVICON_INKS.size].toLong()), shape), contentAlignment = Alignment.Center) {
+        PhoneText(host.take(1).uppercase(), (size.value * 0.62f), FontWeight.Bold, Ink.white, maxLines = 1)
+    }
+}
+
+private val FAVICON_INKS = intArrayOf(0xE5484D, 0xF76B15, 0xE2A336, 0x46A758, 0x12A594, 0x3B82F6, 0x6E56CF, 0xD6409F, 0x0E9FB8)
+
+/** The host as FerbKit's Favicon reads it: lower case, without the scheme or "www.". */
+fun faviconName(site: String): String {
+    var h = site.lowercase()
+    for (p in listOf("https://", "http://", "www.")) if (h.startsWith(p)) h = h.removePrefix(p)
+    return h
+}
+
+/** The site icons FERB holds, by host (none yet: the letter tile stands in). */
+val LocalSiteIcon = androidx.compose.runtime.staticCompositionLocalOf<(String) -> androidx.compose.ui.graphics.ImageBitmap?> { { null } }
+
+/**
+ * The sites under an answer (Kit+PhoneChat.swift `PhoneSitesChip`, APP-753): the first site's icon and its name
+ * underlined, "+N" in its own small box, on a capsule of FERB's surface; one target: a tap opens the one site, or the
+ * list of all of them.
  */
 @Composable
 fun SitesChip(sites: List<String>, onOpen: (String) -> Unit, onAll: () -> Unit, modifier: Modifier = Modifier) {
     if (sites.isEmpty()) return
     val inSlip = LocalInSlip.current
-    val dim = com.ferb.design.PhoneTone.onFerbDim
     Row(
         modifier.background(if (inSlip) com.ferb.design.PhoneTone.ferbFill else com.ferb.design.LocalFerb.current, CircleShape)
             .pressable({ if (sites.size > 1) onAll() else onOpen(sites[0]) }, label = if (sites.size > 1) "Show all ${sites.size} visited sites" else "Open ${sites[0]}")
-            .heightIn(min = 36.dp).padding(horizontal = 12.dp, vertical = 7.dp),
+            .heightIn(min = 36.dp).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FerbIcon(CardIcons.globe, 15f, dim)
-        Box(Modifier.pressable({ onOpen(sites[0]) }, label = "Open ${sites[0]}")) {
-            PhoneText(sites[0], com.ferb.design.PhoneInk.CAPTION, dim, maxLines = 1)
-        }
+        Favicon(sites[0], 18.dp)
+        androidx.compose.foundation.text.BasicText(sites[0], maxLines = 1,
+            style = FerbType.style(14f, FontWeight.Medium, Ink.white).copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline))
         if (sites.size > 1) {
-            Box(Modifier.background(Ink.white.copy(alpha = 0.14f), RoundedCornerShape(7.dp)).pressable(onAll, label = "Show all ${sites.size} visited sites")
-                .padding(horizontal = 7.dp, vertical = 2.dp)) {
+            Box(Modifier.heightIn(min = 22.dp).background(com.ferb.design.PhoneTone.ferbFill, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center) {
                 PhoneText("+${sites.size - 1}", 13f, FerbType.Semibold, Ink.white)
+            }
+        }
+    }
+}
+
+/**
+ * The sites at a request's foot (Kit+RPhone.swift `SiteIcons` in `PhoneSlip`'s foot): up to four icons 18 across, each
+ * on a 2 ring of [ring], overlapping by 28 %, "+N" past four; then the one site's name or "N sites". A tap opens them.
+ */
+@Composable
+fun SiteIconsFoot(sites: List<String>, sitesWords: (Int) -> String, ring: Color, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    if (sites.isEmpty()) return
+    val dim = com.ferb.design.PhoneTone.onFerbDim
+    val size = 18.dp
+    Row(modifier.pressable(onOpen, label = sitesWords(sites.size)).heightIn(min = 32.dp).semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(-size * 0.28f)) {
+                sites.take(4).forEachIndexed { i, site ->
+                    Box(Modifier.zIndex((4 - i).toFloat()).background(ring, RoundedCornerShape(size * 0.36f)).padding(2.dp)) { Favicon(site, size) }
+                }
+            }
+            if (sites.size > 4) PhoneText("+${sites.size - 4}", com.ferb.design.PhoneInk.CAPTION, dim)
+        }
+        PhoneText(if (sites.size == 1) sites[0] else sitesWords(sites.size), com.ferb.design.PhoneInk.CAPTION, dim, maxLines = 1)
+    }
+}
+
+/** Where a file FERB made stands, as its row says it (Kit+PhoneChat.swift `TaskFileState`). */
+sealed interface FileState {
+    data class OnMac(val detail: String) : FileState
+    data class Getting(val value: Float, val words: String) : FileState
+    data class Paused(val value: Float, val paused: String, val rest: String) : FileState
+    data class Here(val words: String) : FileState
+    data class Problem(val words: String) : FileState
+}
+
+/**
+ * A file FERB made or found, as its row in the files card (Kit+PhoneChat.swift `TaskFileRow`): its glyph, its name, and
+ * where it stands: on the Mac; coming, a white bar and how much ("1.1 of 2.5 MB"); paused, the bar dim and "Paused" in
+ * soft blue; here; or what stopped it in soft red.
+ */
+@Composable
+fun TaskFileLine(name: String, state: FileState, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    val dim = com.ferb.design.PhoneTone.onFerbDim
+    Row(modifier.fillMaxWidth().pressable(onClick, label = name).padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        FileIcon(name, 30.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            PhoneText(name, com.ferb.design.PhoneInk.STRONG, Ink.white, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            when (state) {
+                is FileState.OnMac -> PhoneText(state.detail, com.ferb.design.PhoneInk.NOTE, dim)
+                is FileState.Here -> PhoneText(state.words, com.ferb.design.PhoneInk.NOTE, dim)
+                is FileState.Problem -> PhoneText(state.words, com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.redOnFerb)
+                is FileState.Getting -> Row(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    MeasuredBar(state.value, Modifier.weight(1f))
+                    PhoneText(state.words, com.ferb.design.PhoneInk.CAPTION, dim, maxLines = 1)
+                }
+                is FileState.Paused -> Row(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    MeasuredBar(state.value, Modifier.weight(1f), tint = Ink.white.copy(alpha = 0.35f))
+                    androidx.compose.foundation.text.BasicText(androidx.compose.ui.text.buildAnnotatedString {
+                        pushStyle(androidx.compose.ui.text.SpanStyle(color = com.ferb.design.Tint.PAUSED.accent)); append(state.paused); pop()
+                        pushStyle(androidx.compose.ui.text.SpanStyle(color = dim)); append(state.rest); pop()
+                    }, style = FerbType.role(com.ferb.design.PhoneInk.CAPTION, dim), maxLines = 1)
+                }
             }
         }
     }

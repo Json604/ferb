@@ -419,6 +419,28 @@
         }
       }
     },
+    "ch_live": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Working now"
+          }
+        }
+      }
+    },
+    "ch_live_desc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What FERB is doing right now, with Stop"
+          }
+        }
+      }
+    },
     "chat_loading": {
       "extractionState": "manual",
       "localizations": {
@@ -463,13 +485,36 @@
         }
       }
     },
-    "chat_placeholder_files": {
+    "chat_placeholder_empty": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add a note or just send"
+            "value": "Ask anything…"
+          }
+        }
+      }
+    },
+    "chat_placeholder_things": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Say what to do with this…"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Say what to do with these…"
+                }
+              }
+            }
           }
         }
       }
@@ -734,6 +779,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "More on the Mac tab"
+          }
+        }
+      }
+    },
+    "conn_no_answer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your Mac didn't answer. It may be asleep or off the network."
           }
         }
       }
@@ -1554,6 +1610,29 @@
         }
       }
     },
+    "given_pages_size": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld page · %2$@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld pages · %2$@"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "help_text": {
       "extractionState": "manual",
       "localizations": {
@@ -1913,6 +1992,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Watch live"
+          }
+        }
+      }
+    },
+    "live_update_answer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Answer"
+          }
+        }
+      }
+    },
+    "live_update_count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "live_update_public": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FERB is working"
           }
         }
       }
@@ -2346,6 +2458,17 @@
         }
       }
     },
+    "n_answer_saving": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving it"
+          }
+        }
+      }
+    },
     "n_check_text": {
       "extractionState": "manual",
       "localizations": {
@@ -2616,7 +2739,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sending to your Mac…"
+            "value": "Sending to your Mac"
           }
         }
       }
@@ -3160,6 +3283,17 @@
         }
       }
     },
+    "profile_lock_detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Every time FERB opens"
+          }
+        }
+      }
+    },
     "profile_lock_now": {
       "extractionState": "manual",
       "localizations": {
@@ -3226,6 +3360,28 @@
         }
       }
     },
+    "profile_paired_since": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Since %1$@"
+          }
+        }
+      }
+    },
+    "profile_paired_with": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paired with %1$@"
+          }
+        }
+      }
+    },
     "profile_screenshots": {
       "extractionState": "manual",
       "localizations": {
@@ -3266,6 +3422,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pictures of your Mac stay out of screenshots, and FERB is blank while the screen is recorded or mirrored."
+          }
+        }
+      }
+    },
+    "profile_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This phone"
           }
         }
       }
@@ -3442,6 +3609,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "FERB has a question"
+          }
+        }
+      }
+    },
+    "question_getting_details": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Getting the details from your Mac"
           }
         }
       }
@@ -3652,6 +3830,138 @@
           "stringUnit": {
             "state": "translated",
             "value": "FERB is hidden while the screen is recorded or mirrored."
+          }
+        }
+      }
+    },
+    "relay_always": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Always"
+          }
+        }
+      }
+    },
+    "relay_direct_again": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected directly again. Everything works at full speed."
+          }
+        }
+      }
+    },
+    "relay_direct_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected directly"
+          }
+        }
+      }
+    },
+    "relay_files": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files and pictures"
+          }
+        }
+      }
+    },
+    "relay_foot_any_wifi": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A direct connection can form on any Wi-Fi and on mobile data, not only on your Mac's Wi-Fi, and often comes back by itself."
+          }
+        }
+      }
+    },
+    "relay_foot_nudge": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To nudge it: turn Airplane Mode on and off, or reconnect your phone to its network."
+          }
+        }
+      }
+    },
+    "relay_foot_own": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your own relay also carries everything at full speed."
+          }
+        }
+      }
+    },
+    "relay_live": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch live"
+          }
+        }
+      }
+    },
+    "relay_messages": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Messages, questions, answers, Stop"
+          }
+        }
+      }
+    },
+    "relay_not_here": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not on the shared relay"
+          }
+        }
+      }
+    },
+    "relay_text": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your phone and Mac can't reach each other directly on these networks, so they meet at a free shared relay. It only passes on what is already encrypted."
+          }
+        }
+      }
+    },
+    "relay_trying": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trying for a direct connection"
           }
         }
       }
@@ -4009,6 +4319,17 @@
         }
       }
     },
+    "secret_asking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Asking for your fingerprint"
+          }
+        }
+      }
+    },
     "send_closed": {
       "extractionState": "manual",
       "localizations": {
@@ -4313,6 +4634,215 @@
           "stringUnit": {
             "state": "translated",
             "value": "Share"
+          }
+        }
+      }
+    },
+    "sheet_approving": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approving"
+          }
+        }
+      }
+    },
+    "sheet_asking_ios": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Asking iOS"
+          }
+        }
+      }
+    },
+    "sheet_close": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        }
+      }
+    },
+    "sheet_deleting_account": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleting your account"
+          }
+        }
+      }
+    },
+    "sheet_done": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        }
+      }
+    },
+    "sheet_exact_finding": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finding where this phone is"
+          }
+        }
+      }
+    },
+    "sheet_exact_not_shared": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This phone couldn't find where it is in time. Your Mac was told this phone didn't share it."
+          }
+        }
+      }
+    },
+    "sheet_exact_sent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent to your Mac"
+          }
+        }
+      }
+    },
+    "sheet_forgetting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forgetting"
+          }
+        }
+      }
+    },
+    "sheet_forgotten": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forgotten on this phone"
+          }
+        }
+      }
+    },
+    "sheet_pairing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pairing"
+          }
+        }
+      }
+    },
+    "sheet_saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved"
+          }
+        }
+      }
+    },
+    "sheet_saving": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving"
+          }
+        }
+      }
+    },
+    "sheet_settings_unreachable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FERB couldn't read its settings: your Mac can't be reached right now."
+          }
+        }
+      }
+    },
+    "sheet_signing_out": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signing out"
+          }
+        }
+      }
+    },
+    "sheet_starting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting"
+          }
+        }
+      }
+    },
+    "sheet_stopped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped"
+          }
+        }
+      }
+    },
+    "sheet_stopping_all": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopping everything"
+          }
+        }
+      }
+    },
+    "sheet_trying": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trying"
           }
         }
       }
@@ -4647,6 +5177,29 @@
         }
       }
     },
+    "slip_sites": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d site"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d sites"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "slip_stopped": {
       "extractionState": "manual",
       "localizations": {
@@ -4940,6 +5493,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Couldn't start a temporary chat. Try again."
+          }
+        }
+      }
+    },
+    "temporary_starting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting a temporary chat"
           }
         }
       }
@@ -5439,6 +6003,17 @@
         }
       }
     },
+    "tr_card_amount": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ of %2$@"
+          }
+        }
+      }
+    },
     "tr_card_getting": {
       "extractionState": "manual",
       "localizations": {
@@ -5457,6 +6032,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Paused. Tap to go on"
+          }
+        }
+      }
+    },
+    "tr_card_paused_rest": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ". Tap to go on"
+          }
+        }
+      }
+    },
+    "tr_card_paused_word": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paused"
           }
         }
       }

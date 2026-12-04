@@ -214,6 +214,59 @@ fun VerbPill(
     }
 }
 
+/**
+ * A small action beside status words (Kit+PhoneChat.swift `MiniPill`): Cancel, Remove, Try again. 32 to see, Android's
+ * 48 to hit; [primary] white with black words, else FERB's dark with white; its phase in its own words.
+ */
+@Composable
+fun MiniPill(title: String, modifier: Modifier = Modifier, primary: Boolean = false, phase: ActionPhase = ActionPhase.Idle, onClick: (() -> Unit)? = null) {
+    val ink = if (primary) Color.Black else Color.White
+    Box(
+        modifier.pressable(if (phase is ActionPhase.Working) null else onClick, label = title)
+            .heightIn(min = 32.dp)
+            .background(if (primary) Color.White else LocalFerb.current, CircleShape)
+            .padding(horizontal = 14.dp)
+            .semantics(mergeDescendants = true) {},
+        contentAlignment = Alignment.Center,
+    ) {
+        PhaseLabel(title, phase, PhoneInk.LABEL, ink, spinner = 11.dp)
+    }
+}
+
+/** How [StatusChip]'s words read (Kit+PhoneChat.swift `ChipTone`). */
+enum class ChipTone { PLAIN, WORKING, AMBER, RED, DONE }
+
+/**
+ * Status words on a small dark block (Kit+PhoneChat.swift `StatusChip`, PHN-660): the live line, a status under a
+ * bubble, the line under the tabs; 13 medium grey (amber, soft red) on FERB's dark, radius 16, the spinner, the amber
+ * lamp or the green tick after the words. A long line wraps and the capsule becomes a rounded block. New words rise in.
+ */
+@Composable
+fun StatusChip(words: String, modifier: Modifier = Modifier, tone: ChipTone = ChipTone.PLAIN) {
+    val ink = when (tone) {
+        ChipTone.AMBER -> PhoneTone.amber
+        ChipTone.RED -> PhoneTone.redOnFerb
+        else -> PhoneTone.onFerbDim
+    }
+    val rise = with(androidx.compose.ui.platform.LocalDensity.current) { 5.dp.roundToPx() }
+    Row(
+        modifier.background(LocalFerb.current, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 7.dp)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AnimatedContent(words, Modifier.weight(1f, fill = false), transitionSpec = {
+            (fadeIn(tween(220, easing = KitMotion.EaseOut)) + androidx.compose.animation.slideInVertically(tween(220, easing = KitMotion.EaseOut)) { rise }) togetherWith fadeOut(KitMotion.quick())
+        }, label = "chip words") { w -> PhoneText(w, PhoneInk.STATUS, ink, lineSpacing = 1f) }
+        when (tone) {
+            ChipTone.WORKING -> Spinner(11.dp, PhoneTone.onFerbDim)
+            ChipTone.AMBER -> LampDot(PhoneTone.amber, 6.dp)
+            ChipTone.DONE -> Tick(11.dp, Lamp.green)
+            else -> Unit
+        }
+    }
+}
+
 /** What a status capsule's mark says (Phone.swift `StatusMark`). */
 enum class StatusMark { NONE, WORKING, ATTENTION, DONE }
 

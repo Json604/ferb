@@ -24,9 +24,11 @@ struct ResultCardsView: View {
     let cards: [ResultCard]
     let turnID: UUID
     @ObservedObject var model: NotchModel
+    /// The turn has the owner's bubble: what FERB kept is marked there (RQ-G24), never a card here.
+    var keptAtBubble = true
 
     var body: some View {
-        let below = CardLayout.below(cards), links = CardLayout.links(cards), files = CardLayout.files(cards)
+        let below = CardLayout.below(cards).filter { !(keptAtBubble && $0.type == "note") }, links = CardLayout.links(cards), files = CardLayout.files(cards)
         if !below.isEmpty || !links.isEmpty || !files.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array(below.enumerated()), id: \.offset) { _, card in
@@ -586,6 +588,7 @@ struct ContactCard: View {
 /// The sites a task contacted, one card each from the daemon: shown as the sites row (APP-700), the first site and
 /// "+N" opening the list of all, in chat and in the notch. Nothing is fetched.
 struct LinkCardsRow: View {
+    @Environment(\.inSlip) private var inSlip
     let cards: [ResultCard]
     @ObservedObject var model: NotchModel
 
@@ -593,7 +596,8 @@ struct LinkCardsRow: View {
 
     var body: some View {
         let sites = Self.sites(cards)
-        if !sites.all.isEmpty { VisitedSitesView(sites: sites, model: model, leading: 0) }
+        // in a slip the sites sit at its foot (re.sites, SlipSites)
+        if !sites.all.isEmpty && !inSlip { VisitedSitesView(sites: sites, model: model, leading: 0) }
     }
 }
 
@@ -681,6 +685,21 @@ extension NotchModel {
             do {
                 _ = try await rpc.call("memory.edit", params: ["id": itemID, "content": text])
                 conversation.settleNote(itemID: itemID, text: text)
+                saveConversation()
+                done(true)
+            } catch {
+                showProblem(error, otherwise: FixWords.memoryNotChanged)
+                done(false)
+            }
+        }
+    }
+
+    /// RQ-G24's Undo: the memory is set aside (`memory.retract`; the Memory page can bring it back), never deleted.
+    func retractMemory(itemID: String, done: @escaping (Bool) -> Void) {
+        Task {
+            do {
+                _ = try await rpc.call("memory.retract", params: ["id": itemID, "reason": "the owner, in the chat"])
+                conversation.settleNote(itemID: itemID, retracted: true)
                 saveConversation()
                 done(true)
             } catch {

@@ -453,7 +453,8 @@ private struct TurnView: View {
             if turn.showsTyping { TypingDots() }
             FirstReplyView(turn: turn, model: model)
             if let cards = turn.receiptCards {
-                ResultCardsView(cards: CardBoxes.shown(cards, hiding: hidden), turnID: turn.id, model: model)
+                ResultCardsView(cards: CardBoxes.shown(cards, hiding: hidden), turnID: turn.id, model: model,
+                                keptAtBubble: turn.taskGoal == nil)
             }
             if let checklist = turn.checklist, turn.card == nil {
                 StepChecklistView(checklist: checklist, turn: turn, model: model)      // APP-894
@@ -462,7 +463,8 @@ private struct TurnView: View {
                 TurnCardView(card: card, turn: turn, model: model)
                 // Step 8e: the task's cards (payments, sends, links, files) under its card's footer.
                 if let cards = turn.cards {
-                    ResultCardsView(cards: CardBoxes.shown(cards, hiding: hidden), turnID: turn.id, model: model)
+                    ResultCardsView(cards: CardBoxes.shown(cards, hiding: hidden), turnID: turn.id, model: model,
+                                    keptAtBubble: turn.taskGoal == nil)
                 }
             }
             ForEach(Array((turn.parts ?? []).enumerated()), id: \.offset) { _, part in    // parts saved before cards
@@ -496,6 +498,12 @@ private struct RequestView: View {
     /// The owner's "Let the AI see" for an identifier kept sealed from this message (GATE-602).
     var show: ((String) -> Void)? = nil
 
+    /// The memories kept from this message (its answer's note cards), drawn here rather than as cards.
+    private var notes: [ResultCard] {
+        guard turn.taskGoal == nil else { return [] }
+        return ((turn.receiptCards ?? []) + (turn.cards ?? [])).filter { $0.type == "note" }
+    }
+
     var body: some View {
         if let goal = turn.taskGoal {
             Label(goal.isEmpty ? "A task from earlier" : goal, systemImage: "arrow.triangle.2.circlepath")
@@ -511,7 +519,7 @@ private struct RequestView: View {
                     quotable(VStack(alignment: .leading, spacing: 6) {
                         // the message it quotes (a reply), above his words
                         if let quote = turn.replyTo { SentQuoteLine(quote: quote, model: model) }
-                        NativeMessageText(turn.request, size: Ink.body.size, color: .white)
+                        NativeMessageText(KeptLines.marked(turn.request, notes: notes))
                     }
                     .padding(.horizontal, Space.m).padding(.vertical, Space.s)
                     .background(Lamp.blue, in: Radius.shape(Radius.surface))
@@ -526,6 +534,8 @@ private struct RequestView: View {
                     .frame(maxWidth: ChatSide.width, alignment: .trailing)
                 }
             }
+            // RQ-G24 (re.memory.kept): what FERB kept from his words, one quiet line under them with Undo; no card
+            if !notes.isEmpty { KeptLines(notes: notes, message: turn.request, model: model) }
             // A secret FERB hid in the message (task 11): code's reminder under it (notch.chat.owner, "A secret in
             // your message")
             if let notice = turn.hiddenNotice {
@@ -738,7 +748,10 @@ struct LiveLineView: View {
                 // a planning or task line sweeps while it shows (the kit's Shimmer); a connection line stays plain
                 ShimmerText(progress.text, .caption, color: Tone.textDim, live: progress.planning || progress.task)
                     .id(progress.text)
-                    .transition(change == nil ? .identity : .opacity)
+                    // the kit's LiveLine change (re.notch): the old words lift away and the new ones rise in, blurred
+                    .transition(change == nil ? .identity
+                                : .asymmetric(insertion: .modifier(active: Arrives(shown: false, rise: 5, blur: 3), identity: Arrives(shown: true)),
+                                              removal: .modifier(active: Arrives(shown: false, rise: -5, blur: 3), identity: Arrives(shown: true))))
             }
             // the sweep alone shows the work is at it: no spinner after the words (the owner, 2026-12-04, APP-1186)
         }
@@ -750,7 +763,7 @@ struct LiveLineView: View {
     /// How one line's words give way to the next: a short fade for a planning line's; none under Reduce Motion, nor
     /// for a connection line (drawn as before).
     static func wordChange(planning: Bool, reduceMotion: Bool) -> Animation? {
-        planning && !reduceMotion ? .easeInOut(duration: 0.25) : nil
+        planning && !reduceMotion ? Motion.enter : nil
     }
 }
 
@@ -817,7 +830,10 @@ struct AnswerView: View {
                     FerbBubble(reply: model.bubbleReply(entryID: answerEntry, kind: "answer", owner: false,
                                                         text: turn.visibleAnswer)) {
                         VStack(alignment: .leading, spacing: 6) {
-                            if let shown {
+                            if let shown, inSlip && turn.status == "failed" {
+                                // a request that failed as a whole: the reason in the failure's red (re.notch.trouble)
+                                NativeMessageText(shown, size: Ink.note.size, markdown: true, color: Palette.redSoftText)
+                            } else if let shown {
                                 // An answer taller than the chat area shows about half of it, the rest on Show all:
                                 // the same text (APP-719, APP-725). The threshold follows the height the owner set
                                 // (APP-587).
@@ -837,8 +853,9 @@ struct AnswerView: View {
                         }
                     }
                 }
-                ResultCardsView(cards: drawn, turnID: turn.id, model: model)
-                if !displayedSites.isEmpty && CardLayout.links(cards).isEmpty {     // a turn from before link cards
+                ResultCardsView(cards: drawn, turnID: turn.id, model: model,
+                                keptAtBubble: turn.taskGoal == nil)
+                if !displayedSites.isEmpty && CardLayout.links(cards).isEmpty && !inSlip {  // a turn from before link cards
                     VisitedSitesView(sites: VisitedSites(displayedSites), model: model)
                 }
             }
@@ -962,5 +979,50 @@ struct NoticeNotes: View {
                     .buttonStyle(.ferb(.quiet, compact: true))
             }
         }
+    }
+}
+
+/// RQ-G24: under the owner's bubble, each memory kept from it: "Kept for next time" (or "Kept: <FERB's words>") with a
+/// quiet Undo that sets it aside (`memory.retract`, which can be brought back on the Memory page), then "Not kept".
+struct KeptLines: View {
+    let notes: [ResultCard]
+    let message: String
+    @ObservedObject var model: NotchModel
+    @State private var busy: Set<String> = []
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: Space.xxs) {
+            ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
+                HStack(spacing: Space.s) {
+                    Text(note.keptLine(in: message)).ink(.caption, .faint)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    if note.keptUndoable, let id = note.itemID {
+                        Button("Undo") {
+                            busy.insert(id)
+                            model.retractMemory(itemID: id) { _ in busy.remove(id) }
+                        }
+                        .buttonStyle(.ferb(.quiet, compact: true))
+                        .disabled(busy.contains(id))
+                    }
+                }
+                .transition(.arrive)
+            }
+        }
+        .frame(maxWidth: ChatSide.width, alignment: .trailing)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .animation(Motion.quick, value: notes.map(\.state))
+    }
+
+    /// His words in white with the kept part marked as a reader marks a line (white 26%, no underline: re.memory.kept).
+    static func marked(_ message: String, notes: [ResultCard]) -> NSAttributedString {
+        let text = NSMutableAttributedString(attributedString: NativeMessageText(message, size: Ink.body.size,
+                                                                                 color: .white).text)
+        for note in notes where note.keptUndoable {
+            guard let range = note.keptRange(in: message) else { continue }
+            let span = NSRange(range, in: message)
+            guard span.location != NSNotFound, NSMaxRange(span) <= text.length else { continue }
+            text.addAttribute(.backgroundColor, value: NSColor.white.withAlphaComponent(0.26), range: span)
+        }
+        return text
     }
 }

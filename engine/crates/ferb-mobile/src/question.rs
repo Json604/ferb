@@ -67,6 +67,46 @@ pub const CLARIFY: &str = "clarify";
 
 const SECRET_KINDS: [&str; 3] = ["owner_login_code", "owner_admin_password", "owner_secret"];
 
+/// What the owner answered a question that is no longer open (PHN-871), in the question's own button words: the
+/// button of the option he chose (`buttons[i]` for `options[i]`, else the choice itself), or the words he typed. None
+/// while open, when it expired or was withdrawn, for a hidden input (never its value), for words the Mac didn't keep
+/// (a secret FERB hid in them) and for a review answered item by item. `state` is the question entry's state.
+// decision: PHN-871
+pub fn answered(state: &str, body: &Value) -> Option<String> {
+    if !matches!(state, "answered" | "declined") {
+        return None;
+    }
+    let q = shown(body);
+    if q.secret || q.review {
+        return None;
+    }
+    let answer = body.get("answer")?;
+    let text = |k: &str| {
+        answer
+            .get(k)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned)
+    };
+    if let Some(said) = text("said") {
+        return Some(said);
+    }
+    let choice = text("choice")?;
+    let options: Vec<&str> = body
+        .get("options")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let button = options
+        .iter()
+        .position(|o| *o == choice)
+        .and_then(|i| q.buttons.get(i))
+        .filter(|b| !b.trim().is_empty())
+        .cloned();
+    Some(button.unwrap_or(choice))
+}
+
 /// A question from the approval's fields: a question entry's body, or one of `chat.status`'s approvals.
 pub fn shown(v: &Value) -> QuestionShown {
     let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);

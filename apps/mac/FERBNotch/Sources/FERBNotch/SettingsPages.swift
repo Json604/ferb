@@ -45,18 +45,18 @@ struct SettingsView: View {
                              openSettings: actions.openNotificationSettings)
                 }
             case .ai:
-                if let setup = actions.setup { ai(setup, models) } else { TestCopyTab(names: ["Provider", "Model", "Effort"]) }
+                if let setup = actions.setup { ai(setup, models) } else { TestCopyTab(tab: .ai) }
             case .browsers:
                 if let setup = actions.setup {
                     BrowsersSection(setup: setup, selection: selection, models: models)
                 } else {
-                    TestCopyTab(names: ["Browsers", "FERB’s own Google account"])
+                    TestCopyTab(tab: .browsers)
                 }
             case .permissions:
                 if let setup = actions.setup {
                     PermissionsSection(setup: setup, selection: selection)
                 } else {
-                    TestCopyTab(names: ["Allowed"])
+                    TestCopyTab(tab: .permissions)
                 }
             case .phone:
                 PhoneSection(model: models.phone, terminal: models.terminal, selection: selection)
@@ -113,12 +113,45 @@ struct SettingsView: View {
 }
 
 /// A tab in a test copy of FERB (a development build): its settings are set in the installed FERB.app, said once at
-/// the top, with the tab's rows dimmed.
+/// the top, with the tab's own rows dimmed under it (settings.thinking, settings.browsers, re.window.permissions: Test
+/// copy). A test copy reads nothing from the installed FERB, so the rows carry no values.
 struct TestCopyTab: View {
-    let names: [String]
+    let tab: SettingsTab
     var body: some View {
-        SettingsTestCopy()
-        ListCard { ForEach(names, id: \.self) { ListRow($0, dimmed: true) } }
+        switch tab {
+        case .permissions:
+            ListCard { ListRow("This is a test copy of FERB", OnlyInstalled.line) }
+            ListCard { ListRow("Allowed", dimmed: true) { RowChevron() } }
+        case .browsers:
+            SettingsTestCopy()
+            ListCard {
+                ListRow("Pair the profiles that are ready", dimmed: true) {
+                    Button("Pair All") {}.buttonStyle(.ferb(.regular, compact: true)).disabled(true)
+                }
+            }
+            ListCard {
+                ListRow("FERB’s own Google account", "For its own sign-ups and codes, so it never needs yours", dimmed: true) {
+                    RowChevron()
+                }
+                ListRow("Your profile for tasks", "When a task needs your own sign-ins, FERB browses as you here", dimmed: true)
+            }
+        default:
+            SettingsTestCopy()
+            ListCard {
+                ListRow("Provider", dimmed: true)
+                ListRow("Model", dimmed: true)
+                ListRow("Effort", dimmed: true)
+            }
+            ListCard("Your accounts and keys") { ListRow("Add a provider", dimmed: true) { RowChevron() } }
+            ListCard {
+                ListRow("A model and effort for each step", "Planning, doing and checking can each have their own", dimmed: true) {
+                    RowChevron()
+                }
+                ListRow("Test the connection", "Five small calls, about a cent", dimmed: true) {
+                    Button("Test") {}.buttonStyle(.ferb(.regular, compact: true)).disabled(true)
+                }
+            }
+        }
     }
 }
 
@@ -174,11 +207,14 @@ struct SettingsChoice<Value: Hashable>: Identifiable {
     let value: Value
     let title: String
     var note: String?
+    /// A line in the menu after this choice.
+    var lineAfter = false
     var id: Value { value }
-    init(_ value: Value, _ title: String, note: String? = nil) {
+    init(_ value: Value, _ title: String, note: String? = nil, lineAfter: Bool = false) {
         self.value = value
         self.title = title
         self.note = note
+        self.lineAfter = lineAfter
     }
 }
 
@@ -199,6 +235,15 @@ struct SettingsMenuAction: Identifiable {
 /// on the current choice and the other actions under a line. It brightens under the pointer through the AppKit hover
 /// source, in the window as in FERB's panels.
 struct SettingsPicker<Value: Hashable>: View {
+    private var groups: [[SettingsChoice<Value>]] {
+        var all: [[SettingsChoice<Value>]] = [[]]
+        for choice in choices {
+            all[all.count - 1].append(choice)
+            if choice.lineAfter { all.append([]) }
+        }
+        return all.filter { !$0.isEmpty }
+    }
+
     let shown: String
     var label = ""
     @Binding var selection: Value
@@ -209,13 +254,17 @@ struct SettingsPicker<Value: Hashable>: View {
 
     var body: some View {
         Menu {
-            Picker(label, selection: $selection) {
-                ForEach(choices) { choice in
-                    Text(choice.note.map { "\(choice.title) — \($0)" } ?? choice.title).tag(choice.value)
+            // a choice marked `lineAfter` closes its group: a line, then the next (settings.thinking's effort menu)
+            ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
+                if index > 0 { Divider() }
+                Picker(label, selection: $selection) {
+                    ForEach(group) { choice in
+                        Text(choice.note.map { "\(choice.title) — \($0)" } ?? choice.title).tag(choice.value)
+                    }
                 }
+                .pickerStyle(.inline)
+                .labelsHidden()
             }
-            .pickerStyle(.inline)
-            .labelsHidden()
             if !actions.isEmpty {
                 Divider()
                 ForEach(actions) { action in
@@ -353,7 +402,7 @@ final class CleanupRunner: ObservableObject {
                 self.plan = plan
                 self.phase = .plan(plan)
             } else {
-                self.phase = .failed(self.lines.last ?? "FERB couldn't read what the clean-up would remove.")
+                self.phase = .failed(self.lines.last ?? "FERB couldn’t read what the clean-up would remove.")
             }
         }
         if !started { phase = .failed("FERB is already running a setup step; try again when it finishes.") }
