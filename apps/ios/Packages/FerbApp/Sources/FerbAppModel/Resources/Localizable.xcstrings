@@ -1825,7 +1825,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pasted text · %lld lines"
+            "value": "Pasted text · %1$lld lines"
           }
         }
       }

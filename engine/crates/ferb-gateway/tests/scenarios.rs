@@ -656,6 +656,8 @@ struct Run {
     events: Arc<Mutex<Vec<Value>>>,
     /// Every `approval.requested` as published, with the redesign's facts (`LAB_KEYS`) that `events` leaves out.
     asked_full: Arc<Mutex<Vec<Value>>>,
+    /// Every `screen.use` as published (GATE-643): not in Python's recordings, so `events` leaves them out.
+    screen_use: Arc<Mutex<Vec<Value>>>,
     journal: Arc<Mutex<Vec<Value>>>,
     ledger: Arc<RealLedger>,
     ids: Arc<dyn IdSource>,
@@ -830,6 +832,8 @@ fn build(sc: &Value, root: &Root) -> Run {
     let ev = events.clone();
     let asked_full = Arc::new(Mutex::new(Vec::new()));
     let full = asked_full.clone();
+    let screen_use = Arc::new(Mutex::new(Vec::new()));
+    let screen = screen_use.clone();
     let jr = journal.clone();
     // the daemon's events (ferb/daemon/events.py) redact each event once, FERB's own marked words kept as built
     let bus = sc
@@ -848,6 +852,11 @@ fn build(sc: &Value, root: &Root) -> Run {
                 None => data,
             };
             let mut data = ferb_gateway::gateway::py_value(&data);
+            // GATE-643 (a named difference): the screen's use around a foreground call is an event Python never sent
+            if topic == ferb_gateway::gateway::SCREEN_USE {
+                screen.lock().unwrap().push(data);
+                return;
+            }
             // GATE-640, ORCH-821 (the named difference): a question's facts for the redesign's cards are not in
             // Python's recordings; they are kept apart (`asked_full`) and every other byte replays as recorded
             if topic == "approval.requested" {
@@ -922,6 +931,7 @@ fn build(sc: &Value, root: &Root) -> Run {
         clock,
         events,
         asked_full,
+        screen_use,
         journal,
         ledger,
         ids,
@@ -3538,4 +3548,36 @@ fn a_question_says_its_hint_how_long_a_code_is_and_that_the_page_refused_the_las
         "{}",
         full[0]
     );
+}
+
+/// GATE-643: a call whose input goes to the screen in front tells the owner's apps so while its tool runs, and that
+/// it let go when the run ends: once for the call the owner said Yes to, never for the one he said No to. On the
+/// recorded browser-page scenario (the foreground question, GATE-623), whose every other byte replays as recorded.
+// decision: GATE-643
+#[test]
+fn a_call_on_the_screen_in_front_says_so_while_it_runs_and_when_it_lets_go() {
+    let sc = recorded("browser_page_asks_every_input_and_pairing_once");
+    let rt = rt();
+    let root = root();
+    let mut r = build(&sc, &root);
+    setup(&mut r, &sc);
+    let steps = sc["steps"].as_array().unwrap();
+    // the first input: asked, Yes, run
+    let yes = rt.block_on(r.step(&steps[0]));
+    assert_eq!(yes["asked"].as_array().unwrap().len(), 1, "{yes}");
+    let told = r.screen_use.lock().unwrap().clone();
+    assert_eq!(
+        told,
+        vec![
+            json!({"task_id": "task-1", "active": true, "app": "Notes", "tool": "mac.act"}),
+            json!({"task_id": "task-1", "active": false}),
+        ]
+    );
+    // the second: asked, No: nothing went to the screen, nothing is told
+    let no = rt.block_on(r.step(&steps[1]));
+    assert_eq!(no["asked"].as_array().unwrap().len(), 1, "{no}");
+    assert_eq!(r.screen_use.lock().unwrap().len(), 2);
+    // a call with no foreground need tells nothing either
+    rt.block_on(r.step(&steps[3]));
+    assert_eq!(r.screen_use.lock().unwrap().len(), 2);
 }

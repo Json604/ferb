@@ -181,6 +181,10 @@ interface PhoneApi {
     suspend fun cancelReminder(id: String): Outcome<Unit> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
     suspend fun cancelSchedule(id: String, signer: Signer): Outcome<String> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
     suspend fun retractMemory(id: String, signer: Signer): Outcome<Unit> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
+    /** A pasted address's page as the Mac read it (e3 §10e, `given.link`; needs the unlock): title, site, picture. */
+    suspend fun linkPage(url: String): Outcome<com.ferb.mobile.LinkPage> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
+    /** A picture FERB shows (e3 §10c): its bytes, null once the Mac no longer holds it; refused on the shared relay. */
+    suspend fun picture(id: String): Outcome<com.ferb.mobile.Picture?> = Outcome.Ok(null)
 
 
     /** The phone's own facts (T-1214, SENSE-420): sent when changed and on each new connection; memory only. */
@@ -351,6 +355,8 @@ class LibraryPhone(private val phone: FerbPhone) : PhoneApi {
     override suspend fun cancelReminder(id: String) = phone.call { it.cancelReminder(id) }
     override suspend fun cancelSchedule(id: String, signer: Signer) = phone.call { it.cancelSchedule(id, signer) }
     override suspend fun retractMemory(id: String, signer: Signer) = phone.call { it.retractMemory(id, signer) }
+    override suspend fun linkPage(url: String) = phone.call { it.linkPage(url) }
+    override suspend fun picture(id: String) = phone.call { it.picture(id) }
     override suspend fun reportDevice(report: DeviceReport) = phone.call { it.reportDevice(report) }
     override suspend fun locationWanted() = phone.call { it.locationWanted() }
     override suspend fun answerLocation(requestId: String, fix: LocationFix?, whyNot: String?) = phone.call { it.answerLocation(requestId, fix, whyNot) }

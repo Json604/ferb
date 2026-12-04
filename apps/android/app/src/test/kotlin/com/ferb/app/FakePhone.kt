@@ -298,6 +298,17 @@ class FakePhone : PhoneApi {
         calls += "things:${paths.size}"
         return Outcome.Ok(paths.mapNotNull { things[it] })
     }
+    /** Pasted addresses' pages (e3 §10e) and the pictures FERB shows (§10c), by address and id; missing: none. */
+    var linkPages: Map<String, com.ferb.mobile.LinkPage> = emptyMap()
+    var shown: Map<String, ByteArray> = emptyMap()
+    override suspend fun linkPage(url: String): Outcome<com.ferb.mobile.LinkPage> {
+        calls += "link"
+        return linkPages[url]?.let { Outcome.Ok(it) } ?: Outcome.Failed(FerbException.Offline("No link.", null))
+    }
+    override suspend fun picture(id: String): Outcome<com.ferb.mobile.Picture?> {
+        calls += "shown:$id"
+        return Outcome.Ok(shown[id]?.let { com.ferb.mobile.Picture("image/png", it) })
+    }
     override suspend fun givenPicture(path: String): Outcome<ByteArray> {
         calls += "picture"
         return pictures[path]?.let { Outcome.Ok(it) } ?: Outcome.Failed(FerbException.Refused("not a picture", null))

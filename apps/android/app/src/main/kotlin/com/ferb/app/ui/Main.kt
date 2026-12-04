@@ -20,6 +20,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clip
 import androidx.compose.animation.animateContentSize
 import com.ferb.design.Tone
 import androidx.compose.foundation.layout.size
@@ -912,25 +913,60 @@ private fun TaskRow(vm: FerbViewModel, row: ChatRow.Task) {
 private fun SentMessage(vm: FerbViewModel, row: ChatRow.Owner, bubble: Modifier) {
     val given by vm.given.collectAsState()
     val pictures by vm.givenPictures.collectAsState()
+    val links by vm.linkPages.collectAsState()
     LaunchedEffect(row.paths) { vm.askGiven(row.paths) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val things = row.files.mapIndexed { i, name ->
+    // what the Mac says each file is when it gave it with the message (e3 §10d), till `phone.things` answers
+    val sent = remember(row.given) { row.given.filter { it.kind == "file" && it.path != null }.associateBy { it.path!! } }
+    val files = row.files.mapIndexed { i, name ->
         val path = row.paths.getOrNull(i)
         val t = path?.let { given[it] }
-        val kind = t?.kind?.takeIf { it.isNotEmpty() } ?: when (com.ferb.design.components.FileKind.of(name)) {
+        val g = path?.let { sent[it] }
+        val gone = t?.gone ?: g?.gone ?: false
+        val kind = t?.kind?.takeIf { it.isNotEmpty() } ?: g?.fileKind?.takeIf { it.isNotEmpty() } ?: when (com.ferb.design.components.FileKind.of(name)) {
             com.ferb.design.components.FileKind.IMAGE -> "picture"
             com.ferb.design.components.FileKind.VIDEO -> "video"
             else -> "document"
         }
         com.ferb.design.components.SentThing(
             name = name,
-            detail = givenDetail(context, t),
-            picture = kind == "picture" && t?.gone != true && t?.closed != true,
-            video = kind == "video" && t?.gone != true && t?.closed != true,
+            detail = if (t != null || g == null) givenDetail(context, t) else givenDetail(context, g),
+            picture = kind == "picture" && !gone && t?.closed != true,
+            video = kind == "video" && !gone && t?.closed != true,
             image = path?.let { pictures[it] },
         )
     }
-    com.ferb.design.components.SentThingsBubble(row.text, things, bubble = bubble)
+    // each paste and address he gave, as its own tile (e3 §10d-e): a link's page from the Mac, read once per address
+    val pasted = row.given.filter { it.kind == "paste" || it.kind == "link" }.mapNotNull { g ->
+        val words = com.ferb.app.model.GivenWords.pasted(g, row.text) ?: return@mapNotNull null
+        if (g.kind == "paste") {
+            val n = com.ferb.app.model.GivenWords.lines(g, words)
+            com.ferb.design.components.SentThing(words.trim(),
+                if (n == 1) stringResource(R.string.given_pasted_line) else stringResource(R.string.given_pasted_lines, n), pasted = n)
+        }
+        else {
+            val url = g.url ?: words.trim()
+            LaunchedEffect(url) { vm.askLinkPage(url) }
+            val host = g.site ?: runCatching { java.net.URI(url).host }.getOrNull()?.removePrefix("www.") ?: url
+            val tile = links[url]
+            val page = tile?.page
+            when {
+                tile == null -> com.ferb.design.components.SentThing("", host, link = host, reading = true)
+                page == null -> com.ferb.design.components.SentThing(url.substringAfter("://"), host, link = host)
+                !page.read -> com.ferb.design.components.SentThing(page.site ?: host, stringResource(R.string.given_link_unread), link = page.site ?: host)
+                else -> com.ferb.design.components.SentThing(page.title ?: page.site ?: host, page.site ?: host, link = page.site ?: host)
+            }
+        }
+    }
+    val text = remember(row.text, row.given) { com.ferb.app.model.GivenWords.rest(row.text, row.given) }
+    com.ferb.design.components.SentThingsBubble(text, files + pasted, bubble = bubble)
+}
+
+/** A thing's second line from what the Mac sent with the message (e3 §10d): its size, "Folder", or that it is gone. */
+internal fun givenDetail(context: android.content.Context, g: com.ferb.mobile.GivenItem): String = when {
+    g.gone -> context.getString(R.string.given_gone)
+    g.fileKind == "folder" -> context.getString(R.string.given_folder)
+    else -> g.size?.let { android.text.format.Formatter.formatShortFileSize(context, it) }.orEmpty()
 }
 
 /** A thing's second line, as FERB.app's tile says it: "12 pages · 2.1 MB", its size, "Folder", or that it is gone. */
@@ -954,7 +990,7 @@ internal fun ChatRowContent(vm: FerbViewModel, today: Long, olderLoading: Boolea
             // what his message quotes, inside it above his words; a tap shows the quoted message (kb APP-1146, the lab's
             // OwnerMessage); with things, above the bubble
             val bubble = Modifier.replyOn(vm, row.quote, com.ferb.design.components.OwnerBubbleShape, owner = true)
-            if (row.files.isEmpty()) OwnerBubble(row.text, bubble = bubble, quote = row.replyTo?.let { q -> { SentQuoteFor(vm, q) } })
+            if (row.files.isEmpty() && row.given.none { it.kind == "paste" || it.kind == "link" }) OwnerBubble(row.text, bubble = bubble, quote = row.replyTo?.let { q -> { SentQuoteFor(vm, q) } })
             else {
                 row.replyTo?.let { q -> SentQuoteFor(vm, q) }
                 SentMessage(vm, row, bubble)
@@ -1054,7 +1090,7 @@ private fun AnswerRow(vm: FerbViewModel, row: ChatRow.Answer, host: Host) {
                 UndoLine(vm, a.aboveUndo.getOrNull(i))
             }
         }
-        if (a.bubble) FerbRichBubble(copy = a.copy, bubble = Modifier.replyOn(vm, row.quote, com.ferb.design.components.RoundedFerb)) {
+        if (a.bubble || a.pictures.isNotEmpty()) FerbRichBubble(copy = a.copy, bubble = Modifier.replyOn(vm, row.quote, com.ferb.design.components.RoundedFerb)) {
             val tail = remember(a.gaps, a.note, a.lines) {
                 a.gaps.map { "${com.ferb.app.model.GapLines.LABEL} $it" to true } +
                     listOfNotNull(a.note?.let { "Couldn't confirm: $it" to true }) + a.lines.map { it to false }
@@ -1069,6 +1105,8 @@ private fun AnswerRow(vm: FerbViewModel, row: ChatRow.Answer, host: Host) {
                     com.ferb.design.components.RichBlocks(a.details, onBlack, row.key + ":full")
                 }
             }
+            // the pictures FERB shows, under its words (re.given.phone "In FERB's answer"); one the Mac can't give is not drawn
+            for (p in a.pictures) AnswerPicture(vm, p)
         }
         if (a.below.isNotEmpty()) Column(Modifier.padding(end = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             a.below.forEachIndexed { i, c ->
@@ -1094,6 +1132,17 @@ private fun AnswerRow(vm: FerbViewModel, row: ChatRow.Answer, host: Host) {
         val fix = remember(a.fix, row.again) { com.ferb.app.model.Fixes.of(a.fix, row.again != null) }
         if (fix != null) FixButtons(vm, row.key, fix, row.again, Modifier.padding(end = 28.dp))
     }
+}
+
+/** A picture in FERB's answer: the bubble's width, 170 high, cropped, the chip's corners; nothing till its bytes come. */
+@Composable
+private fun AnswerPicture(vm: FerbViewModel, p: com.ferb.app.model.PictureShown) {
+    val pictures by vm.shownPictures.collectAsState()
+    LaunchedEffect(p.id) { vm.askPicture(p.id) }
+    val image = pictures[p.id] ?: return
+    androidx.compose.foundation.Image(image, p.label.ifEmpty { null },
+        Modifier.fillMaxWidth().height(170.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(com.ferb.design.PhoneRadius.chip)),
+        contentScale = androidx.compose.ui.layout.ContentScale.Crop)
 }
 
 /**

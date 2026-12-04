@@ -24,6 +24,7 @@ pub const NOT_WAITED: &[&str] = &[
     "browser.profile_paired",
     "memory.committed",
     "timer.changed",
+    "screen.use",
     "runtimes.changed",
     "memory.retired",
     "memory.expires",

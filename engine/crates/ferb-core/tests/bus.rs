@@ -61,7 +61,9 @@ fn the_topic_lists_are_pythons() {
     // (decision: GATE-615); insomnia mode's state, steps under the cover, expected apps and the camera (decision: APP-980,
     // APP-983, APP-984); alerts seen or put away on one device (decision: APP-1106); a security change the owner
     // didn't make (decision: DMN-623); a phone's fix that opens a settings window on the Mac (decision: APP-1165)
-    const ADDED: [&str; 15] = [
+    // and a call's use of the screen in front, with its end (decision: GATE-643); a result's Undo taken or put back
+    // (decision: DMN-626)
+    const ADDED: [&str; 16] = [
         "result.undo",
         "device.location_wanted",
         "phone.pair_requested",
@@ -77,6 +79,7 @@ fn the_topic_lists_are_pythons() {
         "attention.acked",
         "security.alert",
         "setup.open_place",
+        "screen.use",
     ];
     let python: Vec<&str> = CRITICAL
         .iter()

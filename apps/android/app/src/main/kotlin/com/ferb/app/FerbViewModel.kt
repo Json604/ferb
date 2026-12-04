@@ -2400,6 +2400,54 @@ class FerbViewModel(
         }
     }
 
+    // ---- a pasted address's page; the pictures FERB shows (contract e3 §10c, §10e) -------------------------------------
+
+    /** What is known of a pasted address's page: [page] once read; [failed] when the Mac couldn't be asked. */
+    data class LinkTile(val page: com.ferb.mobile.LinkPage? = null, val failed: Boolean = false)
+
+    private val _linkPages = MutableStateFlow<Map<String, LinkTile>>(emptyMap())
+    /** Each pasted address's page by its address; absent while it is asked. */
+    val linkPages: StateFlow<Map<String, LinkTile>> = _linkPages
+    private val linksAsked = mutableSetOf<String>()
+
+    /**
+     * Asks the Mac for a pasted address's page (when a message with it is drawn), once per address while the app runs;
+     * one not answered (locked, offline) is asked again the next time it is drawn. Never asks for the fingerprint: the
+     * tile shows the address till then. The page's own picture is not kept (the phone's tile draws none).
+     */
+    fun askLinkPage(url: String) {
+        if (url.isEmpty() || !linksAsked.add(url)) return
+        viewModelScope.launch {
+            when (val r = withContext(io) { api.linkPage(url) }) {
+                is Outcome.Ok -> _linkPages.update { it + (url to LinkTile(r.value.copy(picture = null))) }
+                is Outcome.Failed -> { linksAsked.remove(url); _linkPages.update { it + (url to LinkTile(failed = true)) } }
+            }
+        }
+    }
+
+    private val _shownPictures = MutableStateFlow<Map<String, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap())
+    /** The pictures FERB showed in its answers, by id: only those the Mac gave (none while locked or on the shared relay). */
+    val shownPictures: StateFlow<Map<String, androidx.compose.ui.graphics.ImageBitmap>> = _shownPictures
+    private val picturesAsked = mutableSetOf<String>()
+
+    /**
+     * Asks the Mac for a picture FERB showed (when its answer is drawn), once per id; null (the Mac no longer holds it)
+     * or refused (the shared relay) leaves it undrawn; a failure to reach the Mac asks again the next time it is drawn.
+     */
+    fun askPicture(id: String) {
+        if (id.isEmpty() || !picturesAsked.add(id)) return
+        viewModelScope.launch {
+            when (val r = withContext(io) { api.picture(id) }) {
+                is Outcome.Ok -> {
+                    val p = r.value ?: return@launch
+                    val image = withContext(io) { android.graphics.BitmapFactory.decodeByteArray(p.bytes, 0, p.bytes.size)?.asImageBitmap() } ?: return@launch
+                    _shownPictures.update { (it + (id to image)).entries.toList().takeLast(GIVEN_PICTURES_KEPT).associate { e -> e.key to e.value } }
+                }
+                is Outcome.Failed -> if (r.error is FerbException.Offline || r.error is FerbException.NeedsUnlock) picturesAsked.remove(id)
+            }
+        }
+    }
+
     /** The Mac's recent files: made by FERB, fetched or sent by this phone (T-1211). */
     fun loadRecent() = busy("recent") {
         when (val r = unlocker.run { api.recentFiles(RECENT_FILES) }) {
