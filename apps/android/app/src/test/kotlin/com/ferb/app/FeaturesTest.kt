@@ -557,7 +557,7 @@ class FeaturesTest {
         assertFalse(vm.ui.value.settings!!.first().on)
     }
 
-    // decision: PHN-890
+    // decision: PHN-890, PHN-892
     @Test
     fun undo_and_put_back_are_the_macs_signed_calls_and_a_failure_shows_its_words() {
         session.unlocked()
@@ -577,6 +577,12 @@ class FeaturesTest {
         vm.undo("u-1", back = true)
         until("put back") { vm.undos.value["u-1"]?.state == "can" }
         assertTrue("putBack:u-1" in phone.calls)
+        // a reminder's or timer's Undo is plain (PHN-891, PHN-892): no fingerprint is asked
+        phone.undoStates["u-timer-r1"] = com.ferb.mobile.UndoState("u-timer-r1", "can", null, null)
+        whys.clear()
+        vm.undo("u-timer-r1", signed = false)
+        until("a reminder undone") { vm.undos.value["u-timer-r1"]?.state == "undone" }
+        assertEquals(emptyList<Why>(), whys)
         // a real failure: the Mac's own sentence, and the card keeps the state it had
         phone.undoFails["u-1"] = "macOS refused to move it back."
         vm.undo("u-1")

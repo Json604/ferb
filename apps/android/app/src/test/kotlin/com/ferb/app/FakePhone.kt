@@ -368,7 +368,8 @@ class FakePhone : PhoneApi {
         return Outcome.Ok(ids.map { undoStates[it] ?: com.ferb.mobile.UndoState(it, "gone", null, null) })
     }
     private fun undoCall(what: String, id: String, signer: Signer, to: com.ferb.mobile.UndoState): Outcome<com.ferb.mobile.UndoState> {
-        signer.sign("results.$what") ?: return Outcome.Failed(FerbException.NotSigned("Nothing was sent.", null))
+        // the library signs only where the Mac's table asks (PHN-892): a reminder's or timer's undo is plain
+        if (!id.startsWith("u-timer-")) signer.sign("results.$what") ?: return Outcome.Failed(FerbException.NotSigned("Nothing was sent.", null))
         calls += "$what:$id"
         undoFails[id]?.let { return Outcome.Failed(FerbException.Refused(it, "refused")) }
         undoStates[id] = to

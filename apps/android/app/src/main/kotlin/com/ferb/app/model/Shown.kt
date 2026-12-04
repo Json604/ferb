@@ -57,9 +57,10 @@ data class PictureShown(val id: String, val label: String)
  * card the Mac can take back whole carries one; where it stands now comes from `undos` when the card is drawn, and Undo
  * and Put it back are the Mac's signed `undo` / `putBack`.
  */
-data class UndoTarget(val id: String, val state: String) {
+data class UndoTarget(val id: String, val state: String, val signed: Boolean = true) {
     companion object {
-        fun of(c: ResultCard): UndoTarget? = c.undo?.takeIf { it.id.isNotEmpty() }?.let { UndoTarget(it.id, it.state) }
+        /** [signed]: the library's `CardUndo.signed` (PHN-892, the Mac's own table): the fingerprint is asked, and its mark drawn, only then. */
+        fun of(c: ResultCard): UndoTarget? = c.undo?.takeIf { it.id.isNotEmpty() }?.let { UndoTarget(it.id, it.state, it.signed) }
     }
 }
 
