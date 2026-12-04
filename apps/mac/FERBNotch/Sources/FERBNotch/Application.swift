@@ -160,15 +160,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             updates.onInstallFailed = { [weak model = coordinator.model] line in
                 model?.noteFromSetup(id: UpdatePlan.installFailedID + "\(Int(Date().timeIntervalSince1970))", text: line)
             }
-            updateOffer = updates.$status.sink { [weak coordinator] status in
+            updateOffer = updates.$status.sink { [weak coordinator, weak updates] status in
                 guard let coordinator else { return }
-                switch status {
-                case .available(let version): (coordinator.updateOffer, coordinator.updateAsks) = (version, false)
-                case .asking(let version):                     // the Developer ID switch asks first (APP-903)
-                    (coordinator.updateOffer, coordinator.updateAsks) = (version, true)
+                if case .asking(let version) = status {          // the Developer ID switch asks first (APP-903)
                     coordinator.model.noteUpdateAsk(version: version)
-                default: (coordinator.updateOffer, coordinator.updateAsks) = (nil, false)
                 }
+                if case .waiting(let version, let work) = status {
+                    // why the update waits, said in the notch too (cards.update, Waits for a task)
+                    coordinator.model.noteUpdateWaiting(version: version, work: work)
+                }
+                // the menu always has the way to install: an offer, an update waiting for a task, one that failed
+                // (setup.updates.states); `updates.status` isn't set yet while its sink runs, so the status is read here
+                let install: (version: String, asks: Bool)? = {
+                    switch status {
+                    case .available(let version): return (version, false)
+                    case .asking(let version): return (version, true)
+                    case .waiting(let version, _): return (version, false)
+                    case .failed: return updates?.lastVersion.map { ($0, false) }
+                    default: return nil
+                    }
+                }()
+                (coordinator.updateOffer, coordinator.updateAsks) = (install?.version, install?.asks ?? false)
             }
             if appSetup.isPackaged {
                 let setup = appSetup.model
@@ -198,6 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             coordinator.onOpenSettings = { [window] in window.show(.settings) }
             coordinator.model.onOpenMemory = { [window] source in window.showMemory(importedFrom: source) }
             coordinator.model.onOpenPhone = { [window] in window.show(.phone) }
+            coordinator.model.onOpenWeek = { [window] in window.show(FERBSection.week) }
             // APP-1165: a fix's buttons open Settings at a tab, and sign in or take a key as Settings → AI does
             coordinator.model.fixActions.wire(window: window, setup: appSetup.isPackaged ? appSetup.model : nil)
             ferbWindow = window

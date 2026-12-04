@@ -186,6 +186,7 @@ final class TimerFlowTests: XCTestCase {
         model.collapse()
         model.runningTimers = [RunningTimer(id: "tm-1", name: "Tea", started: Date(), ends: Date().addingTimeInterval(-1))]
         coordinator.updateTimerActivity()
+        RunLoop.main.run(until: Date().addingTimeInterval(PanelCoordinator.timerFoldSeconds + 0.2))   // it folds back
         XCTAssertFalse(coordinator.timerActivityPanel.isVisible, "it ends with the timer")
     }
 }
@@ -323,6 +324,7 @@ final class TimerPillTests: XCTestCase {
         coordinator.updateTimerActivity()
         await coordinator.indicatorRestTask?.value
         XCTAssertTrue(coordinator.pillResting, "the timer ended: the pill rests again by itself")
+        try await Task.sleep(for: .seconds(PanelCoordinator.timerFoldSeconds + 0.2))            // it folds back
         XCTAssertFalse(coordinator.timerActivityPanel.isVisible)
     }
 }

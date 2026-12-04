@@ -276,6 +276,18 @@ fn an_icon_is_kept_per_host_and_only_a_result_s_hosts_are_named() {
         "a whole host, quoted"
     );
     assert!(!site_icons::named_by_a_result(c, "example.org").unwrap());
+    // decision: ORCH-809 — a site a running task reached (the journal's task.site) is named before any result is
+    c.execute(
+        "INSERT INTO journal (id, at, kind, data_json) VALUES ('j1', '2026-12-04T09:00:00+00:00', 'task.site', \
+         '{\"task_id\": \"t2\", \"host\": \"tablemap.example\"}')",
+        [],
+    )
+    .unwrap();
+    assert!(site_icons::named_by_a_result(c, "tablemap.example").unwrap());
+    assert!(
+        !site_icons::named_by_a_result(c, "map.example").unwrap(),
+        "a whole host"
+    );
     site_icons::put(
         c,
         "github.com",

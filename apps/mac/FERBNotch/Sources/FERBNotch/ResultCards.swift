@@ -19,36 +19,82 @@ extension EnvironmentValues {
     }
 }
 
-/// The cards under (or, for a reminder, above) FERB's text: one surface each, then the links, then the files.
+/// The things a turn came to, under FERB's text (APP-1192, re.thing.family): one anatomy each, several divided by
+/// hairlines with no box of their own, then the sites. Several files are one thing. Outside a request's slip (a plain
+/// answer that set a reminder) they sit on the card surface a slip has.
 struct ResultCardsView: View {
     let cards: [ResultCard]
     let turnID: UUID
     @ObservedObject var model: NotchModel
     /// The turn has the owner's bubble: what FERB kept is marked there (RQ-G24), never a card here.
     var keptAtBubble = true
+    @Environment(\.inSlip) private var inSlip
+    @Environment(\.cardsLive) private var live
+
+    /// One thing in the list: a card, or the turn's files together.
+    private enum Piece {
+        case card(ResultCard)
+        case files([URL])
+        case pictures([ResultCard])
+    }
+
+    private var pieces: [Piece] {
+        var out = CardLayout.below(cards).filter { !(keptAtBubble && $0.type == "note") }.map(Piece.card)
+        let all = CardLayout.files(cards)
+        let pictures = all.filter(\.isPictureFile)
+        if !pictures.isEmpty { out.append(.pictures(pictures)) }
+        let files = all.filter { !$0.isPictureFile }.compactMap(\.fileURL)
+        if !files.isEmpty { out.append(.files(files)) }
+        return out
+    }
 
     var body: some View {
-        let below = CardLayout.below(cards).filter { !(keptAtBubble && $0.type == "note") }, links = CardLayout.links(cards), files = CardLayout.files(cards)
-        if !below.isEmpty || !links.isEmpty || !files.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(Array(below.enumerated()), id: \.offset) { _, card in
-                    ResultCardView(card: card, turnID: turnID, model: model)
-                }
-                if !links.isEmpty { LinkCardsRow(cards: links, model: model) }
-                if !files.isEmpty {
-                    FlowRow(spacing: 6) {
-                        ForEach(Array(files.enumerated()), id: \.offset) { _, card in
-                            if let url = card.fileURL { FileChip(url: url, model: model) }
+        let pieces = pieces, links = CardLayout.links(cards)
+        if !pieces.isEmpty || !links.isEmpty {
+            VStack(alignment: .leading, spacing: Space.s) {
+                if !pieces.isEmpty {
+                    let things = Divided {
+                        ForEach(Array(pieces.enumerated()), id: \.offset) { index, piece in
+                            thing(piece)
+                                .padding(.top, index > 0 ? Space.s : 0)
+                                .padding(.bottom, index < pieces.count - 1 ? Space.s : 0)
                         }
                     }
+                    if inSlip || pieces.allSatisfy(Self.ownSurface) { things } else { things.card() }
                 }
+                if !links.isEmpty { LinkCardsRow(cards: links, model: model) }
             }
-            .padding(.trailing, 28)
+            .padding(.trailing, inSlip ? 0 : 28)
+            .task(id: turnID) {
+                // what each Undo can do now, not when the outcome was made (e1 5)
+                guard live else { return }
+                let ids = cards.compactMap(\.facts.undo?.id)
+                if !ids.isEmpty { await ResultUndo.shared.refresh(ids, model: model) }
+            }
+        }
+    }
+
+    /// Cards that keep a surface of their own outside a slip (a memory's note, a secret).
+    private static func ownSurface(_ piece: Piece) -> Bool {
+        if case .card(let card) = piece { return ["note", "secret"].contains(card.type) }
+        return false
+    }
+
+    @ViewBuilder private func thing(_ piece: Piece) -> some View {
+        switch piece {
+        case .card(let card): ResultCardView(card: card, turnID: turnID, model: model)
+        case .pictures(let cards): PicturesThing(cards: cards, model: model)
+        case .files(let urls):
+            if !inSlip { VStack(alignment: .leading, spacing: Space.s) { ForEach(urls, id: \.self) { AnswerFile(url: $0, model: model) } } }
+            else if urls.count == 1, let url = urls.first {
+                FileThing(url: url, model: model, undo: cards.first { $0.type == "file" && $0.path == url.path }?.facts.undo)
+            }
+            else { FilesThing(urls: urls, model: model) }
         }
     }
 }
 
-/// One card by its type.
+/// One card by its type, as the thing it is.
 struct ResultCardView: View {
     let card: ResultCard
     let turnID: UUID
@@ -57,12 +103,16 @@ struct ResultCardView: View {
     var body: some View {
         switch card.type {
         case "reminder": ReminderCard(card: card, model: model)    // a timer's: its Stop and Repeat (DMN-548)
-        case "event":
-            if card.isTimer { TimerSetCard(card: card, model: model) } else { EventCard(card: card) }
+        case "event": WhenThing(card: card, model: model)
         case "note": NoteCard(card: card, model: model)
-        case "payment": ExpenseRow(card: card)
-        case "send": ContactCard(card: card)
-        case "schedules": SchedulesCard(card: card)
+        case "payment", "refund": ReceiptThing(card: card, model: model)
+        case "send", "call": SentThing(card: card, model: model)
+        case "draft": DraftThing(card: card)
+        case "schedules": SchedulesThing(card: card)
+        case "booking": BookingThing(card: card, model: model)
+        case "moves": MovesThing(card: card, model: model)
+        case "comparison": ComparisonThing(card: card, model: model)
+        case "list": ListThing(card: card, model: model)
         case "secret": SecretCardLive(card: card, model: model)
         default: EmptyView()
         }
@@ -128,11 +178,14 @@ private struct CardMeta: View {
 /// How long ago an arrival was due over its time (the lab's DueIn): "Now", then "2 min ago", changing at the minute.
 private struct DueAgo: View {
     let due: Date
+    /// The arrival's figure; in the chat's box, the heading's size.
+    var large = true
     var body: some View {
         TimelineView(.everyMinute) { context in
             VStack(alignment: .trailing, spacing: Space.xxs) {
                 Text(SinceDue.text(since: due, now: context.date))
-                    .font(.system(size: Ink.display.size, weight: .semibold)).tracking(-0.3).monospacedDigit()
+                    .font(.system(size: (large ? Ink.display : Ink.heading).size, weight: .semibold)).tracking(-0.3)
+                    .monospacedDigit()
                     .foregroundStyle(Tone.text)
                     .contentTransition(.numericText())
                 Text(CardTime.time(due)).ink(.caption, .faint)
@@ -141,15 +194,13 @@ private struct DueAgo: View {
     }
 }
 
-/// A repeating arrival's series in one line under its title, in the countdown's words ("3d 4h until it ends, last day
-/// Mon 3 Nov"), at the minute.
+/// A repeating arrival's series in a sentence under its title (cards.arrival.reminder): "Next one tomorrow at 9:00 AM.",
+/// "4 days until it ends, last day Fri 5 Dec.", at the minute.
 private struct SeriesLine: View {
     let target: CountdownTarget
     var body: some View {
         TimelineView(.everyMinute) { context in
-            let left = Countdown.text(to: target.date, now: context.date)
-            Text(left == "now" ? CountdownLine.caption(target, due: true).capitalizedFirst
-                 : String(left.dropFirst(3)) + " " + CountdownLine.caption(target, due: false))
+            Text(SeriesWords.line(target, now: context.date))
                 .ink(.body, .dim).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -186,10 +237,13 @@ struct ReminderCard: View {
 
     var body: some View {
         Group {
-            if card.isTimer {                                                         // APP-762: the timer's end
+            if card.isTimer && framed, let model {                                // in chat: the timer, rung (re.thing.when)
+                TimerThing(card: card, model: model, rung: true)
+            } else if card.isTimer {                                              // APP-762: the timer's end
                 TimerDoneView(card: card, model: live ? model : nil, framed: framed)
             }
             else if framed { CardSurface { details } }
+            else if card.kind == "schedule" { scheduledDetails }                      // a scheduled run's result
             else { arrivalDetails }
         }
     }
@@ -237,21 +291,71 @@ struct ReminderCard: View {
     /// The arrival's subject disc (the lab's SubjectTile at its arrival size).
     private static let tile: CGFloat = 44
 
-    private var details: some View {
-            VStack(alignment: .leading, spacing: 7) {
-                CardMeta(icon: meta.icon, text: meta.text)
-                CardTitle(text: card.title ?? "Scheduled reminder")
-                if let words {
-                    NativeMessageText(words, size: Ink.note.size, secondary: true).fixedSize(horizontal: false, vertical: true)
-                }
-                HStack(spacing: 5) {
-                    if let due = card.dueDate {
-                        CardChip(icon: "clock", text: "Due " + CardTime.day(due) + ", " + CardTime.time(due))
-                    }
-                    if card.repeatRule != nil { RepeatsBadge(rule: card.repeatRule) }
-                }
-                if live, let target = card.countdown { CountdownLine(target: target) }
+    /// A scheduled run's result out of the notch (cards.arrival.reminder, Scheduled result; the lab's
+    /// ScheduledArrived): the schedule's mark in a neutral disc, "Scheduled · <its rule>", the title large, the result's
+    /// words, Open in chat and Done. No due figure: it came when it ran.
+    private var scheduledDetails: some View {
+        HStack(alignment: .top, spacing: Space.l) {
+            ZStack {
+                Circle().fill(Tone.fill2)
+                Image(systemName: "calendar.badge.clock")
+                    .font(.system(size: Self.tile * 0.42, weight: .semibold)).foregroundStyle(Tone.text)
             }
+            .frame(width: Self.tile, height: Self.tile)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Space.s) {
+                CardMeta(icon: "calendar.badge.clock", text: "Scheduled" + (card.repeatRule.map { " · " + $0 } ?? ""),
+                         color: Tone.textDim)
+                Text(card.title ?? "Scheduled task").ink(.display).fixedSize(horizontal: false, vertical: true)
+                if let words {
+                    Text(words).ink(.body, .dim).fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: Space.s) {
+                    Button("Open in chat") { model?.openReminderChat() }.buttonStyle(.ferb(.primary))
+                    Button("Done") { model?.stopTimerAlert(card.timerID) }
+                        .buttonStyle(.ferb(.regular))
+                        .accessibilityLabel("Dismiss the result")
+                }
+                .padding(.top, Space.xs)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    /// Its box in the chat once it arrived (cards.arrival.reminder, Opened into the chat; the lab's
+    /// ReminderArrivedInChat): "Reminder · now" (then how long ago), the title, its words, at the right how long ago it
+    /// was due over its time, and Done while its arrival waits for him.
+    private var details: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    if let due = card.dueDate, live {
+                        TimelineView(.everyMinute) { context in
+                            CardMeta(icon: "bell", text: meta.text + " · " + SinceDue.text(since: due, now: context.date)
+                                .lowercased(), color: Tone.textDim)
+                        }
+                    } else {
+                        CardMeta(icon: "bell", text: meta.text + (card.repeatRule.map { " · " + $0 } ?? ""),
+                                 color: Tone.textDim)
+                    }
+                    Text(card.title ?? "Scheduled reminder").ink(.strong).fixedSize(horizontal: false, vertical: true)
+                    if let words {
+                        Text(words).ink(.note, .dim).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer()
+                if let due = card.dueDate { DueAgo(due: due, large: false) }
+            }
+            if live, let model, !model.stoppedTimers.contains(card.timerID ?? "") {
+                HStack {
+                    Button("Done") { model.stopTimerAlert(card.timerID) }
+                        .buttonStyle(.ferb(.primary))
+                        .accessibilityLabel("Dismiss the reminder")
+                    Spacer()
+                }
+            }
+        }
     }
 }
 

@@ -1329,3 +1329,13 @@ words = "keep that. looks fine. continue"
 words_source = "Owner 2026-11-27, asked whether the always-on card keeps observed facts (MEM-480) or only what he stated or approved (the front door plan)."
 rule = "For MEM-480 and MEM-489. The front door's always-on card holds the owner's own words, what he approved and observed facts, each with one short label and a handle; never an imported line and never FERB's own understanding without his Yes; at most 1,500 tokens (ORCH-719)."
 paths = ["engine/crates/ferb-learning/src/profile.rs"]
+
+[MEM-491]
+title = "A kept memory's card carries the owner's own words it was kept from"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192. The note card of a memory saved from a chat adds `kept`: the quote of the owner's message that the save was checked against (ferb-learning text::capture refuses a save whose quote isn't in his words), redacted. Nothing new is stored; a memory kept before this has no `kept` on its card."
+why = "The lab marks the kept words in his own message (RQ-G24, WN-G4); the card had only FERB's wording of the memory."
+paths = ["engine/crates/ferb-daemon/src/areas_a/remember.rs"]
+evidence = "ferb-daemon tests/b_small.rs (the remember path)."

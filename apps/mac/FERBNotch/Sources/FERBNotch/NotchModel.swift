@@ -206,6 +206,14 @@ final class NotchModel: ObservableObject {
     let microphone: VoiceCapturing
     @Published var voiceTranscript = ""
     @Published var voiceFinishing = false
+    /// The microphone is live: its first sound has come in (cards.voice, Getting ready until then).
+    @Published var voiceReady = false
+    /// Keeping the Mac working is being ended: the line's End says "Ending" (cards.insomnia).
+    @Published var insomniaEnding = false
+    /// What the release FERB just updated to says changed (cards.update, What changed), until he dismisses it.
+    @Published var updateNote: UpdateNoteContent?
+    /// Listening in the panel couldn't go on: its sentence and way on stay in the panel (cards.voice).
+    @Published var voiceProblem: VoiceProblem?
     private var voiceDraft = ""
     /// Settings → Notch: a held dictation sends its draft when the keys are released.
     static let sendOnReleaseKey = AppSettings.sendOnRelease.key
@@ -510,6 +518,8 @@ final class NotchModel: ObservableObject {
     var onOpenMemory: ((String?) -> Void)?
     /// A phone asking to pair (T-1205): its notice's button opens Settings → Phone, where the owner answers.
     var onOpenPhone: (() -> Void)?
+    /// A schedule's Change (re.thing.when): the FERB window's Week ahead, where its schedules are changed.
+    var onOpenWeek: (() -> Void)?
     let acknowledgement = AcknowledgementNotice()
     var onAttentionArrival: (() -> Void)?
     var onOpenDocument: ((URL) -> Void)?
@@ -550,6 +560,8 @@ final class NotchModel: ObservableObject {
     @Published var timerRecords: [String: TimerRecord] = [:]
     /// Timers whose done alert the owner stopped (Stop or Repeat) in this session: their Stop and Repeat go.
     @Published var stoppedTimers: Set<String> = []
+    /// Timers whose card's Cancel FERB couldn't carry out: the card says so until the next Cancel (cards.timer).
+    @Published var timerCancelFailed: Set<String> = []
     /// Timers whose record was asked for (a card showed): connect asks for all of them again.
     var askedTimerStates: Set<String> = []
     private var measuredReminder: (card: ResultCard, text: String, width: CGFloat, minute: Int, height: CGFloat)?
@@ -798,6 +810,7 @@ final class NotchModel: ObservableObject {
         // Hiding cancels microphone capture; committed work keeps running.
         if session.phase == .listening {
             voiceIsHeld = false
+            voiceProblem = nil
             session.finishVoicePreview()
         }
         acknowledgedIndicatorSignal = indicatorSignal
@@ -917,6 +930,7 @@ final class NotchModel: ObservableObject {
 
     func edit(keyboard: Bool = false) {
         microphone.cancel()
+        voiceProblem = nil
         guard session.phase != .working else { expand(keyboard: keyboard); return }
         voiceIsHeld = false
         heldVoiceSnapshot = nil
@@ -954,10 +968,18 @@ final class NotchModel: ObservableObject {
         onPresentationChange?(false)
     }
 
-    private func beginVoice(held: Bool) {
+    /// The panel's Try again after listening couldn't go on: listening again, in the same place.
+    func retryVoice() {
+        guard voiceProblem != nil else { return }
+        voiceProblem = nil
+        beginVoice(held: false, place: listeningPlace)
+    }
+
+    private func beginVoice(held: Bool, place: ListeningPlace? = nil) {
         guard canCompose else { expand(keyboard: held); return }
-        listeningPlace = ListeningPlace.choose(held: held, open: session.isExpanded, inWindow: chatInWindow,
-                                               tour: tourRunning || introLine != nil)
+        voiceProblem = nil
+        listeningPlace = place ?? ListeningPlace.choose(held: held, open: session.isExpanded, inWindow: chatInWindow,
+                                                        tour: tourRunning || introLine != nil)
         showingSources = false
         showingHistory = false
         showingActivity = false
@@ -980,13 +1002,25 @@ final class NotchModel: ObservableObject {
         voiceDraft = session.draft
         voiceTranscript = ""
         voiceFinishing = false
+        voiceReady = false
         promptError = nil
         microphone.start(update: { [weak self] text in
             self?.voiceTranscript = text
         }, level: { [weak self] frames in
-            self?.voiceSignal.add(frames)
+            guard let self else { return }
+            if !self.voiceReady { self.voiceReady = true }
+            self.voiceSignal.add(frames)
         }, completion: { [weak self] result in
             guard let self, self.session.phase == .listening else { return }
+            if case .failure(let error) = result, self.listeningPlace == .panel {
+                // the panel stays, saying why in red with the way on (cards.voice)
+                self.voiceIsHeld = false
+                self.voiceFinishing = false
+                self.heldVoiceSnapshot = nil
+                self.voiceProblem = VoiceProblem(error)
+                self.onPresentationChange?(true)
+                return
+            }
             self.voiceIsHeld = false
             self.voiceFinishing = false
             self.heldVoiceSnapshot = nil
