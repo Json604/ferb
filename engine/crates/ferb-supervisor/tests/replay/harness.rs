@@ -448,6 +448,12 @@ impl TestDaemon {
             .as_object()
             .cloned()
             .unwrap_or_default();
+        // GATE-640, ORCH-821's named difference: a question's facts for the redesign's cards are not Python's
+        if topic == "approval.requested" {
+            for k in ferb_gateway::questions::LAB_KEYS {
+                data.shift_remove(k);
+            }
+        }
         let marked = self
             .redactor
             .py(&ferb_sanitize::Py::from(&Value::Object(data.clone())));
@@ -2432,6 +2438,22 @@ pub fn run_scenario(
                         let params = v["params"].as_object().cloned().unwrap_or_default();
                         let got = rpc.unary(&method, &session, params).await;
                         let id = v["id"].clone();
+                        // GATE-640, ORCH-821's named difference: `chat.status` approvals carry the same facts
+                        let got = got.map(|mut result| {
+                            for ap in result
+                                .get_mut("approvals")
+                                .and_then(Value::as_array_mut)
+                                .into_iter()
+                                .flatten()
+                            {
+                                if let Some(ap) = ap.as_object_mut() {
+                                    for k in ferb_gateway::questions::LAB_KEYS {
+                                        ap.shift_remove(k);
+                                    }
+                                }
+                            }
+                            result
+                        });
                         let got = match got {
                             Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
                             Err(e) if e.failure == ferb_rpc::server::Failure::Refusal => json!({"jsonrpc": "2.0",
@@ -3177,7 +3199,45 @@ pub fn run_scenario(
 
 /// The deliberate differences from Python (ENG-6), applied to what the recording expects before it is compared:
 /// (scenario, recorded text, what the port says instead).
-pub const FIXES: [(&str, &str, &str); 13] = [
+pub const FIXES: [(&str, &str, &str); 20] = [
+    // ORCH-817 in the later recordings: the same members of `chat.status`'s running row
+    (
+        "ask_step",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\"}], \"approvals\"",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\", \"steps\": {\"done\": 0, \"total\": 2}}], \"approvals\"",
+    ),
+    (
+        "correct_pending_check",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\"}], \"approvals\"",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\", \"line\": \"asking you\"}], \"approvals\"",
+    ),
+    (
+        "route_question",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\"}], \"approvals\"",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\", \"line\": \"asking you\"}], \"approvals\"",
+    ),
+    // ORCH-817 (a deliberate difference, not Python's): `chat.status`'s running row also says the live line FERB shows
+    // for the request (here its question waits: "asking you") and its checklist's count (the two steps APP-1159 shows)
+    (
+        "confirm_yes",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\"}], \"approvals\"",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\", \"line\": \"asking you\"}], \"approvals\"",
+    ),
+    (
+        "confirm_no",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\"}], \"approvals\"",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\", \"line\": \"asking you\"}], \"approvals\"",
+    ),
+    (
+        "confirm_stop_pending",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\"}], \"approvals\"",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\", \"line\": \"asking you\"}], \"approvals\"",
+    ),
+    (
+        "worker_question_answered",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\"}], \"approvals\"",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\", \"steps\": {\"done\": 0, \"total\": 2}}], \"approvals\"",
+    ),
     // ORCH-812 (a deliberate difference, not Python's): a file card also says what the file is and how big it is
     // (the 17 bytes the scenario's worker wrote; it sits in the home folder itself, so it has no `folder`), in the
     // outcome frame and task.result, and escaped once where a row keeps the cards as text

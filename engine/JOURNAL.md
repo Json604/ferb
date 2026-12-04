@@ -20493,3 +20493,145 @@ question's topic.
 **Tests.** ferb-mobile `remote.rs` (a request read whole now carries the card; an item without words is left out).
 
 **Unverified.** No phone app reads it yet; not against a real Mac.
+
+## 2026-12-04 · 374 · Carry on by a button, the stop's facts on ping, a running row's line, a card's part, a schedule's fix (APP-1192; ORCH-815..819)
+
+Third engine piece for APP-1192 (agent e1). No model call is added (one is removed: a carry-on's turn calls no
+planner), nothing a model receives changes, no new method, table or migration.
+
+- **Carry on (ORCH-815).** `chat.send` takes `carry_on: <task id>` (`flow/chat.rs`): refused before the ack when the
+  request is running or restarting, FERB keeps no task for it in that chat, it did not end `cancelled` or
+  `done_with_gaps`, or the message is a temporary chat's (`flow/carry_on.rs can_carry_on`). Accepted, the request id
+  is kept in `Live.carry_on` until the turn decides; `turn.rs choose` asks `carried_on` first: for a turn whose one
+  message is the carry-on it journals `chat.carry_on` and returns code's own choice (`control: continue`, no new goal,
+  no task), so `control` → `resume_ended` runs as for the planner's continue: the saved goal and plan reopened under
+  the same task id. A carry-on merged with another message, or one that answered FERB's own question, is read by the
+  planner as words. `tasks.list {task_id}` adds `can_carry_on: true`.
+- **The stop's facts (ORCH-816).** ferbd's `ping` (now composed in `compose/rpc.rs`, the same four members first) adds
+  `stopped_at` and `stopped_tasks` while the stop is on: the newest `stop.engaged` journal row's time and the root
+  tasks cancelled with "FERB was stopped" since the last `stop.lifted` (`stop_facts`). Nothing new is written.
+- **A running row (ORCH-817).** `chat.status` `running[]` adds `line` (`runs.last_step`'s line, redacted) and `steps`
+  (the checklist's count); a running `tasks.list` row adds `line`.
+- **A card's part (ORCH-818).** `card_facts`: a link or payment card gets `part` when every recorded visit on its
+  site was made by one part's steps; a file card when exactly one part's step reported the path among its artifacts.
+- **A schedule's fix (ORCH-819).** `schedules.list` rows add `fix`: the `fix` of the latest finished run's stored
+  outcome when that run failed.
+
+**New words** (refusals of `chat.send {carry_on}`, the RPC's error; in the ledger for the owner): "carry_on must be a
+request's id", "A temporary chat can't carry a request on.", "That request is still running.", "FERB has nothing kept
+to carry that request on from.", "That request wasn't stopped part-way, so there is nothing to carry on."
+
+**Named differences in the replays (ENG-17).** The running row's new members reach seven recorded `chat.status`
+replies: `line` "asking you" in `confirm_yes`, `confirm_no`, `confirm_stop_pending`, and `steps` {0, 2} in
+`worker_question_answered` (the two-step checklist APP-1159 already names); and three of the later recordings:
+`line` in `correct_pending_check` and `route_question`, `steps` in `ask_step`. Rows of `FIXES` in both replays.
+
+**Tests.** `ferb-supervisor tests/carry_on.rs`: the recorded `stop_by_task_stop` scenario with a test's own
+`chat.send {carry_on}` after it (one planner call in all, the worker called again, the same task no longer
+cancelled, `chat.carry_on` journaled); `can_carry_on` and the refusals; `stop_facts` on invented rows.
+**Unverified.** Nothing live. `ping`'s own reply is compiled only (its reader is tested). ORCH-817, ORCH-818 and
+ORCH-819 have no focused test (T-1376): the running row is checked only by the four recorded replies above, a
+card's `part` and a schedule's `fix` only compile. A carry-on of a request that ended `done_with_gaps` is the same
+path but was not driven. The questions waiting at a stop are not counted. Carrying on is offered by status alone: a
+request stopped days ago whose pages have changed is carried on as it was planned.
+
+## 2026-12-04 · 375 · The review's words as the lab has them, imported lines' dates, the import card says FERB, `picking_up` (APP-1192; MEM-493, MEM-494, ORCH-820)
+
+Fourth engine piece for APP-1192 (agent e1). No model call, no new method, table or migration; nothing a model
+receives changes except the review card's question, which the planner reads as the open question's words.
+
+- **The review's words (MEM-493).** `import_review.rs`: `memory.review`'s `all` is "Keep N" (N = `count`, filled by
+  the engine so a client that shows `all[0].label` as it is needs no change) and "Keep none", `some` is "Keep {n}";
+  the card's question (`ASK_TITLE`) is "Keep these about you?". `APPROVE_ALL`, `APPROVE_SOME`, `DECLINE_ALL` are
+  gone. The per-part buttons (Approve / Decline, Yes to all …) are unchanged: the lab's flat list doesn't draw them.
+  New: `source` (the one assistant every listed line came in from; absent with FERB's own facts among them or two
+  assistants) and an imported item's `chats` (its `from` count while under the 12 a line keeps).
+- **Imported lines' dates (MEM-493).** `memory.import.lines` rows add `brought_at` (`memory_import_lines.created_at`,
+  read by `ImportJob::brought`) and `said_at` (the line's `said` day).
+- **The import card says FERB (MEM-494).** `import_live.rs`: "… FERB goes back to it/them next time.", "Putting
+  together what FERB found", "Many things come up more than once, so FERB joins them up."
+- **`picking_up` (ORCH-820).** `control.rs` no longer joins "Picking up “…”" into `said_first`: the turn keeps it
+  (`Turn.picking_up`), `tree.rs` hands it to the tree at the start and `said_first()` adds it to the plan event as
+  `picking_up`. `ChatProjector::show_plan` keeps it on the plan entry (`PlanBody.picking_up`, skipped when none, so
+  no stored body and no golden changes). It is still journaled as the turn's reply.
+
+**MEM-485 and MEM-488** keep their status: only their button words are replaced (APP-1192 through MEM-493); the
+day's one review, the five and the note hold, so the records are not marked superseded.
+
+**New words** (in the ledger for the owner): "Keep N", "Keep none" and "Keep these about you?" are the lab's. Not
+the lab's own: "FERB goes back to it next time." / "… them next time.", "Putting together what FERB found", "Many
+things come up more than once, so FERB joins them up." (the lab's Mac card says "Placing what it learned" for that
+stage and its phone screens still say "what I found").
+
+**Not built, on purpose.** The lab's "Only what is ticked is kept." and "Kept 3 things. The other 2 are forgotten."
+are not what FERB does: an unticked always-on suggestion is declined but stays remembered (MEM-481, MEM-488). The
+engine sends neither sentence and its behaviour is unchanged; whether unticked should mean forgotten is the
+owner's. The chat message of an import that didn't finish keeps "I" (it is FERB speaking in the chat).
+
+**Tests.** ferb-learning `review_dates.rs` (the counted button, `source` with and without FERB's own fact,
+`brought`), `import_live.rs`, `import_profile.rs`; ferb-daemon `a_memory_said.rs` (the two RPCs on an invented
+imported line), `a_memory_daily_review.rs`, `a_memory_flow.rs`, `a_memory_live.rs`; ferb-supervisor
+`waiting_ends.rs` (the plan frame's `picking_up`, absent from `text` and `receipts`), `chat_entries.rs` (the entry).
+**Unverified.** Nothing live. No client reads `picking_up` on `rust` yet (the Mac's reader is in the `request`
+agent's worktree; the phones have none): until they do, the sentence is not shown. ferb-mobile's own review test
+still spells the old labels in its invented reply (e3's crate).
+
+## 2026-12-04 · 376 · The image tool, a question's facts, who answered, and what he gave (ORCH-821, GATE-640, GATE-641, APP-1197, APP-1198)
+
+The engine side of the redesign's question cards and given things (APP-1192), and T-1372's tool (ORCH-806, ORCH-807).
+All five are agents' rulings; every field is additive and absent when FERB has no such fact.
+
+- **`owner.show_image` (ORCH-821).** A Rust addition after `owner.ask` (`catalog_additions.json`, `tool_lines.json`),
+  offered to every grant `owner.ask` is and one of the front door's direct tools (`FRONT_DIRECT` 25 → 26). The tool
+  (ferbd `compose/tools/show.rs`) only fetches and draws: a file as `fs.look` reads it, a tab or window through that
+  surface's own `pay_picture`, an https image through the icon fetcher's `follow` (described as an opened address, so
+  the link rule's private-data check runs). Its pictures ride `ToolOutput::shown`; the gateway holds them
+  (`shown.rs`) and its result says only `{shown, where}`. With `with: question` they go onto the asker's next question
+  (`Approval.pictures`, sent as `pictures` by `card_parts`); with `reply` they are `picture` cards of the task tree's
+  result (`tree.rs result_cards`) or of the front door's turn (`turn.rs`). `pictures.get {id}` (ferbd
+  `areas_c/records.rs`; app_only; private for a phone; in ferb-link's `PICTURES`, so never on the shared relay).
+- **FERB's own questions capture the surface** for money, a send and a link that carries private data, not the payment
+  alone (`topic_of`), listed first as `pic-<approval id>`.
+- **A question's facts (GATE-640).** `ferb-policy/src/check_facts.rs` builds `topic`, `hard`, `destructive`, `thing`
+  and `progress_labels` from the rules that asked and the card's own redacted values; `set_card` keeps them on the
+  `Approval` (`check`) and `card_parts` sends them, on `ferb.confirm` only.
+- **Who answered, why closed (GATE-641).** The phone's gate names the phone before its answer (`Questions::answering`,
+  `Approvals::answering`); `resolve` keeps it on the question; the `question.answered` row and the entry's `answer`
+  gain `from` (a phone only) and `why` (`stopped`).
+- **What he gave (APP-1197).** `ferb-sanitize` `mark_with_pastes` reads the composer's paste brackets as ranges before
+  they are removed; `ferb-core/src/given.rs` makes the list (files by metadata, pastes, addresses, UTF-16 ranges);
+  `chat.rs` puts it on the frame the message entry is made from (`MessageBody.given`), never on the stream's ack.
+- **A pasted address's page (APP-1198).** `given.link {url}` (ferbd `areas_c/links.rs`): the page's own title,
+  description and picture, fetched by the daemon as the icons are; a token-shaped address is never fetched.
+  `sites.icon` also answers for a site he gave (`Icons::owner_gave`, `site_icons::given_by_the_owner`).
+
+**Named differences from the fixtures.** (1) `questions.picture` and the payment picture are no longer taken once: a
+question's picture is held while the question is open (`scenarios.rs held_while_open` rewrites the recorded second
+read). (2) `approval.requested` for `ferb.confirm` carries the new keys (`questions::LAB_KEYS`), taken out of the
+events the gateway scenarios compare. (3) `picture: "shown"` is now also said for a send's or a link's capture.
+(4) The method table has two more of FERB.app's own (`pictures.get`, `given.link`; `fixtures/phone/classes.json`
+written again from classes.rs). (5) The tool catalog has one more addition. Every replay takes the same keys out
+of a question before comparing: the shared `tests/common/named_diffs.rs` walker (an object with an `approval_id`),
+which the supervisor's harness and ferbd's `chat_replay`, `replay` and `front_door_replay` read through; the
+supervisor's harness also takes them out of the events it republishes (`replay/harness.rs`).
+
+**Tests.** ferb-policy `check_facts` (4); ferb-gateway `shown` (2), `scenarios.rs`
+`a_payment_question_carries_its_facts_and_the_page_s_picture_while_it_is_open`,
+`a_shown_picture_is_on_the_asker_s_next_question_or_a_card_of_its_reply_and_never_in_a_result`,
+`an_answer_says_whether_it_was_given_at_the_mac_or_from_a_named_phone`, `catalog.rs`; ferb-core `given` (3);
+ferb-sanitize `paste_tests`; ferb-supervisor `reply_to.rs what_he_gave_is_kept_…`; ferbd `links` (3),
+`every_tool_through_the_program` (the file it names reaches the protection lists), `every_method_answers`,
+`areas_c`; ferb-daemon `phone.rs answers_follow_the_question_s_kind` (an admitted answer is named as the phone's, a
+refused one is not); ferb-rpc `golden`, `phone_classes`; ferb-link `classes`, `remote`. Run again after the merge
+with the other agents' work (this entry's decisions were renumbered on each merge: ORCH-821, APP-1197, APP-1198): every ferb-gateway test; ferb-supervisor
+`replay`, `replay_more`, `request_trail`, `front_door`, `chat_entries`, `control_scenarios`, `temporary_chat`,
+`question_lapses`, `plan_lacks_model`, `unsupported_answers`, `task_waits`, `open_items`; ferb-daemon `b_compose`;
+ferbd `chat_replay`, `replay`, `front_door_replay`, `crash_and_restart`, `follow_up_grid`, `fresh_run`, `lifecycle`,
+`save_login`, `wiring`.
+
+**Unverified.** Nothing live: no real runtime has called the tool, no real page or window was pictured through it, no
+real site was read (`given.link` and the web image run only against stand-ins in memory). The phone gate's call is tested
+against a stand-in for the questions, not through the composed daemon; the `stopped` reason has no test. A front-door picture shown for a
+question it never asks stays in memory until the daemon stops, as a reply's does (how long a reply's picture is held
+is the owner's to say). The token shape will refuse some ordinary long ids (a document id): they say `one_time`.
+The whole workspace's suite was not run by this agent (the lab's build slots), only the binaries named above.

@@ -360,7 +360,7 @@ extension NotchModel {
     /// Typed or dictated, a message is sent the same way: FERB replies in text only, never aloud (VOICE-409). Into
     /// either chat: a temporary chat's turn goes with `fresh` (ORCH-699), and each frame is handled on its chat.
     /// `replyTo`: the engine's id of the message this one quotes (`reply_to`).
-    func submitToDaemon(localID: UUID, text: String, sources: [URL], replyTo: String? = nil) {
+    func submitToDaemon(localID: UUID, text: String, sources: [URL], replyTo: String? = nil, carryOn: String? = nil) {
         let source = self.source(ofTurn: localID)
         submissions[localID] = Task { [weak self] in
             guard let self else { return }
@@ -370,9 +370,24 @@ extension NotchModel {
                 self.finishSubmission(localID: localID)
                 self.submissions.removeValue(forKey: localID)
                 self.sendingTurns.remove(localID)
+                self.waitingTurns.removeAll { $0 == localID }
             }
             do {
-                if self.conversationID == nil { try await self.attachDaemon() }
+                // Sent while FERB can't be reached (re.notch.trouble "Offline, a message waits"): the message stays dim
+                // with “Sends when FERB is back” under it and goes once the connection returns, once, after those
+                // already waiting; if it still can't go then, it is said under it with Try again, never dropped.
+                var waited = false
+                if !self.waitingTurns.isEmpty {
+                    waited = true
+                    try await self.waitForFERB(localID)
+                }
+                if self.conversationID == nil {
+                    do { try await self.attachDaemon() } catch where !waited && Self.unreachable(error) && !Task.isCancelled {
+                        waited = true
+                        try await self.waitForFERB(localID)
+                        if self.conversationID == nil { try await self.attachDaemon() }
+                    }
+                }
                 if !sources.isEmpty && !self.supportsAttachments {
                     self.receiveChatEvent(["type": "error", "text": "The installed FERB daemon needs an update before it can receive attachments. Your request was not sent."], localID: localID)
                     return
@@ -380,6 +395,8 @@ extension NotchModel {
                 var params: [String: Any] = ["session_id": self.conversationID!, "text": text]
                 if !sources.isEmpty { params["input_paths"] = sources.map(\.path) }
                 if let replyTo, !replyTo.isEmpty { params["reply_to"] = replyTo }
+                // e1 §6: a stopped request carried on in place (its task id); FERB's code decides, no planner call
+                if let carryOn, !carryOn.isEmpty { params["carry_on"] = carryOn }
                 // ENG-14: with the shared conversation, this install's ids, so the one resend below is safe
                 params = self.inChat(source, otherwise: params) { self.entrySendParams(params) }
                 let resendable = params["submission_id"] != nil
@@ -389,6 +406,7 @@ extension NotchModel {
                     do {
                         for try await event in self.rpc.stream("chat.send", params: params) {
                             guard !Task.isCancelled else { return }
+                            if !heard { self.waitingTurns.removeAll { $0 == localID } }   // the next waiting one may go
                             heard = true
                             self.sendingTurns.remove(localID)      // FERB has it: no longer dim
                             self.receiveChatEvent(event, localID: localID)
@@ -398,6 +416,15 @@ extension NotchModel {
                         }
                         break
                     } catch {
+                        // FERB couldn't be reached at all, so the message never got there; or the link dropped before
+                        // FERB answered, and the ids make a second send safe: it waits for FERB and goes once more.
+                        if !waited, !heard, !Task.isCancelled,
+                           Self.unreachable(error) || (resendable && Self.linkFailed(error)) {
+                            waited = true
+                            resent = true
+                            try await self.waitForFERB(localID)
+                            continue
+                        }
                         // The link dropped before FERB answered at all: the message may or may not have reached it.
                         // Sent once more with the same ids, it never starts a second turn (a `repeat` ack says so).
                         guard resendable, !heard, !resent, Self.linkFailed(error), !Task.isCancelled else { throw error }
@@ -413,6 +440,10 @@ extension NotchModel {
                     }
                 }
             } catch {
+                if error is CancellationError { return }     // FERB.app is closing: nothing to say
+                // no longer waiting or dim: what is said under it now is that it didn't go
+                self.waitingTurns.removeAll { $0 == localID }
+                self.sendingTurns.remove(localID)
                 self.receiveChatEvent(["type": "reply_abort", "reason": "Connection interrupted before FERB confirmed its reply."], localID: localID)
                 // MAC-8 (APP-1165): FERB's own words, never the error's, with what fixes it: Restart FERB when it
                 // isn't running, else the task list (it may have started); and the message again either way
@@ -434,6 +465,19 @@ extension NotchModel {
                 self.onBackgroundChange?(true)
                 await self.refreshDaemonStatus()
             }
+        }
+    }
+
+    /// Waits until FERB answers again and every message sent before this one while it couldn't be reached has gone:
+    /// the message is kept dim with “Sends when FERB is back” meanwhile (re.notch.trouble). The chat closing doesn't
+    /// end the wait; quitting FERB.app does (the message stays in the chat as sent before).
+    func waitForFERB(_ localID: UUID) async throws {
+        if !waitingTurns.contains(localID) { waitingTurns.append(localID) }
+        sendingTurns.insert(localID)
+        onBackgroundChange?(true)
+        while !(daemonLink.state == .connected && waitingTurns.first == localID) {
+            try await reconnectWait(.milliseconds(300))
+            try Task.checkCancellation()
         }
     }
 
@@ -789,6 +833,11 @@ extension NotchModel {
             }
         case "task.steered":
             if let taskID, data["goal"] is String || data["name"] is String { runningTasks[taskID] = Self.heading(data) }
+            // RQ-G13 (asked of e1: `request_id`, `said`): his change lands in the slip it changed
+            if let taskID, conversation.steer(taskID: taskID, requestID: data["request_id"] as? String,
+                                              said: data["said"] as? String) {
+                saveConversation()
+            }
         case "task.created":
             // either chat's task (one not known as the temporary chat's yet counts there once its turn names it); none
             // of a temporary chat that ended

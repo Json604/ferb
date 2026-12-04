@@ -150,8 +150,25 @@ struct ConversationTranscript: View {
     private var rows: [TranscriptRow] {
         // One box per timer, reminder and schedule: drawn only at its last entry (APP-769)
         let moved = CardBoxes.moved(entries)
-        return [.top] + (earlier.loading ? [.loader] : [])
-            + entries.flatMap { entry -> [TranscriptRow] in
+        // RQ-G13: a message that changed a running request shows in that request's slip, not on its own
+        let leads = Set(entries.compactMap { entry -> String? in
+            if case let .turn(turn, _) = entry, (turn.steers ?? []).isEmpty == false { return turn.backendTaskID }
+            return nil
+        })
+        var shown = entries.filter { entry in
+            if case let .turn(turn, _) = entry, let lead = turn.steeredInto { return !leads.contains(lead) }
+            return true
+        }
+        // RQ-G21: a long day folds its earlier requests into one line until it is opened
+        var fold: [TranscriptRow] = []
+        let earlier = model.earlierToday
+        if earlier.requests > 0 && !model.expandedText.isOpen(NotchModel.earlierTodayKey) {
+            let ids = Set(earlier.ids)
+            shown.removeAll { ids.contains($0.id) }
+            fold = [.earlierToday(earlier.requests)]
+        }
+        return [.top] + (self.earlier.loading ? [.loader] : []) + fold
+            + shown.flatMap { entry -> [TranscriptRow] in
                 [.entry(entry, hidden: moved[entry.id] ?? [])]
                     + answers.filter { $0.afterEntry == entry.id }.map { TranscriptRow.answer($0) }
             }
@@ -286,6 +303,7 @@ struct ConversationTranscript: View {
         switch row {
         case .top, .bottom: return AnyView(Color.clear)
         case .loader: return AnyView(EarlierLoader())
+        case let .earlierToday(requests): return AnyView(EarlierTodayLine(requests: requests, model: model))
         case let .question(question):
             return AnyView(ApprovalView(model: model, approval: question)
                 .frame(maxWidth: ChatSide.width, alignment: .leading)
@@ -418,14 +436,22 @@ private struct TurnView: View {
     var hidden: Set<String> = []
     @ObservedObject var model: NotchModel
 
+    /// RQ-G21: a request that ended before the newest: his words fold into its slip, which folds to its outcome.
+    private var folded: Bool { model.foldsToOutcome(turn) }
+
     var body: some View {
+        let folded = folded
         VStack(alignment: .leading, spacing: 7) {
             if turn.preview {
                 // The intro's suggested task (kb area app): how FERB would do it, nothing done.
                 Label("Preview · nothing here is done", systemImage: "eye")
                     .font(Ink.caption.font).foregroundStyle(Tone.textFaint)
             }
-            RequestView(turn: turn, model: model, show: { model.showIdentifier($0, turnID: turn.id) })
+            if !folded {
+                RequestView(turn: turn, model: model, show: { model.showIdentifier($0, turnID: turn.id) })
+            }
+            // RQ-G23 (re.notch.slip "Picking up"): a task carried on from another day says so once, in code's words
+            if let picking = turn.pickingUp { ChatLine(picking) }
             // under the owner's bubble, on the chat's whole width (not FERB's capped side), so it stays at the right
             // edge at every chat width
             if let lead = turn.mergedInto {
@@ -438,7 +464,7 @@ private struct TurnView: View {
                 // APP-1161 (re.request): a request FERB did something for is one slip that changes in place
                 // at most a message's width with its reply gutter in it, as FERB's side always was: a wider chat
                 // leaves the card as it was at the standard width (APP-816), so a resize never re-wraps its words
-                RequestSlip(turn: turn, answeredBelow: answeredBelow, hidden: hidden, model: model)
+                RequestSlip(turn: turn, answeredBelow: answeredBelow, hidden: hidden, folded: folded, model: model)
                     .frame(maxWidth: ChatSide.width, alignment: .leading)
             } else {
                 ferbSide.frame(maxWidth: ChatSide.width, alignment: .leading)
@@ -531,7 +557,7 @@ private struct RequestView: View {
                     quotable(SentThingsBubble(words: shown.words, files: turn.sources, model: model, quote: {
                         if let quote = turn.replyTo { SentQuoteLine(quote: quote, model: model) }
                     }, hasQuote: turn.replyTo != nil, width: min(336, ChatSide.width - QuotableBubble.gutter - 2 * Space.s),
-                       given: shown.things)
+                       given: shown.things, sentAt: turn.createdAt)
                     .help(turn.createdAt.formatted(date: .omitted, time: .shortened)))
                     .frame(maxWidth: ChatSide.width, alignment: .trailing)
                 }
@@ -539,6 +565,12 @@ private struct RequestView: View {
             // on its way: there at once, a little dim, until FERB has it (re.given.sent "Still sending")
             .opacity(model.sendingTurns.contains(turn.id) ? 0.6 : 1)
             .animation(Motion.quick, value: model.sendingTurns.contains(turn.id))
+            // sent while FERB couldn't be reached: it goes when FERB is back (re.notch.trouble "Offline, a message waits")
+            if model.waitingTurns.contains(turn.id) {
+                Text("Sends when FERB is back").ink(.caption, .faint)
+                    .frame(maxWidth: ChatSide.width, alignment: .trailing)
+                    .transition(.arrive)
+            }
             // couldn't be sent: why, under it, with Try again (re.given.sent "Couldn’t send")
             if let why = model.unsentTurns[turn.id] {
                 HStack(spacing: Space.s) {
@@ -869,31 +901,38 @@ struct AnswerView: View {
                 // a comparison card draws the answer's table as the comparison; the words keep the rest (APP-1192)
                 let compares = drawn.contains { $0.type == "comparison" }
                 let table = compares ? AnswerTable.first(in: visibleParts.answer) : nil
-                let shown = CardLayout.bubble(table != nil ? AnswerTable.removingFirst(from: visibleParts.answer)
+                let words = CardLayout.bubble(table != nil ? AnswerTable.removingFirst(from: visibleParts.answer)
                                               : visibleParts.answer, cards, note: split.note, lines: [])
                 // a long answer in a request's slip is a document with Read (APP-1192, re.thing.answers, way A)
-                let long = inSlip && !details && turn.status != "failed" && shown.map {
+                let long = inSlip && !details && turn.status != "failed" && words.map {
                     LongAnswer.isLong($0, width: model.bodyWidth - 72, viewport: model.preferredTranscriptHeight)
                 } == true
-                if long, let shown {
-                    LongAnswerThing(answer: LongAnswer(title: turn.taskName ?? turn.taskGoal ?? "FERB’s answer", words: shown,
+                // RQ-G5, T18 (re.sites "In an answer"): its links as the pages they are, never a raw address
+                let linked = words.map { AnswerLinks.split($0, titles: AnswerLinks.titles(cards)) }
+                let shown = linked.flatMap { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0.text }
+                let chips = linked?.chips ?? []
+                if long, let words {
+                    LongAnswerThing(answer: LongAnswer(title: turn.taskName ?? turn.taskGoal ?? "FERB’s answer", words: words,
                                                        from: turn.sources.count == 1 ? turn.sources[0].lastPathComponent : nil))
-                } else if let shown {
+                } else if shown != nil || !chips.isEmpty {
                     FerbBubble(reply: model.bubbleReply(entryID: answerEntry, kind: "answer", owner: false,
                                                         text: turn.visibleAnswer)) {
-                        if inSlip && turn.status == "failed" {
-                            // a request that failed as a whole: the reason in the failure's red (re.notch.trouble)
-                            NativeMessageText(shown, size: Ink.note.size, markdown: true, color: Palette.redSoftText)
-                        } else {
-                            // An answer taller than the chat area shows about half of it, the rest on Show more: the
-                            // same text (APP-719, APP-725). The threshold follows the height the owner set (APP-587).
-                            // One pair of words for every fold (notch.chat.ferb, APP-1192).
-                            CollapsibleText(key: ExpansionState.key(turn: turn.id, item: "answer"),
-                                            kind: .answer(viewport: model.preferredTranscriptHeight),
-                                            target: TranscriptTarget.answer(turn: turn.id),
-                                            more: "Show more", model: model, whenCollapsed: collapsedLines) {
-                                MarkdownContent(shown, note: split.note).equatable()
+                        VStack(alignment: .leading, spacing: Space.s) {
+                            if let shown, inSlip && turn.status == "failed" {
+                                // a request that failed as a whole: the reason in the failure's red (re.notch.trouble)
+                                NativeMessageText(shown, size: Ink.note.size, markdown: true, color: Palette.redSoftText)
+                            } else if let shown {
+                                // An answer taller than the chat area shows about half of it, the rest on Show more:
+                                // the same text (APP-719, APP-725). The threshold follows the height the owner set
+                                // (APP-587). One pair of words for every fold (notch.chat.ferb, APP-1192).
+                                CollapsibleText(key: ExpansionState.key(turn: turn.id, item: "answer"),
+                                                kind: .answer(viewport: model.preferredTranscriptHeight),
+                                                target: TranscriptTarget.answer(turn: turn.id),
+                                                more: "Show more", model: model, whenCollapsed: collapsedLines) {
+                                    MarkdownContent(shown, note: split.note).equatable()
+                                }
                             }
+                            if !chips.isEmpty { AnswerSiteChips(chips: chips, model: model) }
                         }
                     }
                 }
@@ -920,6 +959,8 @@ struct AnswerView: View {
                 } else {
                     cardsView
                 }
+                // RQ-G25 (re.memory.used): what FERB remembered and had in hand for this answer, in his words
+                ForEach(turn.usedMemory ?? [], id: \.id) { use in UsedMemoryLine(use: use, model: model) }
                 if !displayedSites.isEmpty && CardLayout.links(cards).isEmpty && !inSlip {  // a turn from before link cards
                     VisitedSitesView(sites: VisitedSites(displayedSites), model: model)
                 }
@@ -1109,5 +1150,151 @@ struct KeptLines: View {
             text.addAttribute(.backgroundColor, value: NSColor.white.withAlphaComponent(0.26), range: span)
         }
         return text
+    }
+}
+
+/// RQ-G21 (re.notch.finished "A long day"): the day's earlier requests folded into one line that opens on a click.
+struct EarlierTodayLine: View {
+    let requests: Int
+    @ObservedObject var model: NotchModel
+
+    var body: some View {
+        Button { model.expandedText.toggle(NotchModel.earlierTodayKey) } label: {
+            HStack(spacing: Space.s) {
+                Text(EarlierToday.line(requests)).ink(.caption, .faint)
+                Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold)).foregroundStyle(Tone.textFaint)
+                Spacer()
+            }
+            .padding(.leading, Space.xs)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointingHand()
+        .accessibilityHint("Shows the requests from earlier today")
+    }
+}
+
+/// RQ-G5, T18: the pages an answer links to, each its site's icon and the page's name (the kit's SiteChip); a click
+/// opens it.
+struct AnswerSiteChips: View {
+    let chips: [AnswerLinks.Chip]
+    @ObservedObject var model: NotchModel
+
+    var body: some View {
+        FlowRow(spacing: 6) {
+            ForEach(chips, id: \.url) { chip in
+                Button { if let url = URL(string: chip.url) { model.openURL(url) } } label: {
+                    SiteChip(chip.host, title: chip.title)
+                }
+                .buttonStyle(.plain)
+                .pointingHand()
+                .accessibilityLabel("Open \(chip.title ?? chip.host)")
+            }
+        }
+    }
+}
+
+/// RQ-G25 (re.memory.used): under an answer FERB gave with something it remembers, the memory in his words ("Because
+/// you said “…”") with Change; changed in place (Save, Forget this), forgotten only after he saw what goes.
+struct UsedMemoryLine: View {
+    let use: AnswerMemory
+    @ObservedObject var model: NotchModel
+    @State private var editing: String?
+    @State private var forgetting: [String]?
+    @State private var busy = false
+
+    init(use: AnswerMemory, model: NotchModel, editing: String? = nil, forgetting: [String]? = nil) {
+        self.use = use
+        self.model = model
+        _editing = State(initialValue: editing)
+        _forgetting = State(initialValue: forgetting)
+    }
+
+    var body: some View {
+        Group {
+            if let going = forgetting {
+                forgetQuestion(going)
+            } else if editing != nil {
+                changeCard
+            } else if let state = use.state {
+                HStack(spacing: Space.s) {
+                    Text(state == "forgotten" ? "“\(use.words)”" : "\(lead)“\(use.words)”")
+                        .ink(.caption, .faint).strikethrough(state == "forgotten", color: Tone.textFaint)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Text(state == "forgotten" ? "Forgotten" : "Kept · corrected").ink(.caption, weight: .medium, .dim)
+                }
+                .padding(.leading, Space.m)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                    (Text(lead).foregroundColor(Tone.textFaint)
+                        + Text("“\(use.words)”").foregroundColor(Tone.textDim))
+                        .font(Ink.caption.font).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("Change") { editing = use.words }.buttonStyle(.ferb(.quiet, compact: true))
+                }
+                .padding(.leading, Space.m)
+            }
+        }
+        .animation(Motion.move, value: editing != nil)
+        .animation(Motion.move, value: forgetting != nil)
+    }
+
+    /// "Because you said " for his own words (e1 §8 `origin` owner_stated); "From memory: " for what FERB worked out.
+    private var lead: String { use.saidByOwner ? "Because you said " : "From memory: " }
+
+    private var changeCard: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            Text("What FERB keeps").ink(.caption, .faint)
+            FerbKit.FerbField("", text: Binding(get: { editing ?? "" }, set: { editing = $0 }))
+                .onSubmit(save)
+            HStack(spacing: Space.s) {
+                Button("Save", action: save).buttonStyle(.ferb(.primary, compact: true))
+                    .disabled(busy || (editing ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("Forget this") {
+                    busy = true
+                    model.forgetPlan(itemID: use.id) { plan in busy = false; if let plan { forgetting = plan } }
+                }
+                .buttonStyle(.ferb(.quiet, compact: true)).disabled(busy)
+            }
+        }
+        .card()
+    }
+
+    private func forgetQuestion(_ going: [String]) -> some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            Text("Forget this? FERB deletes:").ink(.strong)
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(Array(going.enumerated()), id: \.offset) { _, line in
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                        Circle().fill(Tone.textFaint).frame(width: 4, height: 4)
+                            .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 3 }
+                        Text(line).ink(.note, .dim).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            Text("Your message stays in the chat. FERB won’t learn this again.").ink(.caption, .faint)
+            HStack(spacing: Space.s) {
+                // forgetting deletes (MEM-2): it asks first, the act in red, Return never answers it, Esc keeps it
+                Button("Forget") {
+                    busy = true
+                    model.forgetMemory(itemID: use.id) { _ in busy = false; forgetting = nil; editing = nil }
+                }
+                .buttonStyle(.ferb(.destructive, compact: true)).disabled(busy)
+                Button { forgetting = nil } label: { HStack(spacing: 6) { Text("Keep it"); KeyHint("esc") } }
+                    .buttonStyle(.ferb(.regular, compact: true))
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .card()
+    }
+
+    private func save() {
+        guard let words = editing?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty else { return }
+        busy = true
+        model.correctMemory(itemID: use.id, text: words) { ok in
+            busy = false
+            if ok { editing = nil }
+        }
     }
 }

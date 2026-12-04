@@ -6,8 +6,10 @@ import FerbKit
 
 /// Owner, 2026-11-05: "When doing drag n drop file/folder, FERB chat should open up", and the files stay in the chat
 /// "until i send them manully or attach a message in text and send". D17: a drag over the notch or pill opens the chat
-/// even with hover off and a drop-opened chat stays open like a press; D18: files and folders only, refused during the
-/// tour. Driven through the real FileDropSession, NotchModel and PanelCoordinator with real pasteboards.
+/// even with hover off and a drop-opened chat stays open like a press; D18: refused during the tour. Since the redesign
+/// lab (APP-1192, APP-1199) the drop place takes the drop in the notch with nothing opening
+/// on a held drag, and words and links dropped become things. Driven through the real FileDropSession, NotchModel and
+/// PanelCoordinator with real pasteboards.
 @MainActor
 final class FileDropTests: XCTestCase {
     private var pointer = CGPoint.zero
@@ -39,13 +41,20 @@ final class FileDropTests: XCTestCase {
 
     private func files(_ urls: [URL]) -> NSPasteboard { pasteboard { $0.writeObjects(urls.map { $0 as NSURL }) } }
 
-    // decision: APP-930, APP-931
-    func testFilesPromisedFilesAndPicturesAreADropButTextAndLinksAreNot() {
+    // decision: APP-1199, APP-931
+    func testFilesPromisedFilesPicturesWordsAndLinksAreADrop() {
         XCTAssertTrue(FileDrop.accepts([["public.file-url"], ["public.file-url", "public.utf8-plain-text"]]))
         XCTAssertFalse(FileDrop.accepts([]))
-        XCTAssertFalse(FileDrop.accepts([["public.utf8-plain-text"]]))                  // selected text
-        XCTAssertFalse(FileDrop.accepts([["public.url", "public.utf8-plain-text"]]))    // a web link
-        XCTAssertFalse(FileDrop.accepts([["public.file-url"], ["public.utf8-plain-text"]]))   // mixed: refused whole
+        XCTAssertFalse(FileDrop.accepts([["com.example.private-type"]]), "what FERB doesn't read is refused")
+        XCTAssertFalse(FileDrop.accepts([["public.file-url"], ["com.example.private-type"]]), "refused whole")
+        XCTAssertEqual(FileDrop.carried(["public.utf8-plain-text"]), .text)               // selected words
+        XCTAssertEqual(FileDrop.carried(["public.rtf", "public.utf8-plain-text"]), .text)
+        XCTAssertEqual(FileDrop.carried(["public.url", "public.utf8-plain-text"]), .link)  // a web link
+        XCTAssertEqual(FileDrop.carried(["public.vcard", "public.utf8-plain-text"]), .contact)
+        XCTAssertEqual(FileDrop.carried(["com.apple.cocoa.pasteboard.color"]), .colour)
+        XCTAssertTrue(FileDrop.accepts([["public.file-url"], ["public.utf8-plain-text"]]))
+        XCTAssertTrue(FileDrop.onlyWords([["public.url"], ["public.utf8-plain-text"]]))
+        XCTAssertFalse(FileDrop.onlyWords([["public.file-url"], ["public.utf8-plain-text"]]))
         // The screenshot thumbnail, Mail and Photos: promised files, the promise winning over a file URL beside it
         XCTAssertEqual(FileDrop.carried(["com.apple.NSFilePromiseItemMetaData", "com.apple.pasteboard.promised-file-url"]),
                        .promise)
@@ -54,12 +63,13 @@ final class FileDropTests: XCTestCase {
         // A picture with no file (Preview), and an image dragged out of a page with its address beside it
         XCTAssertEqual(FileDrop.carried(["public.png"]), .image)
         XCTAssertEqual(FileDrop.carried(["public.tiff", "public.url", "public.utf8-plain-text"]), .image)
-        XCTAssertEqual(FileDrop.carried(["public.url", "com.apple.pasteboard.promised-file-url"]), nil, "a link is text")
+        XCTAssertEqual(FileDrop.carried(["public.url", "com.apple.pasteboard.promised-file-url"]), .link,
+                       "a link is the link, not its .webloc")
         XCTAssertEqual(FileDrop.carried(["public.file-url", "public.utf8-plain-text"]), .file)
         XCTAssertTrue(FileDrop.accepts([["public.file-url"], ["com.apple.pasteboard.promised-file-url"], ["public.png"]]))
     }
 
-    // decision: APP-930, APP-739, APP-577
+    // decision: APP-1199, APP-739, APP-577
     func testADropAttachesEveryFileAtOnceOpensTheChatAndNeverSends() throws {
         let rpc = ScriptedRPC()
         let model = NotchModel(rpc: rpc, preferences: scratchDefaults())
@@ -80,13 +90,13 @@ final class FileDropTests: XCTestCase {
         XCTAssertTrue(model.canSend, "files alone can be sent")
     }
 
-    // decision: APP-930, APP-931
-    func testTextLinksTheTourAndDictationAreRefused() async throws {
+    // decision: APP-1199, APP-931
+    func testWordsAndLinksBecomeThingsAndTheTourAndDictationAreRefused() async throws {
         let model = NotchModel(rpc: ScriptedRPC(), preferences: scratchDefaults(), microphone: HeldMicrophone())
         let urls = try scratchFiles(["a.txt"])
-        let text = pasteboard { $0.setString("hello", forType: .string) }
-        XCTAssertEqual(model.drops.entered(.handle, text), [])
-        XCTAssertFalse(model.drops.drop(text))
+        let text = pasteboard { $0.setString("Tables of six or more need a card to hold the booking.", forType: .string) }
+        XCTAssertEqual(model.drops.entered(.handle, text), .copy, "words are taken now")
+        model.drops.exited(.handle)
         let promise = pasteboard { board in
             let item = NSPasteboardItem()
             item.setString("x", forType: NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-url"))
@@ -100,23 +110,41 @@ final class FileDropTests: XCTestCase {
             item.setString("https://example.com/", forType: .string)
             board.writeObjects([item])
         }
-        XCTAssertEqual(model.drops.entered(.handle, link), [])
-        XCTAssertFalse(model.drops.drop(link))
+        XCTAssertEqual(model.drops.entered(.handle, link), .copy, "a link is taken now")
+        model.drops.exited(.handle)
         XCTAssertEqual(model.drops.entered(.handle, files(urls)), .copy)
         model.drops.exited(.handle)
 
-        model.onIntroAction = { _ in }                                    // the tour runs
+        model.onIntroAction = { _ in }                                    // the tour runs: nothing is taken
         XCTAssertEqual(model.drops.entered(.handle, files(urls)), [])
         XCTAssertFalse(model.drops.drop(files(urls)))
+        XCTAssertEqual(model.drops.entered(.handle, text), [])
+        XCTAssertFalse(model.drops.drop(text))
+        XCTAssertFalse(model.drops.drop(link))
+        XCTAssertTrue(model.heldPastes.isEmpty)
         model.onIntroAction = nil
 
-        model.startDictation()
+        model.startDictation()                                            // dictation holds the composer
         XCTAssertEqual(model.session.phase, .listening)
         XCTAssertFalse(model.drops.drop(files(urls)))
+        XCTAssertFalse(model.drops.drop(text))
         XCTAssertTrue(model.session.attachments.isEmpty)
+        XCTAssertTrue(model.heldPastes.isEmpty)
+        model.edit()                                                      // Type instead: dictation lets go
+
+        // Words dropped are held as a thing, a link as the link; nothing is sent, the words stay the owner's.
+        let rpc = model.rpc as? ScriptedRPC
+        XCTAssertTrue(model.drops.drop(text))
+        XCTAssertTrue(model.drops.drop(link))
+        XCTAssertEqual(model.heldPastes.map(\.text),
+                       ["Tables of six or more need a card to hold the booking.", "https://example.com/"])
+        XCTAssertEqual(model.heldLinks, [model.heldPastes[1].id])
+        XCTAssertEqual(model.session.draft, "")
+        XCTAssertTrue(model.bodyVisible, "the drop opens the chat")
+        XCTAssertFalse(rpc?.calls.contains { $0.0 == "chat.send" } ?? false, "a drop never sends")
     }
 
-    // decision: APP-930, APP-739, APP-577
+    // decision: APP-1199, APP-739, APP-577
     func testFilesWaitInTheComposerWhileATaskRunsAndSendWithoutWords() throws {
         let rpc = ScriptedRPC()
         let model = NotchModel(rpc: rpc, preferences: scratchDefaults())
@@ -135,11 +163,18 @@ final class FileDropTests: XCTestCase {
         XCTAssertTrue(model.session.attachments.isEmpty)
     }
 
-    // decision: APP-739
+    /// The sticky window's spring (in the notch nothing springs: the drop place takes the drop).
+    // decision: APP-739, APP-1199
     func testTheSpringOpenedChatWaitsForThePointerToLeaveAndFoldsWhenTheDragEnds() async throws {
         let session = FileDropSession()
         var open = false, folds = 0, waits = 0
         session.accepts = { true }
+        XCTAssertNil({ () -> Task<Void, Never>? in
+            _ = session.entered(.handle, pasteboard { $0.setString("x", forType: .string) })
+            defer { session.reset() }
+            return session.springTask
+        }(), "nothing springs unless the chat is in the sticky window")
+        session.springs = { true }
         session.isOpen = { open }
         session.onSpring = { open = true }
         session.onFold = { open = false; folds += 1 }
@@ -187,7 +222,7 @@ final class FileDropTests: XCTestCase {
         return Harness(model: model, coordinator: coordinator)
     }
 
-    // decision: APP-930, APP-705
+    // decision: APP-1199, APP-705
     func testWithHoverOffADropOnTheClosedHandleOpensAndAttaches() throws {
         let h = try harness(hover: false)
         defer { h.coordinator.tearDown() }
@@ -199,35 +234,30 @@ final class FileDropTests: XCTestCase {
         XCTAssertTrue(h.model.staysOpenOnHoverOut)
     }
 
-    // decision: APP-930, APP-739
-    func testAHeldDragSpringsTheChatOpenAndLeavingWithoutADropFoldsIt() async throws {
+    /// Owner, after APP-930: "istn that better??? a crop only box that opens on teh same height no matter wiht ferb
+    /// chat thign??? it comes forward whenver im dragging???": in the notch a held drag opens nothing; the drop place
+    /// takes the drop, and the drop opens the chat with the thing in the composer.
+    // decision: APP-1199
+    func testAHeldDragOpensNothingInTheNotchAndTheDropOpensTheChat() async throws {
         for hover in [false, true] {
             let h = try harness(hover: hover)
             defer { h.coordinator.tearDown() }
             let urls = try scratchFiles(["a.txt"])
-            _ = h.model.drops.entered(.edgeRow, files(urls))
-            await h.model.drops.springTask?.value
-            XCTAssertTrue(h.model.bodyVisible, "hover \(hover): the held drag didn't open the chat")
-            // Into the open chat, then away: nothing dropped, so the chat it opened folds.
-            _ = h.model.drops.entered(.chat, files(urls))
+            XCTAssertEqual(h.model.drops.entered(.edgeRow, files(urls)), .copy)
+            XCTAssertNil(h.model.drops.springTask, "hover \(hover): a held drag would open the chat")
+            XCTAssertFalse(h.model.expanded, "hover \(hover): the held drag opened the chat")
+            XCTAssertTrue(h.model.isDropTarget, "the place says “Let go…”")
             h.model.drops.exited(.edgeRow)
+            h.model.drops.dragEnded()
+            XCTAssertFalse(h.model.expanded, "hover \(hover): a drag ending with nothing dropped opened FERB")
+            _ = h.model.drops.entered(.chat, files(urls))                 // the drop place, in the notch's drop target
+            XCTAssertTrue(h.model.drops.drop(files(urls)))
             XCTAssertTrue(h.model.bodyVisible)
-            h.model.drops.exited(.chat)
-            await h.model.drops.leaveTask?.value
-            XCTAssertFalse(h.model.expanded, "hover \(hover): the spring-opened chat stayed after the drag left")
-            XCTAssertTrue(h.model.session.attachments.isEmpty)
-
-            // Leaving before the spring fires opens nothing.
-            h.model.drops.wait = { _ in try await Task.sleep(for: .seconds(5)) }
-            _ = h.model.drops.entered(.handle, files(urls))
-            let spring = h.model.drops.springTask
-            h.model.drops.exited(.handle)
-            await spring?.value
-            XCTAssertFalse(h.model.expanded)
+            XCTAssertEqual(h.model.session.attachments, urls.map(\.standardizedFileURL))
         }
     }
 
-    // decision: APP-930, APP-739
+    // decision: APP-1199, APP-739
     func testADropWhileFERBYieldsBringsItBack() throws {
         let h = try harness(hover: false)
         defer { h.coordinator.tearDown() }
@@ -295,8 +325,18 @@ final class FileDragRoutingTests: XCTestCase {
 
         board.clearContents()
         board.setString("text", forType: .string)
+        coordinator.noticeDragPasteboard(inFERB: true)
+        XCTAssertFalse(coordinator.fileDragActive, "words dragged inside FERB itself are its own")
+        board.clearContents()
+        board.setString("text", forType: .string)
         coordinator.noticeDragPasteboard()
-        XCTAssertFalse(coordinator.fileDragActive, "a text drag isn't a file drag")
+        XCTAssertTrue(coordinator.fileDragActive, "words dragged from another app are a drag FERB takes")
+        XCTAssertTrue(model.showsDropWell, "the drop place came")
+        buttonDown = false
+        await coordinator.fileDragWatch?.value
+        XCTAssertFalse(coordinator.fileDragActive)
+        XCTAssertFalse(model.showsDropWell, "the drop place went with the drag")
+        buttonDown = true
 
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("ferb-drag-\(UUID().uuidString).txt")
         try Data("x".utf8).write(to: url)
@@ -305,16 +345,16 @@ final class FileDragRoutingTests: XCTestCase {
         board.writeObjects([url as NSURL])
         coordinator.noticeDragPasteboard()
         XCTAssertTrue(coordinator.fileDragActive)
+        XCTAssertTrue(model.showsDropWell)
 
-        // Held over the handle, the chat springs open; the button comes up with no target told: the chat folds.
+        // Held over the handle, nothing opens (the place takes the drop); the button comes up with nothing dropped.
         _ = model.drops.entered(.handle, board)
-        await model.drops.springTask?.value
-        XCTAssertTrue(model.bodyVisible)
+        XCTAssertNil(model.drops.springTask)
+        XCTAssertFalse(model.expanded)
         buttonDown = false
         await coordinator.fileDragWatch?.value
         XCTAssertFalse(coordinator.fileDragActive)
-        await model.drops.leaveTask?.value
-        XCTAssertFalse(model.expanded, "the spring-opened chat stayed after the drag ended")
+        XCTAssertFalse(model.expanded, "a drag ending with nothing dropped opened FERB")
 
         coordinator.noticeDragPasteboard()
         XCTAssertFalse(coordinator.fileDragActive, "the same drag pasteboard is no new drag")
@@ -396,7 +436,9 @@ final class FileDragRoutingTests: XCTestCase {
     /// pill itself had to be reached by the window server, under the menu bar's strip. Now FERB's own pointer reading
     /// over the closed handle or pill springs the chat (or the sticky window) open whatever the hover setting, on a
     /// notchless display and in the notch alike; the sticky window stays out of the overlay space for the drop.
-    // decision: APP-820, APP-930, APP-739, APP-742
+    /// Since APP-1199 this holds for the sticky window; in the notch the drop
+    /// place shows and takes the drop, with nothing opening before it.
+    // decision: APP-820, APP-1199, APP-739, APP-742
     func testOnANotchlessDisplayAFileDragHeldOverTheRestingPillOpensTheChatWithHoverOff() async throws {
         for notchless in [true, false] {
             for host in [ChatHost.notch, .window] {
@@ -415,7 +457,13 @@ final class FileDragRoutingTests: XCTestCase {
                 dragMove(h, to: top)
                 XCTAssertTrue(h.coordinator.dragPointerOverHandle, label)
                 await h.model.drops.springTask?.value
-                XCTAssertTrue(h.model.bodyVisible, "\(label): the held drag didn't open the chat with hover off")
+                if host == .notch {
+                    XCTAssertFalse(h.model.bodyVisible, "\(label): the held drag opened the chat")
+                    XCTAssertTrue(h.model.showsDropWell, "\(label): the drop place didn't come")
+                    XCTAssertTrue(h.model.isDropTarget, "\(label): the place didn't say “Let go…”")
+                } else {
+                    XCTAssertTrue(h.model.bodyVisible, "\(label): the held drag didn't open the window with hover off")
+                }
                 if host == .window {
                     let window = try XCTUnwrap(h.coordinator.chatWindow, label)
                     XCTAssertTrue(window.isShown, "\(label): the window didn't open")
@@ -441,7 +489,7 @@ final class FileDragRoutingTests: XCTestCase {
 
     /// A drag that only passes over the closed pill, or ends without a drop, opens nothing for good: leaving before
     /// the spring opens nothing, and the chat a held drag opened folds when the drag ends with nothing dropped.
-    // decision: APP-820, APP-739
+    // decision: APP-820, APP-739, APP-1199
     func testAFileDragPassingOverThePillOrEndingWithoutADropLeavesFERBClosed() async throws {
         for host in [ChatHost.notch, .window] {
             let h = try dragHarness(notchless: true, host: host)
@@ -457,7 +505,7 @@ final class FileDragRoutingTests: XCTestCase {
             h.model.drops.wait = { _ in }
             dragMove(h, to: top)
             await h.model.drops.springTask?.value
-            XCTAssertTrue(h.model.bodyVisible, host.rawValue)
+            XCTAssertEqual(h.model.bodyVisible, host == .window, "\(host.rawValue): only the sticky window springs open")
             await endDrag(h)
             await h.model.drops.leaveTask?.value
             XCTAssertFalse(h.model.expanded, "\(host.rawValue): the chat the drag opened stayed with nothing dropped")

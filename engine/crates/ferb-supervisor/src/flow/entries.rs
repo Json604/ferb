@@ -78,7 +78,9 @@ const NO_ANSWER: &str = "No answer was recorded.";
 /// The error frame's default (DaemonConnection.swift:442).
 const NOT_STARTED: &str = "FERB could not start this request.";
 /// ResultCard.types: the typed cards FERB.app draws.
-const CARD_TYPES: [&str; 11] = [
+const CARD_TYPES: [&str; 12] = [
+    // ORCH-821: a picture FERB showed (its bytes by `pictures.get`)
+    "picture",
     "reminder",
     "event",
     "note",
@@ -144,6 +146,8 @@ struct Turn {
     hidden: Vec<String>,
     sealed: Vec<SealedId>,
     attachments: Vec<String>,
+    /// APP-1197: what he gave with the message, as facts (the entry frame's `given`).
+    given: Vec<Value>,
     /// What the owner quoted with the message (the ack's `reply_to`).
     reply_to: Option<ReplyTo>,
     task_id: Option<String>,
@@ -376,6 +380,7 @@ impl ChatProjector {
                 turn.hidden = m.hidden;
                 turn.sealed = m.sealed;
                 turn.attachments = m.attachments;
+                turn.given = m.given;
                 turn.reply_to = m.reply_to;
                 turn.merged_into = m.merged_into;
                 turn.response_notice = m.notice;
@@ -669,6 +674,11 @@ impl ChatProjector {
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or_default(),
             attachments: strings(frame, "input_paths").unwrap_or_default(),
+            given: frame
+                .get("given")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
             reply_to: frame
                 .get("reply_to")
                 .cloned()
@@ -710,6 +720,10 @@ impl ChatProjector {
         let said = text(details, "text").unwrap_or_default();
         if !said.is_empty() {
             turn.plan.text = Some(said);
+        }
+        // decision: ORCH-820
+        if let Some(picking) = words(details, "picking_up") {
+            turn.plan.picking_up = Some(picking);
         }
         if details.get("name").is_some() || details.get("goal").is_some() {
             turn.plan.name = text(details, "name");
@@ -1239,6 +1253,9 @@ impl ChatProjector {
                 words(data, "said")
             },
             state: state.clone(),
+            // decision: GATE-641
+            from: data.get("from").filter(|f| f.is_object()).cloned(),
+            why: words(data, "why"),
         });
         entry.state = match state.as_str() {
             "denied" => EntryState::Declined,
@@ -1480,6 +1497,7 @@ impl ChatProjector {
             hidden: turn.hidden.clone(),
             sealed: turn.sealed.clone(),
             attachments: turn.attachments.clone(),
+            given: turn.given.clone(),
             reply_to: turn.reply_to.clone(),
             merged_into: turn.merged_into.clone(),
             notice: turn

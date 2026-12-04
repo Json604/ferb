@@ -21,32 +21,38 @@ extension NotchModel {
     static let documentLookHeight: CGFloat = 264
     static let linkLookHeight: CGFloat = 262
 
-    /// A paste that is one web address, just put in the field at `range`: after a moment it lifts out of the field into
-    /// the row as the link, held like a long paste (it goes out at its place, marked as a paste, APP-935), and FERB
-    /// reads its page (`link.read`, through the daemon). Nothing happens when the words were changed meanwhile.
+    /// A paste that is wholly one web address, place, date and time, phone number, email address, contact card or
+    /// colour (GivenLink, GivenKind), just put in the field at `range`: after a moment it lifts out of the field into
+    /// the row as that thing, held like a long paste (it goes out at its place, marked as a paste, APP-935); for a link
+    /// FERB reads its page (`link.read`, through the daemon). Nothing happens when the words were changed meanwhile.
     func liftLink(_ text: String, at range: NSRange) {
         Task { @MainActor [weak self] in
-            try? await Task.sleep(for: Self.linkLiftDelay)
+            guard let wait = self?.liftWait else { return }
+            try? await wait(Self.linkLiftDelay)
             guard let self, self.canCompose else { return }
             let draft = self.session.draft as NSString
-            guard NSMaxRange(range) <= draft.length, draft.substring(with: range) == text,
-                  let address = GivenLink.address(text) else { return }
+            guard NSMaxRange(range) <= draft.length, draft.substring(with: range) == text else { return }
+            let address = GivenLink.address(text)
+            guard address != nil || GivenKind.of(text) != nil else { return }
             let before = self.session.draft
             let after = draft.replacingCharacters(in: range, with: "")
             self.objectWillChange.send()
             self.pasteProvenance.edit(range, with: "", in: before)
             self.session.draft = after
-            let id = self.pasteProvenance.hold(address.absoluteString, at: range.location, in: after)
-            self.heldLinks.insert(id)
+            let id = self.pasteProvenance.hold(address?.absoluteString ?? text, at: range.location, in: after)
+            if let address {
+                self.heldLinks.insert(id)
+                GivenLinkPages.shared.read(address.absoluteString)
+            }
             self.liftedLink = (id, text, range.location)
-            GivenLinkPages.shared.read(address.absoluteString)
             self.session.edit()
             self.focusRequest = UUID()
             self.onBackgroundChange?(true)
         }
     }
 
-    /// Command-Z straight after a link lifted: the thing goes back to the words that were pasted, at their place.
+    /// Command-Z straight after a link or another thing lifted: it goes back to the words that were pasted, at their
+    /// place.
     /// False when there is nothing to undo this way (the field's own undo runs).
     func unliftLink() -> Bool {
         guard let lifted = liftedLink, heldPastes.contains(where: { $0.id == lifted.id }) else {
@@ -112,7 +118,8 @@ extension NotchModel {
         }
     }
 
-    /// The things that go with the message besides files, in the order he gave them: his links and long pastes.
+    /// The things that go with the message besides files, in the order he gave them: his links, long pastes and the
+    /// words he gave as things (a place, a time, a number; drawn as their kind from their text, GivenKind).
     var givenWithMessage: [GivenItem] {
         heldPastes.filter { !$0.text.isEmpty }.map { heldLinks.contains($0.id) ? .link($0.text) : .paste($0.text) }
     }
@@ -178,8 +185,15 @@ struct DropWellState: Equatable {
 }
 
 extension NotchModel {
-    /// The closed notch shows the place: not with the chat open (the chat itself takes the drop), not in the tour.
-    var showsDropWell: Bool { dropWell != nil && !expanded && onIntroAction == nil }
+    /// The drop place shows while a drag FERB can take is under way (owner: "a crop only box that opens on teh same
+    /// height no matter wiht ferb chat thign??? it comes forward whenver im dragging???"): the closed notch grows it,
+    /// and over the open chat it comes forward at the same place. Not in the tour (a drop is refused there), and not
+    /// while the sticky window holds the chat (its held drag opens the window, which takes the drop).
+    var dropWellShown: Bool { dropWell != nil && onIntroAction == nil && !chatInWindow }
+    /// The closed notch's surface is the place.
+    var showsDropWell: Bool { dropWellShown && !expanded }
+    /// The place over the open chat, under the camera.
+    var showsDropWellOverChat: Bool { dropWellShown && bodyVisible }
 
     /// The lab's `Peek`: 360 wide; the camera's band, then the 96-point place.
     var dropWellSize: CGSize {
@@ -188,7 +202,7 @@ extension NotchModel {
 
     func dragBegan(on pasteboard: NSPasteboard) {
         let items = pasteboard.pasteboardItems ?? []
-        guard !items.isEmpty else { return }
+        guard !items.isEmpty, dropWell == nil else { return }
         let files = (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         dropWell = DropWellState(count: items.count, files: Array(files.prefix(3)))
         onBackgroundChange?(true)

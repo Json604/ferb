@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use ferb_sanitize::origin;
-use ferb_sanitize::untrusted::mark;
+use ferb_sanitize::untrusted::mark_with_pastes;
 use serde_json::{json, Map, Value};
 use tokio::sync::mpsc;
 
@@ -38,6 +38,9 @@ pub struct SendParams {
     /// The chat entry the owner quoted (an entry id of the same conversation). One that names no entry FERB can quote
     /// is dropped: the message goes without it (journaled `chat.reply_to_dropped`), never refused.
     pub reply_to: Option<String>,
+    /// ORCH-815: the ended request this message carries on (its task id): the press of a button, so code makes the
+    /// turn's decision and no planner is called (carry_on.rs).
+    pub carry_on: Option<String>,
 }
 
 /// The longest `client_id` or `submission_id` (characters).
@@ -114,6 +117,12 @@ impl Supervisor {
             Some(Value::String(s)) => Some(s.clone()),
             Some(_) => Some(String::new()),
         };
+        // decision: ORCH-815 — `carry_on` names a request by its task id (a text when given)
+        let carry_on = match params.get("carry_on") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) if !s.trim().is_empty() => Some(s.clone()),
+            Some(_) => return Err(Refused(super::carry_on::CARRY_ON_ID.into())),
+        };
         // ENG-10: a client naming itself and no conversation writes in the current one (the phones send no session);
         // a caller without a client id keeps today's default
         let session_id = match (params.get("session_id"), &client_id) {
@@ -134,6 +143,7 @@ impl Supervisor {
             fresh,
             extra_context,
             reply_to,
+            carry_on,
         })
     }
 }
@@ -229,11 +239,25 @@ impl Inner {
         }
         // decision: ORCH-699 — a fresh message is the temporary chat's: its conversation and a request id that carries
         // the mark (ferb-core temporary), so every route reads the switch from the id
+        // decision: ORCH-815 — a carry-on is refused before anything is written when FERB can't carry that request on
+        if let Some(task_id) = &params.carry_on {
+            if params.fresh {
+                return Err(Refused(super::carry_on::CARRY_ON_TEMPORARY.into()));
+            }
+            if let Err(why) = self.can_carry_on(task_id, Some(&session)) {
+                return Err(Refused(why.into()));
+            }
+        }
         let (session, request_id) = if params.fresh {
             self.temporary_accept(params.extra_context.as_deref())
         } else {
             (session, self.new_id())
         };
+        if let Some(task_id) = &params.carry_on {
+            self.live()
+                .carry_on
+                .insert(request_id.clone(), task_id.clone());
+        }
         let hidden: Vec<String> = self
             .deps
             .redactor
@@ -253,7 +277,25 @@ impl Inner {
             &json!({"session_id": session, "request_id": request_id, "received_at": received}),
         );
         let (row_id, at) = (self.new_id(), self.now_iso());
-        let message = ferb_orchestrator::py::strip(&mark(&text).for_model).to_string();
+        let (marked, pastes) = mark_with_pastes(&text);
+        let message = ferb_orchestrator::py::strip(&marked.for_model).to_string();
+        // decision: APP-1197 — what he gave, as facts beside his words: the files' kinds and sizes (metadata only),
+        // and where the pastes and the web addresses are in the stored text. In the message entry only: the ack frame
+        // a client's stream gets is unchanged
+        let ranges: &[(usize, usize)] = if message.len() == marked.for_model.len() {
+            &pastes
+        } else {
+            &[]
+        };
+        let given = ferb_core::given::given(
+            &message,
+            ranges,
+            params
+                .input_paths
+                .iter()
+                .map(|p| ferb_core::given::file(p))
+                .collect(),
+        );
         let mut ack = Map::new();
         ack.insert("type".into(), json!("ack"));
         ack.insert("request_id".into(), json!(request_id));
@@ -294,6 +336,9 @@ impl Inner {
                 super::store::journal_row(self.db().conn(), &row_id, &at, "chat.ack", &data, None);
             let mut frame = Value::Object(ack.clone());
             frame["input_paths"] = json!(params.input_paths);
+            if !given.is_empty() {
+                frame["given"] = json!(given);
+            }
             if let Some(client) = &params.client_id {
                 frame["client_id"] = json!(client);
             }
@@ -309,7 +354,13 @@ impl Inner {
                 self,
                 &session,
                 &request_id,
-                &Value::Object(ack.clone()),
+                &{
+                    let mut frame = Value::Object(ack.clone());
+                    if !given.is_empty() {
+                        frame["given"] = json!(given);
+                    }
+                    frame
+                },
                 // the files as the client sent them (what FERB.app's turn keeps)
                 &params.input_paths,
                 params.client_id.as_deref(),

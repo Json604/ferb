@@ -101,7 +101,7 @@ async fn a_told_import_shows_its_card_until_its_one_notice_says_the_rest() {
             .flatten()
             .any(|c| c["rows"][0]["stage"] == "placing"
                 && c["rows"][0]["note"]
-                    == "1 part couldn't be read just now. I'll go back to it next time."),
+                    == "1 part couldn't be read just now. FERB goes back to it next time."),
         "placing, with the part left unread said: {shown:?}"
     );
     assert_eq!(shown.last(), Some(&None), "the card leaves at the end");

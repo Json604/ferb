@@ -1,7 +1,7 @@
 {
   "counts": {
     "plain": 70,
-    "private": 49,
+    "private": 51,
     "sensitive": 56,
     "never": 31
   },
@@ -386,6 +386,15 @@
       "refused_params": [],
       "owner_to_confirm": false,
       "why": "FERB's health"
+    },
+    "given.link": {
+      "class": "private",
+      "locked": "refused",
+      "stream": false,
+      "on_mac_screen": false,
+      "refused_params": [],
+      "owner_to_confirm": false,
+      "why": "what the page at an address the owner pasted says of itself (APP-1198)"
     },
     "identity.check": {
       "class": "plain",
@@ -1169,6 +1178,15 @@
       "refused_params": [],
       "owner_to_confirm": false,
       "why": "chooses where files from a phone land on the Mac, which is chosen at the Mac (owner, 2026-11-17)"
+    },
+    "pictures.get": {
+      "class": "private",
+      "locked": "refused",
+      "stream": false,
+      "on_mac_screen": false,
+      "refused_params": [],
+      "owner_to_confirm": false,
+      "why": "a picture FERB showed the owner, on a question or in a reply (ORCH-821)"
     },
     "ping": {
       "class": "plain",

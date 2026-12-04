@@ -549,7 +549,7 @@ struct PicturesThing: View {
         let source = URL(fileURLWithPath: path)
         let panel = NSSavePanel()
         panel.nameFieldStringValue = source.lastPathComponent
-        guard panel.runModal() == .OK, let target = panel.url else { return }
+        guard AppWindowPresentation.runModal(panel) == .OK, let target = panel.url else { return }   // on this Space (APP-796)
         do {
             if FileManager.default.fileExists(atPath: target.path) { try FileManager.default.removeItem(at: target) }
             try FileManager.default.copyItem(at: source, to: target)

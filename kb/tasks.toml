@@ -869,3 +869,11 @@ kind = "chore"
 status = "open"
 why = "ORCH-810 (agent e1, 2026-12-04) added `why` to the task.paused event and `paused {why}` to tasks.list {task_id}; no supervisor test drives a pause yet, so the field is only compiled."
 decisions = ["ORCH-810"]
+
+[T-1376]
+title = "Test a running row's line and steps, a card's part and a failing schedule's fix through driven runs"
+area = "orchestration"
+kind = "chore"
+status = "open"
+why = "ORCH-817, ORCH-818 and ORCH-819 (agent e1, 2026-12-04) are compiled and ride paths the replays cover, but no test reads a running row, ends a request with parts through card_facts, or lists a schedule whose last run failed."
+decisions = ["ORCH-817", "ORCH-818", "ORCH-819"]

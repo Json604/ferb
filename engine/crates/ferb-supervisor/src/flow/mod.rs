@@ -36,6 +36,7 @@ pub mod attention;
 pub mod browse;
 pub mod card;
 pub mod card_facts;
+pub mod carry_on;
 pub mod chat;
 // stage 2: the chat as entries, projected from the frames and events (entries) and kept (chat_log)
 pub mod chat_log;
@@ -375,6 +376,11 @@ pub trait Daemon: Send + Sync {
     fn left_running(&self, resources: &[Value]) -> Vec<String>;
     /// cards.py `payments(tree)` + `sends(tree)`.
     fn ran_cards(&self, tree_id: &str) -> Vec<Value>;
+    /// ORCH-821: the picture cards a task tree's work, or the front door's turn (its own task), showed for its reply
+    /// (`owner.show_image`). None by default.
+    fn shown_cards(&self, _tree_id: &str) -> Vec<Value> {
+        Vec::new()
+    }
     /// A plan step's notes file (`atomic_text` under the workspace's task-notes folder), its protection checked.
     fn write_notes(&self, path: &str, text: &str) -> Result<(), String>;
     /// The front window captured at send (L12), once awaited.
@@ -900,6 +906,8 @@ pub struct Turn {
     pub acknowledged: String,
     pub said_first: String,
     pub said_first_cards: Vec<Value>,
+    /// ORCH-820: code's "Picking up …" line of a continue that carries an ended task on, for that task's plan event.
+    pub picking_up: String,
     pub decided: Option<f64>,
     /// ORCH-732: when this turn's intake began (its `planner.prepare` span's start, the injected monotonic clock).
     pub intake_at: Option<f64>,
@@ -1065,6 +1073,8 @@ pub struct TreeState {
     pub side_cards: Vec<Value>,
     pub said_first: String,
     pub said_first_cards: Vec<Value>,
+    /// ORCH-820: the turn's `picking_up`, told once as the plan event's own member.
+    pub picking_up: String,
     pub start_block: Option<ContextBlock>,
     pub start_image: Option<ModelImage>,
     pub planner_reads: bool,
@@ -1232,6 +1242,8 @@ pub struct Live {
     pub live_lines: BTreeSet<String>,
     /// ORCH-809: tree id -> the sites its calls have reached so far, in order (trail.rs); gone when the tree ends.
     pub sites_reached: HashMap<String, Vec<String>>,
+    /// ORCH-815: request id -> the task its message carries on, from its `chat.send` until its turn decides.
+    pub carry_on: HashMap<String, String>,
     /// supervisor.py `_sleeping` (ORCH-598): tree id -> its worker's sleep or wait while it lasts (steps.rs).
     pub sleeping: HashMap<String, Map<String, Value>>,
     /// supervisor.py:1177 `_pauses`: tree id -> its pause, until resumed (owner_wait.rs).
