@@ -232,6 +232,77 @@ impl MovedFolder {
     }
 }
 
+/// PHN-882 (APP-1197): one thing the owner gave with his message, as the Mac kept it on the message entry (`given`):
+/// a file or folder (`path`, `name`, `file_kind` folder / picture / video / audio / document, `ext`, `size` in bytes,
+/// a folder's `children`, `gone` when it wasn't there at send), or a paste or a web address in his words (`start`,
+/// `end`: UTF-16 offsets into `OwnerWords.text`, end exclusive; a paste's `lines`, an address's `site` and `url`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+pub struct GivenItem {
+    /// `file`, `paste` or `link`.
+    pub kind: String,
+    pub path: Option<String>,
+    pub name: Option<String>,
+    /// The Mac's `is`.
+    pub file_kind: Option<String>,
+    pub ext: Option<String>,
+    pub size: Option<i64>,
+    pub children: Option<i64>,
+    pub gone: bool,
+    pub start: Option<u32>,
+    pub end: Option<u32>,
+    pub lines: Option<u32>,
+    pub site: Option<String>,
+    pub url: Option<String>,
+}
+
+impl GivenItem {
+    /// The items of a message entry's `given`. `text_len` is the length in UTF-16 units of the words the phone shows
+    /// when they are the entry's own `text` unchanged; none (the phone took paste markers out) drops the pastes and
+    /// addresses, whose offsets would point at the wrong words. An item out of the text's bounds is dropped too.
+    pub fn list(v: Option<&Value>, text_len: Option<usize>) -> Vec<GivenItem> {
+        let n = |m: &Map<String, Value>, k: &str| {
+            m.get(k)
+                .and_then(Value::as_u64)
+                .and_then(|x| u32::try_from(x).ok())
+        };
+        v.and_then(Value::as_array)
+            .map(|a| a.as_slice())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(Value::as_object)
+            .filter_map(|m| {
+                let kind = words(m, "kind")?;
+                let item = GivenItem {
+                    path: words(m, "path"),
+                    name: words(m, "name"),
+                    file_kind: words(m, "is"),
+                    ext: words(m, "ext"),
+                    size: m.get("size").and_then(whole),
+                    children: m.get("children").and_then(whole),
+                    gone: b(m, "gone").unwrap_or(false),
+                    start: n(m, "start"),
+                    end: n(m, "end"),
+                    lines: n(m, "lines"),
+                    site: words(m, "site"),
+                    url: words(m, "url"),
+                    kind,
+                };
+                let placed = match (item.start, item.end, text_len) {
+                    (Some(a), Some(z), Some(len)) => a < z && z as usize <= len,
+                    _ => false,
+                };
+                let keep = match item.kind.as_str() {
+                    "file" => item.path.is_some(),
+                    "paste" => placed,
+                    "link" => placed && item.url.is_some(),
+                    _ => false,
+                };
+                keep.then_some(item)
+            })
+            .collect()
+    }
+}
+
 /// A typed card (step 8e) built from FERB's own records: which card is the daemon's `type`.
 #[derive(Debug, Clone, PartialEq, Serialize, Default)]
 pub struct ResultCard {
@@ -340,10 +411,20 @@ pub struct ResultCard {
     /// when FERB's records tie it to exactly one.
     #[serde(skip_serializing)]
     pub part: Option<String>,
+    /// PHN-881 (ORCH-821): a `picture` card's caption and its size in pixels (`w`, `h`); its `id` gives the bytes
+    /// (`Mobile::picture`), `source` where it came from.
+    #[serde(skip_serializing)]
+    pub caption: Option<String>,
+    #[serde(skip_serializing)]
+    pub width: Option<i64>,
+    #[serde(skip_serializing)]
+    pub height: Option<i64>,
 }
 
 /// The card types FERB.app draws (`ResultCard.types`).
-pub const CARD_TYPES: [&str; 12] = [
+pub const CARD_TYPES: [&str; 13] = [
+    // PHN-881: a picture FERB showed (ORCH-821); the Mac's saved chat keeps it (entries.rs CARD_TYPES)
+    "picture",
     "reminder",
     "event",
     "note",
@@ -431,6 +512,9 @@ impl ResultCard {
                 .map(|a| a.iter().filter_map(UsedMemory::read).collect())
                 .unwrap_or_default(),
             part: w("part"),
+            caption: w("caption"),
+            width: m.get("w").and_then(whole),
+            height: m.get("h").and_then(whole),
         };
         let has_nothing = match c.kind_of.as_str() {
             "note" => c.item_id.is_none() || c.text.is_none(),
@@ -444,6 +528,7 @@ impl ResultCard {
             "secret" => c.place.is_none() || c.name.is_none(),
             "moves" => c.folders.is_empty(),
             "used_memory" => c.items.is_empty(),
+            "picture" => c.id.is_none(),
             _ => false,
         };
         (!has_nothing).then_some(c)
@@ -511,6 +596,9 @@ impl ResultCard {
             kept: None,
             items: Vec::new(),
             part: None,
+            caption: None,
+            width: None,
+            height: None,
         })
     }
 

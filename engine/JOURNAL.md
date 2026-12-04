@@ -20664,3 +20664,38 @@ leave out; this part hands it to the phone apps (contract: `~/Desktop/ferb-play-
 `reply.rs` (Carry on goes as `chat.send`'s `carry_on`; an older store upgrades with none) against the fake Mac.
 
 **Unverified.** No phone app reads these yet; not against a real Mac.
+
+## 2026-12-05 · 378 · The phones' data for the redesign, fifth part: e2's question facts, pictures, who answered, what he gave (APP-1192, PHN-879..PHN-883)
+
+**Why.** e2's journal 376 (ORCH-821, GATE-640, GATE-641, APP-1197, APP-1198) put on the wire what FERB's own checks
+are, the pictures FERB shows, who answered a question and what each thing the owner gave is; this part hands it to
+the phone apps (contract: `~/Desktop/ferb-play-lab/contract/e3.md`).
+
+- **A check says what it is (PHN-879, GATE-640).** `StatusQuestion` gains `topic`, `hard`, `destructive`, `thing`
+  (`QuestionThing`: the payment, send, delete or command facts as strings; the Mac's `as` is `run_as`),
+  `progress_labels` (one per answer, "" kept so the index holds) and `pictures` (`ShownPicture`; one without an id
+  is left out). The question entry's saved body has none of them (ferb-supervisor `QuestionBody` keeps only the
+  card's words), so they are on the status's open question only. Held words: the gate sends only the kind, so none.
+  The lock screen's rules are unchanged: FERB's own checks stay wordless with the switch on, and `ActivityAsk` has
+  no picture.
+- **Who answered, why closed (PHN-880, GATE-641).** `QuestionItem.answered_from` (`AnsweredFrom`: device, name,
+  app) from the entry's `answer.from`, written only for a paired phone; `closed_why` from `answer.why`.
+- **A reply's pictures (PHN-881, ORCH-821).** `picture` joins the drawn card types (13; the Mac's saved chat keeps
+  it too), with `caption`, `width`, `height` (`w`, `h`); one with no id is not drawn. `AnswerShown.pictures`
+  lists them under the words, in order: one gallery. `Mobile::picture(id)` is `pictures.get` (mime and bytes; none
+  once the Mac no longer holds it); ferb-link's `PICTURES` refuses it on the shared relay.
+- **What he gave (PHN-882, APP-1197).** `OwnerWords.given` (`GivenItem`; the Mac's `is` is `file_kind`). The
+  paste and link offsets are UTF-16 into the entry's `text`; the phone shows that text with a terminal's paste
+  markers taken out, so when it changed them the pastes and links are dropped (the files stay), as are any out of
+  bounds. FERB.app's saved form has no `given`.
+- **A pasted page (PHN-883, APP-1198).** `Mobile::link_page(url)` is `given.link`: `LinkPage` url, site, read,
+  title and summary, or why. The page's picture is not carried: `given.link` is not in ferb-link's `PICTURES`, so
+  its base64 og:image can cross the shared relay (ORCH-807); the lead has e2 changing its shape (likely an id for
+  `pictures.get`), and the phones get it then.
+- Not carried yet (not built on the Mac): `hint`, `again`, `code_length`, `screen.use`, `cancelled_at`.
+
+**Tests.** ferb-mobile `things.rs` (a check's facts and pictures, held words none, the lock screen; which phone
+answered and why closed; a reply's gallery; what he gave, UTF-16 offsets around an emoji, out of bounds and changed
+words), `remote.rs` (`picture` and `link_page` against the fake Mac, none once gone, refused on the public relay).
+
+**Unverified.** No phone app reads these yet; not against a real Mac.

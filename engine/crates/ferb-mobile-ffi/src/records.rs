@@ -30,7 +30,7 @@ macro_rules! same {
         }
     )*};
 }
-same!(String, bool, i64, i32, u32, u64, f64);
+same!(String, bool, i64, i32, u8, u32, u64, f64);
 
 impl<T: Conv<U>, U> Conv<Option<U>> for Option<T> {
     fn conv(self) -> Option<U> {
@@ -248,6 +248,17 @@ mirror! {
         #[serde(skip_serializing)]
         #[uniffi(default = None)]
         part: Option<String>,
+        /// PHN-881: a `picture` card's caption and size in pixels (its `id` gives the bytes by `Mobile.picture`,
+        /// `source` where it came from: file, page, window or web).
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        caption: Option<String>,
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        width: Option<i64>,
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        height: Option<i64>,
     }
 }
 
@@ -378,6 +389,33 @@ mirror! {
         hidden: Vec<String>,
         sealed: Vec<Sealed>,
         hidden_notice: Option<String>,
+        /// PHN-882: what each thing he gave is: files first, then each paste and web address in `text` (UTF-16
+        /// offsets). Not in the transcript bytes.
+        #[serde(skip_serializing)]
+        #[uniffi(default = [])]
+        given: Vec<GivenItem>,
+    }
+}
+
+mirror! {
+    /// One thing the owner gave with his message (PHN-882, APP-1197): `kind` file, paste or link. A file's `path`,
+    /// `name`, `file_kind` (folder, picture, video, audio, document), `ext`, `size` (bytes), a folder's `children`,
+    /// `gone`; a paste's or address's `start` and `end` (UTF-16 offsets into `OwnerWords.text`, end exclusive), a
+    /// paste's `lines`, an address's `site` and `url`.
+    GivenItem from fm::GivenItem {
+        kind: String,
+        path: Option<String>,
+        name: Option<String>,
+        file_kind: Option<String>,
+        ext: Option<String>,
+        size: Option<i64>,
+        children: Option<i64>,
+        gone: bool,
+        start: Option<u32>,
+        end: Option<u32>,
+        lines: Option<u32>,
+        site: Option<String>,
+        url: Option<String>,
     }
 }
 
@@ -642,6 +680,14 @@ pub struct QuestionItem {
     #[serde(skip_serializing)]
     #[uniffi(default = None)]
     pub answered: Option<String>,
+    /// PHN-880: the paired phone that answered it (none for an answer at the Mac). Not in the transcript bytes.
+    #[serde(skip_serializing)]
+    #[uniffi(default = None)]
+    pub answered_from: Option<AnsweredFrom>,
+    /// PHN-880: code's reason it was closed unanswered (`stopped`: its task was stopped).
+    #[serde(skip_serializing)]
+    #[uniffi(default = None)]
+    pub closed_why: Option<String>,
 }
 
 fn as_json_value<S: serde::Serializer>(text: &str, s: S) -> Result<S::Ok, S::Error> {
@@ -664,6 +710,8 @@ impl Conv<QuestionItem> for ff::QuestionItem {
             row,
             words,
             answered,
+            answered_from,
+            closed_why,
         } = self;
         QuestionItem {
             entry,
@@ -677,6 +725,8 @@ impl Conv<QuestionItem> for ff::QuestionItem {
             row: row.conv(),
             words: words.conv(),
             answered,
+            answered_from: answered_from.conv(),
+            closed_why,
         }
     }
 }
@@ -855,6 +905,80 @@ mirror! {
         /// A question of the temporary chat's task: shown only in the temporary chat, never stored.
         #[uniffi(default = false)]
         temporary: bool,
+        /// PHN-879: the pictures shown on it, FERB's own capture first (`Mobile.picture(id)` gives the bytes).
+        #[uniffi(default = [])]
+        pictures: Vec<ShownPicture>,
+        /// PHN-879: which of FERB's own checks asked it (money, deletion, account_security, sending, terminal,
+        /// certificates, publish, files, browser_page, pair, link, locked, screen, other).
+        #[uniffi(default = None)]
+        topic: Option<String>,
+        /// PHN-879: its Yes is hard to undo (false only for screen and locked).
+        #[uniffi(default = None)]
+        hard: Option<bool>,
+        /// PHN-879: the index of the answer that deletes for good.
+        #[uniffi(default = None)]
+        destructive: Option<u32>,
+        /// PHN-879: the exact thing it is about, as facts.
+        #[uniffi(default = None)]
+        thing: Option<QuestionThing>,
+        /// PHN-879: what each answer is doing once pressed, in the options' order ("Paying", "").
+        #[uniffi(default = [])]
+        progress_labels: Vec<String>,
+    }
+}
+
+mirror! {
+    /// A picture FERB shows the owner, on a question or as a reply's picture card (PHN-879, ORCH-821): its facts;
+    /// `source` is file, page, window or web. The bytes: `Mobile.picture(id)`, never over the shared relay.
+    ShownPicture from ferb_mobile::question::ShownPicture {
+        id: String,
+        source: String,
+        name: Option<String>,
+        path: Option<String>,
+        site: Option<String>,
+        url: Option<String>,
+        app: Option<String>,
+        caption: Option<String>,
+        width: Option<u32>,
+        height: Option<u32>,
+    }
+}
+
+mirror! {
+    /// The exact thing one of FERB's own checks is about (PHN-879, GATE-640): `kind` payment, send, delete or command;
+    /// every value as the card's words say it; none when FERB has no such fact.
+    QuestionThing from ferb_mobile::question::QuestionThing {
+        kind: String,
+        amount: Option<String>,
+        was: Option<String>,
+        payee: Option<String>,
+        site: Option<String>,
+        card: Option<String>,
+        bank: Option<String>,
+        verb: Option<String>,
+        to: Option<String>,
+        place: Option<String>,
+        from: Option<String>,
+        count: Option<String>,
+        items: Option<String>,
+        files: Option<String>,
+        folders: Option<String>,
+        size: Option<String>,
+        paths: Vec<String>,
+        command: Option<String>,
+        app: Option<String>,
+        window: Option<String>,
+        tab: Option<String>,
+        run_as: Option<String>,
+    }
+}
+
+mirror! {
+    /// The paired phone that answered a question (PHN-880, GATE-641): `device` is phone.
+    AnsweredFrom from ferb_mobile::question::AnsweredFrom {
+        device: String,
+        name: Option<String>,
+        app: Option<String>,
     }
 }
 
@@ -1830,6 +1954,29 @@ mirror! {
         at: Option<String>,
         task_id: Option<String>,
         task_name: Option<String>,
+    }
+}
+
+mirror! {
+    /// A picture FERB showed the owner (PHN-881, `pictures.get`): `mime` image/jpeg or image/png, and its bytes.
+    Picture from ferb_mobile::Picture {
+        mime: String,
+        #[serde(skip_serializing)]
+        bytes: Vec<u8>,
+    }
+}
+
+mirror! {
+    /// The page at an address the owner pasted, as the Mac read it (PHN-883, `given.link`): `read` with its own
+    /// `title` and `summary`, or `why` it wasn't (not_an_address, not_https, private_address, one_time, sign_in,
+    /// not_found, not_a_page, too_slow, offline, failed).
+    LinkPage from ferb_mobile::LinkPage {
+        url: String,
+        site: Option<String>,
+        read: bool,
+        title: Option<String>,
+        summary: Option<String>,
+        why: Option<String>,
     }
 }
 

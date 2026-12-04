@@ -912,6 +912,39 @@ fn the_mac_s_rows_carry_their_thing_and_sites_and_a_site_s_icon_is_a_picture() {
     );
 }
 
+/// A picture FERB showed comes by its id while the Mac holds it, never over the shared relay; a pasted address's page
+/// says its own title and summary, or why it wasn't read.
+// decision: PHN-881, PHN-883
+#[test]
+fn a_shown_picture_and_a_pasted_page_come_from_the_mac() {
+    let mac = FakeMac::new("C1");
+    let phone = Phone::new();
+    let m = connected(&phone, &mac, "direct");
+    let p = m.picture("pic-a1").unwrap().unwrap();
+    assert_eq!(
+        (p.mime.as_str(), p.bytes.as_slice()),
+        ("image/png", b"\x89PNG\r\n\x1a\n".as_slice())
+    );
+    assert_eq!(mac.calls_of("pictures.get")[0], json!({"id": "pic-a1"}));
+    // answered or the daemon stopped: no longer held
+    assert_eq!(m.picture("pic-gone").unwrap(), None);
+    assert_eq!(m.picture(" ").unwrap(), None);
+    let page = m
+        .link_page("https://lanternkitchen.example/menus/autumn")
+        .unwrap();
+    assert!(page.read && page.why.is_none());
+    assert_eq!(page.title.as_deref(), Some("Autumn menu"));
+    assert_eq!(page.site.as_deref(), Some("lanternkitchen.example"));
+    let not = m.link_page("https://account.example/inbox").unwrap();
+    assert!(!not.read && not.title.is_none());
+    assert_eq!(not.why.as_deref(), Some("sign_in"));
+    mac.lock().public_relay = true;
+    assert_eq!(
+        m.picture("pic-a1").unwrap_err().code,
+        ErrorCode::NeedsBetterPath
+    );
+}
+
 /// One request read whole: his words, its cards with e1's new facts (a file's size and folder, files moved, a kept
 /// memory's own words, a schedule's days, a receipt's page), its trail and sites; a running row in the list carries its
 /// live line on the Mac's own row (no call per row); one day of History; and a card's Undo goes through the Mac's existing calls, the

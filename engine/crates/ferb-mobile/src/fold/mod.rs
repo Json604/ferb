@@ -72,6 +72,8 @@ pub struct Turn {
     pub answer_entry: Option<String>,
     /// What the owner's message quotes, as the engine kept it (`reply_to` on its entry).
     pub reply_to: Option<ReplyQuote>,
+    /// PHN-882: what each thing he gave is, from the message entry's `given` (none in FERB.app's saved form).
+    pub given: Vec<GivenItem>,
 }
 
 impl Turn {
@@ -316,10 +318,17 @@ impl Archive {
 
 fn message_turn(e: &ChatEntry, created_at: f64) -> Turn {
     let body = &e.body;
+    let said = s(body, "text").unwrap_or_default();
+    let words = without_paste_markers(&said);
+    // decision: PHN-882 — the offsets are into the entry's text; they hold only for words shown unchanged
+    let given = GivenItem::list(
+        body.get("given"),
+        (words == said).then(|| words.encode_utf16().count()),
+    );
     let mut t = Turn::new(
         &e.id,
         created_at,
-        without_paste_markers(&s(body, "text").unwrap_or_default()),
+        words,
         strs(body, "attachments")
             .unwrap_or_default()
             .iter()
@@ -333,6 +342,7 @@ fn message_turn(e: &ChatEntry, created_at: f64) -> Turn {
     }
     t.sealed = Sealed::list(body);
     t.reply_to = body.get("reply_to").and_then(ReplyQuote::read);
+    t.given = given;
     match e.state.as_str() {
         "merged" => {
             t.status = "merged".into();
@@ -553,6 +563,7 @@ fn saved_turn(m: &Map<String, Value>) -> Got<Turn> {
         plan_entry: None,
         answer_entry: None,
         reply_to: None,
+        given: Vec::new(),
     })
 }
 
@@ -751,6 +762,10 @@ pub struct OwnerWords {
     pub hidden: Vec<String>,
     pub sealed: Vec<Sealed>,
     pub hidden_notice: Option<String>,
+    /// PHN-882 (APP-1197): what each thing he gave is (files first, then each paste and address in `text`). Not in
+    /// FERB.app's transcript bytes.
+    #[serde(skip_serializing)]
+    pub given: Vec<GivenItem>,
 }
 
 /// FERB's first bubble.
@@ -992,6 +1007,12 @@ pub struct QuestionItem {
     /// while open. Not in FERB.app's transcript bytes.
     #[serde(skip_serializing)]
     pub answered: Option<String>,
+    /// PHN-880 (GATE-641): the paired phone that answered it (none for an answer at the Mac).
+    #[serde(skip_serializing)]
+    pub answered_from: Option<crate::question::AnsweredFrom>,
+    /// PHN-880 (GATE-641): code's reason it was closed unanswered (`stopped`: its task was stopped).
+    #[serde(skip_serializing)]
+    pub closed_why: Option<String>,
 }
 
 /// A conversation as a phone draws it.
@@ -1187,6 +1208,7 @@ pub fn transcript_of(newest: &[&ChatEntry], utc_offset_s: i32) -> Transcript {
                     hidden: t.hidden_kinds.clone().unwrap_or_default(),
                     sealed: t.sealed.clone().unwrap_or_default(),
                     hidden_notice: t.hidden_notice(),
+                    given: t.given.clone(),
                 });
                 let first = first_reply(t);
                 let first_reply_quote = t.plan_entry.as_deref().and_then(|id| {
@@ -1320,6 +1342,9 @@ pub fn transcript_of(newest: &[&ChatEntry], utc_offset_s: i32) -> Transcript {
                 body: Value::Object(e.body.clone()),
                 words: Some(crate::question::shown(&Value::Object(e.body.clone()))),
                 answered: crate::question::answered(&e.state, &Value::Object(e.body.clone())),
+                // decision: PHN-880
+                answered_from: crate::question::AnsweredFrom::read(&Value::Object(e.body.clone())),
+                closed_why: crate::question::closed_why(&Value::Object(e.body.clone())),
                 shown: e.open.then(|| {
                     if placed.is_some() {
                         "card_row"
