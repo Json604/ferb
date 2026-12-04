@@ -3,6 +3,10 @@
 
 // ---- ends of a task's run (L11) ----
 pub const STOPPED_BY_YOU: &str = "stopped by you";
+/// A task's stop words when the global stop ended it (control.rs `cancel_all`).
+pub const FERB_STOPPED: &str = "FERB was stopped";
+/// What leads a request in parts' headline when code's stop ended it (card.rs), before the stop's words.
+pub const COULD_NOT_FINISH: &str = "I couldn't finish that: ";
 /// ORCH-682, ORCH-683 (not Python's: it ended this run "stopped by you"): a running task the owner's follow-up starts
 /// again (the planner's retry: a new plan, a changed identity) ends its run in flight with this reason, never as the
 /// owner's stop; the task carries on in the same records at once.

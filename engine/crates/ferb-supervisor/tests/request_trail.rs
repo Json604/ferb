@@ -9,7 +9,7 @@ mod support_control;
 use std::sync::Arc;
 
 use ferb_clock::schedules::Rule;
-use ferb_gateway::questions::{Approval, Approvals, ResolveError};
+use ferb_gateway::questions::{Approval, Approvals, Asker, ResolveError};
 use ferb_orchestrator::models::{Plan, Step};
 use ferb_orchestrator::ports::BoxFuture;
 use ferb_rpc::auth::RunGrant;
@@ -23,7 +23,8 @@ struct Fresh(std::sync::Mutex<Approvals>);
 
 impl ChatGateway for Fresh {
     fn pending(&self) -> Vec<Approval> {
-        Vec::new()
+        let all = self.0.lock().unwrap();
+        all.pending().into_iter().cloned().collect()
     }
     fn approval(&self, id: &str) -> Option<Approval> {
         self.0.lock().unwrap().get(id).cloned()
@@ -59,11 +60,14 @@ impl ChatGateway for Fresh {
 }
 
 fn rpc(w: &support_control::World) -> Arc<ChatRpc> {
+    rpc_asking(w, Approvals::new(|| "ap-a00000000001".to_string()))
+}
+
+/// The RPC with these questions open at the gateway.
+fn rpc_asking(w: &support_control::World, open: Approvals) -> Arc<ChatRpc> {
     ChatRpc::new(ChatDeps {
         supervisor: w.sup.clone(),
-        gateway: Arc::new(Fresh(std::sync::Mutex::new(Approvals::new(|| {
-            "ap-a00000000001".to_string()
-        })))),
+        gateway: Arc::new(Fresh(std::sync::Mutex::new(open))),
         persona: None,
         prepare_persona: Arc::new(|| {}),
         notices: Some(Arc::new(Vec::new)),
@@ -240,23 +244,43 @@ fn one_request_s_trail_is_its_steps_with_their_sites_and_its_sites_with_their_ca
     assert!(!first.contains_key("trail") && !first.contains_key("cards"));
 }
 
-// decision: ORCH-811
+// decision: ORCH-811, ORCH-829
 #[test]
 fn a_stopped_request_s_row_says_who_stopped_it_and_a_request_with_no_plan_is_one_trail_row() {
     let w = support_control::world("plain_reply");
     {
         let db = w.db.lock().unwrap();
+        // as FERB records each end: the stop's words are the outcome's summary; FERB's own stop reads failed
         ended(
             &db,
             "st",
             "cancelled",
-            json!({"stop_reason": "stopped by you"}),
+            json!({"summary": "stopped by you", "stop_reason": ""}),
         );
         ended(
             &db,
             "fs",
+            "failed",
+            json!({"summary": "FERB was stopped", "stop_reason": ""}),
+        );
+        // a request in parts that he stopped, one FERB's stop ended, and one that ended on his No
+        ended(
+            &db,
+            "sp",
             "cancelled",
-            json!({"stop_reason": "FERB was stopped"}),
+            json!({"summary": "Stopped, as you asked.", "stop_reason": ""}),
+        );
+        ended(
+            &db,
+            "fp",
+            "failed",
+            json!({"summary": "I couldn't finish that: FERB was stopped", "stop_reason": ""}),
+        );
+        ended(
+            &db,
+            "no",
+            "cancelled",
+            json!({"summary": "You said no, so I didn't do it.", "stop_reason": ""}),
         );
         let (i, o) = read("tablemap.example", "Tables near you · TableMap");
         call(&db, 1, "st.worker", i, o, None);
@@ -275,9 +299,16 @@ fn a_stopped_request_s_row_says_who_stopped_it_and_a_request_with_no_plan_is_one
                 "sites": ["tablemap.example"]}])
     );
     assert_eq!(
-        row("fs")["stopped"],
-        json!({"by": "ferb", "why": "FERB was stopped"})
+        mine["stopped"],
+        json!({"by": "you", "why": "stopped by you"})
     );
+    let ferb = json!({"by": "ferb", "why": "FERB was stopped"});
+    assert_eq!(row("fs")["stopped"], ferb);
+    // FERB's stop reads failed, and its trail still ends stopped
+    assert_eq!(row("fs")["trail"][0]["state"], "stopped");
+    assert_eq!(row("sp")["stopped"]["by"], "you");
+    assert_eq!(row("fp")["stopped"], ferb);
+    assert!(row("no").get("stopped").is_none());
 }
 
 // decision: ORCH-809
@@ -361,6 +392,102 @@ fn one_day_of_history_is_the_requests_whose_chat_began_that_day() {
 }
 
 // What a result's cards say from FERB's own records (ORCH-812): pure functions on invented data.
+
+// decision: ORCH-828, ORCH-829
+#[test]
+fn a_day_s_rows_say_how_each_request_stands() {
+    // a recorded request the owner stopped part-way (FERB keeps it for its chat), and three invented ones
+    let name = "stop_by_task_stop";
+    let stopped = "id-000021";
+    let mut w = support_control::world(name);
+    let _ = support_control::run(&mut w, name);
+    let day = "2025-12-02";
+    {
+        let db = w.db.lock().unwrap();
+        ended(&db, "f", "failed", json!({"fix": {"kind": "retry"}}));
+        ended(&db, "q", "running", json!({}));
+        ended(&db, "d", "done", json!({}));
+        let c = db.conn();
+        c.execute(
+            "INSERT INTO chat_streams (conversation_id, epoch, last_seq, last_pos, low_pos) VALUES ('c', 'e', 9, 9, 0)",
+            [],
+        )
+        .unwrap();
+        for (n, task) in [stopped, "f", "q", "d"].into_iter().enumerate() {
+            c.execute(
+                "INSERT INTO chat_entries (id, conversation_id, pos, seq, rev, kind, state, open, request_id, task_id, \
+                 created_at, updated_at, day, body_json, deleted) VALUES (?1, 'c', ?2, ?2, 1, 'message', 'sent', 0, ?3, \
+                 ?4, '2025-12-02T09:00:00+00:00', '2025-12-02T09:00:00+00:00', ?5, '{}', 0)",
+                rusqlite::params![format!("e{n}"), n as i64 + 1, format!("r-{task}"), task, day],
+            )
+            .unwrap();
+        }
+    }
+    // FERB is waiting on him for one of them; the question's first line is what the row says
+    let mut open = Approvals::new(|| "ap-a00000000001".to_string());
+    open.question(
+        &Asker {
+            capability: "payment.pay",
+            task_id: "q.worker",
+            request_id: "r-q",
+        },
+        "Pay Northgrid $84.20?\nThe page shows this amount.",
+        &[],
+        None,
+    );
+    let rpc = rpc_asking(&w, open);
+    let listed = rpc
+        .tasks_list(json!({"day": day, "cards": true}).as_object().unwrap())
+        .unwrap();
+    let rows = listed["tasks"].as_array().unwrap().clone();
+    assert_eq!(rows.len(), 4, "{rows:?}");
+    let row = |id: &str| {
+        rows.iter()
+            .find(|r| r["task_id"] == id)
+            .unwrap_or_else(|| panic!("{id} in {rows:?}"))
+            .clone()
+    };
+    let has = |id: &str| -> Vec<&str> {
+        ["fix", "stopped", "can_carry_on", "paused", "asks"]
+            .into_iter()
+            .filter(|k| row(id).get(*k).is_some())
+            .collect()
+    };
+    // stopped by him and still kept: who stopped it, and that it can be carried on
+    assert_eq!(has(stopped), ["stopped", "can_carry_on"]);
+    // the recorded stop is read as his (ORCH-829): its outcome has the stop's words as its summary
+    assert_eq!(
+        row(stopped)["stopped"],
+        json!({"by": "you", "why": "stopped by you"})
+    );
+    assert_eq!(row(stopped)["can_carry_on"], true);
+    // failed: its own fix, and nothing to carry on
+    assert_eq!(has("f"), ["fix"]);
+    assert_eq!(row("f")["fix"], json!({"kind": "retry"}));
+    // waiting on him: the open question, by the id that answers it
+    assert_eq!(has("q"), ["asks"]);
+    assert_eq!(
+        row("q")["asks"],
+        json!({"approval_id": "ap-a00000000001", "summary": "Pay Northgrid $84.20?"})
+    );
+    // done: none of them
+    assert_eq!(has("d"), Vec::<&str>::new());
+    // the request's own page says the same
+    let page = rpc
+        .tasks_list(json!({"task_id": "q"}).as_object().unwrap())
+        .unwrap()["tasks"][0]
+        .clone();
+    assert_eq!(page["asks"], row("q")["asks"]);
+    // the plain list (the Tasks page) is as it was: no question is looked up for it
+    let plain = rpc
+        .tasks_list(json!({"cards": true}).as_object().unwrap())
+        .unwrap();
+    assert!(plain["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|r| r.get("asks").is_none() && r.get("stopped").is_none()));
+}
 
 fn mv(from: &str, to: &str) -> (String, String) {
     (from.to_string(), to.to_string())

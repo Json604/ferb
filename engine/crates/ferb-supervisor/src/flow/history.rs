@@ -180,6 +180,30 @@ pub fn thing(cards: &[Value]) -> Value {
     json!({"kind": "brief"})
 }
 
+/// decision: ORCH-829 — who stopped a request, from its recorded outcome: the stop's own words are the outcome's
+/// `summary` (code writes them, tree.rs and card.rs), never its `stop_reason` (a check's reason). The owner's stop
+/// ends a request cancelled ("stopped by you"; a request in parts: "Stopped, as you asked."); FERB's global stop
+/// ends it failed ("FERB was stopped"; in parts behind "I couldn't finish that: "). `(by, why)`; None for any
+/// other end (a No, a restart with his change, a failure).
+pub fn stopped(status: &str, outcome: &Map<String, Value>) -> Option<(&'static str, &'static str)> {
+    use crate::words::{FERB_STOPPED, STOPPED_BY_YOU};
+    let summary = outcome.get("summary").and_then(Value::as_str).unwrap_or("");
+    match status {
+        "cancelled"
+            if summary == STOPPED_BY_YOU || summary == ferb_orchestrator::answer_marks::STOPPED =>
+        {
+            Some(("you", STOPPED_BY_YOU))
+        }
+        "failed"
+            if summary == FERB_STOPPED
+                || summary.strip_prefix(crate::words::COULD_NOT_FINISH) == Some(FERB_STOPPED) =>
+        {
+            Some(("ferb", FERB_STOPPED))
+        }
+        _ => None,
+    }
+}
+
 /// What a tile adds to a row (`tasks.list {cards: true}`, `tasks.search`): its sites and its thing.
 pub fn tile(row: &mut Map<String, Value>, r: &Map<String, Value>) {
     let cards = cards(r);

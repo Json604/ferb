@@ -21,8 +21,6 @@ pub const CARRY_ON_ENDED: &str =
     "That request wasn't stopped part-way, so there is nothing to carry on.";
 /// The stored ends a request is carried on from: stopped, or done with parts left.
 pub const CARRIES_ON: [&str; 2] = ["cancelled", "done_with_gaps"];
-/// A task's stop reason when the global stop ended it (control.rs `cancel_all`).
-const GLOBAL_STOP: &str = "FERB was stopped";
 
 impl Inner {
     /// decision: ORCH-815 — whether FERB can carry this request on now: it is not running or restarting, FERB still
@@ -103,8 +101,8 @@ impl Inner {
     }
 
     /// decision: ORCH-816 — what `ping` adds while FERB is stopped: when the stop was engaged (the newest
-    /// `stop.engaged` journal row) and how many requests it ended (root tasks cancelled with the global stop's reason
-    /// since the stop before it was lifted). Empty when no stop is on record.
+    /// `stop.engaged` journal row) and how many requests it ended (root tasks that failed with the global stop's words as
+    /// their outcome's summary, ORCH-829, since the stop before it was lifted). Empty when no stop is on record.
     pub fn stop_facts(&self) -> Map<String, Value> {
         let db = self.db();
         let newest = |kind: &str| -> Option<String> {
@@ -124,9 +122,17 @@ impl Inner {
         let ended: i64 = db
             .conn()
             .query_row(
-                "SELECT COUNT(*) FROM tasks WHERE parent_id IS NULL AND status = 'cancelled' AND updated_at >= ?1 \
-                 AND json_valid(outcome_json) AND json_extract(outcome_json, '$.stop_reason') = ?2",
-                rusqlite::params![since, GLOBAL_STOP],
+                "SELECT COUNT(*) FROM tasks WHERE parent_id IS NULL AND status = 'failed' AND updated_at >= ?1 \
+                 AND json_valid(outcome_json) AND json_extract(outcome_json, '$.summary') IN (?2, ?3)",
+                rusqlite::params![
+                    since,
+                    crate::words::FERB_STOPPED,
+                    format!(
+                        "{}{}",
+                        crate::words::COULD_NOT_FINISH,
+                        crate::words::FERB_STOPPED
+                    )
+                ],
                 |r| r.get(0),
             )
             .unwrap_or(0);

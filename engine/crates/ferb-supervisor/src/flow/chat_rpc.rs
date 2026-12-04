@@ -448,6 +448,12 @@ impl ChatRpc {
                 .cards_of(&ids)
                 .map_err(|e| HandlerError::fault("OperationalError", e.to_string()))?;
         }
+        // decision: ORCH-828 — the questions open now, with the requests' trees each belongs to: read once
+        let open = if one.is_some() || day.is_some() {
+            self.open_questions()
+        } else {
+            Vec::new()
+        };
         let mut out = Vec::new();
         for r in rows.iter().take(limit as usize) {
             let mut r = r.clone();
@@ -459,8 +465,12 @@ impl ChatRpc {
                 r.insert("cards_json".into(), Value::String(c.clone()));
             }
             let mut row = self.task_row(&r, cards);
+            if one.is_none() && day.is_some() {
+                self.stands(&mut row, &r, &open);
+            }
             if one.is_some() {
                 self.request_in_full(&mut row, &r)?;
+                self.stands(&mut row, &r, &open);
                 // decision: ORCH-808 — the request's trail, when its page or its slip's foot asks
                 if matches!(params.get("trail"), Some(Value::Bool(true))) {
                     let id = row
@@ -478,7 +488,14 @@ impl ChatRpc {
                         .and_then(Value::as_str)
                         .unwrap_or("")
                         .to_string();
-                    row.extend(inner.trail_of(&id, &status, &name));
+                    // ORCH-829: the trail ends "stopped" for FERB's stop too (its status reads failed)
+                    let stopped = super::history::stopped(&status, &super::history::outcome(&r));
+                    let status = if stopped.is_some() {
+                        "cancelled"
+                    } else {
+                        status.as_str()
+                    };
+                    row.extend(inner.trail_of(&id, status, &name));
                 }
             }
             out.push(Value::Object(row));
@@ -536,34 +553,68 @@ impl ChatRpc {
         if parts.len() > 1 {
             row.insert("parts".into(), Value::Array(parts));
         }
-        // decision: ORCH-811 — the page draws the result as the chat does: its cards, a failed request's fix, who
-        // stopped it and why, and why a paused one waits (all as recorded, already redacted)
+        // decision: ORCH-811 — the page draws the result as the chat does: its cards (how it stands is `stands`)
         let cards = super::history::cards(r);
         if !cards.is_empty() {
             row.insert("cards".into(), Value::Array(cards));
         }
+        Ok(())
+    }
+
+    /// The questions FERB is waiting on the owner for now, oldest first, each with the trees of its request.
+    fn open_questions(&self) -> Vec<(BTreeSet<String>, Approval)> {
+        let inner = self.sup().inner();
+        self.deps
+            .gateway
+            .pending()
+            .into_iter()
+            .map(|ap| {
+                let now = inner.now_iso();
+                let trees = {
+                    let db = inner.db();
+                    let tree = ferb_orchestrator::tree::TaskTree::new(
+                        Some(&db),
+                        Box::new(move || now.clone()),
+                    );
+                    let trees = tree.trees_of_request(&ap.request_id).unwrap_or_default();
+                    trees
+                };
+                (trees, ap)
+            })
+            .collect()
+    }
+
+    /// How a request stands, on its page's row and on each row of a day of History (`tasks.list {task_id}` and
+    /// `{day}`), each member only when it is true: a failed request's `fix`, who `stopped` it and why, whether it
+    /// can be carried on, why a `paused` one waits (ORCH-811, ORCH-815: all as recorded, already redacted), and the
+    /// question it `asks` him now.
+    ///
+    /// decision: ORCH-828
+    fn stands(
+        &self,
+        row: &mut Map<String, Value>,
+        r: &Map<String, Value>,
+        open: &[(BTreeSet<String>, Approval)],
+    ) {
+        let inner = self.sup().inner();
+        let id = r
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let outcome = super::history::outcome(r);
         if let Some(fix) = outcome.get("fix").filter(|f| f.is_object()) {
             row.insert("fix".into(), fix.clone());
         }
-        // decision: ORCH-815 — whether the page may offer to carry it on
-        if inner.can_carry_on(&id, None).is_ok() {
+        let status = r.get("status").and_then(Value::as_str).unwrap_or("");
+        // decision: ORCH-815 — whether the page may offer to carry it on (only a request that ended part-way can:
+        // the others are not looked up)
+        if super::carry_on::CARRIES_ON.contains(&status) && inner.can_carry_on(&id, None).is_ok() {
             row.insert("can_carry_on".into(), json!(true));
         }
-        let status = r.get("status").and_then(Value::as_str).unwrap_or("");
-        if status == "cancelled" {
-            let why = outcome
-                .get("stop_reason")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let by = if why == crate::words::STOPPED_BY_YOU {
-                "you"
-            } else {
-                "ferb"
-            };
-            row.insert(
-                "stopped".into(),
-                json!({"by": by, "why": inner.redact_text(why)}),
-            );
+        // decision: ORCH-829 — who stopped it, from the outcome's own stop words
+        if let Some((by, why)) = super::history::stopped(status, &outcome) {
+            row.insert("stopped".into(), json!({"by": by, "why": why}));
         }
         let paused = inner.live().pauses.get(&id).cloned();
         if let Some(wait) = paused {
@@ -572,7 +623,23 @@ impl ChatRpc {
                 json!({"why": inner.redact_text(&wait.question)}),
             );
         }
-        Ok(())
+        // the oldest open question of this request: its tree's own when the request has several trees
+        let part = format!("{id}.");
+        let asks = open.iter().find(|(trees, ap)| {
+            trees.contains(&id)
+                && (trees.len() == 1 || ap.task_id == id || ap.task_id.starts_with(&part))
+        });
+        if let Some((_, ap)) = asks {
+            let line = if ap.summary.is_empty() {
+                ap.reason.lines().next().unwrap_or("")
+            } else {
+                ap.summary.as_str()
+            };
+            row.insert(
+                "asks".into(),
+                json!({"approval_id": ap.id, "summary": inner.redact_text(line)}),
+            );
+        }
     }
 
     /// One `tasks.list` row of a `TaskResults::page` row; with `tile`, its sites and thing (APP-1183).
