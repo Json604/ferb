@@ -1371,6 +1371,7 @@ impl Run {
             shown: s(&kw, "shown"),
             field: s(&kw, "field"),
             kind: s(&kw, "kind"),
+            boxes: kw.get("boxes").and_then(Value::as_u64).map(|n| n as usize),
         };
         let target = s(step, "target").or_else(|| s(step, "origin")).unwrap();
         let secret = step["do"] == "ask_secret";
@@ -3480,4 +3481,61 @@ fn an_answer_says_whether_it_was_given_at_the_mac_or_from_a_named_phone() {
     assert_eq!(all.len(), 2);
     assert_eq!(all[0].from, Some(phone));
     assert_eq!(all[1].from, Some(json!({"device": "mac"})));
+}
+
+/// GATE-642: a task's typed question carries the task's own hint on what a good answer covers (a question with
+/// options carries none); a code the call named box by box says how many characters it has; and a hidden question
+/// asked again after the page refused the last value says so as a fact, with the page's own new words and never the
+/// value. All beside the question's words, which stay as they were.
+// decision: GATE-642
+#[test]
+fn a_question_says_its_hint_how_long_a_code_is_and_that_the_page_refused_the_last_one() {
+    let sc = json!({"name": "hint", "tool_schemas": {},
+        "requests": [{"id": "req-1", "words": "book a table"}], "tasks": [{"id": "task-1"}]});
+    let rt = rt();
+    let root = root();
+    let mut r = build(&sc, &root);
+    setup(&mut r, &sc);
+    const HINT: &str = "Allergies, a high chair, a quiet corner";
+    let typed = rt.block_on(r.call(&json!({"do": "call", "tool": "owner.ask",
+        "arguments": {"question": "Anything the restaurant should know?", "hint": HINT},
+        "answers": [{"text": "a high chair"}]})));
+    assert_eq!(typed["asked"].as_array().unwrap().len(), 1, "{typed}");
+    rt.block_on(r.call(&json!({"do": "call", "tool": "owner.ask",
+        "arguments": {"question": "Which time?", "options": ["7:30", "8:00"], "hint": "either"},
+        "answers": [{"pick": 1}]})));
+    rt.block_on(r.step(
+        &json!({"do": "ask_secret", "target": "https://bank.example",
+        "kw": {"boxes": 6}, "answers": [{"text": "invented-code"}]}),
+    ));
+    let full = r.asked_full.lock().unwrap().clone();
+    assert_eq!(full.len(), 3, "{full:?}");
+    assert_eq!(full[0]["hint"], HINT, "{}", full[0]);
+    assert!(full[1].get("hint").is_none(), "{}", full[1]);
+    assert_eq!(full[2]["code_length"], 6, "{}", full[2]);
+    assert!(full[2].get("again").is_none(), "{}", full[2]);
+    assert!(full[2].get("hint").is_none(), "{}", full[2]);
+
+    // the recorded refused fill: the question asked after it says what the page did
+    let sc = recorded("hidden_secret_after_a_refused_fill");
+    let root = self::root();
+    let mut r = build(&sc, &root);
+    setup(&mut r, &sc);
+    for step in &sc["steps"].as_array().unwrap()[..5] {
+        rt.block_on(r.step(step));
+    }
+    let full = r.asked_full.lock().unwrap().clone();
+    assert_eq!(full.len(), 1, "{full:?}");
+    assert_eq!(
+        full[0]["again"],
+        json!({"what": "password", "refused": "Wrong password."}),
+        "{}",
+        full[0]
+    );
+    assert!(full[0].get("code_length").is_none(), "{}", full[0]);
+    assert!(
+        !full[0].to_string().contains("hidden-canary"),
+        "{}",
+        full[0]
+    );
 }

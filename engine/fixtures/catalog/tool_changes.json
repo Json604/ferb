@@ -154,6 +154,13 @@
       "part": "input_schema",
       "old": "{\"properties\": {\"why\": {",
       "new": "{\"properties\": {\"installed\": {\"default\": false, \"description\": \"true also lists every app installed on the Mac (name and bundle id)\", \"title\": \"Installed\", \"type\": \"boolean\"}, \"why\": {"
+    },
+    {
+      "decision": "GATE-642",
+      "tool": "owner.ask",
+      "part": "input_schema",
+      "old": "\"title\": \"Options\", \"type\": \"array\"}, \"retry_action\": {",
+      "new": "\"title\": \"Options\", \"type\": \"array\"}, \"hint\": {\"default\": \"\", \"description\": \"Only for a question the owner answers by typing (no options): a few words on what a good answer covers, shown under the question\", \"title\": \"Hint\", \"type\": \"string\"}, \"retry_action\": {"
     }
   ]
 }
