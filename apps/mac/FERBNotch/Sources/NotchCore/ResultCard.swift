@@ -83,7 +83,7 @@ public struct ResultCard: Codable, Equatable {
 
     public static let types: Set<String> = ["reminder", "event", "note", "payment", "send", "link", "file", "page",
                                             "schedules", "secret", "booking", "refund", "moves", "comparison", "list",
-                                            "call", "draft"]
+                                            "call", "draft", "picture"]
 
     private enum CodingKeys: String, CodingKey {
         case type, line, title, due, repeatRule, nextRun, scheduleID, until, kind, id, what, when, watch, started
@@ -203,6 +203,7 @@ public struct ResultCard: Codable, Equatable {
     public var fileURL: URL? { path.map { URL(fileURLWithPath: $0) } }
     /// A file card for a picture or a video FERB brought in (e1 4b: its `kind`, else by its name).
     public var isPictureFile: Bool {
+        if type == "picture" { return true }        // a picture FERB showed him (e2 §1: its bytes by `id`)
         guard type == "file" else { return false }
         if let kind { return kind == "picture" || kind == "video" }
         return false
@@ -271,7 +272,8 @@ public enum CardLayout {
                         "call", "draft"].contains($0.type) }
     }
     public static func links(_ cards: [ResultCard]) -> [ResultCard] { cards.filter { $0.type == "link" } }
-    public static func files(_ cards: [ResultCard]) -> [ResultCard] { cards.filter { $0.type == "file" } }
+    /// Files FERB made or brought in, and the pictures it showed him (`picture`, e2 §1), drawn together after the cards.
+    public static func files(_ cards: [ResultCard]) -> [ResultCard] { cards.filter { ["file", "picture"].contains($0.type) } }
     /// Buttons that open a page of FERB's window (step 12c).
     public static func pages(_ cards: [ResultCard]) -> [ResultCard] { cards.filter { $0.type == "page" } }
 

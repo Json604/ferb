@@ -340,10 +340,18 @@ final class QuestionShotsTests: XCTestCase {
         ask(m, ["approval_id": "q-screen", "kind": "owner_question", "capability": "ferb.confirm", "task_id": "T3",
                 "title": "Check before FERB goes on", "reason": "Your Mac is locked. Do this in Mail when you’re back?",
                 "summary": "Your Mac is locked. Do this in Mail when you’re back?", "options": ["Yes", "No"]])
+        // who answered is on the question's entry, which comes after `approval.resolved` (e2 §3.2)
         m.receiveBusEvent(["topic": "approval.resolved",
                            "data": ["approval_id": "q-screen", "state": "granted", "answer": "option",
-                                    "choice": "Do it when I’m back",
-                                    "from": ["device": "phone", "name": "Sam’s iPhone", "kind": "iphone"]]])
+                                    "choice": "Do it when I’m back"]])
+        let entry = try XCTUnwrap(ChatEntry(["id": "q-entry", "kind": "question", "pos": 9, "rev": 2, "state": "answered",
+                                             "open": false, "approval_id": "q-screen", "task_id": "T3",
+                                             "body": ["kind": "owner_question", "secret": false,
+                                                      "answer": ["state": "granted", "how": "option",
+                                                                 "choice": "Do it when I’m back",
+                                                                 "from": ["device": "phone", "name": "Sam’s iPhone",
+                                                                          "app": "ios"]]]]))
+        m.applyEntry(entry)
         try open(m, "re.ask.screen--answered-on-your-phone")
     }
 

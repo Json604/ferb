@@ -5499,3 +5499,15 @@ rule = "Narrows APP-739 for APP-1199. A file drag still un-rests the pill, a dro
 why = "APP-1199 (owner): a held drag no longer opens the notch's chat, and in the sticky window a held drag still opens it. APP-739's spring stays only where that decision keeps it."
 paths = ["apps/mac/FERBNotch/Sources/FERBNotch/NotchFileDrop.swift", "apps/mac/FERBNotch/Sources/FERBNotch/PanelCoordinator.swift"]
 evidence = "FileDropTests testTheSpringOpenedChatWaitsForThePointerToLeaveAndFoldsWhenTheDragEnds and testAHeldDragOpensNothingInTheNotchAndTheDropOpensTheChat (agent given2's, on rust 411106b7)."
+
+[APP-1201]
+title = "The Mac composer keeps its paperclip, though the redesign's composer draws none"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "nah is ok too"
+words_source = "Owner in the build session, answering the lead: the redesign draws no paperclip, but on the Mac it is the only always-visible file picker; kept it; want it gone to match the lab?"
+rule = "For APP-1192 and APP-1161. The Mac composer keeps its paperclip button that opens the file picker (NotchModel.chooseFiles), in every state the field shows, although the redesign lab's composers (FerbKit Composer, ThingComposer) draw none."
+why = "It is the only always-visible way to pick files on the Mac; removing it to match the lab would take a working feature away."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ChatBody.swift"]
+untestable = "Whether a button is drawn is the owner's eye on the composer (APP-567); the picker itself is AppKit's open panel."

@@ -202,9 +202,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             actions.notch = coordinator.model                 // the window's sidebar foot says what FERB is doing
             let store = FERBWindowStore(rpc: coordinator.model.rpc)
             SiteIcons.shared.loader = FERBWindowStore.siteIcon(coordinator.model.rpc)   // APP-1183: the sites' own icons
-            // a pasted link's page, read by the daemon through FERB's proxy (re.given.paste; e2's `link.read`)
+            // a pasted link's page, read by the daemon through FERB's proxy (re.given.paste; e2 §2.2 `given.link`)
             let linkRPC = coordinator.model.rpc
-            GivenLinkPages.shared.reader = { url in try? await linkRPC.call("link.read", params: ["url": url]) }
+            GivenLinkPages.shared.reader = { url in try? await linkRPC.call("given.link", params: ["url": url]) }
+            // a picture FERB showed him, by id (e2 §1 `pictures.get`)
+            ShownPictures.shared.fetch = { id in try? await linkRPC.call("pictures.get", params: ["id": id]) }
             store.memoryReview = coordinator.model.memoryReview          // MEM-460: one review, chat and Memory page
             store.carryOnRequest = { [weak model = coordinator.model] task, words in model?.carryOn(taskID: task, words: words) }
             let settingsModels = SettingsModels(store: store, actions: actions)
