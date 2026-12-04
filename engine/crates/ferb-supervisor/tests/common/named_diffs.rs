@@ -18,9 +18,17 @@ use serde_json::Value;
 /// GATE-640, ORCH-814 (a deliberate difference, journal 371): a question (an object with an `approval_id`) carries the
 /// facts the redesign's cards draw (`ferb_gateway::questions::LAB_KEYS`); the recordings have none, so they are taken
 /// out the same way.
+///
+/// APP-1195, GATE-641 (deliberate differences, journal 371): the frame a message's entry is made from and the entry's
+/// body say what he gave (`given`), and an answered question's record and entry say why code closed it (`why`:
+/// "stopped") and the phone an answer came from (`from`); the recordings and the engine's own goldens written before
+/// have none, so they are taken out the same way. The stream's own ack never has `given` (reply_to.rs asserts it).
 // decision: APP-1159, APP-1165
 pub fn app_1159_text(text: &str) -> String {
-    if !text.contains("checklist") && !text.contains("fix") && !text.contains("approval_id") {
+    if !["checklist", "fix", "approval_id", "\"given\"", "\"how\""]
+        .iter()
+        .any(|k| text.contains(k))
+    {
         return text.to_string();
     }
     match serde_json::from_str::<Value>(text) {
@@ -45,6 +53,15 @@ pub fn app_1159_entry(entry: &mut Value) {
     if let Some(body) = entry.get_mut("body").and_then(Value::as_object_mut) {
         if body.get("fix").is_some_and(offered_fix) {
             body.remove("fix");
+        }
+        // decision: APP-1195 — what he gave as facts, in the message's entry only (journal 371): not in the goldens
+        if body.get("given").is_some_and(Value::is_array) {
+            body.shift_remove("given");
+        }
+        // decision: GATE-641 — a closed question says why code closed it and the phone an answer came from
+        if let Some(answer) = body.get_mut("answer").and_then(Value::as_object_mut) {
+            answer.shift_remove("why");
+            answer.shift_remove("from");
         }
     }
     if let Some(c) = entry
@@ -76,6 +93,21 @@ pub fn app_1159(v: &Value) -> Value {
                 .filter(|(k, _)| {
                     !(m.contains_key("approval_id")
                         && ferb_gateway::questions::LAB_KEYS.contains(&k.as_str()))
+                })
+                // decision: APP-1195 — what he gave, on the frame the message's entry is made from and in its body
+                .filter(|(k, x)| {
+                    !(k.as_str() == "given"
+                        && x.is_array()
+                        && (m.get("type").is_some_and(|t| t == "ack")
+                            || m.contains_key("attachments")))
+                })
+                // decision: GATE-641 — why code closed a question and the phone an answer came from, on the
+                // answered record and the entry's answer
+                .filter(|(k, x)| {
+                    !(m.contains_key("state")
+                        && (m.contains_key("approval_id") || m.contains_key("how"))
+                        && ((k.as_str() == "why" && *x == "stopped")
+                            || (k.as_str() == "from" && x.get("device").is_some())))
                 })
                 .map(|(k, x)| (k.clone(), app_1159(x)))
                 .collect(),
@@ -109,6 +141,39 @@ pub fn without_step_answers(parts: &Value, taken: &mut Vec<String>) -> Value {
     });
     taken.extend(block.iter().map(s));
     Value::Array(rest)
+}
+
+/// GATE-641 (a deliberate difference, journal 371): the journal's `question.answered` row says the phone an answer
+/// came from (`from`) and why code closed a question (`why`); Python's row had neither. The written row is compared
+/// without them when the recorded row has none.
+// decision: GATE-641
+pub fn answered_how(cols: &[String], python: &[Value], rust: &mut [Value]) {
+    let (Some(k), Some(d)) = (
+        cols.iter().position(|c| c == "kind"),
+        cols.iter().position(|c| c == "data_json"),
+    ) else {
+        return;
+    };
+    if rust[k] != "question.answered" || python[k] != "question.answered" {
+        return;
+    }
+    let (Some(want), Some(got)) = (python[d].as_str(), rust[d].as_str()) else {
+        return;
+    };
+    let Ok(Value::Object(mut row)) = serde_json::from_str::<Value>(got) else {
+        return;
+    };
+    for key in ["from", "why"] {
+        if !want.contains(&format!("\"{key}\"")) {
+            row.shift_remove(key);
+        }
+    }
+    let out = Value::Object(row);
+    rust[d] = Value::String(if got.is_ascii() {
+        ferb_py::json::dumps(&out)
+    } else {
+        ferb_py::json::dumps_utf8(&out)
+    });
 }
 
 /// RUN-465 (fixed against Python): a worker run the owner's pause cut is recorded as paused ("paused by you",
@@ -278,6 +343,9 @@ pub fn named_rows(
     };
     let mut rust = rust.to_vec();
     for (a, b) in python.iter_mut().zip(rust.iter_mut()) {
+        if table == "journal" {
+            answered_how(cols, a, b);
+        }
         paused_run(table, cols, a, b);
         if table == "spans" {
             recheck_scopes(cols, a, b);
