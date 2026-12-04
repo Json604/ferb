@@ -876,7 +876,7 @@ public enum PhoneWords {
     // decision: APP-1142
     public static let stopRelayTitle = "Stop using your relay?"
     /// The settings lab's words (settings.phone: Stop using relay asks), then APP-1142's fact that the link is not kept.
-    public static let stopRelayMessage = "Phones connect directly, on any Wi-Fi or mobile data, or through the free shared "
+    public static let stopRelayMessage = "Phones connect directly, on any Wi-Fi or mobile data, or through the free public "
         + "relay, which carries messages, questions and Stop. Pictures, files and the live view wait for a direct connection. "
         + "FERB doesn’t keep your relay’s link, so to use it again you’ll need the link from your server."
     public static let stopRelayConfirm = "Stop Using It"
