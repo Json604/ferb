@@ -64,14 +64,20 @@ struct MemoryImportRowView: View {
             if named && !row.name.isEmpty {
                 Text(row.name).ink(.label)
             }
-            Text(row.line)
-                .ink(.body)
-                .fixedSize(horizontal: false, vertical: true)
+            if row.fraction == nil {
+                // a stage that can't be measured (counting, waiting for the export email): what it waits for as a live
+                // line (cards.memory-import, "Counting", "Waiting for mail")
+                LiveLine(row.line, tone: .dim)
+            } else {
+                Text(row.line)
+                    .ink(.body)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let fraction = row.fraction {
-                HStack(spacing: 9) {
-                    MemoryImportBar(fraction: fraction)
-                    Text(row.count)
-                        .font(Ink.caption.font.monospacedDigit()).foregroundStyle(Tone.textDim)
+                HStack(spacing: Space.s) {
+                    ProgressBar(fraction)                 // the kit's measured bar, gliding to each value
+                    Text(row.count).ink(.caption, .dim).monospacedDigit()
+                        .contentTransition(.numericText())
                         .fixedSize()
                 }
                 .padding(.top, 2)
@@ -100,26 +106,6 @@ struct MemoryImportRowView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// The bar: a slim capsule track, its fill gliding to each new fraction (easing out, so it settles softly) or set at
-/// once under Reduce Motion.
-struct MemoryImportBar: View {
-    let fraction: Double
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                // the kit's ProgressBar: measured progress only, gliding to each new value
-                Capsule().fill(Tone.fill2)
-                Capsule().fill(Tone.text)
-                    .frame(width: max(fraction > 0 ? 5 : 0, proxy.size.width * fraction))
-            }
-        }
-        .frame(height: 5)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.7), value: fraction)
     }
 }
 

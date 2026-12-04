@@ -491,14 +491,17 @@ struct WorkRowView: View {
     @ObservedObject var model: NotchModel
 
     var body: some View {
+        // re.notch.watch's WorkLine: [the pause glyph whenever a task is paused, else the spinner] its words, then at the
+        // right the round pictures, "+N" and View tasks
         HStack(spacing: Space.s) {
-            if model.hasRunningWork { Spinner(size: 10, color: Tone.textDim) }
-            else if model.pausedTaskCount > 0 { PausedGlyph(size: 13) }
+            if model.pausedTaskCount > 0 { PausedGlyph(size: 13) }
+            else if model.hasRunningWork { Spinner(size: 11, color: Tone.textDim) }
             Text(model.workRowText).ink(.caption, .dim).lineLimit(1)
+            Spacer(minLength: 0)
             if model.hasRunningWork || model.pausedTaskCount > 0 { TaskActivityBubble(model: model) }
-            Spacer()
             Button("View tasks", action: model.toggleTasks).buttonStyle(.ferb(.quiet, compact: true))
         }
+        .padding(.horizontal, Space.xs)
     }
 }
 
