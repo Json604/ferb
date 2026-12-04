@@ -331,6 +331,11 @@ final class ResultThingsShotsTests: XCTestCase {
                  "note": "FERB will fill in the time once it’s booked"],
                 ["type": "link", "host": "lanternkitchen.example"]],
             status: "failed", answer: "Lantern Kitchen is full at 8 on Thursday. It has a table at 9:15, or at 8 on Friday."))
+        // RS-G40: the engine's one label for a retry is "Try Again"; a result draws the lab's "Try again"
+        var retry = request("Pay the parking permit on the council’s site.", name: "The parking permit", cards: [],
+                            status: "failed", answer: "Couldn’t: the council’s site was down, so nothing was paid.")
+        retry.turns[retry.turns.count - 1].fix = Fix(kind: "retry", label: "Try Again")
+        try shoot("re.thing.failed--couldn’t,-try-again", retry)
         let moves: [String: Any] = ["type": "moves", "from": "Downloads", "count": 38, "moved": 21,
             "undo": ["id": "u-m2", "state": "can"],
             "folders": [["name": "Pictures", "count": 9, "names": ["IMG_2041.jpeg", "Lantern menu.png", "Scan 3.png"]],

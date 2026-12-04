@@ -356,8 +356,10 @@ final class WindowPlacesShotsTests: XCTestCase {
                               "choices": ["Book The Harbour Room instead", "Give me Lantern Kitchen’s number"],
                               "labels": ["Book The Harbour Room", "Call Lantern Kitchen"]]
             }
-            if status == "cancelled" {
-                row["stopped"] = ["by": "you", "at": iso(at(9, 4))]
+            // as the engine sends it since ORCH-829: who stopped it and the fixed why; a request that ended on his No
+            // has no `stopped` (and can't be carried on)
+            if status == "cancelled" && name != "ended-on-your-no" {
+                row["stopped"] = ["by": "you", "why": "stopped by you"]
                 row["can_carry_on"] = true
             }
         }
@@ -386,6 +388,7 @@ final class WindowPlacesShotsTests: XCTestCase {
                           answer: "Couldn’t book Lantern Kitchen: their booking page only takes cards from a UK bank, and your Visa isn’t one.")
         try await request("stopped", status: "cancelled",
                           answer: "FERB had found three places with a table for four at 8. They’re in the trail, so carrying on starts from there.")
+        try await request("ended-on-your-no", status: "cancelled", answer: "Nothing was booked: you said no to the deposit.")
         // without FERB's trail: the steps the chat still holds, and a request with none
         try await request("finished-from-the-chat", status: "done", answer: booked, steps: (4, 4), states: allDone, sent: false)
         try await request("one-step", status: "done", answer: booked, sent: false)

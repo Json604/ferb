@@ -99,7 +99,9 @@ struct FixButtons: View {
             HStack(spacing: Space.s) {
                 // the fix first and filled, the rest beside it (re.notch.trouble "Couldn’t", re.window.request)
                 ForEach(shown) { button in
-                    ActionButton(button.label, phase: model.fixPhase(button, key: key),
+                    // RS-G40: results, cards and the notch say the lab's "Try again"; the engine's one label for
+                    // it is "Try Again", which Settings' own rows keep
+                    ActionButton(button.id == "retry" ? "Try again" : button.label, phase: model.fixPhase(button, key: key),
                                  rank: button.id == shown.first?.id ? .primary : .regular, compact: true) {
                         model.perform(button, key: key, message: message)
                     }

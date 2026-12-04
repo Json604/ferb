@@ -87,6 +87,8 @@ struct RequestPlacePage: View {
         case "needs_user": state = "Waiting for your answer."
         case "paused": state = "Paused."
         case "failed": state = "FERB couldn’t finish it."
+        case "cancelled" where full != nil && full?.stopped == nil:
+            state = "Not finished."           // it ended on his No, not on a stop (e1 §7, ORCH-829)
         case "cancelled":
             let who = full?.stopped?.byOwner == false ? "FERB stopped it" : "You stopped it"
             state = (full?.stopped?.at ?? end).map { "\(who) \(when($0))." } ?? who + "."
@@ -196,8 +198,11 @@ struct RequestPlacePage: View {
     /// can go on from there (e1 §6, §7).
     @ViewBuilder private func stoppedCard(_ row: TaskHistoryRow) -> some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            Text(full?.stopped?.byOwner == false ? "FERB stopped this." : "You stopped this.").ink(.strong)
-                .fixedSize(horizontal: false, vertical: true)
+            // no `stopped`: it ended on his No (e1 §7), so no one "stopped" it; its answer says how it ended
+            if full == nil || full?.stopped != nil {
+                Text(full?.stopped?.byOwner == false ? "FERB stopped this." : "You stopped this.").ink(.strong)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if !row.answer.isEmpty {
                 Text(row.answer).ink(.note, .dim).lineSpacing(1.5).fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
