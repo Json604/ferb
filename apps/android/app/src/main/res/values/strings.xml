@@ -556,7 +556,7 @@
          The same words on both phones (PHN-416); shown to the owner and approved on 2026-12-03. -->
     <string name="terminal_title">Terminal</string>
     <string name="terminal_row_detail">Opening it asks for your fingerprint</string>
-    <string name="prompt_terminal_subtitle">Opens your Mac\'s terminals</string>
+    <string name="prompt_terminal_subtitle">Opens your Mac\'s terminals on this phone</string>
     <!-- a fix beside a failed or blocked line (APP-1165): what a button does on the Mac, and the signed prompt that opens it -->
     <string name="fix_on_mac">Opens on your Mac</string>
     <string name="fix_restart_on_mac">Restart FERB on your Mac</string>
@@ -654,4 +654,41 @@
     <string name="task_stopping">Stopping</string>
     <!-- re.phone.android: a typed answer from the shade, until the Mac has it -->
     <string name="n_reply_sending">Sending to your Mac…</string>
+
+    <!-- The redesign's sheets (phonemore.sheet.*, APP-1192): results said in the sheet, the pills' own progress. -->
+    <string name="stop_all_working">Stopping everything</string>
+    <string name="stop_all_stopped_short">Stopped</string>
+    <string name="forget_working">Forgetting</string>
+    <string name="forget_done">Forgotten on this phone</string>
+    <string name="signout_working">Signing out</string>
+    <string name="delete_working">Deleting your account</string>
+    <string name="set_saved">Saved</string>
+    <string name="set_days_saving">Saving</string>
+    <string name="settings_unread">FERB couldn’t read its settings: your Mac can’t be reached right now.</string>
+    <string name="exact_finding">Finding where this phone is</string>
+    <string name="exact_sent_pill">Sent to your Mac</string>
+    <string name="exact_not_found">This phone couldn’t find where it is in time. Your Mac was told this phone didn’t share it.</string>
+    <string name="sheet_close">Close</string>
+    <string name="sheet_done">Done</string>
+    <string name="pair_working">Pairing</string>
+    <string name="conn_trying">Trying</string>
+    <string name="conn_unreachable_why">Your Mac didn’t answer. It may be asleep or off the network.</string>
+    <string name="relay_explanation">Your phone and Mac can’t reach each other directly on these networks, so they meet at a free shared relay. It only passes on what is already encrypted.</string>
+    <string name="relay_messages">Messages, questions, answers, Stop</string>
+    <string name="relay_always">Always</string>
+    <string name="relay_files">Files and pictures</string>
+    <string name="relay_live">Watch live</string>
+    <string name="relay_not_here">Not on the shared relay</string>
+    <string name="relay_trying">Trying for a direct connection</string>
+    <string name="relay_foot_any">A direct connection can form on any Wi-Fi and on mobile data, not only on your Mac’s Wi-Fi, and often comes back by itself.</string>
+    <string name="relay_foot_nudge">To nudge it: turn Airplane Mode on and off, or reconnect your phone to its network.</string>
+    <string name="relay_foot_own">Your own relay also carries everything at full speed.</string>
+    <string name="relay_direct_title">Connected directly</string>
+    <string name="relay_direct_again">Connected directly again. Everything works at full speed.</string>
+    <string name="review_approving">Approving</string>
+    <string name="insomnia_starting">Starting</string>
+    <string name="cant_notify_turning_on">Turning on</string>
+    <string name="first_run_asking">Asking Android</string>
+    <string name="first_run_not_allowed">Not allowed</string>
+    <string name="stay_turn_off">Turn off</string>
 </resources>

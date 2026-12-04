@@ -2,6 +2,16 @@ package com.ferb.design
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.NotificationImportant
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.Sensors
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.NearMe
+import androidx.compose.material.icons.rounded.NearMe
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.automirrored.outlined.Backspace
@@ -121,6 +131,17 @@ object FerbIcons {
     val archive = Icons.Outlined.Inventory2                // shippingbox
     val cellular = Icons.Rounded.SignalCellularAlt         // cellularbars (previews' status bar)
     val wifi = Icons.Rounded.Wifi                          // wifi (previews' status bar)
+    // the redesign's sheets (phonemore.sheet.*, phonemore.android.*)
+    val eyeSlash = Icons.Outlined.VisibilityOff            // eye.slash
+    val bellBadge = Icons.Outlined.NotificationImportant   // bell.badge (the nearest: a bell with a mark on it)
+    val bellSlash = Icons.Outlined.NotificationsOff        // bell.slash
+    val antenna = Icons.Outlined.Sensors                   // antenna.radiowaves.left.and.right
+    val personCircle = Icons.Outlined.AccountCircle        // person.crop.circle
+    val nearMe = Icons.Outlined.NearMe                     // location (the arrow)
+    val nearMeFill = Icons.Rounded.NearMe                  // location.fill
+    val signOut = Icons.AutoMirrored.Outlined.Logout       // rectangle.portrait.and.arrow.right
+    val trash = Icons.Outlined.Delete                      // trash
+    val arrowUpRight = Icons.Rounded.NorthEast             // arrow.up.right
 
     /**
      * An SF Symbol set in a font of [points] is about that tall and a little wider; a Material Symbol's glyph fills

@@ -178,6 +178,30 @@ sealed interface Sheet {
     data object Terminal : Sheet
 }
 
+/**
+ * What a sheet's own action came to, said in that sheet where it happened (the redesign keeps a sheet's result in the
+ * sheet: phonemore.sheet.*, APP-1192): [at] the place (a row, the sheet's foot), [note] the words. It goes when the sheet
+ * changes. The places: [LOCK_OFF], [KEYS], [CITY], [SETTINGS], [SAVED] + a setting's key, [DAYS], [STOPPED], [FORGOT],
+ * [LOCATION_SENT], [LOCATION_NONE], [CODE], [INSOMNIA_ON], [DELETE].
+ */
+data class SheetSaid(val at: String, val note: Note) {
+    companion object {
+        const val LOCK_OFF = "lock-off"
+        const val KEYS = "keys"
+        const val CITY = "city"
+        const val SETTINGS = "settings"
+        const val SAVED = "saved:"
+        const val DAYS = "days"
+        const val STOPPED = "stopped"
+        const val FORGOT = "forgot"
+        const val LOCATION_SENT = "location-sent"
+        const val LOCATION_NONE = "location-none"
+        const val CODE = "code"
+        const val INSOMNIA_ON = "insomnia-on"
+        const val DELETE = "delete"
+    }
+}
+
 /** What pressing the microphone needs from the screen: nothing more, or Android's microphone question. */
 enum class VoicePress { DONE, ASK_MICROPHONE }
 
@@ -396,6 +420,8 @@ data class UiState(
     val accountNote: Note? = null,
     /** The Mac's own words for why it removed this phone (an account that isn't its own, kb PHN-828), or null. */
     val removedNote: Note? = null,
+    /** What the open sheet's own action came to, said in the sheet where it happened (the redesign, APP-1192), or null. */
+    val said: SheetSaid? = null,
 ) {
     /** The pairing's error is the Mac's refusal of this phone's account (kb PHN-828): another account fixes it (PHN-842). */
     val pairAccountRefused: Boolean get() = pairErrorCode in FerbViewModel.ACCOUNT_REFUSALS
@@ -1305,7 +1331,7 @@ class FerbViewModel(
             is Outcome.Ok -> {
                 prefs.lockOnOpen = false
                 refreshProfile()
-                note(Note(R.string.profile_lock_off_note))
+                sayInSheet(Sheet.Profile, SheetSaid.LOCK_OFF, Note(R.string.profile_lock_off_note))
             }
             is Outcome.Failed -> if (r.error !is FerbException.NotSigned) failed(r.error)
         }
@@ -1516,7 +1542,11 @@ class FerbViewModel(
     fun registerKeys() = busy("keys", tap = true) {
         val p = prompts ?: return@busy
         when (val r = api.registerKeys { kind -> p.signer(kind, Why.KEYS) }) {
-            is Outcome.Ok -> { _ui.update { it.copy(newKeys = false) }; if (r.value) note(Note(R.string.keys_registered)) }
+            is Outcome.Ok -> {
+                // the row stays with "Done." under it while the sheet is open (phonemore.sheet.phone · Face ID changed)
+                if (r.value) sayInSheet(Sheet.Profile, SheetSaid.KEYS, Note(R.string.keys_registered))
+                _ui.update { it.copy(newKeys = false) }
+            }
             is Outcome.Failed -> if (r.error !is FerbException.NotSigned) failed(r.error)
         }
     }
@@ -1577,27 +1607,39 @@ class FerbViewModel(
     fun pair(code: String) = busy("pair") {
         val text = code.trim()
         if (text.isEmpty()) return@busy
-        _ui.update { it.copy(pairing = true, pairError = null, pairErrorCode = null) }
-        _sheet.value = null
+        // typed: the sheet stays, its Pair says "Pairing", and a wrong code is said in red under the field with the text
+        // kept (phonemore.sheet.pairing · Pairing, Wrong code); scanned: the page behind says it, as before
+        val typed = _sheet.value == Sheet.TypeCode
+        _ui.update { it.copy(pairing = !typed, pairError = null, pairErrorCode = null, said = null) }
+        if (!typed) _sheet.value = null
+        val refused = { n: Note?, code: String? ->
+            if (typed && _sheet.value == Sheet.TypeCode && n != null && code !in ACCOUNT_REFUSALS) {
+                _ui.update { it.copy(pairing = false, said = SheetSaid(SheetSaid.CODE, n)) }
+            } else {
+                if (typed && _sheet.value == Sheet.TypeCode) _sheet.value = null
+                _ui.update { it.copy(pairing = false, pairError = n, pairErrorCode = code) }
+            }
+        }
         // kb PHN-828: the server's signed statement of this phone's account, for this link's own id; the Mac's daemon
         // refuses a phone of another account (or of none) before it asks the owner
         val endpoint = api.endpointId()
         val statement = when (val a = endpoint?.let { account.assertion(it) }) {
             is Answer.Ok -> a.value
-            null -> { _ui.update { it.copy(pairing = false, pairError = Note(R.string.err_try_again)) }; return@busy }
-            Answer.Offline -> { _ui.update { it.copy(pairing = false, pairError = Note(R.string.pair_needs_internet)) }; return@busy }
+            null -> { refused(Note(R.string.err_try_again), null); return@busy }
+            Answer.Offline -> { refused(Note(R.string.pair_needs_internet), null); return@busy }
             is Answer.Refused -> {
                 // signed out by the server: the sign-in page comes by itself; else the server isn't answering
                 val n = if (a.error == AccountModel.SIGNED_OUT) null else Note(R.string.signin_not_answering)
-                _ui.update { it.copy(pairing = false, pairError = n) }
+                refused(n, null)
                 return@busy
             }
         }
         when (val r = api.pair(text, statement)) {
-            is Outcome.Ok -> Unit
-            is Outcome.Failed -> _ui.update {
-                it.copy(pairing = false, pairError = pairNote(r.error.linkCode ?: r.code, r.detail), pairErrorCode = r.error.linkCode ?: r.code)
+            is Outcome.Ok -> if (typed) {
+                _ui.update { it.copy(pairing = true) }
+                if (_sheet.value == Sheet.TypeCode) _sheet.value = null
             }
+            is Outcome.Failed -> refused(pairNote(r.error.linkCode ?: r.code, r.detail), r.error.linkCode ?: r.code)
         }
     }
 
@@ -1670,8 +1712,9 @@ class FerbViewModel(
      * comes, with a line when the server couldn't be told.
      */
     fun signOut() = busy("account", tap = true) {
-        _sheet.value = null
+        // the sheet stays and its pill says "Signing out" while it works (phonemore.sheet.account · Signing out)
         forgetMac()
+        if (_sheet.value == Sheet.SignOut) _sheet.value = null
         account.signOut()
         saved["pair_now"] = false
         _ui.update { it.copy(accountNote = null, pairError = null, pairErrorCode = null, removedNote = null, macForgotPhone = false) }
@@ -1679,10 +1722,11 @@ class FerbViewModel(
 
     /** Delete account (after its question): only when the server deleted it, the Mac and everything here go too. */
     fun deleteAccount() = busy("account", tap = true) {
-        _ui.update { it.copy(accountNote = null) }
+        _ui.update { it.copy(accountNote = null, said = null) }
         if (!account.delete()) {
-            _ui.update { it.copy(accountNote = Note(R.string.account_delete_failed)) }
-            _sheet.value = Sheet.Account
+            // said in red in the delete sheet, above Delete account to try again (phonemore.sheet.account · Couldn't delete)
+            if (_sheet.value == Sheet.DeleteAccount) _ui.update { it.copy(said = SheetSaid(SheetSaid.DELETE, Note(R.string.account_delete_failed))) }
+            else _ui.update { it.copy(accountNote = Note(R.string.account_delete_failed)) }
             return@busy
         }
         _sheet.value = null
@@ -2038,16 +2082,24 @@ class FerbViewModel(
 
     /** "Stop everything on the Mac" (DMN-1, PHN-125): after the owner's confirmation; no fingerprint, never queued. */
     fun stopEverything() = busy("stop-all", tap = true) {
-        _sheet.value = null
         when (val r = api.stopEverything()) {
             is Outcome.Ok -> {
-                // the Mac in reach: the toast says only that, with Let FERB work again, as the Mac tab's stopped row; out
-                // of reach it keeps the Mac's words and offers nothing (APP-1165)
+                // the Mac in reach: the sheet says "Stopped" with its tick, then folds, and the Mac tab's row says it is
+                // stopped with Let FERB work again (phonemore.sheet.stop · Stopped); out of reach the sheet folds and the
+                // toast keeps the Mac's words, offering nothing (APP-1165)
                 val inReach = _ui.value.link?.phase == LinkPhase.ONLINE
-                note(Note(if (inReach) R.string.stop_all_stopped else R.string.stop_all_done))
-                api.status(); apply(null, statusOnly = true)
+                if (inReach && _sheet.value == Sheet.StopAll) {
+                    _ui.update { it.copy(said = SheetSaid(SheetSaid.STOPPED, Note(R.string.stop_all_stopped_short))) }
+                    api.status(); apply(null, statusOnly = true)
+                    delay(STOPPED_SHOWN_MS)
+                    if (_sheet.value == Sheet.StopAll) show(null)
+                } else {
+                    if (_sheet.value == Sheet.StopAll) show(null)
+                    note(Note(if (inReach) R.string.stop_all_stopped else R.string.stop_all_done))
+                    api.status(); apply(null, statusOnly = true)
+                }
             }
-            is Outcome.Failed -> failed(r.error)
+            is Outcome.Failed -> { if (_sheet.value == Sheet.StopAll) show(null); failed(r.error) }
         }
     }
 
@@ -2096,8 +2148,14 @@ class FerbViewModel(
         when (val r = unlocker.run { api.startInsomnia(variant, screenYes, signer()) }) {
             is Outcome.Ok -> {
                 keepInsomnia(r.value.insomnia)
-                if (_sheet.value == Sheet.Insomnia) _sheet.value = null
-                if (r.value.already) note(Note(R.string.insomnia_already))
+                // already on: said in the sheet in place of its ends line, with Close (phonemore.sheet.insomnia · Already
+                // on); else the sheet folds and the Mac tab's card shows it on
+                if (r.value.already && _sheet.value == Sheet.Insomnia) {
+                    _ui.update { it.copy(said = SheetSaid(SheetSaid.INSOMNIA_ON, Note(R.string.insomnia_already))) }
+                } else {
+                    if (_sheet.value == Sheet.Insomnia) _sheet.value = null
+                    if (r.value.already) note(Note(R.string.insomnia_already))
+                }
             }
             is Outcome.Failed -> if (r.error !is FerbException.NotSigned) failed(r.error)
         }
@@ -2573,15 +2631,25 @@ class FerbViewModel(
     /** "Try again" on the connection sheet (kb PHN-752): the link dials now; it never waits on the main thread. */
     fun retryLink() {
         viewModelScope.launch(io) { api.retryLink() }
+        // the connection sheet's Try again says "Trying" until the link answers or a short while passes
+        // (phonemore.sheet.connection · Trying again)
+        busy("retry-link") {
+            kotlinx.coroutines.withTimeoutOrNull(RETRY_SHOWN_MS) { _ui.first { it.link?.phase == LinkPhase.ONLINE } }
+        }
     }
 
     fun openSettings(): Job = busy("settings", tap = true) {
         show(Sheet.Settings)
+        _ui.update { it.copy(said = null) }
         when (val r = unlocker.run { api.settings() }) {
             is Outcome.Ok -> _ui.update { it.copy(settings = MacSettings.rows(r.value)) }
-            is Outcome.Failed -> {
-                if (r.error !is FerbException.NotSigned) failed(r.error) { openSettings() }
-                if (_ui.value.settings == null && _sheet.value == Sheet.Settings) _sheet.value = null
+            is Outcome.Failed -> when {
+                r.error is FerbException.NotSigned -> if (_ui.value.settings == null && _sheet.value == Sheet.Settings) _sheet.value = null
+                // the sheet stays and says it in place, with Try again (phonemore.sheet.settings · Couldn't read)
+                _sheet.value == Sheet.Settings && _ui.value.settings == null -> _ui.update {
+                    it.copy(said = SheetSaid(SheetSaid.SETTINGS, if (r.error is FerbException.Offline) Note(R.string.settings_unread) else errorNote(r.error)))
+                }
+                else -> failed(r.error) { openSettings() }
             }
         }
     }
@@ -2594,7 +2662,11 @@ class FerbViewModel(
             is Outcome.Ok -> {
                 val row = MacSettings.row(spec, r.value)
                 _ui.update { u -> u.copy(settings = u.settings?.map { if (it.spec.key == key) row else it }) }
-                if (_sheet.value is Sheet.Days) _sheet.value = Sheet.Settings
+                if (_sheet.value is Sheet.Days) show(Sheet.Settings)
+                // a switch says "Saved" under its row (phonemore.sheet.settings · Saved)
+                else if (_sheet.value == Sheet.Settings && spec.kind == com.ferb.app.model.SettingKind.SWITCH) {
+                    _ui.update { it.copy(said = SheetSaid(SheetSaid.SAVED + key, Note(R.string.set_saved))) }
+                }
             }
             is Outcome.Failed -> if (r.error !is FerbException.NotSigned) failed(r.error)
         }
@@ -2645,7 +2717,9 @@ class FerbViewModel(
 
     fun setDays(key: String, text: String) {
         val days = text.trim().toIntOrNull()
-        if (days == null || days < 1) { note(Note(R.string.set_days_invalid)); return }
+        // a wrong number is said in red under the field (phonemore.sheet.settings · Days: not a number)
+        if (days == null || days < 1) { _ui.update { it.copy(said = SheetSaid(SheetSaid.DAYS, Note(R.string.set_days_invalid))) }; return }
+        _ui.update { if (it.said?.at == SheetSaid.DAYS) it.copy(said = null) else it }
         setSetting(key, days.toString())
     }
 
@@ -2791,8 +2865,14 @@ class FerbViewModel(
         val watching = { x: Sheet? -> x is Sheet.Live || x is Sheet.Task }
         if (watching(_sheet.value) && !watching(s)) live.stop()
         if (_sheet.value is Sheet.Camera && s !is Sheet.Camera) camera.stop()
+        if (s != _sheet.value) _ui.update { if (it.said != null) it.copy(said = null) else it }
         _sheet.value = s
         if (s == null && pendingLocation != null) showPending()
+    }
+
+    /** [note] said in [sheet] at [at] while that sheet is open; else in the toast, as before (APP-1192). */
+    private fun sayInSheet(sheet: Sheet, at: String, note: Note) {
+        if (_sheet.value == sheet) _ui.update { it.copy(said = SheetSaid(at, note)) } else note(note)
     }
 
     fun note(n: Note?) = _ui.update { it.copy(note = n) }
@@ -2842,11 +2922,16 @@ class FerbViewModel(
 
     /** Forget this Mac (PHN-408): the fetched chat, the Mac, the keys and the files here go; the pairing screen comes. */
     fun forget() = busy("forget", tap = true) {
-        _sheet.value = null
-        when (val told = forgetMac()) {
-            null -> Unit
-            false -> note(Note(R.string.forget_mac_kept))
-            true -> Unit
+        when (forgetMac()) {
+            null -> if (_sheet.value == Sheet.Forget) show(null)
+            // the Mac couldn't be told: said in the sheet, its pill "Forgotten on this phone", before it closes
+            // (phonemore.sheet.forget · Mac out of reach)
+            false -> if (_sheet.value == Sheet.Forget) {
+                _ui.update { it.copy(said = SheetSaid(SheetSaid.FORGOT, Note(R.string.forget_mac_kept))) }
+                delay(FORGET_SAID_MS)
+                if (_sheet.value == Sheet.Forget) show(null)
+            } else note(Note(R.string.forget_mac_kept))
+            true -> if (_sheet.value == Sheet.Forget) show(null)
         }
     }
 
@@ -2913,21 +2998,34 @@ class FerbViewModel(
 
     /** The owner said no: the Mac is told at once, plainly. */
     fun declineLocation(requestId: String) = busy("location") {
-        answerLocation(requestId, null, say(R.string.loc_why_no))
+        answerLocation(requestId, null, say(R.string.loc_why_no), declined = true)
     }
 
-    private suspend fun answerLocation(requestId: String, fix: com.ferb.mobile.LocationFix?, why: String?) {
-        if ((_sheet.value as? Sheet.Location)?.requestId == requestId) _sheet.value = null
+    private suspend fun answerLocation(requestId: String, fix: com.ferb.mobile.LocationFix?, why: String?, declined: Boolean = false) {
+        val open = (_sheet.value as? Sheet.Location)?.requestId == requestId
+        if (open && declined) _sheet.value = null
         locationAnswered()
         when (val r = api.answerLocation(requestId, fix, why)) {
-            is Outcome.Ok -> note(Note(if (fix != null) R.string.exact_sent else R.string.exact_not_sent))
-            is Outcome.Failed -> failed(r.error)
+            is Outcome.Ok -> when {
+                // said in the sheet: "Sent to your Mac" with its tick, then it folds; a fix not found in time, in red
+                // with Close (phonemore.sheet.location · Sent, Not shared)
+                open && !declined && (_sheet.value as? Sheet.Location)?.requestId == requestId -> if (fix != null) {
+                    _ui.update { it.copy(said = SheetSaid(SheetSaid.LOCATION_SENT, Note(R.string.exact_sent))) }
+                    delay(STOPPED_SHOWN_MS)
+                    if ((_sheet.value as? Sheet.Location)?.requestId == requestId) show(null)
+                } else {
+                    _ui.update { it.copy(said = SheetSaid(SheetSaid.LOCATION_NONE, Note(R.string.exact_not_found))) }
+                }
+                else -> note(Note(if (fix != null) R.string.exact_sent else R.string.exact_not_sent))
+            }
+            is Outcome.Failed -> { if (open && (_sheet.value as? Sheet.Location)?.requestId == requestId) show(null); failed(r.error) }
         }
     }
 
     /** The owner's switch for sharing the city changed (the screen asked Android first): read the profile again. */
     fun cityChanged(granted: Boolean) {
-        if (!granted) note(Note(R.string.city_denied))
+        // said in red under the city's switch while This phone is open (phonemore.sheet.phone · City refused)
+        if (!granted) sayInSheet(Sheet.Profile, SheetSaid.CITY, Note(R.string.city_denied))
         refreshProfile()
     }
 
@@ -2968,6 +3066,12 @@ class FerbViewModel(
 
         /** How long a stopped task's "Stopped" stays in its sheet before the sheet folds. */
         const val STOPPED_SHOWN_MS = 1_200L
+
+        /** How long the connection sheet's Try again says "Trying" at most (the link's own redial goes on after). */
+        const val RETRY_SHOWN_MS = 8_000L
+
+        /** How long Forget this Mac's "couldn't reach your Mac" stays in its sheet before the sheet closes. */
+        const val FORGET_SAID_MS = 4_000L
 
         /** How long the chat may take to find a tapped quote's message (a page switch, rows still coming) before it lets go. */
         const val QUOTED_WAIT_MS = 3_000L

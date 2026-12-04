@@ -46,36 +46,38 @@ import com.ferb.design.components.SheetTitle
 import com.ferb.design.screens.PhoneInsets
 
 /**
- * The lab's "FERB's settings" row (MacPage: "Each change asks for your fingerprint"), as a plain sheet of the lab's
- * rows (ProfileSheet's layout): the switch and the day counts change from here, one fingerprint per change; the two
- * lists are shown as they are, with a line saying they change in FERB on the Mac (PHN-404, PHN-133).
+ * FERB's settings from the phone (phonemore.sheet.settings; PHN-404, PHN-133): while read, the words with the spinner and
+ * rows in their shape; if they can't be read, a red line with Try again in the sheet; then the switch with its spinner
+ * while it saves and "Saved" under it after, the two lists as they are, "How long FERB keeps records" and its day
+ * counts (each opening its editor), and the footnote. The title stays; the rows scroll under a soft fade.
  */
 @Composable
 fun SettingsSheet(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, close: () -> Unit) {
     val title = stringResource(R.string.settings_title)
-    SheetFrame(title = title, bottomInset = insets.bottom, onDismiss = close) {
-        SheetTitle(title, close)
-        val rows = ui.settings
-        if (rows == null) {
-            PhoneText(stringResource(R.string.settings_loading), 15.5f, color = Ink.detail, modifier = Modifier.padding(top = 10.dp))
-            return@SheetFrame
+    val rows = ui.settings
+    val unread = ui.said?.takeIf { it.at == com.ferb.app.SheetSaid.SETTINGS }?.note
+    when {
+        rows == null && unread != null -> com.ferb.design.components.PaperSheet(title, insets.bottom, close) {
+            com.ferb.design.components.PaperProblem(noteText(unread), action = stringResource(R.string.try_again),
+                phase = if ("settings" in ui.busy) com.ferb.design.components.ActionPhase.Working(stringResource(R.string.conn_trying))
+                    else com.ferb.design.components.ActionPhase.Idle,
+                onAction = { vm.openSettings() })
         }
-        Column(Modifier.padding(top = 8.dp).heightIn(max = 560.dp).verticalScrollWithBar().outset(14.dp)) {
-            rows.filter { it.spec.kind != SettingKind.DAYS }.forEachIndexed { i, r ->
-                if (i > 0) Divide()
-                SettingLine(vm, ui, r)
-            }
+        rows == null -> com.ferb.design.components.PaperSheet(title, insets.bottom, close) {
+            com.ferb.design.components.PaperLoader(stringResource(R.string.settings_loading))
+            com.ferb.design.components.PaperSkeletonRows(listOf(150, 120, 170, 110, 140), circle = 24.dp, gap = 14.dp, rowGap = 18.dp,
+                Modifier.padding(vertical = 8.dp))
+        }
+        else -> com.ferb.design.components.LongSheet(title, insets.bottom, insets.top + 72.dp, close) {
+            com.ferb.design.components.RowStack(rows.filter { it.spec.kind != SettingKind.DAYS }.map { r -> @Composable { SettingLine(vm, ui, r) } })
             val days = rows.filter { it.spec.kind == SettingKind.DAYS }
             if (days.isNotEmpty()) {
-                PhoneText(stringResource(R.string.settings_how_long), 15f, FerbType.Semibold, Ink.detail,
-                    Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 18.dp, bottom = 4.dp).semantics { heading() })
-                days.forEachIndexed { i, r ->
-                    if (i > 0) Divide()
-                    SettingLine(vm, ui, r)
-                }
+                PhoneText(stringResource(R.string.settings_how_long), com.ferb.design.PhoneInk.LABEL, com.ferb.design.PhoneTone.onPaperDim,
+                    Modifier.fillMaxWidth().padding(top = 8.dp).semantics { heading() })
+                com.ferb.design.components.RowStack(days.map { r -> @Composable { SettingLine(vm, ui, r) } })
             }
+            PhoneText(stringResource(R.string.settings_note), com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onPaperFaint)
         }
-        PhoneText(stringResource(R.string.settings_note), 14f, color = Ink.detail, modifier = Modifier.padding(top = 12.dp))
     }
 }
 
@@ -84,28 +86,42 @@ private fun SettingLine(vm: FerbViewModel, ui: UiState, r: SettingRow) {
     val title = stringResource(r.spec.title)
     val busy = "setting:${r.spec.key}" in ui.busy
     when (r.spec.kind) {
-        SettingKind.SWITCH -> CardRow(title, leading = { RowIcon(FerbIcons.eye) },
-            trailing = { PhoneSwitch(r.on, if (busy) null else ({ on -> vm.setSwitch(r.spec.key, on) }), title) })
-        SettingKind.LIST -> CardRow(title, r.items.joinToString(", ").ifEmpty { stringResource(R.string.set_none) },
-            leading = { RowIcon(FerbIcons.lock) })
-        SettingKind.DAYS -> CardRow(title, null, onClick = if (busy) null else ({ vm.show(Sheet.Days(r.spec.key)) }),
-            trailing = { Opens(r.days?.let { stringResource(R.string.set_days_value, it) }) })
+        SettingKind.SWITCH -> Column {
+            com.ferb.design.components.SwitchRow(title, null, FerbIcons.eye, r.on, { on -> vm.setSwitch(r.spec.key, on) }, busy = busy)
+            if (ui.said?.at == com.ferb.app.SheetSaid.SAVED + r.spec.key) {
+                com.ferb.design.components.PaperSaved(noteText(ui.said.note), Modifier.padding(start = 40.dp, bottom = 10.dp))
+            }
+        }
+        SettingKind.LIST -> com.ferb.design.components.WrapRow(title, detail = r.items.joinToString(", ").ifEmpty { stringResource(R.string.set_none) },
+            icon = FerbIcons.lock, trailing = null)
+        // Sheets.swift ValueRow: the days rows line up with the rows above them (40 in), the value and the chevron
+        SettingKind.DAYS -> com.ferb.design.components.WrapRow(title, Modifier.padding(start = 40.dp),
+            onClick = if (busy) null else ({ vm.show(Sheet.Days(r.spec.key)) }),
+            trailing = { com.ferb.design.components.PaperOpens(r.days?.let { stringResource(R.string.set_days_value, it) }) })
     }
 }
 
-/** One day count: typed, then saved after one fingerprint. */
+/**
+ * One day count (phonemore.sheet.settings · Days, Days: saving, Days: not a number): typed, then saved after one
+ * fingerprint; Cancel and Save side by side, Save becoming "Saving"; a wrong number in red under the field.
+ */
 @Composable
 fun DaysSheet(vm: FerbViewModel, ui: UiState, key: String, insets: PhoneInsets) {
     val row = ui.settings?.firstOrNull { it.spec.key == key } ?: return
     val spec = MacSettings.spec(key) ?: return
     var text by remember(key) { mutableStateOf(row.days?.toString().orEmpty()) }
     val back = { vm.show(Sheet.Settings) }
-    Plain(stringResource(spec.title), stringResource(R.string.set_days_text), insets, back) {
-        Field(text, { t -> text = t.filter(Char::isDigit).take(5) }, stringResource(R.string.set_days_hint), Modifier.padding(top = 16.dp),
-            KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done))
-        Pill(stringResource(R.string.set_days_save), Modifier.padding(top = 14.dp),
-            onClick = if ("setting:$key" in ui.busy || text.isBlank()) null else ({ vm.setDays(key, text) }))
-        Pill(stringResource(R.string.cancel), Modifier.padding(top = 8.dp), PillKind.GREY, onClick = back)
+    val saving = "setting:$key" in ui.busy
+    val problem = ui.said?.takeIf { it.at == com.ferb.app.SheetSaid.DAYS }?.note
+    Plain(stringResource(spec.title), stringResource(R.string.set_days_text), insets, if (saving) null else back) {
+        com.ferb.design.components.PaperField(text, { t -> text = t.filter(Char::isDigit).take(5) }, stringResource(R.string.set_days_hint),
+            problem = problem?.let { noteText(it) }, keyboard = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done))
+        androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+            Pill(stringResource(R.string.cancel), Modifier.weight(1f), PillKind.GREY, onClick = if (saving) null else back)
+            Pill(stringResource(R.string.set_days_save), Modifier.weight(1f),
+                phase = if (saving) com.ferb.design.components.ActionPhase.Working(stringResource(R.string.set_days_saving)) else com.ferb.design.components.ActionPhase.Idle,
+                onClick = if (text.isBlank()) null else ({ vm.setDays(key, text) }))
+        }
     }
 }
 

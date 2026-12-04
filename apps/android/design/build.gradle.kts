@@ -53,6 +53,8 @@ dependencies {
     api(libs.compose.ui.graphics)
     api(libs.compose.foundation)
     implementation(libs.compose.animation)
+    // the back gesture's preview on a sheet (PredictiveBackHandler, phonemore.android.back)
+    implementation(libs.activity.compose)
     implementation(libs.compose.icons.extended)
     implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
