@@ -66,6 +66,8 @@ extension NotchModel {
         // with things on it, what to do with them (the lab's ThingComposer)
         let things = session.attachments.count + receivingFiles.count + heldPastes.count
         if things > 0 { return "Say what to do with \(things == 1 ? "this" : "these")…" }
+        // a request set down until he says how to go on (re.notch.slip, "Paused")
+        if pausedTaskCount > 0 { return "Say how to go on…" }
         return "Ask anything…"
     }
 }
