@@ -151,8 +151,6 @@ NEW = {
     "memory_forget": "Forget",
     "memory_keep_it": "Keep it",
     "memory_forget_asks": "Forget asks for %@.",
-    # a result after the Mac's Undo (re.phone.results "A reminder", after Undo; e3 §12a): the lab's verb
-    "undo_put_back": "Put it back",
 }
 
 def unescape(text):

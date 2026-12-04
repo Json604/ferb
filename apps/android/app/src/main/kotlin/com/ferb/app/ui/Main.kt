@@ -1124,12 +1124,12 @@ private fun UndoableCard(vm: FerbViewModel, c: com.ferb.design.components.Result
     val words = now?.words?.takeIf { it.isNotBlank() }
     when {
         state == "undone" && words != null -> com.ferb.design.components.UndoneThing(words) {
-            verb(stringResource(R.string.put_back), stringResource(R.string.put_back_working), com.ferb.design.components.VerbLook.MAIN, back = true)
+            verb(stringResource(R.string.undo_put_back), stringResource(R.string.put_back_working), com.ferb.design.components.VerbLook.MAIN, back = true)
         }
         // undone with no words from the Mac: the card stays and Put it back is under it (no words of the app's own)
         state == "undone" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ResultCard(c)
-            verb(stringResource(R.string.put_back), stringResource(R.string.put_back_working), com.ferb.design.components.VerbLook.MAIN, back = true)
+            verb(stringResource(R.string.undo_put_back), stringResource(R.string.put_back_working), com.ferb.design.components.VerbLook.MAIN, back = true)
         }
         state == "can" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ResultCard(c)

@@ -566,25 +566,22 @@ class FeaturesTest {
         idle()
         // where it stands now is asked when the card is drawn
         vm.askUndo("u-1")
-        idle()
-        assertEquals("undos:u-1", phone.calls.last())
-        assertEquals("can", vm.undos.value["u-1"]?.state)
+        until("the state now") { vm.undos.value["u-1"]?.state == "can" }
+        assertTrue("undos:u-1" in phone.calls)
         signers.clear(); whys.clear()
         vm.undo("u-1")
-        idle()
-        assertEquals("undo:u-1", phone.calls.last())
+        until("undone") { vm.undos.value["u-1"]?.state == "undone" }
+        assertEquals(1, phone.calls.count { it == "undo:u-1" })
         assertEquals(listOf(Why.SETTING), whys)
         assertEquals(com.ferb.mobile.UndoState("u-1", "undone", "Removed", null), vm.undos.value["u-1"])
         vm.undo("u-1", back = true)
-        idle()
-        assertEquals("putBack:u-1", phone.calls.last())
-        assertEquals("can", vm.undos.value["u-1"]?.state)
+        until("put back") { vm.undos.value["u-1"]?.state == "can" }
+        assertTrue("putBack:u-1" in phone.calls)
         // a real failure: the Mac's own sentence, and the card keeps the state it had
         phone.undoFails["u-1"] = "macOS refused to move it back."
         vm.undo("u-1")
-        idle()
+        until("the Mac's words") { vm.ui.value.note?.words == "macOS refused to move it back." }
         assertEquals("can", vm.undos.value["u-1"]?.state)
-        assertEquals("macOS refused to move it back.", vm.ui.value.note?.words)
     }
 
     // decision: PHN-13

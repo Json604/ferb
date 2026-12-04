@@ -3997,17 +3997,6 @@
         }
       }
     },
-    "put_back": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Put it back"
-          }
-        }
-      }
-    },
     "put_back_working": {
       "extractionState": "manual",
       "localizations": {
