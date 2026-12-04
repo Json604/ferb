@@ -13,7 +13,9 @@ use ferb_gateway::questions::{Approval, Approvals, ResolveError};
 use ferb_orchestrator::models::{Plan, Step};
 use ferb_orchestrator::ports::BoxFuture;
 use ferb_rpc::auth::RunGrant;
-use ferb_supervisor::flow::card_facts::{file_kind, folder_words, moves_card, week, with_week};
+use ferb_supervisor::flow::card_facts::{
+    file_kind, folder_words, moves_card, used_memory, week, with_week,
+};
 use ferb_supervisor::flow::chat_rpc::{ChatDeps, ChatGateway, ChatRpc};
 use serde_json::{json, Map, Value};
 
@@ -466,4 +468,115 @@ fn a_file_s_kind_is_its_name_s_and_its_folder_is_said_from_home() {
         folder_words("/Volumes/Backup/Old", "/Users/sam"),
         "Volumes › Backup › Old"
     );
+}
+
+fn memory(db: &ferb_store::Db, id: &str, content: &str, origin: &str, status: &str, ended: bool) {
+    let at = "2026-11-12T09:00:00+00:00";
+    db.conn()
+        .execute(
+            "INSERT INTO memory_items (id, kind, subject, key, content, origin, status, confidence, observed_at, \
+             valid_from, valid_to, supersedes, created_at) VALUES (?1, 'fact', 'owner', ?1, ?2, ?3, ?4, 1.0, ?5, ?5, ?6, \
+             NULL, ?5)",
+            rusqlite::params![id, content, origin, status, at, ended.then_some(at)],
+        )
+        .unwrap();
+}
+
+fn shown(db: &ferb_store::Db, n: usize, task: &str, reference: &str) {
+    db.conn()
+        .execute(
+            "INSERT INTO spans (id, task_id, kind, started_at, ended_at, input_json, output_json, error) \
+             VALUES (?, ?, 'context.exposure', ?, ?, ?, '{}', NULL)",
+            rusqlite::params![
+                format!("{task}-x{n}"),
+                task,
+                format!("2026-12-04T09:0{n}:00+00:00"),
+                format!("2026-12-04T09:0{n}:00+00:00"),
+                json!({"source_refs": [], "reference": reference}).to_string(),
+            ],
+        )
+        .unwrap();
+}
+
+// decision: ORCH-814
+#[test]
+fn the_memories_a_request_had_in_hand_are_the_ones_ferb_showed_it_and_the_ones_it_opened() {
+    let w = support_control::world("plain_reply");
+    let db = w.db.lock().unwrap();
+    ended(&db, "tm", "done", json!({}));
+    memory(
+        &db,
+        "m-office",
+        "the office is on Curtain Road",
+        "owner_stated",
+        "active",
+        false,
+    );
+    memory(
+        &db,
+        "m-quiet",
+        "likes a quiet table",
+        "inferred",
+        "active",
+        false,
+    );
+    memory(
+        &db,
+        "m-gone",
+        "an old address",
+        "owner_stated",
+        "retracted",
+        false,
+    );
+    memory(
+        &db,
+        "m-was",
+        "worked at the old place",
+        "owner_stated",
+        "active",
+        true,
+    );
+    memory(
+        &db,
+        "m-else",
+        "another request's",
+        "owner_stated",
+        "active",
+        false,
+    );
+    // what FERB's code showed the request's runs because it matched, in order; the same one twice counts once
+    shown(&db, 1, "tm", "memory.read item_id=m-office");
+    shown(&db, 2, "tm", "chat.history");
+    shown(&db, 3, "tm.step.s1", "memory.read item_id=m-gone");
+    shown(&db, 4, "tm.step.s1", "memory.read item_id=m-was");
+    shown(&db, 5, "tm.step.s1", "memory.read item_id=m-office");
+    shown(&db, 6, "tm.step.s1", "memory.learned item_id=m-quiet");
+    shown(&db, 7, "tmx", "memory.read item_id=m-else");
+    // and what a worker opened itself
+    call(
+        &db,
+        8,
+        "tm.step.s1",
+        json!({"tool": "memory.read", "kind": "read", "args": {"item_id": "m-quiet"}}),
+        json!({}),
+        None,
+    );
+    assert_eq!(
+        used_memory(&db, "tm"),
+        vec![
+            (
+                "m-office".to_string(),
+                "the office is on Curtain Road".to_string(),
+                "owner_stated".to_string(),
+                "2026-11-12T09:00:00+00:00".to_string()
+            ),
+            (
+                "m-quiet".to_string(),
+                "likes a quiet table".to_string(),
+                "inferred".to_string(),
+                "2026-11-12T09:00:00+00:00".to_string()
+            ),
+        ]
+    );
+    assert!(used_memory(&db, "t-none").is_empty());
 }
