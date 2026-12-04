@@ -20791,3 +20791,59 @@ answered as a model given today's schema answers it, with `"things": []` (the na
 only in a real run or the owner's live check. The phones' card types (ferb-mobile `CARD_TYPES`) don't have the new
 types yet (e3). Not built: a message's subject and first lines, a payment's purpose, a hold's deadline (they would
 be the worker's words on a card that says what FERB did).
+
+## 2026-12-05 · 381 · The phones' data for the redesign, sixth part: the worker's own cards, and the sites a task reached as the Mac really sends them (APP-1192, PHN-884, PHN-885)
+
+**Why.** e1's 0c7259cd (ORCH-822, ORCH-823) adds cards from the worker's own report and fixes `task.site`, which had
+never been delivered on the bus; this part hands them to the phone apps (contract: `~/Desktop/ferb-play-lab/contract/e3.md`).
+
+- **The worker's cards (PHN-885, ORCH-822).** `booking`, `call`, `refund`, `comparison` and `list` join the drawn
+  card types (18), drawn below the words; until now the phones dropped them. `ResultCard` gains `by` ("worker"),
+  `detail`, `foot`, `address`, `end_time` (the Mac's `end`), `calendar`, `outcome`, `said`, `reason`, `pick` and
+  `list_items` (a list's `items`; the field `items` stays the `used_memory` card's). A card with nothing to show is
+  not drawn (a booking with no place and no time, a call with no one, a refund with no merchant or amount, a
+  comparison with no pick, an empty list). `thing::of` is left as the Mac's rule (history.rs `thing`), which does not
+  read a `booking` card as a booking: that is e1's to change, then both.
+- **`task.site` as it really arrives (PHN-884).** Read on rust: the chat log feeds the bus's `task.site` to the
+  projector as `Input::Bus`, and `feed` sends a bus input's live frame with `request_id` null (only a stream frame has
+  one); the frame's data names the root task, not the request. Journal 372's reader keyed the sites by request, so
+  the real event was dropped (offline tests passed a request id the Mac never sends). `LiveState` now keeps each
+  task's sites by its task id and draws them on the turn running that task; a watch's restart keeps them.
+- **`task.steered` (ORCH-823) not carried:** no phone ledger reads it (checked the and-* and ios-* ledgers).
+
+**Tests.** ferb-mobile `things.rs`: the sites test now sends `task.site` with no request id, as the Mac does, across a
+restart, with another task's site kept apart; the worker's cards read, drawn below, and left out when empty.
+
+**Unverified.** No phone app reads these yet; not against a real Mac.
+
+## 2026-12-05 · 382 · A question's hint, a code's length, and the page's refusal as facts (GATE-642)
+
+Three more facts on a question for the redesign's cards (APP-1192), all an agent's ruling, all additive and absent
+when FERB has no such fact. They ride `Approval.check`, so `card_parts` sends them on `approval.requested` and on
+`chat.status` approvals alike.
+
+- **`hint`.** `owner.ask` takes an optional `hint` (a row in `fixtures/catalog/tool_changes.json`, the HAND-734
+  way: a property in front of `retry_action`; 207 bytes more in every listing that carries the tool's schema, inside
+  the cached part). The gateway keeps it only for a question with no options that is not a retry, cleans and marks
+  it as it does a task's options (`from_task`), and never routes it or puts it in the question's key, so a question
+  asked again with another hint is still the same question.
+- **`code_length`.** `browser.secret` with `split_elements` names the code's boxes one by one and the driver has
+  already checked each is a textbox of one tab, frame and snapshot; their count goes with the ask
+  (`SecretAsk.boxes`, ferb-browser and ferb-gateway) and onto the hidden question. Not for `login_code`: there only
+  the extension sees the boxes, at fill time, after the question (it would need an extension protocol change).
+- **`again`.** GATE-562's refusal (the page asked for the same field again after the value he gave) is now also a
+  fact on the question asked after it: `{"what", "refused"}`, `refused` the page's own new words cut as the detail
+  cuts them. Never the value. On both hidden questions (`ask_secret`, `ask_login_code`).
+- **A send's `thing.to` stays one string** (the card's own words for who it goes to, as GATE-640 landed it and as
+  the phones' core reads it, `ferb-mobile/src/question.rs`). Commit 138f4504 had made it a list for FERB.app's
+  letter; that would have taken it from the phones, so it was put back before landing. FERB.app reads a string.
+
+**Named differences.** `LAB_KEYS` gains `hint`, `code_length` and `again`, so every comparison with a recorded
+question takes them out as it does the others; the recorded `hidden_secret_after_a_refused_fill` now carries `again`
+and compares as before. `tool_changes.json` gains the one row; nothing recorded was regenerated.
+
+**Not built, with the reason.** A refused code on the still-open question (`approval.updated`): FERB's question is
+answered before the fill, so the refusal is known only at the next ask. A code's expiry: FERB has no such fact.
+
+**Unverified.** The box count through a real `browser.secret` call (the test hands the gateway the count); nothing
+live; no real runtime has been offered the new `hint` property.

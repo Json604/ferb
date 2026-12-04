@@ -911,6 +911,7 @@ impl Mac {
                         shown,
                         field,
                         kind: None,
+                        boxes: None,
                     };
                     let found = p
                         .on_calls_thread(move || async move {

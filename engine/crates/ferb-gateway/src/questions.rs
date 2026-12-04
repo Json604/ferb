@@ -89,7 +89,8 @@ pub struct Approval {
     pub screen_use: bool,
     /// GATE-640: what kind of check this is, from the rules that asked it (never from its words): `topic`, whether
     /// its Yes is hard to undo, which answer deletes for good, the exact thing as facts, and what a pressed answer
-    /// is doing. Empty for a question the gateway's rules didn't ask.
+    /// is doing. Empty for a question the gateway's rules didn't ask. GATE-642: also a typed question's `hint`, a
+    /// hidden question's `code_length` and `again`.
     pub check: Map<String, Value>,
     /// ORCH-821: the pictures shown on this question (each one's facts; the bytes are held in memory by id).
     pub pictures: Vec<Value>,
@@ -276,7 +277,7 @@ pub fn card_parts(ap: &Approval) -> Map<String, Value> {
     {
         m.insert((*k).into(), s(v));
     }
-    // GATE-640, ORCH-821: added beside the rest, never in place of it; absent when FERB has no such fact
+    // GATE-640, GATE-642, ORCH-821: added beside the rest, never in place of it; absent when FERB has no such fact
     for (k, v) in &ap.check {
         m.insert(k.clone(), v.clone());
     }
@@ -286,15 +287,18 @@ pub fn card_parts(ap: &Approval) -> Map<String, Value> {
     m
 }
 
-/// The keys [`card_parts`] adds for the redesign (GATE-640, ORCH-821). A test that compares a question with one
+/// The keys [`card_parts`] adds for the redesign (GATE-640, GATE-642, ORCH-821). A test that compares a question with one
 /// recorded before them takes these out first (a named difference from the fixtures).
-pub const LAB_KEYS: [&str; 6] = [
+pub const LAB_KEYS: [&str; 9] = [
     "topic",
     "hard",
     "destructive",
     "thing",
     "progress_labels",
     "pictures",
+    "hint",
+    "code_length",
+    "again",
 ];
 
 /// `card_flags(ap)`.

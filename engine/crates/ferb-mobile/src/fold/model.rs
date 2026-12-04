@@ -419,10 +419,42 @@ pub struct ResultCard {
     pub width: Option<i64>,
     #[serde(skip_serializing)]
     pub height: Option<i64>,
+    // ---- PHN-885 (ORCH-822): what only the worker can say ----
+    /// `worker` on a card made from the worker's own report (draw it as its word, not FERB's record); none for FERB's.
+    #[serde(skip_serializing)]
+    pub by: Option<String>,
+    /// A booking's or refund's line ("table for four", "To your card in 3 to 5 days"), a calendar event's, a file's
+    /// caption.
+    #[serde(skip_serializing)]
+    pub detail: Option<String>,
+    /// A booking's foot ("Under Sam") and address.
+    #[serde(skip_serializing)]
+    pub foot: Option<String>,
+    #[serde(skip_serializing)]
+    pub address: Option<String>,
+    /// A calendar event's end (ISO with offset; the Mac's `end`) and calendar.
+    #[serde(skip_serializing)]
+    pub end_time: Option<String>,
+    #[serde(skip_serializing)]
+    pub calendar: Option<String>,
+    /// A call's outcome and what was said (also on FERB's own `send` card of kind call).
+    #[serde(skip_serializing)]
+    pub outcome: Option<String>,
+    #[serde(skip_serializing)]
+    pub said: Option<String>,
+    /// A refund's or a comparison pick's reason.
+    #[serde(skip_serializing)]
+    pub reason: Option<String>,
+    /// A comparison's pick: the name of the answer table's column or row to light.
+    #[serde(skip_serializing)]
+    pub pick: Option<String>,
+    /// A `list` card's items (the Mac's `items`, words).
+    #[serde(skip_serializing)]
+    pub list_items: Vec<String>,
 }
 
 /// The card types FERB.app draws (`ResultCard.types`).
-pub const CARD_TYPES: [&str; 13] = [
+pub const CARD_TYPES: [&str; 18] = [
     // PHN-881: a picture FERB showed (ORCH-821); the Mac's saved chat keeps it (entries.rs CARD_TYPES)
     "picture",
     "reminder",
@@ -439,6 +471,12 @@ pub const CARD_TYPES: [&str; 13] = [
     "moves",
     // PHN-874: the memories FERB had in hand for the request (ORCH-814)
     "used_memory",
+    // PHN-885: what only the worker can say (ORCH-822), marked "by": "worker"
+    "booking",
+    "call",
+    "refund",
+    "comparison",
+    "list",
 ];
 
 impl ResultCard {
@@ -515,6 +553,27 @@ impl ResultCard {
             caption: w("caption"),
             width: m.get("w").and_then(whole),
             height: m.get("h").and_then(whole),
+            by: w("by"),
+            detail: w("detail"),
+            foot: w("foot"),
+            address: w("address"),
+            end_time: w("end"),
+            calendar: w("calendar"),
+            outcome: w("outcome"),
+            said: w("said"),
+            reason: w("reason"),
+            pick: w("pick"),
+            list_items: m
+                .get("items")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(|t| t.trim().to_owned())
+                        .filter(|t| !t.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default(),
         };
         let has_nothing = match c.kind_of.as_str() {
             "note" => c.item_id.is_none() || c.text.is_none(),
@@ -529,6 +588,11 @@ impl ResultCard {
             "moves" => c.folders.is_empty(),
             "used_memory" => c.items.is_empty(),
             "picture" => c.id.is_none(),
+            "booking" => c.place.is_none() && c.when.is_none(),
+            "call" => c.recipient.is_none(),
+            "refund" => c.merchant.is_none() && c.amount.is_none(),
+            "comparison" => c.pick.is_none(),
+            "list" => c.list_items.is_empty(),
             _ => false,
         };
         (!has_nothing).then_some(c)
@@ -599,6 +663,17 @@ impl ResultCard {
             caption: None,
             width: None,
             height: None,
+            by: None,
+            detail: None,
+            foot: None,
+            address: None,
+            end_time: None,
+            calendar: None,
+            outcome: None,
+            said: None,
+            reason: None,
+            pick: None,
+            list_items: Vec::new(),
         })
     }
 
