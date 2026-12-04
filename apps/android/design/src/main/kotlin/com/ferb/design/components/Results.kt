@@ -417,3 +417,42 @@ val LocalCardClock = androidx.compose.runtime.staticCompositionLocalOf<Long?> { 
 fun PageButton(text: String, onClick: (() -> Unit)?) {
     Pill(text, Modifier.widthIn(max = 320.dp), PillKind.GREY, null, 40.dp, onClick = onClick)
 }
+
+/** The slip foot's way into the trail (re.phone.request): "How it went ›" on FERB's surface; a spinner while it opens. */
+@Composable
+fun SlipHowItWent(words: String, busy: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val dim = com.ferb.design.PhoneTone.onFerbDim
+    Row(modifier.heightIn(min = 32.dp).pressable(if (busy) null else onClick, label = words).semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        PhoneText(words, com.ferb.design.PhoneInk.CAPTION, dim)
+        if (busy) Spinner(10.dp, dim) else FerbIcon(com.ferb.design.FerbIcons.chevronRight, 10f, dim)
+    }
+}
+
+/**
+ * One line of the trail on a white sheet (Kit+RPhone.swift `PhoneTrailRow`): the site's icon, its name, and what FERB
+ * took from it, the one it chose led by [chosenWord] ("Chosen."); the arrow says a tap leaves FERB for the site.
+ */
+@Composable
+fun TrailRow(site: String, took: String, chosen: Boolean, chosenWord: String, modifier: Modifier = Modifier, onOpen: (() -> Unit)? = null) {
+    Row(modifier.fillMaxWidth().pressable(onOpen, label = site).semantics(mergeDescendants = true) {}.padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
+        Box(Modifier.padding(top = 2.dp)) { Favicon(site, 28.dp) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            PhoneText(site, com.ferb.design.PhoneInk.STRONG, com.ferb.design.PhoneTone.onPaper, maxLines = 1)
+            val note = FerbType.role(com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onPaperDim, 0f)
+            androidx.compose.foundation.text.BasicText(
+                androidx.compose.ui.text.buildAnnotatedString {
+                    if (chosen) {
+                        pushStyle(androidx.compose.ui.text.SpanStyle(color = com.ferb.design.PhoneTone.onPaper, fontWeight = FontWeight.SemiBold))
+                        append("$chosenWord ")
+                        pop()
+                    }
+                    append(took)
+                },
+                style = note,
+            )
+        }
+        Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) { FerbIcon(com.ferb.design.FerbIcons.arrowUpRight, 13f, com.ferb.design.PhoneTone.onPaperFaint) }
+    }
+}

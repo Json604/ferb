@@ -550,6 +550,34 @@ class FeaturesTest {
         assertFalse(vm.ui.value.settings!!.first().on)
     }
 
+    // decision: PHN-873
+    @Test
+    fun undo_calls_the_mac_signs_a_memory_and_a_refusal_drops_the_verb() {
+        session.unlocked()
+        val vm = vm()
+        val reminder = com.ferb.app.model.UndoTarget.Reminder("r-1")
+        val memory = com.ferb.app.model.UndoTarget.Memory("m-1")
+        idle(); signers.clear(); whys.clear()
+        vm.undo(reminder)
+        idle()
+        assertEquals("cancelReminder:r-1", phone.calls.last())
+        assertTrue(reminder.id in vm.undone.value)
+        assertEquals(emptyList<KeyKind>(), signers.map { it.kind })
+        vm.undo(memory)
+        idle()
+        assertEquals("retractMemory:m-1", phone.calls.last())
+        assertEquals(listOf(Why.SETTING), whys)
+        assertTrue(memory.id in vm.undone.value)
+        // the Mac no longer has it: the verb goes, nothing is said
+        phone.undoRefused += "s-1"
+        val schedule = com.ferb.app.model.UndoTarget.Schedule("s-1")
+        vm.undo(schedule)
+        idle()
+        assertTrue(schedule.id in vm.undoGone.value)
+        assertFalse(schedule.id in vm.undone.value)
+        assertNull(vm.ui.value.note)
+    }
+
     // decision: PHN-13
     @Test
     fun tasks_come_from_the_macs_list_and_from_the_chat_offline() {
