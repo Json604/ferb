@@ -104,7 +104,7 @@ struct ChecklistLineView: View {
     private var wordsColor: Color {
         switch line.kind {
         case .needsYou, .gaps: return Lamp.amber
-        case .failed, .wontRun: return Lamp.redSoft
+        case .failed: return Lamp.redSoft                           // "Won’t run" is quiet ink (re.notch.partlines)
         default: return Tone.textFaint
         }
     }
