@@ -707,6 +707,83 @@ class LabCompareShotsTest {
             "Your ID for the landlord", "The sign drawings from Maya", "Keys to the old office")),
         "result-list-noon", "re.thing.answers--a-list")
 
+    // ---- PHN-890: a card's Undo and Put it back are the Mac's (re.phone.results "A reminder", re.thing.undo) ----------
+
+    /** "Remind me to call Sam at 6." done, its reminder with the Mac's undo; [now]: what `undos` answers for it. */
+    private fun undoShot(now: com.ferb.mobile.UndoState, name: String, lab: String) {
+        phone.undoStates["u-reminder-r-1"] = now
+        val card = workerBase.copy(kindOf = "event", kind = "reminder", id = "r-1", what = "Call Sam", `when` = "2026-01-02T18:00:00+00:00",
+            by = null, undo = com.ferb.mobile.CardUndo("u-reminder-r-1", "can"))
+        val shown = com.ferb.app.model.Present.card(card, java.time.ZoneOffset.UTC, null)!!
+        val answer = AnswerUi(false, emptyList(), "", null, emptyList(), emptyList(), emptyList(), emptyList(), listOf(shown), emptyList(),
+            emptyList(), null, belowUndo = listOf(com.ferb.app.model.UndoTarget.of(card)))
+        val rows = listOf(
+            ChatRow.Owner("o1", "Remind me to call Sam at 6.", emptyList(), null),
+            ChatRow.Task("o1:checklist", "t-1", "A reminder", 1, 1, emptyList()),
+            ChatRow.Answer("o1:answer", answer),
+        )
+        compose.setContent { Frame(noon, base.copy(rows = rows, requests = mapOf("o1" to table.copy(title = "A reminder", status = "done", live = null)))) }
+        compose.waitUntil(5_000) { vm.undos.value["u-reminder-r-1"] == now }
+        compose.waitForIdle()
+        shoot(name)
+        ParityPictures.save(compose, lab)
+    }
+
+    // decision: PHN-890
+    @Test
+    fun a_reminder_with_undo() {
+        undoShot(com.ferb.mobile.UndoState("u-reminder-r-1", "can", null, null), "result-reminder-undo-noon", "re.phone.results--a-reminder")
+        compose.onNodeWithTag("undo:u-reminder-r-1", useUnmergedTree = true).assertExists()
+    }
+
+    // decision: PHN-890
+    @Test
+    fun a_reminder_undone() {
+        undoShot(com.ferb.mobile.UndoState("u-reminder-r-1", "undone", "Removed", null), "result-reminder-undone-noon",
+            "re.phone.results--a-reminder-undone")
+        compose.onNodeWithText("Removed").assertExists()
+        compose.onNodeWithText("Put it back", substring = true, useUnmergedTree = true).assertExists()
+    }
+
+    // decision: PHN-890
+    @Test
+    fun a_reminder_no_longer_undoable() {
+        undoShot(com.ferb.mobile.UndoState("u-reminder-r-1", "gone", null, "Nothing to take back: it has gone off."),
+            "result-reminder-gone-noon", "re.thing.undo--no-longer-possible")
+        compose.onNodeWithText("Nothing to take back: it has gone off.").assertExists()
+        compose.onNodeWithTag("undo:u-reminder-r-1", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    /** "Good, but keep morning briefs short, …" with what FERB kept marked in it (re.phone.memory); [now]: `undos`' answer. */
+    private fun keptShot(now: com.ferb.mobile.UndoState, at: SkyMoment, name: String, lab: String) {
+        phone.undoStates["u-memory-m1"] = now
+        val kept = com.ferb.app.model.KeptMark("keep morning briefs short, with decisions first.", null, com.ferb.app.model.UndoTarget("u-memory-m1", "can"))
+        val rows = listOf(
+            ChatRow.Ferb("f0", "Here’s this morning’s brief: the supplier call moved to 11, two decisions are waiting on you, and Sam’s venue answer is in."),
+            ChatRow.Owner("o1", "Good, but keep morning briefs short, with decisions first.", emptyList(), null, kept = kept),
+            ChatRow.Ferb("f1", "Will do."),
+        )
+        compose.setContent { Frame(at, base.copy(rows = rows)) }
+        compose.waitUntil(5_000) { vm.undos.value["u-memory-m1"] == now }
+        compose.waitForIdle()
+        shoot(name)
+        ParityPictures.save(compose, lab)
+    }
+
+    // decision: PHN-890
+    @Test
+    fun kept_words_marked_with_undo() {
+        keptShot(com.ferb.mobile.UndoState("u-memory-m1", "can", null, null), noon, "memory-marked-noon", "re.phone.memory--marked")
+        compose.onNodeWithText("Kept for next time").assertExists()
+    }
+
+    // decision: PHN-890
+    @Test
+    fun kept_words_undone() {
+        keptShot(com.ferb.mobile.UndoState("u-memory-m1", "undone", "Not kept", null), night, "memory-undone-night", "re.phone.memory--undone")
+        compose.onNodeWithText("Not kept").assertExists()
+    }
+
     // ---- phonechat: the chat's parts ---------------------------------------------------------------------------
 
     // decision: APP-1161

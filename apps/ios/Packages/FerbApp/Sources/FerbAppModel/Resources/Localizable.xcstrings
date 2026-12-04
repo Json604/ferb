@@ -2155,7 +2155,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kept: %@"
+            "value": "Kept: %1$@"
           }
         }
       }
@@ -3993,6 +3993,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "FERB goes ahead on your Mac"
+          }
+        }
+      }
+    },
+    "put_back_working": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Putting it back"
           }
         }
       }
@@ -7220,6 +7231,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Stopped"
+          }
+        }
+      }
+    },
+    "undo_working": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undoing"
           }
         }
       }

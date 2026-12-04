@@ -136,8 +136,6 @@ NEW = {
     "sheet_asking_ios": "Asking iOS",
     # memory on the phone (the redesign's re.phone.memory, APP-1192, IC-G35, IC-G36): the lab's words; the "From what
     # you said …" line says the day the Mac gives (`UsedMemory.keptAt`), nothing when it gives none
-    "kept_next_time": "Kept for next time",
-    "kept_words": "Kept: %@",
     "because_you_said": "Because you said ",
     "memory_change": "Change",
     "memory_title": "What FERB keeps",
@@ -153,8 +151,6 @@ NEW = {
     "memory_forget": "Forget",
     "memory_keep_it": "Keep it",
     "memory_forget_asks": "Forget asks for %@.",
-    # a result after the Mac's Undo (re.phone.results "A reminder", after Undo; e3 §12a): the lab's verb
-    "undo_put_back": "Put it back",
 }
 
 def unescape(text):

@@ -299,6 +299,20 @@ sealed interface ResultShown {
 @Immutable
 data class ScheduleShown(val name: String, val rule: String, val state: String?, val day: String?, val time: String?)
 
+/**
+ * A result undone (re.phone.results "A reminder", after Undo): the thing's place says what the Mac said ([words]) with
+ * Put it back ([verb]) under it; straight on a request's slip, as the lab draws it, or in its card on the sky.
+ */
+@Composable
+fun UndoneThing(words: String, modifier: Modifier = Modifier, verb: @Composable () -> Unit) {
+    val body: @Composable () -> Unit = {
+        PhoneText(words, com.ferb.design.PhoneInk.BODY, CardInk.current().primary, lineSpacing = 2f)
+        verb()
+    }
+    if (LocalInSlip.current) Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) { body() }
+    else ResultSurface(modifier) { Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { body() } }
+}
+
 /** One card by its kind (FERB.app's ResultCardView). */
 @Composable
 fun ResultCard(card: ResultShown, modifier: Modifier = Modifier) {
@@ -465,8 +479,9 @@ private fun WorkerThing(card: ResultShown) {
 }
 
 /**
- * The lab's `Comparison` at the phone's width (the iPhone's the same): the row names down the side (64 wide), what was
- * compared across the top, FERB's pick lit on a soft fill, hairlines between the rows; a long cell ends in "…".
+ * The lab's `Comparison` at the phone's width: the row names down the side (56 wide), what was compared across the top,
+ * FERB's pick lit on a soft fill, hairlines between the rows; each column 6 in from its sides so the lab's own cells
+ * ("64–129 cm") read whole at a phone's width; only a longer cell ends in "…".
  */
 @Composable
 private fun ComparisonTable(card: ResultShown.Comparison) {
@@ -482,7 +497,7 @@ private fun ComparisonTable(card: ResultShown.Comparison) {
             }
         }
         Row(Modifier.fillMaxWidth()) {
-            Column(Modifier.width(64.dp)) {
+            Column(Modifier.width(56.dp)) {
                 Box(Modifier.height(height), contentAlignment = Alignment.CenterStart) {
                     PhoneText(card.header.firstOrNull().orEmpty(), com.ferb.design.PhoneInk.CAPTION, ink.faint, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -496,7 +511,7 @@ private fun ComparisonTable(card: ResultShown.Comparison) {
             }
             for (c in 0 until columns) {
                 val picked = c + 1 == card.pickColumn
-                Column(Modifier.weight(1f).then(if (picked) Modifier.background(ink.fill, RoundedCornerShape(10.dp)) else Modifier).padding(horizontal = 8.dp)) {
+                Column(Modifier.weight(1f).then(if (picked) Modifier.background(ink.fill, RoundedCornerShape(10.dp)) else Modifier).padding(horizontal = 6.dp)) {
                     Box(Modifier.height(height), contentAlignment = Alignment.CenterStart) {
                         PhoneText(card.header[c + 1], com.ferb.design.PhoneInk.LABEL, if (picked) ink.primary else ink.secondary, maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)

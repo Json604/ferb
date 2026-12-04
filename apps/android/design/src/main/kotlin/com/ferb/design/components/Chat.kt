@@ -61,16 +61,31 @@ import kotlin.math.sin
  * left. [bubble] goes on the bubble itself, before its background (the reply swipe, kb APP-1146).
  */
 @Composable
-fun OwnerBubble(text: String, modifier: Modifier = Modifier, bubble: Modifier = Modifier, quote: (@Composable () -> Unit)? = null) {
+fun OwnerBubble(text: String, modifier: Modifier = Modifier, bubble: Modifier = Modifier, quote: (@Composable () -> Unit)? = null,
+                mark: String? = null) {
     Box(modifier.fillMaxWidth().padding(start = Phone.bubbleFreeOwner), contentAlignment = Alignment.CenterEnd) {
         // what it quotes sits inside it, above his words (Kit+PhoneChat.swift OwnerMessage)
         Column(bubble.background(Ink.white, OwnerBubbleShape).padding(horizontal = 16.dp, vertical = 11.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             quote?.invoke()
-            PhoneText(text, com.ferb.design.PhoneInk.BODY, Ink.black, lineSpacing = 2f, modifier = Modifier.semantics { contentDescription = "You: $text" })
+            val at = mark?.takeIf { it.isNotEmpty() }?.let { text.indexOf(it) } ?: -1
+            if (at < 0) PhoneText(text, com.ferb.design.PhoneInk.BODY, Ink.black, lineSpacing = 2f, modifier = Modifier.semantics { contentDescription = "You: $text" })
+            // the words FERB kept marked in soft grey, the way a reader marks a line (re.phone.memory "Marked", PhoneKeptBubble)
+            else androidx.compose.foundation.text.BasicText(
+                androidx.compose.ui.text.buildAnnotatedString {
+                    append(text.substring(0, at))
+                    pushStyle(androidx.compose.ui.text.SpanStyle(background = KeptMarkFill)); append(mark!!); pop()
+                    append(text.substring(at + mark.length))
+                },
+                Modifier.semantics { contentDescription = "You: $text" },
+                style = com.ferb.design.FerbType.role(com.ferb.design.PhoneInk.BODY, Ink.black, 2f),
+            )
         }
     }
 }
+
+/** The kept words' mark in his bubble (PhoneKeptBubble: 0xE2E2E2). */
+val KeptMarkFill = androidx.compose.ui.graphics.Color(0xFFE2E2E2)
 
 /** FERB's bubble (Phone.swift PhoneFerbBubble): FERB's surface, its tail corner at the bottom left, 50 free at its right. */
 @Composable
