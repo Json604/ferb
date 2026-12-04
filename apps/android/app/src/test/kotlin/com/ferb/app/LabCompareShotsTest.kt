@@ -235,6 +235,7 @@ class LabCompareShotsTest {
         val rows = listOf(ChatRow.Owner("u1", "Update Firefox and then open the project file", emptyList(), null))
         compose.setContent { Frame(noon, base.copy(rows = rows, questions = listOf(q))) }
         shoot("question-terminal-noon")
+        ParityPictures.save(compose, "phonechat.question.yesno--yes-asks-for-face-id")
     }
 
     // decision: APP-1161, PHN-110, PHN-502
@@ -475,6 +476,12 @@ class LabCompareShotsTest {
             count = null, schedules = null, place = "Lantern Kitchen", shownPlace = null, by = "worker", detail = "table for four",
             foot = "Under your name", address = "4 Mill Lane")
         val booking = com.ferb.app.model.Present.card(c, java.time.ZoneOffset.UTC, null)!!
+        // a maps app on the phone opens the place: Directions shows
+        val maps = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0?q=" + android.net.Uri.encode("4 Mill Lane")))
+        org.robolectric.Shadows.shadowOf(ApplicationProvider.getApplicationContext<android.content.Context>().packageManager)
+            .addResolveInfoForIntent(maps, android.content.pm.ResolveInfo().apply {
+                activityInfo = android.content.pm.ActivityInfo().apply { packageName = "com.example.maps"; name = "Maps" }
+            })
         val answer = AnswerUi(false, emptyList(), "", null, emptyList(), emptyList(),
             listOf("tablemap.example", "cityeats.example", "reviews.example", "lanternkitchen.example"), emptyList(), listOf(booking),
             emptyList(), emptyList(), null)
@@ -486,9 +493,219 @@ class LabCompareShotsTest {
         compose.setContent { Frame(noon, base.copy(rows = rows, requests = mapOf("o1" to table.copy(status = "done", live = null)))) }
         compose.onNodeWithText("Lantern Kitchen").assertExists()
         compose.onNodeWithText(" · table for four", substring = true).assertExists()
+        compose.onNodeWithTag("booking:directions", useUnmergedTree = true).assertExists()
         shoot("result-booking-noon")
         ParityPictures.save(compose, "re.phone.results--a-booking")
     }
+
+    // ---- re.phone.given / re.given.phone: things in the message box ----------------------------------------------
+
+    private val files = java.nio.file.Files.createTempDirectory("ferb-given").toFile()
+
+    /** A file the box holds, on this phone: a picture's file is a picture (so the tile draws it). */
+    private fun boxed(name: String, size: Long, argb: Int? = null, arriving: Float? = null): com.ferb.app.model.Chip {
+        val f = File(files, name)
+        // only pictures are written: a document or a video stays a name (Robolectric's PDF and video readers are native and
+        // can abort the test process)
+        if (argb != null) f.writeBytes(picture(argb))
+        return com.ferb.app.model.Chip("c-$name", name, size, f.path, arriving = arriving)
+    }
+
+    private val booked = ChatRow.Ferb("f0", "Booked. Lantern Kitchen, Thursday at 8 pm, a table for four.")
+    private val morning = listOf(ChatRow.Owner("o0", "Morning brief", emptyList(), null), brief)
+    private val autumn = "https://lanternkitchen.example/menus/autumn"
+    private fun page(title: String) = com.ferb.mobile.LinkPage(autumn, "lanternkitchen.example", true, title, null, null, null)
+
+    /** The box as he leaves it: [chips] picked, [pasted] put in its field (each through the field's own path), [typed]. */
+    private fun box(moment: SkyMoment, rows: List<ChatRow>, chips: List<com.ferb.app.model.Chip>, pasted: List<String>, typed: String?, name: String,
+                    lab: String, read: Boolean = true) {
+        vm.outgoing.setForTest(chips)
+        var field = ""
+        for (p in pasted) { field += p; vm.typedInBox(field); field = vm.draft.value }
+        if (typed != null) vm.typedInBox(vm.draft.value + typed)
+        compose.setContent { Frame(moment, base.copy(conversation = "c1", rows = rows)) }
+        if (read && pasted.any { it.startsWith("https://") }) compose.waitUntil(5_000) { vm.linkPages.value[autumn] != null }
+        shoot(name)
+        ParityPictures.save(compose, lab)
+    }
+
+    // decision: APP-934, APP-1198
+    @Test
+    fun the_box_with_things() {
+        phone.linkPages = mapOf(autumn to page("Autumn menu"))
+        box(noon, listOf(booked), listOf(boxed("IMG_2041.jpeg", 3_200_000, 0xFFC9A27A.toInt()), boxed("Lease agreement.pdf", 2_100_000)),
+            listOf(autumn), "Check the lease allows a sign outside.", "box-with-things-noon", "re.given.phone--composer-with-things")
+        // what he pasted is a tile, not words in the field; the field keeps only what he typed
+        org.junit.Assert.assertEquals("Check the lease allows a sign outside.", vm.draft.value)
+    }
+
+    // decision: APP-1198
+    @Test
+    fun a_link_while_its_page_is_read() {
+        phone.linkWait = kotlinx.coroutines.CompletableDeferred()
+        box(noon, listOf(booked), emptyList(), listOf(autumn), null, "box-link-reading-noon", "re.given.phone--pasting-a-link", read = false)
+        phone.linkWait?.complete(Unit)
+    }
+
+    // decision: APP-1198
+    @Test
+    fun a_link_once_its_page_is_read() {
+        phone.linkPages = mapOf(autumn to page("Autumn menu"))
+        box(night, listOf(booked), emptyList(), listOf(autumn), "What’s on this for groups?", "box-link-read-night", "re.given.phone--pasting-a-link-read")
+    }
+
+    // decision: APP-1198
+    @Test
+    fun a_link_in_the_box() {
+        phone.linkPages = mapOf(autumn to page("Lantern Kitchen · Menu"))
+        box(noon, morning, emptyList(), listOf(autumn), null, "box-a-link-noon", "re.phone.given--a-link-composer")
+    }
+
+    // decision: APP-934
+    @Test
+    fun a_long_paste_in_the_box() {
+        val paste = "Hi all, a few notes before Thursday: the venue changed and we still need a projector.\n" +
+            (2..48).joinToString("\n") { "Line $it of the notes" }
+        box(noon, morning, emptyList(), listOf(paste), null, "box-a-long-paste-noon", "re.phone.given--a-long-paste-composer")
+        // sending puts it back where it was pasted, as the very words he pasted
+        vm.typedInBox(vm.draft.value + "Turn this into three lines for Sam.")
+        org.junit.Assert.assertEquals(paste + "Turn this into three lines for Sam.",
+            com.ferb.app.model.HeldPastes.expanded(vm.draft.value, vm.held.value))
+    }
+
+    // decision: APP-934, APP-1198
+    @Test
+    fun several_things_in_the_box() {
+        phone.linkPages = mapOf(autumn to page("Lantern Kitchen · Menu"))
+        box(noon, morning, listOf(boxed("Lease agreement.pdf", 2_100_000), boxed("IMG_2041.jpeg", 3_200_000, 0xFFC9A27A.toInt())),
+            listOf(autumn), "Book this place for Thursday at 8 and check the lease allows a sign outside.", "box-several-things-noon",
+            "re.phone.given--several-things-composer")
+    }
+
+    // decision: PHN-863
+    @Test
+    fun photos_in_the_box() {
+        box(noon, morning, listOf(boxed("IMG_2041.jpeg", 3_200_000, 0xFFC9A27A.toInt()), boxed("IMG_2042.jpeg", 2_900_000, 0xFF8FA9C4.toInt()),
+            boxed("IMG_2043.jpeg", 3_000_000, 0xFF8C6B4F.toInt())), emptyList(), null, "box-photos-noon", "re.phone.given--photos-composer")
+    }
+
+    // decision: PHN-863
+    @Test
+    fun a_document_in_the_box() {
+        box(noon, morning, listOf(boxed("Lease agreement.pdf", 2_100_000)), emptyList(), null, "box-a-document-noon", "re.phone.given--a-document-composer")
+    }
+
+    // decision: PHN-863
+    @Test
+    fun a_thing_still_arriving() {
+        box(noon, morning, listOf(boxed("Lease agreement.pdf", 2_100_000), boxed("walkthrough.mov", 14_000_000, arriving = 0.45f)), emptyList(), null,
+            "box-still-arriving-noon", "re.phone.given--still-arriving-composer")
+    }
+
+    private fun sendingShot(moment: SkyMoment, phase: com.ferb.app.model.SendPhase, name: String, lab: String,
+                            path: com.ferb.mobile.LinkPath? = null, note: com.ferb.app.Note? = null, done: Long = 0) {
+        val going = com.ferb.app.model.Sending("m1", "Does the lease allow a sign outside?",
+            listOf(boxed("Lease agreement.pdf", 2_100_000), boxed("IMG_2041.jpeg", 3_200_000, 0xFFC9A27A.toInt())), emptyList(), phase, note = note,
+            done = done, total = 5_300_000)
+        if (path != null) phone.link.value = FakePhone.status(path = path)
+        vm.outgoing.setForTest(emptyList(), listOf(going))
+        compose.setContent { Frame(moment, base.copy(conversation = "c1", rows = listOf(brief), link = phone.link.value)) }
+        shoot(name)
+        ParityPictures.save(compose, lab)
+    }
+
+    // decision: PHN-691
+    @Test
+    fun files_going() = sendingShot(noon, com.ferb.app.model.SendPhase.UPLOADING, "files-going-noon", "re.phone.given--files-on-their-way-going",
+        done = 3_300_000)
+
+    // decision: PHN-691
+    @Test
+    fun files_there_the_message_goes() = sendingShot(noon, com.ferb.app.model.SendPhase.SENDING, "files-sending-noon", "re.phone.given--files-on-their-way-sending")
+
+    // decision: PHN-691
+    @Test
+    fun files_wait_for_the_mac() = sendingShot(night, com.ferb.app.model.SendPhase.WAITING_LINK, "files-waiting-link-night",
+        "re.phone.given--files-on-their-way-unreachable")
+
+    // decision: PHN-410, PHN-691
+    @Test
+    fun files_wait_for_a_path() = sendingShot(noon, com.ferb.app.model.SendPhase.WAITING_PATH, "files-waiting-path-noon",
+        "re.phone.given--files-waiting-relay", path = com.ferb.mobile.LinkPath.PUBLIC_RELAY)
+
+    // decision: PHN-691
+    @Test
+    fun files_wait_for_the_unlock() = sendingShot(night, com.ferb.app.model.SendPhase.LOCKED, "files-locked-night", "re.phone.given--files-waiting-locked")
+
+    // decision: PHN-691
+    @Test
+    fun files_stopped() = sendingShot(noon, com.ferb.app.model.SendPhase.STOPPED, "files-stopped-noon", "re.phone.given--files-not-sent-stopped")
+
+    // decision: PHN-691
+    @Test
+    fun files_closed_first() = sendingShot(noon, com.ferb.app.model.SendPhase.CLOSED, "files-closed-noon", "re.phone.given--files-not-sent-closed")
+
+    // decision: PHN-691
+    @Test
+    fun files_gone() = sendingShot(night, com.ferb.app.model.SendPhase.FAILED, "files-gone-night", "re.phone.given--files-not-sent-gone",
+        note = com.ferb.app.Note(R.string.send_files_gone))
+
+    // ---- PHN-887: the worker's call, refund, comparison and list, straight on the slip ----------------------------
+
+    private val workerBase = com.ferb.mobile.ResultCard(kindOf = "call", line = null, title = null, due = null, repeatRule = null, nextRun = null,
+        scheduleId = null, until = null, kind = null, id = null, what = null, `when` = null, watch = null,
+        started = null, timerId = null, repeatOf = null, itemId = null, text = null, state = null, amount = null, merchant = null,
+        site = null, savedCard = null, recipient = null, app = null, account = null, host = null, path = null,
+        name = null, page = null, importedFrom = null, changed = false, wasRepeat = null, wasRequest = null, request = null,
+        count = null, schedules = null, place = null, shownPlace = null, by = "worker")
+
+    /** His request, its slip done with the worker's [card] on it; [words]: FERB's answer's words (a table for a comparison). */
+    private fun workerShot(asked: String, title: String, card: com.ferb.mobile.ResultCard, name: String, lab: String, words: String = "") {
+        val shown = com.ferb.app.model.Present.card(card, java.time.ZoneOffset.UTC, null)!!
+        val blocks = if (words.isEmpty()) emptyList() else com.ferb.mobile.richText(words).map { com.ferb.app.model.Present.block(it) }
+        val (left, below) = com.ferb.app.model.Present.comparing(blocks, listOf(shown))
+        val answer = AnswerUi(false, left, "", null, emptyList(), emptyList(), emptyList(), emptyList(), below, emptyList(), emptyList(), null)
+        val rows = listOf(
+            ChatRow.Owner("o1", asked, emptyList(), null),
+            ChatRow.Task("o1:checklist", "t-1", title, 3, 3, emptyList()),
+            ChatRow.Answer("o1:answer", answer),
+        )
+        compose.setContent { Frame(noon, base.copy(rows = rows, requests = mapOf("o1" to table.copy(title = title, status = "done", live = null)))) }
+        shoot(name)
+        ParityPictures.save(compose, lab)
+    }
+
+    // decision: PHN-887
+    @Test
+    fun a_call_in_its_slip() = workerShot("Call Lantern Kitchen and move Thursday to 8:30.", "Call Lantern Kitchen",
+        workerBase.copy(kindOf = "call", recipient = "Lantern Kitchen", outcome = "Moved to 8:30 PM", said = "they said yes"),
+        "result-call-noon", "re.thing.sent--a-call")
+
+    // decision: PHN-887
+    @Test
+    fun a_refund_in_its_slip() = workerShot("Ask Northgrid to refund the double charge.", "Refund from Northgrid",
+        workerBase.copy(kindOf = "refund", merchant = "Northgrid Energy", amount = "$84.20", detail = "To your Everyday card · in 3 to 5 days",
+            reason = "The November bill was charged twice", url = "https://northgrid.example/help/refunds/8812"),
+        "result-refund-noon", "re.thing.paid--a-refund")
+
+    // decision: PHN-887
+    @Test
+    fun a_comparison_in_its_slip() {
+        val table = "| | Arc Desk | Riser Two | Oakline |\n|---|---|---|---|\n| Price | \$519 | \$389 | \$629 |\n" +
+            "| Height | 64–129 cm | 71–121 cm | 62–127 cm |\n| Motors | Two | One | Two |\n| Noise | Quiet | Hums | Quiet |\n" +
+            "| Warranty | 10 years | 5 years | 15 years |"
+        workerShot("Compare three standing desks under \$650 for me.", "Three standing desks",
+            workerBase.copy(kindOf = "comparison", title = "Three standing desks", pick = "Arc Desk",
+                reason = "I’d pick the Arc Desk: two quiet motors and ten years’ cover for \$110 less than the Oakline. The Riser Two is cheapest but hums, and you take calls at your desk."),
+            "result-comparison-noon", "re.thing.answers--a-comparison", words = table)
+    }
+
+    // decision: PHN-887
+    @Test
+    fun a_list_in_its_slip() = workerShot("What do I need to bring to the lease signing?", "For the lease signing",
+        workerBase.copy(kindOf = "list", title = "For the lease signing", listItems = listOf("The signed lease, both copies", "Sam’s deposit cheque",
+            "Your ID for the landlord", "The sign drawings from Maya", "Keys to the old office")),
+        "result-list-noon", "re.thing.answers--a-list")
 
     // ---- phonechat: the chat's parts ---------------------------------------------------------------------------
 

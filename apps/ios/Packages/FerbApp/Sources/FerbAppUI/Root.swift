@@ -366,8 +366,8 @@ struct ScanPageLayout<Preview: View>: View {
         switch state {
         case .live, .found:
             ZStack {
-                Color.black
-                preview().frame(maxWidth: .infinity, maxHeight: .infinity)
+                // the camera lies over the well and never sizes it: a picture larger than the well is cut at its edge
+                Color.black.overlay { preview().frame(maxWidth: .infinity, maxHeight: .infinity) }
                 ScanCorners().stroke(.white, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                     .padding(state == .found ? 98 : 30)
                     .shadow(color: .black.opacity(0.35), radius: 4)
