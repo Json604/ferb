@@ -158,6 +158,9 @@ older FERB build must keep working (STORE-403).
 - Checks run by themselves through git hooks (`kb/gate.toml`). Never bypass them (`--no-verify`); if one is wrong,
   say so and propose a change to the gate. A new clone runs `tools/kb/run gate install` once.
 - Work: `tools/kb/run kb next`. One area: `tools/kb/run kb area <id>`. Search: `tools/kb/run kb search <words>`.
+- A record's title is at most 100 characters and `words_source` 200; a superseded one gets `status = "superseded"` and
+  `superseded_by`. Any edit to an owner record's text changes `kb/owner-words.lock`, so that commit needs `Gate-change:`;
+  every trailer goes in the message's last paragraph.
 
 ## The owner's working preferences
 - **The owner audits the code and the plans.** Before saying how code behaves, read the code path and cite
@@ -199,6 +202,20 @@ its RPCs (methods and roles in `engine/crates/ferb-rpc`); a UI change that needs
 daemon change, recorded in kb/. `swift test` in `apps/mac/FERBNotch` after
 `source scripts/swiftpm-anonymous.sh`; SwiftPM must never use the owner's keychain.
 
+- **The owner's redesign lab** (`~/Desktop/ferb-ui-redesign`, read, never changed) is the look of FERB.app and both
+  phones (APP-1161, T-1369). Read the lab's own code before saying what the redesign has, and copy its views exactly:
+  add nothing it doesn't draw, and keep what worked before the redesign (an answer opening the chat, the listening
+  panel) unless a decision changes it. On 2026-12-04 he removed what agents had added or changed while porting it: the
+  result peek, the closed-notch ears, Stop and the live circle on the request card, the drop at the camera and the
+  finished request's green tick (APP-1179..APP-1185).
+- **Pictures:** the Mac keeps no pixel goldens; its shot tests draw the real views into the folder an environment
+  variable names (`FERB_REDESIGN_SHOTS` and the other `FERB_*_SHOTS` in `Tests/`). Android: `:app:recordRoborazziDebug`,
+  then the normal run compares; iPhone: `TEST_RUNNER_FERB_RECORD_SNAPSHOTS=1` with `-only-testing` for the changed ones.
+  Look at every picture that changed before recording it.
+- **Phone checks:** Android `cd apps/android && ./gradlew --no-daemon --offline -q --continue :design:test
+  :core:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug`; iPhone `apps/ios/tools/build.sh test`. The Mac
+  suite is about 1160 tests with 0 failures (about 20 skipped).
+
 ## Running and building
 - **What the owner runs:** the release FERB.app in /Applications; its background service is registered by the app
   (SMAppService, DMN-2), data in `~/.ferb`. Never install, restart or stop the owner's daemon,
@@ -218,9 +235,16 @@ daemon change, recorded in kb/. `swift test` in `apps/mac/FERBNotch` after
   fake update to every user.
 - **Rust tests:** `engine/gate.sh test` (`nice -n 10` while the owner works); never two full workspace runs at once.
   Live checks are in `kb/live.toml` and need the owner watching.
-- **Installing the owner's builds:** only when no task is running (the tasks table), quit FERB.app, move the old app to
-  the Trash, `ditto` the new one, open it. A phone build goes only to the owner's test phone after its serial and model
-  are checked; never touch another adb device.
+- **Installing the owner's builds:** only when no task is running (`sqlite3 -readonly ~/.ferb/ferb.db "select count(*)
+  from tasks where status in ('running','queued','planning','verifying','waiting')"` is 0) and the build's signer
+  (`codesign -dvv`, Authority) is the installed app's; quit FERB.app, move the old app to the Trash, `ditto` the new
+  one, open it, then `Contents/Resources/bin/ferb doctor`. A phone build (`:app:assembleBenchmark`, package
+  `com.ferb.phone`, `adb -s <serial> install -r`) goes only to the owner's test phone after its serial and model are
+  checked; never touch another adb device.
+- **Disk:** `engine/target` passes 90 GB. Check `df -h /` before a build. Only between gates, never during one: delete
+  the object files no build links any more (`find engine/target/debug/build -name '*.rcgu.o' -links 1 -delete`; 32 GB
+  on 2026-12-04) and older copies of the same test binary; never `target/debug/incremental` (a cold rebuild times the
+  gate out). The push gate without Rust changes takes about 7 minutes (`caffeinate -i tools/kb/run gate push`).
 - **The website** (`site/`) is deployed with the Vercel CLI from `site/` (`npx vercel deploy --prod`), not from
   GitHub; the Hobby plan allows 12 functions. Its settings are added with `vercel env add` from files, never printed.
   Secret files (keys, client secrets) are kept outside the repository and never opened into a conversation.

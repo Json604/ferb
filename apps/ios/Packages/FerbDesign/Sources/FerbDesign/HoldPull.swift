@@ -10,17 +10,30 @@ import UIKit
 // far enough, a ring fills around it while he holds; full, the mark turns solid with a light tick, and letting go then
 // does it. Let go earlier, or eased back up, and the list springs back and nothing happens. Android's HoldPull.kt is the
 // same.
+//
+// Found on any scroll (the owner, 2026-12-04: "make the earlier message scroll and hold even more sensitive so its easily
+// discoverable on any scroll", PHN-867): a short pull already brings the mark out and starts the hold (the hold starts at
+// `HoldPull.reach`), and a fling that reaches today's top bounces past it (the scroll view's own bounce; Android makes
+// the same peek, where it only stretches): the mark comes out with it as it springs back. A bounce never fills the ring
+// and never opens anything: only a held pull does.
 
 public enum HoldPull {
     /// How long he holds once pulled far enough (the owner, 2026-12-04: "change the earlier message timer to 0.8
     /// seconds", PHN-866).
     public static let hold: TimeInterval = 0.8
-    /// How far the list comes down before the hold starts.
-    public static let reach: CGFloat = 72
+    /// How far the list comes down before the hold starts (PHN-867: a short pull; 72 before).
+    public static let reach: CGFloat = 36
     /// Eased back to under this share of `reach`, the hold starts over.
     public static let letGo: CGFloat = 0.85
     /// The mark's circle.
     static let mark: CGFloat = 34
+    /// The room between the mark's foot and the first row under it.
+    static let gap: CGFloat = 10
+
+    /// Where the mark's foot is, in points from the list's top, with the list `shown` past its top and its first row
+    /// resting `firstRow` from the list's top: `gap` above that row where it is now, so the mark rides out of the space
+    /// the list leaves and never covers a row.
+    public static func markFoot(firstRow: CGFloat, shown: CGFloat) -> CGFloat { firstRow + shown - gap }
 
     /// The ring drawn for a hold `progress`: under Reduce Motion it fills in quarters, never sweeping.
     public static func drawn(_ progress: Double, reduce: Bool) -> Double {
@@ -71,7 +84,8 @@ public final class HoldPullState {
         }
     }
 
-    /// The list moving by itself (springing back): the mark goes with it, nothing fills.
+    /// The list moving by itself (springing back after a pull, or a fling's bounce at the top): the mark goes with it,
+    /// nothing fills and nothing opens.
     public func settled(_ pull: CGFloat) {
         let p = enabled ? max(0, pull) : 0
         if p != shown { shown = p }
@@ -103,24 +117,24 @@ public final class HoldPullState {
 }
 
 /// The mark of a hold pull (the ChatGPT and WhatsApp references): a circle with an up arrow in the sky's ink, coming out
-/// of the space the list leaves as it comes down and growing to full size; `text` under it. It sits in the middle of the
-/// room between `gap` above the list's first row where it rests (`HoldPullState.firstRow`, else `gap` from the list's
-/// top) and that row where it is now, so a short chat at the foot of the screen has it just above its rows. Pulled far
-/// enough the ring fills while he holds; full, the circle is solid, with a light tick. Hidden from VoiceOver: it has
-/// the way as a row.
+/// of the space the list leaves as it comes down and growing to full size from its foot; `text` under it. Its foot rides
+/// `HoldPull.gap` above the list's first row where that row is now (`HoldPull.markFoot`; where the row rests is
+/// `HoldPullState.firstRow`, else `rest` from the list's top), so the mark never covers a row and a short chat at the
+/// foot of the screen has it just above its rows. Pulled far enough the ring fills while he holds; full, the circle is
+/// solid, with a light tick. Hidden from VoiceOver: it has the way as a row.
 public struct HoldPullMark: View {
     let state: HoldPullState
     let text: String
-    let gap: CGFloat
+    let rest: CGFloat
     @Environment(\.skyInk) private var ink
     @Environment(\.accessibilityReduceMotion) private var reduce
 
-    public init(_ state: HoldPullState, text: String, gap: CGFloat) { self.state = state; self.text = text; self.gap = gap }
+    public init(_ state: HoldPullState, text: String, rest: CGFloat) { self.state = state; self.text = text; self.rest = rest }
 
     public var body: some View {
         let f = min(1, state.shown / HoldPull.reach)
         Color.clear.frame(height: 0)
-            .overlay {
+            .overlay(alignment: .bottom) {
                 VStack(spacing: 6) {
                     ZStack {
                         if state.full {
@@ -140,10 +154,12 @@ public struct HoldPullMark: View {
                     .frame(width: HoldPull.mark, height: HoldPull.mark)
                     Text(text).font(PhoneInk.label.font).foregroundStyle(ink.low).lineLimit(1).fixedSize()
                 }
-                .scaleEffect(reduce ? 1 : 0.6 + 0.4 * f)
+                .fixedSize()
+                .scaleEffect(reduce ? 1 : 0.6 + 0.4 * f, anchor: .bottom)
                 .opacity(f)
             }
-            .offset(y: (state.firstRow ?? gap) - gap / 2 + state.shown / 2)
+            // its foot just above the first row where it is now, in the space the list leaves
+            .offset(y: HoldPull.markFoot(firstRow: state.firstRow ?? rest, shown: state.shown))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .clipped()
             .allowsHitTesting(false)

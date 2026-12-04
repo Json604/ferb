@@ -44,6 +44,37 @@ final class HoldPullTests: XCTestCase {
         XCTAssertEqual(HoldPull.hold, 0.8)
     }
 
+    /// Owner 2026-12-04: "make the earlier message scroll and hold even more sensitive so its easily discoverable on any
+    /// scroll": a short pull already starts the hold, and the mark rides just above the first row, never over it.
+    // decision: PHN-867
+    func testAShortPullStartsTheHoldAndTheMarkRidesAboveTheFirstRow() {
+        XCTAssertEqual(HoldPull.reach, 36, "half the pull it took before (72)")
+        let s = pulled {}
+        s.dragged(HoldPull.reach)
+        XCTAssertNotNil(s.armedAt, "a short pull: the ring fills")
+        XCTAssertEqual(HoldPull.markFoot(firstRow: 56, shown: 36), 82)
+        for shown in stride(from: CGFloat(0), through: 120, by: 6) {
+            XCTAssertLessThan(HoldPull.markFoot(firstRow: 56, shown: shown), 56 + shown, "the mark's foot is above the row where it is now")
+        }
+    }
+
+    /// A fling that reaches the top bounces past it: the mark comes out with the list and goes back with it; nothing fills
+    /// and nothing opens, however far the bounce and whenever a finger lifts (only a held pull opens).
+    // decision: PHN-867
+    func testABounceAtTheTopShowsTheMarkAndNeverOpens() async {
+        var opened = 0
+        let s = pulled { opened += 1 }
+        s.settled(HoldPull.reach + 30)
+        XCTAssertEqual(s.shown, HoldPull.reach + 30, "the mark comes out with the bounce")
+        XCTAssertNil(s.armedAt, "a bounce never starts the hold")
+        await holdPasses()
+        XCTAssertFalse(s.full)
+        s.released()
+        s.settled(0)
+        XCTAssertEqual(s.shown, 0, "and goes back with it")
+        XCTAssertEqual(opened, 0)
+    }
+
     // decision: PHN-698, PHN-865
     func testHeldUntilTheRingFillsAndLetGoItOpensOnce() async {
         var opened = 0

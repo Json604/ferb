@@ -3,9 +3,11 @@ package com.ferb.design.components
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.accessibility.AccessibilityManager
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -30,6 +32,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -61,16 +64,28 @@ import kotlin.math.min
 // mark comes out of the space it leaves, with what it does under it. Pulled far enough, a ring fills around it while he
 // holds; full, the mark turns solid with a light tick, and letting go then does it. Let go earlier, or eased back up,
 // and the list springs back and nothing happens. iPhone's HoldPull.swift is the same.
+//
+// Found on any scroll (the owner, 2026-12-04: "make the earlier message scroll and hold even more sensitive so its easily
+// discoverable on any scroll", PHN-867): a short pull already brings the mark out and starts the hold (the list follows
+// most of the finger's way and the hold starts at [HoldPull.reach]), and a fling that reaches today's top carries the
+// list past it by [HoldPull.reach], the mark out, and springs back: the iPhone's own bounce at a scroll view's top, made
+// here where Android only stretches. A peek never fills the ring and never opens anything: only a held pull does.
 
 object HoldPull {
     /** How long he holds once pulled far enough (the owner, 2026-12-04: "change the earlier message timer to 0.8 seconds", PHN-866). */
     const val HOLD_MS = 800L
 
-    /** How far the list comes down before the hold starts. */
-    val reach: Dp = 72.dp
+    /** How far the list comes down before the hold starts (PHN-867: a short pull; 72 before). */
+    val reach: Dp = 36.dp
 
     /** The furthest the list comes down. */
-    val most: Dp = 96.dp
+    val most: Dp = 72.dp
+
+    /** The share of the finger's way past the top the list comes down (PHN-867: most of it; half before). */
+    const val FOLLOW = 0.65f
+
+    /** A fling that reaches the top: how long the list takes to come out to [reach] before it springs back. */
+    const val PEEK_OUT_MS = 160
 
     /** Eased back to under this share of [reach], the hold starts over. */
     const val LET_GO = 0.85f
@@ -78,8 +93,15 @@ object HoldPull {
     /** The mark's circle. */
     internal val mark: Dp = 34.dp
 
-    /** How far the list comes down for a finger [moved] past the top: half the finger's way, never past [most] (pure). */
-    fun shown(moved: Float, most: Float): Float = (moved / 2f).coerceIn(0f, most)
+    /** How far the list comes down for a finger [moved] past the top: [FOLLOW] of the finger's way, never past [most] (pure). */
+    fun shown(moved: Float, most: Float): Float = (moved * FOLLOW).coerceIn(0f, most)
+
+    /**
+     * Where the mark's foot is, in pixels from the list's top, with the list [shown] down and its first row resting
+     * [firstRow] from the list's top: [gap] above that row where it is now, so the mark rides out of the space the list
+     * leaves and never covers a row (pure).
+     */
+    fun markFoot(firstRow: Float, shown: Float, gap: Float): Float = firstRow + shown - gap
 
     /** The ring drawn for a hold [progress]: under Reduce Motion it fills in quarters, never sweeping. */
     fun drawn(progress: Float, reduced: Boolean): Float = if (reduced) floor(progress * 4f) / 4f else progress
@@ -113,6 +135,8 @@ class HoldPullState internal constructor(private val scope: CoroutineScope) {
     /** A drag that pulled: its fling is the pull's, never the list's. */
     private var pulled = false
     private var filling: Job? = null
+
+    /** The list moving by itself: springing back after a pull, or a fling's peek out and back. */
     private var back: Job? = null
 
     internal val connection = object : NestedScrollConnection {
@@ -124,10 +148,12 @@ class HoldPullState internal constructor(private val scope: CoroutineScope) {
             return Offset(0f, take)
         }
 
-        // what the list couldn't take going down (it is at its top): the pull's, never the edge's stretch
+        // what the list couldn't take going down (it is at its top): the pull's, never the edge's stretch. A finger
+        // that comes down on a list still out (a peek, a spring back) takes it from where it is.
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
             if (!enabled || source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
-            pull(moved + available.y)
+            val from = if (moved <= 0f && shown > 0f) shown / HoldPull.FOLLOW else moved
+            pull(from + available.y)
             return Offset(0f, available.y)
         }
 
@@ -136,6 +162,13 @@ class HoldPullState internal constructor(private val scope: CoroutineScope) {
             if (!pulled) return Velocity.Zero
             pulled = false
             release()
+            return available
+        }
+
+        // a fling the list couldn't finish going up (it reached its top): the peek, never the edge's stretch
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+            if (!enabled || available.y <= 0f) return Velocity.Zero
+            peek()
             return available
         }
     }
@@ -169,6 +202,19 @@ class HoldPullState internal constructor(private val scope: CoroutineScope) {
         filling = null
         full = false
         progress = 0f
+    }
+
+    /**
+     * A fling reached the top: the list comes out to [HoldPull.reach] with the mark and springs back. Nothing fills and
+     * nothing opens; under Reduce Motion the list stays where it is.
+     */
+    private fun peek() {
+        if (reduced || moved > 0f || back?.isActive == true) return
+        val from = shown
+        back = scope.launch {
+            animate(from, reach, animationSpec = tween(HoldPull.PEEK_OUT_MS, easing = FastOutSlowInEasing)) { v, _ -> shown = v }
+            animate(reach, 0f, animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) { v, _ -> shown = v }
+        }
     }
 
     private fun release() {
@@ -227,14 +273,14 @@ fun Modifier.holdPullContent(state: HoldPullState): Modifier = this.drawWithCont
 
 /**
  * The mark of a hold pull (the ChatGPT and WhatsApp references): a circle with [HoldPull]'s arrow in the sky's ink,
- * coming out of the space the list leaves as it comes down, growing to full size; [text] under it. It sits in the
- * middle of the room between [gap] above the list's first row where it rests ([firstRow], pixels from the list's top:
- * read only while pulled) and that row where it is now, so a short chat at the foot of the screen has it just above its
- * rows. Pulled far enough the ring fills while he holds; full, the circle is solid. Hidden from screen readers: they
- * have the way as a row of its own.
+ * coming out of the space the list leaves as it comes down, growing to full size from its foot; [text] under it. Its
+ * foot rides [gap] above the list's first row where that row is now ([firstRow]: where it rests, pixels from the list's
+ * top, read only while the list is down; [HoldPull.markFoot]), so the mark never covers a row and a short chat at the
+ * foot of the screen has it just above its rows. Pulled far enough the ring fills while he holds; full, the circle is
+ * solid. Hidden from screen readers: they have the way as a row of its own.
  */
 @Composable
-fun BoxScope.HoldPullMark(state: HoldPullState, text: String, firstRow: () -> Float, gap: Dp = 16.dp, modifier: Modifier = Modifier) {
+fun BoxScope.HoldPullMark(state: HoldPullState, text: String, firstRow: () -> Float, gap: Dp = 10.dp, modifier: Modifier = Modifier) {
     val ink = LocalSkyInk.current
     val reduced = rememberReducedMotion()
     val full = state.full
@@ -252,8 +298,9 @@ fun BoxScope.HoldPullMark(state: HoldPullState, text: String, firstRow: () -> Fl
                 val scale = if (reduced) 1f else 0.6f + 0.4f * f
                 scaleX = scale
                 scaleY = scale
-                // centred in the room above the first row and the space the list leaves
-                translationY = firstRow() - gap.toPx() / 2f + s / 2f - size.height / 2f
+                transformOrigin = TransformOrigin(0.5f, 1f)
+                // its foot just above the first row where it is now, in the space the list leaves
+                translationY = HoldPull.markFoot(firstRow(), s, gap.toPx()) - size.height
             },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),

@@ -197,7 +197,7 @@ struct SlipCard<Content: View, Foot: View>: View {
             }
             .transition(.swap)
         case .asks: Text("Waiting for you").ink(.caption, weight: .medium, color: Lamp.amber).transition(.swap)
-        case .done: Tick(size: 12, color: Lamp.green, drawsIn: false).transition(.swap)
+        case .done: EmptyView()       // its title alone: no green tick (the owner, 2026-12-04, APP-1185)
         case .failed: Text("Couldn’t finish").ink(.caption, weight: .medium, color: Lamp.redSoft).transition(.swap)
         case .stopped: Text("Stopped").ink(.caption, weight: .medium, .dim).transition(.swap)
         case .blue(let words): Text(words).ink(.caption, weight: .medium, color: Lamp.blue).transition(.swap)

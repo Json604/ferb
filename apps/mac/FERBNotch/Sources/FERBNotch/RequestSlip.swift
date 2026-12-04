@@ -184,14 +184,10 @@ struct RequestSlip: View {
                 SlipLiveLine(turn: turn, live: live, model: model)
             }
         } foot: {
-            if turn.checklist != nil && turn.card == nil || model.isRunning(task: turn.backendTaskID ?? "") && !turn.preview {
-                SlipFoot(steps: turn.card == nil ? stepsLine(checklistKey, ended: stepsEnded) : nil) {
-                    EmptyView()
-                } trailing: {
-                    // no Stop on the card (the owner, 2026-12-04: "remove this stop button", APP-1180): a request is
-                    // stopped from Tasks or by asking
-                    EmptyView()
-                }
+            // only its steps: no Stop on the card (APP-1180), so a foot with no steps line would be an empty bar under the
+            // live line (the owner, 2026-12-04: "what is this empty space???")
+            if turn.card == nil, let steps = stepsLine(checklistKey, ended: stepsEnded) {
+                SlipFoot(steps: steps) { EmptyView() } trailing: { EmptyView() }
             }
         }
         .environment(\.inSlip, true)

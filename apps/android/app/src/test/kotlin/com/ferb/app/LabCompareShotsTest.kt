@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.lifecycle.SavedStateHandle
@@ -140,7 +141,7 @@ class LabCompareShotsTest {
         shoot("request-needs-you-night")
     }
 
-    // decision: APP-1161, APP-700
+    // decision: APP-1161, APP-700, APP-1185
     @Test
     fun request_done() {
         val answer = AnswerUi(true, plainBlocks("Booked Lantern Kitchen for Thursday at 8 PM, a table for four under your name."),
@@ -152,6 +153,8 @@ class LabCompareShotsTest {
             ChatRow.Answer("o1:answer", answer),
         )
         compose.setContent { Frame(noon, base.copy(rows = rows, requests = mapOf("o1" to table.copy(status = "done", live = null)))) }
+        // ended well: the slip's head is its title alone, no tick (the owner, 2026-12-04: "i dont want it anywhere")
+        compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Done"), useUnmergedTree = true).assertCountEquals(0)
         shoot("request-done-noon")
     }
 

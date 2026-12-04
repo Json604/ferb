@@ -5318,3 +5318,23 @@ words = "but i want this, i think we can fetch it. it'll require ext update mayb
 words_source = "Owner 2026-12-04, on the finding that Today's finished-task tiles have no picture of the thing and no site icons (the lab's CameBackTile)."
 rule = "For APP-1161. A tile under Today's \"came back\" shows the thing the request came to (a booking, a letter sent, a receipt, a document, a brief, a reminder, a picture found, as the lab's ThingGlyph) and the icons of the sites FERB used (up to three, the lab's FaviconStack), each site's real icon rather than a lettered stand-in; History's rows the same."
 paths = ["apps/mac/FERBNotch/Sources/FERBNotch/WindowToday.swift"]
+
+[APP-1184]
+title = "The closed notch has no ears: nothing beside the housing while FERB works or a question waits"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "lets remove teh clsoed nothc"
+words_source = "Owner 2026-12-04, answering whether the closed notch's right ear should say Working for a task without steps (the lone amber dot)."
+rule = "For APP-1161 (re.notch.closed). With the notch closed FERB draws nothing beside the housing while it works or a question waits, as before the redesign (APP-629); a question still lights the camera edge amber (APP-586) and a running timer keeps its countdown beside the housing."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/TimerViews.swift", "apps/mac/FERBNotch/Sources/FERBNotch/PanelCoordinator.swift"]
+
+[APP-1185]
+title = "No green tick for a finished request, on the Mac or the phones"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "remove this green tick from phone and mac app both. i dont want it anywhere"
+words_source = "Owner 2026-12-04 with a picture of a finished request card's head, its title with a green tick at the right."
+rule = "For APP-1161. A finished request shows no green tick: not at its card's head in the chat, not on its row in Tasks, on the Mac and both phones. Its head is its title alone; a failed, paused or waiting request keeps its words."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/NotchKit.swift", "apps/mac/FERBNotch/Sources/FERBNotch/TaskList.swift"]

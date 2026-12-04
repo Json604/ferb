@@ -183,5 +183,27 @@ final class ChatPiecesTests: XCTestCase {
         Snapshot.assert(sheet(.unreachable, "Can't reach your Mac", path: nil, reason: "Your Mac didn't answer. It may be asleep or off the network.",
                               relay: nil, tryAgain: true), size: PhoneInsets.labSize, path: "components/connection-sheet-unreachable.png")
     }
+
+    /// The pixels near FERB's green (Lamp.green, 0x60DB89) in `view`, drawn still.
+    private func greens<V: View>(_ view: V) -> Int {
+        let p = Snapshot.pixels(Snapshot.render(view.frame(width: 360).stillMotion(), size: nil).cgImage!)
+        var n = 0
+        for i in stride(from: 0, to: p.bytes.count, by: 4) where p.bytes[i + 3] > 200 {
+            let r = Int(p.bytes[i]), g = Int(p.bytes[i + 1]), b = Int(p.bytes[i + 2])
+            if abs(r - 0x60) < 40 && abs(g - 0xDB) < 40 && abs(b - 0x89) < 40 { n += 1 }
+        }
+        return n
+    }
+
+    /// Owner 2026-12-04: "remove this green tick from phone and mac app both. i dont want it anywhere" (a finished
+    /// request's card, its title with a green tick at the right): a request that ended well has its title alone at its
+    /// head; one that ended with parts not done still says so.
+    // decision: APP-1185
+    func testAFinishedRequestsHeadIsItsTitleAlone() {
+        let done = PhoneSlip("A table for Thursday", state: .done) { EmptyView() } outcome: { EmptyView() } foot: { EmptyView() }
+        XCTAssertEqual(greens(done), 0, "no green tick at a finished request's head")
+        let ticked = HStack { Text("A table for Thursday"); Tick(size: 14, color: Lamp.green) }.padding(16).background(PhoneTone.ferb)
+        XCTAssertGreaterThan(greens(ticked), 10, "the count sees a green tick where there is one")
+    }
 }
 #endif

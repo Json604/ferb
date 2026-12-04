@@ -130,6 +130,30 @@ final class TimerFlowTests: XCTestCase {
         XCTAssertEqual(model.arrivalActions(timer).map(\.name), [], "stopped: nothing left to offer")
     }
 
+    /// Owner 2026-12-04: "lets remove the closed notch" ears: with the notch closed, a running task or a waiting question
+    /// puts nothing beside the housing; only a timer does.
+    // decision: APP-1184
+    func testAClosedNotchHasNoEarsForWorkOrAQuestion() throws {
+        _ = NSApplication.shared
+        guard NSScreen.screens.first != nil else { throw XCTSkip("Needs a display") }
+        let defaults = scratchDefaults()
+        NotchDocking.save(true, in: defaults)
+        let model = NotchModel(rpc: ScriptedRPC(), preferences: defaults)
+        let coordinator = PanelCoordinator(model: model, defaults: defaults, windows: { [] })
+        coordinator.updateScreen()
+        coordinator.hoverWait = { _ in }
+        addTeardownBlock { coordinator.tearDown() }
+        model.runningTasks["T1"] = "Get the week ready"
+        model.pendingApprovals = [DaemonApproval(["approval_id": "a1", "task_id": "T1", "reason": "Hold the table at 8:30?"])]
+            .compactMap { $0 }
+        coordinator.updateTimerActivity()
+        XCTAssertNil(coordinator.timerActivityPlace(), "work and a question: nothing beside the housing")
+        XCTAssertFalse(coordinator.timerActivityPanel.isVisible)
+        model.runningTimers = [RunningTimer(id: "tm-1", name: "Tea", started: Date(), ends: Date().addingTimeInterval(300))]
+        coordinator.updateTimerActivity()
+        XCTAssertNotNil(coordinator.timerActivityPlace(), "a timer still counts down there")
+    }
+
     // decision: APP-762, APP-550, APP-588
     func testAClosedNotchShowsTheSoonestTimerBesideTheCameraAndNeverTakesAClick() throws {
         _ = NSApplication.shared

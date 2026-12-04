@@ -346,8 +346,8 @@ private fun NestedStep(step: PlanPart) {
  * One request on the phone (Kit+RPhone.swift `PhoneSlip`): FERB's dark card, radius 28, 16 inside; red-tinted when it
  * failed as a whole, cooled blue while paused or once updated, never amber (the question on the composer carries the
  * amber, one amber surface at a time). [head] words: the count and track while it works, "Waiting for you" in amber,
- * the tick when it ended well. No live picture and no Stop on it: the work row under the chat has every running task's
- * picture (APP-1180). [parts]: the request in parts, as the slip's body. [outcome]: what it came to. [foot]: the sites (and the like) at its foot.
+ * nothing when it ended well (its title alone, APP-1185). No live picture and no Stop on it: the work row under the
+ * chat has every running task's picture (APP-1180). [parts]: the request in parts, as the slip's body. [outcome]: what it came to. [foot]: the sites (and the like) at its foot.
  */
 @Composable
 fun PhoneSlip(
@@ -459,8 +459,9 @@ private fun SlipHeadWord(state: SlipState, words: SlipWords, partsNotDone: Pair<
         is SlipState.Asks -> PhoneText(words.waiting, PhoneInk.CAPTION, PhoneTone.amber, maxLines = 1)
         is SlipState.Paused -> PhoneText(words.paused, PhoneInk.CAPTION, Tint.PAUSED.accent, maxLines = 1)
         is SlipState.Updated -> PhoneText(words.updated, PhoneInk.CAPTION, Tint.PAUSED.accent, maxLines = 1)
+        // ended well: the title alone, no tick (the owner, 2026-12-04: "remove this green tick ... i dont want it anywhere",
+        // APP-1185); a request in parts where some didn't run to the end still says so
         SlipState.Done -> if (partsNotDone != null) PhoneText(words.partsDone(partsNotDone.first, partsNotDone.second), PhoneInk.CAPTION, PhoneTone.onFerbDim, maxLines = 1)
-            else Tick(14.dp, Lamp.green)
         is SlipState.Failed -> PhoneText(words.failed, PhoneInk.CAPTION, Tint.FAILED.accent, maxLines = 1)
         is SlipState.Stopped -> PhoneText(words.stopped, PhoneInk.CAPTION, PhoneTone.onFerbDim, maxLines = 1)
         is SlipState.Unfinished -> PhoneText(words.unfinished, PhoneInk.CAPTION, PhoneTone.onFerbDim, maxLines = 1)

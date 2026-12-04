@@ -37,7 +37,16 @@ final class ListeningDuck {
     struct Lowered: Codable, Equatable {
         var device: String
         var was: Float
+        /// The volume the output reported once lowered.
         var set: Float
+        /// The volume FERB asked for (a Bluetooth output may report the change a moment later); nil in a note from an
+        /// older build.
+        var asked: Float?
+
+        /// The output's volume `now` is still where FERB left it.
+        func isFERBs(_ now: Float) -> Bool {
+            abs(now - set) <= ListeningDuck.sameVolume || asked.map { abs(now - $0) <= ListeningDuck.sameVolume } ?? false
+        }
     }
 
     private let outputs: SoundOutputs
@@ -106,21 +115,29 @@ final class ListeningDuck {
     private func duck(_ device: String?) {
         guard let device, !lowered.contains(where: { $0.device == device }),
               let was = outputs.volume(device), was > 0 else { return }
-        let set = was * Self.share
-        guard outputs.setVolume(device, set) else { return }
-        lowered.append(Lowered(device: device, was: was, set: set))
+        let asked = was * Self.share
+        guard outputs.setVolume(device, asked) else { return }
+        // what the output took, not what was asked: outputs keep their volume in steps (the built-in speakers have 16),
+        // so 30% reads back as the nearest step, and comparing with the asked value took FERB's own lowering for his
+        // and never put the sound back (the owner, 2026-12-04: "does low it but doesnt take it back")
+        lowered.append(Lowered(device: device, was: was, set: outputs.volume(device) ?? asked, asked: asked))
         save()
     }
 
-    /// Puts each output back, unless the owner set its volume himself meanwhile (his choice stands). An output that is
-    /// gone (headphones taken off) is kept, to be put back at the next end or launch if it is still lowered then.
+    /// Puts each output back, unless the owner set its volume himself meanwhile (his choice stands): a volume still where
+    /// FERB left it, to within half an output step, is FERB's. An output that is gone (headphones taken off) is kept, to
+    /// be put back at the next end or launch if it is still lowered then.
     static func restore(_ lowered: [Lowered], _ outputs: SoundOutputs) -> [Lowered] {
         lowered.filter { entry in
             guard let now = outputs.volume(entry.device) else { return true }
-            if abs(now - entry.set) <= 0.01 { outputs.setVolume(entry.device, entry.was) }
+            if entry.isFERBs(now) { outputs.setVolume(entry.device, entry.was) }
             return false
         }
     }
+
+    /// Half of the coarsest volume step macOS outputs use (1/16, the built-in speakers' and the volume keys'): one press
+    /// of a volume key moves further than this, so his own change is still told apart.
+    static let sameVolume: Float = 1.0 / 32
 
     private func save() {
         if lowered.isEmpty {

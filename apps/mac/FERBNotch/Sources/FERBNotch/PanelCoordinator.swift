@@ -1949,9 +1949,8 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
     /// the ears and the housing (APP-771): exactly the housing's height, flush with its bottom edge, widened on each
     /// side by an ear and the shape's top shoulder.
     func timerActivityPlace() -> (frame: CGRect, gap: CGFloat, housing: CGRect)? {
-        // A timer's countdown, or (docked only) the ears that say FERB works or a question waits (re.notch.closed)
-        let timer = model.soonestTimer() != nil
-        guard timer || (isDocked && model.closedEars != nil), !model.expanded, model.compactContent == nil,
+        // A timer's countdown; the closed notch has no ears for work or a question (the owner, 2026-12-04, APP-1184)
+        guard model.soonestTimer() != nil, !model.expanded, model.compactContent == nil,
               !model.isYielded,
               !screensAsleep, !pillHidden, indicatorDragPointer == nil, dockingRevision == nil, geometry != nil
         else { return nil }

@@ -409,8 +409,8 @@ struct TaskListView: View {
         } else if item.isRunning {
             LiveLine(words)
         } else if item.status == "done" {
-            // a finished task is simply ticked: the list never animates as it is built or scrolled (APP-806)
-            HStack(spacing: 5) { Tick(size: 9, color: Lamp.green, drawsIn: false); Text(words).ink(.caption, .dim) }
+            // a finished task's words alone, no green tick (the owner, 2026-12-04, APP-1185)
+            Text(words).ink(.caption, .dim)
         } else {
             Text(words).ink(.caption, .faint)
         }

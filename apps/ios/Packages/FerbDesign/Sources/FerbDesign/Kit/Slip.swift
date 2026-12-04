@@ -301,9 +301,9 @@ struct NoteLine: View {
 
 /// One request on the phone (Kit+RPhone.swift `PhoneSlip`): FERB's dark card, radius 28, 16 inside; red-tinted when it
 /// failed as a whole, cooled blue while paused or once updated, never amber (the question on the composer carries the
-/// amber: one amber surface at a time). Its head: the count and track while it works, "Waiting for you" in amber, the
-/// tick when it ended well. No live picture and no Stop on it: the work row under the chat has every running task's
-/// picture (APP-1180). `parts`: the request in parts, as the slip's body. `outcome`: what it came to. `foot`: the sites and the lines under it.
+/// amber: one amber surface at a time). Its head: the count and track while it works, "Waiting for you" in amber,
+/// nothing when it ended well (its title alone, APP-1185). No live picture and no Stop on it: the work row under the
+/// chat has every running task's picture (APP-1180). `parts`: the request in parts, as the slip's body. `outcome`: what it came to. `foot`: the sites and the lines under it.
 public struct PhoneSlip<Parts: View, Outcome: View, Foot: View>: View {
     let title: String
     let state: SlipState
@@ -389,10 +389,10 @@ public struct PhoneSlip<Parts: View, Outcome: View, Foot: View>: View {
         case .paused: Text(words.paused).phone(.caption, CardTint.updated.phoneAccent)
         case .updated: Text(words.updated).phone(.caption, CardTint.updated.phoneAccent)
         case .done:
+            // ended well: the title alone, no tick (the owner, 2026-12-04: "remove this green tick ... i dont want it
+            // anywhere", APP-1185); a request in parts where some didn't run to the end still says so
             if let partsNotDone {
                 Text(words.partsDone(partsNotDone.0, partsNotDone.1)).phone(.caption, PhoneTone.onFerbDim)
-            } else {
-                Tick(size: 14, color: Lamp.green)
             }
         case .failed: Text(words.failed).phone(.caption, CardTint.failed.phoneAccent)
         case .stopped: Text(words.stopped).phone(.caption, PhoneTone.onFerbDim)

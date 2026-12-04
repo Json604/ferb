@@ -4685,3 +4685,13 @@ words = "i dont understand the so much empty sapce above, why is it even there??
 words_source = "Owner 2026-12-04 on the moto after build 564ee481: a short chat sat at the bottom of the screen under empty sky."
 rule = "For PHN-865 and APP-1161. On both phones a chat shorter than the screen starts at the top under the tabs, as before the redesign; a longer one still opens at its newest message and follows new ones. The held pull's time is 0.8 s (PHN-865 had 1.5 s)."
 paths = ["apps/android/app/src/main/kotlin/com/ferb/app/ui/Main.kt", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/ChatList.swift", "apps/android/design/src/main/kotlin/com/ferb/design/components/HoldPull.kt", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/HoldPull.swift"]
+
+[PHN-867]
+title = "The held pull for earlier messages starts sooner and shows itself on any scroll to the top"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "make the earlier message scroll adn hold even more sensative so its easily dosciverbale on any scroll"
+words_source = "Owner 2026-12-04, after the 0.8 s hold (PHN-866) on the moto."
+rule = "For PHN-865, PHN-866. On both phones a short pull past today's top already brings the mark out and starts the hold, and a scroll or fling that reaches the top shows the mark for a moment as the list springs back, so the way to earlier messages is seen without looking for it. The hold stays 0.8 s."
+paths = ["apps/android/design/src/main/kotlin/com/ferb/design/components/HoldPull.kt", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/HoldPull.swift"]

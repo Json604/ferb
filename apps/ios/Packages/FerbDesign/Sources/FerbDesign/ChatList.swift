@@ -460,8 +460,8 @@ public struct FollowingList<Value: Equatable, Rows: View, Over: View>: View {
         let shown = jump(scroll)
         return ScrollViewReader { reader in
             ZStack(alignment: .bottom) {
-                // a pull past the top: its mark in the room the rows leave, above where the first row rests
-                if let pull { HoldPullMark(pull.state, text: pull.text, gap: padding.top) }
+                // a pull past the top: its mark in the room the rows leave, just above the first row
+                if let pull { HoldPullMark(pull.state, text: pull.text, rest: padding.top) }
                 ScrollView {
                     LazyVStack(spacing: spacing) {
                         rows

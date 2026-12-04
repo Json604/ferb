@@ -363,17 +363,6 @@ final class NotchRedesignShotsTests: XCTestCase {
         let plan = model("closed-plan")
         plan.acknowledgement.show("Four parts: Monday’s brief, the electricity bill, the supplier call, then Sam.")
         try closed(plan, "re.notch.closed--plan")
-
-        // the ears while FERB works with the notch closed: the timer's own black shape (APP-771)
-        let ears = model("closed-working")
-        var week = ConversationArchive()
-        task(&week, Self.week, task: "T2", name: "Get the week ready", checklist: ["Brief", "Bill", "Call", "Sam"],
-             states: ["s0": "done", "s1": "running"])
-        ears.savedConversation = week
-        ears.runningTasks["T2"] = "Get the week ready"
-        try piece(TimerActivityView(model: ears, gap: 185, height: 32)
-            .frame(width: 185 + 2 * (PanelCoordinator.timerEarWidth + TimerActivityView.shoulder(height: 32)), height: 32),
-                  "re.notch.closed--working")
     }
 
     // MARK: Mac · Results, Memory, Arrivals and alerts

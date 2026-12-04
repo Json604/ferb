@@ -276,28 +276,8 @@ struct TimerActivityView: View {
 
     var body: some View {
         TimelineView(.periodic(from: Date(), by: 1)) { context in
-            if model.soonestTimer(now: context.date) == nil, !pill, let ears = model.closedEars {
-                // re.notch.closed: FERB at work with the notch closed, the lamp and the count in the same black shape
-                HStack(spacing: 0) {
-                    // steady, never breathing: the ears show for the whole of a task, and an endless animation there
-                    // would draw all day for nothing (APP-504: decorative motion ends within 2 s); the count moves
-                    // when the work does
-                    LampDot(Lamp.amber, size: 7, glow: true)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    Color.clear.frame(width: gap)
-                    Group {
-                        if let words = ears.words {
-                            Text(words).ink(.caption, weight: .medium, .dim).monospacedDigit().lineLimit(1)
-                                .minimumScaleFactor(0.7).contentTransition(.numericText())
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .padding(.horizontal, Self.shoulder(height: height))
-                .background { Self.shape(height: height).fill(.black) }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(ears.asks ? "FERB needs you" : "FERB is working" + (ears.words.map { ", " + $0 } ?? ""))
-            } else if let timer = model.soonestTimer(now: context.date) {
+            // no ears while FERB works or a question waits with the notch closed (the owner, 2026-12-04, APP-1184)
+            if let timer = model.soonestTimer(now: context.date) {
                 let left = TimerClock.countdown(timer.ends.timeIntervalSince(context.date))
                 HStack(spacing: 0) {
                     Image(systemName: "timer")

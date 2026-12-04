@@ -289,7 +289,7 @@ class ChatListTest {
         compose.onNodeWithText("Yesterday line", substring = true).assertDoesNotExist()
     }
 
-    // decision: PHN-698, PHN-865
+    // decision: PHN-698, PHN-865, PHN-867
     @Test
     fun a_pull_let_go_early_or_eased_back_springs_back_and_opens_nothing() {
         val chat = days(30, 5)
@@ -304,7 +304,8 @@ class ChatListTest {
             repeat(20) { moveBy(androidx.compose.ui.geometry.Offset(0f, 20f)) }
         }
         compose.mainClock.advanceTimeBy(most)
-        compose.onNodeWithTag("chat-list").performTouchInput { repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, -30f)) } }
+        // back to about 20 dp of finger past the top: the list under the reach's let-go line (PHN-867's short reach)
+        compose.onNodeWithTag("chat-list").performTouchInput { repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, -37f)) } }
         compose.mainClock.advanceTimeBy(100)
         compose.onNodeWithTag("chat-list").performTouchInput { repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, 30f)) } }
         compose.mainClock.advanceTimeBy(most)
@@ -312,11 +313,29 @@ class ChatListTest {
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
         assertFalse("eased back: the hold started over", chat.vm.earlier.value)
-        // too short a pull: the ring never starts
-        pullAndHold(com.ferb.design.components.HoldPull.HOLD_MS + 200, by = 100f)
+        // too short a pull (about 30 dp of finger, the list down 20): the ring never starts
+        pullAndHold(com.ferb.design.components.HoldPull.HOLD_MS + 200, by = 40f)
         assertFalse("never pulled far enough", chat.vm.earlier.value)
         compose.onNodeWithText("Today line 5.").assertIsDisplayed()
         compose.onNodeWithTag("earlier-link").assertDoesNotExist()
+    }
+
+    /**
+     * A fling that reaches today's top shows the way (the owner, 2026-12-04: "easily discoverable on any scroll"): the
+     * list comes out with the mark and springs back, and nothing opens by itself; a short pull held 0.8 s still does.
+     */
+    // decision: PHN-867, PHN-866
+    @Test
+    fun a_fling_to_todays_top_peeks_and_opens_nothing_and_a_short_held_pull_opens() {
+        val chat = days(30, 30)
+        compose.onNodeWithTag("chat-list").performTouchInput { swipeDown(startY = top + 20f, endY = bottom - 20f, durationMillis = 80) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("chat-list").performTouchInput { swipeDown(startY = top + 20f, endY = bottom - 20f, durationMillis = 80) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Today line 1.").assertIsDisplayed()
+        assertFalse("a fling to the top opens nothing", chat.vm.earlier.value)
+        pullAndHold(com.ferb.design.components.HoldPull.HOLD_MS + 100, by = 80f)
+        assertTrue("about 70 dp of finger held 0.8 s opens the earlier days", chat.vm.earlier.value)
     }
 
     // decision: PHN-698, PHN-865

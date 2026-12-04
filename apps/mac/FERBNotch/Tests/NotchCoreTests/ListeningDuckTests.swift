@@ -16,12 +16,14 @@ final class ListeningDuckTests: XCTestCase {
         var `default`: String?
         var changed: (@MainActor () -> Void)?
         var sets = 0
+        /// Outputs that keep their volume in steps, as the built-in speakers do (sixteen).
+        var steps: [String: Float] = [:]
 
         func current() -> String? { self.default }
         func volume(_ device: String) -> Float? { volumes[device] }
         func setVolume(_ device: String, _ value: Float) -> Bool {
             guard volumes[device] != nil, !fixed.contains(device) else { return false }
-            volumes[device] = value
+            volumes[device] = steps[device].map { ($0 * value).rounded() / $0 } ?? value
             sets += 1
             return true
         }
@@ -100,6 +102,30 @@ final class ListeningDuckTests: XCTestCase {
         outputs.default = "silent"; outputs.changed?()
         duck.end()
         XCTAssertEqual(outputs.volumes, ["speakers": 0.8, "airpods": 0.9, "hdmi": 0.7, "silent": 0])
+    }
+
+    /// Owner 2026-12-04: "the sound low on dictation, does low it but doesnt take it back to what it was when done, also
+    /// if i do nonotch dictation it takes volume down and when after that i do dictation in open notch chat it again takes
+    /// it down". The built-in speakers keep their volume in sixteen steps: 30% of 0.75 reads back as 0.25, not 0.225.
+    /// It comes back every time, however many times he dictates, and one press of a volume key still counts as his.
+    // decision: APP-1178
+    func testAnOutputWithVolumeStepsComesBackEveryTime() {
+        let outputs = Outputs(), later = Later(), defaults = scratchDefaults("Duck")
+        outputs.volumes = ["speakers": 0.75]
+        outputs.steps = ["speakers": 16]
+        outputs.default = "speakers"
+        let duck = duck(outputs, later, defaults)
+        for _ in 0..<3 {                                           // the pill's panel, then the open chat, then again
+            duck.begin(); later.run()
+            XCTAssertLessThan(outputs.volumes["speakers"]!, 0.75)
+            duck.end()
+            XCTAssertEqual(outputs.volumes["speakers"], 0.75, "back where it was")
+        }
+        duck.begin(); later.run()
+        outputs.volumes["speakers"]! += 1.0 / 16                   // one press of the volume-up key
+        let his = outputs.volumes["speakers"]
+        duck.end()
+        XCTAssertEqual(outputs.volumes["speakers"], his, "his own change stands")
     }
 
     /// FERB quit or crashed while listening: the next launch puts the sound back; an output that is gone then is put
