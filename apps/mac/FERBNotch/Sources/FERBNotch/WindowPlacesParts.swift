@@ -168,6 +168,31 @@ struct PlaceConfirmLayer: View {
         }
         .animation(Motion.enter, value: asking?.id)
         .environment(\.colorScheme, .dark)
+        // WN-G19: the window dims behind it, the sidebar too (the lab's ConfirmSheet over the whole window)
+        .preference(key: PlaceConfirmingKey.self, value: asking != nil)
+    }
+}
+
+/// Whether a page's confirmation is up, for the window to dim its sidebar under it (WN-G19).
+struct PlaceConfirmingKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+/// The sidebar's share of a confirmation's dimming: the same black as the page's, and it takes the clicks.
+struct PlaceConfirmDim: ViewModifier {
+    let shown: Bool
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if shown {
+                Color.black.opacity(0.32)
+                    .contentShape(Rectangle())
+                    .onTapGesture {}
+                    .transition(.opacity)
+            }
+        }
+        .animation(Motion.enter, value: shown)
     }
 }
 
@@ -248,13 +273,17 @@ enum PlaceRequest {
     static func endLine(_ row: TaskHistoryRow) -> (words: String, color: Color) {
         let first = firstLine(row.answer)
         switch row.status {
-        case "failed": return (first.isEmpty ? Mood.failed.word : first, Lamp.redSoft)
+        case "failed": return (first.isEmpty ? Mood.failed.word : "Couldn’t: " + first, Lamp.redSoft)   // re.window.history
         case "cancelled": return ("Stopped by you." + (first.isEmpty ? "" : " " + first), Tone.textFaint)
         case "interrupted": return ("Not finished." + (first.isEmpty ? "" : " " + first), Tone.textFaint)
         case "done_with_gaps": return ("Delivered, with parts not done", Lamp.amber)        // ORCH-651
         default: return (first.isEmpty ? Mood.done.word : first, Tone.textDim)
         }
     }
+
+    /// A running request's count as the lab says it: the step it is on, of all ("2 of 4" with one done,
+    /// re.window.today's RunningRow and re.window.request).
+    static func onStep(done: Int, total: Int) -> String { "\(min(done + 1, max(total, 1))) of \(total)" }
 
     /// What it is doing now, when no live line came from the notch.
     static func statusLine(_ status: String) -> String {

@@ -390,17 +390,18 @@ enum WeekDays {
 /// why; a reminder's or a timer's Cancel. The full instruction opens under its name (T-1055).
 struct WeekBoard: View {
     @ObservedObject var store: FERBWindowStore
+    /// The notch's model, for a failing schedule's fix (APP-1165's buttons); nil in a test without one.
+    var notch: NotchModel?
     var now = Date()
     /// FERB's answer to the owner's last change of a thing, said in its row (by the thing's id), and the switch as he
     /// set it until FERB has answered: kept here, as a row moves to another day when it is paused or resumed.
     @State private var answers: [String: String]
     @State private var switched: [String: Bool] = [:]
     @State private var working: Set<String> = []
-    /// A schedule's Cancel asks first: it won't run again (APP-1168).
-    @State private var asking: PlaceConfirmation?
 
-    init(store: FERBWindowStore, now: Date = Date(), answers: [String: String] = [:]) {
+    init(store: FERBWindowStore, notch: NotchModel? = nil, now: Date = Date(), answers: [String: String] = [:]) {
         self.store = store
+        self.notch = notch
         self.now = now
         _answers = State(initialValue: answers)
     }
@@ -436,15 +437,9 @@ struct WeekBoard: View {
                             PlaceShelfHead(day.id)
                             PlaceLedger {
                                 ForEach(day.things) { thing in
-                                    WeekRow(thing: thing, kind: day.kind, now: now, answer: answers[thing.id],
+                                    WeekRow(thing: thing, kind: day.kind, notch: notch, now: now, answer: answers[thing.id],
                                             switched: switched[thing.id], working: working.contains(thing.id),
-                                            change: { row, action, on in
-                                                if action == "cancel" {
-                                                    asking = Self.cancelQuestion(row) { change(thing.id, row, action, on) }
-                                                } else {
-                                                    change(thing.id, row, action, on)
-                                                }
-                                            },
+                                            change: { row, action, on in change(thing.id, row, action, on) },
                                             cancel: { row in cancel(thing.id, row) })
                                 }
                             }
@@ -454,18 +449,10 @@ struct WeekBoard: View {
             }
             .animation(Motion.move, value: days)
         }
-        .overlay { PlaceConfirmLayer(asking: $asking) }
         // APP-884: a timer set, cancelled or fired, or a run ended elsewhere shows here without reopening the page
         .onReceive(NotificationCenter.default.publisher(for: .ferbSchedulesChanged)) { _ in
             Task { await store.loadSchedules() }
         }
-    }
-
-    /// A schedule's Cancel's question (APP-1168): pausing is the switch beside it, so this is for good.
-    static func cancelQuestion(_ row: ScheduleRow, _ run: @escaping () -> Void) -> PlaceConfirmation {
-        PlaceConfirmation(title: "Cancel “\(row.name.isEmpty ? row.request : row.name)”?",
-                          message: "It won’t run again. To pause it instead, use its switch.",
-                          act: "Cancel schedule", keep: "Keep it") { run() }
     }
 
     /// A schedule paused, resumed or cancelled (`schedules.change`): FERB's own line about it is said in its row.
@@ -474,7 +461,10 @@ struct WeekBoard: View {
         working.insert(id)
         Task {
             await store.change(row, action)
-            withAnimation(Motion.enter) { answers[id] = store.problem == nil ? store.note : nil }
+            // re.window.week (Pausing one): pausing answers in place, in the row's line; resuming says "On" beside the switch
+            withAnimation(Motion.enter) {
+                answers[id] = store.problem != nil ? nil : (action == "pause" ? WeekRow.pausedWords : "")
+            }
             switched[id] = nil
             working.remove(id)
         }
@@ -499,7 +489,7 @@ struct WeekBoard: View {
         }
         let failing = store.schedules.filter { $0.failures > 0 }.count
         if failing > 0 {
-            words += (words.isEmpty ? "" : " ") + (failing == 1 ? "One keeps failing." : "\(PlaceCount.words(failing).capitalized) keep failing.")
+            words += (words.isEmpty ? "" : " ") + (failing == 1 ? "One check keeps failing." : "\(PlaceCount.words(failing).capitalized) checks keep failing.")
         }
         return words.isEmpty ? "What FERB will do for you, and when." : words
     }
@@ -535,6 +525,7 @@ struct WeekBoard: View {
 struct WeekRow: View {
     let thing: WeekThing
     let kind: WeekDays.Day.Kind
+    var notch: NotchModel?
     var now = Date()
     /// FERB's answer to the owner's last change of it.
     var answer: String?
@@ -558,16 +549,16 @@ struct WeekRow: View {
                 }
             }
         case .reminder(let row):
-            line(time: time(row.at), timeColor: Tone.textDim, title: thing.title, words: row.repeats.map(Self.sentence) ?? "Once",
+            line(time: time(row.at), timeColor: Tone.textDim, title: thing.title, words: row.repeats.map { "Then " + $0 } ?? "Once",
                  detail: row.hasDetail ? row.message : nil) {
                 Button("Cancel") { cancel(row) }.buttonStyle(.ferb(.quiet, compact: true)).disabled(working)
             }
         case .schedule(let row):
             VStack(alignment: .leading, spacing: Space.s) {
                 line(time: time(row.nextRun), timeColor: row.state == "paused" ? Tone.textFaint : Tone.textDim,
-                     title: thing.title, words: scheduleWords(row),
+                     title: thing.title, words: answer.flatMap { $0.isEmpty ? nil : $0 } ?? scheduleWords(row),
                      detail: !row.request.isEmpty && row.request != row.name ? row.request : nil,
-                     dimmed: row.state == "paused") {
+                     dimmed: row.state == "paused", padded: false) {
                     HStack(spacing: Space.s) {
                         if ["active", "paused"].contains(row.state) {
                             let on = switched ?? (row.state == "active")
@@ -575,17 +566,18 @@ struct WeekRow: View {
                             FerbSwitch(thing.title, isOn: Binding(get: { on }, set: { change(row, $0 ? "resume" : "pause", $0) }))
                                 .disabled(working)
                         }
-                        Button("Cancel") { change(row, "cancel", nil) }.buttonStyle(.ferb(.quiet, compact: true)).disabled(working)
                     }
                 }
                 if row.failures > 0 { failing(row) }
             }
+            .padding(.vertical, Space.s + 2)
         }
     }
 
     /// The row's one line: when, what, how, its control; FERB's answer to the last change under it.
     private func line<Control: View>(time: String, timeColor: Color, title: String, words: String?, detail: String?,
-                                     dimmed: Bool = false, @ViewBuilder control: () -> Control) -> some View {
+                                     dimmed: Bool = false, padded: Bool = true,
+                                     @ViewBuilder control: () -> Control) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.m) {
             Text(time).ink(.body, color: timeColor).monospacedDigit().frame(width: 70, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
@@ -609,24 +601,36 @@ struct WeekRow: View {
                     Text(detail).ink(.caption, .dim).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                         .transition(.arrive)
                 }
-                if let answer { Text(answer).ink(.caption, .dim).fixedSize(horizontal: false, vertical: true).transition(.arrive) }
             }
             Spacer(minLength: Space.m)
             control().alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
         }
-        .padding(.vertical, Space.s + 2)
+        .padding(.vertical, padded ? Space.s + 2 : 0)
     }
 
+    /// A schedule that keeps failing (re.window.week, One keeps failing): one red line saying why, and FERB's fix at
+    /// its end when FERB sends one.
     private func failing(_ row: ScheduleRow) -> some View {
-        let reason = row.lastResult.flatMap { $0.status == "failed" ? PlaceRequest.firstLine($0.answer) : nil } ?? ""
-        return VStack(alignment: .leading, spacing: 2) {
-            Text("Failed \(row.failures) time(s) in a row").ink(.note, color: Lamp.redSoft)
-            if !reason.isEmpty {
-                Text(reason).ink(.note, color: Lamp.redSoft).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Text(Self.failingWords(row)).ink(.note, color: Lamp.redSoft).fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            Spacer(minLength: Space.s)
+            if let fix = row.fix, let notch {
+                FixButtons(buttons: [fix], key: "schedule|" + row.id, model: notch, fills: false)
             }
         }
         .padding(.leading, 70 + Space.m)
-        .padding(.bottom, Space.s)
+    }
+
+    /// "The last two checks couldn’t finish: <FERB's reason>."
+    static func failingWords(_ row: ScheduleRow) -> String {
+        let reason = row.lastResult.flatMap { $0.status == "failed" ? PlaceRequest.firstLine($0.answer) : nil } ?? ""
+        let runs = row.failures == 1 ? "The last check couldn’t finish" : "The last \(PlaceCount.words(row.failures)) checks couldn’t finish"
+        guard let first = reason.first else { return runs + "." }
+        // the reason goes on the sentence after its colon: its first word in lower case, unless it is a name or "I"
+        let second = reason.dropFirst().first
+        let lowered = second.map { $0.isLowercase } == true ? first.lowercased() + reason.dropFirst() : reason
+        return runs + ": " + lowered
     }
 
     /// When, in the row's own column: the time on a day of the week, the date further on, the weekday when paused.
@@ -639,16 +643,40 @@ struct WeekRow: View {
         }
     }
 
-    /// A schedule's rule (FERB's words) and its end, as the Schedules page said it.
+    /// How a schedule repeats and ends, as the lab says it (re.window.week): "Then every weekday", "Then every day until
+    /// 11 December"; paused, when it would run and how it repeats: "Would run on Sunday at 9 AM, then every Sunday". The
+    /// time FERB's rule ends on is the row's own column, so it is not said twice.
     private func scheduleWords(_ row: ScheduleRow) -> String? {
-        var words = row.rule.isEmpty ? nil : Self.sentence(row.rule)
+        let rule = Self.repeats(row.rule)
+        if row.state == "paused" {
+            guard let next = row.nextRun else { return rule.map { "Paused. " + Self.sentence($0) } }
+            let when = "Would run on " + next.formatted(.dateTime.weekday(.wide)) + " at " + Self.hour(next)
+            return rule.map { when + ", then " + $0 } ?? when
+        }
+        var words = rule.map { "Then " + $0 }
         if let end = row.until {
-            let said = "Ends: " + (CountdownTarget.lastDay(of: end).map { "end of " + $0.formatted(date: .abbreviated, time: .omitted) }
-                ?? end.formatted(date: .abbreviated, time: .shortened))
-            words = words.map { $0 + " · " + said } ?? said
+            let day = (CountdownTarget.lastDay(of: end) ?? end).formatted(.dateTime.day().month(.wide))
+            words = (words ?? "Then") + " until " + day
         }
         return words
     }
+
+    /// FERB's rule without the time it ends on ("every weekday at 8:00" is "every weekday").
+    static func repeats(_ rule: String) -> String? {
+        var words = rule.trimmingCharacters(in: .whitespaces)
+        if let at = words.range(of: #" at \d{1,2}:\d{2}( ?[AaPp][Mm])?$"#, options: .regularExpression) { words.removeSubrange(at) }
+        if words == "weekdays" { words = "every weekday" }
+        return words.isEmpty ? nil : words
+    }
+
+    /// "9 AM", "7:30 AM".
+    static func hour(_ date: Date) -> String {
+        Calendar.current.component(.minute, from: date) == 0
+            ? date.formatted(.dateTime.hour(.defaultDigits(amPM: .abbreviated))) : PlaceTime.clock(date)
+    }
+
+    /// The line a schedule's row says once he paused it (re.window.week, Pausing one).
+    static let pausedWords = "Paused. Won’t run until you switch it back on."
 
     // MARK: Words and numbers
 

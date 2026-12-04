@@ -4,17 +4,16 @@ import SwiftUI
 import NotchCore
 import FerbKit
 
-/// Memory (the redesign's re.window.memory and window.memory.import, T-1369): what FERB keeps about the owner, one row
-/// each with one verb, Change, which opens the row in place with every control a memory has (its words to correct,
-/// Always on, where it applies, Correct in chat…, Not right, Forget…); what FERB wants checked; what it noticed along
-/// the way (its notices, with the outside words they rest on as quotes); and bringing in what other assistants know.
-/// Not right is put back with Undo (`memory.restore`); Forget deletes for good (MEM-2), so it asks first with the
-/// daemon's own list of what goes. The lab's marks on the owner's words and "Used on …" need records FERB doesn't keep
-/// yet (not in Bundle 1): each row is FERB's words for what it keeps, as today.
+/// Memory (the redesign's re.window.memory and window.memory.import, T-1369): what FERB keeps, as the owner's own
+/// sentence with the kept part marked when FERB sends it (else FERB's words), one row each with one verb, Change, which
+/// opens the row in place with every control a memory has (its words, edited in place, Always on, where it applies,
+/// Not right, Forget…; APP-1192: no "Correct in chat…"); what came in from another assistant, to tick; what it noticed
+/// along the way (its notices, with the outside words they rest on as quotes); and bringing in what other assistants
+/// know. Not right is put back with Undo (`memory.restore`); Forget deletes for good (MEM-2), so it asks first with the
+/// daemon's own list of what goes.
 struct MemoryBoard: View {
     @ObservedObject var store: FERBWindowStore
     @ObservedObject var review: MemoryReviewModel
-    var correctMemory: ((String) -> Void)?
     /// The memory open for Change, and the one whose project is being named.
     @State private var opened: String?
     @State private var scoping: String?
@@ -22,6 +21,7 @@ struct MemoryBoard: View {
     /// What just happened to a memory, said where it was: put aside (Not right, with Undo) or forgotten.
     @State private var results: [String: MemoryResult]
     @State private var starting: Bool
+    @State private var menuHovered = false
 
     struct MemoryResult: Equatable {
         enum Kind: Equatable { case notRight, forgotten }
@@ -35,19 +35,21 @@ struct MemoryBoard: View {
     private enum Line: Identifiable {
         case memory(MemoryRow)
         case result(MemoryResult)
+        /// An older offer an imported line carries, asked about once (MEM-444), as its own row.
+        case offer(MemoryRow, ImportedLine)
         var id: String {
             switch self {
             case .memory(let item): return item.id
             case .result(let result): return "result " + result.item.id
+            case .offer(let item, _): return "offer " + item.id
             }
         }
     }
 
-    init(store: FERBWindowStore, correctMemory: ((String) -> Void)? = nil, opened: String? = nil, scoping: String? = nil,
+    init(store: FERBWindowStore, opened: String? = nil, scoping: String? = nil,
          results: [String: MemoryResult] = [:], asking: PlaceConfirmation? = nil, starting: Bool = false) {
         self.store = store
         self.review = store.memoryReview
-        self.correctMemory = correctMemory
         _opened = State(initialValue: opened)
         _scoping = State(initialValue: scoping)
         _results = State(initialValue: results)
@@ -66,7 +68,12 @@ struct MemoryBoard: View {
     }
 
     private var lines: [Line] {
-        var out = ordered.map(Line.memory)
+        var out: [Line] = ordered.flatMap { item -> [Line] in
+            guard let imported = store.importedLines[item.id], !imported.offer.isEmpty, imported.offerAnswer.isEmpty else {
+                return [.memory(item)]
+            }
+            return [.memory(item), .offer(item, imported)]
+        }
         for result in results.values.sorted(by: { $0.index < $1.index }) where !store.activeMemory.contains(where: { $0.id == result.item.id }) {
             out.insert(.result(result), at: min(result.index, out.count))
         }
@@ -74,18 +81,17 @@ struct MemoryBoard: View {
     }
 
     var body: some View {
-        PlacePage("Memory", "What FERB knows about you. Yours to change.") {
+        PlacePage("Memory", "What FERB keeps from what you say, marked in your own words. Yours to change.") {
             VStack(alignment: .leading, spacing: Space.xl) {
                 WindowNotes(store: store)
                 if let live = store.importLive { liveImport(live) }
                 if loading {
                     loadingList
                 } else {
-                    if review.review.count > 0 { toCheck }
+                    if review.review.count > 0 { broughtIn }
                     if let source = store.memoryFilter { filter(source) }
                     if lines.isEmpty && store.notices.isEmpty && review.review.count == 0 {
-                        PlaceEmptyCard("FERB doesn’t know anything about you yet.",
-                                       "As you ask FERB for things, it learns what matters and lists it here for you to check.")
+                        empty
                     } else if !lines.isEmpty {
                         memories
                     }
@@ -105,17 +111,21 @@ struct MemoryBoard: View {
 
     private var memories: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            PlaceShelfHead(store.memoryFilter == nil ? "Everything FERB remembers" : "Imported") { profileLine }
+            PlaceShelfHead(store.memoryFilter.map { "From " + Self.sourceName($0) } ?? "In your words") {
+                if store.memoryFilter == nil { profileLine }
+            }
             PlaceLedger {
                 ForEach(lines) { line in
                     switch line {
                     case .memory(let item):
                         MemoryItemRow(item: item, imported: store.importedLines[item.id], opened: opened == item.id,
-                                      store: store, scoping: scoping == item.id, correctMemory: correctMemory,
+                                      store: store, scoping: scoping == item.id, offerApart: true,
                                       toggle: { withAnimation(Motion.move) { opened = opened == item.id ? nil : item.id } },
                                       notRight: { notRight(item) }, forget: { forget(item) })
                     case .result(let result):
                         resultRow(result)
+                    case .offer(let item, let imported):
+                        offerRow(item, imported)
                     }
                 }
             }
@@ -129,6 +139,56 @@ struct MemoryBoard: View {
             Text("\(always) always on · Core profile · \(store.coreProfile.usedTokens) of \(store.coreProfile.budgetTokens) tokens")
                 .ink(.caption, .faint).monospacedDigit()
         }
+    }
+
+    /// An older offer, asked about once (re.window.memory, An older offer): what was offered, where it applies and when,
+    /// "Is this still on?" in amber, and the three answers (MEM-444).
+    private func offerRow(_ item: MemoryRow, _ line: ImportedLine) -> some View {
+        VStack(alignment: .leading, spacing: Space.xs + 2) {
+            Text(line.offer).ink(.body).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            Text([line.whereLine, line.saidAt.map { "From a chat on " + Self.day($0) }].compactMap { $0 }.joined(separator: " · "))
+                .ink(.caption, .faint)
+            Text("Is this still on?").ink(.note, color: Lamp.amber)
+            HStack(spacing: Space.s) {
+                Button("Still on") { Task { await store.answerOffer(item, "open") } }.buttonStyle(.ferb(.regular, compact: true))
+                Button("Done") { Task { await store.answerOffer(item, "done") } }.buttonStyle(.ferb(.regular, compact: true))
+                Button("No thanks") { Task { await store.answerOffer(item, "not interested") } }
+                    .buttonStyle(.ferb(.quiet, compact: true))
+            }
+        }
+        .padding(.vertical, Space.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A day as the page says it: "1 December".
+    static func day(_ date: Date) -> String { date.formatted(.dateTime.day().month(.wide)) }
+
+    /// When, as a memory's line says it: "today", "yesterday", "on Friday" within the week, else "on 27 November".
+    static func when(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        if calendar.isDate(date, inSameDayAs: now) { return "today" }
+        if let before = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: before) {
+            return "yesterday"
+        }
+        let weekAgo = calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: now)) ?? now
+        return "on " + (date >= weekAgo ? date.formatted(.dateTime.weekday(.wide)) : day(date))
+    }
+
+    /// Where he said it (re.window.memory): "Said in a chat on 27 November".
+    static func saidLine(_ said: SaidSentence) -> String {
+        said.at.map { "Said in a chat " + when($0) } ?? "Said in a chat"
+    }
+
+    /// The last request that had it in hand: "Used today, for Table for four" (re.window.memory's "Used …").
+    static func usedLine(_ used: MemoryUse) -> String {
+        let at = used.at.map { " " + when($0) } ?? ""
+        return "Used" + at + (used.name.isEmpty ? "" : (at.isEmpty ? " for " : ", for ") + used.name)
+    }
+
+    /// A source's name ("ChatGPT") from its key.
+    static func sourceName(_ source: String) -> String {
+        // "ChatGPT (data export)…" → "ChatGPT", as the lab's headings say it
+        (MemoryImportSource(rawValue: source)?.title ?? source).replacingOccurrences(of: "…", with: "")
+            .components(separatedBy: " (").first ?? source
     }
 
     @ViewBuilder private func resultRow(_ result: MemoryResult) -> some View {
@@ -184,7 +244,8 @@ struct MemoryBoard: View {
         Task {
             guard let list = await store.forgetPreview(item) else { return }
             asking = PlaceConfirmation(title: "Forget this for good?",
-                                       message: list.isEmpty ? "FERB deletes this memory." : "FERB deletes: " + list.joined(separator: "; "),
+                                       message: (list.isEmpty ? "FERB deletes this memory." : "FERB deletes: " + list.joined(separator: "; ") + ".")
+                                           + " It won’t learn it again. Your own message stays.",
                                        act: "Forget") {
                 await store.forget(item)
                 guard store.problem == nil else { return }
@@ -198,21 +259,74 @@ struct MemoryBoard: View {
 
     // MARK: To check, and one source's lines
 
-    /// FERB's review of what it learned (MEM-460), the same list as the chat's card: answered here, it reloads the page.
-    private var toCheck: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            PlaceShelfHead("To check")
-            MemoryReviewList(model: review, compact: false)
-                .padding(Space.m)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Tone.fill1, in: Radius.shape(Radius.group))
+    /// What came in from another assistant, waiting to be ticked (re.window.memory, Brought in from ChatGPT; MEM-460):
+    /// the review's lines as ticks in his blue, then FERB's own Keep and Leave answers for all of them, and the way to
+    /// show only what came from there. Answered here, it reloads the page.
+    private var broughtIn: some View {
+        let source = review.review.source
+        return VStack(alignment: .leading, spacing: Space.s) {
+            PlaceShelfHead(source.map { "Brought in from " + Self.sourceName($0) } ?? "To check") {
+                Text("Tick what’s right").ink(.caption, .faint)
+            }
+            VStack(alignment: .leading, spacing: Space.xs) {
+                ForEach(review.review.parts.flatMap { $0.groups.flatMap(\.items) }) { item in
+                    TickItemRow(model: review, item: item)
+                }
+                HStack(spacing: Space.s) {
+                    if let keep = review.approveLabel {
+                        ActionButton(keep, phase: review.sendingAll ? .working(keep) : .idle, rank: .primary, compact: true) {
+                            Task { await review.answerAll(approve: true) }
+                        }
+                    }
+                    if review.review.all.count > 1 {
+                        Button(review.review.all[1].label) { Task { await review.answerAll(approve: false) } }
+                            .buttonStyle(.ferb(.quiet, compact: true))
+                            .disabled(review.sendingAll)
+                    }
+                    Spacer(minLength: 0)
+                    if let source, store.memoryFilter == nil {
+                        Button("Show only these") {
+                            store.memoryFilter = source
+                            Task { await store.loadMemory() }
+                        }
+                        .buttonStyle(.ferb(.quiet, compact: true))
+                    }
+                }
+                .padding(.top, Space.xs)
+                if let problem = review.problem {
+                    Text(problem).ink(.caption, color: Lamp.redSoft).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(Space.s)
+            .background(Tone.fill1, in: Radius.shape(Radius.group))
         }
         .transition(.arrive)
     }
 
+    /// Empty (re.window.memory): what will gather here, and the mark as the chat shows it.
+    private var empty: some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text("FERB hasn’t kept anything yet.").ink(.title)
+                Text("When you tell FERB how you like things, it marks the words it keeps right in your message, and they gather here with where you said them. You can change or forget any of them.")
+                    .ink(.body, .dim).fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(alignment: .leading, spacing: Space.s) {
+                Text("In the chat it looks like this").ink(.caption, .faint).padding(.leading, Space.xs)
+                VStack(alignment: .leading, spacing: Space.m) {
+                    KeptBubble("Good, but ", kept: "keep morning briefs short, with decisions first.")
+                        .allowsHitTesting(false)                       // a picture of the mark, not a message
+                }
+                .padding(Space.l)
+                .frame(width: 460)
+                .background(Tone.fill0, in: Radius.shape(Radius.surface))
+            }
+        }
+    }
+
     /// Only what came from one source (an import notice's page card), with the way back to everything.
     private func filter(_ source: String) -> some View {
-        let name = MemoryImportSource(rawValue: source)?.title.replacingOccurrences(of: "…", with: "") ?? source
+        let name = Self.sourceName(source)
         return HStack(spacing: Space.s) {
             Text("Showing what FERB imported from \(name)").ink(.note, .dim)
             Spacer(minLength: Space.s)
@@ -239,15 +353,11 @@ struct MemoryBoard: View {
                     VStack(alignment: .leading, spacing: Space.xs) {
                         Text(notice.text).ink(.body).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                         ForEach(Array(notice.quotes.enumerated()), id: \.offset) { _, quote in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("“\(quote.text)”").font(Ink.note.font).italic().foregroundStyle(Tone.textDim)
-                                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                                if !quote.origin.isEmpty { Text(quote.origin).ink(.caption, .faint) }
-                            }
-                            .accessibilityElement(children: .combine)
-                            .accessibilityLabel("Quote from \(quote.origin): \(quote.text)")
+                            Text("“\(quote.text)”").font(Ink.note.font).italic().foregroundStyle(Tone.textDim)
+                                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                                .accessibilityLabel("Quote from \(quote.origin): \(quote.text)")
                         }
-                        if let at = notice.at { Text(at.formatted(date: .abbreviated, time: .shortened)).ink(.caption, .faint) }
+                        if let source = Self.noticedLine(notice) { Text(source).ink(.caption, .faint) }
                     }
                     .padding(.vertical, Space.m)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -256,31 +366,44 @@ struct MemoryBoard: View {
         }
     }
 
+    /// Where and when FERB noticed it, in one line (re.window.memory): "Noticed in Sam’s email on Wednesday".
+    static func noticedLine(_ notice: NoticeRow, now: Date = Date(), calendar: Calendar = .current) -> String? {
+        let origin = notice.quotes.map(\.origin).first { !$0.isEmpty }
+        let when = notice.at.map { at -> String in
+            if calendar.isDate(at, inSameDayAs: now) { return "today" }
+            if let before = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(at, inSameDayAs: before) {
+                return "yesterday"
+            }
+            let weekAgo = calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: now)) ?? now
+            return at >= weekAgo ? at.formatted(.dateTime.weekday(.wide)) : day(at)
+        }
+        switch (origin, when) {
+        case let (origin?, when?): return "Noticed in \(origin) " + (["today", "yesterday"].contains(when) ? when : "on " + when)
+        case let (origin?, nil): return "Noticed in \(origin)"
+        case let (nil, when?): return "Noticed " + (["today", "yesterday"].contains(when) ? when : "on " + when)
+        default: return nil
+        }
+    }
+
     // MARK: Bringing in what other assistants know (MEM-455..459)
 
     private var running: Bool { store.importStatus?.running ?? false }
+    /// Both switches off (window.memory.import, Switched off): nothing more is read, so nothing is offered to read.
+    private var switchedOff: Bool {
+        store.settingsKnown && MemoryImportSwitch.allCases.allSatisfy { store.settings.has($0.setting) && !store.settings.bool($0.setting) }
+    }
 
     /// MEM-456: the import going on now, at the top of the page, as the chat shows it.
     private func liveImport(_ live: MemoryImportCard) -> some View {
-        VStack(alignment: .trailing, spacing: 0) {
-            MemoryImportCardView(card: live, onPage: true)
-            if running {
-                Button("Cancel import") { Task { await store.cancelImport() } }
-                    .buttonStyle(.ferb(.quiet, compact: true))
-                    .padding(.horizontal, Space.s)
-                    .padding(.bottom, Space.s)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Tone.fill2, in: Radius.shape(Radius.surface))
-        .transition(.arrive)
+        MemoryImportLiveCard(card: live, cancel: running ? { Task { await store.cancelImport() } } : nil)
+            .transition(.arrive)
     }
 
     /// The two switches (the same as Settings', MEM-459), Import from…, Bring in what's new (MEM-466), the estimate
     /// before anything is sent, and each source's last run.
     private var importSection: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            PlaceShelfHead("Import from other assistants")
+            PlaceShelfHead("Bring in what other assistants know")
             Divided {
                 ForEach(MemoryImportSwitch.allCases) { which in
                     HStack(alignment: .center, spacing: Space.m) {
@@ -290,7 +413,12 @@ struct MemoryBoard: View {
                         }
                         Spacer(minLength: Space.m)
                         if store.settingsKnown && store.settings.has(which.setting) {
-                            FerbSwitch(which.title, isOn: store.importSwitch(which))
+                            HStack(spacing: Space.s) {
+                                // window.memory.import (Switched off): the answer beside the switch just turned off
+                                SavedNote(shown: store.importSwitchTurned == which && !store.settings.bool(which.setting),
+                                          words: "Off. Nothing more is read")
+                                FerbSwitch(which.title, isOn: store.importSwitch(which))
+                            }
                         } else {
                             RowValue("Unknown")                              // APP-884: FERB didn't say
                         }
@@ -308,23 +436,27 @@ struct MemoryBoard: View {
                             Button(source.title) { Task { await choose(source) } }
                         }
                     }, label: {
+                        // the lab's MenuButton (window.parts): fill1 at rest, fill3 under the pointer, an 8-pt chevron
                         HStack(spacing: 6) {
-                            Text("Import from…").font(.system(size: 12, weight: .medium)).foregroundStyle(Tone.text)
-                            Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Tone.textFaint)
+                            Text("Import from…").font(Ink.label.font).foregroundStyle(Tone.text)
+                            Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(Tone.textFaint)
                         }
                         .padding(.horizontal, Space.m)
                         .frame(minHeight: Metric.control)
-                        .background(Tone.fill2, in: Radius.shape(Radius.control))
+                        .background(menuHovered ? Tone.fill3 : Tone.fill1, in: Radius.shape(Radius.control))
                     })
                     .menuStyle(.button)
                     .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
                     .fixedSize()
+                    .onHover { menuHovered = $0 }
                     .pointingHand()
-                    .disabled(running)
+                    .animation(Motion.hover, value: menuHovered)
+                    .disabled(running || switchedOff)
                     // MEM-466: his coding sessions are read again only when he asks
                     Button(MemoryImportSwitch.bringInWhatsNew) { Task { await store.bringInWhatsNew() } }
                         .buttonStyle(.ferb(.regular))
-                        .disabled(running)
+                        .disabled(running || switchedOff)
                     Spacer(minLength: Space.s)
                     if running, let status = store.importStatus { LiveLine(status.line).transition(.swap) }
                 }
@@ -347,8 +479,9 @@ struct MemoryBoard: View {
                     .padding(.vertical, 10)
                     .transition(.arrive)
                 }
-                // MEM-456: each source's last import, in plain words; the one going on now is the card at the top
-                if !store.importRuns.isEmpty {
+                // MEM-456: each source's last import, in plain words, while nothing is being read or weighed (the one
+                // going on now is the card at the top)
+                if !store.importRuns.isEmpty && !running && store.importEstimate == nil && store.importLive == nil {
                     VStack(alignment: .leading, spacing: Space.s) {
                         ForEach(store.importRuns) { run in
                             HStack(alignment: .firstTextBaseline, spacing: Space.m) {
@@ -363,7 +496,7 @@ struct MemoryBoard: View {
             .padding(.horizontal, Space.m)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Tone.fill1, in: Radius.shape(Radius.group))
-            if let said = store.importSwitchSaid {
+            if let said = store.importSwitchSaid, let turned = store.importSwitchTurned, store.settings.bool(turned.setting) {
                 Text(said).ink(.note, .dim).fixedSize(horizontal: false, vertical: true).padding(.leading, Space.xs)
             }
         }
@@ -405,16 +538,18 @@ struct MemoryBoard: View {
     }
 }
 
-/// One memory: FERB's words for what it keeps, then Always on when it is, where it came from and what it is about, an
-/// imported line's offer with its three answers (MEM-444), and one verb, Change. Changed, the row opens in place: the
-/// words to correct (`memory.edit`, saved as the owner's), Always on, where an imported line applies (Everywhere or
-/// Only in a project…, MEM-443), Correct in chat…, Not right and Forget….
+/// One memory (re.window.memory): his own sentence with the kept part marked under a thin bar of his blue when FERB
+/// sends it (else FERB's words for what it keeps), then Always on when it is, where he said it and where FERB last
+/// used it (an imported line: where it applies and when it came in), and one verb, Change. Changed, the row opens in
+/// place: the words to correct (`memory.edit`, saved as the owner's), the sentence it came from, Always on, where it
+/// applies (Everywhere or Only in a project…, MEM-443), Not right and Forget….
 struct MemoryItemRow: View {
     let item: MemoryRow
     let imported: ImportedLine?
     let opened: Bool
     @ObservedObject var store: FERBWindowStore
-    var correctMemory: ((String) -> Void)?
+    /// The list draws an imported line's open offer as its own row (re.window.memory, An older offer).
+    var offerApart = false
     let toggle: () -> Void
     let notRight: () -> Void
     let forget: () -> Void
@@ -425,13 +560,13 @@ struct MemoryItemRow: View {
     @FocusState private var typing: Bool
 
     init(item: MemoryRow, imported: ImportedLine?, opened: Bool, store: FERBWindowStore, scoping: Bool = false,
-         correctMemory: ((String) -> Void)?, toggle: @escaping () -> Void, notRight: @escaping () -> Void,
+         offerApart: Bool = false, toggle: @escaping () -> Void, notRight: @escaping () -> Void,
          forget: @escaping () -> Void) {
         self.item = item
         self.imported = imported
         self.opened = opened
         self.store = store
-        self.correctMemory = correctMemory
+        self.offerApart = offerApart
         self.toggle = toggle
         self.notRight = notRight
         self.forget = forget
@@ -444,23 +579,38 @@ struct MemoryItemRow: View {
         if opened { change } else { resting }
     }
 
-    /// Where it came from, what it is about, and where an imported line applies.
+    /// Where it came from: where he said it; an imported line's place and when it came in; else FERB's label and what
+    /// it is about.
     private var origin: String {
-        [item.label, item.about, imported?.whereLine ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        if let said = item.said { return MemoryBoard.saidLine(said) }
+        if let imported {
+            return [imported.whereLine, imported.broughtAt.map { "Brought in on " + MemoryBoard.day($0) }]
+                .compactMap { $0 }.joined(separator: " · ")
+        }
+        return [item.label, item.about].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private var resting: some View {
         HStack(alignment: .top, spacing: Space.m) {
             VStack(alignment: .leading, spacing: Space.xs + 2) {
-                Text(item.content).ink(.body).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                if let said = item.said, !said.kept.isEmpty {
+                    KeptLine(said.before, kept: said.kept, said.after).textSelection(.enabled)
+                } else {
+                    Text(item.content).ink(.body).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                }
                 HStack(spacing: 6) {
                     if item.inProfile {
                         Text("Always on").ink(.caption, weight: .medium, .dim)
                         if !origin.isEmpty { Text("·").ink(.caption, .faint) }
                     }
                     if !origin.isEmpty { Text(origin).ink(.caption, .faint) }
+                    if let used = item.used {
+                        Text("·").ink(.caption, .faint)
+                        Text(MemoryBoard.usedLine(used)).ink(.caption, .dim)
+                    }
                 }
-                if let imported, !imported.offerLine.isEmpty { offer(imported) }
+                .padding(.leading, item.said?.kept.isEmpty == false ? Space.m + 2 : 0)
+                if !offerApart, let imported, !imported.offerLine.isEmpty { offer(imported) }
             }
             Spacer(minLength: Space.s)
             Button("Change") { toggle() }.buttonStyle(.ferb(.quiet, compact: true))
@@ -499,7 +649,13 @@ struct MemoryItemRow: View {
                 .overlay(Radius.shape(Radius.control).strokeBorder(Lamp.blue.opacity(typing ? 0.7 : 0), lineWidth: 1.5))
                 .animation(Motion.hover, value: typing)
                 .accessibilityLabel("What FERB keeps")
-            if !origin.isEmpty { Text(origin).ink(.caption, .faint) }
+            if let said = item.said {
+                // re.window.memory: the sentence it came from, and when
+                Text("From “\(said.sentence.trimmingCharacters(in: .whitespaces))”" + (said.at.map { " on " + MemoryBoard.day($0) } ?? ""))
+                    .ink(.caption, .faint).fixedSize(horizontal: false, vertical: true)
+            } else if !origin.isEmpty {
+                Text(origin).ink(.caption, .faint)
+            }
             HStack(spacing: Space.l) {
                 // MEM-489: an imported line is never always on, so it offers no Always on
                 if item.offersAlwaysOn {
@@ -509,18 +665,18 @@ struct MemoryItemRow: View {
                                                               set: { on in Task { await store.setInProfile(item, on) } }))
                     }
                 }
-                if let imported {
+                if let scope = imported?.scope {
                     HStack(spacing: Space.s) {
                         Text("Applies").ink(.note, .dim)
                         Menu(content: {
                             Button("Everywhere") { Task { await store.setScope(item, "general") } }
                             Button("Only in a project…") {
-                                project = imported.scope
+                                project = scope
                                 withAnimation(Motion.move) { scoping = true }
                             }
                         }, label: {
                             HStack(spacing: 6) {
-                                Text(imported.scope.isEmpty ? "Everywhere" : "Only in the \(imported.scope) project")
+                                Text(scoping ? "Only in a project…" : (scope.isEmpty ? "Everywhere" : "Only in the project “\(scope)”"))
                                     .font(.system(size: 12, weight: .medium)).foregroundStyle(Tone.text).lineLimit(1)
                                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
                                     .foregroundStyle(Tone.textFaint)
@@ -562,9 +718,6 @@ struct MemoryItemRow: View {
                 ActionButton("Save", phase: saving ? .working("Saving…") : .idle, rank: .primary, compact: true) { save() }
                     .disabled(!changed || saving)
                 Button("Cancel") { toggle() }.buttonStyle(.ferb(.quiet, compact: true))
-                if let correctMemory {
-                    Button("Correct in chat…") { correctMemory(item.content) }.buttonStyle(.ferb(.quiet, compact: true))
-                }
                 Spacer(minLength: 0)
                 Button("Not right") { notRight() }.buttonStyle(.ferb(.regular, compact: true))
                 Button("Forget…") { forget() }.buttonStyle(.ferb(.destructive, compact: true))
@@ -588,5 +741,131 @@ struct MemoryItemRow: View {
             saving = false
             if done { toggle() }
         }
+    }
+}
+
+/// The import going on now on the Memory page (window.memory.import, Running): FERB's title with Cancel import at its
+/// right, then each source: its name with a tick once it is read and what it learned at the right, its live line with
+/// the spinner while it reads, the bar with "33 of 40", and a gap in amber.
+struct MemoryImportLiveCard: View {
+    let card: MemoryImportCard
+    var cancel: (() -> Void)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "tray.and.arrow.down").font(.system(size: 11, weight: .medium)).foregroundStyle(Tone.textFaint)
+                    .accessibilityHidden(true)
+                Text(card.title).ink(.caption, .dim).lineLimit(2)
+                Spacer()
+                if let cancel { Button("Cancel import", action: cancel).buttonStyle(.ferb(.quiet, compact: true)) }
+            }
+            .padding(.bottom, Space.s)
+            Divided {
+                ForEach(card.rows) { row in source(row) }
+            }
+        }
+        .padding(.horizontal, Space.l)
+        .padding(.top, Space.m)
+        .padding(.bottom, Space.xs)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Tone.fill2, in: Radius.shape(Radius.surface))
+        .accessibilityElement(children: .contain)
+    }
+
+    private func source(_ row: MemoryImportCard.Row) -> some View {
+        let finished = row.total > 0 && row.done >= row.total
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                if !row.name.isEmpty { Text(row.name).ink(.strong) }
+                if finished { Tick(size: 10, color: Lamp.green) }
+                Spacer()
+                if !row.foundLine.isEmpty {
+                    Text(row.foundLine).ink(.caption, .dim).monospacedDigit().contentTransition(.numericText())
+                }
+            }
+            if finished { Text(row.line).ink(.note, .dim) } else { LiveLine(row.line) }
+            if let fraction = row.fraction {
+                HStack(spacing: Space.s) {
+                    ProgressBar(fraction, tint: finished ? Tone.textDim : Tone.text)
+                    Text(row.count).ink(.caption, .dim).monospacedDigit().frame(width: 52, alignment: .trailing)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(row.line)
+                .accessibilityValue(row.count)
+            }
+            if !row.detail.isEmpty {
+                Text(row.detail).ink(.caption, .faint).fixedSize(horizontal: false, vertical: true)
+            }
+            if !row.note.isEmpty {
+                Text(row.note).ink(.caption, color: Lamp.amber).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, Space.s + 2)
+    }
+}
+
+/// Something the owner said, with the part FERB keeps marked in it (the lab's KeptLine, re.window.memory): his blue as
+/// a thin bar (these are his words), the rest of the sentence quiet, the kept part bright under the mark KeptText draws.
+struct KeptLine: View {
+    let before: String
+    let kept: String
+    let after: String
+
+    init(_ before: String, kept: String, _ after: String = "") {
+        self.before = before
+        self.kept = kept
+        self.after = after
+    }
+
+    var body: some View {
+        var mark = AttributedString(kept)
+        mark.backgroundColor = .white.opacity(0.26)
+        mark.foregroundColor = Tone.text
+        var quiet1 = AttributedString(before)
+        quiet1.foregroundColor = Tone.textFaint
+        var quiet2 = AttributedString(after)
+        quiet2.foregroundColor = Tone.textFaint
+        return Text(quiet1 + mark + quiet2)
+            .font(Ink.body.font)
+            .lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, Space.m)
+            .overlay(alignment: .leading) { Capsule().fill(Lamp.blue).frame(width: 2) }
+    }
+}
+
+/// One line of what came in, to tick (the lab's TickItem): the whole row is the target, the circle fills in his blue
+/// when ticked.
+struct TickItemRow: View {
+    @ObservedObject var model: MemoryReviewModel
+    let item: MemoryReview.Item
+
+    var body: some View {
+        let ticked = model.isTicked(item.id)
+        Hoverable(radius: Radius.inner, rest: ticked ? Tone.fill1 : Tone.fill0, action: { model.toggle(item.id) }) { _ in
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                ZStack {
+                    Circle().strokeBorder(Tone.textFaint, lineWidth: 1.3).opacity(ticked ? 0 : 1)
+                    Circle().fill(Lamp.blue).opacity(ticked ? 1 : 0)
+                    Image(systemName: "checkmark").font(.system(size: 8, weight: .heavy)).foregroundStyle(.white).opacity(ticked ? 1 : 0)
+                }
+                .frame(width: 15, height: 15)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.text).ink(.body, ticked ? .primary : .dim).fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
+                    if !item.note.isEmpty { Text(item.note).ink(.caption, .faint) }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Space.s + 2)
+            .padding(.vertical, Space.s)
+        }
+        .disabled(model.sendingAll)
+        .animation(Motion.hover, value: ticked)
+        .accessibilityLabel(Text(item.text))
+        .accessibilityValue(Text(ticked ? "Ticked" : "Not ticked"))
+        .accessibilityAddTraits(ticked ? .isSelected : [])
     }
 }

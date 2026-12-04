@@ -141,7 +141,6 @@ struct FERBAppActions {
     var setHoverEnabled: ((Bool) -> Void)?
     /// Settings → Notch records the owner's shortcut to open FERB here (D24).
     var hotKeys: HotKeyCenter?
-    var correctMemory: ((String) -> Void)?
     var appVersion: String? = NotchModel.appVersion
     /// Plan C's: Settings → AI, Permissions and Browsers embed its step views on this model.
     var setup: SetupModel?
@@ -266,10 +265,12 @@ struct FERBWindowView: View {
     @ObservedObject var store: FERBWindowStore
     @ObservedObject var selection: FERBWindowSelection
     let actions: FERBAppActions
+    /// A page's confirmation is up: the sidebar dims with the page (WN-G19).
+    @State private var confirming = false
 
     var body: some View {
         HStack(spacing: 0) {
-            sidebar
+            sidebar.modifier(PlaceConfirmDim(shown: confirming))
             // a place arriving rises into place while the last one fades out faster (re.window.frame, WindowPlacesParts)
             ZStack(alignment: .topLeading) {
                 page.id(selection.section).transition(.placeArrives)
@@ -277,6 +278,7 @@ struct FERBWindowView: View {
             .animation(Motion.enter, value: selection.section)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .task(id: selection.section) { await store.refresh(selection.section ?? .today) }
+            .onPreferenceChange(PlaceConfirmingKey.self) { confirming = $0 }
         }
         .frame(minWidth: 880, minHeight: 620)
         .font(Ink.body.font)
@@ -340,7 +342,9 @@ struct WindowGlass: View {
 }
 
 /// The sidebar's foot: FERB's mark and what it is doing, in two short lines, from the same state the menu bar shows
-/// (MenuBarState). Without the notch (a test) it says nothing.
+/// (MenuBarState), and "Settings needs you" while a Settings tab's lamp is on and nothing else waits
+/// (re.window.sidebar). The lab's foot is the two lines only: no button under it (APP-1192). Without the notch (a test)
+/// it says nothing.
 struct SidebarFoot: View {
     let notch: NotchModel?
     let store: FERBWindowStore
@@ -363,7 +367,9 @@ struct SidebarFoot: View {
     }
 }
 
-/// The two lines at the sidebar's foot and the mark's mood, from the menu bar's state and its counts.
+/// The two lines at the sidebar's foot and the mark's mood, from the menu bar's state and its counts, in the lab's
+/// words (re.window.sidebar's `Foot`): a question waiting keeps the working mood while tasks run, and stopped says how
+/// to resume.
 struct WindowFoot: Equatable {
     let mood: Mood
     let line: String
@@ -378,16 +384,16 @@ struct WindowFoot: Equatable {
         case .connecting: (mood, line, detail) = (.paused, MenuBarState.connecting.statusLine, waiting)
         case .settingUp: (mood, line, detail) = (.paused, MenuBarState.settingUp.statusLine, waiting)
         case .notRunning: (mood, line, detail) = (.paused, "FERB isn’t answering", "It’s starting again by itself")
-        case .needsYou: (mood, line, detail) = (.asks, working, waiting)
-        case .stopped: (mood, line, detail) = (.paused, Self.head(.stopped), Self.rest(.stopped))
+        case .needsYou: (mood, line, detail) = (running > 0 ? .working : .asks, working, waiting)
+        case .stopped: (mood, line, detail) = (.paused, "FERB is stopped", "Resume it on Today")
         case .paused: (mood, line, detail) = (.paused, Self.head(.paused), Self.rest(.paused))
         case .working: (mood, line, detail) = (.working, working, waiting)
         case .ready: (mood, line, detail) = (.ready, "Ready", waiting)
         }
     }
 
-    /// The menu bar's own words for a state, as the foot's two short lines: "Stopped: tasks are blocked" is "Stopped",
-    /// then "Tasks are blocked", so neither is cut off in the sidebar's width.
+    /// The menu bar's own words for a state, as the foot's two short lines: "Paused: FERB records nothing" is "Paused",
+    /// then "FERB records nothing", so neither is cut off in the sidebar's width.
     static func head(_ state: MenuBarState) -> String {
         String(state.statusLine.split(separator: ":", maxSplits: 1).first ?? "")
     }

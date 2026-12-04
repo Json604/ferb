@@ -24,7 +24,7 @@ struct TodayPage: View {
                     .transition(.placeArrives)
             } else {
                 TodayBoard(facts: TodayFacts.make(tasks: store.tasks, reminders: store.reminders, schedules: store.schedules,
-                                                  stopped: store.stopped, phase: TodayPage.phase(store), asOf: store.answeredAt[.today]),
+                                                  stopped: store.stopped, stopFacts: store.stopFacts, phase: TodayPage.phase(store), asOf: store.answeredAt[.today]),
                            store: store, selection: selection, notch: nil)
                     .transition(.placeArrives)
             }
@@ -66,7 +66,7 @@ private struct LiveToday: View {
             if let id = item.backendID { live[id] = (item.status, item.currentLine) }
         }
         return TodayFacts.make(tasks: store.tasks, live: live, questions: notch.pendingApprovals,
-                               reminders: store.reminders, schedules: store.schedules, stopped: store.stopped,
+                               reminders: store.reminders, schedules: store.schedules, stopped: store.stopped, stopFacts: store.stopFacts,
                                phase: silent ? .silent : TodayPage.phase(store), asOf: store.answeredAt[.today])
     }
 }
@@ -123,7 +123,7 @@ struct WeekAheadPage: View {
     let actions: FERBAppActions
 
     var body: some View {
-        WeekBoard(store: store)
+        WeekBoard(store: store, notch: actions.notch)
             .onReceive(Publishers.Merge(store.$reminders.dropFirst().map { _ in () }, store.$schedules.dropFirst().map { _ in () })) {
                 store.answeredAt[.week] = Date()
             }
@@ -137,7 +137,9 @@ struct MemoryPlacePage: View {
     let actions: FERBAppActions
 
     var body: some View {
-        MemoryBoard(store: store, correctMemory: actions.correctMemory)
+        // a memory opened from a request's "From memory" opens here with its Change panel
+        MemoryBoard(store: store, opened: store.memoryOpened)
+            .onAppear { store.memoryOpened = nil }
             .onReceive(store.$activeMemory.dropFirst()) { _ in store.answeredAt[.memory] = Date() }
     }
 }
