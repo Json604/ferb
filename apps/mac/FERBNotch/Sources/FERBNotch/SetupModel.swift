@@ -109,15 +109,23 @@ final class SetupModel: ObservableObject {
         allowAllOrder(rows).filter { id in rows.contains { $0.id == id && isQuick($0) } }
     }
     @Published private(set) var allowingAll = false
+    /// The quick permissions' run in order, while `allowingAll`: Settings keeps each in its card, an allowed one with a
+    /// done "On", until the run ends (re.window.permissions).
+    @Published private(set) var quickSequence: [String] = []
+    /// The one of them macOS is asking about now.
+    @Published private(set) var quickAsking: String?
 
     /// Each setup permission in turn: macOS's own request and its pane, then a wait until the row ticks (polled), before
     /// the next. The owner can stop by closing the pane; a row still off after its wait is left for its own Grant.
     func allowQuickPermissions() async {
         guard !allowingAll else { return }
         allowingAll = true
-        defer { allowingAll = false }
-        for id in Self.quickPermissionOrder(setupRows) {
+        let order = Self.quickPermissionOrder(setupRows)
+        quickSequence = order
+        defer { allowingAll = false; quickSequence = []; quickAsking = nil }
+        for id in order {
             guard let row = allRows.first(where: { $0.id == id }) else { continue }
+            quickAsking = id
             if Self.answeredInPopup.contains(id) { await grant(row); continue }
             _ = await grantAndConfirm(row, polls: 120)    // up to 3 minutes for the owner to flip this one switch
         }

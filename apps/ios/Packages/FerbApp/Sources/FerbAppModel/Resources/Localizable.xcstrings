@@ -3171,6 +3171,17 @@
         }
       }
     },
+    "profile_lock_detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Every time FERB opens"
+          }
+        }
+      }
+    },
     "profile_lock_now": {
       "extractionState": "manual",
       "localizations": {
@@ -3237,6 +3248,28 @@
         }
       }
     },
+    "profile_paired_since": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Since %1$@"
+          }
+        }
+      }
+    },
+    "profile_paired_with": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paired with %1$@"
+          }
+        }
+      }
+    },
     "profile_screenshots": {
       "extractionState": "manual",
       "localizations": {
@@ -3277,6 +3310,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pictures of your Mac stay out of screenshots, and FERB is blank while the screen is recorded or mirrored."
+          }
+        }
+      }
+    },
+    "profile_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This phone"
           }
         }
       }

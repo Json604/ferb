@@ -687,4 +687,8 @@
     <string name="relay_foot_own">Your own relay also carries everything at full speed.</string>
     <string name="relay_direct_title">Connected directly</string>
     <string name="relay_direct_again">Connected directly again. Everything works at full speed.</string>
+    <string name="profile_title">This phone</string>
+    <string name="profile_lock_detail">Every time FERB opens</string>
+    <string name="profile_paired_with">Paired with %1$s</string>
+    <string name="profile_paired_since">Since %1$s</string>
 </resources>

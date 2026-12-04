@@ -486,7 +486,7 @@ extension AppWindowPresentation {
         // Alerts
         .init(name: "Quit and Install? (update)", mechanism: .opening, file: "UpdateCoordinator.swift", code: "NSAlert()"),
         .init(name: "FERB's own alerts (setup.alerts): Set Up From This App?, a file FERB couldn't open, the service "
-                  + "isn't installed, FERB couldn't turn off", mechanism: .opening, file: "FerbAlert.swift",
+                  + "isn't installed", mechanism: .opening, file: "FerbAlert.swift",
               code: "FerbAlertPanel: NSPanel"),
         .init(name: "Keep your Mac working while you're away? (insomnia mode's warning, APP-980)", mechanism: .opening,
               file: "InsomniaDialog.swift", code: "NSAlert()"),

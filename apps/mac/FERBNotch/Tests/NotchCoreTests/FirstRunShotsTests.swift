@@ -347,8 +347,6 @@ final class FirstRunShotsTests: XCTestCase {
             ("setup.alerts--service-not-installed", FerbAlertView(title: "FERB’s background service isn’t installed.",
                 message: "From a checkout, run:", buttons: [.init(title: "OK", rank: .primary)], width: 280,
                 code: "ferb setup")),
-            ("setup.alerts--couldnt-turn-off", FerbAlertView(title: TurnOffPlan.failed, message: TurnOffPlan.failedDetail,
-                buttons: [.init(title: "OK", rank: .primary)], width: 280)),
         ]
         for (name, alert) in alerts {
             try write(alert.padding(48).background(LinearGradient(colors: [Tone.ink4, Tone.ink2], startPoint: .top,
