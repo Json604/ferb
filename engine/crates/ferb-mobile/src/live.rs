@@ -93,8 +93,8 @@ pub struct LiveTurn {
 pub struct LiveState {
     turns: BTreeMap<String, LiveTurn>,
     /// PHN-884: the sites each task reached (`task.site`, by the root task's id): the Mac's watch sends that event
-    /// from the bus with no request id (chat_log.rs `feed`: `request_id` is a stream frame's only), so it is kept by
-    /// its task and drawn on the turn that runs it. Kept across a watch's restart: a site reached stays reached, and
+    /// from the bus with the live frame's `request_id` null (chat_log.rs `feed`), and its data's own `request_id` is
+    /// null when the task's row names none (ORCH-826), so it is kept by its task and drawn on the turn that runs it. Kept across a watch's restart: a site reached stays reached, and
     /// the Mac does not tell it again.
     task_sites: BTreeMap<String, Vec<String>>,
 }
@@ -133,7 +133,7 @@ impl LiveState {
         let Some(f) = frame.as_object() else {
             return false;
         };
-        // decision: PHN-884 — a site the task reached, by its task (the bus's event names no request)
+        // decision: PHN-884 — a site the task reached, by its task (the event may name no request)
         if s(f, "type").as_deref() == Some("event") && s(f, "topic").as_deref() == Some("task.site")
         {
             let data = f.get("data").and_then(Value::as_object);

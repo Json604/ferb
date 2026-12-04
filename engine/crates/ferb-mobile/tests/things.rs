@@ -26,9 +26,39 @@ fn kind(cards: Value) -> String {
 /// The same cases as the Mac's own rule (ferb-supervisor tests/history_search.rs
 /// `a_result_s_cards_come_to_one_thing`), so a request is the same thing on every screen.
 // decision: PHN-869, APP-1183
+// decision: PHN-889
 #[test]
 fn a_turn_s_cards_come_to_the_thing_the_mac_s_list_says() {
     assert_eq!(kind(json!([])), "brief");
+    // ORCH-827: a booking the worker declared is the request's booking, with its time when it gave one, and before a
+    // send
+    let booked = |cards: Value| {
+        let cards: Vec<ResultCard> = cards
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(ResultCard::read)
+            .collect();
+        let t = thing::of(&cards);
+        (t.kind, t.at)
+    };
+    assert_eq!(
+        booked(json!([{"type": "send", "recipient": "Maya"},
+                      {"type": "booking", "by": "worker", "place": "Lantern Kitchen",
+                       "when": "2026-12-10T20:00:00+00:00"}])),
+        (
+            "booking".to_string(),
+            Some("2026-12-10T20:00:00+00:00".to_string())
+        )
+    );
+    assert_eq!(
+        booked(json!([{"type": "booking", "by": "worker", "place": "Lantern Kitchen"}])),
+        ("booking".to_string(), Some(String::new()))
+    );
+    assert_eq!(
+        booked(json!([{"type": "booking", "by": "worker"}])).0,
+        "booking"
+    );
     assert_eq!(
         kind(json!([{"type": "note", "item_id": "1", "text": "x"}])),
         "brief"

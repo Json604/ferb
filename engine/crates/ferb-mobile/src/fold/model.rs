@@ -451,6 +451,18 @@ pub struct ResultCard {
     /// A `list` card's items (the Mac's `items`, words).
     #[serde(skip_serializing)]
     pub list_items: Vec<String>,
+    /// PHN-890 (ORCH-825): the card's Undo, when FERB can take the thing back whole; none: no verb. The state is the
+    /// one it had when the outcome was made: ask `Mobile::undos` for the state now.
+    #[serde(skip_serializing)]
+    pub undo: Option<CardUndo>,
+}
+
+/// PHN-890: a card's Undo (`undo {id, state}`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+pub struct CardUndo {
+    pub id: String,
+    /// `can`, `undone` or `gone`.
+    pub state: String,
 }
 
 /// The card types FERB.app draws (`ResultCard.types`).
@@ -574,6 +586,12 @@ impl ResultCard {
                         .collect()
                 })
                 .unwrap_or_default(),
+            undo: m.get("undo").and_then(Value::as_object).and_then(|u| {
+                Some(CardUndo {
+                    id: words(u, "id")?,
+                    state: words(u, "state").unwrap_or_else(|| "can".into()),
+                })
+            }),
         };
         let has_nothing = match c.kind_of.as_str() {
             "note" => c.item_id.is_none() || c.text.is_none(),
@@ -588,7 +606,8 @@ impl ResultCard {
             "moves" => c.folders.is_empty(),
             "used_memory" => c.items.is_empty(),
             "picture" => c.id.is_none(),
-            "booking" => c.place.is_none() && c.when.is_none(),
+            // always kept: the Mac's thing rule counts every booking card (ORCH-827)
+            "booking" => false,
             "call" => c.recipient.is_none(),
             "refund" => c.merchant.is_none() && c.amount.is_none(),
             "comparison" => c.pick.is_none(),
@@ -674,6 +693,7 @@ impl ResultCard {
             reason: None,
             pick: None,
             list_items: Vec::new(),
+            undo: None,
         })
     }
 

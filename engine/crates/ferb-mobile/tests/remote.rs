@@ -955,6 +955,68 @@ fn a_shown_picture_and_a_pasted_page_come_from_the_mac() {
     assert!(shared.read && shared.title.is_some() && shared.picture.is_none());
 }
 
+/// A card's Undo is the Mac's own (ORCH-825): the card names it, `undos` says where each stands now (an id the Mac
+/// doesn't know is gone, with no why), Undo and Put it back are signed and answer the state.
+// decision: PHN-890
+#[test]
+fn a_card_s_undo_and_put_it_back_are_the_mac_s() {
+    let mac = FakeMac::new("C1");
+    let phone = Phone::new();
+    let m = connected(&phone, &mac, "direct");
+    let r = m.request("t1", false).unwrap();
+    let undo = r
+        .cards
+        .iter()
+        .find_map(|c| c.undo.clone())
+        .expect("the schedule card has its Undo");
+    assert_eq!(
+        (undo.id.as_str(), undo.state.as_str()),
+        ("u-schedule-sch-1", "can")
+    );
+    let ids = vec![
+        "u-files-t1".to_string(),
+        undo.id.clone(),
+        "u-nobody".to_string(),
+    ];
+    let now = m.undos(&ids).unwrap();
+    assert_eq!(
+        now.iter()
+            .map(|u| (u.id.as_str(), u.state.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("u-files-t1", "gone"),
+            ("u-schedule-sch-1", "can"),
+            ("u-nobody", "gone")
+        ]
+    );
+    assert!(now[0]
+        .why
+        .as_deref()
+        .unwrap()
+        .starts_with("You’ve changed 1 of these files"));
+    assert!(now[2].why.is_none(), "unknown: hide the verb");
+    assert!(m.undos(&[]).unwrap().is_empty());
+    let signer = Arc::new(Recorded::default());
+    let undone = m.undo(&undo.id, signer.clone()).unwrap();
+    assert_eq!(
+        (undone.state.as_str(), undone.words.as_deref()),
+        ("undone", Some("Removed"))
+    );
+    let back = m.put_back(&undo.id, signer.clone()).unwrap();
+    assert_eq!((back.state.as_str(), back.words.as_deref()), ("can", None));
+    assert_eq!(m.undo("u-nobody", signer.clone()).unwrap().state, "gone");
+    let calls = mac.lock().calls.clone();
+    for method in ["results.undo", "results.put_back"] {
+        assert!(
+            calls.iter().any(|c| c.0 == method && c.2.is_some()),
+            "{method} is signed"
+        );
+    }
+    assert!(calls
+        .iter()
+        .any(|c| c.0 == "results.undos" && c.2.is_none()));
+}
+
 /// One request read whole: his words, its cards with e1's new facts (a file's size and folder, files moved, a kept
 /// memory's own words, a schedule's days, a receipt's page), its trail and sites; a running row in the list carries its
 /// live line on the Mac's own row (no call per row); one day of History; and a card's Undo goes through the Mac's existing calls, the

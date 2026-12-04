@@ -299,6 +299,10 @@ mirror! {
         #[serde(skip_serializing)]
         #[uniffi(default = [])]
         list_items: Vec<String>,
+        /// PHN-890: the card's Undo, when FERB can take the thing back whole (none: no verb).
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        undo: Option<CardUndo>,
     }
 }
 
@@ -1541,6 +1545,25 @@ mirror! {
         /// PHN-877: FERB can carry it on (Carry on / Do the rest / Finish it: `Mobile.carry_on`).
         #[uniffi(default = false)]
         can_carry_on: bool,
+    }
+}
+
+mirror! {
+    /// PHN-890: where a card's Undo stands: `state` can (offer Undo), undone (draw `words`, offer Put it back) or gone
+    /// (draw `why` with no verb; no `why`: hide the verb).
+    UndoState from ferb_mobile::request::UndoState {
+        id: String,
+        state: String,
+        words: Option<String>,
+        why: Option<String>,
+    }
+}
+
+mirror! {
+    /// PHN-890: a card's Undo as the outcome made it (`state` can); ask `Mobile.undos` for the state now.
+    CardUndo from fm::CardUndo {
+        id: String,
+        state: String,
     }
 }
 

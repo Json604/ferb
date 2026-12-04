@@ -1135,8 +1135,52 @@ impl Mobile {
 
     // ---- Undo on a result's card (PHN-873: the Mac's existing calls, e1's contract section 5) --------------------
 
+    /// PHN-890 (ORCH-825): where each card's Undo stands now (`results.undos {ids}`, plain), one per id asked, in order;
+    /// an id the Mac doesn't know is `gone` with no `why` (hide the verb). Ask when the card is drawn: FERB does not
+    /// watch the disk, so a moved or made file's state changes only here.
+    pub fn undos(&self, ids: &[String]) -> MobileResult<Vec<crate::request::UndoState>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let t = self.shared.transport_online()?;
+        let v = Shared::call(&t, "results.undos", json!({"ids": ids}))?;
+        let got: Vec<Value> = v["undos"].as_array().cloned().unwrap_or_default();
+        Ok(ids
+            .iter()
+            .map(|id| {
+                got.iter()
+                    .find(|u| u["id"].as_str() == Some(id))
+                    .map(|u| crate::request::UndoState::read(u, id))
+                    .unwrap_or_else(|| crate::request::UndoState::read(&Value::Null, id))
+            })
+            .collect())
+    }
+
+    /// PHN-890: a card's Undo (`results.undo {id}`, sensitive: signed by `signer`): the state now, `undone` with its
+    /// words, or `gone` when it can't any more (nothing was changed). A real failure is an error with the Mac's sentence.
+    pub fn undo(
+        &self,
+        id: &str,
+        signer: Arc<dyn Signer>,
+    ) -> MobileResult<crate::request::UndoState> {
+        let t = self.shared.transport_online()?;
+        let v = Shared::call_signed(&t, "results.undo", json!({"id": id}), Some(&signer))?;
+        Ok(crate::request::UndoState::read(&v, id))
+    }
+
+    /// PHN-890: Put it back after an Undo (`results.put_back {id}`, sensitive): `can` again, or the state now.
+    pub fn put_back(
+        &self,
+        id: &str,
+        signer: Arc<dyn Signer>,
+    ) -> MobileResult<crate::request::UndoState> {
+        let t = self.shared.transport_online()?;
+        let v = Shared::call_signed(&t, "results.put_back", json!({"id": id}), Some(&signer))?;
+        Ok(crate::request::UndoState::read(&v, id))
+    }
+
     /// Takes back a reminder or timer FERB set (`reminders.cancel`, plain). A refusal (it already went off) means the
-    /// card shows no Undo.
+    /// card shows no Undo. For a card's Undo use `undo` (PHN-890), which can be put back.
     pub fn cancel_reminder(&self, id: &str) -> MobileResult<()> {
         let t = self.shared.transport_online()?;
         Shared::call(&t, "reminders.cancel", json!({"id": id}))?;
@@ -1144,7 +1188,7 @@ impl Mobile {
     }
 
     /// Takes back a schedule FERB set (`schedules.change {action: cancel}`, sensitive: signed by `signer`). Returns
-    /// the Mac's words.
+    /// the Mac's words. For a card's Undo use `undo` (PHN-890).
     pub fn cancel_schedule(&self, id: &str, signer: Arc<dyn Signer>) -> MobileResult<String> {
         let t = self.shared.transport_online()?;
         let v = Shared::call_signed(
@@ -1156,7 +1200,8 @@ impl Mobile {
         Ok(text(&v["text"]))
     }
 
-    /// Stops FERB keeping a memory (`memory.retract`, sensitive): the note card's Undo. There is no way back.
+    /// Stops FERB keeping a memory (`memory.retract`, sensitive): the Memory page's Forget. A card's Undo is `undo`
+    /// (PHN-890), which can be put back.
     pub fn retract_memory(&self, id: &str, signer: Arc<dyn Signer>) -> MobileResult<()> {
         let t = self.shared.transport_online()?;
         Shared::call_signed(&t, "memory.retract", json!({"id": id}), Some(&signer))?;
