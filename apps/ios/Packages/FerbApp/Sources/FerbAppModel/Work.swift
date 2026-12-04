@@ -122,7 +122,7 @@ public enum WorkModel {
             if !finished {
                 let kind: MarkKind = mark == .asking ? .asking : .running
                 let now = lines[r.taskId]
-                place(WorkItem(kind: kind, title: title, detail: now?.line ?? "", progress: progress,
+                place(WorkItem(kind: kind, title: title, detail: now?.line ?? r.line ?? "", progress: progress,
                                entry: entry, taskId: r.taskId, paused: r.status == "paused" || now?.paused == true), &waiting, &running)
             } else {
                 earlier.append(WorkItem(kind: mark, title: title, detail: said(ChatModel.plain(r.answer), mark), entry: entry, taskId: r.taskId,

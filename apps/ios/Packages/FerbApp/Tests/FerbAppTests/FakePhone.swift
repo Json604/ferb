@@ -420,6 +420,29 @@ final class FakePhone: PhoneApi {
     }
     func tasks(limit: Int, before: String?) async -> Outcome<TaskPage> { calls.append("tasks"); return tasks }
     func siteIcon(host: String) async -> Outcome<Data?> { .ok(nil) }
+    var undoRefused = false
+    func cancelReminder(id: String) async -> Outcome<Void> {
+        calls.append("cancelReminder:\(id)")
+        return undoRefused ? .failed(.Refused(detail: "gone", linkCode: nil)) : .ok(())
+    }
+    func cancelSchedule(id: String, signer: Signer) async -> Outcome<String> {
+        calls.append("cancelSchedule:\(id)")
+        guard let sig = signer.sign(payload: "schedules.change") else { return .failed(.NotSigned(detail: "Nothing was sent.", linkCode: nil)) }
+        signed.append(sig)
+        return undoRefused ? .failed(.Refused(detail: "gone", linkCode: nil)) : .ok("Cancelled.")
+    }
+    func retractMemory(id: String, signer: Signer) async -> Outcome<Void> {
+        calls.append("retractMemory:\(id)")
+        guard let sig = signer.sign(payload: "memory.retract") else { return .failed(.NotSigned(detail: "Nothing was sent.", linkCode: nil)) }
+        signed.append(sig)
+        return undoRefused ? .failed(.Refused(detail: "gone", linkCode: nil)) : .ok(())
+    }
+    var requests: [String: RequestPage] = [:]
+    func request(taskId: String, trail: Bool) async -> Outcome<RequestPage> {
+        calls.append("request")
+        if let r = requests[taskId] { return .ok(r) }
+        return .failed(.Refused(detail: "no such task", linkCode: nil))
+    }
     /// The alerts put away through `dismissAlert`, in order.
     var dismissed: [String] = []
     func dismissAlert(id: String) async -> Outcome<Void> { calls.append("dismissAlert"); dismissed.append(id); return .ok(()) }

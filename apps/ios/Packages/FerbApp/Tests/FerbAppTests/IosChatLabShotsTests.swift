@@ -193,7 +193,7 @@ final class IosChatLabShotsTests: XCTestCase {
             }
         }
     }
-    func testChat() throws {
+    func testChat() async throws {
         try XCTSkipIf(folder == nil, "lab pictures only when FERB_LAB_SHOTS is set")
         let m = rig.model()
         func row(_ r: ChatRow) -> some View { ChatRowView(model: m, row: r, today: 0, olderLoading: false) }
@@ -226,7 +226,7 @@ final class IosChatLabShotsTests: XCTestCase {
         }
         write("phonechat.macneed--still-reaching") {
             chat { OwnerBubble("What did I ask you yesterday?") }
-                .overlay(alignment: .top) { MacNeedCard(need: .lapsed, busy: true, onUnlock: {}).padding(.top, 60) }
+                .overlay(alignment: .top) { MacNeedCard(need: .lapsed, busy: true, onUnlock: {}, stillReaching: true).padding(.top, 60) }
         }
         write("phonechat.macneed--after-12-hours") {
             chat { OwnerBubble("What did I ask you yesterday?") }
@@ -303,6 +303,21 @@ final class IosChatLabShotsTests: XCTestCase {
             result("Remind me to call Sam at 6.", "A reminder", .reminder(timer: false, title: "Call Sam", words: nil, due: "Today at 6:00 PM",
                                                                           repeats: false, countdown: nil, at: sixPM))
         }
+        // Undo under a result (e3 §9f), and after it
+        let um = rig.model()
+        func undoable(_ undone: Bool) -> some View {
+            chat {
+                OwnerBubble("Remind me to call Sam at 6.")
+                RequestSamples.slip("A reminder", .done, outcome: AnyView(VStack(alignment: .leading, spacing: 8) {
+                    ResultCardView(.reminder(timer: false, title: "Call Sam", words: nil, due: "Today at 6:00 PM", repeats: false, countdown: nil, at: sixPM))
+                    UndoLine(model: um, target: .reminder("rem-1"))
+                }.environment(\.inSlip, true).environment(\.onFerb, true)))
+            }
+            .environment(\.cardClock, sixPM.addingTimeInterval(-3600 * 3))
+        }
+        write("re.phone.results--a-reminder-with-undo") { undoable(false) }
+        await um.undo(.reminder("rem-1")).value
+        write("re.phone.results--a-reminder-undone") { undoable(true) }
         write("re.phone.results--a-timer") {
             result("Set a tea timer for 4 minutes.", "Tea timer", .event(meta: "Timer set", symbol: "timer", what: "Tea", day: nil, time: nil, repeats: false,
                                                                           rule: nil, changes: [], countdown: CountdownShown(at: sixPM.addingTimeInterval(-3600 * 3 + 192), caption: "", dueCaption: ""), at: nil))

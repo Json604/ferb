@@ -39,6 +39,8 @@ public enum AppSheet: Equatable, Sendable {
     case task(taskId: String)
     /// The sites a task contacted (FERB.app's "Sites visited"), by the chat row that has them.
     case sites(row: String)
+    /// "How it went" (re.phone.request, e3 §9b): each site FERB used for this request, what it took there, the one chosen.
+    case trail(taskId: String)
     /// The words before the owner's first use of speaking to FERB, for this phone's kind of recognition (PHN-604).
     case voice(SpeechKind)
     /// The Mac asks for this phone's exact location once, for a task (GATE-613); the owner says yes or no here.
@@ -2378,6 +2380,42 @@ public final class AppModel {
         }
     }
 
+    /// Results undone on this phone (e3 §9f): the card then says "Removed" or "Not kept", with no way back.
+    public private(set) var undone: Set<String> = []
+    /// Results whose Undo the Mac refused: the verb goes and nothing more is said (e3 §9f).
+    public private(set) var undoGone: Set<String> = []
+
+    /// Undo on a result: a reminder or timer is cancelled plainly; a schedule or a kept memory asks for Face ID /
+    /// Touch ID first (sensitive, PHN-112).
+    @discardableResult
+    public func undo(_ t: UndoTarget) -> Task<Void, Never> {
+        busy("undo:" + t.id, tap: true) { [self] in
+            let r: Outcome<Void>
+            switch t {
+            case .reminder(let id, _):
+                r = await unlocker.run { await api.cancelReminder(id: id) }
+            case .schedule(let id):
+                guard let signer = await freshSigner(.yes) else { return }
+                switch await unlocker.run({ await api.cancelSchedule(id: id, signer: signer) }) {
+                case .ok: r = .ok(())
+                case .failed(let e): r = .failed(e)
+                }
+            case .memory(let id):
+                guard let signer = await freshSigner(.yes) else { return }
+                r = await unlocker.run { await api.retractMemory(id: id, signer: signer) }
+            }
+            switch r {
+            case .ok: undone.insert(t.id)
+            case .failed(let e):
+                switch e {
+                case .NotSigned: break
+                case .Refused: undoGone.insert(t.id)
+                default: failed(e)
+                }
+            }
+        }
+    }
+
     /// "Let FERB work again" on the Mac tab's stopped row (APP-1165): FERB's stop is lifted only on his own press, signed
     /// with this phone's Face ID / Touch ID (`stop.lift` is sensitive, PHN-112).
     @discardableResult
@@ -2747,6 +2785,25 @@ public final class AppModel {
     }
 
     /// A running task's short view (kb PHN-725): its larger picture comes from the same live preview as Watch live.
+    /// The trail of the request "How it went" shows (e3 §9b), read when it opens; nil while it loads or when it failed.
+    public private(set) var trail: RequestPage?
+
+    /// Opens "How it went" for `taskId` and reads its trail (one call, after the unlock when the Mac asks for it).
+    public func showTrail(_ taskId: String) {
+        trail = nil
+        show(.trail(taskId: taskId))
+        ui.busy.insert("trail")
+        Task { @MainActor in
+            let r = await unlocker.run { await api.request(taskId: taskId, trail: true) }
+            ui.busy.remove("trail")
+            guard sheet == .trail(taskId: taskId) else { return }
+            switch r {
+            case .ok(let page): trail = page
+            case .failed(let e): say("trail", Self.errorNote(e), in: .trail(taskId: taskId))
+            }
+        }
+    }
+
     public func showTask(_ taskId: String?) {
         guard let taskId else { return }
         sheet = .task(taskId: taskId)

@@ -116,6 +116,21 @@ DROP = {
 # Only iOS: what replaces Stay connected, the phone's own kind of lock, Info.plist-free words the app needs.
 NEW = {
     "bio_face": "Face ID",
+    # the slip's trail (the lab's re.phone.request "The trail"; the counts in digits)
+    "trail_title": "How it went",
+    "trail_chosen": "Chosen.",
+    "trail_line": "%1$@, %2$@. Tap a site to open the page FERB used.",
+    "trail_sites_one": "%@ site",
+    "trail_sites": "%@ sites",
+    "trail_steps_one": "%@ step",
+    "trail_steps": "%@ steps",
+    "trail_loading": "Getting it from your Mac…",
+    # Undo on a result (the lab's re.phone.results and re.phone.memory)
+    "undo": "Undo",
+    "undo_removed": "Removed",
+    "undo_not_kept": "Not kept",
+    "undo_stop": "Stop",
+    "undo_stopped": "Stopped",
     "bio_touch": "Touch ID",
     "bio_optic": "Optic ID",
     "bio_passcode": "your passcode",

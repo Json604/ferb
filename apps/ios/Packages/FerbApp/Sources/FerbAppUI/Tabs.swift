@@ -893,7 +893,14 @@ struct SlipView: View {
 
     var body: some View {
         let t = slip.anyTask
-        let sites = slip.outcome.flatMap { row -> [String] in if case .answer(_, let a) = row { return a.sites } else { return [] } }
+        // the answer's sites once it came, else the ones reached so far while it works (e3 §9e)
+        let answered = slip.outcome.flatMap { row -> [String] in if case .answer(_, let a) = row { return a.sites } else { return [] } }
+        let sites = answered.isEmpty ? slip.request.sites : answered
+        // "How it went ›" (re.phone.request): an ended request that reached sites opens its trail (e3 §9b)
+        let trailId: String? = {
+            guard let id = slip.request.taskId, !sites.isEmpty else { return nil }
+            switch slip.state { case .working, .asks, .paused: return nil; default: return id }
+        }()
         let parts = slip.task?.parts ?? []
         // the head of a finished request whose parts are not all done: "1 of 3 done" (the parts done by their kind,
         // Android's Slips.kt the same), never the tick
@@ -901,7 +908,7 @@ struct SlipView: View {
         PhoneSlip(slip.request.title.isEmpty ? (t?.headline ?? "") : slip.request.title, state: slip.state, words: Self.words,
                   hasParts: slip.task != nil,
                   partsNotDone: slip.state == .done && slip.task != nil && done < parts.count ? (done, parts.count) : nil,
-                  hasFoot: !sites.isEmpty || !slip.foot.isEmpty) {
+                  hasFoot: !sites.isEmpty || !slip.foot.isEmpty || trailId != nil) {
             if let c = slip.task {
                 PhonePartsList(parts: c.parts, cooled: { if case .paused = slip.state { return true } else { return false } }(),
                                onPart: { _ in model.showTask(c.taskId) },
@@ -926,6 +933,7 @@ struct SlipView: View {
                     }
                 }
             }
+            if let trailId { SlipHowItWent(L.s("trail_title")) { model.showTrail(trailId) } }
         }
         .environment(\.inSlip, true)
     }
@@ -1252,6 +1260,8 @@ struct MacNeedCard: View {
 
     /// Unlock has been reaching the Mac for 6 s.
     @State private var slow = false
+    /// Pictures of the card after those 6 s.
+    var stillReaching = false
 
     var body: some View {
         // a deep amber tint, white words and one white button, its own progress: "Reaching your Mac", then "Still
@@ -1260,7 +1270,7 @@ struct MacNeedCard: View {
             Text(L.s("mac_needs_title")).phone(.heading, .white).fixedSize(horizontal: false, vertical: true)
             Text(Self.words(need)).phone(.note, CardTint.asking.phoneInkDim).fixedSize(horizontal: false, vertical: true)
             PhonePill(L.s("mac_needs_unlock"), symbol: busy ? nil : Words.bioSymbol, look: .white,
-                      phase: busy ? .working(slow ? "Still reaching your Mac" : "Reaching your Mac") : .idle, height: 48, action: onUnlock)
+                      phase: busy ? .working(slow || stillReaching ? "Still reaching your Mac" : "Reaching your Mac") : .idle, height: 48, action: onUnlock)
                 .padding(.top, 2)
         }
         .padding(.horizontal, 16).padding(.top, 12)
@@ -1450,6 +1460,30 @@ struct WorkRowFor: View {
     }
 }
 
+/// Undo under a result (the lab's `Verbs` with Undo, re.phone.results; e3 §9f): the quiet pill (Face ID's mark when it
+/// asks for it), then "Removed" or "Not kept" with no way back; gone when the Mac refused it.
+struct UndoLine: View {
+    @Bindable var model: AppModel
+    let target: UndoTarget?
+    var body: some View {
+        if let t = target, !model.undoGone.contains(t.id) {
+            if model.undone.contains(t.id) {
+                Text(L.s(t.isMemory ? "undo_not_kept" : t.isTimer ? "undo_stopped" : "undo_removed")).phone(.note, PhoneTone.onFerbDim)
+                    .transition(.opacity)
+            } else {
+                HStack(spacing: 8) {
+                    let verb = L.s(t.isTimer ? "undo_stop" : "undo")
+                    VerbPill(verb, symbol: t.signed ? Words.bioSymbol : nil, look: .quiet,
+                             phase: model.ui.busy.contains("undo:" + t.id) ? .working(verb) : .idle,
+                             action: { model.undo(t) })
+                        .accessibilityIdentifier("undo:" + t.id)
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+    }
+}
+
 /// A turn's answer as FERB.app draws it (kb PHN-723, PHN-724; ConversationTranscript.swift AnswerView).
 struct AnswerRow: View {
     @Bindable var model: AppModel
@@ -1461,7 +1495,12 @@ struct AnswerRow: View {
     @Environment(\.inSlip) private var inSlip
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(a.above.enumerated()), id: \.offset) { _, c in ResultCardView(c).padding(.trailing, inSlip ? 0 : 28) }
+            ForEach(Array(a.above.enumerated()), id: \.offset) { i, c in
+                VStack(alignment: .leading, spacing: 8) {
+                    ResultCardView(c)
+                    UndoLine(model: model, target: i < a.aboveUndo.count ? a.aboveUndo[i] : nil)
+                }.padding(.trailing, inSlip ? 0 : 28)
+            }
             if a.bubble {
                 FerbRichBubble(copy: a.copy) {
                     let tail = a.gaps.map { (GapLines.label + " " + $0, true) }
@@ -1484,11 +1523,14 @@ struct AnswerRow: View {
             }
             if !a.below.isEmpty {
                 VStack(spacing: 8) {
-                    ForEach(Array(a.below.enumerated()), id: \.offset) { _, c in
+                    ForEach(Array(a.below.enumerated()), id: \.offset) { i, c in
                         if case let .secret(name, place, shownPlace) = c {
                             SecretRow(model: model, name: name, place: place, shownPlace: shownPlace)
                         } else {
-                            ResultCardView(c)
+                            VStack(alignment: .leading, spacing: 8) {
+                                ResultCardView(c)
+                                UndoLine(model: model, target: i < a.belowUndo.count ? a.belowUndo[i] : nil)
+                            }
                         }
                     }
                 }.padding(.trailing, inSlip ? 0 : 28)

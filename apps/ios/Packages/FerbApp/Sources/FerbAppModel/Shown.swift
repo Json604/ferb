@@ -26,6 +26,39 @@ public struct AnswerUi: Equatable, Sendable {
     public var gaps: [String] = []
     /// FERB's way out of what stopped it (APP-1165), whatever the answer's status: its buttons under the words.
     public var fix: FixShown? = nil
+    /// Each card's Undo, in the order of `above` and `below` (nil: that card has none), e3 §9f.
+    public var aboveUndo: [UndoTarget?] = []
+    public var belowUndo: [UndoTarget?] = []
+}
+
+/// What Undo on a result calls on the Mac (e3 §9f): a reminder or timer is cancelled plainly; a schedule and a kept
+/// memory are sensitive (signed, Face ID first). After it the card says what happened and has no way back.
+public enum UndoTarget: Hashable, Sendable {
+    /// `timer`: the same call, its verb "Stop" as the lab draws a timer's.
+    case reminder(String, timer: Bool = false), schedule(String), memory(String)
+
+    public var id: String {
+        switch self { case .reminder(let i, _): return "r:" + i; case .schedule(let i): return "s:" + i; case .memory(let i): return "m:" + i }
+    }
+    public var isTimer: Bool { if case .reminder(_, true) = self { return true } else { return false } }
+    public var isMemory: Bool { if case .memory = self { return true } else { return false } }
+    /// Asks for Face ID / Touch ID first.
+    public var signed: Bool { if case .reminder = self { return false } else { return true } }
+
+    public static func of(_ c: ResultCard) -> UndoTarget? {
+        switch c.kindOf {
+        case "event":
+            guard let id = c.id, !id.isEmpty else { return nil }
+            if c.kind == "reminder" || c.kind == "timer" { return .reminder(id, timer: c.kind == "timer") }
+            if c.kind == "schedule" { return .schedule(id) }
+            return nil
+        case "note":
+            guard c.state != "forgotten", let item = c.itemId, !item.isEmpty else { return nil }
+            return .memory(item)
+        default:
+            return nil
+        }
+    }
 }
 
 /// His message a fix sends again (APP-1165): the turn's own words and the quote they carried (kb APP-1146). Never its
@@ -262,7 +295,9 @@ public enum Present {
                     CardLine(title: ChatModel.fileName(f.path), detail: ChatModel.folderOf(f.path), file: true,
                              taskId: f.index != nil ? taskId : nil, index: f.index.map(Int.init))
                 },
-                statusWords: s.statusWords, gaps: gaps)
+                statusWords: s.statusWords, gaps: gaps,
+                aboveUndo: s.above.compactMap { c in shown(c, words: nil).map { _ in UndoTarget.of(c) } },
+                belowUndo: s.below.compactMap { c in shown(c, words: nil).map { _ in UndoTarget.of(c) } })
         }
     }
 

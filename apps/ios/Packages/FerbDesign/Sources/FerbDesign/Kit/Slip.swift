@@ -505,6 +505,60 @@ public struct AskHeader: View {
 
 /// The site FERB used, at a slip's foot (APP-700, APP-753; today's one site and "+N", the sites' own icons wait for
 /// their engine work): the globe, the first site, "+N" in its own small box; one target.
+/// The slip foot's way into the trail (re.phone.request): "How it went ›" on FERB's surface.
+public struct SlipHowItWent: View {
+    let words: String
+    let busy: Bool
+    let action: () -> Void
+    public init(_ words: String = "How it went", busy: Bool = false, action: @escaping () -> Void) {
+        self.words = words; self.busy = busy; self.action = action
+    }
+    public var body: some View {
+        HStack(spacing: 4) {
+            Text(words).phone(.caption, PhoneTone.onFerbDim)
+            if busy { Spin(size: 10, color: PhoneTone.onFerbDim) }
+            else { Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(PhoneTone.onFerbDim) }
+        }
+        .frame(minHeight: 32)
+        .contentShape(Rectangle())
+        .pressable(busy ? nil : action, label: words)
+    }
+}
+
+/// One line of the trail on a white sheet (Kit+RPhone.swift `PhoneTrailRow`): the site's icon, its name, and what FERB
+/// took from it, the one it chose marked "Chosen.".
+public struct TrailRow: View {
+    let site: String
+    let took: String
+    let chosen: Bool
+    let chosenWord: String
+    var onOpen: (() -> Void)?
+    public init(site: String, took: String, chosen: Bool, chosenWord: String = "Chosen.", onOpen: (() -> Void)? = nil) {
+        self.site = site; self.took = took; self.chosen = chosen; self.chosenWord = chosenWord; self.onOpen = onOpen
+    }
+    public var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Favicon(site, size: 28).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(site).phone(.strong, .black).lineLimit(1)
+                Group {
+                    if chosen { Text(chosenWord + " ").foregroundColor(.black).fontWeight(.semibold) + Text(took).foregroundColor(PhoneTone.onPaperDim) }
+                    else { Text(took).foregroundColor(PhoneTone.onPaperDim) }
+                }
+                .font(PhoneInk.note.font)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(PhoneTone.onPaperFaint)
+                .frame(width: 30, height: 30)
+        }
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+        .pressable(onOpen)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 public struct SlipSites: View {
     let sites: [String]
     var onOpen: ((String) -> Void)?

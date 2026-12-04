@@ -94,6 +94,9 @@ struct SheetsView: View {
             ReviewSheet(model: model, insets: insets, close: close)
         case .terminal:
             TerminalScreens(model: model, insets: insets)
+        case .trail:
+            TrailSheet(page: model.trail, loading: model.ui.busy.contains("trail"), problem: model.ui.said["trail"],
+                       insets: insets, close: close) { h in if let u = Present.siteLink(h) { openURL(u) } }
         case .sites(let row):
             let sites: [String] = model.rows.lazy.compactMap { if case .answer(let k, let ui) = $0, k == row { return ui.sites } else { return nil } }.first ?? []
             SitesSheet(sites: sites, insets: insets, close: close) { h in if let u = Present.siteLink(h) { openURL(u) } }
@@ -590,6 +593,50 @@ struct SitesSheet: View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// "How it went" (the lab's re.phone.request "The trail", Request.swift `trailSheet`): how many sites and steps, then
+/// one row per site with its icon, what FERB took there and the one it chose; a tap opens the site. Done closes it.
+struct TrailSheet: View {
+    let page: RequestPage?
+    let loading: Bool
+    let problem: Note?
+    let insets: PhoneInsets
+    let close: () -> Void
+    let open: (String) -> Void
+
+    /// "Four sites, four steps. …": the counts in words, as the lab writes them.
+    static func line(sites: Int, steps: Int) -> String {
+        let f = NumberFormatter()
+        f.numberStyle = .spellOut
+        func word(_ n: Int) -> String { f.string(from: NSNumber(value: n)) ?? String(n) }
+        let a = L.s(sites == 1 ? "trail_sites_one" : "trail_sites", word(sites))
+        let b = L.s(steps == 1 ? "trail_steps_one" : "trail_steps", word(steps))
+        return L.s("trail_line", a.prefix(1).uppercased() + a.dropFirst(), b)
+    }
+
+    var body: some View {
+        PaperSheet(L.s("trail_title"), insets: insets, onDismiss: close) {
+            if let page {
+                let sites = page.trailSites
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(Self.line(sites: sites.count, steps: page.trail.count)).phone(.note, PhoneTone.onPaperDim)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, 8)
+                    ForEach(Array(sites.enumerated()), id: \.offset) { i, s in
+                        if i > 0 { Rectangle().fill(PhoneTone.paperLine).frame(height: 1).padding(.leading, 42) }
+                        TrailRow(site: s.site, took: s.took ?? s.title ?? "", chosen: s.chosen, chosenWord: L.s("trail_chosen"),
+                                 onOpen: { open(s.site) })
+                    }
+                }
+            } else if let problem {
+                PaperProblem(problem.text)
+            } else if loading {
+                PaperLoader(L.s("trail_loading"))
+            }
+            PhonePill(L.s("sheet_done"), look: .grey, height: 52, action: close)
         }
     }
 }

@@ -113,6 +113,8 @@ public protocol PhoneApi: AnyObject {
     /// A site's own icon (`sites.icon`, e3 contract §1, PHN-870): PNG bytes, nil when the Mac has none; refused on the
     /// public relay (a picture), locked or offline.
     func siteIcon(host: String) async -> Outcome<Data?>
+    /// One request whole with its trail (e3 §9b): the slip's "How it went".
+    func request(taskId: String, trail: Bool) async -> Outcome<RequestPage>
     /// Puts one of FERB's alerts away on every device (`attention.ack`, kb APP-1106, PHN-791).
     func dismissAlert(id: String) async -> Outcome<Void>
     func macInfo() async -> Outcome<MacInfo>
@@ -160,6 +162,10 @@ public protocol PhoneApi: AnyObject {
     func openBrowser(browser: String, folder: String, pair: Bool, signer: Signer) async -> Outcome<String?>
     /// Lifts FERB's stop (`stop.lift`, signed): only on the owner's own press.
     func liftStop(signer: Signer) async -> Outcome<Void>
+    /// Undo on a result (e3 §9f, PHN-873): a reminder or timer (plain), a schedule and a kept memory (signed).
+    func cancelReminder(id: String) async -> Outcome<Void>
+    func cancelSchedule(id: String, signer: Signer) async -> Outcome<String>
+    func retractMemory(id: String, signer: Signer) async -> Outcome<Void>
 }
 
 /// Listings and searches a page at a time (kb PHN-606): `after` is the page before's `next` ("Load more").
@@ -295,6 +301,7 @@ public final class LibraryPhone: PhoneApi {
     }
     public func tasks(limit: Int, before: String?) async -> Outcome<TaskPage> { await phone.call { try $0.tasks(limit: UInt32(limit), before: before) } }
     public func siteIcon(host: String) async -> Outcome<Data?> { await phone.call { try $0.siteIcon(host: host) } }
+    public func request(taskId: String, trail: Bool) async -> Outcome<RequestPage> { await phone.call { try $0.request(taskId: taskId, trail: trail) } }
     public func dismissAlert(id: String) async -> Outcome<Void> { await phone.call { try $0.dismissAlert(id: id) } }
     public func macInfo() async -> Outcome<MacInfo> { await phone.call { try $0.macInfo() } }
     public func cachedMacInfo() async -> Outcome<MacInfo?> { await phone.call { try $0.cachedMacInfo() } }
@@ -349,4 +356,7 @@ public final class LibraryPhone: PhoneApi {
         await phone.call { try $0.openBrowser(browser: browser, folder: folder, pair: pair, signer: signer) }
     }
     public func liftStop(signer: Signer) async -> Outcome<Void> { await phone.call { try $0.liftStop(signer: signer) } }
+    public func cancelReminder(id: String) async -> Outcome<Void> { await phone.call { try $0.cancelReminder(id: id) } }
+    public func cancelSchedule(id: String, signer: Signer) async -> Outcome<String> { await phone.call { try $0.cancelSchedule(id: id, signer: signer) } }
+    public func retractMemory(id: String, signer: Signer) async -> Outcome<Void> { await phone.call { try $0.retractMemory(id: id, signer: signer) } }
 }
