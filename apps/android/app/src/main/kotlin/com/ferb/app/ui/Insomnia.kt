@@ -178,7 +178,7 @@ fun InsomniaSheet(vm: FerbViewModel, ui: UiState, insets: PhoneInsets) {
         com.ferb.design.components.PaperWell {
             Choice(stringResource(R.string.insomnia_shield), stringResource(R.string.insomnia_shield_text), variant == SHIELD) { variant = SHIELD }
             if (variant == SHIELD) Check(stringResource(R.string.insomnia_screen_yes), screenYes) { screenYes = it }
-            com.ferb.design.components.PaperLine()
+            com.ferb.design.components.PaperRule()
             Choice(stringResource(R.string.insomnia_locked), stringResource(R.string.insomnia_locked_text), variant == LOCKED) { variant = LOCKED }
         }
         if (already != null) {

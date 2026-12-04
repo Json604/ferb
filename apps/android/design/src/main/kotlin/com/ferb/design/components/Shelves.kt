@@ -246,3 +246,71 @@ fun NeedCard(
         }
     }
 }
+
+/**
+ * What a finished request gave, as its face at row size (Kit+RPhone.swift `ThingFace`): a booking's day tile, a
+ * reminder's hour, a payment's amount, a letter, a page of its kind, or the brief's three lines.
+ */
+sealed class ThingFace {
+    data class Booking(val day: String, val date: String) : ThingFace()
+    data class Reminder(val hour: String) : ThingFace()
+    data class Receipt(val amount: String) : ThingFace()
+    data object Letter : ThingFace()
+    data class Page(val kind: String) : ThingFace()
+    data object Brief : ThingFace()
+}
+
+/** A day as a calendar page shows it (Kit+RPhone.swift `DayTile`): the weekday red, the date white, on the quiet fill. */
+@Composable
+fun DayTile(day: String, date: String, size: Dp = 52.dp) {
+    Column(Modifier.size(size).background(PhoneTone.ferbFill, RoundedCornerShape(PhoneRadius.chip)),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        PhoneText(day, size.value * 0.21f, androidx.compose.ui.text.font.FontWeight.SemiBold, Lamp.red, maxLines = 1)
+        PhoneText(date, size.value * 0.45f, androidx.compose.ui.text.font.FontWeight.SemiBold, Color.White, maxLines = 1)
+    }
+}
+
+/** Kit+RPhone.swift `ThingFaceView`: the 44 face that says what kind of thing came back. */
+@Composable
+fun ThingFaceView(face: ThingFace) {
+    val tile = Modifier.size(44.dp).background(PhoneTone.ferbFill, RoundedCornerShape(PhoneRadius.chip))
+    when (face) {
+        is ThingFace.Booking -> DayTile(face.day, face.date, 44.dp)
+        is ThingFace.Reminder -> Box(tile, contentAlignment = Alignment.Center) {
+            PhoneText(face.hour, 15f, androidx.compose.ui.text.font.FontWeight.SemiBold, Color.White, maxLines = 1)
+        }
+        is ThingFace.Receipt -> Box(tile, contentAlignment = Alignment.Center) {
+            PhoneText(face.amount, 15f, androidx.compose.ui.text.font.FontWeight.SemiBold, Color.White, maxLines = 1)
+        }
+        ThingFace.Letter -> Column(Modifier.size(44.dp).background(Color.White, RoundedCornerShape(PhoneRadius.chip)).padding(7.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Box(Modifier.size(16.dp, 3.dp).background(Color.Black.copy(alpha = 0.7f), CircleShape))
+            Box(Modifier.size(24.dp, 2.dp).background(Color.Black.copy(alpha = 0.2f), CircleShape))
+            Box(Modifier.size(20.dp, 2.dp).background(Color.Black.copy(alpha = 0.2f), CircleShape))
+        }
+        is ThingFace.Page -> Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { PageGlyph(face.kind, Color.White, 34.dp) }
+        ThingFace.Brief -> Box(tile, contentAlignment = Alignment.Center) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                for (i in 0 until 3) Box(Modifier.size(if (i == 0) 26.dp else 22.dp, 3.dp).background(Color.White.copy(alpha = if (i == 0) 0.9f else 0.45f), CircleShape))
+            }
+        }
+    }
+}
+
+/**
+ * Something that came back, at row size (Kit+RPhone.swift `ThingRow`): its face, what it is, one line, and its one
+ * verb ([verb], a quiet pill; none until the Mac says which verbs a thing has).
+ */
+@Composable
+fun ThingRow(face: ThingFace, title: String, detail: String?, modifier: Modifier = Modifier, verb: String? = null,
+             onVerb: (() -> Unit)? = null, onClick: (() -> Unit)? = null) {
+    Row(modifier.fillMaxWidth().heightIn(min = 56.dp).pressable(onClick, label = title).semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        ThingFaceView(face)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            PhoneText(title, PhoneInk.STRONG, Color.White, maxLines = 1)
+            if (!detail.isNullOrEmpty()) PhoneText(detail, PhoneInk.NOTE, PhoneTone.onFerbDim, maxLines = 1)
+        }
+        if (verb != null) VerbPill(verb, onClick = onVerb)
+    }
+}

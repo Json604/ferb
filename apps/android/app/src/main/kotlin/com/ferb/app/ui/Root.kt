@@ -182,7 +182,10 @@ fun FerbRoot(vm: FerbViewModel, activity: MainActivity) {
     // the launch (kb PHN-631..634): FERB's mark from the first frame over everything, settling into the lock page's
     // mark as soon as the gate allows a page; the page's mark is hidden until then (LocalLaunch, launchTarget)
     val launch = activity.launch
-    CompositionLocalProvider(LocalLaunch provides launch) {
+    // the sites' own icons where the Mac has them (contract e3 §1): a host drawn asks once; the letter tile meanwhile
+    val siteIcons by vm.siteIcons.collectAsState()
+    val siteIcon = remember(siteIcons) { { host: String -> siteIcons[host] ?: run { vm.wantSiteIcon(host); null } } }
+    CompositionLocalProvider(LocalLaunch provides launch, com.ferb.design.components.LocalSiteIcon provides siteIcon) {
         PhoneScreen(
             moment,
             insets = insets,
@@ -345,7 +348,7 @@ internal fun Asks(asks: FirstRunUi, insets: PhoneInsets) {
     val rows = asks.pending.map { a ->
         when (a) {
             FirstRun.Ask.NOTIFICATIONS -> AskRow(Icons.Rounded.Notifications, stringResource(R.string.first_run_notifications), stringResource(R.string.first_run_notifications_why), state(a))
-            FirstRun.Ask.LOCATION -> AskRow(Icons.Rounded.LocationOn, stringResource(R.string.first_run_location), stringResource(R.string.first_run_location_why), state(a))
+            FirstRun.Ask.LOCATION -> AskRow(FerbIcons.nearMeFill, stringResource(R.string.first_run_location), stringResource(R.string.first_run_location_why), state(a))
             FirstRun.Ask.CAMERA -> AskRow(Icons.Rounded.PhotoCamera, stringResource(R.string.first_run_camera), stringResource(R.string.first_run_camera_why), state(a))
             FirstRun.Ask.MICROPHONE -> AskRow(Icons.Rounded.Mic, stringResource(R.string.first_run_microphone), stringResource(R.string.first_run_microphone_why), state(a))
         }

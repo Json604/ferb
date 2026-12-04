@@ -4,6 +4,7 @@ import com.ferb.design.verticalScrollWithBar
 
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
+import com.ferb.design.components.backPreview
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -106,11 +107,13 @@ fun Files(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, waiting: PhoneTab
     val batches by vm.transfers.batches.collectAsState()
     val folder = ui.files.folder
     val search = ui.files.search
-    BackHandler(enabled = folder != null || search != null) { if (search != null) vm.closeSearch() else vm.folderUp() }
+    BackHandler(enabled = search != null) { vm.closeSearch() }
     val ink = LocalSkyInk.current
     Column(Modifier.fillMaxSize()) {
         TopBar(PhoneTab.FILES, waiting = waiting, onTab = onTab, onProfile = onProfile)
-        Column(Modifier.weight(1f).verticalScrollWithBar().padding(horizontal = 16.dp)) {
+        // a folder slides right while Back is held and goes up a level when let go (phonemore.android.back · A folder)
+        Column(Modifier.weight(1f).backPreview(com.ferb.design.components.BackPreview.SLIDE, enabled = folder != null && search == null) { vm.folderUp() }
+            .verticalScrollWithBar().padding(horizontal = 16.dp)) {
             SearchField(vm, ui)
             // a transfer's card that arrives rises in (kb PHN-624)
             AppearAfterFirst {

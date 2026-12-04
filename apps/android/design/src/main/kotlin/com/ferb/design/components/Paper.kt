@@ -93,7 +93,7 @@ fun SheetWords(text: String, modifier: Modifier = Modifier) {
 
 /** Kit+PhoneMore.swift `PaperLine`: a line between rows on white. */
 @Composable
-fun PaperLine(modifier: Modifier = Modifier) {
+fun PaperRule(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(1.dp).background(PhoneTone.paperLine))
 }
 
@@ -180,25 +180,9 @@ fun SwitchRow(
 fun RowStack(rows: List<@Composable () -> Unit>, modifier: Modifier = Modifier, inset: Dp = 40.dp) {
     Column(modifier.fillMaxWidth()) {
         rows.forEachIndexed { i, row ->
-            if (i > 0) PaperLine(Modifier.padding(start = inset))
+            if (i > 0) PaperRule(Modifier.padding(start = inset))
             row()
         }
-    }
-}
-
-/**
- * Kit+PhoneMore.swift `PaperProblem`: something went wrong, said where it happened: red words on a faint red wash, and
- * the way on beside it when there is one ([action], a grey 40 pill).
- */
-@Composable
-fun PaperProblem(words: String, modifier: Modifier = Modifier, action: String? = null, phase: ActionPhase = ActionPhase.Idle, onAction: (() -> Unit)? = null) {
-    Column(
-        modifier.fillMaxWidth().background(PhoneTone.red.copy(alpha = 0.07f), RoundedCornerShape(PhoneRadius.chip))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        PhoneText(words, PhoneInk.NOTE, PhoneTone.red, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-        if (action != null) Pill(action, kind = PillKind.GREY, height = 40.dp, fill = false, phase = phase, onClick = onAction)
     }
 }
 
@@ -218,15 +202,6 @@ fun PaperChip(words: String, modifier: Modifier = Modifier) {
     PhoneText(words, PhoneInk.NOTE, PhoneTone.onPaperDim,
         modifier.fillMaxWidth().background(PhoneTone.paperFill, RoundedCornerShape(PhoneRadius.chip)).padding(12.dp)
             .semantics { liveRegion = LiveRegionMode.Polite })
-}
-
-/** Kit+PhoneMore.swift `PaperLoader`: calm words with the spinner after them, on white. */
-@Composable
-fun PaperLoader(words: String, modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        PhoneText(words, PhoneInk.NOTE, PhoneTone.onPaperDim)
-        Spinner(13.dp, PhoneTone.onPaperDim)
-    }
 }
 
 /** Rows in their shape while they are read (Sheets.swift's Loading / Reading): a grey round and a breathing bar each. */

@@ -68,7 +68,8 @@ class SheetsLabShotsTest {
         override fun handOut(key: String, file: File, name: String, share: Boolean) {}
     }
     private val mac = MacInfo("Studio Mac", "2026-11-10T09:00:00+05:30", "Pixel", null, null)
-    private val base = UiState(gate = Gate.MAIN, link = FakePhone.status(), mac = mac, keys = KeyHealth(KeyState.OK, KeyState.OK, KeyState.OK))
+    private val base = UiState(gate = Gate.MAIN, link = FakePhone.status(), mac = mac, keys = KeyHealth(KeyState.OK, KeyState.OK, KeyState.OK),
+        account = com.ferb.app.model.AccountUi(known = true, account = com.ferb.app.model.AccountInfo("acct-0001", "sam@example.com", "Sam", listOf("google", "apple"))))
     private val values = listOf(
         SettingValue("sense.window_titles", "true"), SettingValue("privacy.exclude_apps", """["Password manager","Banking"]"""),
         SettingValue("privacy.exclude_domains", "[]"), SettingValue("sense.trail_retention_days", "7"), SettingValue("retention.trace_days", "30"),
@@ -98,13 +99,13 @@ class SheetsLabShotsTest {
     private fun said(at: String, words: String) = SheetSaid(at, Note(R.string.err_mac_said, words))
 
     // connection (PS-G10..G13)
-    @Test fun connection_direct() = shot("phonemore.sheet.connection--connected-directly", base, Sheet.Connection)
-    @Test fun connection_shared() = shot("phonemore.sheet.connection--shared-relay", base.copy(link = FakePhone.status(path = LinkPath.PUBLIC_RELAY)), Sheet.Connection)
-    @Test fun connection_connecting() = shot("phonemore.sheet.connection--connecting", base.copy(link = FakePhone.status(LinkPhase.CONNECTING)), Sheet.Connection)
+    @Test fun connection_direct() = shot("phonemore.sheet.connection--connected-directly", base, Sheet.Connection, PhoneTab.CHAT)
+    @Test fun connection_shared() = shot("phonemore.sheet.connection--shared-relay", base.copy(link = FakePhone.status(path = LinkPath.PUBLIC_RELAY)), Sheet.Connection, PhoneTab.CHAT)
+    @Test fun connection_connecting() = shot("phonemore.sheet.connection--connecting", base.copy(link = FakePhone.status(LinkPhase.CONNECTING)), Sheet.Connection, PhoneTab.CHAT)
     private val lost = base.copy(link = FakePhone.status(LinkPhase.WAITING,
         problem = com.ferb.mobile.LinkProblem("mac_unreachable", "Your Mac didn't answer.", null)), linkLost = true)
-    @Test fun connection_unreachable() = shot("phonemore.sheet.connection--can’t-reach", lost, Sheet.Connection)
-    @Test fun connection_trying() = shot("phonemore.sheet.connection--trying-again", lost.copy(busy = setOf("retry-link")), Sheet.Connection)
+    @Test fun connection_unreachable() = shot("phonemore.sheet.connection--can’t-reach", lost, Sheet.Connection, PhoneTab.CHAT)
+    @Test fun connection_trying() = shot("phonemore.sheet.connection--trying-again", lost.copy(busy = setOf("retry-link")), Sheet.Connection, PhoneTab.CHAT)
 
     // relay (PS-G14, G15, G47)
     @Test fun relay_shared() = shot("phonemore.sheet.relay--trying-for-direct", base.copy(link = FakePhone.status(path = LinkPath.PUBLIC_RELAY)), Sheet.Relay)
@@ -115,12 +116,12 @@ class SheetsLabShotsTest {
     @Test fun phone_top() = shot("phonemore.sheet.phone--top", base, Sheet.Profile, PhoneTab.CHAT)
     @Test fun phone_lock_off() = shot("phonemore.sheet.phone--face-id-to-open-turned-off",
         base.copy(said = said(SheetSaid.LOCK_OFF, "Fingerprint to open is off.")), Sheet.Profile, PhoneTab.CHAT)
-    @Test fun account() = shot("phonemore.sheet.account--your-account", base, Sheet.Account, PhoneTab.CHAT)
-    @Test fun sign_out() = shot("phonemore.sheet.account--sign-out?", base, Sheet.SignOut, PhoneTab.CHAT)
-    @Test fun signing_out() = shot("phonemore.sheet.account--signing-out", base.copy(busy = setOf("account")), Sheet.SignOut, PhoneTab.CHAT)
-    @Test fun delete_account() = shot("phonemore.sheet.account--delete-account?", base, Sheet.DeleteAccount, PhoneTab.CHAT)
+    @Test fun account() = shot("phonemore.sheet.account--your-account", base, Sheet.Account)
+    @Test fun sign_out() = shot("phonemore.sheet.account--sign-out?", base, Sheet.SignOut)
+    @Test fun signing_out() = shot("phonemore.sheet.account--signing-out", base.copy(busy = setOf("account")), Sheet.SignOut)
+    @Test fun delete_account() = shot("phonemore.sheet.account--delete-account?", base, Sheet.DeleteAccount)
     @Test fun delete_failed() = shot("phonemore.sheet.account--couldn’t-delete",
-        base.copy(said = said(SheetSaid.DELETE, "FERB couldn’t delete your account. Try again in a moment.")), Sheet.DeleteAccount, PhoneTab.CHAT)
+        base.copy(said = said(SheetSaid.DELETE, "FERB couldn’t delete your account. Try again in a moment.")), Sheet.DeleteAccount)
 
     // settings (PS-G17..G20)
     @Test fun settings_loading() = shot("phonemore.sheet.settings--loading", base, Sheet.Settings)

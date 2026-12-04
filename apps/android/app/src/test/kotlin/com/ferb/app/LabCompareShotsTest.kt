@@ -249,9 +249,13 @@ class LabCompareShotsTest {
     private val runTable = com.ferb.app.model.WorkItem(MarkKind.RUNNING, "A table for Thursday", "Comparing three places near the office", 1 to 4)
     private val runReport = com.ferb.app.model.WorkItem(MarkKind.RUNNING, "The Q3 report to Maya", "Making the two charts", 0 to 3)
     private val runLease = com.ferb.app.model.WorkItem(MarkKind.RUNNING, "A summary of the lease", "Reading page 9 of 12", 2 to 5)
-    private val backBill = com.ferb.app.model.WorkItem(MarkKind.DONE, "Electricity paid", "$84.20 to Northgrid")
-    private val backBrief = com.ferb.app.model.WorkItem(MarkKind.DONE, "Morning brief", "Three lines today")
-    private val backBackup = com.ferb.app.model.WorkItem(MarkKind.DONE, "Thesis folder backed up", "On the external drive")
+    // what came back is the thing it gave (contract e3 §2, PH-G1): a payment shows its amount
+    private val backBill = com.ferb.app.model.WorkItem(MarkKind.DONE, "Electricity paid", "$84.20 to Northgrid",
+        thing = com.ferb.mobile.Thing("receipt", null, "$84.20", null, null))
+    private val backBrief = com.ferb.app.model.WorkItem(MarkKind.DONE, "Morning brief", "Three lines today",
+        thing = com.ferb.mobile.Thing("brief", null, null, null, null))
+    private val backBackup = com.ferb.app.model.WorkItem(MarkKind.DONE, "Thesis folder backed up", "On the external drive",
+        thing = com.ferb.mobile.Thing("brief", null, null, null, null))
 
     // decision: APP-1161, PHN-864
     @Test

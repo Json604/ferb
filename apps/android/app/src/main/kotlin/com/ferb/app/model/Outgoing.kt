@@ -30,6 +30,8 @@ data class Chip(
     val path: String,
     val uploadId: String? = null,
     val onMac: Boolean = false,
+    /** Still being copied in from the picker (re.phone.given · Still arriving, AC-G4): how far; null once it is here. */
+    val arriving: Float? = null,
 )
 
 /** Where a message with files stands (kb PHN-691). */
@@ -128,11 +130,30 @@ class Outgoing(
         save()
     }
 
+    /**
+     * A picked file still being copied in (AC-G4): its tile shows at once, dim with its bar; [arrived] makes it a file
+     * of the box, [lost] takes it away (it couldn't be read). Never written down meanwhile, never sent while it comes.
+     */
+    fun arriving(name: String, size: Long): String {
+        val key = "c${System.nanoTime()}-${n.incrementAndGet()}"
+        _chips.update { it + Chip(key, name, size, "", arriving = 0f) }
+        return key
+    }
+
+    fun arrivingAt(key: String, part: Float) = _chips.update { l -> l.map { if (it.key == key && it.arriving != null) it.copy(arriving = part) else it } }
+
+    fun arrived(key: String, staged: Staged) {
+        _chips.update { l -> l.map { if (it.key == key) Chip(key, staged.name, staged.size, staged.path) else it } }
+        save()
+    }
+
+    fun lost(key: String) = _chips.update { l -> l.filterNot { it.key == key } }
+
     /** The cross on a file in the box: it goes, and so does its copy. Nothing was sent. */
     fun unpick(key: String) {
         val c = _chips.value.firstOrNull { it.key == key } ?: return
         _chips.update { l -> l.filterNot { it.key == key } }
-        scope.launch(io) { gone(c.path) }
+        if (c.path.isNotEmpty()) scope.launch(io) { gone(c.path) }
         save()
     }
 
@@ -141,10 +162,11 @@ class Outgoing(
      * message shows in the chat and goes as soon as its files are on the Mac.
      */
     fun send(text: String, onMac: List<Attachment>, temporary: Boolean = false, replyTo: com.ferb.mobile.ReplyQuote? = null): Boolean {
-        val chips = _chips.value
+        // what is still coming in stays in the box (it is sent with the next message)
+        val chips = _chips.value.filter { it.arriving == null }
         if (chips.isEmpty()) return false
         val id = "m${System.currentTimeMillis()}-${n.incrementAndGet()}"
-        _chips.value = emptyList()
+        _chips.update { l -> l.filter { it.arriving != null } }
         _messages.update { it + Sending(id, text, chips, onMac, SendPhase.UPLOADING, total = chips.sumOf { c -> c.size }, temporary = temporary,
             replyTo = replyTo) }
         start(id)
@@ -361,7 +383,7 @@ class Outgoing(
 
     /** Writes the box and the messages off the main thread; a later save is never overwritten by an earlier one. */
     private fun save() {
-        val box = _chips.value
+        val box = _chips.value.filter { it.arriving == null }
         // a temporary chat's message is never written on the phone (memory only, as all of that chat): closing FERB
         // while its files go loses it
         val messages = _messages.value.filterNot { it.temporary }

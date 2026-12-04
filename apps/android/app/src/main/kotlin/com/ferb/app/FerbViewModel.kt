@@ -380,6 +380,8 @@ data class UiState(
     /** What finished or failed since the app was last open (the home screen's list and the corpus's counts). */
     val away: List<WorkItem> = emptyList(),
     val questions: List<Question> = emptyList(),
+    /** The last answered question while nothing came after its turn (AC-G18: the "You answered" box after a reload). */
+    val answeredLast: com.ferb.app.model.AnsweredLast? = null,
     val older: OlderState = OlderState.Unknown,
     val needsMacUnlock: Boolean = false,
     /** Why the Mac's side needs the fingerprint again: the card with its one button (PHN-649); null: nothing to do. */
@@ -1025,7 +1027,7 @@ class FerbViewModel(
         val away = chatWork.earlier.filter { it.entry !in seen }.map { it.copy(detail = com.ferb.app.model.WorkModel.oneLine(it.detail)) }
         _ui.update {
             it.copy(conversation = view?.conversation, rows = made.rows, requests = made.requests, running = made.running, chatWork = chatWork, away = away,
-                questions = questions, older = view?.older ?: OlderState.Unknown, status = status, days = made.days, temporary = temporary)
+                questions = questions, answeredLast = com.ferb.app.model.Questions.lastAnswered(view), older = view?.older ?: OlderState.Unknown, status = status, days = made.days, temporary = temporary)
         }
         showAlerts(status)
         if (!storedShown && _ui.value.rows.isNotEmpty()) {
@@ -1857,7 +1859,7 @@ class FerbViewModel(
     }
 
     /** Android's answer to the microphone question. */
-    fun microphoneAnswered(granted: Boolean) = note(Note(if (granted) R.string.voice_ready else R.string.voice_denied))
+    fun microphoneAnswered(granted: Boolean) { if (granted) note(Note(R.string.voice_ready)) else voiceMiss(R.string.voice_denied) }
 
     private fun voiceEnded(end: Dictation.End) {
         dictation = null
@@ -1877,7 +1879,9 @@ class FerbViewModel(
                 // the phone has no on-device speech for this language: its own service next time, after its words
                 val next = voice?.kind()
                 if (end.languageMissing && next == SpeechKind.SERVICE && next.name !in prefs.voiceTold) show(Sheet.Voice(next))
-                else voiceFailure(end).let { res -> if (NoteAction.of(res) != null) note(Note(res)) else voiceMiss(res) }
+                // every failure is the lab's StatusChip line above the box, with no button (phonechat.voice; the lead's
+                // ruling for APP-1192: APP-1165's Settings toast stays only where the lab draws none)
+                else voiceMiss(voiceFailure(end))
             }
         }
     }
@@ -2331,6 +2335,31 @@ class FerbViewModel(
         }
     }
 
+    // ---- the sites' own icons (contract e3 §1, AC-G7, PS-G30) ----------------------------------------------------
+
+    private val _siteIcons = MutableStateFlow<Map<String, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap())
+    /** The sites' own icons FERB on the Mac holds, by host (the kit's `LocalSiteIcon` reads them; else the letter tile). */
+    val siteIcons: StateFlow<Map<String, androidx.compose.ui.graphics.ImageBitmap>> = _siteIcons
+    /** When each host was last asked: once per host while the app runs, again after [SITE_ICON_RETRY_MS] if it had none. */
+    private val siteIconAsked = HashMap<String, Long>()
+
+    /**
+     * Asks the Mac for a site's icon when a view first draws that host (FERB.app's `SiteIcons.shared` rule): never
+     * twice for a host that has one; a refusal (the shared relay, locked, offline) or none is asked again 10 minutes on.
+     */
+    fun wantSiteIcon(host: String) {
+        if (host.isEmpty() || host in _siteIcons.value) return
+        val t = now()
+        val last = siteIconAsked[host]
+        if (last != null && t - last < SITE_ICON_RETRY_MS) return
+        siteIconAsked[host] = t
+        viewModelScope.launch {
+            val bytes = (withContext(io) { api.siteIcon(host) } as? Outcome.Ok)?.value ?: return@launch
+            val image = withContext(io) { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() } ?: return@launch
+            _siteIcons.update { it + (host to image) }
+        }
+    }
+
     // ---- what his messages' files are on the Mac (APP-1189) ------------------------------------------------------
 
     private val _given = MutableStateFlow<Map<String, com.ferb.mobile.GivenThing>>(emptyMap())
@@ -2496,10 +2525,31 @@ class FerbViewModel(
     /** Files the owner picked in the system's picker (content Uris as text): copied here, then sent to the Mac. */
     fun sendFiles(uris: List<String>, forChat: Boolean) = busy("stage") {
         if (uris.isEmpty()) return@busy
+        if (forChat) { stageIntoBox(uris); return@busy }
         val staged = withContext(Dispatchers.IO) { uris.mapNotNull(local::stage) }
         if (staged.size < uris.size) note(Note(R.string.files_unreadable))
         // for the chat they wait in the message box until Send (kb PHN-690); from the Files tab the tap is the send
         if (staged.isNotEmpty()) { if (forChat) outgoing.pick(staged) else transfers.send(staged, forChat = false) }
+    }
+
+    /**
+     * Picked for the chat (AC-G4): each file's tile is in the box at once, dim with its bar while it is copied in
+     * (re.phone.given · Still arriving); one that can't be read leaves and the note says so.
+     */
+    private suspend fun stageIntoBox(uris: List<String>) {
+        val picked = withContext(io) { uris.map { u -> local.peek(u) } }
+        val keys = picked.map { p -> p?.let { outgoing.arriving(it.name, it.size ?: 0L) } }
+        var unread = picked.count { it == null }
+        for ((p, key) in picked.zip(keys)) {
+            if (p == null || key == null) continue
+            val size = p.size?.takeIf { it > 0 }
+            var shown = 0f
+            val staged = withContext(io) {
+                local.stage(p) { n -> size?.let { (n.toFloat() / it).coerceIn(0f, 1f) }?.takeIf { it - shown >= 0.02f }?.let { shown = it; outgoing.arrivingAt(key, it) } }
+            }
+            if (staged != null) outgoing.arrived(key, staged) else { outgoing.lost(key); unread++ }
+        }
+        if (unread > 0) note(Note(R.string.files_unreadable))
     }
 
     /** The files of a finished batch go to the composer, to send with a message. */
@@ -3143,6 +3193,8 @@ class FerbViewModel(
         const val GIVEN_MOST = 24
         /** His messages' small pictures kept in memory at once (about 0.5 MB each). */
         const val GIVEN_PICTURES_KEPT = 40
+        /** A site whose icon couldn't be had is asked again after this (contract e3 §1). */
+        const val SITE_ICON_RETRY_MS = 10 * 60_000L
 
         /** The exact fix's bound: the Mac waits 60 s for the answer; the owner's yes and the fix share that. */
         const val EXACT_WAIT_MS = 20_000L

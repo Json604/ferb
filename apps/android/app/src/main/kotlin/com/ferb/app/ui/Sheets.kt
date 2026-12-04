@@ -33,6 +33,7 @@ import com.ferb.design.components.pressable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
@@ -170,8 +171,8 @@ fun Sheets(vm: FerbViewModel, ui: UiState, sheet: Sheet?, insets: PhoneInsets, h
         }
         Sheet.Review -> ReviewSheet(vm, ui, insets, close)
         // phonemore.sheet.sites: one row per site straight on the sheet, each opening in the browser with the arrow that
-        // says it leaves FERB; a long list scrolls under a soft fade with the title kept. The site's own icon comes with
-        // the phone's sites.icon call (PS-G30, contract request); until then the globe in its place.
+        // says it leaves FERB; a long list scrolls under a soft fade with the title kept. Each leads with the site's own icon
+        // (22 in a 26 slot, PS-G30: the Mac's sites.icon through LocalSiteIcon, else the kit's lettered tile).
         is Sheet.Sites -> {
             val sites = ui.rows.firstNotNullOfOrNull { (it as? com.ferb.app.model.ChatRow.Answer)?.takeIf { a -> a.key == sheet.row }?.ui?.sites }.orEmpty()
             val uri = androidx.compose.ui.platform.LocalUriHandler.current
@@ -179,7 +180,8 @@ fun Sheets(vm: FerbViewModel, ui: UiState, sheet: Sheet?, insets: PhoneInsets, h
                 RowStack(sites.map { h ->
                     @Composable {
                         WrapRow(h, onClick = { com.ferb.app.model.Present.siteLink(h)?.let { runCatching { uri.openUri(it) } } },
-                            leading = { com.ferb.design.FerbIcon(com.ferb.design.components.CardIcons.globe, 22f / com.ferb.design.FerbIcons.SF_TO_MATERIAL, Ink.black) },
+                            leading = { androidx.compose.foundation.layout.Box(Modifier.width(26.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                com.ferb.design.components.Favicon(h, 22.dp) } },
                             trailing = { com.ferb.design.components.PaperLeaves() })
                     }
                 })
