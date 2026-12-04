@@ -47,7 +47,7 @@ struct ActivityFeed: View {
                     }
                     .animation(.easeOut(duration: 0.18), value: session.activity.count)
                 }
-                .scrollIndicators(.hidden)
+                .scrollIndicators(.automatic)   // the native scroller, like every list (owner, 2026-12-04, APP-1175)
                 .onAppear { scroll.scrollTo(session.activity.last?.id, anchor: .bottom) }
                 .onChange(of: session.activity.count) { _, _ in
                     scroll.scrollTo(session.activity.last?.id, anchor: .bottom)

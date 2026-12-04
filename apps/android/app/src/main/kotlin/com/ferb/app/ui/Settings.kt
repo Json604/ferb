@@ -1,5 +1,7 @@
 package com.ferb.app.ui
 
+import com.ferb.design.verticalScrollWithBar
+
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -58,7 +60,7 @@ fun SettingsSheet(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, close: ()
             PhoneText(stringResource(R.string.settings_loading), 15.5f, color = Ink.detail, modifier = Modifier.padding(top = 10.dp))
             return@SheetFrame
         }
-        Column(Modifier.padding(top = 8.dp).heightIn(max = 560.dp).verticalScroll(rememberScrollState()).outset(14.dp)) {
+        Column(Modifier.padding(top = 8.dp).heightIn(max = 560.dp).verticalScrollWithBar().outset(14.dp)) {
             rows.filter { it.spec.kind != SettingKind.DAYS }.forEachIndexed { i, r ->
                 if (i > 0) Divide()
                 SettingLine(vm, ui, r)

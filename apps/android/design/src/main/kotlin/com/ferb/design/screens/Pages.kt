@@ -1,5 +1,7 @@
 package com.ferb.design.screens
 
+import com.ferb.design.verticalScrollWithBar
+
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
@@ -161,7 +163,7 @@ fun ChatPage(items: List<ChatItem>, insets: PhoneInsets = PhoneInsets.Lab, waiti
     Column(Modifier.fillMaxSize()) {
         TopBar(PhoneTab.CHAT, waiting = waiting)
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 16.dp),
+            Modifier.weight(1f).fillMaxWidth().verticalScrollWithBar().padding(start = 16.dp, end = 16.dp, top = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             for (item in items) when (item) {
@@ -198,7 +200,7 @@ fun TasksPage(
 ) {
     Column(Modifier.fillMaxSize()) {
         TopBar(PhoneTab.TASKS, waiting = waiting, onTab = onTab, onProfile = onProfile)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+        Column(Modifier.weight(1f).verticalScrollWithBar().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
             if (note != null) com.ferb.design.components.PhoneStatus(note, Modifier.padding(top = 4.dp), mark = com.ferb.design.components.StatusMark.ATTENTION)
             if (loading) {
                 for (rows in listOf(3, 2)) {

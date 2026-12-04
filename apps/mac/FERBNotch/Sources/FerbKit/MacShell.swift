@@ -141,7 +141,7 @@ public struct WindowShell<Sidebar: View, Detail: View>: View {
                     }
                 }
                 .padding(.leading, 18).padding(.top, 18).padding(.bottom, Space.l)
-                ScrollView(showsIndicators: false) {
+                ScrollView(showsIndicators: true) {
                     VStack(alignment: .leading, spacing: 2) { sidebar }.padding(.horizontal, Space.m).padding(.bottom, Space.l)
                 }
                 if let status { status.padding(.horizontal, 18).padding(.bottom, 18) }
@@ -224,7 +224,7 @@ public struct Page<Trailing: View, Content: View>: View {
     }
 
     public var body: some View {
-        ScrollView(showsIndicators: false) {
+        ScrollView(showsIndicators: true) {
             VStack(alignment: .leading, spacing: Space.xl) {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 3) {
@@ -431,7 +431,8 @@ public enum RowNote: Equatable {
     case working(String)
 }
 
-/// One setting: its name, at most one line under it, one control at its end. 44 points tall, 52 with a line.
+/// One setting: its name, its line under it, one control at its end. 44 points tall, 52 with a line, and taller when
+/// its words need more: they wrap and the row grows, never cut (owner, 2026-12-04, APP-1174).
 public struct ListRow<Control: View>: View {
     public var title: String
     public var note: RowNote?
@@ -455,11 +456,11 @@ public struct ListRow<Control: View>: View {
     public var body: some View {
         HStack(spacing: Space.m) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).ink(.body, dimmed ? .dim : .primary).lineLimit(1)
+                Text(title).ink(.body, dimmed ? .dim : .primary).fixedSize(horizontal: false, vertical: true)
                 if let note {
-                    HStack(spacing: 5) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
                         if case .done = note { Tick(size: 9, color: Lamp.green) }
-                        Text(words(note)).ink(.note, color: color(note)).lineLimit(1)
+                        Text(words(note)).ink(.note, color: color(note)).fixedSize(horizontal: false, vertical: true)
                         if case .working = note { Spinner(size: 9, color: Tone.textFaint) }
                     }
                     .transition(.swap)
@@ -470,7 +471,8 @@ public struct ListRow<Control: View>: View {
             control
         }
         .padding(.trailing, 14)
-        .frame(height: note == nil ? 44 : 52)
+        .padding(.vertical, Space.s + 1)
+        .frame(minHeight: note == nil ? 44 : 52)
         .animation(Motion.quick, value: note)
     }
 

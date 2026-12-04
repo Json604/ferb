@@ -1,5 +1,7 @@
 package com.ferb.app.ui
 
+import com.ferb.design.verticalScrollWithBar
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -367,7 +369,7 @@ private fun ReviewSheet(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, clo
         SheetTitle(title, close)
         val r = review
         Column(Modifier.weight(1f, fill = false).padding(top = 12.dp)
-            .verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+            .verticalScrollWithBar()) {
             when {
                 r == null -> PhoneText(stringResource(R.string.review_sheet_reading), 15f, color = Ink.detail)
                 r.parts.isEmpty() -> PhoneText(stringResource(R.string.review_sheet_empty), 15f, color = Ink.detail)

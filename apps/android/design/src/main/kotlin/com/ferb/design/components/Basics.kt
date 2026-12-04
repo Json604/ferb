@@ -189,8 +189,9 @@ fun CardRow(
         Spacer(Modifier.width(Phone.rowGap))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val ink = CardInk.current()
-            PhoneText(title, com.ferb.design.PhoneInk.STRONG, if (danger) ink.red else ink.primary, maxLines = 2)
-            if (detail != null) PhoneText(detail, com.ferb.design.PhoneInk.NOTE, ink.secondary, maxLines = 1)
+            // the whole words, the row growing to fit; never cut (owner, 2026-12-04, APP-1174)
+            PhoneText(title, com.ferb.design.PhoneInk.STRONG, if (danger) ink.red else ink.primary)
+            if (detail != null) PhoneText(detail, com.ferb.design.PhoneInk.NOTE, ink.secondary)
         }
         Spacer(Modifier.width(8.dp))
         trailing()

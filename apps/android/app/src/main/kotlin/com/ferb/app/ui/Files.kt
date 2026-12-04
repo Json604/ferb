@@ -1,5 +1,7 @@
 package com.ferb.app.ui
 
+import com.ferb.design.verticalScrollWithBar
+
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -107,7 +109,7 @@ fun Files(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, waiting: PhoneTab
     val ink = LocalSkyInk.current
     Column(Modifier.fillMaxSize()) {
         TopBar(PhoneTab.FILES, waiting = waiting, onTab = onTab, onProfile = onProfile)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+        Column(Modifier.weight(1f).verticalScrollWithBar().padding(horizontal = 16.dp)) {
             SearchField(vm, ui)
             // a transfer's card that arrives rises in (kb PHN-624)
             AppearAfterFirst {

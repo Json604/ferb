@@ -291,7 +291,7 @@ struct FERBWindowView: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
             Color.clear.frame(height: 52)                          // room for the window's own traffic lights
-            ScrollView(showsIndicators: false) {
+            ScrollView(showsIndicators: true) {
                 // the five places, their hover, press and sliding light, and the lamps (WindowPlacesParts.swift)
                 PlacesList(store: store, selection: selection, notch: actions.notch)
                     .padding(.horizontal, Space.m)
@@ -420,7 +420,7 @@ struct PlacePage<Trailing: View, Content: View>: View {
     }
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
+        ScrollView(showsIndicators: true) {
             VStack(alignment: .leading, spacing: Space.xl) {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     if let back {
@@ -474,7 +474,7 @@ struct SettingsFrame: View {
                     .padding(.top, Space.l)
                     .transition(.opacity)
             }
-            ScrollView(showsIndicators: false) {
+            ScrollView(showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 14) {
                     SettingsView(store: store, selection: selection, actions: actions)
                 }

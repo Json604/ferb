@@ -156,7 +156,7 @@ struct SettingsSoundRow: View {
         HStack(spacing: Space.m) {
             Button(action: play) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).ink(.body, dimmed ? .dim : .primary).lineLimit(1)
+                    Text(title).ink(.body, dimmed ? .dim : .primary).fixedSize(horizontal: false, vertical: true)
                     ZStack(alignment: .leading) {
                         if playing {
                             HStack(spacing: 5) {
@@ -165,7 +165,7 @@ struct SettingsSoundRow: View {
                             }
                             .transition(.swap)
                         } else {
-                            Text(meaning).ink(.note, .faint).lineLimit(1).transition(.swap)
+                            Text(meaning).ink(.note, .faint).fixedSize(horizontal: false, vertical: true).transition(.swap)
                         }
                     }
                 }
@@ -177,7 +177,8 @@ struct SettingsSoundRow: View {
             FerbSwitch(title, isOn: $isOn)
         }
         .padding(.trailing, 14)
-        .frame(height: 52)
+        .padding(.vertical, Space.s + 1)
+        .frame(minHeight: 52)
         .background {
             Radius.shape(Radius.chip).fill(hovered || playing ? Tone.fill1 : .clear)
                 .padding(.leading, -8).padding(.trailing, 6).padding(.vertical, 5)

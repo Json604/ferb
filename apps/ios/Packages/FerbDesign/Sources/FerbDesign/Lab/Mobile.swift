@@ -474,9 +474,10 @@ public struct CardRow<Leading: View, Trailing: View>: View {
         HStack(spacing: 14) {
             leading.frame(width: 26)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).phone(.strong, danger ? CardInk(onFerb).red : CardInk(onFerb).primary).lineLimit(2)
+                Text(title).phone(.strong, danger ? CardInk(onFerb).red : CardInk(onFerb).primary)
+                    .fixedSize(horizontal: false, vertical: true)   // never cut (APP-1174)
                 if let detail {
-                    Text(detail).phone(.note, CardInk(onFerb).secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    Text(detail).phone(.note, CardInk(onFerb).secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 8)

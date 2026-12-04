@@ -97,7 +97,7 @@ struct ChatBodyView: View {
                 }
             } else { days }
             if (model.showingHistory || !model.viewingToday) && !model.inTemporaryChat {
-                ScrollView(.horizontal, showsIndicators: false) {
+                ScrollView(.horizontal, showsIndicators: true) {
                     HStack(spacing: Space.s) {
                         ForEach(model.listedDays, id: \.self) { day in
                             let chosen = !model.viewingToday && Calendar.current.isDate(day, inSameDayAs: model.selectedDay)
@@ -356,7 +356,7 @@ struct ChatBodyView: View {
                     ForEach(model.heldPastes) { paste in HeldPasteCard(paste: paste, model: model) }
                 }.padding(Space.s)
             }
-            .scrollIndicators(.hidden)
+            .scrollIndicators(.automatic)   // the native scroller, like every list (owner, 2026-12-04, APP-1175)
             .frame(height: 100)
         }
         .frame(height: model.attachmentStripHeight)

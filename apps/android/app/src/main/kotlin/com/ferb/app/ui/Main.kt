@@ -1,4 +1,5 @@
 package com.ferb.app.ui
+import com.ferb.design.scrollbar
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.ui.platform.LocalView
@@ -690,6 +691,8 @@ private fun ChatOf(vm: FerbViewModel, ui: UiState, temporary: com.ferb.app.Tempo
                 // nothing stored yet and the first page on its way: the waiting look, never a blank screen (kb PHN-628)
                 ChatWaiting(stringResource(R.string.chat_loading))
             }
+            // the list's scroll bar, drawn as its own layer over the list's place (APP-1175)
+            androidx.compose.foundation.layout.Spacer(Modifier.fillMaxSize().scrollbar(list))
             LazyColumn(
                 Modifier.fillMaxSize().skyStripFade().testTag("chat-list"),
                 state = list,

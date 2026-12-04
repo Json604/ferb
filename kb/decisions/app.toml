@@ -5208,3 +5208,25 @@ words_source = "Owner 2026-12-04, answering the agent's question whether every r
 rule = "A problem In place shows (a permission off, signed out, no AI or a refused one, notifications off, a browser to pair, FERB's service off) is also an alert in the Mac chat with In place's own title and one button, doing what In place's button does. It stays until he acts or puts it away; fixed, it goes by itself; put away, it is said again only after it was fixed and came back. A phone asking to pair keeps its own alert. Nothing during setup."
 why = "He found a problem only as a dot on Settings and asked why it wasn't said in the chat. With APP-1165, the fix comes with the words wherever they are said."
 paths = ["apps/mac/FERBNotch/Sources/FERBNotch/InPlaceAlerts.swift", "apps/mac/FERBNotch/Sources/FERBNotch/SettingsInPlace.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ChatBody.swift"]
+
+[APP-1174]
+title = "A box shows its whole words: a row's name and line wrap and the row grows, never cut"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "why the box didnt exapnd to show the text??? i think it should in all boxes"
+words_source = "Owner 2026-12-04 on Settings › About, where \"Turn FERB off until I open it again\" had its line cut with an ellipsis."
+rule = "Settings' rows on the Mac (the kit's ListRow, Sound's rows, a command's row, a reading row) and the phones' card rows show their whole name and line: the words wrap and the row grows past its 44 or 52 points; a one-line row keeps its height. Values, addresses and commands at a row's end stay one line with their whole text on hover."
+why = "The redesign kit allowed one line under a row and cut the rest, so a setting's explanation could be unreadable."
+paths = ["apps/mac/FERBNotch/Sources/FerbKit/MacShell.swift", "apps/mac/FERBNotch/Sources/FERBNotch/SettingsKit.swift", "apps/mac/FERBNotch/Sources/FERBNotch/SettingsSound.swift", "apps/android/design/src/main/kotlin/com/ferb/design/components/Basics.kt", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/Lab/Mobile.swift"]
+
+[APP-1175]
+title = "Every list that scrolls shows a scroll bar, on the Mac and the phones"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "no scroller here, add it and anywhere missing"
+words_source = "Owner 2026-12-04 on FERB's window, Memory, which scrolled with no scroll bar."
+rule = "On the Mac every scroll view keeps the native scroller (the window's sidebar and pages, Settings, the activity feed, the attachment strips, the composer past four lines); none is hidden. Android's lists, which have none of their own, draw a thin scroll bar at the right edge while they move, fading after (design Scrollbar.kt). The iPhone keeps the system's; sideways chip rows and the tab pager stay as the system draws them there."
+why = "The redesign hid the scrollers, so a long page gave no sign it went on or where he was in it."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/FERBWindow.swift", "apps/mac/FERBNotch/Sources/FerbKit/MacShell.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ChatBody.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ActivityFeed.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ChatInput.swift", "apps/android/design/src/main/kotlin/com/ferb/design/Scrollbar.kt"]

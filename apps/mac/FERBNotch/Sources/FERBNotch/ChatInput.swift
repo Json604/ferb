@@ -13,7 +13,8 @@ struct ChatInput: NSViewRepresentable {
         let scroll = NSScrollView()
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
-        scroll.hasVerticalScroller = false
+        scroll.hasVerticalScroller = true           // past four lines it scrolls, with the native scroller (APP-1175)
+        scroll.autohidesScrollers = true
         scroll.documentView = view
         return scroll
     }

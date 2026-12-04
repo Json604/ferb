@@ -1,4 +1,7 @@
 package com.ferb.app.ui
+import com.ferb.design.scrollbar
+
+import com.ferb.design.verticalScrollWithBar
 
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
@@ -184,8 +187,10 @@ private fun TerminalListPage(v: TerminalView, t: TerminalModel, insets: PhoneIns
             PhoneText(stringResource(R.string.terminal_title), 22f, FerbType.Semibold, Ink.white, Modifier.weight(1f).semantics { heading() })
             CloseButton({ t.close() })
         }
+        val sessions = androidx.compose.foundation.lazy.rememberLazyListState()
         LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
+            Modifier.weight(1f).fillMaxWidth().scrollbar(sessions),
+            state = sessions,
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -691,7 +696,7 @@ private fun FolderBox(f: FolderPick, t: TerminalModel) {
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.line))
-        Column(Modifier.fillMaxWidth().heightIn(max = 210.dp).verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 210.dp).verticalScrollWithBar()) {
             for (dir in f.folders) {
                 FolderRow(dir.name, if (dir.locked) FerbIcons.lock else FerbIcons.folder) { t.browse(dir.path, dir.locked) }
             }

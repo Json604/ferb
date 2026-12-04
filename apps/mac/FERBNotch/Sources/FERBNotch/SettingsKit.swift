@@ -422,7 +422,7 @@ struct SettingsCommandRow: View {
     var body: some View {
         HStack(spacing: Space.m) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).ink(.body).lineLimit(1)
+                Text(title).ink(.body).fixedSize(horizontal: false, vertical: true)
                 Text(command).font(.system(size: 11, design: .monospaced)).foregroundStyle(Tone.textFaint).lineLimit(1)
                     .truncationMode(.middle).textSelection(.enabled).help(command)
             }
@@ -434,19 +434,19 @@ struct SettingsCommandRow: View {
             }
         }
         .padding(.trailing, 14)
-        .frame(height: 52)
+        .padding(.vertical, Space.s + 1)
+        .frame(minHeight: 52)
     }
 }
 
-/// A row of reading, not a setting: a name and up to two lines under it (a how-to, a record kept). Only on a page one
-/// step in, where a line may need its second line to be read whole.
+/// A row of reading, not a setting: a name and its lines under it (a how-to, a record kept), never cut (APP-1174).
 struct SettingsReadingRow: View {
     let title: String
     let line: String
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).ink(.body).lineLimit(1)
-            Text(line).ink(.note, .faint).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Text(title).ink(.body).fixedSize(horizontal: false, vertical: true)
+            Text(line).ink(.note, .faint).fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled).help(line)
         }
         .padding(.trailing, 14)

@@ -1,5 +1,8 @@
 package com.ferb.design.components
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.unit.Dp
 import com.ferb.design.FerbType
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -263,6 +266,28 @@ private fun Bar(
             }
         }
     }
+    // a page swipe moves the pill itself, from the tab the swipe began on toward the next one, as far as the page has
+    // gone; once the tab has changed, its spring carries on from there (no jump back to the old tab first)
+    LaunchedEffect(pill, swipe) {
+        if (swipe == null) return@LaunchedEffect
+        var base: PhoneTab? = null
+        snapshotFlow { swipe.floatValue }.collect { f ->
+            val from = base ?: now
+            if (now != from) { if (f == 0f) base = null; return@collect }
+            val a = pill.cells[from.ordinal] ?: return@collect
+            if (f == 0f) {
+                if (base != null && pill.placed) { pill.x.snapTo(a.left); pill.w.snapTo(a.width) }
+                base = null
+                return@collect
+            }
+            base = from
+            val b = pill.cells.getOrNull(from.ordinal + if (f > 0f) 1 else -1) ?: return@collect
+            val t = kotlin.math.abs(f).coerceIn(0f, 1f)
+            pill.x.snapTo(a.left + (b.left - a.left) * t)
+            pill.w.snapTo(a.width + (b.width - a.width) * t)
+            pill.placed = true
+        }
+    }
     // decision: PHN-801 — the chosen tab's name in the pill; the tabs share what is left (the lab's 46 at most); the
     // link's state is a badge on the profile button, whose page holds the connection
     val measurer = rememberTextMeasurer()
@@ -287,46 +312,20 @@ private fun Bar(
             SideEffect { menuValue?.value = null; menuOpen?.value = false }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier.background(com.ferb.design.LocalFerb.current, CircleShape).drawBehind { drawPill(pill, chosen, swipe?.floatValue ?: 0f) }
-                    .padding(Phone.tabBarPadding).selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(Phone.tabSpacing),
+            // The tabs are drawn twice in the same places: white over the bar, and dark only where the pill is, so a
+            // tab reads on whatever is under it while the pill moves (a swipe, a tap), never white on white.
+            Box(
+                Modifier.background(com.ferb.design.LocalFerb.current, CircleShape).drawBehind { drawPill(pill, chosen) }
+                    .padding(Phone.tabBarPadding),
             ) {
-                for (tab in PhoneTab.entries) {
-                    val on = tab == chosen
-                    val dot = waiting == tab && !on
-                    val ink by animateColorAsState(if (on) Ink.black else Ink.white, Motion.enter(), label = "tab ink")
-                    Box(Modifier.onPlaced { c ->
-                        val r = c.boundsInParent()
-                        if (pill.cells[tab.ordinal] != r) pill.cells[tab.ordinal] = r
-                    }) {
-                        Row(
-                            Modifier
-                                .pressable(onTab?.let { { it(tab) } }, role = Role.Tab)
-                                .semantics(mergeDescendants = true) {
-                                    selected = on
-                                    contentDescription = if (dot) "${tab.title}, something is waiting" else tab.title
-                                }
-                                .animateContentSize(Motion.enter())
-                                .then(if (on) Modifier.padding(horizontal = Phone.tabPadding) else Modifier.width(tabW))
-                                .testTag(if (on) "tab-chosen" else "tab-${tab.name.lowercase()}")
-                                .heightIn(min = Phone.tabHeight),
-                            horizontalArrangement = Arrangement.spacedBy(Phone.tabNameGap, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            FerbIcon(if (on) tab.chosenIcon else tab.icon, 16f, ink)
-                            if (on && fit.showName) PhoneText(tab.title, com.ferb.design.PhoneInk.LABEL, ink, maxLines = 1)
-                        }
-                        if (dot) {
-                            // A 9 amber dot with a 2-wide ring of FERB's surface on its edge, offset (-9, 7) from the
-                            // corner (the top bar exhibit's waiting dot).
-                            Box(
-                                Modifier.align(Alignment.TopEnd).offset((-8).dp, 6.dp).size(11.dp)
-                                    .background(com.ferb.design.LocalFerb.current, CircleShape).padding(1.dp).background(Ink.amber, CircleShape),
-                            )
-                        }
-                    }
-                }
+                Tabs(chosen, waiting, onTab, tabW, fit.showName, Ink.white, pill, Modifier.selectableGroup())
+                Tabs(chosen, null, null, tabW, fit.showName, Ink.black, null,
+                    Modifier.clearAndSetSemantics {}.drawWithContent {
+                        val at = pill.cells[chosen.ordinal] ?: return@drawWithContent
+                        val x = if (pill.placed) pill.x.value else at.left
+                        val w = if (pill.placed) pill.w.value else at.width
+                        clipRect(x, at.top, x + w, at.bottom) { this@drawWithContent.drawContent() }
+                    })
             }
             Spacer(Modifier.weight(1f))
             if (fit.menu && temporary != null) {
@@ -352,23 +351,66 @@ private fun Bar(
     }
 }
 
+/** The four tabs in one ink; [pill] given, each tab's place is told to it (the copy that is pressed and read). */
+@Composable
+private fun Tabs(
+    chosen: PhoneTab,
+    waiting: PhoneTab?,
+    onTab: ((PhoneTab) -> Unit)?,
+    tabW: Dp,
+    showName: Boolean,
+    ink: Color,
+    pill: Pill?,
+    modifier: Modifier,
+) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(Phone.tabSpacing)) {
+        for (tab in PhoneTab.entries) {
+            val on = tab == chosen
+            val dot = waiting == tab && !on
+            Box(if (pill == null) Modifier else Modifier.onPlaced { c ->
+                val r = c.boundsInParent()
+                if (pill.cells[tab.ordinal] != r) pill.cells[tab.ordinal] = r
+            }) {
+                Row(
+                    Modifier
+                        .then(if (pill != null) Modifier.pressable(onTab?.let { { it(tab) } }, role = Role.Tab)
+                            .semantics(mergeDescendants = true) {
+                                selected = on
+                                contentDescription = if (dot) "${tab.title}, something is waiting" else tab.title
+                            } else Modifier)
+                        .animateContentSize(Motion.enter())
+                        .then(if (on) Modifier.padding(horizontal = Phone.tabPadding) else Modifier.width(tabW))
+                        .then(if (pill != null) Modifier.testTag(if (on) "tab-chosen" else "tab-${tab.name.lowercase()}") else Modifier)
+                        .heightIn(min = Phone.tabHeight),
+                    horizontalArrangement = Arrangement.spacedBy(Phone.tabNameGap, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FerbIcon(if (on) tab.chosenIcon else tab.icon, 16f, ink)
+                    if (on && showName) PhoneText(tab.title, com.ferb.design.PhoneInk.LABEL, ink, maxLines = 1)
+                }
+                if (dot) {
+                    // A 9 amber dot with a 2-wide ring of FERB's surface on its edge, offset (-9, 7) from the corner
+                    // (the top bar exhibit's waiting dot).
+                    Box(
+                        Modifier.align(Alignment.TopEnd).offset((-8).dp, 6.dp).size(11.dp)
+                            .background(com.ferb.design.LocalFerb.current, CircleShape).padding(1.dp).background(Ink.amber, CircleShape),
+                    )
+                }
+            }
+        }
+    }
+}
+
 /**
  * The white pill under the chosen tab, where its spring has it; what overshoots the bar's ends is cut by the bar's own
  * round ends (PairIt's iPhone bar, ReceiverView.swift:322: `.clipShape(Capsule())`). Before the spring has a place it is
  * drawn at the chosen tab, so the first frame is never without it.
  */
-private fun DrawScope.drawPill(pill: Pill, chosen: PhoneTab, swipe: Float = 0f) {
+private fun DrawScope.drawPill(pill: Pill, chosen: PhoneTab) {
     val target = pill.cells[chosen.ordinal] ?: return
     val pad = Phone.tabBarPadding.toPx()
-    var x = if (pill.placed) pill.x.value else target.left
-    var w = if (pill.placed) pill.w.value else target.width
-    // a page swipe under way: the pill goes with it toward the next tab's place, as far as the page has gone
-    val toward = if (swipe > 0f) chosen.ordinal + 1 else if (swipe < 0f) chosen.ordinal - 1 else -1
-    pill.cells.getOrNull(toward)?.let { next ->
-        val f = kotlin.math.abs(swipe).coerceIn(0f, 1f)
-        x += (next.left - x) * f
-        w += (next.width - w) * f
-    }
+    val x = if (pill.placed) pill.x.value else target.left
+    val w = if (pill.placed) pill.w.value else target.width
     val pillOutline = { drawOutline(CircleShape.createOutline(Size(w, target.height), layoutDirection, this), Ink.white) }
     if (x >= 0f && x + w <= size.width - 2 * pad) {
         translate(pad + x, pad + target.top) { pillOutline() }
