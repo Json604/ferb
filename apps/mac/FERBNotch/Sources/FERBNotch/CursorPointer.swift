@@ -18,17 +18,38 @@ struct CursorArrow: Shape {
     }
 }
 
+/// FERB's pointer (cards.pointer; the lab's FerbPointer): FERB's working amber with a thin dark edge, so it reads on
+/// white pages and dark apps alike, never a hue of its own; the task's short name in an amber capsule under it, so two
+/// at once are told apart by words.
 struct CursorPointerView: View {
-    let hue: Double
+    var label: String?
 
     var body: some View {
-        // FERB's working amber with a thin dark edge, so it reads on white pages and dark apps alike (cards.pointer);
-        // a second task's pointer still turns its hue, so two at once are told apart
-        CursorArrow()
-            .fill(Lamp.amber)
-            .overlay(CursorArrow().stroke(Color.black.opacity(0.7), lineWidth: 1))
-            .hueRotation(.degrees(hue * 360))
-            .frame(width: 17, height: 24)
-            .shadow(color: .black.opacity(0.35), radius: 3)
+        ZStack(alignment: .topLeading) {
+            CursorArrow()
+                .fill(Lamp.amber)
+                .overlay(CursorArrow().stroke(Tone.ink0, lineWidth: 1.2))
+                .frame(width: 17, height: 24)
+                .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
+            if let label, !label.isEmpty {
+                Text(label).ink(.caption, color: Tone.ink0).lineLimit(1)
+                    .padding(.horizontal, Space.s).frame(minHeight: 18)
+                    .background(Lamp.amber, in: Capsule())
+                    .fixedSize()
+                    .offset(x: 14, y: 28)
+            }
+        }
+        .frame(width: 17, height: 24, alignment: .topLeading)
+    }
+}
+
+/// A click: a soft amber ring where the pointer pressed (cards.pointer, Clicking).
+struct CursorClickRing: View {
+    var body: some View {
+        ZStack {
+            Circle().fill(Lamp.amber.opacity(0.18))
+            Circle().stroke(Lamp.amber.opacity(0.7), lineWidth: 2)
+        }
+        .frame(width: 34, height: 34)
     }
 }

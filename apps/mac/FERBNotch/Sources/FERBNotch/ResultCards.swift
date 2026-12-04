@@ -178,11 +178,14 @@ private struct CardMeta: View {
 /// How long ago an arrival was due over its time (the lab's DueIn): "Now", then "2 min ago", changing at the minute.
 private struct DueAgo: View {
     let due: Date
+    /// The arrival's figure; in the chat's box, the heading's size.
+    var large = true
     var body: some View {
         TimelineView(.everyMinute) { context in
             VStack(alignment: .trailing, spacing: Space.xxs) {
                 Text(SinceDue.text(since: due, now: context.date))
-                    .font(.system(size: Ink.display.size, weight: .semibold)).tracking(-0.3).monospacedDigit()
+                    .font(.system(size: (large ? Ink.display : Ink.heading).size, weight: .semibold)).tracking(-0.3)
+                    .monospacedDigit()
                     .foregroundStyle(Tone.text)
                     .contentTransition(.numericText())
                 Text(CardTime.time(due)).ink(.caption, .faint)
@@ -191,15 +194,13 @@ private struct DueAgo: View {
     }
 }
 
-/// A repeating arrival's series in one line under its title, in the countdown's words ("3d 4h until it ends, last day
-/// Mon 3 Nov"), at the minute.
+/// A repeating arrival's series in a sentence under its title (cards.arrival.reminder): "Next one tomorrow at 9:00 AM.",
+/// "4 days until it ends, last day Fri 5 Dec.", at the minute.
 private struct SeriesLine: View {
     let target: CountdownTarget
     var body: some View {
         TimelineView(.everyMinute) { context in
-            let left = Countdown.text(to: target.date, now: context.date)
-            Text(left == "now" ? CountdownLine.caption(target, due: true).capitalizedFirst
-                 : String(left.dropFirst(3)) + " " + CountdownLine.caption(target, due: false))
+            Text(SeriesWords.line(target, now: context.date))
                 .ink(.body, .dim).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -241,7 +242,8 @@ struct ReminderCard: View {
             } else if card.isTimer {                                              // APP-762: the timer's end
                 TimerDoneView(card: card, model: live ? model : nil, framed: framed)
             }
-            else if framed { delivered }
+            else if framed { CardSurface { details } }
+            else if card.kind == "schedule" { scheduledDetails }                      // a scheduled run's result
             else { arrivalDetails }
         }
     }
@@ -289,38 +291,71 @@ struct ReminderCard: View {
     /// The arrival's subject disc (the lab's SubjectTile at its arrival size).
     private static let tile: CGFloat = 44
 
-    /// In chat, a reminder or a schedule's run that came due, as the thing (re.thing.when): its time with its day over
-    /// it, its title, its rule or its own words, and how long its series has left.
-    private var delivered: some View {
-        TimelineView(.everyMinute) { context in
-            let due = card.dueDate
-            let words = words ?? card.repeatRule.map(ThingWords.capitalized)
-            let series = live ? card.countdown.flatMap { target -> String? in
-                if case .end(let end) = target { return ThingWords.untilEnd(end, now: context.date) }
-                return "Next one " + ThingWords.when(target.date, now: context.date, withTime: true)
-            } : nil
-            ThingRow(card.title ?? "Scheduled reminder", line: words ?? due.map { "Went off at " + ThingWords.time($0) },
-                     foot: series) {
-                if let due { TimeBlock(ThingWords.dayLabel(due, now: context.date), ThingWords.clock(due)) }
+    /// A scheduled run's result out of the notch (cards.arrival.reminder, Scheduled result; the lab's
+    /// ScheduledArrived): the schedule's mark in a neutral disc, "Scheduled · <its rule>", the title large, the result's
+    /// words, Open in chat and Done. No due figure: it came when it ran.
+    private var scheduledDetails: some View {
+        HStack(alignment: .top, spacing: Space.l) {
+            ZStack {
+                Circle().fill(Tone.fill2)
+                Image(systemName: "calendar.badge.clock")
+                    .font(.system(size: Self.tile * 0.42, weight: .semibold)).foregroundStyle(Tone.text)
             }
+            .frame(width: Self.tile, height: Self.tile)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Space.s) {
+                CardMeta(icon: "calendar.badge.clock", text: "Scheduled" + (card.repeatRule.map { " · " + $0 } ?? ""),
+                         color: Tone.textDim)
+                Text(card.title ?? "Scheduled task").ink(.display).fixedSize(horizontal: false, vertical: true)
+                if let words {
+                    Text(words).ink(.body, .dim).fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: Space.s) {
+                    Button("Open in chat") { model?.openReminderChat() }.buttonStyle(.ferb(.primary))
+                    Button("Done") { model?.stopTimerAlert(card.timerID) }
+                        .buttonStyle(.ferb(.regular))
+                        .accessibilityLabel("Dismiss the result")
+                }
+                .padding(.top, Space.xs)
+            }
+            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
+    /// Its box in the chat once it arrived (cards.arrival.reminder, Opened into the chat; the lab's
+    /// ReminderArrivedInChat): "Reminder · now" (then how long ago), the title, its words, at the right how long ago it
+    /// was due over its time, and Done while its arrival waits for him.
     private var details: some View {
-            VStack(alignment: .leading, spacing: 7) {
-                CardMeta(icon: meta.icon, text: meta.text)
-                CardTitle(text: card.title ?? "Scheduled reminder")
-                if let words {
-                    NativeMessageText(words, size: Ink.note.size, secondary: true).fixedSize(horizontal: false, vertical: true)
-                }
-                HStack(spacing: 5) {
-                    if let due = card.dueDate {
-                        CardChip(icon: "clock", text: "Due " + CardTime.day(due) + ", " + CardTime.time(due))
+        VStack(alignment: .leading, spacing: Space.s) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    if let due = card.dueDate, live {
+                        TimelineView(.everyMinute) { context in
+                            CardMeta(icon: "bell", text: meta.text + " · " + SinceDue.text(since: due, now: context.date)
+                                .lowercased(), color: Tone.textDim)
+                        }
+                    } else {
+                        CardMeta(icon: "bell", text: meta.text + (card.repeatRule.map { " · " + $0 } ?? ""),
+                                 color: Tone.textDim)
                     }
-                    if card.repeatRule != nil { RepeatsBadge(rule: card.repeatRule) }
+                    Text(card.title ?? "Scheduled reminder").ink(.strong).fixedSize(horizontal: false, vertical: true)
+                    if let words {
+                        Text(words).ink(.note, .dim).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                if live, let target = card.countdown { CountdownLine(target: target) }
+                Spacer()
+                if let due = card.dueDate { DueAgo(due: due, large: false) }
             }
+            if live, let model, !model.stoppedTimers.contains(card.timerID ?? "") {
+                HStack {
+                    Button("Done") { model.stopTimerAlert(card.timerID) }
+                        .buttonStyle(.ferb(.primary))
+                        .accessibilityLabel("Dismiss the reminder")
+                    Spacer()
+                }
+            }
+        }
     }
 }
 

@@ -466,20 +466,25 @@ impl Inner {
                         .map(|c| ferb_clock::py::isoformat(&c, ferb_clock::py::Spec::Auto))
                 })
                 .flatten();
-            side.cards.push(ferb_orchestrator::cards::event(
-                if t.kind == "timer" {
-                    "timer"
-                } else {
-                    "reminder"
-                },
-                &t.id,
-                &ferb_orchestrator::names::shown_name(Some(&t.name), &t.message),
-                &ferb_clock::py::isoformat(&t.fire_at, ferb_clock::py::Spec::Auto),
-                &line,
-                how.as_deref(),
-                None,
-                None,
-                started.as_deref(),
+            // decision: ORCH-812 — a reminder that repeats by the day says its days of the week and its time
+            let rule = self.timers(|s| s.rule_of(&t.id)).ok().flatten();
+            side.cards.push(super::card_facts::with_week(
+                ferb_orchestrator::cards::event(
+                    if t.kind == "timer" {
+                        "timer"
+                    } else {
+                        "reminder"
+                    },
+                    &t.id,
+                    &ferb_orchestrator::names::shown_name(Some(&t.name), &t.message),
+                    &ferb_clock::py::isoformat(&t.fire_at, ferb_clock::py::Spec::Auto),
+                    &line,
+                    how.as_deref(),
+                    None,
+                    None,
+                    started.as_deref(),
+                ),
+                rule.as_ref(),
             ));
         }
         let mut refused: Vec<(String, String)> = std::iter::once(not_set(&unset))

@@ -71,11 +71,25 @@ public enum OwnerAlerts {
         alert.card != nil || alert.id.hasPrefix("update-ask-") || hasFix(alert)
     }
 
-    /// The alerts whose toast offers their fix as a button (APP-1165; ChatBody's AlertToastView draws them): Try Again
-    /// for an update FERB couldn't install, Download FERB… when the program at the other end isn't FERB.
+    /// The alerts whose toast offers their fix as a button (ChatBody's AlertToastView draws them): a problem In place
+    /// found, with In place's own button (APP-1173). The lab's alerts for an update FERB couldn't install and for a
+    /// program that isn't FERB carry no button (cards.toast.kinds, APP-1192), so they leave by themselves.
     public static func hasFix(_ alert: OwnerAlert) -> Bool {
-        alert.id.hasPrefix(UpdatePlan.installFailedID) || alert.id == XPCCutover.notFERBAlertID
-            || alert.id.hasPrefix("inplace-")
+        alert.id.hasPrefix("inplace-")
+    }
+
+    /// What kind of news an alert is, which its lamp says (cards.toast.kinds): something to heed or answer, news about
+    /// FERB itself, or something FERB couldn't do. Read from FERB's own id families, never from the words.
+    public enum Kind: Equatable {
+        case warning, news, couldnt
+    }
+
+    public static func kind(_ alert: OwnerAlert) -> Kind {
+        let id = alert.id
+        if id.hasPrefix(UpdatePlan.installFailedID) || id == XPCCutover.notFERBAlertID { return .couldnt }
+        if id.hasPrefix("update-ask-") { return .warning }
+        if id.hasPrefix("update-") || id == "xpc-kept-socket" || id.hasPrefix("restart-after-tasks-") { return .news }
+        return .warning
     }
 
     /// The toast shown while the stack is closed: the newest alert.

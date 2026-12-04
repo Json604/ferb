@@ -451,3 +451,30 @@ extension FixActions {
 enum UpdateWords {
     static let didntFinish = "it didn’t finish"
 }
+
+/// Why listening in the panel couldn't go on (cards.voice): dictation's own sentence, or plain words for anything else
+/// (the raw error to the log only), and the macOS pane that fixes it when there is one.
+struct VoiceProblem: Equatable {
+    let text: String
+    let pane: String?
+
+    init(_ error: Error) {
+        let ns = error as NSError
+        if ns.domain == "FERBVoice" {
+            text = ns.localizedDescription
+            pane = ns.userInfo[FixPanes.paneInfo] as? String
+        } else {
+            NSLog("FERB voice: dictation: %@", String(describing: error))
+            text = FixWords.dictationStopped
+            pane = nil
+        }
+    }
+
+    /// A permission macOS holds is fixed in System Settings; anything else by listening again.
+    var opensSettings: Bool { pane == "microphone" || pane == "speech_recognition" }
+
+    var settingsAddress: URL? {
+        guard let pane, let (_, address) = FixPanes.all[pane] else { return nil }
+        return Fix.settingsAddress(address)
+    }
+}

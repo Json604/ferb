@@ -429,6 +429,8 @@ pub fn create(
         s.until.as_ref().map(cpy::iso).as_deref(),
         None,
     );
+    // decision: ORCH-812 — a repeat by the day says its days of the week and its time
+    let card = super::card_facts::with_week(card, timed.then_some(&s.rule));
     if let Some(scope) = s.run_scope() {
         // ORCH-313: stated now, so the owner can correct it
         let mut shown = scope.clone();
@@ -765,6 +767,8 @@ pub fn edit(
         None,
     );
     card["changed"] = json!(true);
+    // decision: ORCH-812 — the days and time it runs on now
+    let mut card = super::card_facts::with_week(card, Some(&s.rule));
     if before != after {
         card["was_repeat"] = json!(before);
     }
