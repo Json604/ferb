@@ -392,7 +392,8 @@ public struct StatusChip: View {
             case .working: Spin(size: 11, color: PhoneTone.onFerbDim)
             case .attention: LampDot(color: PhoneTone.amber, size: 6)
             case .done: Tick(size: 11, color: Lamp.green)
-            case .info: EmptyView()
+            // "Delivered, with parts not done": amber with its lamp (phonechat.lines, Small words)
+            case .info: if amber { LampDot(color: PhoneTone.amber, size: 6) }
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
@@ -739,4 +740,230 @@ public struct MiniPage: View {
 public extension View {
     /// FERB's dark surface for the sky behind it (black, lifted over a dark sky), behind something that is not a card.
     func ferbBackground(radius: CGFloat) -> some View { modifier(OnFerbSurface(radius: radius)) }
+}
+
+/// A reminder or timer going off, as its one box in the chat (the redesign's re.phone.notices `ArrivalBox`; APP-769: one
+/// box per reminder or timer, no bubble repeating it): the bell, or the timer in orange, on its tile; what it is, its
+/// title and when.
+public struct ArrivalBox: View {
+    let kind: String
+    let title: String
+    let when: String
+    var timer: Bool
+    @Environment(\.ferbSurface) private var surface
+
+    public init(kind: String, title: String, when: String, timer: Bool = false) {
+        self.kind = kind
+        self.title = title
+        self.when = when
+        self.timer = timer
+    }
+
+    public var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: timer ? "timer" : "bell.fill").font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(timer ? Lamps.orange : .white)
+                .frame(width: 44, height: 44).background(PhoneTone.ferbFill, in: PhoneRadius.shape(PhoneRadius.chip))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(kind).phone(.caption, timer ? Lamps.orange : PhoneTone.onFerbDim)
+                Text(title).phone(.heading, .white).fixedSize(horizontal: false, vertical: true)
+                if !when.isEmpty { Text(when).phone(.note, PhoneTone.onFerbDim) }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .background(surface, in: PhoneRadius.shape(PhoneRadius.card))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A quote in a notice (the redesign's `NoticeQuoteView`): what was said, and where it came from, under a thin rule.
+public struct NoticeQuoteView: View {
+    let words: String
+    let origin: String
+    public init(words: String, origin: String) { self.words = words; self.origin = origin }
+    public var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Capsule().fill(.white.opacity(0.25)).frame(width: 2)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(words).phone(.note, .white).fixedSize(horizontal: false, vertical: true)
+                if !origin.isEmpty { Text(origin).phone(.caption, PhoneTone.onFerbDim) }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// A file's small glyph on FERB's surface (the redesign's phonechat `FileGlyph`): a picture's warm gradient, a folder,
+/// or a page with its kind (PDF, XLS, DOC) on a dark tag.
+public struct FileGlyph: View {
+    public enum Look: Sendable { case pdf, photo, sheet, doc, folder }
+    let look: Look
+    var size: CGFloat
+    public init(_ look: Look, size: CGFloat = 24) { self.look = look; self.size = size }
+    /// The look a file's name says.
+    public static func look(_ name: String, folder: Bool = false) -> Look {
+        if folder { return .folder }
+        let ext = (name as NSString).pathExtension.lowercased()
+        if ext == "pdf" { return .pdf }
+        if ["jpg", "jpeg", "png", "heic", "heif", "gif", "webp", "tif", "tiff", "bmp"].contains(ext) { return .photo }
+        if ["xls", "xlsx", "numbers", "csv", "tsv", "ods"].contains(ext) { return .sheet }
+        return .doc
+    }
+    public var body: some View {
+        switch look {
+        case .photo:
+            PhoneRadius.shape(5).fill(LinearGradient(colors: [Color(hex: 0x8FB7D9), Color(hex: 0xE3B98A), Color(hex: 0x6B7F5A)],
+                                                     startPoint: .top, endPoint: .bottom))
+                .frame(width: size, height: size)
+        case .folder:
+            Image(systemName: "folder.fill").font(.system(size: size * 0.7, weight: .medium)).foregroundStyle(PhoneTone.onFerbDim)
+                .frame(width: size, height: size)
+        default:
+            ZStack(alignment: .bottom) {
+                PhoneRadius.shape(3).fill(Color(hex: 0xF7F5F0)).frame(width: size * 0.78, height: size)
+                Text(look == .pdf ? "PDF" : (look == .sheet ? "XLS" : "DOC"))
+                    .font(.system(size: size * 0.26, weight: .bold)).foregroundStyle(.white)
+                    .padding(.horizontal, 2).background(Color.black.opacity(0.72), in: PhoneRadius.shape(2))
+                    .padding(.bottom, size * 0.14)
+            }
+            .frame(width: size, height: size)
+        }
+    }
+}
+
+/// A file FERB made, in its answer's card (the redesign's phonechat `TaskFileRow`): on the Mac with where it is; coming
+/// to the phone with a white bar and its bytes; paused, the bar grey and "Paused" the one soft-blue word; here; or the
+/// problem in red-soft.
+public struct TaskFileLine: View {
+    public enum State: Equatable, Sendable {
+        case onMac(String)
+        case getting(Double, String)
+        case paused(Double)
+        case here(String)
+        case problem(String)
+    }
+    let name: String
+    let state: State
+    var pausedWords: (String, String)
+    public init(name: String, state: State, pausedWords: (String, String) = ("Paused", ". Tap to go on")) {
+        self.name = name
+        self.state = state
+        self.pausedWords = pausedWords
+    }
+    public static func == (a: TaskFileLine, b: TaskFileLine) -> Bool { a.name == b.name && a.state == b.state }
+    public var body: some View {
+        HStack(spacing: 12) {
+            FileGlyph(FileGlyph.look(name), size: 30)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(name).phone(.strong, .white).lineLimit(1).truncationMode(.middle)
+                switch state {
+                case .onMac(let detail):
+                    Text(detail).phone(.note, PhoneTone.onFerbDim)
+                case .getting(let value, let words):
+                    HStack(spacing: 8) {
+                        ProgressBar(value: value, tint: .white, height: 4)
+                        Text(words).phone(.caption, PhoneTone.onFerbDim).monospacedDigit().fixedSize()
+                    }
+                    .padding(.top, 3)
+                case .paused(let value):
+                    HStack(spacing: 8) {
+                        ProgressBar(value: value, tint: .white.opacity(0.35), height: 4)
+                        (Text(pausedWords.0).foregroundColor(CardTint.updated.phoneAccent) + Text(pausedWords.1).foregroundColor(PhoneTone.onFerbDim))
+                            .font(PhoneInk.caption.font).fixedSize()
+                    }
+                    .padding(.top, 3)
+                case .here(let words):
+                    Text(words).phone(.note, PhoneTone.onFerbDim)
+                case .problem(let words):
+                    Text(words).phone(.note, Lamps.redSoft).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+    }
+}
+
+/// The alerts stack opened (the redesign's phonechat.toasts `PhoneAlertToast`, Stack open): one card with its head,
+/// "N alerts" and "Show fewer", then every alert under a hairline, each with its amber lamp and ×.
+public struct AlertStackCard: View {
+    public struct Row: Identifiable {
+        public let id: String
+        public let words: String
+        public init(id: String, words: String) { self.id = id; self.words = words }
+    }
+    let rows: [Row]
+    let countLabel: String
+    var fewerLabel: String
+    var dismissLabel: String
+    var onFewer: (() -> Void)?
+    var onDismiss: ((String) -> Void)?
+    @Environment(\.ferbSurface) private var surface
+
+    public init(rows: [Row], countLabel: String, fewerLabel: String = "Show fewer", dismissLabel: String = "Dismiss",
+                onFewer: (() -> Void)? = nil, onDismiss: ((String) -> Void)? = nil) {
+        self.rows = rows
+        self.countLabel = countLabel
+        self.fewerLabel = fewerLabel
+        self.dismissLabel = dismissLabel
+        self.onFewer = onFewer
+        self.onDismiss = onDismiss
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(countLabel).phone(.label, .white).monospacedDigit()
+                Spacer(minLength: 4)
+                HStack(spacing: 4) {
+                    Text(fewerLabel)
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                }
+                .font(PhoneInk.caption.font)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10).frame(minHeight: 28)
+                .background(PhoneTone.ferbFill, in: Capsule())
+                .frame(minHeight: PhoneMetric.hitTarget)
+                .contentShape(Rectangle())
+                .pressable(onFewer, label: fewerLabel)
+                .padding(.trailing, 10)
+                .accessibilityIdentifier("alert-count")
+            }
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1).padding(.leading, index == 0 ? 0 : 17)
+                HStack(alignment: .center, spacing: 10) {
+                    LampDot(color: PhoneTone.amber, size: 7)
+                    Text(row.words).phone(.note, .white).lineLimit(4).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(PhoneTone.onFerbDim)
+                        .frame(width: PhoneMetric.hitTarget, height: PhoneMetric.hitTarget).contentShape(Rectangle())
+                        .pressable(onDismiss.map { d in { d(row.id) } }, label: dismissLabel)
+                }
+                .accessibilityIdentifier("alert-row")
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 4)
+        .padding(.vertical, 4)
+        .background(surface, in: PhoneRadius.shape(PhoneRadius.inner))
+        .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
+    }
+}
+
+/// Shifted by an offset and faded, for a page or a toast rising in (the redesign's `Shifted`).
+struct Shifted: ViewModifier {
+    let y: CGFloat
+    let shown: Bool
+    func body(content: Content) -> some View { content.offset(y: y).opacity(shown ? 1 : 0) }
+}
+
+public extension AnyTransition {
+    /// Rising in by 24 pt with a fade, leaving with a fade (the redesign's `.rise`, PHN-621).
+    static var rise: AnyTransition {
+        .asymmetric(insertion: .modifier(active: Shifted(y: 24, shown: false), identity: Shifted(y: 0, shown: true))
+                        .animation(FerbMotion.enter.animation),
+                    removal: .opacity.animation(FerbMotion.exit.animation))
+    }
 }

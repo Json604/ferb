@@ -7,4 +7,11 @@ import Foundation
 public enum AlertToast {
     /// FERB.app's `OwnerAlerts.toastSeconds`: the six seconds of its planning preview (APP-624).
     public static let seconds: Double = 6
+
+    /// How long a toast with these words stays (the redesign's phonechat.toasts): six seconds, and one more for every
+    /// ten words past twenty, so a long note can be read.
+    public static func seconds(for words: String) -> Double {
+        let count = words.split(whereSeparator: { $0.isWhitespace }).count
+        return seconds + Double(max(0, count - 20) / 10)
+    }
 }

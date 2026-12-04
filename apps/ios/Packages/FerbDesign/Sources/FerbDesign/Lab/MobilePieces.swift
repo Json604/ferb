@@ -14,20 +14,22 @@ import UIKit
 /// the far side.
 public struct OwnerBubble: View {
     let text: String
-    /// The message this one quotes, above the bubble (kb APP-1146). The bubble also swipes to reply and lights up as a
-    /// quoted message when the row says so (`bubbleReply`).
+    /// The message this one quotes, inside the bubble above the words under its rule (phonechat.reply, kb APP-1146).
+    /// The bubble also swipes to reply and lights up as a quoted message when the row says so (`bubbleReply`).
     var quote: QuoteShown? = nil
-    public init(_ text: String, quote: QuoteShown? = nil) { self.text = text; self.quote = quote }
+    /// Still on its way: the bubble and words dim, the quote keeps its colour (owner, 2026-11-28).
+    var dim = false
+    public init(_ text: String, quote: QuoteShown? = nil, dim: Bool = false) { self.text = text; self.quote = quote; self.dim = dim }
     public var body: some View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: PhoneRadius.inner, bottomLeadingRadius: PhoneRadius.inner,
                                            bottomTrailingRadius: PhoneRadius.tail, topTrailingRadius: PhoneRadius.inner, style: .continuous)
-        VStack(alignment: .trailing, spacing: 4) {
+        VStack(alignment: .leading, spacing: 8) {
             if let quote { SentQuote(quote) }
-            Text(text).phone(.body, .black).lineSpacing(2)
-                .padding(.horizontal, 16).padding(.vertical, 11)
-                .background(Ink.white, in: shape)
-                .modifier(Quotable(shape: shape))
+            Text(text).phone(.body, .black).lineSpacing(2).opacity(dim ? 0.7 : 1)
         }
+        .padding(.horizontal, 16).padding(.vertical, 11)
+        .background(Ink.white.opacity(dim ? 0.7 : 1), in: shape)
+        .modifier(Quotable(shape: shape))
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, 60)
     }
@@ -69,8 +71,8 @@ public struct SentThingsBubble: View {
         let pictures = things.filter { $0.picture || $0.video }
         let others = things.filter { !$0.picture && !$0.video }
         VStack(alignment: .trailing, spacing: 4) {
-            if let quote { SentQuote(quote) }
             VStack(alignment: .leading, spacing: 8) {
+                if let quote { SentQuote(quote).padding(.horizontal, 6).padding(.top, 3) }
                 if !pictures.isEmpty {
                     let alone = pictures.count == 1
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(alone ? 240 : 117), spacing: 6), count: alone ? 1 : 2),
@@ -435,9 +437,13 @@ public struct LinkPicture: View {
     var onClick: (() -> Void)?
     /// Smaller, for a page whose cards need the room (the lab's `compact`: the Mac tab with its cards).
     var compact: Bool
+    /// The Mac just said yes (the redesign's phone.codes, Matched): the way fills and the Mac's disc turns white with a
+    /// green tick.
+    var paired = false
 
     public init(kind: Kind, macName: String = "MacBook Pro", status: String? = nil, name: String? = nil, compact: Bool = false,
-                onClick: (() -> Void)? = nil) {
+                paired: Bool = false, onClick: (() -> Void)? = nil) {
+        self.paired = paired
         self.kind = kind
         self.compact = compact
         self.macName = macName
@@ -447,7 +453,7 @@ public struct LinkPicture: View {
     }
 
     private var dim: Color { ink.low.opacity(ink.low == .black ? 0.62 : 0.72) }
-    private var moving: Bool { kind == .connecting || kind == .reaching }
+    private var moving: Bool { !paired && (kind == .connecting || kind == .reaching) }
 
     public var body: some View {
         VStack(spacing: compact ? 8 : 14) {
@@ -461,7 +467,7 @@ public struct LinkPicture: View {
             }
             .accessibilityHidden(true)
             VStack(spacing: 3) {
-                Text(name ?? (kind == .search || kind == .reaching ? "Your Mac" : macName)).phone(compact ? .strong : .heading, ink.low)
+                Text(name ?? (!paired && (kind == .search || kind == .reaching) ? "Your Mac" : macName)).phone(compact ? .strong : .heading, ink.low)
                 HStack(spacing: 7) {
                     if moving { Spin(size: 12, color: dim) }
                     Text(status ?? defaultStatus).phone(.label, dim).multilineTextAlignment(.center)
@@ -489,6 +495,19 @@ public struct LinkPicture: View {
     private var dots: Int { compact ? 4 : 6 }
 
     @ViewBuilder private var mac: some View {
+        if paired {
+            Image(systemName: "laptopcomputer").font(.system(size: compact ? 20 : 28, weight: .medium)).foregroundStyle(.black)
+                .frame(width: macSize, height: macSize)
+                .background(Color.white, in: Circle())
+                .overlay(alignment: .bottomTrailing) {
+                    Tick(size: 12, color: .black).frame(width: 24, height: 24).background(Lamp.green, in: Circle()).offset(x: 2, y: 2)
+                }
+        } else {
+            macDisc
+        }
+    }
+
+    @ViewBuilder private var macDisc: some View {
         switch kind {
         case .search, .reaching:
             Image(systemName: "laptopcomputer").font(.system(size: compact ? 20 : 28, weight: .medium)).foregroundStyle(dim)
@@ -511,6 +530,10 @@ public struct LinkPicture: View {
     }
 
     @ViewBuilder private var way: some View {
+        if paired { dotRow(6) } else { wayOf }
+    }
+
+    @ViewBuilder private var wayOf: some View {
         switch kind {
         case .relay, .ownRelay:
             HStack(spacing: 6) {

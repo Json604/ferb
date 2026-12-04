@@ -302,6 +302,9 @@ public struct UiState: Equatable {
     public var failure: String? = nil
     public var pairReason: PairReason? = nil
     public var pairing = false
+    /// The pairing under way started from the scanner's code: the scanner stays with "Got it. Reaching your Mac" until
+    /// the codes page (the redesign's phone.scan, state Code read).
+    public var scanned = false
     public var pairError: Note? = nil
     /// The pairing gate shows "FERB runs on your Mac" first (kb PHN-829): signed in, no Mac paired yet, until "I've
     /// installed it — pair now" (a re-pairing goes straight to the pairing page).
@@ -340,6 +343,10 @@ public struct UiState: Equatable {
     /// while the app is open and unlocked. Until then a link that isn't online is connecting, never an error.
     public var linkLost = false
     public var busy: Set<String> = []
+    /// The lock page's Unlock (the redesign's phone.unlock): the system's prompt was closed, so a calm line says FERB
+    /// is still locked; and the moment it opened ("Unlocked" with its tick, before the chat rises in).
+    public var unlockCancelled = false
+    public var unlockDone = false
     public var note: Note? = nil
     /// What a sheet's own action ended with, said in the sheet where it happened instead of a toast (the redesign's
     /// phonemore.sheet.*, APP-1192), by place: "lock", "keys", "city" (This phone), "settings" (its read), "saved:<key>"
@@ -454,9 +461,27 @@ public final class AppModel {
             let dayMoved = newValue.chatDay != uiValue.chatDay
             withMutation(keyPath: \.ui) { uiValue = newValue }
             if dayMoved { rebuildPlaces() }
+            syncLiveActivity()
         }
     }
     @ObservationIgnored private var uiValue = UiState()
+    /// FERB on the lock screen and in the Dynamic Island while it works or asks (APP-1192, PH-G9); off in tests.
+    @ObservationIgnored private lazy var liveActivity: LiveActivityKeeper = {
+        let k = LiveActivityKeeper()
+        FerbActivityActions.stop = { [weak self] id in _ = await self?.stop(id).value }
+        FerbActivityActions.answer = { [weak self] id, label in
+            guard let self, let q = self.ui.questions.first(where: { $0.approvalId == id }),
+                  let c = q.choices.first(where: { $0.label == label }) else { return }
+            _ = await self.answer(id, c.input).value
+        }
+        return k
+    }()
+
+    private func syncLiveActivity() {
+        guard LiveActivityKeeper.enabled else { return }
+        liveActivity.sync(LiveActivityShown.state(running: uiValue.running, questions: uiValue.questions,
+                                                  hideChecks: prefs.hideChecksOnLockScreen, busy: uiValue.busy, bio: L.bioWord()))
+    }
     /// The chat's rows as the library lays them out (ChatModel.rows), and each entry's calendar day (epoch days, the
     /// phone's zone: the day dividers, kb PHN-627): apart from [ui], so a streamed word changes only these.
     public private(set) var rows: [ChatRow] = []
@@ -1066,6 +1091,8 @@ public final class AppModel {
             // the Mac has the code and asks its owner: the typed code's sheet gives way to the six digits
             if sheet == .typeCode && (l.phase == .pairingWaitForMac || l.paired) { sheet = nil }
         }
+        // the lock page shown again later starts plain (its "Unlocked" moment was the last opening's)
+        if gate == .locked && ui.gate != .locked && !ui.busy.contains("unlock") { ui.unlockDone = false; ui.unlockCancelled = false }
         ui.gate = gate
         ui.pairReason = reason
         ui.macFirst = gate == .pair && reason == nil && !pairChosen && !ui.pairing
@@ -1267,8 +1294,10 @@ public final class AppModel {
         alertLapse?.cancel()
         guard let id else { return }
         let wait = alertDelay
+        // a long alert stays long enough to be read (phonechat.toasts)
+        let seconds = AlertToast.seconds(for: ui.alert?.text ?? "")
         alertLapse = Task { [weak self] in
-            await wait(AlertToast.seconds)
+            await wait(seconds)
             guard !Task.isCancelled, let self, self.lapsing == id else { return }
             self.dismissAlert(id)
         }
@@ -1379,6 +1408,8 @@ public final class AppModel {
         busy("unlock") { [self] in
             guard let p = prompts else { return }
             _ = session.takePrompt() // the owner's tap takes the due prompt too: after its cancel nothing asks by itself
+            ui.unlockCancelled = false
+            ui.unlockDone = false
             if auto && !windowReady { session.promptAgain(); AppLog.i("unlock: screen elsewhere, prompt later"); return }
             AppLog.i("unlock started auto=\(auto)")
             let shown = Date()
@@ -1387,7 +1418,8 @@ public final class AppModel {
                 AppLog.i("prompt shown (signs the unlock statement)")
                 let sig = await Task.detached { inner.sign(payload: payload) }.value
                 AppLog.i("prompt result \(sig != nil ? "passed" : "cancelled") after \(ms(since: shown)) ms")
-                guard let sig else { return }
+                guard let sig else { ui.unlockCancelled = true; return }
+                await unlockedMoment()
                 openApp()
                 AppLog.i("local unlock done; the statement waits for the link")
                 statement = UnlockStatement(payload: payload, sig: sig, signedAt: steady())
@@ -1397,7 +1429,9 @@ public final class AppModel {
             AppLog.i("prompt shown (alone)")
             let passed = await p.local()
             AppLog.i("prompt result \(passed ? "passed" : "cancelled") after \(ms(since: shown)) ms")
+            if !passed { ui.unlockCancelled = true }
             if passed {
+                await unlockedMoment()
                 openApp()
                 _ = await api.unlocked()
                 AppLog.i("local unlock done")
@@ -1415,6 +1449,15 @@ public final class AppModel {
     @ObservationIgnored private var statementExpired = false
 
     private func ms(since d: Date) -> Int { Int(Date().timeIntervalSince(d) * 1000) }
+
+    /// How long the lock page says "Unlocked" before the chat rises in (the redesign's phone.unlock: 0.4 s).
+    nonisolated(unsafe) public static var unlockedHold: Duration = .milliseconds(400)
+
+    /// The prompt passed: the lock page's button says "Unlocked" with its tick for a moment, then the app opens.
+    private func unlockedMoment() async {
+        ui.unlockDone = true
+        if Self.unlockedHold > .zero { try? await Task.sleep(for: Self.unlockedHold) }
+    }
 
     /// The app is open: the lock's state, the open's facts (PHN-13). `unasked`: without the prompt (PHN-846).
     private func openApp(unasked: Bool = false) {
@@ -1707,10 +1750,11 @@ public final class AppModel {
     /// Pairs from a code (PHN-102), carrying the server's signed word of this phone's account for its own link id: the
     /// Mac's daemon pairs only a phone of its own account, before it asks the owner (PHN-828).
     @discardableResult
-    public func pair(_ code: String) -> Task<Void, Never> {
+    public func pair(_ code: String, scanned: Bool = false) -> Task<Void, Never> {
         busy("pair") { [self] in
             let text = code.trimmingCharacters(in: .whitespacesAndNewlines)
             if text.isEmpty { return }
+            ui.scanned = scanned
             ui.pairing = true
             ui.pairError = nil
             ui.pairErrorCode = nil

@@ -110,6 +110,9 @@ public enum FerbMotion {
     /// A press at touch-down and its release: the same curve over 220 ms and 550 ms (PairIt's GlassUI.pressFeedback).
     public static let pressDown = Spring(response: 0.110584, damping: 0.6)
     public static let pressUp = Spring(response: 0.276460, damping: 0.6)
+    /// The lab's own press (FerbKit Motion.press, tokens.json `motion.press`): sinking and coming back, 0.16 s, no
+    /// bounce. Every press of the phone's (PressStyle) uses it (kb APP-1192 over PHN-620).
+    public static let press: Animation = .spring(duration: 0.16, bounce: 0)
     /// A sheet up from below and back down (the lab's panel: 0.30 s, bounce 0.08, interruptible).
     public static let sheet = Spring(response: 0.30, damping: 0.92)
 

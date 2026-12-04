@@ -357,7 +357,8 @@ public enum Present {
         switch c.kindOf {
         case "reminder":
             return .reminder(timer: c.kind == "timer", title: c.title ?? "Scheduled reminder", words: words,
-                             due: time(c.due).map { "Due " + day($0) + ", " + clock($0) }, repeats: c.repeatRule != nil, countdown: countdown(c))
+                             due: time(c.due).map { "Due " + day($0) + ", " + clock($0) }, repeats: c.repeatRule != nil, countdown: countdown(c),
+                             at: time(c.due))
         case "event":
             let timer = c.kind == "timer"
             let symbol = timer ? "timer" : c.kind == "reminder" ? "alarm" : "calendar"
@@ -370,7 +371,7 @@ public enum Present {
             let rule = c.repeatRule.map { cap($0) + (c.watch.map { ", " + $0 } ?? "") } ?? c.watch.map(cap)
             let w = time(c.when)
             return .event(meta: meta, symbol: symbol, what: c.what ?? "", day: w.map { day($0) }, time: w.map(clock), repeats: c.repeatRule != nil,
-                          rule: rule, changes: changes, countdown: countdown(c))
+                          rule: rule, changes: changes, countdown: countdown(c), at: w)
         case "note":
             let meta = ["proposed": "Saved in my words · waits for your Keep", "corrected": "Remembered · corrected", "forgotten": "Forgotten"][c.state ?? ""] ?? "Remembered"
             return .note(meta: meta, text: c.text ?? "", forgotten: c.state == "forgotten")
