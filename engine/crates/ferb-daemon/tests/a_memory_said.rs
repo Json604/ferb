@@ -7,7 +7,7 @@ mod a_support;
 
 use a_support::{Daemon, Raw, Seq};
 use ferb_clock::clock::FakeClock;
-use ferb_daemon::areas_a::remember;
+use ferb_daemon::areas_a::{memory_import, remember};
 use serde_json::{json, Value};
 
 async fn call(d: &Daemon, method: &str, params: Value) -> Value {
@@ -144,4 +144,72 @@ async fn the_memory_page_reads_what_he_said_and_the_last_request_that_had_the_me
         "{row}"
     );
     d.close().await;
+}
+
+// decision: MEM-493
+#[tokio::test]
+async fn an_imported_line_says_when_it_came_in_and_the_review_which_assistant_it_is_all_from() {
+    // MEM-478: the import is paused in the shipped program; its own tests drive it as if resumed
+    memory_import::unpause_for_tests();
+    let tmp = tempfile::tempdir().unwrap();
+    let d = Daemon::start(tmp.path(), "01", "id", FakeClock::new(None), Seq::new("id")).await;
+    let (item, day): (String, String) = d
+        .on(|st| {
+            Box::pin(async move {
+                let said = ferb_clock::py::plus_us(&st.now(), -45 * 86_400_000_000).unwrap();
+                let day = ferb_clock::py::iso(&said)[..10].to_owned();
+                let entry = st
+                    .journal(
+                        ferb_learning::import_job::SOURCE_KIND,
+                        json!({"run": "r1"}),
+                        None,
+                    )
+                    .unwrap();
+                let item = st
+                    .memory
+                    .save(
+                        "fact",
+                        "owner",
+                        "recurring_rent",
+                        "The owner pays rent every month",
+                        "inferred",
+                        &[("journal".into(), entry.id)],
+                        0.6,
+                        &[],
+                        "imported from ChatGPT",
+                        Some(false),
+                    )
+                    .unwrap()
+                    .item;
+                let row = json!({"you": "You pay rent every month", "offer": "Offer to help with recurring_rent",
+                    "said": day, "first_said": day, "days": 1, "sources": ["chatgpt"], "ended": false, "until": "",
+                    "review_on": "", "use": "repeat", "holds_up": false, "from": ["c1", "c2", "c3"]});
+                st.store
+                    .exec(
+                        "INSERT INTO memory_import_lines (id, item_id, kind, subject, key, data_json, created_at, \
+                         updated_at) VALUES ('l1', ?, 'fact', 'owner', 'recurring_rent', ?, ?, ?)",
+                        ferb_learning::sql![
+                            item.id,
+                            row.to_string(),
+                            "2025-12-20T08:00:00+00:00",
+                            "2025-12-20T08:00:00+00:00"
+                        ],
+                    )
+                    .unwrap();
+                memory_import::ask_offers(&st);
+                (item.id, day)
+            })
+        })
+        .await;
+    let lines = call(&d, "memory.import.lines", json!({})).await;
+    let row = &lines["result"]["lines"][0];
+    assert_eq!(row["item_id"], json!(item), "{lines}");
+    assert_eq!(row["brought_at"], "2025-12-20T08:00:00+00:00");
+    assert_eq!(row["said_at"], json!(day));
+    let review = call(&d, "memory.review", json!({})).await;
+    let review = &review["result"];
+    assert_eq!(review["source"], "chatgpt", "{review}");
+    assert_eq!(review["all"][0]["label"], "Keep 1");
+    assert_eq!(review["all"][1]["label"], "Keep none");
+    assert_eq!(review["parts"][0]["groups"][0]["items"][0]["chats"], 3);
 }

@@ -901,6 +901,8 @@ pub struct Turn {
     pub acknowledged: String,
     pub said_first: String,
     pub said_first_cards: Vec<Value>,
+    /// ORCH-820: code's "Picking up …" line of a continue that carries an ended task on, for that task's plan event.
+    pub picking_up: String,
     pub decided: Option<f64>,
     /// ORCH-732: when this turn's intake began (its `planner.prepare` span's start, the injected monotonic clock).
     pub intake_at: Option<f64>,
@@ -1066,6 +1068,8 @@ pub struct TreeState {
     pub side_cards: Vec<Value>,
     pub said_first: String,
     pub said_first_cards: Vec<Value>,
+    /// ORCH-820: the turn's `picking_up`, told once as the plan event's own member.
+    pub picking_up: String,
     pub start_block: Option<ContextBlock>,
     pub start_image: Option<ModelImage>,
     pub planner_reads: bool,

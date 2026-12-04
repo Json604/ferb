@@ -711,6 +711,10 @@ impl ChatProjector {
         if !said.is_empty() {
             turn.plan.text = Some(said);
         }
+        // decision: ORCH-820
+        if let Some(picking) = words(details, "picking_up") {
+            turn.plan.picking_up = Some(picking);
+        }
         if details.get("name").is_some() || details.get("goal").is_some() {
             turn.plan.name = text(details, "name");
             turn.plan.goal = text(details, "goal");

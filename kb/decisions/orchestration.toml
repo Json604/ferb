@@ -3581,3 +3581,13 @@ rule = "For APP-1192. A `schedules.list` row adds `fix` when the schedule's late
 why = "The lab's failing schedule row has a button for what to do (WN-G23)."
 paths = ["engine/crates/ferb-daemon/src/areas_a/schedules.rs"]
 evidence = "None yet: no test lists a schedule with a failed run (T-1376)."
+
+[ORCH-820]
+title = "A plan that carries an ended task on says so in picking_up, apart from the plan's words"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192 (RQ-G23); refines APP-1158. The plan event of a continue that carries an ended task on adds `picking_up` (\"Picking up “<title>” from <day>.\", no day for a task of today); the sentence is no longer the first of the event's `text` and `receipts`. The plan entry's body keeps it (`picking_up`, absent when there is none, so older bodies read the same). It is still journaled as the turn's reply. A client that doesn't read the member doesn't show the sentence."
+why = "The lab draws it as a grey line before the request's card, not as the plan's first words."
+paths = ["engine/crates/ferb-supervisor/src/flow/control.rs", "engine/crates/ferb-supervisor/src/flow/tree.rs", "engine/crates/ferb-supervisor/src/flow/entries.rs", "engine/crates/ferb-core/src/chat_entry.rs"]
+evidence = "ferb-supervisor tests/waiting_ends.rs, tests/chat_entries.rs."

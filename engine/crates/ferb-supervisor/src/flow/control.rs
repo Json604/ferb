@@ -1453,18 +1453,13 @@ impl Inner {
         }
         self.reopen_noes(&tid, turn);
         if control.action == "continue" {
-            // decision: APP-1158 — code says it carries the task on, once, as a stop's word is said (then_start):
-            // recorded as this turn's reply and said first in the task's plan event
+            // decision: APP-1158 — code says it carries the task on, once: recorded as this turn's reply.
+            // decision: ORCH-820 — and told as the task's plan event's own `picking_up`, not among the plan's words
             let said = self.picking_up(&tid, &prior_spec);
             let ferb = origin_set(&[origin::FERB]);
             self.record_reply(turn, "reply", &said, &ferb, "", None)
                 .await;
-            let mut t = turn.lock().unwrap();
-            t.said_first = [t.said_first.clone(), said]
-                .into_iter()
-                .filter(|p| !p.is_empty())
-                .collect::<Vec<_>>()
-                .join("\n\n");
+            turn.lock().unwrap().picking_up = said;
         }
         let prior_task = self.continuity(|c| c.prior_of(&tid)).ok().flatten();
         self.start_with(

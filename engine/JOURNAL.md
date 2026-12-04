@@ -20486,3 +20486,44 @@ ORCH-819 have no focused test (T-1376): the running row is checked only by the f
 card's `part` and a schedule's `fix` only compile. A carry-on of a request that ended `done_with_gaps` is the same
 path but was not driven. The questions waiting at a stop are not counted. Carrying on is offered by status alone: a
 request stopped days ago whose pages have changed is carried on as it was planned.
+
+## 2026-12-04 · 373 · The review's words as the lab has them, imported lines' dates, the import card says FERB, `picking_up` (APP-1192; MEM-493, MEM-494, ORCH-820)
+
+Fourth engine piece for APP-1192 (agent e1). No model call, no new method, table or migration; nothing a model
+receives changes except the review card's question, which the planner reads as the open question's words.
+
+- **The review's words (MEM-493).** `import_review.rs`: `memory.review`'s `all` is "Keep N" (N = `count`, filled by
+  the engine so a client that shows `all[0].label` as it is needs no change) and "Keep none", `some` is "Keep {n}";
+  the card's question (`ASK_TITLE`) is "Keep these about you?". `APPROVE_ALL`, `APPROVE_SOME`, `DECLINE_ALL` are
+  gone. The per-part buttons (Approve / Decline, Yes to all …) are unchanged: the lab's flat list doesn't draw them.
+  New: `source` (the one assistant every listed line came in from; absent with FERB's own facts among them or two
+  assistants) and an imported item's `chats` (its `from` count while under the 12 a line keeps).
+- **Imported lines' dates (MEM-493).** `memory.import.lines` rows add `brought_at` (`memory_import_lines.created_at`,
+  read by `ImportJob::brought`) and `said_at` (the line's `said` day).
+- **The import card says FERB (MEM-494).** `import_live.rs`: "… FERB goes back to it/them next time.", "Putting
+  together what FERB found", "Many things come up more than once, so FERB joins them up."
+- **`picking_up` (ORCH-820).** `control.rs` no longer joins "Picking up “…”" into `said_first`: the turn keeps it
+  (`Turn.picking_up`), `tree.rs` hands it to the tree at the start and `said_first()` adds it to the plan event as
+  `picking_up`. `ChatProjector::show_plan` keeps it on the plan entry (`PlanBody.picking_up`, skipped when none, so
+  no stored body and no golden changes). It is still journaled as the turn's reply.
+
+**MEM-485 and MEM-488** keep their status: only their button words are replaced (APP-1192 through MEM-493); the
+day's one review, the five and the note hold, so the records are not marked superseded.
+
+**New words** (in the ledger for the owner): "Keep N", "Keep none" and "Keep these about you?" are the lab's. Not
+the lab's own: "FERB goes back to it next time." / "… them next time.", "Putting together what FERB found", "Many
+things come up more than once, so FERB joins them up." (the lab's Mac card says "Placing what it learned" for that
+stage and its phone screens still say "what I found").
+
+**Not built, on purpose.** The lab's "Only what is ticked is kept." and "Kept 3 things. The other 2 are forgotten."
+are not what FERB does: an unticked always-on suggestion is declined but stays remembered (MEM-481, MEM-488). The
+engine sends neither sentence and its behaviour is unchanged; whether unticked should mean forgotten is the
+owner's. The chat message of an import that didn't finish keeps "I" (it is FERB speaking in the chat).
+
+**Tests.** ferb-learning `review_dates.rs` (the counted button, `source` with and without FERB's own fact,
+`brought`), `import_live.rs`, `import_profile.rs`; ferb-daemon `a_memory_said.rs` (the two RPCs on an invented
+imported line), `a_memory_daily_review.rs`, `a_memory_flow.rs`, `a_memory_live.rs`; ferb-supervisor
+`waiting_ends.rs` (the plan frame's `picking_up`, absent from `text` and `receipts`), `chat_entries.rs` (the entry).
+**Unverified.** Nothing live. No client reads `picking_up` on `rust` yet (the Mac's reader is in the `request`
+agent's worktree; the phones have none): until they do, the sentence is not shown. ferb-mobile's own review test
+still spells the old labels in its invented reply (e3's crate).

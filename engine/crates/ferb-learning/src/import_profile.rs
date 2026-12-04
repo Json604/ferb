@@ -338,6 +338,18 @@ impl ImportJob<'_> {
         Ok(out)
     }
 
+    /// decision: MEM-493 — when each line was brought in: line id → the time its row was first written.
+    pub fn brought(&self) -> Result<HashMap<String, String>> {
+        let mut out = HashMap::new();
+        for r in self
+            .store
+            .query("SELECT id, created_at FROM memory_import_lines", sql![])?
+        {
+            out.insert(r.s("id"), r.s("created_at"));
+        }
+        Ok(out)
+    }
+
     /// The line's current words and origin from its memory item, and what the owner did to it.
     fn refresh(&self, line: &mut Line) -> Result<()> {
         let current: Option<Item> = self
