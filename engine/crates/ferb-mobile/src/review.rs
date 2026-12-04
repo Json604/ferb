@@ -28,6 +28,9 @@ pub struct ReviewItem {
     pub text: String,
     pub note: String,
     pub answers: Vec<ReviewButton>,
+    /// PHN-878 (MEM-493): an imported line's count of that assistant's chats it rests on ("From 4 chats"); none at 12
+    /// or more and for FERB's own facts.
+    pub chats: Option<u32>,
 }
 
 impl ReviewItem {
@@ -79,6 +82,9 @@ pub struct MemoryReview {
     pub all: Vec<ReviewButton>,
     pub some: String,
     pub hint: String,
+    /// PHN-878 (MEM-493): the one assistant every listed line came in from ("chatgpt"); none when FERB's own facts are
+    /// among them or two assistants are.
+    pub source: Option<String>,
 }
 
 fn text(v: &Value, k: &str) -> String {
@@ -117,6 +123,7 @@ impl MemoryReview {
                         text: text(i, "text"),
                         note: text(i, "note"),
                         answers: list(i, "answers", button),
+                        chats: i.get("chats").and_then(Value::as_u64).map(|n| n as u32),
                     }),
                     all: list(g, "all", button),
                 }),
@@ -127,6 +134,11 @@ impl MemoryReview {
             all: list(v, "all", button),
             some: text(v, "some"),
             hint: text(v, "hint"),
+            source: v
+                .get("source")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
         }
     }
 
