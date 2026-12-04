@@ -21029,7 +21029,63 @@ browser call is not driven by any test (no test makes a running request reach a 
 own tests (crates outside the workspace) were not run here; they read the class table through ferb-rpc. The phones
 do not read `undo` or the new calls yet (e3).
 
-## 2026-12-05 · 387 · A day of History says how each request stands; who stopped it read rightly (APP-1192, T-1373, NC-G16; ORCH-828, ORCH-829)
+## 2026-12-05 · 387 · The clean-up says each step's count as it goes (STORE-433)
+
+For the redesign's Data › Clean up, where each kind counts down (APP-1192, ST-G45); an agent's ruling.
+
+- **The count.** `ferb-store` `cleanup::apply` takes one more callback, `Run.progress`, told a `Progress {step, table,
+  done, total}`: `step` is the index of the step in the plan's `steps` (the order the owner's OK approved, so the
+  same index as in the preview he saw), `done` the rows this run removed in it so far, `total` the rows the plan read
+  at the start of this run counted for it. A batched step (each emptied table, `trail.relevance`, the rollups'
+  changes and nodes) tells 0 and then its running sum after every batch of 5,000; the cards' source rows tell 0 and
+  their sum when the learning store's one prune returns; the rollups' source rows (removed by the nodes' cascade)
+  and a dropped table tell once, when done. A step the plan does not hold tells nothing. The compaction tells
+  nothing: SQLite's copy reports no fraction.
+- **The lines.** `ferbd` `cleanup_cards::apply` says each count as one JSON line,
+  `{"step": 2, "table": "decisions", "done": 5000, "total": 48210}`, among the lines the run already says.
+- **Live.** `ferb-device` `run_cleanup` printed what the run said only after it had ended (it collected the lines);
+  it now prints and flushes each as it is said. The bytes of a run that says the same lines are the same.
+- The result line is still the last JSON line of the output. FERB.app shows the last line as its words while the run
+  goes (`SettingsData.swift:582`), so it must skip a line that has `step` before a build is shown.
+
+**Differences from Python.** The JSON count lines are new (Python printed none); the recorded device scenarios
+(`ferb-device` `cli_fixtures.rs`) use a stand-in store that says nothing, so they replay as recorded.
+
+**Unverified.** The lines arriving one by one through FERB.app's runner (a pipe; each line is flushed); a large
+real store; a stopped run's counts beyond the tests; nothing live.
+
+**Lint, before this landing.** `./gate.sh portable` passes. `./gate.sh lint`: the phone crates pass; the workspace's
+clippy stops at `ferb-supervisor` `src/flow/control.rs:609` (a needless borrow, journal 369's line, not this
+entry's: reported to the coordinator, and fixed on `rust` in 8cac3cda before this landed). Each crate this agent touched was linted on its own and passes; one line of
+journal 376's was wrong and is fixed here (`ferbd` `areas_c/links.rs`: an `.into_iter()` clippy refuses, no change
+in behaviour).
+
+## 2026-12-05 · 388 · The phones' data for the redesign, seventh part: a card's Undo and Put it back, a worker's booking as the thing (APP-1192, PHN-889, PHN-890)
+
+**Why.** e1's 1147676e (ORCH-825) gives each result card FERB can take back an `undo {id, state}` and the calls
+`results.undos`, `results.undo`, `results.put_back`; ORCH-827 counts a worker's `booking` card as the request's
+booking; ORCH-826 adds `request_id` to `task.site`. This part hands them to the phone apps (contract:
+`~/Desktop/ferb-play-lab/contract/e3.md`).
+
+- **Undo and Put it back (PHN-890).** `ResultCard.undo` (`CardUndo {id, state}`); `Mobile::undos(ids)` (plain; one
+  `UndoState` per id in order, an id the Mac doesn't know `gone` with no `why`), `undo(id)` and `put_back(id)`
+  (signed, as the Mac's phone classes say). The batch 2 stand-ins (`cancel_reminder`, `cancel_schedule`,
+  `retract_memory`) stay; the apps' Undo moves to `undo`, so Put it back works, and `retract_memory` stays the Memory
+  page's Forget. The `result.undo` event is not carried: the phone's link carries the chat's watch and the status,
+  not the bus, so a phone asks `undos` when the card is drawn (as the contract says for files anyway).
+- **A worker's booking is the thing (PHN-889, ORCH-827).** `thing::of` reads a `booking` card as the booking (its
+  `when`, or ""), before a send, as history.rs does. A booking card is now always kept (journal 381 dropped one with
+  no place and no time; the Mac counts every one).
+- **`task.site`'s `request_id` (ORCH-826):** the phones keep filing sites by task (PHN-884); the comment now says why.
+- **`cancelled_at` (DMN-626):** not carried: no phone reads `timers.states` or `timer.changed`, and no phone ledger
+  row draws "Cancelled at".
+
+**Tests.** ferb-mobile `remote.rs` (a card's Undo, `undos` in order with an unknown id gone, Undo and Put it back
+signed, a gone Undo), `things.rs` (a worker's booking is the thing, with and without its time, before a send).
+
+**Unverified.** No phone app reads these yet; not against a real Mac.
+
+## 2026-12-05 · 389 · A day of History says how each request stands; who stopped it read rightly (APP-1192, T-1373, NC-G16; ORCH-828, ORCH-829)
 
 **Why.** The redesign's past day lists what was left open first, each with one verb: a question never answered
 ("Answer"), a request the owner stopped ("Do the rest"), one that failed ("Try again"). A row of `tasks.list {day}`

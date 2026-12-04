@@ -387,6 +387,19 @@ pub struct Run<'a> {
     pub say: &'a dyn Fn(&str),
     /// The free bytes of a folder's volume (`disk_free`).
     pub free: &'a dyn Fn(&Path) -> std::io::Result<u64>,
+    /// STORE-433: told a step's count as it goes (after every batch of a batched step, once at the end of the others).
+    pub progress: &'a dyn Fn(&Progress<'_>),
+}
+
+/// STORE-433: how far one step of the plan is. `step` is the index of the step in the plan's `steps` (the same
+/// order the owner's OK approved), `table` that step's table, `done` the rows this run removed in it so far and
+/// `total` the rows the plan read at the start of this run counted for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Progress<'a> {
+    pub step: usize,
+    pub table: &'a str,
+    pub done: i64,
+    pub total: i64,
 }
 
 struct Removed(Map<String, Value>);
@@ -406,13 +419,16 @@ fn batches(
     stop: &dyn Fn() -> bool,
     label: &str,
     sql: &str,
+    told: &dyn Fn(i64),
 ) -> Result<bool> {
+    told(0);
     loop {
         if stop() {
             return Ok(false);
         }
         let n = in_transaction(conn, || Ok(conn.execute(sql, [])?))?;
         removed.add(label, n as i64);
+        told(removed.0.get(label).and_then(Value::as_i64).unwrap_or(0));
         if n < BATCH {
             return Ok(true);
         }
@@ -454,6 +470,30 @@ pub fn apply(
     let mut removed = Removed(Map::new());
     let mut dropped: Vec<String> = Vec::new();
     let (stop, say) = (run.stop, run.say);
+    // STORE-433: the plan's step a count is for (its index and the rows the plan counted); None when the plan has no
+    // such step, and then nothing is told
+    let step_of = |table: &str, what: &str, dropped: bool| -> Option<(usize, i64)> {
+        now["steps"]
+            .as_array()?
+            .iter()
+            .enumerate()
+            .find(|(_, s)| {
+                s["table"] == table
+                    && s["what"].as_str().is_some_and(|w| w.starts_with(what))
+                    && is(s, "drop") == dropped
+            })
+            .map(|(i, s)| (i, s["rows"].as_i64().unwrap_or(0)))
+    };
+    let tell = |at: Option<(usize, i64)>, table: &str, done: i64| {
+        if let Some((step, total)) = at {
+            (run.progress)(&Progress {
+                step,
+                table,
+                done,
+                total,
+            });
+        }
+    };
 
     let steps = |removed: &mut Removed, dropped: &mut Vec<String>| -> Result<bool> {
         let card_plan = &now["cards"];
@@ -464,10 +504,17 @@ pub fn apply(
                 "Pruning the source rows of {} episode card versions\u{2026}",
                 drop.len()
             ));
+            let at = step_of("learning_sources", "episode cards'", false);
+            tell(at, "learning_sources", 0);
             let counts = cards.prune_card_sources(conn, stop, card_plan)?;
             removed.0.insert(
                 "learning_sources (cards)".to_owned(),
                 counts.get("rows").cloned().unwrap_or(json!(0)),
+            );
+            tell(
+                at,
+                "learning_sources",
+                counts.get("rows").and_then(Value::as_i64).unwrap_or(0),
             );
             if is(&counts, "stopped") {
                 return Ok(false);
@@ -478,7 +525,10 @@ pub fn apply(
             let sql = format!(
                 "DELETE FROM {table} WHERE rowid IN (SELECT rowid FROM {table} LIMIT {BATCH})"
             );
-            if !batches(conn, removed, stop, table, &sql)? {
+            let at = step_of(table, "", false);
+            if !batches(conn, removed, stop, table, &sql, &|done| {
+                tell(at, table, done)
+            })? {
                 return Ok(false);
             }
         }
@@ -486,7 +536,10 @@ pub fn apply(
             "UPDATE trail SET relevance = NULL WHERE rowid IN (SELECT rowid FROM trail \
              WHERE relevance IS NOT NULL LIMIT {BATCH})"
         );
-        if !batches(conn, removed, stop, "trail.relevance", &sql)? {
+        let at = step_of("trail.relevance", "", false);
+        if !batches(conn, removed, stop, "trail.relevance", &sql, &|done| {
+            tell(at, "trail.relevance", done)
+        })? {
             return Ok(false);
         }
         say("Removing the old rollup nodes\u{2026}");
@@ -495,7 +548,15 @@ pub fn apply(
             "DELETE FROM learning_changes WHERE rowid IN (SELECT rowid FROM \
              learning_changes WHERE node_id IN ({rollups}) LIMIT {BATCH})"
         );
-        if !batches(conn, removed, stop, "learning_changes (rollups)", &sql)? {
+        let at = step_of("learning_changes", "", false);
+        if !batches(
+            conn,
+            removed,
+            stop,
+            "learning_changes (rollups)",
+            &sql,
+            &|done| tell(at, "learning_changes", done),
+        )? {
             return Ok(false);
         }
         let before = count(conn, "SELECT COUNT(*) FROM learning_sources", [])?;
@@ -503,13 +564,26 @@ pub fn apply(
             "DELETE FROM learning_nodes WHERE rowid IN (SELECT rowid FROM \
              learning_nodes WHERE made_by = '{ROLLUP_MAKER}' LIMIT {BATCH})"
         );
-        if !batches(conn, removed, stop, "learning_nodes (rollups)", &sql)? {
+        let at = step_of("learning_nodes", "", false);
+        if !batches(
+            conn,
+            removed,
+            stop,
+            "learning_nodes (rollups)",
+            &sql,
+            &|done| tell(at, "learning_nodes", done),
+        )? {
             return Ok(false);
         }
         let after = count(conn, "SELECT COUNT(*) FROM learning_sources", [])?;
         removed.0.insert(
             "learning_sources (rollups)".to_owned(),
             json!(before - after),
+        );
+        tell(
+            step_of("learning_sources", "the rollups'", false),
+            "learning_sources",
+            before - after,
         );
         for step in now["steps"].as_array().into_iter().flatten() {
             if !is(step, "drop") {
@@ -527,6 +601,7 @@ pub fn apply(
             })?;
             removed.0.insert(table.to_owned(), json!(rows));
             dropped.push(table.to_owned());
+            tell(step_of(table, "", true), table, rows);
         }
         Ok(true)
     };

@@ -50,8 +50,9 @@ extension NotchModel {
     func receiveTimerChange(_ data: [String: Any]) {
         guard let id = data["timer_id"] as? String, !id.isEmpty, ["timer", "reminder"].contains(data["kind"] as? String),
               let state = TimerRecord.State(rawValue: data["state"] as? String ?? "") else { return }
-        let record = TimerRecord(state: state, repeatedBy: timerRecords[id]?.repeatedBy,
-                                 cancelledAt: TimerRecord.time(data["cancelled_at"]) ?? timerRecords[id]?.cancelledAt)
+        // a timer put back (e1 5) is pending again and has no cancel time any more
+        let cancelledAt = state == .cancelled ? TimerRecord.time(data["cancelled_at"]) ?? timerRecords[id]?.cancelledAt : nil
+        let record = TimerRecord(state: state, repeatedBy: timerRecords[id]?.repeatedBy, cancelledAt: cancelledAt)
         if timerRecords[id] != record { timerRecords[id] = record }
         if let original = data["repeat_of"] as? String, !original.isEmpty {
             timerRecords[original] = TimerRecord(state: .fired, repeatedBy: id)
