@@ -245,6 +245,43 @@ pub struct TaskRow {
     /// PHN-869: the thing it came to (`tasks.list {cards: true}`'s `thing`, history.rs's rule); none from a Mac older
     /// than APP-1183.
     pub thing: Option<crate::thing::Thing>,
+    /// PHN-873: what a request not yet ended is doing now: its running step's live line (the trail's), else why it
+    /// waits; none for an ended one.
+    pub line: Option<String>,
+}
+
+/// The statuses of a request not yet ended, whose row asks for its live line.
+const LIVE_STATUSES: [&str; 7] = [
+    "running",
+    "queued",
+    "planning",
+    "verifying",
+    "waiting",
+    "needs_user",
+    "paused",
+];
+
+fn task_row(r: &Value) -> TaskRow {
+    TaskRow {
+        task_id: text(&r["task_id"]),
+        name: text(&r["name"]),
+        goal: text(&r["goal"]),
+        status: text(&r["status"]),
+        created_at: opt(&r["created_at"]),
+        updated_at: opt(&r["updated_at"]),
+        answer: text(&r["answer"]),
+        steps_done: r["steps"]["done"].as_u64().map(|n| n as u32),
+        steps_total: r["steps"]["total"].as_u64().map(|n| n as u32),
+        sites: r["sites"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect(),
+        thing: crate::thing::read(&r["thing"]),
+        line: None,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1065,34 +1102,127 @@ impl Mobile {
             params["before"] = json!(b);
         }
         let v = Shared::call(&t, "tasks.list", params)?;
-        Ok(TaskPage {
-            tasks: v["tasks"]
-                .as_array()
-                .map(Vec::as_slice)
-                .unwrap_or(&[])
-                .iter()
-                .map(|r| TaskRow {
-                    task_id: text(&r["task_id"]),
-                    name: text(&r["name"]),
-                    goal: text(&r["goal"]),
-                    status: text(&r["status"]),
-                    created_at: opt(&r["created_at"]),
-                    updated_at: opt(&r["updated_at"]),
-                    answer: text(&r["answer"]),
-                    steps_done: r["steps"]["done"].as_u64().map(|n| n as u32),
-                    steps_total: r["steps"]["total"].as_u64().map(|n| n as u32),
-                    sites: r["sites"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Value::as_str)
-                        .map(str::to_string)
-                        .collect(),
-                    thing: crate::thing::read(&r["thing"]),
-                })
-                .collect(),
+        Ok(self.page_of(&t, &v))
+    }
+
+    /// The rows of a `tasks.list` answer; a request not yet ended gets its live line from its own row (one more call
+    /// each; a refusal leaves the line out).
+    fn page_of(&self, t: &Arc<dyn Transport>, v: &Value) -> TaskPage {
+        let tasks = v["tasks"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+            .iter()
+            .map(|r| {
+                let mut row = task_row(r);
+                if LIVE_STATUSES.contains(&row.status.as_str()) {
+                    row.line = Self::request_on(t, &row.task_id, true)
+                        .ok()
+                        .and_then(|p| p.live_line());
+                }
+                row
+            })
+            .collect();
+        TaskPage {
+            tasks,
             more: v["more"].as_bool().unwrap_or(false),
-        })
+        }
+    }
+
+    /// PHN-873: one day of History (`tasks.list {day}`, ORCH-813): the requests whose chat began that day
+    /// (`YYYY-MM-DD`, the Mac's day), in the order asked, with their sites and things. Needs the unlock.
+    pub fn tasks_on(&self, day: &str) -> MobileResult<TaskPage> {
+        let t = self.shared.transport_online()?;
+        let v = Shared::call(&t, "tasks.list", json!({"day": day, "cards": true}))?;
+        Ok(self.page_of(&t, &v))
+    }
+
+    /// PHN-873: one request read whole (`tasks.list {task_id, trail}`, ORCH-808, ORCH-811): his words, its parts,
+    /// cards, fix, who stopped it, why it waits and, with `trail`, its trail and sites. Needs the unlock. A request
+    /// the Mac doesn't have is a refusal.
+    pub fn request(&self, task_id: &str, trail: bool) -> MobileResult<crate::request::RequestPage> {
+        let t = self.shared.transport_online()?;
+        Self::request_on(&t, task_id, trail)
+    }
+
+    fn request_on(
+        t: &Arc<dyn Transport>,
+        task_id: &str,
+        trail: bool,
+    ) -> MobileResult<crate::request::RequestPage> {
+        let mut params = json!({"task_id": task_id});
+        if trail {
+            params["trail"] = json!(true);
+        }
+        let v = Shared::call(t, "tasks.list", params)?;
+        let r = v["tasks"]
+            .as_array()
+            .and_then(|a| a.first())
+            .ok_or_else(|| MobileError::new(ErrorCode::Refused, "FERB has no such request."))?;
+        Ok(crate::request::RequestPage::read(r, task_row(r)))
+    }
+
+    // ---- Undo on a result's card (PHN-873: the Mac's existing calls, e1's contract section 5) --------------------
+
+    /// Takes back a reminder or timer FERB set (`reminders.cancel`, plain). A refusal (it already went off) means the
+    /// card shows no Undo.
+    pub fn cancel_reminder(&self, id: &str) -> MobileResult<()> {
+        let t = self.shared.transport_online()?;
+        Shared::call(&t, "reminders.cancel", json!({"id": id}))?;
+        Ok(())
+    }
+
+    /// Takes back a schedule FERB set (`schedules.change {action: cancel}`, sensitive: signed by `signer`). Returns
+    /// the Mac's words.
+    pub fn cancel_schedule(&self, id: &str, signer: Arc<dyn Signer>) -> MobileResult<String> {
+        let t = self.shared.transport_online()?;
+        let v = Shared::call_signed(
+            &t,
+            "schedules.change",
+            json!({"id": id, "action": "cancel"}),
+            Some(&signer),
+        )?;
+        Ok(text(&v["text"]))
+    }
+
+    /// Stops FERB keeping a memory (`memory.retract`, sensitive): the note card's Undo. There is no way back.
+    pub fn retract_memory(&self, id: &str, signer: Arc<dyn Signer>) -> MobileResult<()> {
+        let t = self.shared.transport_online()?;
+        Shared::call_signed(&t, "memory.retract", json!({"id": id}), Some(&signer))?;
+        Ok(())
+    }
+
+    /// Changes what FERB keeps (`memory.edit {id, content}`, sensitive).
+    pub fn edit_memory(
+        &self,
+        id: &str,
+        content: &str,
+        signer: Arc<dyn Signer>,
+    ) -> MobileResult<()> {
+        let t = self.shared.transport_online()?;
+        Shared::call_signed(
+            &t,
+            "memory.edit",
+            json!({"id": id, "content": content}),
+            Some(&signer),
+        )?;
+        Ok(())
+    }
+
+    /// Forgets a memory (`memory.forget`, sensitive): without `confirm`, what would go and what stays; with it, gone.
+    pub fn forget_memory(
+        &self,
+        id: &str,
+        confirm: bool,
+        signer: Arc<dyn Signer>,
+    ) -> MobileResult<crate::request::MemoryForget> {
+        let t = self.shared.transport_online()?;
+        let mut params = json!({"id": id});
+        if confirm {
+            params["confirm"] = json!(true);
+        }
+        let v = Shared::call_signed(&t, "memory.forget", params, Some(&signer))?;
+        Ok(crate::request::MemoryForget::read(&v))
     }
 
     // ---- FERB's alerts ----------------------------------------------------------------------------------------------

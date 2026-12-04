@@ -103,7 +103,7 @@ final class SetupModelsTests: XCTestCase {
         XCTAssertEqual(list.levels(for: "gpt-x"), [])                          // undocumented: Default and Other…
         XCTAssertEqual(list.levels(for: "gpt-x", keeping: "turbo"), ["turbo"])
         XCTAssertEqual(list.defaultLabel(for: "gpt-6.1-sol"), "Default (low)")
-        XCTAssertEqual(list.defaultLabel(for: "gpt-x"), "Default (the model's own)")
+        XCTAssertEqual(list.defaultLabel(for: "gpt-x"), "Default")
     }
 
     // decision: APP-882

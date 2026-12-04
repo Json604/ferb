@@ -1339,3 +1339,14 @@ rule = "For APP-1192. The note card of a memory saved from a chat adds `kept`: t
 why = "The lab marks the kept words in his own message (RQ-G24, WN-G4); the card had only FERB's wording of the memory."
 paths = ["engine/crates/ferb-daemon/src/areas_a/remember.rs"]
 evidence = "ferb-daemon tests/b_small.rs (the remember path)."
+
+[MEM-492]
+title = "memory.list {said} adds the owner's message a memory came from and the last request that had it"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192. `memory.list {said: true}` adds to a row `said` {text, at, kept?}: the owner's chat message the memory was kept from, as the journal keeps it (redacted), with `kept`, the memory's words, when its origin is owner_stated and they are found in the text; and `used` {task_id, name, at}: the newest listed request whose stored `used_memory` card (ORCH-814) names it, never a temporary chat's. Without `said` the reply is unchanged."
+why = "The lab's Memory page shows a memory inside his own words with the kept part marked, and when FERB last used it (WN-G26, WN-G27)."
+rejected = ["Storing his words on the memory item: the journal already holds the message, so a forget needs no second purge."]
+paths = ["engine/crates/ferb-daemon/src/areas_a/memory.rs"]
+evidence = "ferb-daemon tests/a_memory_said.rs."

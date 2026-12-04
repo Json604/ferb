@@ -69,29 +69,40 @@ struct AboutItselfPage: View {
         Group {
             if let about = store.about {
                 ListCard("FERB") {
-                    ForEach(about.models) { line in
-                        ListRow("Model for the \(line.name)") { RowValue(line.value) }
+                    // one row when every step runs the same model (window.about: What FERB knows about itself)
+                    if let same = AboutItselfLines.sameModel(about) {
+                        ListRow("Model for each step", AboutItselfLines.steps(about)) { RowValue(same) }
+                    } else {
+                        ForEach(about.models) { line in
+                            ListRow("Model for the \(line.name)") { RowValue(line.value) }
+                        }
                     }
                     ForEach(about.account) { line in
-                        ListRow(line.name, note: line.note.isEmpty ? nil : .plain(line.note)) { RowValue(line.value) }
+                        ListRow("FERB’s own account", line.value == "not set up" ? nil : "Used for its own sign-ups and codes") {
+                            RowValue(line.value)
+                        }
+                        .help(line.note)
                     }
                 }
                 ListCard("What FERB keeps about you, where, and for how long") {
-                    ForEach(about.records) { line in
-                        SettingsReadingRow(title: line.name.prefix(1).uppercased() + line.name.dropFirst(),
-                                           line: "\(line.value) · \(line.note)")
+                    if let kept = AboutItselfLines.kept(about) {
+                        ForEach(kept, id: \.0) { row in ListRow(row.0, row.1) }
+                    } else {
+                        ForEach(about.records) { line in
+                            SettingsReadingRow(title: line.name.prefix(1).uppercased() + line.name.dropFirst(),
+                                               line: "\(line.value) · \(line.note)")
+                        }
                     }
                 }
                 ListCard {
-                    ListRow("Your settings", "Every setting, as it is now") {
+                    ListRow("Your settings", "FERB’s and FERB.app’s own, as FERB reads them now") {
                         RowValue("\(about.settings.count + about.appSettings.count)")
                     }
                     .help((about.settings + about.appSettings).map { "\($0.name): \($0.value)" }.joined(separator: "\n"))
-                    ListRow("Permissions", note: .plain(about.permissions.map { "\($0.name) \($0.value)" }.joined(separator: " · "))) {
-                        RowValue(about.permissions.allSatisfy { $0.value == "granted" } ? "All on"
-                                 : "\(about.permissions.filter { $0.value == "granted" }.count) of \(about.permissions.count) on")
+                    ListRow("Permissions", note: AboutItselfLines.permissionsOff(about).map { .plain($0) }) {
+                        RowValue(AboutItselfLines.permissions(about))
                     }
-                    ListRow("Health", note: .plain(about.health.map { "\($0.name) \($0.value)" }.joined(separator: " · "))) {
+                    ListRow("Health", note: .plain(AboutItselfLines.health(about))) {
                         RowValue(about.health.contains { !$0.note.isEmpty } ? "Needs you" : "Fine")
                     }
                 }
@@ -106,29 +117,116 @@ struct AboutItselfPage: View {
     }
 }
 
+/// The self-description's rows in the settings lab's words (window.about: What FERB knows about itself, ST-G54).
+enum AboutItselfLines {
+    /// The model every step runs, when they all run the same one.
+    static func sameModel(_ about: AboutDocument) -> String? {
+        let values = Set(about.models.map(\.value))
+        return values.count == 1 ? values.first : nil
+    }
+
+    /// "Planner, worker and checker".
+    static func steps(_ about: AboutDocument) -> String {
+        let names = about.models.map(\.name)
+        let order = ["planner", "worker", "checker"]
+        let sorted = names.sorted { (order.firstIndex(of: $0) ?? 9) < (order.firstIndex(of: $1) ?? 9) }
+        let said = joinedWords(sorted)
+        return said.prefix(1).uppercased() + said.dropFirst()
+    }
+
+    /// Four kinds of what FERB keeps, from its own settings' values; nil when FERB didn't send them.
+    static func kept(_ about: AboutDocument) -> [(String, String)]? {
+        func days(_ key: String) -> String? { about.settings.first { $0.name == key }.map { "\($0.value) days" } }
+        guard let trail = days("sense.trail_retention_days"), let traces = days("retention.trace_days") else { return nil }
+        return [("What happens on this Mac", "On this Mac · \(trail)"),
+                ("Task traces", "On this Mac · \(traces)"),
+                ("Memory", "On this Mac · until you forget it"),
+                ("Saved secrets and cards", "Your Keychain · until you delete them. The rest: Data › How long FERB keeps things")]
+    }
+
+    /// "All eight on", or "6 of 8 on".
+    static func permissions(_ about: AboutDocument) -> String {
+        let on = about.permissions.filter { $0.value == "granted" }.count
+        let words = ["none", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
+        if on == about.permissions.count {
+            return "All \(about.permissions.count < words.count ? words[about.permissions.count] : "\(about.permissions.count)") on"
+        }
+        return "\(on) of \(about.permissions.count) on"
+    }
+
+    /// The ones that are off, by name; nil when all are on.
+    static func permissionsOff(_ about: AboutDocument) -> String? {
+        let off = about.permissions.filter { $0.value != "granted" }.map { $0.name.prefix(1).uppercased() + $0.name.dropFirst() }
+        return off.isEmpty ? nil : joinedWords(off) + " " + (off.count == 1 ? "is" : "are") + " off"
+    }
+
+    /// "Database 412 MB · CPU 2% · memory 280 MB".
+    static func health(_ about: AboutDocument) -> String {
+        about.health.map { line in
+            switch line.name {
+            case "CPU, last day":
+                let share = Double(line.value.split(separator: "%").first ?? "") ?? 0
+                return "CPU \(Int(share.rounded()))%"
+            case "Memory now": return "memory " + line.value
+            default: return "\(line.name) \(line.value)"
+            }
+        }.joined(separator: " · ")
+    }
+}
+
 // MARK: - About › the how-tos (AppGuide)
 
 /// FERB.app's guide (AppGuide.howtos, the words FERB itself reads, APP-728), as three pages: each how-to a name and,
 /// under it, where to go.
 enum HowToPages {
-    static let setUp: Set<String> = ["Choose the AI FERB uses", "Grant or check permissions", "Connect a browser profile",
-                                     "Give FERB its own Google account", "Use FERB from a phone", "Rename or remove a paired phone",
-                                     "Set up your own relay for the phone", "Choose which notifications FERB posts",
-                                     "Find FERB's menu bar icon", "Read the dot on FERB's menu bar icon"]
-    static let upkeep: Set<String> = ["Make FERB ignore an app or a site", "Pause recording what happens on this Mac",
-                                      "Change how long FERB keeps records", "Put back a file FERB changed or moved to the Trash",
-                                      "Delete a saved secret or card", "Clean up data FERB no longer uses",
-                                      "See everything FERB keeps in its database", "Check FERB's health or send diagnostics",
-                                      "Uninstall FERB", "See what FERB is and what it records about you"]
+    /// The three pages as the lab lists them (window.about: Everyday things, Setting up and connecting, Privacy and
+    /// upkeep, ST-G56): two cards each, one line per how-to. The places are FERB's real ones (the window's Today and
+    /// Week ahead, as the re.window screens draw it; Settings' own row names), so each path leads where it says. FERB's
+    /// own guide (AppGuide.howtos, APP-728) is unchanged: it is what FERB reads.
+    struct Line { let title: String; let steps: String }
 
-    static func howtos(_ page: SettingsInside) -> [AppGuide.HowTo] {
-        AppGuide.howtos.filter { howto in
-            switch page.id {
-            case SettingsInside.settingUp.id: return setUp.contains(howto.title) || howto.title.hasPrefix("Read FERB's menu bar icon")
-            case SettingsInside.upkeep.id: return upkeep.contains(howto.title)
-            default:
-                return !setUp.contains(howto.title) && !upkeep.contains(howto.title) && !howto.title.hasPrefix("Read FERB's menu bar icon")
-            }
+    static func cards(_ page: SettingsInside) -> [[Line]] {
+        func h(_ title: String, _ steps: String) -> Line { Line(title: title, steps: steps) }
+        switch page.id {
+        case SettingsInside.settingUp.id:
+            let menuBar = MenuBarGuide.howtos.map { h($0.title.replacingOccurrences(of: "'", with: "’"), $0.steps) }
+            return [[
+                h("Choose which AI FERB uses", "Settings → AI"),
+                h("Grant or check permissions", "Settings → Permissions"),
+                h("Connect a browser profile", "Settings → Browsers → Add to… or Pair"),
+                h("Give FERB its own Google account", "Settings → Browsers → FERB’s own Google account"),
+                h("Choose which notifications FERB posts", "Settings → Sound"),
+            ], [
+                h("Rename or remove a paired phone", "Settings → Phone → the phone → Rename or Remove…"),
+                h("Set up your own relay for the phone", "Settings → Phone → Your own relay: paste, Test, Use this relay"),
+                h("Find FERB’s menu bar icon", "Top right of the screen: " + MenuBarMark.style.described.replacingOccurrences(of: "'", with: "’")),
+            ] + menuBar.dropFirst()]
+        case SettingsInside.upkeep.id:
+            return [[
+                h("Make FERB ignore an app or a site", "Settings → Data → Apps and sites FERB ignores"),
+                h("Pause recording what happens on this Mac", "Settings → Data → Record what happens on this Mac"),
+                h("Change how long FERB keeps records", "Settings → Data → How long FERB keeps things"),
+                h("Put back a file FERB changed or moved to the Trash", "Settings → Data → Put back a file FERB changed"),
+                h("Delete a saved secret or card", "Settings → Data → Saved secrets and cards"),
+            ], [
+                h("Clean up data FERB no longer uses", "Settings → Data → Clean up"),
+                h("See everything FERB keeps about you", "Settings → Data → Everything FERB stores"),
+                h("Check FERB’s health or send diagnostics", "Settings → About → Advanced"),
+                h("Uninstall FERB", "Settings → About → Advanced → Uninstall FERB…"),
+            ]]
+        default:
+            return [[
+                h("Talk to FERB", "Type in the notch, or hold right ⌘ and ⌥ to dictate"),
+                h("Open FERB in a window instead of the notch", "Settings → Notch → Open FERB in → Window"),
+                h("Stop everything FERB is doing", "Today → Stop everything. Resume FERB undoes it."),
+                h("Stop one task", "Today → the task → Stop"),
+                h("Watch FERB work", "In the notch, click a round picture beside the running tasks"),
+            ], [
+                h("Change schedules and reminders", "Week ahead, in this window"),
+                h("See or change what FERB remembers", "Memory: Always on, Not right, Forget…"),
+                h("Import memory from ChatGPT, Claude, Gemini, Claude Code or Codex", "Memory → Bring in what other assistants know"),
+                h("Use FERB from a phone", "Settings → Phone → Pair a phone, then scan the code on the phone"),
+            ]]
         }
     }
 }
@@ -137,10 +235,10 @@ struct HowToPage: View {
     let page: SettingsInside
 
     var body: some View {
-        let howtos = HowToPages.howtos(page)
-        ForEach(Array(stride(from: 0, to: howtos.count, by: 5)), id: \.self) { start in
+        let cards = HowToPages.cards(page)
+        ForEach(cards.indices, id: \.self) { index in
             ListCard {
-                ForEach(howtos[start..<min(start + 5, howtos.count)], id: \.title) { howto in
+                ForEach(cards[index], id: \.title) { howto in
                     SettingsReadingRow(title: howto.title, line: howto.steps)
                 }
             }
@@ -237,7 +335,7 @@ struct AdvancedPage: View {
                             // where he chooses (window.advanced); Cancel leaves the file where FERB wrote it, unsaid
                             let panel = NSSavePanel()
                             panel.nameFieldStringValue = written.lastPathComponent
-                            guard panel.runModal() == .OK, let url = panel.url else { return }
+                            guard AppWindowPresentation.runModal(panel) == .OK, let url = panel.url else { return }   // on this Space (APP-796)
                             do {
                                 if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
                                 try FileManager.default.copyItem(at: written, to: url)
@@ -288,7 +386,10 @@ struct AdvancedPage: View {
 
     private var use: String? {
         guard let health = store.about?.health else { return nil }
-        let cpu = health.first { $0.name == "CPU, last day" }?.value
+        // "3% of a core · 184 MB" (window.advanced)
+        let cpu: String? = health.first { $0.name == "CPU, last day" }.map { line in
+            "\(Int((Double(line.value.split(separator: "%").first ?? "") ?? 0).rounded()))% of a core"
+        }
         let memory = health.first { $0.name == "Memory now" }?.value
         let parts = [cpu, memory].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")

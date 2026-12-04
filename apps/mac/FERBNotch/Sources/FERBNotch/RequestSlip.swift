@@ -239,6 +239,20 @@ struct RequestSlip: View {
         .accessibilityAddTraits(.isButton)
     }
 
+    /// A waiting slip with nothing else in it (no words, steps, things or sites) keeps its waiting line: an empty box
+    /// says less than the line does.
+    private var slipIsEmptyWithout: Bool {
+        !turn.firstReplySays && turn.checklist == nil && turn.card == nil && (turn.receiptCards ?? []).isEmpty
+            && model.slipSites(turn).isEmpty
+    }
+
+    /// Whether the slip's step lines are drawn with a step waiting for him, which shows its question's reason.
+    private func stepLineSaysReason(stepsEnded: Bool, checklistKey: String) -> Bool {
+        guard let checklist = turn.checklist, turn.card == nil, !stepsEnded,
+              !model.expandedText.isOpen(checklistKey) else { return false }
+        return StepChecklistView.lines(checklist, live: true, model: model).contains { $0.kind == .needsYou }
+    }
+
     private var slip: some View {
         let mark = model.slipMark(turn)
         let checklistKey = ExpansionState.key(turn: turn.id, item: "checklist")
@@ -253,6 +267,14 @@ struct RequestSlip: View {
             // re.notch.steer: a change he sent while it ran, in his blue, where it landed
             ForEach(Array((turn.steers ?? []).enumerated()), id: \.offset) { _, said in
                 SlipSaid(said: said, saidAs: "You changed it:")
+            }
+            // waiting on its question: one dim line saying what it waits for (re.ask.*, QU-G28), only where nothing
+            // else says it: not for the question on the composer (its why is right below) nor when the slip's step
+            // line already gives its reason (the owner, 2026-12-04: "remove if its redundant")
+            if let question = model.slipQuestions(turn).first, let waits = question.slipLine,
+               slipIsEmptyWithout || (model.dockedQuestion?.id != question.id
+                                      && !stepLineSaysReason(stepsEnded: stepsEnded, checklistKey: checklistKey)) {
+                Text(waits).ink(.note, .dim).fixedSize(horizontal: false, vertical: true).transition(.arrive)
             }
             FirstReplyView(turn: turn, model: model)
             if let cards = turn.receiptCards {

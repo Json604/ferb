@@ -21,6 +21,8 @@ struct ChatBodyView: View {
     /// FERB's panel holds the keyboard: the docked question's key hints are true only then. Held, never observed here:
     /// only the band redraws when it changes.
     @State private var panelKey = PanelKeyState()
+    /// A long answer opened to read (re.thing.answers "Reading it").
+    @ObservedObject private var reader = AnswerReader.shared
     static let toastGap: CGFloat = 4
     /// The greeting's room above an empty chat's composer (notch.chat.greeting: 44).
     static let greetingHeight: CGFloat = 44
@@ -123,7 +125,12 @@ struct ChatBodyView: View {
                 .padding(.leading, Space.xs)
             }
             Group {
-                if model.showingHistory && !model.inTemporaryChat {
+                if let reading = reader.reading {
+                    // a long answer opened: the notch is a page to read, the chat one click away (re.thing.answers)
+                    AnswerReaderView(answer: reading, model: model)
+                        .frame(maxWidth: .infinity).frame(height: model.chatTranscriptHeight, alignment: .top)
+                        .transition(.opacity)
+                } else if model.showingHistory && !model.inTemporaryChat {
                     // History (re.notch.days): the days by what they came to, in the chat's own height
                     // the room the composer would take is the list's too: History draws no composer (re.notch.days)
                     HistoryList(model: model)
@@ -135,7 +142,8 @@ struct ChatBodyView: View {
                 } else if model.showsTranscript {
                     // the open questions are on the composer (APP-1161), never in the transcript
                     ConversationTranscript(entries: model.visibleEntries, earlier: model.earlierEntries,
-                                           questions: [], memoryImport: model.inlineMemoryImport,
+                                           questions: [], answers: model.viewingToday ? model.dockAnswers : [],
+                                           memoryImport: model.inlineMemoryImport,
                                            model: model, foot: foot,
                                            footRoom: toastHeight > 0 ? toastHeight + Self.toastGap : 0)
                 } else if model.shownDayLoading {
@@ -202,7 +210,7 @@ struct ChatBodyView: View {
                 // The tour goes on in the open chat (its preview, its controls): FERB's line above the composer.
                 IntroNarrationView(line: line, cameraSpace: 0, act: model.introActions,
                                    inset: IntroNarrationView.chatInset,
-                                   typed: $model.introTyped, canSkip: model.introSkippable)
+                                   typed: $model.introTyped, voice: model.voiceSignal)
                     .background(Tone.fill1, in: Radius.shape(Radius.surface))
             }
             if model.showsInsomniaLine { InsomniaLineView(model: model) }
@@ -250,13 +258,29 @@ struct ChatBodyView: View {
             VStack(alignment: .leading, spacing: 0) {
                 if let question = model.dockedQuestion {
                     QuestionDockBand(model: model, question: question, panelKey: panelKey)
+                } else if let screen = model.screenInUse {
+                    // re.ask.screen "Using your screen": not amber, nothing is asked
+                    ScreenInUseBand(model: model, screen: screen)
+                    Hairline()
+                } else if let gone = model.dockLetGo {
+                    // re.ask.yes-no "No longer needed": the band lets go of its amber, says why, then folds by itself
+                    QuestionLetGoBand(model: model, letGo: gone)
+                    Hairline()
                 }
-                composerBox(docked: model.dockedQuestion != nil)
+                // a question answered only with its buttons (a check-in) shows no field under it (re.ask.checks
+                // "Keep going?"); the field stays mounted, folded, so its keys (Return, a typed word) still work and
+                // it opens again with the first letter typed
+                composerBox(docked: model.dockedQuestion != nil || model.dockLetGo != nil || model.screenInUse != nil)
+                    .frame(height: model.dockHidesField ? 0 : nil, alignment: .top)
+                    .opacity(model.dockHidesField ? 0 : 1)
+                    .clipped()
+                    .accessibilityHidden(model.dockHidesField)
             }
             .clipShape(Radius.shape(Radius.surface))
             .ferbGlass(in: Radius.shape(Radius.surface))
             .animation(Motion.move, value: model.dockState)
             .animation(Motion.move, value: model.dockedQuestion?.id)
+            .animation(Motion.enter, value: model.dockLetGo)
         }
     }
 
@@ -289,6 +313,10 @@ struct ChatBodyView: View {
         .overlay {
             if !docked {
                 Radius.shape(Radius.surface).fill(composerFocused ? Tone.fill2 : Tone.fill1).allowsHitTesting(false)
+            } else if composerFocused && model.dockedQuestion != nil {
+                // under a question, the owner's blue ring marks where his words go (re.ask.typed "Typing")
+                Radius.shape(Radius.surface - 2).strokeBorder(Lamp.blue.opacity(0.7), lineWidth: 1.5).padding(1)
+                    .allowsHitTesting(false)
             }
         }
         .animation(Motion.hover, value: composerFocused)
@@ -349,7 +377,14 @@ struct ChatBodyView: View {
                         }
                     }
                 ZStack {
-                    if model.canSend {
+                    if model.dockSendingWords {
+                        // a typed answer on its way: the send key is its own progress (re.ask.typed "Sending")
+                        Spinner(size: 11, color: Tone.text)
+                            .frame(width: 24, height: 24)
+                            .background(Tone.text.opacity(0.17), in: Circle())
+                            .accessibilityLabel("Sending")
+                            .transition(.swap)
+                    } else if model.canSend {
                         IconButton("arrow.up", label: "Send · Return. New line · Shift-Return", filled: true,
                                    tint: Tone.text, action: model.startWork)
                             .accessibilityLabel("Submit request")
@@ -362,6 +397,7 @@ struct ChatBodyView: View {
                 }
                 .padding(.bottom, 3)
                 .animation(Motion.quick, value: model.canSend)
+                .animation(Motion.quick, value: model.dockSendingWords)
             }
             .padding(.horizontal, 6)
             .frame(minHeight: 36)

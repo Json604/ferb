@@ -484,10 +484,10 @@ extension AppWindowPresentation {
         .init(name: "FERB's window (Settings and every page)", mechanism: .window, file: "FERBWindow.swift",
               code: "FERBAppWindow(contentRect"),
         // Alerts
-        .init(name: "Set Up From This App? (setup)", mechanism: .opening, file: "AppSetupController.swift", code: "NSAlert()"),
         .init(name: "Quit and Install? (update)", mechanism: .opening, file: "UpdateCoordinator.swift", code: "NSAlert()"),
-        .init(name: "The artifact couldn't be opened; the service isn't installed", mechanism: .opening,
-              file: "PanelCoordinator.swift", code: "NSAlert()"),
+        .init(name: "FERB's own alerts (setup.alerts): Set Up From This App?, a file FERB couldn't open, the service "
+                  + "isn't installed", mechanism: .opening, file: "FerbAlert.swift",
+              code: "FerbAlertPanel: NSPanel"),
         .init(name: "Keep your Mac working while you're away? (insomnia mode's warning, APP-980)", mechanism: .opening,
               file: "InsomniaDialog.swift", code: "NSAlert()"),
         // File pickers
@@ -496,6 +496,12 @@ extension AppWindowPresentation {
         .init(name: "Memory → Import from… file", mechanism: .opening, file: "WindowMemory.swift", code: "NSOpenPanel()"),
         .init(name: "Settings → Phone → Files from your phone → Choose…", mechanism: .opening, file: "PhonePage.swift",
               code: "NSOpenPanel()"),
+        .init(name: "Settings → About → Advanced → Export a diagnostic file → Export…", mechanism: .opening,
+              file: "SettingsAbout.swift", code: "NSSavePanel()"),
+        .init(name: "A long answer's Save as a file (re.thing.answers)", mechanism: .opening, file: "LongAnswer.swift",
+              code: "NSSavePanel()"),
+        .init(name: "A file FERB made → Save (re.thing.files)", mechanism: .opening, file: "ResultThingsFiles.swift",
+              code: "NSSavePanel()"),
         // Quick Look and the update window
         .init(name: "Quick Look of an artifact", mechanism: .opening, file: "PanelCoordinator.swift",
               code: "QLPreviewPanel.shared()"),
@@ -542,8 +548,6 @@ extension AppWindowPresentation {
               code: ".popover("),
         .init(name: "An enlarged picture: a payment page or a task's live preview (APP-889, APP-890)",
               mechanism: .withParent, file: "VisualComponents.swift", code: ".popover("),
-        .init(name: "A question card's info icon: code's line on whose value it is (T-1346)", mechanism: .withParent,
-              file: "ApprovalView.swift", code: ".popover("),
         .init(name: "A request slip's sites, listed under their icons (re.sites)", mechanism: .withParent,
               file: "RequestSlip.swift", code: ".popover("),
     ]
