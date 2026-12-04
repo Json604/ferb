@@ -892,6 +892,80 @@ async fn the_class_table_drives_every_call() {
     assert!(checked >= 127, "{checked}");
 }
 
+/// PHN-891: from a phone, a result's Undo and Put it back need what the thing they change needs. A reminder's or a
+/// timer's: the unlock window and no signature, as `reminders.cancel`. A schedule's, a memory's, moved files' and a
+/// made file's: a signature for exactly this call. The ids are the engine's own (ferb-orchestrator `undo.rs`).
+// decision: PHN-891
+#[tokio::test]
+async fn an_undo_from_a_phone_needs_what_its_kind_needs() {
+    use ferb_orchestrator::undo::What;
+    let w = world(None).await;
+    let keys = Keys::new(1);
+    pair(&w, P1, &keys, false, false).await;
+    let gate_codes = [
+        code::LOCKED,
+        code::UNLOCK_REQUIRED,
+        code::UNLOCK_INVALID,
+        code::NEEDS_THE_MAC,
+        wire::UNAUTHORIZED,
+    ];
+    let passed = |r: &Reply| match r {
+        Ok(_) => true,
+        Err((c, _)) => !gate_codes.contains(c),
+    };
+    let timer = json!({"id": What::Timer("tm-1".into()).id()});
+    let signed_kinds = [
+        What::Schedule("sc-1".into()).id(),
+        What::Memory("m-1".into()).id(),
+        What::Files("t-1".into()).id(),
+        What::Made("s-1".into()).id(),
+        "another-kind".to_string(),
+    ];
+    for method in ["results.undo", "results.put_back"] {
+        let mut locked = Conn::phone(&w, P1, &format!("locked-{method}")).await;
+        let mut open = Conn::phone(&w, P1, &format!("open-{method}")).await;
+        open.unlock(&keys).await;
+        // a reminder's or a timer's: exactly what cancelling a reminder needs
+        for same in [method, "reminders.cancel"] {
+            let l = locked.call(same, timer.clone(), None).await;
+            assert_eq!(l.as_ref().unwrap_err().0, code::LOCKED, "{same}");
+            let u = open.call(same, timer.clone(), None).await;
+            assert!(passed(&u), "{same}: {u:?}");
+        }
+        // an app that signs it anyway (one from before this rule) is not refused for it
+        let signed = open.signed_call(&keys.lock, method, timer.clone()).await;
+        assert!(passed(&signed), "{method}: {signed:?}");
+        // every other kind: the signature for exactly this call
+        for id in &signed_kinds {
+            let params = json!({"id": id});
+            let l = locked.call(method, params.clone(), None).await;
+            assert_eq!(
+                l.as_ref().unwrap_err().0,
+                code::UNLOCK_REQUIRED,
+                "{method} {id}"
+            );
+            let u = open.call(method, params.clone(), None).await;
+            assert_eq!(
+                u.as_ref().unwrap_err().0,
+                code::UNLOCK_REQUIRED,
+                "{method} {id}"
+            );
+            let signed = open.signed_call(&keys.lock, method, params.clone()).await;
+            assert!(passed(&signed), "{method} {id}: {signed:?}");
+            // a signature made for the timer's undo is not this one's
+            let c = open.challenge().await;
+            let p = call_proof(&keys.lock, &c, method, &timer);
+            let other = open.call(method, params, Some(p)).await;
+            assert_eq!(other.unwrap_err().0, code::UNLOCK_INVALID, "{method} {id}");
+        }
+    }
+    // a timer's id lowers no other call: retracting a memory by such an id still needs the signature
+    let mut open = Conn::phone(&w, P1, "open-other").await;
+    open.unlock(&keys).await;
+    let other = open.call("memory.retract", timer.clone(), None).await;
+    assert_eq!(other.unwrap_err().0, code::UNLOCK_REQUIRED);
+}
+
 /// A phone's message is the owner's, from that phone: the phone is the client (APP-916), whatever id it sent, and a
 /// path on the Mac or the test tag never ride along.
 // decision: PHN-111

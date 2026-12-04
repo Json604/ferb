@@ -361,6 +361,61 @@ async fn the_local_socket_never_gives_the_phone_role() {
     server.close().await;
 }
 
+/// PHN-891: a result's Undo and Put it back are classed by what the undo changes, read from its id's kind. A
+/// reminder's or a timer's needs exactly what `reminders.cancel` needs from a phone; a memory's, a schedule's, moved
+/// files' and a made file's keep the signature, as does an id of no known kind, and no other method is lowered by
+/// an id.
+// decision: PHN-891
+#[test]
+fn an_undo_is_classed_by_what_it_takes_back() {
+    use ferb_rpc::classes::called;
+    let with = |id: Value| json!({"id": id}).as_object().unwrap().clone();
+    let cancel = phone_method("reminders.cancel").unwrap();
+    for method in ["results.undo", "results.put_back"] {
+        let row = phone_method(method).unwrap();
+        assert_eq!(row.class, Class::Sensitive, "{method}");
+        // a reminder's or a timer's: reminders.cancel's class, behind the same unlock window
+        assert_eq!(called(method, &with(json!("u-timer-tm-1"))), cancel.class);
+        assert_eq!(cancel.class, Class::Plain);
+        assert_eq!(row.locked, cancel.locked);
+        assert_eq!(row.locked, Locked::Refused);
+        for id in [
+            json!("u-schedule-sc-1"),
+            json!("u-memory-m-1"),
+            json!("u-files-t-1"),
+            json!("u-made-s-1"),
+            json!("another-kind"),
+            // the beginning alone names nothing; an id that only holds it later is another kind's
+            json!("u-timer-"),
+            json!("u-memory-u-timer-1"),
+            json!(["u-timer-tm-1"]),
+            Value::Null,
+        ] {
+            assert_eq!(
+                called(method, &with(id.clone())),
+                Class::Sensitive,
+                "{method} {id}"
+            );
+        }
+        assert_eq!(called(method, &serde_json::Map::new()), Class::Sensitive);
+    }
+    // only those two rows name plain ids: no id lowers any other call
+    assert_eq!(
+        names(|row| !row.plain_ids.is_empty()),
+        set(&["results.put_back", "results.undo"])
+    );
+    for row in PHONE_METHODS {
+        assert_eq!(
+            called(row.name, &with(json!("u-timer-tm-1"))) == row.class,
+            row.plain_ids.is_empty()
+        );
+    }
+    assert_eq!(
+        called("no.such.method", &with(json!("u-timer-tm-1"))),
+        Class::Never
+    );
+}
+
 /// The table as data: the file the link crate and the phone apps compare against.
 // decision: PHN-112
 #[test]

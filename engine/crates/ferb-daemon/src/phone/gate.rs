@@ -866,7 +866,8 @@ impl Gate {
                 until_back = Some(id);
             }
         }
-        match row.class {
+        // decision: PHN-891 — the class of this exact call: a reminder's or a timer's undo is plain by its id's kind
+        match classes::called(method, params) {
             Class::Plain | Class::Private => {
                 let free = match row.locked {
                     Locked::Allowed => true,
@@ -1003,7 +1004,7 @@ impl PhoneGate for Gate {
         method: &str,
         params: &mut Params,
     ) -> Result<(), Refusal> {
-        let class = classes::phone_method(method).map_or(Class::Never, |r| r.class);
+        let class = classes::called(method, params); // PHN-891
         let detail = Self::detail(method, params);
         let admitted = self.admit_inner(phone, method, params);
         let class_name = if PHONE_SESSION.contains(&method) {
@@ -1036,7 +1037,13 @@ impl PhoneGate for Gate {
 
     fn reply(&self, phone: &PhoneSession, method: &str, result: HandlerResult) -> HandlerResult {
         let inner = &self.0;
-        let class = classes::phone_method(method).map_or(Class::Never, |r| r.class);
+        let mut class = classes::phone_method(method).map_or(Class::Never, |r| r.class);
+        // PHN-891: an undo's answer names its id; the call is audited under the class that id had
+        if let Some(id) = result.as_ref().ok().and_then(|out| out.get("id")) {
+            let mut called = Map::new();
+            called.insert("id".into(), id.clone());
+            class = classes::called(method, &called);
+        }
         let mut result = result;
         // decision: GATE-615 — the "until I'm back" given with an answer that was not taken is taken back, unsaid
         if method == "chat.approve" {

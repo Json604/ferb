@@ -21128,3 +21128,41 @@ read through the real ChatRpc for their day, the request's page and the plain li
 
 **Unverified.** The whole workspace test gate was not run by this agent. Nothing was run in FERB.app. A paused
 request's `paused` on a day row is the per-id row's code, with no test that drives a pause (T-1375).
+
+## 2026-12-05 · 390 · A phone's Undo of a reminder or a timer needs no signature (APP-1192, T-1373; PHN-891)
+
+**Why.** DMN-627 (journal 386) classed `results.undo` and `results.put_back` sensitive for a phone, one class for the
+method. On the phones a card's Undo of a reminder had been `reminders.cancel` (plain: the unlock window, no prompt),
+so every Undo, a reminder's and a timer's too, now asked for Face ID. The redesign draws a reminder's Undo without
+the Face ID mark, PHN-112 makes memory, schedules and what FERB may do sensitive (not cancelling a reminder), and
+the owner's PHN-132 leaves out a visible step that stops no attack the invisible protections don't. The lead found
+it from the phones' side.
+
+**What.** The class follows what the undo changes, read from the id's kind (a structural fact: ferb-orchestrator
+`undo.rs` makes the ids, and an id beginning `u-timer-` can only ever name a reminder or a timer). ferb-rpc
+`classes.rs`: a row may name `plain_ids`, beginnings of the `id` parameter with which the call is plain; both rows
+name `u-timer-`; `classes::called(method, params)` is the one reader (the row's class for any other id, an id that
+is only the beginning, a missing or non-string id, and every other method). ferb-daemon `phone/gate.rs` admits by
+`called` instead of the row's class: a reminder's or a timer's undo needs the unlock window as `reminders.cancel`
+does (the rows' `locked` is the same, refused while locked); a schedule's, a memory's, moved files' and a made
+file's keep the signature for exactly this call. A signed call for a timer's undo (an app from before this rule) is
+admitted; the proof is not needed and not checked. The audit names the call's class: a refusal by the class of the
+call as sent, an answered call by the id its answer names (a timer's is plain and, like `reminders.cancel`, not
+audited; a failed handler's answer names no id and is audited under the row's class).
+`engine/fixtures/phone/classes.json` (not Python-recorded; written by its own test): the two rows gain
+`"plain_ids": ["u-timer-"]`; no other row's bytes change, and the counts stay (the rows are still sensitive).
+
+**Not changed.** ferb-link: its `role::check` reads the row's class and sends both calls on the sealed path with
+whatever proof the phone gave (none for a timer's), which the daemon's gate then judges. ferb-mobile and the apps
+(e3's): `undo` and `put_back` still take a signer for every id; they must sign only when the id does not begin with
+one of the row's `plain_ids`, and draw the Face ID mark only then.
+
+**Tests.** ferb-rpc tests/phone_classes.rs `an_undo_is_classed_by_what_it_takes_back` (each kind, the edge ids, no
+other row lowered, `reminders.cancel`'s class and lock rule); ferb-daemon tests/phone.rs
+`an_undo_from_a_phone_needs_what_its_kind_needs` (through the gate with a paired phone, locked and unlocked, with
+and without a signature, per kind, with the engine's own ids; a signature made for another id refused; a timer's id
+lowers no other method). `the_class_table_drives_every_call` and `the_classes_file_is_the_table` pass.
+
+**Unverified.** The whole workspace test gate was not run by this agent. ferb-link's and ferb-mobile's own tests
+were not run here (they read classes.json and the row's class, both unchanged in what they read). Nothing was run on
+a phone.
