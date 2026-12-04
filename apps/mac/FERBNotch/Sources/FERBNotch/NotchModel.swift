@@ -518,6 +518,8 @@ final class NotchModel: ObservableObject {
     var onOpenMemory: ((String?) -> Void)?
     /// A phone asking to pair (T-1205): its notice's button opens Settings → Phone, where the owner answers.
     var onOpenPhone: (() -> Void)?
+    /// A schedule's Change (re.thing.when): the FERB window's Week ahead, where its schedules are changed.
+    var onOpenWeek: (() -> Void)?
     let acknowledgement = AcknowledgementNotice()
     var onAttentionArrival: (() -> Void)?
     var onOpenDocument: ((URL) -> Void)?
