@@ -300,7 +300,7 @@ private fun Bar(
         with(density) { BarSides(ins.getLeft(this, dir).toDp(), ins.getRight(this, dir).toDp()) }
     }
     BoxWithConstraints(modifier.fillMaxWidth().padding(start = 16.dp + sides.start, end = 16.dp + sides.end, top = 2.dp, bottom = 2.dp)) {
-        val name = with(density) { measurer.measure(chosen.title, FerbType.role(com.ferb.design.PhoneInk.LABEL, Ink.black)).size.width.toDp() }
+        val name = with(density) { measurer.measure(chosen.title, FerbType.style(15f, FontWeight.SemiBold, Ink.black)).size.width.toDp() }
         val fit = barLayout(maxWidth, name, if (temporary != null) 2 else 1)
         val tabW = fit.tabWidth
         val menuOpen = LocalBarMenu.current
@@ -342,10 +342,10 @@ private fun Bar(
                     .size(Phone.profileButton).background(com.ferb.design.LocalFerb.current, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                FerbIcon(FerbIcons.person, 17f, Ink.white)
-                // the link's state as a badge on the profile button (PHN-801; its sheet is a row on the profile page): 20
-                // across, a shape as well as a colour, on a disc of FERB's surface at (3, 3) past the corner
-                if (conn != null) LinkBadge(conn.mark, Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp))
+                FerbIcon(FerbIcons.person, 16f, Ink.white)
+                // the link's state as a badge on the profile button (PHN-801; its sheet is a row on the profile page): 16
+                // across, a shape as well as a colour, on a disc of FERB's surface at (1, 1) past the corner (PhoneTopBar)
+                if (conn != null) LinkBadge(conn.mark, Modifier.align(Alignment.BottomEnd).offset(1.dp, 1.dp))
             }
         }
     }
@@ -385,15 +385,18 @@ private fun Tabs(
                     horizontalArrangement = Arrangement.spacedBy(Phone.tabNameGap, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FerbIcon(if (on) tab.chosenIcon else tab.icon, 16f, ink)
-                    if (on && showName) PhoneText(tab.title, com.ferb.design.PhoneInk.LABEL, ink, maxLines = 1)
+                    // PhoneTopBar draws each tab's one symbol, filled, chosen or not; the chosen tab's name fades in
+                    FerbIcon(tab.chosenIcon, 16f, ink)
+                    androidx.compose.animation.AnimatedVisibility(on && showName, enter = androidx.compose.animation.fadeIn(Motion.enter()),
+                        exit = androidx.compose.animation.fadeOut(Motion.exit())) {
+                        PhoneText(tab.title, 15f, FontWeight.SemiBold, ink, maxLines = 1)
+                    }
                 }
                 if (dot) {
-                    // A 9 amber dot with a 2-wide ring of FERB's surface on its edge, offset (-9, 7) from the corner
-                    // (the top bar exhibit's waiting dot).
+                    // PhoneTopBar's waiting dot: an 8 amber dot stroked 2 in FERB's surface on its edge, at (-6, 5) from the corner
                     Box(
-                        Modifier.align(Alignment.TopEnd).offset((-8).dp, 6.dp).size(11.dp)
-                            .background(com.ferb.design.LocalFerb.current, CircleShape).padding(1.dp).background(Ink.amber, CircleShape),
+                        Modifier.align(Alignment.TopEnd).offset((-5).dp, 4.dp).size(10.dp)
+                            .background(com.ferb.design.LocalFerb.current, CircleShape).padding(2.dp).background(Ink.amber, CircleShape),
                     )
                 }
             }
@@ -448,13 +451,15 @@ fun LinkBadge(mark: LinkMark, modifier: Modifier = Modifier, size: Dp = Phone.li
 fun LinkMarkView(mark: LinkMark, size: Dp, modifier: Modifier = Modifier) {
     val green = com.ferb.design.Lamp.green
     when (mark) {
-        LinkMark.DIRECT -> Box(modifier.size(size * 0.5f).background(green, CircleShape))
+        // FerbKit's LinkBadge: a green dot 3 in from the disc's edge, a green ring 2 wide there, the spinner 9 of 16, an
+        // amber "!" 10 of 16
+        LinkMark.DIRECT -> Box(modifier.size(size * 0.625f).background(green, CircleShape))
         LinkMark.OWN_RELAY -> Box(modifier.size(size * 0.72f).border(1.5.dp, green, CircleShape), contentAlignment = Alignment.Center) {
             Box(Modifier.size(size * 0.32f).background(green, CircleShape))
         }
-        LinkMark.SHARED_RELAY -> Box(modifier.size(size * 0.52f).border(2.dp, green, CircleShape))
-        LinkMark.CONNECTING -> Spinner(size * 0.56f, Ink.white, modifier)
-        LinkMark.UNREACHABLE -> Box(modifier.size(size * 0.66f).background(Ink.amber, CircleShape), contentAlignment = Alignment.Center) {
+        LinkMark.SHARED_RELAY -> Box(modifier.size(size * 0.625f).border(2.dp, green, CircleShape))
+        LinkMark.CONNECTING -> Spinner(size * 0.5625f, Ink.white, modifier)
+        LinkMark.UNREACHABLE -> Box(modifier.size(size * 0.625f).background(Ink.amber, CircleShape), contentAlignment = Alignment.Center) {
             androidx.compose.foundation.text.BasicText("!", style = FerbType.style(0f, FontWeight.Black, Ink.black)
                 .copy(fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (size * 0.5f).toSp() }, letterSpacing = 0.sp,
                     lineHeight = with(androidx.compose.ui.platform.LocalDensity.current) { (size * 0.5f).toSp() }))

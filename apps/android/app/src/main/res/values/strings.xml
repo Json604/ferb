@@ -95,7 +95,24 @@
     <string name="outbox_failed">Not sent: %1$s</string>
     <string name="outbox_cancel">Cancel</string>
     <string name="outbox_remove">Remove</string>
-    <string name="chat_placeholder_files">Add a note or just send</string>
+    <!-- a document in the message box: its pages and size (re.phone.given, APP-1192) -->
+    <plurals name="given_pages_size">
+        <item quantity="one">%1$d page · %2$s</item>
+        <item quantity="other">%1$d pages · %2$s</item>
+    </plurals>
+    <!-- a request's sites at its foot (re.phone.request, APP-1192) -->
+    <plurals name="slip_sites">
+        <item quantity="one">%d site</item>
+        <item quantity="other">%d sites</item>
+    </plurals>
+    <!-- the redesign's phonechat.temporary (APP-1192) -->
+    <string name="temporary_starting">Starting a temporary chat</string>
+    <string name="chat_placeholder_empty">Ask anything…</string>
+    <!-- the composer with things in it (the redesign's re.phone.given, APP-1192) -->
+    <plurals name="chat_placeholder_things">
+        <item quantity="one">Say what to do with this…</item>
+        <item quantity="other">Say what to do with these…</item>
+    </plurals>
     <!-- Reply to a message (kb APP-1146): FERB.app's own words (ReplyViews.swift) -->
     <string name="reply_you">You</string>
     <string name="reply_ferb">FERB</string>
@@ -231,6 +248,10 @@
     <string name="tr_card_getting">Getting it, %1$d%%</string>
     <string name="tr_card_ready">On this phone. Tap to open</string>
     <string name="tr_card_paused">Paused. Tap to go on</string>
+    <!-- the lab's TaskFileRow (phonechat.answers, APP-1192) -->
+    <string name="tr_card_amount">%1$s of %2$s</string>
+    <string name="tr_card_paused_word">Paused</string>
+    <string name="tr_card_paused_rest">. Tap to go on</string>
     <string name="files_needs_better_path">Getting and sending files is available when connected directly or through your relay.</string>
     <string name="files_empty">This folder is empty.</string>
     <string name="files_cut">Showing the first %1$d of %2$d.</string>
@@ -653,5 +674,12 @@
     <string name="task_stop_yes">Stop task</string>
     <string name="task_stopping">Stopping</string>
     <!-- re.phone.android: a typed answer from the shade, until the Mac has it -->
-    <string name="n_reply_sending">Sending to your Mac…</string>
+    <string name="n_reply_sending">Sending to your Mac</string>
+    <!-- re.phone.android (APP-1192): a pressed answer in the shade, and the Live Update -->
+    <string name="n_answer_saving">Saving it</string>
+    <string name="live_update_count">%1$d of %2$d</string>
+    <string name="live_update_answer">Answer</string>
+    <string name="live_update_public">FERB is working</string>
+    <string name="ch_live">Working now</string>
+    <string name="ch_live_desc">What FERB is doing right now, with Stop</string>
 </resources>
