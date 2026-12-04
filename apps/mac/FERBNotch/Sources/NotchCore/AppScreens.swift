@@ -149,6 +149,8 @@ public struct AboutDocument: Equatable {
     /// What FERB keeps: `name` what, `value` how long, `note` where.
     public let records: [Line]
     public let health: [Line]
+    /// When FERB last checked itself (`health.checked_at`, contract e2 ST-G58); nil when it doesn't say.
+    public let checkedAt: Date?
     public let cost: [Line]
     /// FERB.app's own settings as FERB knows them now (APP-728: the guide the app sent, with current values).
     public let appSettings: [Line]
@@ -175,6 +177,7 @@ public struct AboutDocument: Equatable {
             Line(name: text($0["records"]), value: text($0["kept"]), note: text($0["where"]))
         }
         let health = reply["health"] as? [String: Any] ?? [:]
+        checkedAt = WindowTime.parse(health["checked_at"])
         var lines: [Line] = []
         if let bytes = health["database_bytes"] as? NSNumber {
             lines.append(Line(name: "Database", value: shownBytes(bytes.intValue),

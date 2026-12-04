@@ -12,7 +12,7 @@ import FerbKit
 
 /// The AI tab's lines, one line each.
 enum AILines {
-    static let nothingToThinkWith = "FERB has no AI to use until you choose one"
+    static let nothingToThinkWith = "FERB has nothing to think with until you choose one"
 
     /// The first runtime in use that refused FERB's last call for its account, and the refusal (APP-882).
     static func refusal(_ ai: AISnapshot) -> (String, RuntimeRefusal)? {
@@ -52,6 +52,14 @@ enum AILines {
         return all
     }
 
+    /// The steps not on the first provider in use, as the lab says it: "The Worker runs on Claude" (ST-G28).
+    static func runsElsewhere(_ ai: AISnapshot) -> String {
+        ai.runtimesInUse.dropFirst().map { runtime in
+            let roles = AISnapshot.roleOrder.filter { ai.roles[$0] == runtime }.map(RoleCopy.label)
+            return "The " + joinedWords(roles) + (roles.count == 1 ? " runs" : " run") + " on " + ProviderNames.name(runtime)
+        }.joined(separator: ". ")
+    }
+
     /// "Planner and Checker on ChatGPT; Worker on Claude".
     static func mixed(_ ai: AISnapshot) -> String {
         ai.runtimesInUse.map { runtime in
@@ -79,6 +87,8 @@ struct AITab: View {
     @State private var action: AIAction?
     /// A Use under way (its one tiny call first).
     @State private var busy = false
+    /// The test's running count for the provider being tested (`runtimes.check.progress`).
+    @State private var progress: (runtime: String, done: Int, total: Int)?
 
     var body: some View {
         Group {
@@ -96,6 +106,13 @@ struct AITab: View {
             }
         }
         .modifier(AIRefresh(setup: setup))
+        .onReceive(NotificationCenter.default.publisher(for: .ferbCheckProgress)) { note in
+            let info = note.userInfo ?? [:]
+            guard let runtime = info["runtime"] as? String, let done = info["done"] as? Int, let total = info["total"] as? Int,
+                  total > 0 else { return }
+            progress = (runtime, done, total)
+        }
+        .onChange(of: store.checkingRuntimeName) { _, _ in progress = nil }
     }
 
     @ViewBuilder private func tab(_ ai: AISnapshot) -> some View {
@@ -110,8 +127,9 @@ struct AITab: View {
                                 dimmed: refusal != nil)
                     .id(runtime)
             } else {
-                ListRow("Model", dimmed: true) { RowValue("None yet") }
-                ListRow("Effort", dimmed: true) { RowValue("None yet") }
+                // dimmed pop-ups with nothing to choose until a provider is chosen (ST-G29)
+                ListRow("Model", dimmed: true) { noneYet("Model") }
+                ListRow("Effort", dimmed: true) { noneYet("Effort") }
             }
         }
         ListCard("Your accounts and keys") {
@@ -137,7 +155,7 @@ struct AITab: View {
         ListCard {
             SettingsLinkRow(action: { selection.open(.steps) }) {
                 ListRow("A model and effort for each step",
-                        note: .plain(ai.runtimesInUse.count > 1 ? AILines.mixed(ai) : "Planning, doing and checking can each have their own"),
+                        note: .plain(ai.runtimesInUse.count > 1 ? AILines.runsElsewhere(ai) : "Planning, doing and checking can each have their own"),
                         dimmed: nothing) {
                     RowChevron(stepsValue(ai))
                 }
@@ -200,7 +218,12 @@ struct AITab: View {
     private func stepsValue(_ ai: AISnapshot) -> String {
         if ai.runtimesInUse.count > 1 { return "Mixed" }
         let own = AISnapshot.roleOrder.contains { !(ai.roleDetails[$0]?.model ?? "").isEmpty || !(ai.roleDetails[$0]?.effort ?? "").isEmpty }
-        return own ? "Their own" : "Default"
+        return own ? "Their own" : "As the provider’s"
+    }
+
+    private func noneYet(_ label: String) -> some View {
+        SettingsPicker(shown: "None yet", label: label, selection: .constant(""), choices: [SettingsChoice<String>]())
+            .disabled(true)
     }
 
     private func signingIn(_ runtime: String) -> Bool { runtime == "codex" ? setup.signingIn : setup.claudeSigningIn }
@@ -232,17 +255,27 @@ struct AITab: View {
     }
 
     private func testNote(_ ai: AISnapshot) -> RowNote {
-        if ai.runtimesInUse.isEmpty { return .plain("No AI is chosen yet.") }
+        if ai.runtimesInUse.isEmpty { return .plain("No role runs on a connection yet.") }
         if let name = store.checkingRuntimeName {
-            let others = ai.runtimesInUse.count > 1 ? ProviderNames.list(ai.runtimesInUse) + ": " : ""
-            return .working("\(others)Testing \(ProviderNames.name(name)) with five small calls")
+            let several = ai.runtimesInUse.count > 1
+            let who = several ? "Testing " + ai.runtimesInUse.map(ProviderNames.name).joined(separator: ", then ") : "Testing"
+            // the running count, when FERB says it (runtimes.check.progress, contract e2 ST-G27)
+            let before = ai.runtimesInUse.prefix { $0 != name }.compactMap { store.checkResults[$0]?.lines.count }.reduce(0, +)
+            if let progress, progress.runtime == name {
+                let total = several ? progress.total * ai.runtimesInUse.count : progress.total
+                return .working("\(who): \(before + progress.done) of \(total) calls")
+            }
+            return .working(several ? who : "Testing \(ProviderNames.name(name))")
         }
         let results = ai.runtimesInUse.compactMap { name in store.checkResults[name].map { (name, $0) } }
         guard !results.isEmpty else { return .plain("Five small calls, about a cent") }
         let ok = results.allSatisfy { TestLines.passed($0.1) }
+        if results.count == 1 {
+            let at = " Tested at \(SetupDates.clock(results[0].1.at))."
+            return ok ? .done(TestLines.summary(results[0].1) + at) : .failed(TestLines.summary(results[0].1))
+        }
         let at = results.map(\.1.at).max().map { " At \(SetupDates.clock($0))." } ?? ""
-        let words = results.count == 1 ? TestLines.summary(results[0].1)
-            : results.map { "\(ProviderNames.name($0.0)): \(TestLines.count($0.1))." }.joined(separator: " ")
+        let words = results.map { "\(ProviderNames.name($0.0)): \(TestLines.count($0.1))." }.joined(separator: " ")
         return ok ? .done(words + at) : .failed(words + at)
     }
 
@@ -297,15 +330,37 @@ enum TestLines {
 
     static func count(_ result: CheckResult) -> String {
         result.lines.isEmpty ? firstSentence(result.summary)
-            : "\(result.lines.filter(\.ok).count) of \(result.lines.count) passed"
+            : "\(result.lines.filter(\.ok).count) of \(result.lines.count) worked"
     }
 
-    /// "5 of 5 checks passed. Cost: $0.0124." (FERB's summary without its limit, which the results page says).
+    /// "All 5 calls worked. Cost: $0.0124." or "4 of 5 calls worked. The Checker’s call didn’t answer." (the lab's words).
     static func summary(_ result: CheckResult) -> String {
         guard !result.lines.isEmpty else { return result.summary }
-        let cost = result.lines.compactMap(\.cost).reduce(0, +)
-        let costWords = result.lines.contains { $0.cost != nil } ? String(format: " Cost: $%.4f.", cost) : ""
-        return "\(result.lines.filter(\.ok).count) of \(result.lines.count) checks passed.\(costWords)"
+        let passed = result.lines.filter(\.ok).count, all = result.lines.count
+        guard passed < all else {
+            let cost = result.lines.compactMap(\.cost).reduce(0, +)
+            let costWords = result.lines.contains { $0.cost != nil } ? String(format: " Cost: $%.4f.", cost) : ""
+            return "All \(all) calls worked.\(costWords)"
+        }
+        let failed = result.lines.first { !$0.ok }.map { line -> String in
+            let name = callName(line.name)
+            let whose = name.hasSuffix(" call") ? "The " + name.dropLast(5) + "’s call" : name
+            return " \(whose) " + (line.detail.isEmpty ? "didn’t answer." : "didn’t work.")
+        } ?? ""
+        return "\(passed) of \(all) calls worked.\(failed)"
+    }
+
+    /// A call's name without what it checks: "Planner call (its real schema, lookups offered)" → "Planner call".
+    static func callName(_ name: String) -> String {
+        guard let open = name.firstIndex(of: "("), name.hasSuffix(")") else { return name }
+        return String(name[..<open]).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// What a call checks, from its name's brackets: "Its real schema, lookups offered" (empty when it doesn't say).
+    static func checks(_ name: String) -> String {
+        guard let open = name.firstIndex(of: "("), name.hasSuffix(")") else { return "" }
+        let inside = name[name.index(after: open)..<name.index(before: name.endIndex)]
+        return inside.prefix(1).uppercased() + inside.dropFirst()
     }
 
     /// A call's facts at its row's end: the model, the time and the cost.
@@ -385,7 +440,7 @@ struct ModelEffortRows: View {
         } else {
             SettingsPicker(shown: currentEffort.isEmpty ? defaultLabel : currentEffort, label: "Effort",
                            selection: Binding(get: { currentEffort }, set: { save(model: currentModel, effort: $0) }),
-                           choices: [SettingsChoice("", defaultLabel)]
+                           choices: [SettingsChoice("", defaultLabel, lineAfter: true)]
                                + (list?.levels(for: currentModel, keeping: currentEffort) ?? []).map { SettingsChoice($0, $0) },
                            actions: [SettingsMenuAction("Other…") { typed = ""; typing = .effort }])
                 .disabled(list == nil || checking != nil)
@@ -500,7 +555,7 @@ struct ProviderPage: View {
                 }
             } else {
                 accountRow(ai, refused: refused)
-                if runtime == "claude" && setup.claudeSigningIn { claudeSignInRows }
+                if runtime == "claude" && setup.claudeSigningIn { ClaudeCodeRow(setup: setup) }
             }
             ListRow("FERB uses it for") { RowValue(inUse ? ai.rolesText(runtime) : "Nothing now") }
             if !inUse && (ai.signedIn(runtime) || ai.usable(runtime)) {
@@ -510,7 +565,9 @@ struct ProviderPage: View {
             }
         }
         if ai.signedIn(runtime) || ai.usable(runtime) || ai.inUse(runtime) {
-            ListCard { ModelEffortRows(setup: setup, runtime: runtime).id(runtime) }
+            ListCard {
+                ModelEffortRows(setup: setup, runtime: runtime, resting: .plain("Its own list, or Other… for a model id")).id(runtime)
+            }
         }
         if let provider = key_ {
             ListCard {
@@ -534,12 +591,12 @@ struct ProviderPage: View {
 
     @ViewBuilder private func accountRow(_ ai: AISnapshot, refused: RuntimeRefusal?) -> some View {
         let waiting = runtime == "codex" ? setup.signingIn : setup.claudeSigningIn
-        ListRow("Account", note: accountNote(ai, refused: refused, waiting: waiting)) {
+        let account = ai.signedIn(runtime) && refused == nil && !waiting ? ai.row(runtime)?.account : nil
+        ListRow(account != nil ? "Signed in as" : "Account", note: account != nil ? nil : accountNote(ai, refused: refused, waiting: waiting)) {
             if waiting {
-                Button("Cancel") {
-                    if runtime == "codex" { setup.cancelSignIn() } else { Task { await setup.cancelClaudeSignIn() } }
-                }
-                .buttonStyle(.ferb(.regular, compact: true))
+                SignInWaiting(setup: setup, runtime: runtime)
+            } else if let account {
+                RowValue(account)
             } else if !ai.signedIn(runtime) || refused?.account == "signed_out" {
                 ActionButton(refused == nil ? "Sign In" : "Sign In Again", rank: .primary, compact: true) { signIn() }
             } else {
@@ -553,15 +610,6 @@ struct ProviderPage: View {
         if case .signingIn? = action, let line = setup.aiMessage, !ai.signedIn(runtime) { return .failed(line) }
         if let refused { return .failed(AILines.refused(runtime, refused)) }
         return .plain(ai.signedIn(runtime) ? AILines.kind(runtime) : "Not signed in")
-    }
-
-    @ViewBuilder private var claudeSignInRows: some View {
-        if setup.claudeSignIn?.url != nil {
-            ListRow("The browser didn’t open?", "Open the sign-in page yourself") {
-                Button("Open the Sign-in Page") { setup.openClaudeSignInPage() }.buttonStyle(.ferb(.regular, compact: true))
-            }
-        }
-        ClaudeCodeRow(setup: setup)
     }
 
     private func signIn() {
@@ -640,19 +688,31 @@ struct ProviderPage: View {
         if output.running { return .working("Signing out") }
         if let signOutSaid { return signOutSaid }
         if actions.runFerb == nil { return .plain(OnlyInstalled.line) }
+        if let other = takesOver { return .plain("FERB uses \(ProviderNames.name(other)) instead") }
         return .plain("FERB stops using your \(name) account here")
+    }
+
+    /// The provider FERB moves to when this account signs out while a step runs on it: the first other one it can use.
+    private var takesOver: String? {
+        guard let ai = setup.ai, ai.inUse(runtime) else { return nil }
+        return AILines.connected(ai).first { $0 != runtime && ai.row($0)?.refused == nil && (ai.signedIn($0) || ai.usable($0)) }
     }
 
     private var ask: SettingsAsk? {
         switch asking {
         case .signOut?:
+            let other = takesOver
             return SettingsAsk(id: "signOut:" + runtime, title: "Sign out of \(name)?",
-                               message: "FERB stops using your \(name) account. You can sign in again any time.",
+                               message: "FERB stops using your \(name) account"
+                                   + (other.map { " and uses \(ProviderNames.name($0)) instead" } ?? "")
+                                   + ". You can sign in again any time.",
                                confirm: "Sign Out", working: "Signing out", destructive: false,
                                onCancel: { asking = nil },
                                act: {
                                    let flag = runtime == "codex" ? "--codex-logout" : "--claude-logout"
                                    let status = await output.runAndWait(["setup", flag], with: actions)
+                                   // what the question said takes over does, checked with one small call (AIUse)
+                                   if status == 0, let other { await AIUse.use(other, setup) }
                                    await setup.refreshAI()
                                    signOutSaid = status == 0 ? .done("Signed out of \(name).")
                                        : .failed(output.lines.last ?? "FERB couldn’t sign out of \(name).")
@@ -721,15 +781,7 @@ struct AddProviderPage: View {
                 ListCard("With an account") {
                     accountRow(ai, "codex")
                     accountRow(ai, "claude")
-                    if setup.claudeSigningIn {
-                        if setup.claudeSignIn?.url != nil {
-                            ListRow("The browser didn’t open?", "Open the sign-in page yourself") {
-                                Button("Open the Sign-in Page") { setup.openClaudeSignInPage() }
-                                    .buttonStyle(.ferb(.regular, compact: true))
-                            }
-                        }
-                        ClaudeCodeRow(setup: setup)
-                    }
+                    if setup.claudeSigningIn { ClaudeCodeRow(setup: setup) }
                 }
                 ListCard("With an API key") {
                     ForEach(APIProvider.allCases) { provider in keyRow(ai, provider) }
@@ -746,10 +798,7 @@ struct AddProviderPage: View {
         let waiting = runtime == "codex" ? setup.signingIn : setup.claudeSigningIn
         return ListRow(ProviderNames.name(runtime), note: accountNote(ai, runtime, waiting: waiting)) {
             if waiting {
-                Button("Cancel") {
-                    if runtime == "codex" { setup.cancelSignIn() } else { Task { await setup.cancelClaudeSignIn() } }
-                }
-                .buttonStyle(.ferb(.regular, compact: true))
+                SignInWaiting(setup: setup, runtime: runtime)
             } else if ai.signedIn(runtime) {
                 RowValue("Connected")
             } else {
@@ -835,7 +884,7 @@ struct StepsPage: View {
                     }
                 }
             } else if setup.ai != nil {
-                ListCard { ListRow("No AI is chosen yet.", dimmed: true) }
+                ListCard { ListRow("No role runs on a connection yet.", dimmed: true) }
             } else {
                 SettingsWait(words: setup.daemonSilent ? "FERB isn’t answering yet" : "Asking FERB which AI it uses",
                              working: !setup.daemonSilent)
@@ -848,7 +897,7 @@ struct StepsPage: View {
     static func note(_ role: String) -> RowNote? {
         switch role {
         case "orchestrator": return .plain("Default: low effort, so replies come quickly.")
-        case "checker": return .plain("Default: high effort for a step that changed files, else the model's default.")
+        case "checker": return .plain("Default: high effort for a step that changed files, else the model’s default.")
         default: return .plain("The provider’s list, or Other… for a model id")
         }
     }
@@ -863,23 +912,82 @@ struct TestResultsPage: View {
     @ObservedObject var setup: SetupModel
 
     var body: some View {
-        let runtimes = setup.ai?.runtimesInUse ?? []
-        ForEach(runtimes.filter { store.checkResults[$0] != nil }, id: \.self) { runtime in
+        let runtimes = (setup.ai?.runtimesInUse ?? []).filter { store.checkResults[$0] != nil }
+        ForEach(runtimes, id: \.self) { runtime in
             if let result = store.checkResults[runtime] {
                 ListCard("\(ProviderNames.name(runtime)) · \(setup.ai?.rolesText(runtime) ?? "") · tested at \(SetupDates.clock(result.at))") {
-                    ForEach(result.lines) { line in
-                        ListRow(line.name, note: line.ok ? .done(Self.what(line)) : .failed(line.detail.isEmpty ? "It didn’t answer" : line.detail)) {
-                            RowValue(TestLines.facts(line))
-                        }
-                        .help(line.text)
+                    ForEach(Self.rows(result.lines), id: \.name) { row in
+                        ListRow(row.name, note: row.ok ? .done(row.what) : .failed(row.fault)) { RowValue(row.facts) }
+                            .help(row.help)
                     }
-                    ListRow(result.summary, dimmed: true)
+                    // one closing row under the last provider, for every test (the lab's summary row)
+                    if runtime == runtimes.last { ListRow(Self.closing(runtimes.compactMap { store.checkResults[$0] }), note: limit(result)) }
                 }
             }
         }
     }
 
-    static func what(_ line: ConnectionCheck.Line) -> String {
-        line.partOf.isEmpty ? "\(line.tokens) tokens, typed \(line.typed)" : "Ran inside the \(line.partOf)"
+    private func limit(_ result: CheckResult) -> RowNote? {
+        guard let range = result.summary.range(of: "Each call is given up after ") else { return nil }
+        return .plain(String(result.summary[range.lowerBound...]).trimmingCharacters(in: CharacterSet(charactersIn: ".")))
+    }
+
+    /// "5 of 5 checks passed on each. Cost: $0.0175." (or one result's own count).
+    static func closing(_ results: [CheckResult]) -> String {
+        let counts = Set(results.map { "\($0.lines.filter(\.ok).count) of \($0.lines.count)" })
+        let cost = results.flatMap(\.lines).compactMap(\.cost).reduce(0, +)
+        let costWords = results.flatMap(\.lines).contains { $0.cost != nil } ? String(format: " Cost: $%.4f.", cost) : ""
+        if counts.count == 1, let count = counts.first {
+            return "\(count) checks passed\(results.count > 1 ? " on each" : "").\(costWords)"
+        }
+        let passed = results.flatMap(\.lines).filter(\.ok).count, all = results.flatMap(\.lines).count
+        return "\(passed) of \(all) checks passed.\(costWords)"
+    }
+
+    struct Row { let name, what, fault, facts, help: String; let ok: Bool }
+
+    /// One row a call; the two tool-call shapes that ran inside the worker call are one row, "Both" when both worked.
+    static func rows(_ lines: [ConnectionCheck.Line]) -> [Row] {
+        var rows: [Row] = []
+        let inside = lines.filter { !$0.partOf.isEmpty }
+        for line in lines where line.partOf.isEmpty {
+            let what = TestLines.checks(line.name)
+            rows.append(Row(name: TestLines.callName(line.name), what: what.isEmpty ? "It answered" : what,
+                            fault: line.detail.isEmpty ? "It didn’t answer" : line.detail, facts: TestLines.facts(line),
+                            help: line.text, ok: line.ok))
+            if line.name.hasPrefix("Worker call"), inside.count == 2 {
+                let failed = inside.first { !$0.ok }
+                rows.append(Row(name: "Tool calls, with and without arguments", what: "Ran inside the worker call",
+                                fault: failed.map { $0.name + ($0.detail.isEmpty ? "" : ": " + $0.detail) } ?? "",
+                                facts: failed == nil ? "Both" : "\(inside.filter(\.ok).count) of 2",
+                                help: inside.map(\.text).joined(separator: "\n"), ok: failed == nil))
+            }
+        }
+        if inside.count != 2 || !lines.contains(where: { $0.partOf.isEmpty && $0.name.hasPrefix("Worker call") }) {
+            for line in inside {
+                rows.append(Row(name: line.name, what: "Ran inside the \(line.partOf)",
+                                fault: line.detail.isEmpty ? "It didn’t answer" : line.detail, facts: "", help: line.text, ok: line.ok))
+            }
+        }
+        return rows
+    }
+}
+
+/// A sign-in waiting on the owner's browser: Claude's row also offers its sign-in page (settings.thinking: Signing in to
+/// Claude), then Cancel.
+struct SignInWaiting: View {
+    @ObservedObject var setup: SetupModel
+    let runtime: String
+
+    var body: some View {
+        HStack(spacing: Space.s) {
+            if runtime == "claude", setup.claudeSignIn?.url != nil {
+                Button("Open the Sign-in Page") { setup.openClaudeSignInPage() }.buttonStyle(.ferb(.regular, compact: true))
+            }
+            Button("Cancel") {
+                if runtime == "codex" { setup.cancelSignIn() } else { Task { await setup.cancelClaudeSignIn() } }
+            }
+            .buttonStyle(.ferb(.quiet, compact: true))
+        }
     }
 }

@@ -351,6 +351,8 @@ public struct RuntimeRow: Equatable, Identifiable {
     /// The connection's own effort level ("" for the model's default), APP-881.
     public var effort: String = ""
     public var refused: RuntimeRefusal? = nil
+    /// The address the provider's own sign-in names (`account`, contract e2 ST-G24); nil when FERB doesn't know it.
+    public var account: String? = nil
 }
 
 /// What one role runs on now (APP-882): its connection, model and effort ("" for the default).
@@ -378,7 +380,8 @@ public struct AISnapshot: Equatable {
             return RuntimeRow(name: name, usable: row["usable"] as? Bool ?? false, fix: row["fix"] as? String ?? "",
                               model: row["model"] as? String ?? "", signedIn: row["signed_in"] as? Bool ?? false,
                               signIn: SignInStatus(row["sign_in"]), effort: row["effort"] as? String ?? "",
-                              refused: RuntimeRefusal(row["refused"]))
+                              refused: RuntimeRefusal(row["refused"]),
+                              account: (row["account"] as? String).flatMap { $0.isEmpty ? nil : $0 })
         }
         var details: [String: RoleAI] = [:]
         for (role, value) in reply["role_details"] as? [String: Any] ?? [:] {
