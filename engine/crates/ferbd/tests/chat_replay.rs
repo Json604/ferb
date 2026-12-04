@@ -323,7 +323,50 @@ fn unhash(text: &str) -> String {
 }
 
 /// The deliberate differences from Python (ENG-6), applied to the recording: (scenario, recorded, the port's).
-const FIXES: [(&str, &str, &str); 11] = [
+const FIXES: [(&str, &str, &str); 19] = [
+    // ORCH-812 (a deliberate difference; ferb-supervisor's FIXES): a file card also says what the file is and how big
+    (
+        "confirm_yes",
+        "\"name\": \".zshrc\"}]",
+        "\"name\": \".zshrc\", \"kind\": \"document\", \"size\": 17}]",
+    ),
+    (
+        "confirm_yes",
+        "\\\"name\\\": \\\".zshrc\\\"}]",
+        "\\\"name\\\": \\\".zshrc\\\", \\\"kind\\\": \\\"document\\\", \\\"size\\\": 17}]",
+    ),
+    // MEM-491 (a deliberate difference): a note card carries the owner's own words it was kept from (`kept`), in the
+    // reply frame and, escaped once, where a row keeps the cards as text
+    (
+        "remember_then_forget",
+        "\"origin\": \"inferred\", \"replaces\": []",
+        "\"origin\": \"inferred\", \"kept\": \"I prefer tea over coffee\", \"replaces\": []",
+    ),
+    (
+        "remember_then_forget",
+        "\\\"origin\\\": \\\"inferred\\\", \\\"replaces\\\": []",
+        "\\\"origin\\\": \\\"inferred\\\", \\\"kept\\\": \\\"I prefer tea over coffee\\\", \\\"replaces\\\": []",
+    ),
+    (
+        "displaced_question",
+        "\"origin\": \"inferred\", \"replaces\": []",
+        "\"origin\": \"inferred\", \"kept\": \"I prefer tea over coffee\", \"replaces\": []",
+    ),
+    (
+        "displaced_question",
+        "\\\"origin\\\": \\\"inferred\\\", \\\"replaces\\\": []",
+        "\\\"origin\\\": \\\"inferred\\\", \\\"kept\\\": \\\"I prefer tea over coffee\\\", \\\"replaces\\\": []",
+    ),
+    (
+        "login_sites",
+        "\"origin\": \"owner_stated\", \"replaces\": []",
+        "\"origin\": \"owner_stated\", \"kept\": \"my login there is robin.gardener\", \"replaces\": []",
+    ),
+    (
+        "login_sites",
+        "\\\"origin\\\": \\\"owner_stated\\\", \\\"replaces\\\": []",
+        "\\\"origin\\\": \\\"owner_stated\\\", \\\"kept\\\": \\\"my login there is robin.gardener\\\", \\\"replaces\\\": []",
+    ),
     (
         "global_stop",
         "(from the task) FERB was stopped",
@@ -522,7 +565,11 @@ fn orch_764_golden(golden: Value) -> Value {
             fixture("supervisor/more_scenarios.json"),
         )
     });
-    named_diffs::orch_773(named_diffs::orch_764_with(golden, &[chat, more]))
+    // APP-1192's cards (named_diffs::app_1192_cards): a file card's kind and size, a note card's `kept`
+    named_diffs::app_1192_cards(named_diffs::orch_773(named_diffs::orch_764_with(
+        golden,
+        &[chat, more],
+    )))
 }
 
 /// The golden entries of every recorded scenario (`engine/fixtures/chat-entries/scenarios.json`, ferb-supervisor's

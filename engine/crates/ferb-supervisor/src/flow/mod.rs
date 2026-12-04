@@ -35,6 +35,7 @@ pub mod attempt;
 pub mod attention;
 pub mod browse;
 pub mod card;
+pub mod card_facts;
 pub mod chat;
 // stage 2: the chat as entries, projected from the frames and events (entries) and kept (chat_log)
 pub mod chat_log;
@@ -72,6 +73,7 @@ pub mod schedules_chat;
 pub mod side;
 pub mod standing;
 pub mod steps;
+pub mod trail;
 pub mod watch;
 
 use std::collections::{BTreeSet, HashMap};
@@ -1228,6 +1230,8 @@ pub struct Live {
     pub lent: HashMap<String, String>,
     /// The trees whose live line is open now (`_live`'s keys): a bus event about one rides its line (chat.rs).
     pub live_lines: BTreeSet<String>,
+    /// ORCH-809: tree id -> the sites its calls have reached so far, in order (trail.rs); gone when the tree ends.
+    pub sites_reached: HashMap<String, Vec<String>>,
     /// supervisor.py `_sleeping` (ORCH-598): tree id -> its worker's sleep or wait while it lasts (steps.rs).
     pub sleeping: HashMap<String, Map<String, Value>>,
     /// supervisor.py:1177 `_pauses`: tree id -> its pause, until resumed (owner_wait.rs).

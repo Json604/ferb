@@ -186,6 +186,8 @@ struct FileThumbnail: View {
     let path: String
     let size: CGSize
     var onBlue = false
+    /// Told once the file's own picture is there (a drawn stand-in under it can then step back).
+    var onReady: (() -> Void)? = nil
     @State private var image: NSImage?
 
     @MainActor private static var made: [String: NSImage] = [:]
@@ -194,10 +196,11 @@ struct FileThumbnail: View {
         self.init(path: path, size: CGSize(width: size, height: size), onBlue: onBlue)
     }
 
-    init(path: String, size: CGSize, onBlue: Bool = false) {
+    init(path: String, size: CGSize, onBlue: Bool = false, onReady: (() -> Void)? = nil) {
         self.path = path
         self.size = size
         self.onBlue = onBlue
+        self.onReady = onReady
     }
 
     var body: some View {
@@ -210,7 +213,7 @@ struct FileThumbnail: View {
         .accessibilityHidden(true)
         .task(id: path) {
             let key = "\(path)#\(Int(size.width))x\(Int(size.height))"
-            if let kept = Self.made[key] { image = kept; return }
+            if let kept = Self.made[key] { image = kept; onReady?(); return }
             let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
             guard FileManager.default.fileExists(atPath: url.path) else { return }
             let scale = NSScreen.main?.backingScaleFactor ?? 2
@@ -220,6 +223,7 @@ struct FileThumbnail: View {
             guard let made = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) else { return }
             Self.made[key] = made.nsImage
             image = made.nsImage
+            onReady?()
         }
     }
 }

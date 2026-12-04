@@ -1,0 +1,469 @@
+//! A request's page and its slip's opened trail read FERB's own records (APP-1192): `tasks.list {task_id, trail}`'s
+//! steps with the site each used, the line its worker reported and the picture FERB's evidence still holds, its
+//! sites with the calls made on each, and the row's cards, fix and who stopped it. Invented requests on a temporary
+//! store through the real ChatRpc.
+
+mod common;
+mod support_control;
+
+use std::sync::Arc;
+
+use ferb_clock::schedules::Rule;
+use ferb_gateway::questions::{Approval, Approvals, ResolveError};
+use ferb_orchestrator::models::{Plan, Step};
+use ferb_orchestrator::ports::BoxFuture;
+use ferb_rpc::auth::RunGrant;
+use ferb_supervisor::flow::card_facts::{file_kind, folder_words, moves_card, week, with_week};
+use ferb_supervisor::flow::chat_rpc::{ChatDeps, ChatGateway, ChatRpc};
+use serde_json::{json, Map, Value};
+
+struct Fresh(std::sync::Mutex<Approvals>);
+
+impl ChatGateway for Fresh {
+    fn pending(&self) -> Vec<Approval> {
+        Vec::new()
+    }
+    fn approval(&self, id: &str) -> Option<Approval> {
+        self.0.lock().unwrap().get(id).cloned()
+    }
+    fn resolve(
+        &self,
+        id: &str,
+        granted: bool,
+        choice: Option<usize>,
+        text: Option<&str>,
+        _hidden: &[String],
+    ) -> Result<Approval, ResolveError> {
+        self.0
+            .lock()
+            .unwrap()
+            .resolve(id, granted, choice, text)
+            .cloned()
+    }
+    fn tools_for(&self, _grant: &RunGrant) -> Vec<Value> {
+        Vec::new()
+    }
+    fn call<'a>(
+        &'a self,
+        _grant: &'a RunGrant,
+        _name: &'a str,
+        _arguments: &'a Map<String, Value>,
+    ) -> BoxFuture<'a, Result<Value, String>> {
+        Box::pin(async { Err("RuntimeError".to_string()) })
+    }
+    fn stopped(&self) -> bool {
+        false
+    }
+}
+
+fn rpc(w: &support_control::World) -> Arc<ChatRpc> {
+    ChatRpc::new(ChatDeps {
+        supervisor: w.sup.clone(),
+        gateway: Arc::new(Fresh(std::sync::Mutex::new(Approvals::new(|| {
+            "ap-a00000000001".to_string()
+        })))),
+        persona: None,
+        prepare_persona: Arc::new(|| {}),
+        notices: Some(Arc::new(Vec::new)),
+        conversations: Arc::new(Vec::new),
+        sensing_paused: Arc::new(|| false),
+        shutting_down: Arc::new(|| false),
+        question_answered: Arc::new(|_ap| String::new()),
+        ask_input_monitoring: Arc::new(|| {}),
+        click_through: None,
+        query_vector: None,
+    })
+}
+
+/// A root task that ended with `status` and its recorded outcome.
+fn ended(db: &ferb_store::Db, id: &str, status: &str, outcome: Value) {
+    let at = "2026-12-04T09:06:00+00:00";
+    let c = db.conn();
+    c.execute(
+        "INSERT INTO tasks (id, tree_id, parent_id, request_id, goal, identity, role, scopes_json, status, \
+         outcome_json, created_at, updated_at) VALUES (?1, ?1, NULL, ?2, 'Book a table for Thursday', 'owner', 'worker', \
+         '[]', ?3, ?4, ?5, ?5)",
+        rusqlite::params![id, format!("r-{id}"), status, outcome.to_string(), at],
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO task_results (task_id, at, status, goal, answer, shown) VALUES (?, ?, ?, 'Book a table for Thursday', \
+         'Booked.', 1)",
+        rusqlite::params![id, at, status],
+    )
+    .unwrap();
+}
+
+fn call(
+    db: &ferb_store::Db,
+    n: usize,
+    task: &str,
+    input: Value,
+    output: Value,
+    error: Option<&str>,
+) {
+    db.conn()
+        .execute(
+            "INSERT INTO spans (id, task_id, kind, started_at, ended_at, input_json, output_json, error) \
+             VALUES (?, ?, 'tool.call', ?, ?, ?, ?, ?)",
+            rusqlite::params![
+                format!("{task}-{n}"),
+                task,
+                format!("2026-12-04T09:0{n}:00+00:00"),
+                format!("2026-12-04T09:0{n}:01+00:00"),
+                input.to_string(),
+                output.to_string(),
+                error
+            ],
+        )
+        .unwrap();
+}
+
+fn read(site: &str, title: &str) -> (Value, Value) {
+    (
+        json!({"tool": "browser.snapshot", "kind": "read", "args": {"tab": "t1"}, "target": {"site": site}}),
+        json!({"tab": "t1", "url": format!("https://{site}/"), "title": title}),
+    )
+}
+
+// decision: ORCH-808
+#[test]
+fn one_request_s_trail_is_its_steps_with_their_sites_and_its_sites_with_their_calls() {
+    let w = support_control::world("plain_reply");
+    let inner = w.sup.inner();
+    let (mut find, mut book, mut tell) = (
+        Step::new("s1", "do"),
+        Step::new("s2", "do"),
+        Step::new("s3", "do"),
+    );
+    find.label = "Look for places near the office".into();
+    book.label = "Book a quiet table".into();
+    tell.label = "Tell Sam".into();
+    inner
+        .plans(|p| p.create("tk", &Plan::of(vec![find, book, tell]), &json!({}), None))
+        .unwrap();
+    inner
+        .plans(|p| {
+            p.finish(
+                "tk",
+                "s1",
+                &json!({"status": "done", "summary": "Eleven places within ten minutes’ walk\nand more"}),
+            )
+        })
+        .unwrap();
+    inner
+        .plans(|p| {
+            p.finish(
+                "tk",
+                "s2",
+                &json!({"status": "failed", "summary": "The page refused a card from outside the UK"}),
+            )
+        })
+        .unwrap();
+    {
+        let db = w.db.lock().unwrap();
+        ended(
+            &db,
+            "tk",
+            "failed",
+            json!({"fix": {"kind": "retry", "label": "Try again", "retry": true},
+                   "cards": [{"type": "link", "host": "tablemap.example", "line": "Sites contacted: 2 sites"}]}),
+        );
+        let (i, o) = read("tablemap.example", "Tables near you · TableMap");
+        call(&db, 1, "tk.step.s1", i, o, None);
+        let (i, o) = read("lanternkitchen.example", "Book a table · Lantern Kitchen");
+        call(&db, 2, "tk.step.s2", i, o, None);
+        call(
+            &db,
+            3,
+            "tk.step.s2",
+            json!({"tool": "browser.act", "kind": "click", "fact_kinds": ["submit"],
+                   "target": {"site": "lanternkitchen.example", "page": "https://lanternkitchen.example/book"}}),
+            json!({}),
+            Some("Cards from outside the UK are not accepted."),
+        );
+        db.conn()
+            .execute(
+                "INSERT INTO evidence (id, task_id, kind, mime, path, data_json, origin, captured_at) VALUES \
+                 ('ev-1', 'tk.step.s1', 'snapshot', 'image/jpeg', '2026-12-04/ev-1.jpg', '{}', 'ferb', \
+                  '2026-12-04T09:01:00+00:00'), \
+                 ('ev-0', 'tk.step.s1', 'snapshot', NULL, NULL, '{}', 'ferb', '2026-12-04T09:01:30+00:00')",
+                [],
+            )
+            .unwrap();
+    }
+    let rpc = rpc(&w);
+    let one = rpc
+        .tasks_list(json!({"task_id": "tk", "trail": true}).as_object().unwrap())
+        .unwrap();
+    let row = &one["tasks"][0];
+    assert_eq!(
+        row["trail"],
+        json!([
+            {"id": "s1", "title": "Look for places near the office", "state": "done", "site": "tablemap.example",
+             "sites": ["tablemap.example"], "took": "Eleven places within ten minutes’ walk", "seen": "ev-1"},
+            {"id": "s2", "title": "Book a quiet table", "state": "failed", "site": "lanternkitchen.example",
+             "sites": ["lanternkitchen.example"], "line": "The page refused a card from outside the UK"},
+            {"id": "s3", "title": "Tell Sam", "state": "waiting"},
+        ])
+    );
+    assert_eq!(
+        row["trail_sites"],
+        json!([
+            {"site": "tablemap.example", "title": "Tables near you · TableMap", "chosen": false,
+             "took": "Eleven places within ten minutes’ walk",
+             "steps": [{"title": "Read the page", "state": "done"}]},
+            {"site": "lanternkitchen.example", "title": "Book a table · Lantern Kitchen", "chosen": false,
+             "steps": [{"title": "Read the page", "state": "done"},
+                       {"title": "Submitted it", "state": "failed",
+                        "line": "Cards from outside the UK are not accepted."}]},
+        ])
+    );
+    assert_eq!(
+        row["sites_so_far"],
+        json!(["tablemap.example", "lanternkitchen.example"])
+    );
+    // decision: ORCH-811 — the page's row has the result's cards and the failed request's fix as the chat got them
+    assert_eq!(row["fix"]["kind"], "retry");
+    assert_eq!(row["cards"][0]["host"], "tablemap.example");
+    // without `trail` the row stays light, and a page of the list never carries one
+    let plain = rpc
+        .tasks_list(json!({"task_id": "tk"}).as_object().unwrap())
+        .unwrap();
+    assert!(!plain["tasks"][0].as_object().unwrap().contains_key("trail"));
+    let page = rpc
+        .tasks_list(json!({"trail": true}).as_object().unwrap())
+        .unwrap();
+    let first = page["tasks"][0].as_object().unwrap();
+    assert!(!first.contains_key("trail") && !first.contains_key("cards"));
+}
+
+// decision: ORCH-811
+#[test]
+fn a_stopped_request_s_row_says_who_stopped_it_and_a_request_with_no_plan_is_one_trail_row() {
+    let w = support_control::world("plain_reply");
+    {
+        let db = w.db.lock().unwrap();
+        ended(
+            &db,
+            "st",
+            "cancelled",
+            json!({"stop_reason": "stopped by you"}),
+        );
+        ended(
+            &db,
+            "fs",
+            "cancelled",
+            json!({"stop_reason": "FERB was stopped"}),
+        );
+        let (i, o) = read("tablemap.example", "Tables near you · TableMap");
+        call(&db, 1, "st.worker", i, o, None);
+    }
+    let rpc = rpc(&w);
+    let row = |id: &str| {
+        rpc.tasks_list(json!({"task_id": id, "trail": true}).as_object().unwrap())
+            .unwrap()["tasks"][0]
+            .clone()
+    };
+    let mine = row("st");
+    assert_eq!(mine["stopped"]["by"], "you");
+    assert_eq!(
+        mine["trail"],
+        json!([{"id": "worker", "title": mine["name"], "state": "stopped", "site": "tablemap.example",
+                "sites": ["tablemap.example"]}])
+    );
+    assert_eq!(
+        row("fs")["stopped"],
+        json!({"by": "ferb", "why": "FERB was stopped"})
+    );
+}
+
+// decision: ORCH-809
+#[test]
+fn a_site_is_told_only_for_a_running_request() {
+    let w = support_control::world("plain_reply");
+    let inner = w.sup.inner();
+    // no request runs: nothing is journaled or told
+    let args = json!({"url": "https://tablemap.example/near"});
+    inner.site_reached(
+        "gone.step.s1",
+        "browser.navigate",
+        args.as_object().unwrap(),
+        None,
+    );
+    let db = w.db.lock().unwrap();
+    let n: i64 = db
+        .conn()
+        .query_row(
+            "SELECT COUNT(*) FROM journal WHERE kind = 'task.site'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(n, 0);
+}
+
+// decision: ORCH-813
+#[test]
+fn one_day_of_history_is_the_requests_whose_chat_began_that_day() {
+    let w = support_control::world("plain_reply");
+    {
+        let db = w.db.lock().unwrap();
+        for id in ["a", "b", "c"] {
+            ended(&db, id, "done", json!({}));
+        }
+        let c = db.conn();
+        c.execute(
+            "INSERT INTO chat_streams (conversation_id, epoch, last_seq, last_pos, low_pos) VALUES ('c', 'e', 9, 9, 0)",
+            [],
+        )
+        .unwrap();
+        // b was asked first on the 2nd, then a; c began on the 1st and was answered on the 2nd; a's deleted entry on
+        // the 1st doesn't count
+        for (n, (task, day, kind, deleted)) in [
+            ("c", "2026-12-01", "message", 0),
+            ("a", "2026-12-01", "message", 1),
+            ("b", "2026-12-02", "message", 0),
+            ("a", "2026-12-02", "message", 0),
+            ("c", "2026-12-02", "answer", 0),
+            ("b", "2026-12-02", "answer", 0),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            c.execute(
+                "INSERT INTO chat_entries (id, conversation_id, pos, seq, rev, kind, state, open, request_id, task_id, \
+                 created_at, updated_at, day, body_json, deleted) VALUES (?1, 'c', ?2, ?2, 1, ?3, 'sent', 0, ?4, ?5, \
+                 '2026-12-02T09:00:00+00:00', '2026-12-02T09:00:00+00:00', ?6, '{}', ?7)",
+                rusqlite::params![format!("e{n}"), n as i64 + 1, kind, format!("r-{task}"), task, day, deleted],
+            )
+            .unwrap();
+        }
+    }
+    let rpc = rpc(&w);
+    let ids = |day: &str| -> Vec<String> {
+        rpc.tasks_list(json!({"day": day, "cards": true}).as_object().unwrap())
+            .unwrap()["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["task_id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(ids("2026-12-02"), ["b", "a"]);
+    assert_eq!(ids("2026-12-01"), ["c"]);
+    assert!(ids("2026-11-30").is_empty());
+    assert!(rpc
+        .tasks_list(json!({"day": "yesterday"}).as_object().unwrap())
+        .is_err());
+}
+
+// What a result's cards say from FERB's own records (ORCH-812): pure functions on invented data.
+
+fn mv(from: &str, to: &str) -> (String, String) {
+    (from.to_string(), to.to_string())
+}
+
+// decision: ORCH-812
+#[test]
+fn the_files_a_task_moved_are_one_card_by_folder() {
+    let moves = [
+        mv(
+            "/Users/sam/Downloads/IMG_2041.jpeg",
+            "/Users/sam/Downloads/Pictures/IMG_2041.jpeg",
+        ),
+        mv(
+            "/Users/sam/Downloads/Lease.pdf",
+            "/Users/sam/Downloads/Papers/Lease.pdf",
+        ),
+        mv(
+            "/Users/sam/Downloads/Scan 3.png",
+            "/Users/sam/Downloads/Pictures/Scan 3.png",
+        ),
+        // moved on: counted once, where it ended
+        mv(
+            "/Users/sam/Downloads/Papers/Lease.pdf",
+            "/Users/sam/Downloads/Leases/Lease.pdf",
+        ),
+        // a rename in place is not a move
+        mv("/Users/sam/Downloads/a.txt", "/Users/sam/Downloads/b.txt"),
+    ];
+    assert_eq!(
+        moves_card(&moves).unwrap(),
+        json!({"type": "moves", "count": 3, "from": "Downloads", "from_path": "/Users/sam/Downloads",
+               "folders": [
+                   {"name": "Pictures", "path": "/Users/sam/Downloads/Pictures", "count": 2,
+                    "names": ["IMG_2041.jpeg", "Scan 3.png"]},
+                   {"name": "Leases", "path": "/Users/sam/Downloads/Leases", "count": 1, "names": ["Lease.pdf"]}]})
+    );
+    assert!(moves_card(&moves[..1]).is_none(), "one file is no batch");
+    let two = [
+        mv("/Users/sam/Desktop/a.png", "/Users/sam/Pictures/a.png"),
+        mv("/Users/sam/Downloads/b.png", "/Users/sam/Pictures/b.png"),
+    ];
+    let card = moves_card(&two).unwrap();
+    assert!(card.get("from").is_none(), "they came from two folders");
+    assert_eq!(card["folders"][0]["count"], 2);
+}
+
+fn rule(repeat: &str, weekday: Option<i64>) -> Rule {
+    Rule {
+        repeat: repeat.to_string(),
+        at: "08:00".to_string(),
+        weekday,
+        every_minutes: None,
+        tz: "Europe/London".to_string(),
+        when_active: false,
+    }
+}
+
+// decision: ORCH-812
+#[test]
+fn a_repeat_by_the_day_says_its_week_and_any_other_none() {
+    assert_eq!(
+        week(&rule("weekdays", None)).unwrap(),
+        (
+            vec![true, true, true, true, true, false, false],
+            "08:00".to_string()
+        )
+    );
+    assert_eq!(week(&rule("daily", None)).unwrap().0, vec![true; 7]);
+    assert_eq!(
+        week(&rule("weekly", Some(3))).unwrap().0,
+        vec![false, false, false, true, false, false, false]
+    );
+    assert!(week(&rule("weekly", None)).is_none());
+    assert!(week(&rule("every", None)).is_none());
+    assert!(week(&rule("none", None)).is_none());
+    let card = with_week(
+        json!({"type": "event", "kind": "schedule"}),
+        Some(&rule("weekdays", None)),
+    );
+    assert_eq!(card["at"], "08:00");
+    assert_eq!(
+        with_week(json!({"type": "event"}), Some(&rule("every", None))),
+        json!({"type": "event"})
+    );
+}
+
+// decision: ORCH-812
+#[test]
+fn a_file_s_kind_is_its_name_s_and_its_folder_is_said_from_home() {
+    assert_eq!(file_kind("Lantern menu.PNG", false), "picture");
+    assert_eq!(file_kind("walk.mov", false), "video");
+    assert_eq!(file_kind("Lease summary.pdf", false), "document");
+    assert_eq!(file_kind("Lease", true), "folder");
+    assert_eq!(
+        folder_words("/Users/sam/Documents/Lease", "/Users/sam"),
+        "Documents › Lease"
+    );
+    assert_eq!(folder_words("/Users/sam", "/Users/sam"), "");
+    assert_eq!(
+        folder_words("/Users/samuel/Notes", "/Users/sam"),
+        "Users › samuel › Notes"
+    );
+    assert_eq!(
+        folder_words("/Volumes/Backup/Old", "/Users/sam"),
+        "Volumes › Backup › Old"
+    );
+}
