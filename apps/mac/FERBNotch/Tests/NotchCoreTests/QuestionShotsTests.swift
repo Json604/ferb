@@ -336,6 +336,15 @@ final class QuestionShotsTests: XCTestCase {
         using.stepLive["T3"] = LiveProgress(text: "Typing your registration into the form in Safari", startedAt: Date())
         using.receiveBusEvent(["topic": "screen.use", "data": ["task_id": "T3", "active": true, "app": "Safari"]])
         try open(using, "re.ask.screen--using-your-screen")
+        // under "until I'm back at my Mac" (GATE-615) his pointer or a key takes it back, so the band says so; the
+        // task's own words for the call are its line
+        let back = model("screen-using-until-back")
+        world(back, "Register me for Saturday’s 10K on the race site.", task: "T3", name: "Register for the 10K")
+        back.runningTasks["T3"] = "Register for the 10K"
+        back.receiveBusEvent(["topic": "screen.until_back", "data": ["state": "started", "since": "2026-12-05T10:00:00Z"]])
+        back.receiveBusEvent(["topic": "screen.use", "data": ["task_id": "T3", "active": true, "app": "Safari",
+                                                             "tool": "mac.act", "why": "Typing your registration into the form in Safari"]])
+        try open(back, "re.ask.screen--using-your-screen-until-back")
 
         let m = model("screen-phone")
         world(m, "File the receipts from this week’s mail.", task: "T3", name: "File this week’s receipts")
