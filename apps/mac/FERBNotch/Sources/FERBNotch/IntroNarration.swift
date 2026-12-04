@@ -56,6 +56,7 @@ extension NotchModel {
     var compactContent: NotchCompactContent? {
         guard !bodyVisible else { return nil }
         if let introLine { return .intro(introLine) }
+        if showsDropWell { return .dropWell }          // a drag under way: the place to drop it (re.given.drop)
         if compactPlanText != nil, let text = compactPlanDisplayText {
             return compactReminderCard.map { .reminder(card: $0, text: text) } ?? .plan(text)
         }
@@ -101,6 +102,7 @@ enum NotchCompactContent: Equatable {
     case plan(String)
     case reminder(card: ResultCard, text: String)
     case pulse
+    case dropWell
 }
 
 /// The notch speaking during the tour (the redesign's TourSurface and TourBody, T-1369): one line grown out of the

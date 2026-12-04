@@ -365,6 +365,7 @@ extension NotchModel {
                 self.inChat(source) { self.conversation.clearLiveLine(id: localID) }
                 self.finishSubmission(localID: localID)
                 self.submissions.removeValue(forKey: localID)
+                self.sendingTurns.remove(localID)
             }
             do {
                 if self.conversationID == nil { try await self.attachDaemon() }
@@ -385,6 +386,7 @@ extension NotchModel {
                         for try await event in self.rpc.stream("chat.send", params: params) {
                             guard !Task.isCancelled else { return }
                             heard = true
+                            self.sendingTurns.remove(localID)      // FERB has it: no longer dim
                             self.receiveChatEvent(event, localID: localID)
                             if event["type"] as? String == "ack", source == .saved {
                                 await self.receiveOwnAck(event, localID: localID)
@@ -420,7 +422,10 @@ extension NotchModel {
                                       : FixButton(id: "tasks", label: FixWords.showTasks, act: .showTasks)]
                 if again != nil { buttons.append(FixButton(id: "again", label: FixWords.sendAgain, act: .resend)) }
                 // the line shows while its turn's session is the one in front, as before
-                if self.session.attentionMessage == words { self.showProblem(words, buttons, message: again) }
+                if unsent, again != nil {
+                    // Not sent at all: said under his message, with Try again (re.given.sent, notch.chat.owner)
+                    self.unsentTurns[localID] = words
+                } else if self.session.attentionMessage == words { self.showProblem(words, buttons, message: again) }
                 else { self.promptError = self.session.attentionMessage }
                 self.onBackgroundChange?(true)
                 await self.refreshDaemonStatus()

@@ -348,6 +348,21 @@ final class NotchModel: ObservableObject {
     var heldPastes: [HeldPaste] { pasteProvenance.held }
     /// The chip whose whole text the composer shows (clicked) in its editor (APP-1143), if any.
     @Published private(set) var shownPaste: UUID?
+    /// The picture or document in the composer the owner clicked, open above the row to look at before sending
+    /// (re.given.open, APP-1192), if any.
+    @Published var shownFile: URL?
+    /// The link just lifted out of the field into the row, for a Command-Z straight after (re.given.paste).
+    var liftedLink: (id: UUID, text: String, location: Int)?
+    /// The held pastes that are links he pasted (drawn as the link, opened as its page), not long texts.
+    @Published var heldLinks: Set<UUID> = []
+    /// His messages on their way: drawn a little dim until FERB first answers the send (re.given.sent, notch.chat.owner).
+    @Published var sendingTurns: Set<UUID> = []
+    /// His messages that couldn't be sent, with why: one red line under the message, with Try again.
+    @Published var unsentTurns: [UUID: String] = [:]
+    /// Why a file in the composer can't go (FERB's `files.check`): it says so on itself and stays behind (re.given.many).
+    @Published var fileProblems: [URL: String] = [:]
+    /// A drag FERB can take is under way somewhere on the Mac: the closed notch grows a place to drop it (re.given.drop).
+    @Published var dropWell: DropWellState?
     /// Pictures pasted or dropped with no file behind them and promised files, received where the background service
     /// can read them (APP-933, APP-936).
     var receivedFiles = ReceivedFiles()
@@ -574,7 +589,7 @@ final class NotchModel: ObservableObject {
     /// pasted for one line can never show in, or be sent from, the next line's field.
     @Published var introTyped = ""
     var surfaceVisible: Bool {
-        expanded || compactPlanText != nil || introLine != nil || introPulsing
+        expanded || compactPlanText != nil || introLine != nil || introPulsing || showsDropWell
     }
     var compactPlanHeight: CGFloat {
         guard let compactPlanText else { return 0 }
@@ -632,7 +647,7 @@ final class NotchModel: ObservableObject {
     /// the scroller below), and the shown paste's text.
     var attachmentStripHeight: CGFloat {
         (session.attachments.isEmpty && heldPastes.isEmpty && receivingFiles.isEmpty ? 0 : Self.thingRowHeight)
-            + (shownHeldPaste == nil ? 0 : Self.shownPasteHeight)
+            + shownLookHeight
     }
     static let shownPasteHeight: CGFloat = 190
     static let thingRowHeight: CGFloat = 70
@@ -719,12 +734,14 @@ final class NotchModel: ObservableObject {
     /// The drawn surface: header, plus the body when it shows. The panel adds a transparent margin around it.
     var surfaceSize: CGSize {
         if !expanded, let height = introSurfaceHeight(introLine) { return CGSize(width: bodyWidth, height: height) }
+        if showsDropWell { return dropWellSize }
         if compactPlanText != nil && !bodyVisible { return CGSize(width: bodyWidth, height: compactPlanHeight) }
         if introPulsing && !expanded { return introPulseSize }
         return CGSize(width: expanded ? bodyWidth : handleWidth, height: cutoutHeight + (bodyVisible ? bodyHeight : 0))
     }
     var panelSize: CGSize {
         if !expanded, let height = introSurfaceHeight(introLine) { return CGSize(width: bodyWidth + 16, height: height + 12) }
+        if showsDropWell { return CGSize(width: dropWellSize.width + 16, height: dropWellSize.height + 12) }
         if compactPlanText != nil && !bodyVisible { return CGSize(width: bodyWidth + 16, height: compactPlanHeight + 12) }
         if introPulsing && !expanded { return CGSize(width: introPulseSize.width + 16, height: introPulseSize.height + 12) }
         if expanded { return CGSize(width: bodyWidth + 16, height: cutoutHeight + (bodyVisible ? bodyHeight : 0) + 12) }
@@ -1007,8 +1024,11 @@ final class NotchModel: ObservableObject {
         if handleLocalNotchCommand(session.draft) { return }
         if sendDraftToDock() { return }
         // The bubble shows the words without leaked paste markers until the ack brings the daemon's text (APP-713)
-        begin(request: PasteMarkers.removed(from: whole.text), outgoing: outgoing, sources: session.attachments,
-              keepComposer: false, replyTo: takeComposerQuote())
+        // A file that can't go is left out and stays in the composer after sending (re.given.many "Sent without them")
+        let leftOut = session.attachments.filter { fileProblems[$0] != nil }
+        begin(request: PasteMarkers.removed(from: whole.text), outgoing: outgoing, sources: goingFiles,
+              keepComposer: false, replyTo: takeComposerQuote(), given: givenWithMessage)
+        if !leftOut.isEmpty { session.attach(leftOut) }
     }
 
     /// A message of the owner's that isn't the composer's (the suggestion they picked in the tour's Try beat): sent
@@ -1033,6 +1053,18 @@ final class NotchModel: ObservableObject {
             guard let self else { started(nil); return }
             started(self.begin(request: message.text, outgoing: message.text, sources: message.sources,
                                keepComposer: true, replyTo: message.replyTo))
+        }
+    }
+
+    /// Try again under a message that couldn't be sent (re.given.sent "Couldn’t send"): the same words, files, quote and
+    /// things, sent as a new message; the line under the old one goes.
+    func tryAgain(_ id: UUID) {
+        guard let turn = shownArchive.turns.first(where: { $0.id == id }), let message = turn.resendable() else { return }
+        unsentTurns[id] = nil
+        let given = turn.given ?? []
+        whenComposerFree { [weak self] in
+            self?.begin(request: message.text, outgoing: message.text, sources: message.sources, keepComposer: true,
+                        replyTo: message.replyTo, given: given)
         }
     }
 
@@ -1087,17 +1119,17 @@ final class NotchModel: ObservableObject {
     /// chat is on, it goes there and nothing of it to the saved chat; the same turn, session and stream either way.
     @discardableResult
     private func begin(request: String, outgoing: String, sources: [URL], keepComposer: Bool,
-                       replyTo: ReplyQuote? = nil) -> UUID? {
+                       replyTo: ReplyQuote? = nil, given: [GivenItem] = []) -> UUID? {
         let source = composerSource
         return inChat(source, otherwise: nil) {
             begin(request: request, outgoing: outgoing, sources: sources, keepComposer: keepComposer, replyTo: replyTo,
-                  in: source)
+                  given: given, in: source)
         }
     }
 
     /// `replyTo`: the message this one quotes (the composer's quote, taken with its draft).
     private func begin(request: String, outgoing: String, sources given: [URL], keepComposer: Bool,
-                       replyTo: ReplyQuote?, in source: ChatSource) -> UUID? {
+                       replyTo: ReplyQuote?, given things: [GivenItem] = [], in source: ChatSource) -> UUID? {
         // decision: ORCH-717 — FERB's own received files (a pasted picture, a dropped promise) sent in the temporary chat
         // are kept in its own folder, which its end removes; the owner's own files are sent by path, as in the chat
         let sources = source == .temporary ? receivedFiles.sentToTemporary(given) : given
@@ -1118,6 +1150,8 @@ final class NotchModel: ObservableObject {
         // memory (L20).
         conversation.begin(id: id, request: session.draft, sources: session.attachments, unredacted: true)
         conversation.quote(id: id, replyTo)
+        conversation.give(id: id, things)       // his links and long pastes drawn as things (re.given.sent)
+        sendingTurns.insert(id)
         // The chat goes to the end and shows it, wherever the owner had scrolled (every message he sends here: typed,
         // spoken, a suggestion, a fix's Try again; owner 2026-12-03)
         requestScroll(TranscriptTarget.entry(id), .sent)
@@ -1128,6 +1162,9 @@ final class NotchModel: ObservableObject {
         } else {
             pasteProvenance = PasteProvenance()
             shownPaste = nil
+            shownFile = nil
+            heldLinks = []
+            liftedLink = nil
         }
         receivedFiles.sent(sources)            // a pasted picture sent stays for its task (APP-933)
         workSessions[id] = session
@@ -1164,6 +1201,7 @@ final class NotchModel: ObservableObject {
     func attach(_ urls: [URL]) {
         guard canCompose else { return }
         session.attach(urls)
+        checkFiles(urls)
         session.edit()
         showingSources = false
         showingHistory = false
@@ -1204,7 +1242,7 @@ final class NotchModel: ObservableObject {
     /// The composer has something to send: words, or attached files alone (owner, 2026-11-05: files wait "until i send
     /// them manully or attach a message in text and send").
     var canSend: Bool {
-        !session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !session.attachments.isEmpty
+        !session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !goingFiles.isEmpty
             || heldPastes.contains { !$0.text.isEmpty }         // a chip emptied in its open editor carries nothing
     }
 
@@ -1253,6 +1291,11 @@ final class NotchModel: ObservableObject {
     /// so Escape goes on to what it does otherwise.
     @discardableResult
     func closeShownPaste() -> Bool {
+        if shownFile != nil {
+            shownFile = nil
+            onBackgroundChange?(true)
+            return true
+        }
         guard shownPaste != nil else { return false }
         show(nil)
         return true
@@ -1274,6 +1317,7 @@ final class NotchModel: ObservableObject {
             pasteProvenance.removeHeld(leaving)
         }
         shownPaste = id
+        if id != nil { shownFile = nil }            // one thing open above the row at a time
         focusRequest = UUID()
         onBackgroundChange?(true)
     }
@@ -1319,6 +1363,7 @@ final class NotchModel: ObservableObject {
             selectedDay = Calendar.current.startOfDay(for: Date())
         }
         session.attach(files)
+        checkFiles(files)                 // too big or a kind FERB can't open: said on the thing (re.given.many)
         session.edit()
         session.expand()
         ownerOpened()
@@ -1330,7 +1375,7 @@ final class NotchModel: ObservableObject {
         onPresentationChange?(true)
     }
 
-    static let receiveFailed = "FERB couldn't get a file you dropped. Try saving it first, then drop the saved file."
+    static let receiveFailed = "FERB couldn’t get the file you dropped. Save it first, then drop the saved file."
     static let stillReceiving = "FERB is still getting a file you dropped. Send again in a moment."
 
     /// A promised file asked of its source into a folder of its own; it shows as arriving until it is written.
@@ -1441,6 +1486,8 @@ final class NotchModel: ObservableObject {
 
     func removeAttachment(_ url: URL) {
         session.removeAttachment(url)
+        fileProblems[url] = nil
+        if shownFile == url { shownFile = nil }
         receivedFiles.discard(url)              // a pasted picture never sent is deleted (APP-933)
         onPresentationChange?(true)
     }
@@ -1481,10 +1528,9 @@ final class NotchModel: ObservableObject {
 
     private func withDocument(_ action: (URL) -> Void) {
         guard let url = session.result?.documentURL else { return }
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            promptError = "This artifact is no longer available at its recorded path."
-            return
-        }
+        // A file that's gone says so on its own tile, never as an alert over the composer (re.notch.trouble "A file
+        // that’s gone"): a click on the tile shows "This file is no longer available."
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
         action(url)
     }
 

@@ -162,7 +162,12 @@ struct ChatBodyView: View {
                 .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.4, bounce: 0.15),
                            value: model.alerts.isEmpty)
             }
-            if let error = model.promptError {
+            if model.promptError == NotchModel.receiveFailed {
+                // a dropped file FERB couldn't get: said in red where it happened, with the way out (notch.chat.composer
+                // "Couldn’t attach", the kit's Problem)
+                Problem(NotchModel.receiveFailed, action: "Choose a file…") { model.promptError = nil; model.chooseFiles() }
+                    .transition(.arrive)
+            } else if let error = model.promptError {
                 // what couldn't be confirmed or saved, said where it was sent, in quiet amber (re.notch.trouble), with
                 // the buttons that fix it beside it (APP-1165)
                 HStack(alignment: .center, spacing: Space.s) {
@@ -346,7 +351,13 @@ struct ChatBodyView: View {
 
     private var attachedContext: some View {
         VStack(spacing: 0) {
-            if let shown = model.shownHeldPaste { ShownPasteView(paste: shown, model: model) }
+            // the thing he clicked, open above the row to look at before sending (re.given.open)
+            if let shown = model.shownHeldPaste {
+                if model.heldLinks.contains(shown.id) { LinkLookView(paste: shown, model: model) }
+                else { ShownPasteView(paste: shown, model: model) }
+            } else if let file = model.shownFile {
+                FileLookView(url: file, model: model)
+            }
             // what he gave, as the things they are: one row of 52-point things (re.given, re.given.many)
             ComposerThingRow(model: model)
                 .padding(.horizontal, Space.s)

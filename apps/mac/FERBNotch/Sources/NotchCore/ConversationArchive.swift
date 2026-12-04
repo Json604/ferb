@@ -107,6 +107,9 @@ public struct ConversationTurn: Identifiable, Codable, Equatable {
     public var answerEntryID: String?
     /// The message the owner quoted when he sent this one (its entry's `reply_to`); nil for a message that quotes none.
     public var replyTo: ReplyQuote?
+    /// The links and long pastes he gave with this message, drawn as things (`shownGiven`, GivenItems.swift). Memory
+    /// only: never saved.
+    public var given: [GivenItem]? = nil
 
     /// The typing-dots bubble (APP-300): from the acknowledgement until FERB's first words (a streamed plan line or
     /// reply, the plan, the reply).

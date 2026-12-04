@@ -38,6 +38,11 @@ enum GivenFileKind: Equatable {
         }
     }
 
+    /// A sound (a voice memo, a recording): drawn as its waveform and length.
+    static func isAudio(_ url: URL) -> Bool {
+        UTType(filenameExtension: url.pathExtension)?.conforms(to: .audio) == true
+    }
+
     /// An app or another bundle is one thing, not a folder.
     private static func isPackage(_ url: URL) -> Bool {
         (try? url.resourceValues(forKeys: [.isPackageKey]).isPackage) == true
@@ -56,6 +61,14 @@ final class GivenFileFacts: ObservableObject {
         var detail: String?
         var length: String?
         var missing = false
+        /// A screen capture, as macOS marks it (`kMDItemIsScreenCapture`): the picture is called what it is.
+        var screenshot = false
+        /// A sound's loudness in 26 steps, read from the file (its waveform).
+        var wave: [Double]?
+        /// A table's header row and size (CSV and TSV, read from the file's start).
+        var header: [String]?
+        var rows = 0
+        var columns = 0
     }
     @Published private(set) var facts: [URL: Facts] = [:]
     private var asked: Set<URL> = []
@@ -80,13 +93,60 @@ final class GivenFileFacts: ObservableObject {
         case .video:
             let seconds = (try? await AVURLAsset(url: url).load(.duration)).map(CMTimeGetSeconds) ?? .nan
             return Facts(detail: size(url), length: seconds.isFinite && seconds > 0 ? length(seconds) : nil)
+        case .document where GivenFileKind.isAudio(url):
+            let seconds = (try? await AVURLAsset(url: url).load(.duration)).map(CMTimeGetSeconds) ?? .nan
+            return Facts(detail: size(url), length: seconds.isFinite && seconds > 0 ? length(seconds) : nil, wave: wave(url))
+        case .document where ["csv", "tsv"].contains(url.pathExtension.lowercased()):
+            guard let table = table(url) else { return Facts(detail: size(url)) }
+            return Facts(detail: size(url), header: table.header, rows: table.rows, columns: table.header.count)
         case .document:
             let pages = url.pathExtension.lowercased() == "pdf" ? PDFDocument(url: url)?.pageCount : nil
             let parts = [pages.map { $0 == 1 ? "1 page" : "\($0) pages" }, size(url)].compactMap { $0 }
             return Facts(detail: parts.isEmpty ? nil : parts.joined(separator: " · "))
         case .picture:
-            return Facts(detail: size(url))
+            let item = MDItemCreateWithURL(nil, url as CFURL)
+            let capture = item.flatMap { MDItemCopyAttribute($0, "kMDItemIsScreenCapture" as CFString) as? Bool } ?? false
+            return Facts(detail: size(url), screenshot: capture)
         }
+    }
+
+    /// A sound's loudness in `bars` steps: the peak of each stretch of its first channel (at most ten minutes read).
+    nonisolated static func wave(_ url: URL, bars: Int = 26) -> [Double]? {
+        guard let file = try? AVAudioFile(forReading: url) else { return nil }
+        let frames = AVAudioFrameCount(min(file.length, Int64(file.processingFormat.sampleRate * 600)))
+        guard frames > AVAudioFrameCount(bars),
+              let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames),
+              (try? file.read(into: buffer, frameCount: frames)) != nil, let samples = buffer.floatChannelData?[0] else { return nil }
+        let count = Int(buffer.frameLength), step = max(1, count / bars)
+        var peaks: [Double] = (0..<bars).map { bar in
+            var peak: Float = 0
+            for index in stride(from: bar * step, to: min(count, (bar + 1) * step), by: 1) { peak = max(peak, abs(samples[index])) }
+            return Double(peak)
+        }
+        let top = peaks.max() ?? 0
+        guard top > 0 else { return nil }
+        peaks = peaks.map { $0 / top }
+        return peaks
+    }
+
+    /// A CSV or TSV file's header row and how many rows follow it (its first megabyte read; quoted cells kept whole).
+    nonisolated static func table(_ url: URL) -> (header: [String], rows: Int)? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: 1 << 20), let text = String(data: data, encoding: .utf8) else { return nil }
+        let separator: Character = url.pathExtension.lowercased() == "tsv" ? "\t" : ","
+        let lines = text.split(whereSeparator: \.isNewline).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        guard let first = lines.first else { return nil }
+        var cells: [String] = [], cell = "", quoted = false
+        for character in first {
+            if character == "\"" { quoted.toggle() }
+            else if character == separator && !quoted { cells.append(cell); cell = "" }
+            else { cell.append(character) }
+        }
+        cells.append(cell)
+        let header = cells.map { $0.trimmingCharacters(in: .whitespaces) }
+        guard header.count > 1 else { return nil }
+        return (header, lines.count - 1)
     }
 
     nonisolated static func size(_ url: URL) -> String? {
@@ -241,17 +301,33 @@ struct GivenFileTile: View {
     private var kind: GivenFileKind { GivenFileKind(url) }
     private var read: GivenFileFacts.Facts? { facts.facts(url) }
     private var gone: Bool { card.unavailable || read?.missing == true }
+    /// Why it can't go (FERB's `files.check`), said on itself (re.given.many).
+    private var problem: String? { onRemove == nil ? nil : model.fileProblems[url] }
     private var fill: Color { onBlue ? .white.opacity(0.16) : Tone.fill2 }
     private var dim: Color { onBlue ? .white.opacity(0.75) : Tone.textFaint }
     private var ink: Color { onBlue ? .white : Tone.text }
-    func reveal() { card.reveal(url, with: model) }
+    /// In the composer a picture or a document opens above the row (re.given.open); anything else, and anything
+    /// already sent, shows in Finder.
+    private var opensInPlace: Bool {
+        guard onRemove != nil, !gone else { return false }
+        switch kind {
+        case .picture, .document: return true
+        case .video, .folder: return false
+        }
+    }
+    private var selected: Bool { onRemove != nil && model.shownFile == url }
+    func reveal() {
+        if opensInPlace { model.toggleShownFile(url) } else { card.reveal(url, with: model) }
+    }
 
     var body: some View {
         Button(action: reveal) { face }
             .buttonStyle(.plain)
             .help(url.lastPathComponent)
-            .accessibilityLabel("Show \(url.lastPathComponent) in Finder")
+            .accessibilityLabel(opensInPlace ? "Look at \(url.lastPathComponent)" : "Show \(url.lastPathComponent) in Finder")
             .modifier(FileCardMenu(url: url, model: model, card: card))
+            .overlay { if selected { Radius.shape(Radius.inner).fill(Tone.text.opacity(0.12)).allowsHitTesting(false) } }
+            .animation(Motion.quick, value: selected)
             .overlay(alignment: .topTrailing) {
                 if let onRemove, hovered { RemoveDisc(name: url.lastPathComponent, action: onRemove).transition(.opacity) }
             }
@@ -261,13 +337,13 @@ struct GivenFileTile: View {
     }
 
     @ViewBuilder private var face: some View {
-        if gone {
-            // a thing that can't be shown: its picture stepped back, its name, and why in one line
+        if gone || problem != nil {
+            // a thing that can't be shown or can't go: its picture stepped back, its name, and why in one line
             HStack(spacing: Space.s) {
                 thumb.opacity(0.5)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(url.lastPathComponent).ink(.label, color: dim).lineLimit(1).truncationMode(.middle)
-                    Text(FileCardState.unavailableLine).ink(.caption, color: Lamp.redSoft).lineLimit(1)
+                    Text(url.lastPathComponent).ink(.label, color: onBlue ? dim : Tone.textDim).lineLimit(1).truncationMode(.middle)
+                    Text(problem ?? FileCardState.unavailableLine).ink(.caption, color: Lamp.redSoft).lineLimit(1)
                 }
             }
             .padding(.horizontal, Space.s).padding(.trailing, Space.xs)
@@ -286,7 +362,48 @@ struct GivenFileTile: View {
     @ViewBuilder private var tile: some View {
         switch kind {
         case .picture:
-            FileThumbnail(path: url.path, size: 52, onBlue: onBlue)
+            if read?.screenshot == true {
+                // a screen capture is called what it is (re.given.kinds "Screenshot")
+                FileThumbnail(path: url.path, size: CGSize(width: 84, height: 52), onBlue: onBlue)
+                    .overlay(alignment: .bottomLeading) {
+                        Text("Screenshot").ink(.micro, color: .white)
+                            .padding(.horizontal, 5).padding(.vertical, 1.5)
+                            .background(.black.opacity(0.55), in: Capsule()).padding(4)
+                    }
+            } else {
+                FileThumbnail(path: url.path, size: 52, onBlue: onBlue)
+            }
+        case .document where GivenFileKind.isAudio(url):
+            // a sound: play, its waveform from the file, its length (re.given.kinds "Voice memo or audio")
+            HStack(spacing: Space.s) {
+                Image(systemName: "play.fill").font(.system(size: 10)).foregroundStyle(ink)
+                    .frame(width: 28, height: 28).background(onBlue ? Color.white.opacity(0.18) : Tone.fill2, in: Circle())
+                VStack(alignment: .leading, spacing: 4) {
+                    if let wave = read?.wave { GivenWaveform(levels: wave, color: ink).frame(minWidth: 56, maxWidth: 104).frame(height: 15) }
+                    Text(([url.deletingPathExtension().lastPathComponent] + [read?.length].compactMap { $0 }).joined(separator: " · "))
+                        .ink(.caption, color: dim).monospacedDigit().lineLimit(1).truncationMode(.middle)
+                }
+            }
+            .padding(.horizontal, Space.s).padding(.trailing, Space.xs)
+            .frame(maxWidth: 210, alignment: .leading)
+        case .document where read?.header != nil:
+            // a table: its header row and its size (re.given.kinds "Table or CSV")
+            HStack(spacing: Space.s) {
+                GivenTableGlyph(onBlue: onBlue).frame(width: 28, height: 32)
+                VStack(alignment: .leading, spacing: 3) {
+                    ViewThatFits(in: .horizontal) {
+                        headerRow(read?.header ?? [], 4, ink)
+                        headerRow(read?.header ?? [], 3, ink)
+                        headerRow(read?.header ?? [], 2, ink)
+                    }
+                    ViewThatFits(in: .horizontal) {
+                        Text("\(read?.rows ?? 0) rows × \(read?.columns ?? 0) columns").ink(.caption, color: dim).monospacedDigit().lineLimit(1)
+                        Text("\(read?.rows ?? 0) rows").ink(.caption, color: dim).monospacedDigit().lineLimit(1)
+                    }
+                }
+            }
+            .padding(.horizontal, Space.s).padding(.trailing, Space.xs)
+            .frame(maxWidth: 260, alignment: .leading)
         case .video:
             FileThumbnail(path: url.path, size: CGSize(width: 84, height: 52), onBlue: onBlue)
                 .overlay { Color.black.opacity(0.22) }
@@ -321,7 +438,9 @@ struct GivenFileTile: View {
     private var thumb: some View {
         Group {
             switch kind {
-            case .picture, .video: Radius.shape(Radius.chip).fill(fill)
+            case .picture, .video:
+                if gone { Radius.shape(Radius.chip).fill(fill) }
+                else { FileThumbnail(path: url.path, size: 34, onBlue: onBlue).clipShape(Radius.shape(Radius.chip)) }
             case .folder: FolderGlyph(onBlue: onBlue).frame(width: 30, height: 24)
             case .document(let short): PageGlyph(kind: short, onBlue: onBlue).scaleEffect(0.85)
             }
@@ -375,34 +494,77 @@ struct HeldPasteTile: View {
     }
 }
 
-/// A promised file still on its way (APP-936): already its final size, stepped back while it arrives (re.given "Still
-/// arriving"); the ✕ stops waiting for it.
+/// A promised file still on its way (APP-936): already its final size and face, stepped back to 70% with its own thin
+/// bar along its foot until it is whole (re.given "Still arriving", re.given.drop "Dropped"). A promise reports no
+/// fraction, so the bar breathes (the kit's loading shape) instead of claiming how far it is; the ✕ stops waiting.
 struct ArrivingFileTile: View {
     let file: ReceivingFile
     @ObservedObject var model: NotchModel
     @State private var hovered = false
 
     private var title: String { file.name ?? "Dropped file" }
+    private var kind: GivenFileKind? { file.name.map { GivenFileKind(URL(fileURLWithPath: $0)) } }
+    private var short: String {
+        file.name.map { URL(fileURLWithPath: $0).pathExtension.uppercased() }.flatMap { $0.isEmpty ? nil : $0 } ?? "File"
+    }
 
     var body: some View {
-        HStack(spacing: Space.s) {
-            PageGlyph(kind: file.name.map { URL(fileURLWithPath: $0).pathExtension }.flatMap { $0.isEmpty ? nil : $0 } ?? "File")
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).ink(.label).lineLimit(1).truncationMode(.middle)
-                Text("Arriving…").ink(.caption, .faint).lineLimit(1)
+        face
+            .frame(height: 52)
+            .background(Tone.fill2, in: Radius.shape(Radius.inner))
+            .clipShape(Radius.shape(Radius.inner))
+            .overlay(alignment: .bottom) { ArrivingBar().padding(.horizontal, Space.s).padding(.bottom, 4) }
+            .opacity(0.7)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(title), arriving")
+            .overlay(alignment: .topTrailing) {
+                if hovered { RemoveDisc(name: title) { model.cancelReceiving(file.id) }.transition(.opacity) }
             }
+            .onHover { hovered = $0 }
+            .animation(Motion.hover, value: hovered)
+    }
+
+    @ViewBuilder private var face: some View {
+        switch kind {
+        case .picture?:
+            Rectangle().fill(Tone.fill2).frame(width: 52, height: 52)
+        case .video?:
+            Rectangle().fill(Tone.fill2).frame(width: 84, height: 52)
+        case .folder?:
+            HStack(spacing: Space.s) {
+                FolderGlyph().frame(width: 32, height: 26)
+                lines(title, "Folder")
+            }
+            .padding(.horizontal, Space.s).padding(.trailing, Space.xs)
+            .frame(maxWidth: 210, alignment: .leading)
+        default:
+            HStack(spacing: Space.s) {
+                PageGlyph(kind: short)
+                lines(title, short)
+            }
+            .padding(.horizontal, Space.s)
+            .frame(maxWidth: 190, alignment: .leading)
         }
-        .padding(.horizontal, Space.s)
-        .frame(height: 52).frame(maxWidth: 190, alignment: .leading)
-        .background(Tone.fill2, in: Radius.shape(Radius.inner))
-        .opacity(0.7)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title), arriving")
-        .overlay(alignment: .topTrailing) {
-            if hovered { RemoveDisc(name: title) { model.cancelReceiving(file.id) }.transition(.opacity) }
+    }
+
+    private func lines(_ first: String, _ second: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(first).ink(.label).lineLimit(1).truncationMode(.middle)
+            Text(second).ink(.caption, .faint).lineLimit(1)
         }
-        .onHover { hovered = $0 }
-        .animation(Motion.hover, value: hovered)
+    }
+}
+
+/// The thin bar on a thing that is still coming in, 2 points, breathing because nothing measures how far it is.
+private struct ArrivingBar: View {
+    @State private var low = false
+    @Calm private var calm
+    var body: some View {
+        Capsule().fill(Tone.text.opacity(low && !calm ? 0.25 : 0.6))
+            .frame(height: 2)
+            .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: low)
+            .onAppear { low = true }
+            .accessibilityHidden(true)
     }
 }
 
@@ -439,7 +601,10 @@ struct ComposerThingRow: View {
                         .transition(.arrive)
                 }
                 ForEach(Array(model.heldPastes.enumerated()), id: \.element.id) { index, paste in
-                    HeldPasteTile(paste: paste, model: model)
+                    Group {
+                        if model.heldLinks.contains(paste.id) { HeldLinkTile(paste: paste, model: model) }
+                        else { HeldPasteTile(paste: paste, model: model) }
+                    }
                         .measured(model.session.attachments.count + model.receivingFiles.count + index, in: "things")
                         .transition(.arrive)
                 }
@@ -507,6 +672,8 @@ struct SentThingsBubble<Quote: View>: View {
     @ViewBuilder var quote: Quote
     var hasQuote = false
     var width: CGFloat = 336
+    /// His links and long pastes, after his files.
+    var given: [GivenItem] = []
 
     private var kinds: [GivenFileKind] { files.map(GivenFileKind.init) }
     /// Pictures get squares only when there are at least two; a lone picture among other things is a tile.
@@ -515,19 +682,22 @@ struct SentThingsBubble<Quote: View>: View {
     private var others: [URL] { squares ? files.filter { !GivenFileKind($0).isPicture } : files }
 
     /// One picture or video sent alone, with no words and no quote.
-    static func alone(_ words: String, _ files: [URL], quoted: Bool) -> URL? {
-        guard files.count == 1, words.isEmpty, !quoted, let only = files.first, GivenFileKind(only).isPicture else { return nil }
+    static func alone(_ words: String, _ files: [URL], quoted: Bool, given: [GivenItem] = []) -> URL? {
+        guard files.count == 1, given.isEmpty, words.isEmpty, !quoted, let only = files.first, GivenFileKind(only).isPicture else { return nil }
         return only
     }
 
     var body: some View {
-        if let only = Self.alone(words, files, quoted: hasQuote) {
+        if let only = Self.alone(words, files, quoted: hasQuote, given: given) {
             AlonePicture(url: only, model: model)
         } else {
             VStack(alignment: .leading, spacing: Space.s) {
                 quote
-                if files.count >= 2 { block } else {
-                    HStack(spacing: 6) { ForEach(files, id: \.self) { GivenFileTile(url: $0, model: model, onBlue: true) } }
+                if files.count + given.count >= 2 { block } else {
+                    HStack(spacing: 6) {
+                        ForEach(files, id: \.self) { GivenFileTile(url: $0, model: model, onBlue: true) }
+                        ForEach(given, id: \.self) { SentGivenTile(item: $0, model: model) }
+                    }
                 }
                 if !words.isEmpty {
                     NativeMessageText(words, size: Ink.body.size, color: .white).padding(.horizontal, 2)
@@ -547,9 +717,10 @@ struct SentThingsBubble<Quote: View>: View {
                     ForEach(pictures, id: \.self) { PictureSquare(url: $0, side: side, model: model) }
                 }
             }
-            if !others.isEmpty {
+            if !others.isEmpty || !given.isEmpty {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(cell), spacing: 6), count: 2), alignment: .leading, spacing: 6) {
                     ForEach(others, id: \.self) { ThingCellTile(url: $0, model: model) }
+                    ForEach(given, id: \.self) { SentGivenTile(item: $0, model: model, cell: true) }
                 }
             }
         }
@@ -684,5 +855,389 @@ private struct ThingCellTile: View {
             Text(first).ink(.label, color: .white).lineLimit(1).truncationMode(.middle)
             Text(second).ink(.caption, color: .white.opacity(0.75)).lineLimit(1)
         }
+    }
+}
+
+// MARK: - Links he pasted (re.given.paste, re.given.sent)
+
+/// A link's face, 200 wide (the lab's `MoreFace.link`): while FERB reads the page a grey square where the icon will be
+/// and a grey bar where the name will be, the site under them; then the site's icon and the page's name fade in; a
+/// page that couldn't be read keeps the site's name, a plain letter, and "Couldn’t read the page" under it.
+struct LinkFace: View {
+    let url: String
+    var onBlue = false
+    @ObservedObject private var pages = GivenLinkPages.shared
+
+    private var page: GivenLinkPages.Page { pages.page(url) }
+    private var ink: Color { onBlue ? .white : Tone.text }
+    private var dim: Color { onBlue ? .white.opacity(0.75) : Tone.textFaint }
+    private var well: Color { onBlue ? .white.opacity(0.18) : Tone.fill2 }
+
+    var body: some View {
+        let phase = page.phase
+        HStack(spacing: Space.s) {
+            ZStack {
+                switch phase {
+                case .reading: Skeleton(width: 28, height: 28, radius: 7).transition(.swap)
+                case .read: Favicon(page.site, size: 28).transition(.swap)
+                case .unread:
+                    Radius.shape(7).fill(well).frame(width: 28, height: 28)
+                        .overlay { Text(String(page.site.prefix(1)).uppercased()).ink(.label, weight: .semibold, color: dim) }
+                        .transition(.swap)
+                }
+            }
+            .frame(width: 28, height: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                ZStack(alignment: .leading) {
+                    switch phase {
+                    case .reading: Skeleton(width: 118, height: 9).padding(.vertical, 3).transition(.swap)
+                    case .read: Text(page.title ?? page.site).ink(.label, color: ink).lineLimit(1).transition(.swap)
+                    case .unread: Text(page.site).ink(.label, color: ink).lineLimit(1).transition(.swap)
+                    }
+                }
+                .frame(height: 15, alignment: .leading)
+                ZStack(alignment: .leading) {
+                    Text(phase == .unread ? "Couldn’t read the page" : page.site).ink(.caption, color: dim).lineLimit(1)
+                        .id(phase == .unread).transition(.swap)
+                }
+            }
+        }
+        .padding(.horizontal, Space.s)
+        .frame(width: 200, alignment: .leading)
+        .animation(Motion.quick, value: phase)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A link waiting in the composer: its face on the composer's light; a click opens the page above the row (re.given.open
+/// "A link"), the ✕ on hover takes it away.
+struct HeldLinkTile: View {
+    let paste: HeldPaste
+    @ObservedObject var model: NotchModel
+    @State private var hovered = false
+
+    var body: some View {
+        Button { model.toggleShownPaste(paste.id) } label: {
+            LinkFace(url: paste.text)
+                .frame(height: 52)
+                .background(Tone.fill2, in: Radius.shape(Radius.inner))
+                .overlay {
+                    if model.shownPaste == paste.id { Radius.shape(Radius.inner).fill(Tone.text.opacity(0.12)) }
+                }
+                .clipShape(Radius.shape(Radius.inner))
+                .contentShape(Radius.shape(Radius.inner))
+        }
+        .buttonStyle(.plain)
+        .help(paste.text)
+        .overlay(alignment: .topTrailing) {
+            if hovered { RemoveDisc(name: "the link") { model.removeHeldPaste(paste.id) }.transition(.opacity) }
+        }
+        .onHover { hovered = $0 }
+        .animation(Motion.hover, value: hovered)
+        .animation(Motion.quick, value: model.shownPaste == paste.id)
+    }
+}
+
+/// A link or a long paste in his sent message, on his blue: the link opens its page in the browser (APP-589's safe
+/// links only); the paste is its first words and "Pasted text · 48 lines" (the lab's `ThingCell`).
+struct SentGivenTile: View {
+    let item: GivenItem
+    @ObservedObject var model: NotchModel
+    /// In a block's cell: as wide as the cell.
+    var cell = false
+
+    var body: some View {
+        switch item {
+        case .link(let address):
+            Button { if let url = GivenLink.address(address) { model.openURL(url) } } label: {
+                LinkFace(url: address, onBlue: true)
+                    .frame(maxWidth: cell ? .infinity : nil, alignment: .leading)
+                    .frame(height: 52)
+                    .background(.white.opacity(0.16), in: Radius.shape(Radius.inner))
+                    .clipShape(Radius.shape(Radius.inner))
+                    .contentShape(Radius.shape(Radius.inner))
+            }
+            .buttonStyle(.plain)
+            .help(address)
+            .pointingHand("link")
+        case .paste(let text):
+            VStack(alignment: .leading, spacing: 3) {
+                Text(HeldPaste.firstWords(text)).ink(.caption, color: .white).lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Pasted text · \(HeldPaste(id: UUID(), text: text, location: 0).size)").ink(.micro, color: .white.opacity(0.75))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, Space.s)
+            .frame(width: cell ? nil : 176, alignment: .leading)
+            .frame(maxWidth: cell ? .infinity : nil, alignment: .leading)
+            .frame(height: 52)
+            .background(.white.opacity(0.16), in: Radius.shape(Radius.inner))
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+extension HeldPaste {
+    /// The first line with words in it, as the tile shows it.
+    static func firstWords(_ text: String) -> String {
+        text.split(whereSeparator: \.isNewline).lazy.map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
+    }
+}
+
+// MARK: - Looking before sending (re.given.open)
+
+/// The head of a thing opened above the row: what it is, and the way back.
+struct LookHead: View {
+    let title: String
+    let detail: String
+    let done: () -> Void
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Text(title).ink(.strong).lineLimit(1).truncationMode(.middle)
+            Text(detail).ink(.caption, .faint).lineLimit(1)
+            Spacer(minLength: Space.s)
+            Button("Done", action: done).buttonStyle(.ferb(.quiet, compact: true))
+        }
+    }
+}
+
+/// A link's page above the row: the page's own picture, its icon and name, a summary, from FERB's reading of it.
+struct LinkLookView: View {
+    let paste: HeldPaste
+    @ObservedObject var model: NotchModel
+    @ObservedObject private var pages = GivenLinkPages.shared
+
+    var body: some View {
+        let page = pages.page(paste.text)
+        VStack(alignment: .leading, spacing: Space.s) {
+            LookHead(title: page.title ?? page.site, detail: page.site) { model.closeShownPaste() }
+            VStack(alignment: .leading, spacing: 0) {
+                Group {
+                    if let picture = page.picture {
+                        Image(nsImage: picture).resizable().aspectRatio(contentMode: .fill)
+                    } else {
+                        Rectangle().fill(Tone.fill2)
+                    }
+                }
+                .frame(height: 132).frame(maxWidth: .infinity).clipped()
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Favicon(page.site, size: 14)
+                        Text(page.title ?? page.site).ink(.strong).lineLimit(1)
+                    }
+                    Text(page.summary ?? (page.phase == .unread ? "Couldn’t read the page" : " ")).ink(.note, .dim)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(Space.m)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background(.black.opacity(0.28))
+            .clipShape(Radius.shape(Radius.inner))
+        }
+        .padding(.top, 6)
+        .padding(.horizontal, Space.s)
+        .frame(height: NotchModel.linkLookHeight, alignment: .top)
+    }
+}
+
+/// A picture large, or a document's first pages, above the row.
+struct FileLookView: View {
+    let url: URL
+    @ObservedObject var model: NotchModel
+    @State private var pixels: String?
+    @ObservedObject private var facts = GivenFileFacts.shared
+
+    private var size: String? { GivenFileFacts.size(url) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            if GivenFileKind(url) == .picture {
+                LookHead(title: url.lastPathComponent, detail: [pixels, size].compactMap { $0 }.joined(separator: " · ")) {
+                    model.closeShownPaste()
+                }
+                FileThumbnail(path: url.path, size: CGSize(width: 520, height: 230))
+                    .frame(height: 230).frame(maxWidth: .infinity)
+                    .clipShape(Radius.shape(Radius.inner))
+            } else {
+                LookHead(title: url.lastPathComponent, detail: documentDetail) { model.closeShownPaste() }
+                HStack(spacing: Space.m) {
+                    PageThumbnail(url: url, page: 0).frame(width: 150, height: 200)
+                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
+                    if pageCount > 1 {
+                        PageThumbnail(url: url, page: 1).frame(width: 150, height: 200)
+                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .opacity(0.55)
+                    }
+                }
+                .padding(.vertical, Space.m)
+                .frame(maxWidth: .infinity)
+                .background(.black.opacity(0.28), in: Radius.shape(Radius.inner))
+            }
+        }
+        .padding(.top, 6)
+        .padding(.horizontal, Space.s)
+        .frame(height: GivenFileKind(url) == .picture ? NotchModel.pictureLookHeight : NotchModel.documentLookHeight,
+               alignment: .top)
+        .task(id: url) {
+            if let rep = NSImageRep(contentsOf: url), rep.pixelsWide > 0 { pixels = "\(rep.pixelsWide) × \(rep.pixelsHigh)" }
+        }
+    }
+
+    private var pageCount: Int { url.pathExtension.lowercased() == "pdf" ? (PDFDocument(url: url)?.pageCount ?? 1) : 1 }
+
+    /// "Page 1 of 12 · 2.1 MB".
+    private var documentDetail: String {
+        let pages = pageCount
+        return [pages > 1 ? "Page 1 of \(pages)" : nil, size].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// One page of a document as a picture: a PDF's page drawn by PDFKit, anything else Quick Look's thumbnail of it.
+private struct PageThumbnail: View {
+    let url: URL
+    let page: Int
+    @State private var image: NSImage?
+
+    var body: some View {
+        Group {
+            if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fill) }
+            else { Rectangle().fill(.white.opacity(0.9)) }
+        }
+        .task(id: "\(url.path)#\(page)") {
+            if url.pathExtension.lowercased() == "pdf", let doc = PDFDocument(url: url), let at = doc.page(at: page) {
+                image = at.thumbnail(of: CGSize(width: 300, height: 400), for: .mediaBox)
+                return
+            }
+            guard page == 0 else { return }
+            let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 300, height: 400), scale: 2,
+                                                       representationTypes: .thumbnail)
+            image = (try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request))?.nsImage
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - The drop place (re.given.drop)
+
+/// The place the closed notch grows under the camera when a drag starts anywhere (the lab's `DropWell`): what is
+/// carried, then “Drop here to give FERB 3 things”; over it, his blue and “Let go to give FERB 3 things”; while FERB
+/// listens, red and “FERB is listening. Drop these again when it’s done.”
+struct DropWellView: View {
+    @ObservedObject var model: NotchModel
+
+    enum Well { case waiting, over, refused }
+
+    private var well: Well {
+        if model.session.phase == .listening { return .refused }
+        return model.isDropTarget ? .over : .waiting
+    }
+    private var count: Int { model.dropWell?.count ?? 0 }
+    private var things: String { count == 1 ? "1 thing" : "\(count) things" }
+
+    var body: some View {
+        VStack(spacing: Space.s) {
+            HStack(spacing: -8) {
+                ForEach(Array(thumbs.enumerated()), id: \.offset) { index, url in
+                    DropThumb(url: url)
+                        .rotationEffect(.degrees(Double(index - (thumbs.count - 1) / 2) * 6))
+                }
+            }
+            .opacity(well == .refused ? 0.5 : 1)
+            ZStack {
+                switch well {
+                case .waiting: Text("Drop here to give FERB \(things)").ink(.strong, .dim).transition(.swap)
+                case .over: Text("Let go to give FERB \(things)").ink(.strong).transition(.swap)
+                case .refused:
+                    Text("FERB is listening. Drop these again when it’s done.").ink(.note, color: Lamp.redSoft).transition(.swap)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 96)
+        .background(fill, in: Radius.shape(Radius.surface))
+        .padding(.horizontal, Space.s)
+        .padding(.top, Space.s)
+        .animation(Motion.quick, value: well)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Up to three of what is carried: the files' own small pictures, else a plain tile per thing.
+    private var thumbs: [URL?] {
+        let files = model.dropWell?.files ?? []
+        let shown = min(3, max(count, files.count))
+        return (0..<shown).map { $0 < files.count ? files[$0] : nil }
+    }
+
+    private var fill: Color {
+        switch well {
+        case .waiting: return Tone.fill1
+        case .over: return Lamp.blue.opacity(0.32)
+        case .refused: return Lamp.red.opacity(0.17)
+        }
+    }
+}
+
+/// One carried thing at 30 points: a picture its picture, a folder its folder, anything else a page with its kind.
+private struct DropThumb: View {
+    let url: URL?
+    var body: some View {
+        Group {
+            switch url.map(GivenFileKind.init) {
+            case .picture?, .video?: FileThumbnail(path: url!.path, size: 30)
+            case .folder?: FolderGlyph().frame(width: 27, height: 22).frame(width: 30, height: 30)
+            case .document(let short)?: PageGlyph(kind: short).scaleEffect(0.8).frame(width: 30, height: 30)
+            case nil: Radius.shape(Radius.chip).fill(Tone.fill2)
+            }
+        }
+        .frame(width: 30, height: 30)
+        .background(Tone.ink3, in: Radius.shape(Radius.chip))
+        .clipShape(Radius.shape(Radius.chip))
+    }
+}
+
+/// A table's first cells, split by thin rules, as many as fit.
+private func headerRow(_ header: [String], _ count: Int, _ ink: Color) -> some View {
+    HStack(spacing: 5) {
+        ForEach(Array(header.prefix(count).enumerated()), id: \.offset) { index, cell in
+            if index > 0 { Rectangle().fill(ink.opacity(0.35)).frame(width: 1, height: 11) }
+            Text(cell).ink(.label, color: ink).lineLimit(1).fixedSize()
+        }
+    }
+}
+
+/// The lab's `TableGlyph`: a small grid, its header row bright.
+struct GivenTableGlyph: View {
+    var onBlue = false
+    var body: some View {
+        let ink: Color = onBlue ? .white : Tone.text
+        VStack(spacing: 1.5) {
+            ForEach(0..<5, id: \.self) { row in
+                HStack(spacing: 1.5) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: 1, style: .continuous).fill(ink.opacity(row == 0 ? 0.85 : 0.3))
+                    }
+                }
+            }
+        }
+        .padding(3)
+        .background(ink.opacity(0.08), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+    }
+}
+
+/// A sound's waveform as the lab draws it (`Waveform`), from the file's own levels.
+struct GivenWaveform: View {
+    let levels: [Double]
+    var color: Color = Tone.text
+    var body: some View {
+        GeometryReader { geo in
+            HStack(alignment: .center, spacing: 1.5) {
+                ForEach(Array(levels.enumerated()), id: \.offset) { _, level in
+                    Capsule().fill(color.opacity(0.55)).frame(height: max(2, geo.size.height * (0.2 + 0.8 * level)))
+                }
+            }
+            .frame(height: geo.size.height)
+        }
+        .accessibilityHidden(true)
     }
 }
