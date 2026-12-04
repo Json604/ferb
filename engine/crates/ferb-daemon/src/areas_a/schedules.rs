@@ -71,6 +71,12 @@ pub fn timer_changed(st: &State, t: &Timer, state: &str) {
     if let Some(of) = of {
         data["repeat_of"] = json!(of);
     }
+    // decision: DMN-626 — a cancelled one says when
+    if state == "cancelled" {
+        if let Ok(Some(at)) = timers.cancelled_at(&t.id) {
+            data["cancelled_at"] = json!(py::iso(&at));
+        }
+    }
     st.publish("timer.changed", data);
 }
 
@@ -1551,6 +1557,10 @@ async fn timers_states(st: Rc<State>, params: Params) -> HandlerResult {
         let mut row = json!({"kind": t.kind, "state": shown_state(&t.state)});
         if let Some(made) = timers.repeated_by(&t.id).map_err(sched_err)? {
             row["repeated_by"] = json!(made);
+        }
+        // decision: DMN-626
+        if let Some(at) = timers.cancelled_at(&t.id).map_err(sched_err)? {
+            row["cancelled_at"] = json!(py::iso(&at));
         }
         out.insert(t.id.clone(), row);
     }

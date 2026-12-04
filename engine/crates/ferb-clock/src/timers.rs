@@ -315,10 +315,29 @@ impl<'a> Timers<'a> {
             params![tid],
         )?;
         if n > 0 {
+            // decision: DMN-626 — when, beside the row (migration 0073), before anyone is told
+            self.db.conn().execute(
+                "INSERT OR REPLACE INTO timer_cancels (timer_id, cancelled_at) VALUES (?, ?)",
+                params![tid, py::iso(&self.clock.now())],
+            )?;
             let t = self.get(tid)?;
             self.changed(t.as_ref());
         }
         Ok(n > 0)
+    }
+
+    /// DMN-626: when this timer was cancelled; None for one that was not, or was before migration 0073.
+    pub fn cancelled_at(&self, tid: &str) -> Result<Option<Time>, TimerError> {
+        let at: Option<String> = self
+            .db
+            .conn()
+            .query_row(
+                "SELECT cancelled_at FROM timer_cancels WHERE timer_id = ?",
+                params![tid],
+                |r| r.get(0),
+            )
+            .optional()?;
+        at.map(|a| time_of(&a)).transpose()
     }
 
     /// The timer a fired timer's Repeat started (DMN-548).

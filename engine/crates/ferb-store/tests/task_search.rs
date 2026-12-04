@@ -113,7 +113,7 @@ fn the_tasks_ferb_had_before_the_index_are_all_marked_once() {
     let all = ferb_store::Migration::embedded();
     let before: Vec<_> = all
         .iter()
-        .filter(|m| !m.name.starts_with("0072"))
+        .filter(|m| m.name.as_ref() < "0072")
         .cloned()
         .collect();
     db.migrate_files(&before).unwrap();
