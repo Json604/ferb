@@ -531,7 +531,7 @@ private struct RequestView: View {
                     quotable(SentThingsBubble(words: shown.words, files: turn.sources, model: model, quote: {
                         if let quote = turn.replyTo { SentQuoteLine(quote: quote, model: model) }
                     }, hasQuote: turn.replyTo != nil, width: min(336, ChatSide.width - QuotableBubble.gutter - 2 * Space.s),
-                       given: shown.things)
+                       given: shown.things, sentAt: turn.createdAt)
                     .help(turn.createdAt.formatted(date: .omitted, time: .shortened)))
                     .frame(maxWidth: ChatSide.width, alignment: .trailing)
                 }
@@ -539,6 +539,12 @@ private struct RequestView: View {
             // on its way: there at once, a little dim, until FERB has it (re.given.sent "Still sending")
             .opacity(model.sendingTurns.contains(turn.id) ? 0.6 : 1)
             .animation(Motion.quick, value: model.sendingTurns.contains(turn.id))
+            // sent while FERB couldn't be reached: it goes when FERB is back (re.notch.trouble "Offline, a message waits")
+            if model.waitingTurns.contains(turn.id) {
+                Text("Sends when FERB is back").ink(.caption, .faint)
+                    .frame(maxWidth: ChatSide.width, alignment: .trailing)
+                    .transition(.arrive)
+            }
             // couldn't be sent: why, under it, with Try again (re.given.sent "Couldn’t send")
             if let why = model.unsentTurns[turn.id] {
                 HStack(spacing: Space.s) {

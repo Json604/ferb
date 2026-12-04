@@ -365,14 +365,17 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
         }
         model.onDetachTaskActivity = { [weak self] taskID in self?.showTaskActivity(taskID) }
         hotKeys.onPressed = { [weak self] in self?.toggleByShortcut() }
-        // A file drag over the handle or pill (D17): the pill un-rests at once; held there, the chat opens by the
-        // press path whatever the hover setting; a chat it opened folds when the drag leaves with nothing dropped.
+        // A drag over the handle or pill (D17): the pill un-rests at once. In the notch the drop place takes the drop
+        // and a held drag opens nothing (APP-1199); with the chat in the sticky window, held
+        // there the window opens by the press path whatever the hover setting, and folds when the drag ends with
+        // nothing dropped.
         model.drops.onReach = { [weak self] in
             guard let self else { return }
             self.indicatorRestTask?.cancel()
             self.indicatorRestTask = nil
             self.setIndicatorResting(false, cause: "file drag")
         }
+        model.drops.springs = { [weak self] in self?.model.chatInWindow ?? false }
         model.drops.onSpring = { [weak self] in self?.openForFileDrag() }
         model.drops.pointerOver = { [weak self] in self?.pointerIsOverSurface ?? false }
         // The sticky window may be far from the pill: a window the spring opened waits for the drop and folds only when
@@ -500,7 +503,7 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
             self?.fileDragPointerMoved()
         }) { eventMonitors.append(monitor) }
         if let monitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: { [weak self] event in
-            if event.type == .leftMouseDragged { self?.noticeFileDrag() }
+            if event.type == .leftMouseDragged { self?.noticeFileDrag(inFERB: true) }
             self?.updatePointer()
             self?.fileDragPointerMoved()
             return event
@@ -2291,20 +2294,23 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
     /// A drag moved somewhere (any app, or FERB's own window): when a new drag session put file URLs on the drag
     /// pasteboard, FERB's handle, edge row and chat leave the overlay space so the window server routes the drag to
     /// them (it never routes one into that space, APP-742), until the button is up. Read at most every 100 ms.
-    func noticeFileDrag() {
+    /// `inFERB`: the drag moves in FERB's own window (its words moved in the composer or dragged out of the chat).
+    func noticeFileDrag(inFERB: Bool = false) {
         guard !fileDragActive else { return }
         let now = CACurrentMediaTime()
         guard now - dragCheckedAt >= 0.1 else { return }
         dragCheckedAt = now
-        noticeDragPasteboard()
+        noticeDragPasteboard(inFERB: inFERB)
     }
 
-    /// The drag pasteboard changed to file URLs: a file drag began.
-    func noticeDragPasteboard() {
+    /// The drag pasteboard changed to things FERB takes: a drag began. Words dragged inside FERB itself are its own
+    /// (moved in the composer, taken out of the chat): the drop place doesn't come for them.
+    func noticeDragPasteboard(inFERB: Bool = false) {
         let board = dragPasteboard()
         guard board.changeCount != dragPasteboardCount else { return }
         dragPasteboardCount = board.changeCount
-        guard FileDropSession.takes(board) else { return }     // files, promised files, pictures (APP-931)
+        guard FileDropSession.takes(board) else { return }     // FileDrop: what FERB reads (APP-931)
+        if inFERB && FileDropSession.onlyWords(board) { return }
         beginFileDrag()
     }
 
