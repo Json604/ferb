@@ -448,9 +448,12 @@ struct TodayQuestion: View {
                 MarkdownContent(line.text, size: Ink.strong.size).equatable()
             }
         case .why:
-            Text(line.text).ink(.note, .dim).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            // the lab's curly apostrophe; the shared card-lines fixture keeps its straight one
+            Text(line.text.replacingOccurrences(of: "The task's ", with: "The task’s "))
+                .ink(.note, .dim).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
         case .picture:
-            PaymentPictureView(model: notch, pictures: notch.paymentPictures, approval: approval)
+            // re.ask.exact: the notch's small picture, opening larger in place (beside the receipt when there is one)
+            if approval.thing == nil { QuestionPicture(model: notch, approval: approval) }
         case .review:
             MemoryReviewList(model: notch.memoryReview, compact: false)
         case .detail:
@@ -460,7 +463,14 @@ struct TodayQuestion: View {
                 MarkdownContent(line.text, size: Ink.note.size).equatable()
             }
         case .exact:
-            CodeBox(line.text)
+            if let thing = approval.thing {                // the exact thing drawn as itself, as on the notch
+                ExactThingView(thing: thing, picture: approval.hasPicture
+                                   ? AnyView(PaymentThumb(model: notch, pictures: notch.paymentPictures, approval: approval))
+                                   : nil,
+                               pictureProblem: approval.pictureProblem)
+            } else {
+                CodeBox(line.text)
+            }
         case .evidence:
             Button { withAnimation(Motion.move) { evidenceOpen.toggle() } } label: {
                 EvidenceFold(approval.evidence, open: evidenceOpen)

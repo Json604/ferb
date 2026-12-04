@@ -184,11 +184,14 @@ struct ApprovalView: View {
             // 2026-11-27, T-1346: "the AI's reason is the best adn easy to undersatnd", so it comes first). Chat text
             // draws through FERB's own text view (APP-788); the lead marks it as the task's words (GATE-566).
             // re.ask.yes-no: a task's own question says its why plainly; FERB's checks keep "The task's reason:"
-            NativeMessageText(approval.fromTask ? (approval.why ?? line.text) : line.text, size: Ink.note.size,
-                              secondary: true)
+            // the lab's curly apostrophe; the shared card-lines fixture keeps its straight one
+            NativeMessageText(approval.fromTask ? (approval.why ?? line.text)
+                                  : line.text.replacingOccurrences(of: "The task's ", with: "The task’s "),
+                              size: Ink.note.size, secondary: true)
         case .picture:                               // GATE-579: the payment page, once
             if approval.thing == nil {
-                PaymentPictureView(model: model, pictures: model.paymentPictures, approval: approval)
+                // re.ask.exact: a small picture that opens larger in place, never a page-wide one (APP-1192)
+                QuestionPicture(model: model, approval: approval)
             }                                        // else beside the receipt, in its well (ExactThingView)
         case .review:
             // MEM-460: FERB's review of what an import brought in: its list, answered item by item here

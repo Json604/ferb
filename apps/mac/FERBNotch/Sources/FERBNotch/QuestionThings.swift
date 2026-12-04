@@ -386,3 +386,27 @@ struct QuestionBasisInPlace<Line: View>: View {
         .onChange(of: model.expanded) { _, expanded in if !expanded { hovering = false; kept = false } }
     }
 }
+
+/// A question's picture without a receipt to sit beside (re.ask.exact, the lab's thumbnail): 100×76 at the band's
+/// leading edge, larger in place on a click, smaller on another; a picture FERB couldn't capture is its line.
+struct QuestionPicture: View {
+    @ObservedObject var model: NotchModel
+    let approval: DaemonApproval
+    @State private var enlarged = false
+
+    var body: some View {
+        Group {
+            if let problem = approval.pictureProblem {
+                Text(problem).ink(.caption, .faint).fixedSize(horizontal: false, vertical: true)
+            } else {
+                HStack(spacing: 0) {
+                    PageThumbButton(large: enlarged) { enlarged.toggle() } content: {
+                        PaymentThumb(model: model, pictures: model.paymentPictures, approval: approval)
+                    }
+                    if !enlarged { Spacer(minLength: 0) }
+                }
+            }
+        }
+        .animation(Motion.move, value: enlarged)
+    }
+}
