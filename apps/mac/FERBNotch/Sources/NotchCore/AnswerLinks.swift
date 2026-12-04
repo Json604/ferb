@@ -95,17 +95,41 @@ public struct TrailSite: Equatable {
     public let title: String?
     public let took: String?
     public let chosen: Bool
+    /// RS-G46, RS-G47: what FERB's own record of its calls on this site says, in code's words (e1 §3 `steps`); a failed
+    /// one carries the site's own words in `line`, an approved one "You approved this".
+    public let steps: [Step]
 
-    public init(site: String, title: String? = nil, took: String? = nil, chosen: Bool = false) {
-        self.site = site; self.title = title; self.took = took; self.chosen = chosen
+    public struct Step: Equatable {
+        public let title: String
+        public let state: String
+        public let line: String?
+
+        public init(title: String, state: String, line: String? = nil) {
+            self.title = title; self.state = state; self.line = line
+        }
+
+        init?(_ value: Any) {
+            guard let row = value as? [String: Any], let title = (row["title"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty else { return nil }
+            self.init(title: title, state: row["state"] as? String ?? "done",
+                      line: (row["line"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty)
+        }
     }
+
+    public init(site: String, title: String? = nil, took: String? = nil, chosen: Bool = false, steps: [Step] = []) {
+        self.site = site; self.title = title; self.took = took; self.chosen = chosen; self.steps = steps
+    }
+
+    /// RS-G47: a site where a call failed shows its steps without a click, ending on that one.
+    public var stoppedHere: Bool { steps.contains { $0.state == "failed" } }
 
     public init?(_ value: Any) {
         guard let row = value as? [String: Any], let site = row["site"] as? String, !site.isEmpty else { return nil }
         func words(_ key: String) -> String? {
             (row[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         }
-        self.init(site: site, title: words("title"), took: words("took"), chosen: row["chosen"] as? Bool ?? false)
+        self.init(site: site, title: words("title"), took: words("took"), chosen: row["chosen"] as? Bool ?? false,
+                  steps: (row["steps"] as? [Any] ?? []).compactMap(Step.init))
     }
 
     /// The trail of one request from `tasks.list`'s reply; nil when the reply has no row for it.

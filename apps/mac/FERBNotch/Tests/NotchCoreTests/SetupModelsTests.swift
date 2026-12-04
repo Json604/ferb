@@ -41,8 +41,12 @@ final class SetupModelsTests: XCTestCase {
         let list = try XCTUnwrap(ModelList(reply: [
             "runtime": "anthropic", "model": "claude-new-1", "models": ["claude-opus-5-5", "claude-sonnet-5-5"],
             "roles": ["worker": ["runtime": "anthropic", "model": "claude-sonnet-5-5"],
-                      "checker": ["runtime": "codex", "model": "gpt-6.1-sol"]]]))
+                      "checker": ["runtime": "codex", "model": "gpt-6.1-sol"]],
+            "default_model": "claude-opus-5-5"]))
         XCTAssertEqual(list.models, ["claude-new-1", "claude-opus-5-5", "claude-sonnet-5-5"])
+        // ST-G29: FERB's own default is marked; one the list doesn't hold marks nothing
+        XCTAssertEqual(list.defaultModel, "claude-opus-5-5")
+        XCTAssertNil(ModelList(reply: ["runtime": "anthropic", "models": ["a"], "default_model": "b"])?.defaultModel)
         XCTAssertEqual(list.roles, ["worker": "claude-sonnet-5-5"])
         XCTAssertNil(list.problem)
         let none = try XCTUnwrap(ModelList(reply: ["runtime": "google", "model": "gemini-3.8-flash", "models": [String](),

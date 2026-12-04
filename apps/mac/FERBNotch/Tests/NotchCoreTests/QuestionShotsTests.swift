@@ -138,6 +138,21 @@ final class QuestionShotsTests: XCTestCase {
             }
             try open(m, "re.ask.typed--\(state)")
         }
+        // QU-G4: after FERB.app starts again the answer comes back from the question's entry (e2 §3.2), under its card
+        let again = model("typed-after-restart")
+        world(again, Self.table, task: "T1", name: "A table for Thursday")
+        var archive = try XCTUnwrap(again.savedConversation)
+        XCTAssertTrue(archive.bindRequest(id: archive.turns[0].id, requestID: "R1"))
+        again.savedConversation = archive
+        again.runningTasks = [:]
+        let entry = try XCTUnwrap(ChatEntry(["id": "q-entry", "kind": "question", "pos": 4, "rev": 2, "state": "answered",
+                                             "open": false, "approval_id": "q-note", "request_id": "R1", "task_id": "T1",
+                                             "body": ["kind": "owner_question", "secret": false,
+                                                      "reason": "Anything Lantern Kitchen should know?",
+                                                      "answer": ["state": "granted", "how": "words", "said": words]]]))
+        again.restoreDockAnswers([entry])
+        XCTAssertEqual(again.dockAnswers.map(\.words), [words])
+        try open(again, "re.ask.typed--answered-after-a-restart")
     }
 
     func testInstead() throws {

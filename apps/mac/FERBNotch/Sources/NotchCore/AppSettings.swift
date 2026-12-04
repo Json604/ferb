@@ -141,6 +141,7 @@ public enum AppSettings {
 
     /// UserDefaults keys FERB.app writes that are no owner preference, each with why.
     public static let internalKeys: [String: String] = [
+        "about.lastChecked": "when FERB.app last ran Check FERB, for About › Advanced's \"Last checked …\" (ST-G58; state, not a choice)",
         "FERBAccountDevice": "this install's random id for FERB's sign-in server (APP-1138; not a secret, no choice)",
         "FERBActiveTaskID": "the task the notch shows now (state, not a choice)",
         "FERBAnnouncedAttentionIDs": "notices already announced (bookkeeping)",

@@ -17,11 +17,13 @@ final class SettingsRedesignShotsTests: XCTestCase {
         let rig = SetupRig()
         var rpc: ScriptedRPC { rig.rpc }
         lazy var setup: SetupModel = rig.model()
-        lazy var store = FERBWindowStore(rpc: rpc)
+        lazy var store = FERBWindowStore(rpc: rpc, defaults: defaults)
         let defaults: UserDefaults
         var actions: FERBAppActions
         lazy var models = SettingsModels(store: store, actions: actions)
         var account: AccountSession?
+        /// Settings ran FERB's check this session (the Data tab does, for the clean-up's flag); off: the page at rest.
+        var checksHealth = true
 
         init(_ test: XCTestCase) {
             defaults = test.scratchDefaults("SettingsShots")
@@ -174,7 +176,7 @@ final class SettingsRedesignShotsTests: XCTestCase {
             await store.loadSecrets()
             await store.loadProjects()
             await store.loadAbout()
-            await store.checkHealth()
+            if checksHealth { await store.checkHealth() }
             await store.loadImportStatus()
             await models.phone.load()
             await models.readNotificationsNow()
@@ -581,6 +583,28 @@ final class SettingsRedesignShotsTests: XCTestCase {
             $0.rpc.replies["doctor.check"] = ["selftest": [[String: Any]](), "database": ["bytes": 1_200_000_000, "cleanup_pending": true]]
         }
         try await draw(w, .settings(.data), "window.data", "Clean-up waits")
+        // ST-G45 (e2 piece 4b): the run's count lines move the count and are never shown as words
+        w = await world()
+        w.actions.runFerb = { arguments, line, done in
+            if arguments.contains("--ok") {
+                line("Stopping FERB")
+                line(#"{"step": 0, "table": "activity", "done": 18402, "total": 18402}"#)
+                line(#"{"step": 1, "table": "screenshots", "done": 1400, "total": 2210}"#)
+                return true                                     // still running
+            }
+            line(#"{"steps": [{"table": "activity", "rows": 18402, "what": "old activity trail, before 1 Nov"}, "#
+                 + #"{"table": "screenshots", "rows": 2210, "what": "screenshots no task needs any more"}, "#
+                 + #"{"table": "resources", "rows": 27598, "what": "resource log older than a week"}], "#
+                 + #""rows": 48210, "compact": true, "bytes": 1200000000, "needed": 1200000000, "free": 86000000000, "ok": "d1"}"#)
+            done(0)
+            return true
+        }
+        w.models.cleanup.preview(with: w.actions)
+        let plan = try XCTUnwrap(w.models.cleanup.plan)
+        w.models.cleanup.apply(plan, with: w.actions)
+        XCTAssertEqual(w.models.cleanup.progress, CleanupProgress(step: 1, table: "screenshots", done: 1400, total: 2210))
+        XCTAssertEqual(w.models.cleanup.lines, ["Stopping FERB"])
+        try await draw(w, .settings(.data, inside: .cleanup), "window.data.cleanup", "Cleaning up")
         w = await world()
         try await draw(w, .settings(.about), "window.about", "Resting")
         try await draw(w, .settings(.about, inside: .itself), "window.about", "What FERB knows about itself")
@@ -588,6 +612,13 @@ final class SettingsRedesignShotsTests: XCTestCase {
         try await draw(w, .settings(.about, inside: .everyday), "window.about", "Everyday things")
         try await draw(w, .settings(.about, inside: .acknowledgements), "window.about", "Acknowledgements")
         try await draw(w, .settings(.about, inside: .advanced), "window.advanced", "Resting")
+        // ST-G58: the time FERB.app last ran Check FERB, its own fact, kept in its preferences
+        w = await world {
+            let start = Calendar.current.startOfDay(for: Date())
+            $0.defaults.set(start.addingTimeInterval(-24 * 3600 + 18 * 3600 + 20 * 60), forKey: FERBWindowStore.lastCheckedKey)
+            $0.checksHealth = false
+        }
+        try await draw(w, .settings(.about, inside: .advanced), "window.advanced", "Resting, checked before")
     }
 }
 

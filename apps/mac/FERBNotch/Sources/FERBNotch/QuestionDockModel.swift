@@ -264,6 +264,33 @@ extension NotchModel {
         }
     }
 
+    /// QU-G4 (e2 §3.2): after FERB.app starts again, today's answers he typed come back from the question entries
+    /// FERB keeps (`answer.said`; a hidden input's only as dots, never its value), each under its request's card, as
+    /// his message quoting the question. A button's answer stands as no message, as it did when he pressed it; an
+    /// answer whose request isn't in the chat is left out rather than put in the wrong place.
+    func restoreDockAnswers(_ entries: [ChatEntry]) {
+        for entry in entries where entry.kind == "question" && !entry.open {
+            guard let id = entry.approvalID, !dockAnswers.contains(where: { $0.id == id }),
+                  let answer = entry.body["answer"] as? [String: Any],
+                  let turn = entry.requestID.flatMap(conversation.turn(requestID:)) else { continue }
+            let said = (answer["said"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let choice = (answer["choice"] as? String) ?? ""
+            let phone = (answer["from"] as? [String: Any])?["device"] as? String == "phone"
+            // a phone's button answer stood as his message too (QU-G27, `noteAnswered`)
+            let words = entry.body["secret"] as? Bool == true
+                ? (entry.state == "answered" && choice.isEmpty ? DockAnswered.secretDots : "")
+                : (said.isEmpty && phone ? choice : said)
+            guard !words.isEmpty else { continue }
+            let summary = (entry.body["summary"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            var restored = DockAnswered(id: id, words: words, quote: summary ?? entry.body["reason"] as? String ?? "",
+                                        sending: false, afterEntry: turn.id)
+            if let from = answer["from"] as? [String: Any], from["device"] as? String == "phone" {
+                restored.from = DockAnswered.fromPhone(from)
+            }
+            dockAnswers.append(restored)
+        }
+    }
+
     /// FERB has the words: the message stops being dim.
     func dockAnswerArrived(_ id: String) {
         guard let index = dockAnswers.firstIndex(where: { $0.id == id }) else { return }

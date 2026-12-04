@@ -447,6 +447,9 @@ public struct ModelList: Equatable {
     public let levels: [String: [String]]
     /// model -> its default level where documented
     public let defaultEfforts: [String: String]
+    /// ST-G29 (e2 piece 4a): the model FERB runs on this connection when the owner chose none, marked "Default" in the
+    /// menu; nil when FERB doesn't say or the list doesn't hold it.
+    public let defaultModel: String?
 
     public init?(reply: [String: Any]) {
         guard let runtime = reply["runtime"] as? String else { return nil }
@@ -468,6 +471,7 @@ public struct ModelList: Equatable {
         let listed = (reply["models"] as? [String] ?? []).filter { !$0.isEmpty }
         // the model in use always shows, even when the list doesn't have it (one the owner typed)
         models = current.isEmpty || listed.contains(current) ? listed : [current] + listed
+        defaultModel = (reply["default_model"] as? String).flatMap { listed.contains($0) ? $0 : nil }
     }
 
     /// The effort set for a role on this connection (nil: the connection's own); "" when none.

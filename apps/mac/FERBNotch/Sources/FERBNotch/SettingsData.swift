@@ -529,17 +529,34 @@ struct CleanupPage: View {
                 }
                 if let plan = cleanup.plan, !plan.nothingToDo, showsPlan {
                     ListCard("What it removes") {
-                        ForEach(plan.steps) { step in
-                            ListRow(step.what.prefix(1).uppercased() + step.what.dropFirst(), dimmed: cleanup.phase == .running) {
-                                RowValue(DataLines.count(step.rows, "row", "rows"))
+                        ForEach(Array(plan.steps.enumerated()), id: \.element.id) { index, step in
+                            // ST-G45: while it runs, a step gone by is ticked, the one at work counts, the rest wait dim
+                            let at = cleanup.phase == .running ? cleanup.progress?.step : nil
+                            ListRow(step.what.prefix(1).uppercased() + step.what.dropFirst(),
+                                    dimmed: cleanup.phase == .running && (at.map { index > $0 } ?? true)) {
+                                HStack(spacing: 6) {
+                                    if let at, index < at {
+                                        Tick(size: 10, color: Lamp.green).transition(.swap)
+                                        RowValue("Removed")
+                                    } else if let count = cleanup.progress, at == index {
+                                        RowValue(count.done.formatted(.number.grouping(.automatic)) + " of "
+                                                 + count.total.formatted(.number.grouping(.automatic)))
+                                        Spinner(size: 10, color: Tone.textDim)
+                                    } else {
+                                        RowValue(DataLines.count(step.rows, "row", "rows"))
+                                    }
+                                }
                             }
                         }
                         if plan.compact { ListRow("Then the database is compacted", dimmed: cleanup.phase == .running) { RowValue("Once") } }
                     }
                     .transition(.arrive)
+                    // window.data.cleanup: what is never touched and the disk it needs are said with the plan; while it
+                    // runs only the database's size stays
+                    let asking = { if case .plan = cleanup.phase { return true } else { return false } }()
                     ListCard {
-                        ListRow("Never touched", "Your memory, tasks, chats, schedules and recent traces")
-                        ListRow("FERB’s database", note: .plain(plan.compact
+                        if asking { ListRow("Never touched", "Your memory, tasks, chats, schedules and recent traces") }
+                        ListRow("FERB’s database", note: !asking ? nil : .plain(plan.compact
                                 ? "Compacting needs up to \(shownBytes(plan.needed)) free; \(shownBytes(plan.free)) is free now"
                                 : "Already compacted")) {
                             RowValue(shownBytes(plan.bytes))
@@ -579,7 +596,15 @@ struct CleanupPage: View {
         case .plan(let plan):
             return plan.nothingToDo ? .done("Nothing to clean up.")
                 : .asks("\(plan.rows) rows. FERB stops while it runs (a few minutes) and starts again by itself.")
-        case .running: return .working(workingWords(cleanup.lines.last ?? "Cleaning up…"))
+        case .running:
+            // ST-G45: the step at work and its count, as the lab's running state says it
+            if let count = cleanup.progress, let plan = cleanup.plan, plan.steps.indices.contains(count.step) {
+                let what = plan.steps[count.step].what
+                return .working("Removing " + what.prefix(1).lowercased() + what.dropFirst() + ": "
+                                + count.done.formatted(.number.grouping(.automatic)) + " of "
+                                + DataLines.count(count.total, "row", "rows"))
+            }
+            return .working(workingWords(cleanup.lines.last ?? "Cleaning up…"))
         case .done(let result): return result.problem == nil && !result.refused ? .done(result.line) : .failed(result.line)
         case .failed(let why): return .failed(why)
         }
@@ -600,7 +625,17 @@ struct CleanupPage: View {
             } else {
                 ActionButton("OK, Clean Up", rank: .primary, compact: true) { cleanup.apply(plan, with: actions) }
             }
-        case .running: Spinner(size: 12, color: Tone.textDim)
+        case .running:
+            if let count = cleanup.progress, let steps = cleanup.plan?.steps.count, steps > 0 {
+                let fraction = count.fraction(of: steps)
+                HStack(spacing: Space.s) {
+                    ProgressBar(fraction).frame(width: 120)
+                    Text("\(Int((fraction * 100).rounded()))%").ink(.note, .dim).monospacedDigit()
+                        .frame(width: 32, alignment: .trailing)
+                }
+            } else {
+                Spinner(size: 12, color: Tone.textDim)
+            }
         case .done: Button("Check Again") { cleanup.preview(with: actions) }.buttonStyle(.ferb(.regular, compact: true))
         case .failed: ActionButton("Try Again", rank: .primary, compact: true) { cleanup.preview(with: actions) }
         }

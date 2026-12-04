@@ -1,5 +1,6 @@
 import SwiftUI
 import NotchCore
+import FerbKit
 
 /// Finite completion/attention glows share the native camera-edge geometry.
 struct NotchTracerOverlay: View {
@@ -39,7 +40,7 @@ struct NotchTracer: View {
                 }
             }
         }
-        .animation(.easeOut(duration: 0.3), value: held && active)
+        .animation(Motion.move, value: held && active)
         .frame(maxWidth: .infinity, alignment: .top)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
