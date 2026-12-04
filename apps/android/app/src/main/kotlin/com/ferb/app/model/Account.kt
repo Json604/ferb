@@ -115,6 +115,8 @@ data class AccountUi(
     val step: SignInStep = SignInStep.IDLE,
     val note: Note? = null,
     val checkFailed: Boolean = false,
+    /** Who the sign-in under way (or the last one) is with: the button pressed shows its progress (APP-1192). */
+    val provider: Provider? = null,
 )
 
 /** The browser's return to `https://ferb.kartikey.xyz/app/callback`: exactly that address, with a state. */
@@ -184,7 +186,7 @@ class AccountModel(
         val p = PendingSignIn(state, verifier, now())
         pending = p
         runCatching { store.savePending(p) }
-        _state.update { it.copy(step = SignInStep.BROWSER, note = null) }
+        _state.update { it.copy(step = SignInStep.BROWSER, note = null, provider = provider) }
         server.startUrl(provider, state, challenge)
     }
 

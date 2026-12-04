@@ -146,7 +146,7 @@ struct Turn {
     hidden: Vec<String>,
     sealed: Vec<SealedId>,
     attachments: Vec<String>,
-    /// APP-1195: what he gave with the message, as facts (the entry frame's `given`).
+    /// APP-1197: what he gave with the message, as facts (the entry frame's `given`).
     given: Vec<Value>,
     /// What the owner quoted with the message (the ack's `reply_to`).
     reply_to: Option<ReplyTo>,

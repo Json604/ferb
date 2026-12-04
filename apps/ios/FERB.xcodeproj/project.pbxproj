@@ -6,6 +6,8 @@
 	};
 	objectVersion = 77;
 	objects = {
+		052C6AAD91A2C3CEDC154434 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (
+			); runOnlyForDeploymentPostprocessing = 0; };
 		072B2ACD6EED88F2ED9B18E9 = {isa = XCBuildConfiguration; buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
@@ -22,6 +24,12 @@
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			}; name = Debug; };
 		0D0713DE92A79CA9E311972F = {isa = PBXFileReference; lastKnownFileType = wrapper; path = FerbApp; sourceTree = "<group>"; };
+		0F4DAB6373763D075F97FC1B = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (
+				2842DBD89AC8FB3B25845B28 /* FERB Activity */,
+			); name = "Embed Foundation Extensions"; runOnlyForDeploymentPostprocessing = 0; };
+		115DD9FFB8C27AFC5F78AFEC = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (
+				7A8689C124841A6332790047 /* FerbDesign */,
+			); runOnlyForDeploymentPostprocessing = 0; };
 		1829662E69C0AEEB965892CD = {isa = XCLocalSwiftPackageReference; relativePath = Packages/FerbDesign; };
 		1A8127B41F4467D739F523A0 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (
 			); runOnlyForDeploymentPostprocessing = 0; };
@@ -30,6 +38,7 @@
 				65310A4802D43F2463D23650,
 				2FB21361E157EC331DF2606A,
 			); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		1DF14F24E112600013134E15 = {isa = XCSwiftPackageProductDependency; package = 1829662E69C0AEEB965892CD; productName = FerbDesign; };
 		1EEB8A945324FB5F2D49EC06 = {isa = XCBuildConfiguration; buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = "1";
@@ -45,6 +54,17 @@
 				TARGETED_DEVICE_FAMILY = "1";
 				TEST_TARGET_NAME = FERB;
 			}; name = Debug; };
+		231C70D7CA811952E7126817 = {isa = PBXNativeTarget; buildConfigurationList = 60914A3DE31A8A3DB4DD9EFD; buildPhases = (
+				DEB426E776F419D596369846,
+				115DD9FFB8C27AFC5F78AFEC,
+				052C6AAD91A2C3CEDC154434,
+			); buildRules = (
+			); dependencies = (
+			); fileSystemSynchronizedGroups = (
+				D8C848C257BDA63C4388F2D6,
+			); name = "FERB Activity"; packageProductDependencies = (
+				1DF14F24E112600013134E15,
+			); productName = "FERB Activity"; productReference = BF635BF5ABD7E3AACC9C9676; productType = "com.apple.product-type.app-extension"; };
 		244210E48437B6556980A702 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; }; buildConfigurationList = B2B4ECC9A8CC5D22C95C629A; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base, ); mainGroup = 664F835B1ED89846DAB355B5; minimizedProjectReferenceProxies = 1; packageReferences = (
 				C9401BCEC8ABE640A693061A,
 				9158CE975A862E333A09AB6B,
@@ -52,9 +72,11 @@
 				372264377E1A61A9AE50998F,
 			); preferredProjectObjectVersion = 77; productRefGroup = BEAD8915881B60FC177E63AB; projectDirPath = ""; projectRoot = ""; targets = (
 				38914567A3F3A90537202F01,
+				231C70D7CA811952E7126817,
 				E6F59257A49832D31554A621,
 				2DCB3AE110148E5ED0245D8F,
 			); };
+		2842DBD89AC8FB3B25845B28 = {isa = PBXBuildFile; fileRef = BF635BF5ABD7E3AACC9C9676; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		2A3D6CDCB4014C6FBA63CA7B = {isa = XCConfigurationList; buildConfigurations = (
 				1EEB8A945324FB5F2D49EC06,
 				765591277DAEE0229B680117,
@@ -86,6 +108,7 @@
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "FERB uses your city to get local time and place right. It asks before using your exact location.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "FERB listens only while you hold the microphone in the message box, to turn what you say into words there. Nothing is recorded.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "FERB turns what you say into words in the message box, on this iPhone where it can. Nothing is kept, and your voice never goes to your Mac.";
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchStoryboardName = Launch;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -118,8 +141,10 @@
 				5986AD35D2CBFC47D32E046D,
 				8195337F0FC0AE7D38A5B6FC,
 				361E1E038C614D223825540A,
+				0F4DAB6373763D075F97FC1B,
 			); buildRules = (
 			); dependencies = (
+				E8703385852E176882CAA555,
 			); fileSystemSynchronizedGroups = (
 				EA6C782BF21F41D1C9D3F7A8,
 			); name = FERB; packageProductDependencies = (
@@ -142,6 +167,10 @@
 			); path = Packages; sourceTree = "<group>"; };
 		5986AD35D2CBFC47D32E046D = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (
 			); runOnlyForDeploymentPostprocessing = 0; };
+		60914A3DE31A8A3DB4DD9EFD = {isa = XCConfigurationList; buildConfigurations = (
+				E2393DB6603A834B61418339,
+				7329FA5C50D1BD382EF7A30B,
+			); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		6325F84E95EADB3241844EE5 = {isa = PBXBuildFile; productRef = 417AF200CFC686CA6B460AF4; };
 		65310A4802D43F2463D23650 = {isa = XCBuildConfiguration; buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -158,6 +187,7 @@
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "FERB uses your city to get local time and place right. It asks before using your exact location.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "FERB listens only while you hold the microphone in the message box, to turn what you say into words there. Nothing is recorded.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "FERB turns what you say into words in the message box, on this iPhone where it can. Nothing is kept, and your voice never goes to your Mac.";
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchStoryboardName = Launch;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -172,6 +202,7 @@
 			}; name = Debug; };
 		664F835B1ED89846DAB355B5 = {isa = PBXGroup; children = (
 				EA6C782BF21F41D1C9D3F7A8,
+				D8C848C257BDA63C4388F2D6,
 				FACAEC905202D38DB46869B4,
 				D42EF5CFED2C9867593A4BF8,
 				55C37EDFA3278B068F436F89,
@@ -180,6 +211,24 @@
 		720D0F70808DB50588953113 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (
 			); runOnlyForDeploymentPostprocessing = 0; };
 		72A75BC3E980F11EB5C7E0BF = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FERBUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		7329FA5C50D1BD382EF7A30B = {isa = XCBuildConfiguration; buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "1";
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Extensions/Activity-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = FERB;
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = "0.28.0";
+				PRODUCT_BUNDLE_IDENTIFIER = com.ferb.phone.activity;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = "5.0";
+				TARGETED_DEVICE_FAMILY = "1";
+			}; name = Release; };
 		765591277DAEE0229B680117 = {isa = XCBuildConfiguration; buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = "1";
@@ -195,12 +244,14 @@
 				TARGETED_DEVICE_FAMILY = "1";
 				TEST_TARGET_NAME = FERB;
 			}; name = Release; };
+		7A8689C124841A6332790047 = {isa = PBXBuildFile; productRef = 1DF14F24E112600013134E15; };
 		8195337F0FC0AE7D38A5B6FC = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (
 				6325F84E95EADB3241844EE5 /* FerbAppUI */,
 			); runOnlyForDeploymentPostprocessing = 0; };
 		9158CE975A862E333A09AB6B = {isa = XCLocalSwiftPackageReference; relativePath = Packages/FerbCore; };
 		A44FA7E45C3B5EB22B2084F9 = {isa = PBXFileReference; lastKnownFileType = wrapper; path = FerbCore; sourceTree = "<group>"; };
 		A6D223D2E2874AFAA2FEA7BA = {isa = XCSwiftPackageProductDependency; package = 1829662E69C0AEEB965892CD; productName = FerbGallery; };
+		AE7CB4A61D5D2AAD7A136252 = {isa = PBXContainerItemProxy; containerPortal = 244210E48437B6556980A702; proxyType = 1; remoteGlobalIDString = 231C70D7CA811952E7126817; remoteInfo = "FERB Activity"; };
 		AED1BC5BEC19DC92ABAF59B9 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FERB.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B2B4ECC9A8CC5D22C95C629A = {isa = XCConfigurationList; buildConfigurations = (
 				072B2ACD6EED88F2ED9B18E9,
@@ -209,9 +260,11 @@
 		B35FB4B63C4E389E72AF102C = {isa = PBXTargetDependency; target = 38914567A3F3A90537202F01; targetProxy = 2EE7E789303A417D2318208E; };
 		BEAD8915881B60FC177E63AB = {isa = PBXGroup; children = (
 				AED1BC5BEC19DC92ABAF59B9,
+				BF635BF5ABD7E3AACC9C9676,
 				558FF96A86C91B2AF59377DD,
 				72A75BC3E980F11EB5C7E0BF,
 			); name = Products; sourceTree = "<group>"; };
+		BF635BF5ABD7E3AACC9C9676 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "FERB Activity.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
 		C1D2ECF52754E72CFB344E75 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (
 			); runOnlyForDeploymentPostprocessing = 0; };
 		C20E4C8565F33BEEF89CDF57 = {isa = XCBuildConfiguration; buildSettings = {
@@ -235,7 +288,28 @@
 		C9401BCEC8ABE640A693061A = {isa = XCLocalSwiftPackageReference; relativePath = Packages/FerbApp; };
 		CA7AC72C4E7414F4E054F958 = {isa = PBXBuildFile; productRef = A6D223D2E2874AFAA2FEA7BA; };
 		D42EF5CFED2C9867593A4BF8 = {isa = PBXFileSystemSynchronizedRootGroup; path = UITests; sourceTree = "<group>"; };
+		D8C848C257BDA63C4388F2D6 = {isa = PBXFileSystemSynchronizedRootGroup; path = Activity; sourceTree = "<group>"; };
+		DEB426E776F419D596369846 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (
+			); runOnlyForDeploymentPostprocessing = 0; };
 		E0E6C983C8C1EE9790755683 = {isa = PBXFileReference; lastKnownFileType = wrapper; path = FerbDesign; sourceTree = "<group>"; };
+		E2393DB6603A834B61418339 = {isa = XCBuildConfiguration; buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "1";
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Extensions/Activity-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = FERB;
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = "0.28.0";
+				PRODUCT_BUNDLE_IDENTIFIER = com.ferb.phone.activity;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = "5.0";
+				TARGETED_DEVICE_FAMILY = "1";
+			}; name = Debug; };
 		E6F59257A49832D31554A621 = {isa = PBXNativeTarget; buildConfigurationList = 43BDF95353160FC1F0938ED1; buildPhases = (
 				F9B0B4AF140D9A33A0EF260E,
 				3D8B97C66B138F25A324259D,
@@ -247,6 +321,7 @@
 			); name = "FERB Gallery"; packageProductDependencies = (
 				A6D223D2E2874AFAA2FEA7BA,
 			); productName = "FERB Gallery"; productReference = 558FF96A86C91B2AF59377DD; productType = "com.apple.product-type.application"; };
+		E8703385852E176882CAA555 = {isa = PBXTargetDependency; target = 231C70D7CA811952E7126817; targetProxy = AE7CB4A61D5D2AAD7A136252; };
 		EA6C782BF21F41D1C9D3F7A8 = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
 		F2F04DD8E7EEF5C72C6CEC9D = {isa = XCBuildConfiguration; buildSettings = {
 				CODE_SIGN_STYLE = Automatic;

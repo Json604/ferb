@@ -172,7 +172,7 @@ pub struct MessageBody {
     /// optional field: absent when he quoted nothing, so every body written before reads the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_to: Option<ReplyTo>,
-    /// APP-1195: what he gave with it, as facts beside its words (ferb-core `given`): each file (what it is, its
+    /// APP-1197: what he gave with it, as facts beside its words (ferb-core `given`): each file (what it is, its
     /// size), each paste and each web address in his own words (UTF-16 ranges of `text`). Absent when he gave none,
     /// so every body written before reads the same.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

@@ -107,16 +107,18 @@ class BarLayoutTest {
         assertEquals(BarFit.CONTRACTED, barLayout(room(300), bigger, 2).fit)
     }
 
-    /** At 360, the common Android width, nothing folds and the other tabs keep about 41 (PHN-801, PHN-825); at 375 about 45. */
-    // decision: PHN-801, PHN-825
+    /**
+     * At 360, the common Android width, nothing folds and the other tabs keep about 45 (PHN-801, PHN-825; with FerbKit's
+     * PhoneTopBar sizes, APP-1192); from 375 they have their whole 46.
+     */
+    // decision: PHN-801, PHN-825, APP-1192
     @Test
     fun at_360_nothing_folds() {
         val name = chatName(1f)
         val at360 = barLayout(room(360), name, 2)
         assertEquals(BarFit.NORMAL, at360.fit)
-        assertTrue("about 41 at 360: ${at360.tabWidth}", at360.tabWidth.value in 39f..43f)
-        val at375 = barLayout(room(375), name, 2)
-        assertTrue("about 44 at 375: ${at375.tabWidth}", at375.tabWidth.value in 43f..46f)
+        assertTrue("about 45 at 360: ${at360.tabWidth}", at360.tabWidth.value in 43f..46f)
+        assertEquals(Phone.tabMinWidth, barLayout(room(375), name, 2).tabWidth)
         assertEquals(Phone.tabMinWidth, barLayout(room(393), name, 2).tabWidth)
     }
 }

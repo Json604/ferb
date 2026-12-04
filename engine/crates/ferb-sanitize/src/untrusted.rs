@@ -132,7 +132,7 @@ pub fn mark(message: &str) -> Marked {
     }
 }
 
-/// [`mark`], and where the composer's pastes are in what it records (APP-1195): each paste as a byte range
+/// [`mark`], and where the composer's pastes are in what it records (APP-1197): each paste as a byte range
 /// (start, end; end exclusive) of `for_model`, in order, read from the composer's own brackets before they are
 /// removed. A paste left open runs to the message's end; an empty one is left out. Structure only: nothing here reads
 /// what was pasted.
@@ -279,7 +279,7 @@ pub fn recorded_own_words(for_model: &str, pasted: Option<usize>) -> Option<Stri
 mod paste_tests {
     use super::*;
 
-    // decision: APP-1195
+    // decision: APP-1197
     #[test]
     fn a_paste_is_a_range_of_the_recorded_message_and_the_message_is_recorded_as_before() {
         let m = format!(

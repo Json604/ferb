@@ -19,7 +19,7 @@ use serde_json::Value;
 /// facts the redesign's cards draw (`ferb_gateway::questions::LAB_KEYS`); the recordings have none, so they are taken
 /// out the same way.
 ///
-/// APP-1195, GATE-641 (deliberate differences, journal 374): the frame a message's entry is made from and the entry's
+/// APP-1197, GATE-641 (deliberate differences, journal 374): the frame a message's entry is made from and the entry's
 /// body say what he gave (`given`), and an answered question's record and entry say why code closed it (`why`:
 /// "stopped") and the phone an answer came from (`from`); the recordings and the engine's own goldens written before
 /// have none, so they are taken out the same way. The stream's own ack never has `given` (reply_to.rs asserts it).
@@ -54,7 +54,7 @@ pub fn app_1159_entry(entry: &mut Value) {
         if body.get("fix").is_some_and(offered_fix) {
             body.remove("fix");
         }
-        // decision: APP-1195 — what he gave as facts, in the message's entry only (journal 374): not in the goldens
+        // decision: APP-1197 — what he gave as facts, in the message's entry only (journal 374): not in the goldens
         if body.get("given").is_some_and(Value::is_array) {
             body.shift_remove("given");
         }
@@ -94,7 +94,7 @@ pub fn app_1159(v: &Value) -> Value {
                     !(m.contains_key("approval_id")
                         && ferb_gateway::questions::LAB_KEYS.contains(&k.as_str()))
                 })
-                // decision: APP-1195 — what he gave, on the frame the message's entry is made from and in its body
+                // decision: APP-1197 — what he gave, on the frame the message's entry is made from and in its body
                 .filter(|(k, x)| {
                     !(k.as_str() == "given"
                         && x.is_array()

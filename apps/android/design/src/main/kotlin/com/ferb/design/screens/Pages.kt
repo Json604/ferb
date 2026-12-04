@@ -6,6 +6,8 @@ import com.ferb.design.verticalScrollWithBar
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.width
@@ -455,24 +457,96 @@ fun MacPage(
     }
 }
 
-/** MobileScreens.swift UnlockPage: FERB opens with the fingerprint (PHN-835, while the owner's lock switch is on). */
+// ---- The pages before the app (the redesign's phone.unlock, phone.gates, phone.pair, phone.codes; Kit+Phone.swift
+// SkyHero, GatePage, PaperLine). Every gate page keeps its mark and title in one place, whatever its card says.
+
+/** The hero mark's top inside the page (Kit+Phone.swift `Screen.heroTop`): the launch, the lock, sign-in and every message page. */
+val HeroTop = 96.dp
+
+/**
+ * Kit+Phone.swift `SkyHero`: the mark and the page's words straight on the sky, at the same place on every gate page.
+ * Its place never depends on the card under it, so a line arriving in the card can't make the title jump. [dot]: the
+ * mark's dot (red when FERB couldn't start). [markModifier]: the mark's own (the lock page's is the launch's target).
+ */
 @Composable
-fun UnlockPage(insets: PhoneInsets = PhoneInsets.Lab, onUnlock: (() -> Unit)? = {}) {
+fun SkyHero(
+    title: String,
+    line: String? = null,
+    mark: Boolean = true,
+    dot: Color = com.ferb.design.Lamp.amber,
+    markModifier: Modifier = Modifier,
+) {
     val ink = LocalSkyInk.current
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Spacer(Modifier.height(150.dp))
-        FerbMark(84.dp, Modifier.launchTarget())
-        PhoneText("FERB is locked", FerbType.Role.lockTitle, FerbType.Semibold, ink.top, Modifier.padding(top = 6.dp).semantics { heading() })
-        PhoneText("It opens with your fingerprint.", 16f, FerbType.Regular, ink.topDim)
-        Spacer(Modifier.weight(1f))
-        Card(Modifier.paddingOverBottom(insets, 8.dp, start = 16.dp, end = 16.dp), padding = 16.dp) {
-            Pill("Unlock with fingerprint", icon = FerbIcons.fingerprint, onClick = onUnlock)
-            PhoneText("Nothing in FERB can be read until it is unlocked.", 14f, color = Ink.detail, modifier = Modifier.padding(top = 12.dp))
+    Column(Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = if (mark) HeroTop else HeroTop - 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (mark) FerbMark(84.dp, markModifier, dot = dot)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            PhoneText(title, com.ferb.design.PhoneInk.TITLE, ink.top, Modifier.semantics { heading() }, align = androidx.compose.ui.text.style.TextAlign.Center)
+            if (line != null) PhoneText(line, com.ferb.design.PhoneInk.BODY, ink.topDim, align = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }
 
-/** MobileScreens.swift PairPage: first run, the Mac a dashed circle until it is paired, one button. */
+/**
+ * Kit+Phone.swift `GatePage`: something on the sky at the top, one white card at the foot holding what to do, its
+ * pieces 14 apart and aligned to the start.
+ */
+@Composable
+fun GatePage(insets: PhoneInsets, hero: @Composable () -> Unit, card: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        hero()
+        Spacer(Modifier.weight(1f).heightIn(min = 16.dp))
+        Column(
+            Modifier.paddingOverBottom(insets, 8.dp, start = 16.dp, end = 16.dp).fillMaxWidth()
+                .background(com.ferb.design.PhoneTone.paper, RoundedCornerShape(com.ferb.design.PhoneRadius.card)).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            content = card,
+        )
+    }
+}
+
+/** Kit+Phone.swift `.unavailable()`: a control that can't be used right now, faded to 35 % (Motion.quick). */
+@Composable
+fun Modifier.unavailable(on: Boolean): Modifier {
+    val a by androidx.compose.animation.core.animateFloatAsState(if (on) 0.35f else 1f, com.ferb.design.KitMotion.quick(), label = "unavailable")
+    return this.graphicsLayer { alpha = a }
+}
+
+/** SwiftUI's negative padding: what is drawn keeps its place, its room shrinks by [top] and [bottom]. */
+internal fun Modifier.pulled(top: androidx.compose.ui.unit.Dp, bottom: androidx.compose.ui.unit.Dp): Modifier = layout { m, c ->
+    val p = m.measure(c)
+    val t = top.roundToPx()
+    layout(p.width, (p.height - t - bottom.roundToPx()).coerceAtLeast(0)) { p.place(0, -t) }
+}
+
+/**
+ * The lock page (Launch.swift lockPage; PHN-835, while the owner's lock switch is on): FERB is locked, and it opens
+ * with the fingerprint. The prompt appears by itself; the button is for after a cancel. [cancelled]: the prompt was
+ * closed, one plain line says so; [phase]: the button's own progress, "Unlocking" while the prompt is up and "Unlocked"
+ * for the moment before the app comes in.
+ */
+@Composable
+fun UnlockPage(
+    insets: PhoneInsets = PhoneInsets.Lab,
+    onUnlock: (() -> Unit)? = {},
+    cancelled: Boolean = false,
+    phase: com.ferb.design.components.ActionPhase = com.ferb.design.components.ActionPhase.Idle,
+) {
+    GatePage(insets, hero = { SkyHero("FERB is locked", "It opens with your fingerprint.", markModifier = Modifier.launchTarget()) }) {
+        if (cancelled) PaperLine("The fingerprint check was closed, so FERB is still locked.")
+        Pill("Unlock with fingerprint", icon = FerbIcons.fingerprint, phase = phase, onClick = onUnlock)
+        PhoneText("Nothing in FERB can be read until it is unlocked.", com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onPaperDim,
+            Modifier.fillMaxWidth(), align = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
+
+/**
+ * The pair page (Pairing.swift pairPage): the phone and a Mac not paired yet, then the card. Why the phone must pair
+ * again ([reason]) is a plain grey line in place of the three steps, under "Pair this phone again"; a problem is a red
+ * line right above the button that tries again; on the Mac's refusal of this phone's account ([account]) the steps step
+ * aside and [under] ("Use another account") sits under the red line. While it reaches the Mac ([reaching]) a light
+ * travels along the way, the scan button says so with its spinner and the small actions fade.
+ */
 @Composable
 fun PairPage(
     insets: PhoneInsets = PhoneInsets.Lab,
@@ -480,65 +554,98 @@ fun PairPage(
     onTypeCode: (() -> Unit)? = {},
     onGetMacApp: (() -> Unit)? = {},
     onHelp: (() -> Unit)? = {},
-    /** What the page says in its card above Scan the code: why it shows, what is happening, or what went wrong. */
-    line: String? = null,
-    lineKind: PaperLineKind = PaperLineKind.INFO,
-    /** Under the line (the Mac refused this phone's account: Use another account). */
+    reason: String? = null,
+    problem: String? = null,
+    account: Boolean = false,
+    reaching: Boolean = false,
     under: (@Composable () -> Unit)? = null,
 ) {
-    Column(Modifier.fillMaxSize()) {
-        Spacer(Modifier.weight(1f))
-        LinkPicture(LinkKind.SEARCH)
-        Spacer(Modifier.weight(1f))
-        Card(Modifier.paddingOverBottom(insets, 8.dp, start = 16.dp, end = 16.dp), padding = 20.dp) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                PhoneText("Use FERB from your phone", 24f, FerbType.Semibold, modifier = Modifier.semantics { heading() })
-                PairStep(1, "On your Mac, open FERB and choose Pair a phone.")
-                PairStep(2, "Scan the code it shows.")
-                PairStep(3, "Check both codes match, then say yes on the Mac.")
-                // the problem in red where the action is (the redesign's phone.pair), never a bubble over the sky
-                if (line != null) PaperLine(line, lineKind)
-                under?.invoke()
-                Pill("Scan the code", Modifier.padding(top = 4.dp), icon = FerbIcons.qrScan, onClick = onScan)
-                Row(Modifier.padding(top = 2.dp)) {
-                    PairAction(FerbIcons.keyboard, "Type code", Modifier.weight(1f), onTypeCode)
-                    PairAction(FerbIcons.laptop, "Get the Mac app", Modifier.weight(1f), onGetMacApp)
-                    PairAction(FerbIcons.help, "Help", Modifier.weight(1f), onHelp)
-                }
-            }
+    GatePage(insets, hero = { LinkPicture(LinkKind.SEARCH, modifier = Modifier.padding(top = 56.dp), status = "Not paired yet", travelling = reaching) }) {
+        PhoneText(if (reason == null) "Use FERB from your phone" else "Pair this phone again", com.ferb.design.PhoneInk.HEADING, Ink.black,
+            Modifier.semantics { heading() })
+        if (reason != null) PaperLine(reason)
+        else if (!account) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            PairStep(1, "On your Mac, open FERB and choose Pair a phone.")
+            PairStep(2, "Scan the code it shows.")
+            PairStep(3, "Check both codes match, then say yes on the Mac.")
+        }
+        // the problem in red where the action is (the redesign's phone.pair), never a bubble over the sky
+        if (problem != null) PaperLine(problem, PaperLineKind.PROBLEM)
+        under?.invoke()
+        Pill("Scan the code", icon = FerbIcons.qrScan, onClick = onScan,
+            phase = if (reaching) com.ferb.design.components.ActionPhase.Working("Reaching your Mac") else com.ferb.design.components.ActionPhase.Idle)
+        Row(Modifier.fillMaxWidth().pulled(4.dp, 8.dp).unavailable(reaching)) {
+            PairAction(FerbIcons.keyboard, "Type code", Modifier.weight(1f), onTypeCode.takeUnless { reaching })
+            PairAction(FerbIcons.laptop, "Get the Mac app", Modifier.weight(1f), onGetMacApp.takeUnless { reaching })
+            PairAction(FerbIcons.help, "Help", Modifier.weight(1f), onHelp.takeUnless { reaching })
         }
     }
 }
 
-/** MobileScreens.swift CodesPage: both screens show the same code; the owner says yes on the Mac only if they match. */
-@Composable
-fun CodesPage(code: String, insets: PhoneInsets = PhoneInsets.Lab, onCancel: (() -> Unit)? = {}) {
-    Column(Modifier.fillMaxSize()) {
-        Spacer(Modifier.weight(1f))
-        Card(Modifier.paddingOverBottom(insets, 8.dp, start = 16.dp, end = 16.dp), padding = 20.dp) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp).background(Ink.amber, CircleShape))
-                    PhoneText("Now say yes on your Mac", 22f, FerbType.Semibold, modifier = Modifier.semantics { heading() })
-                }
-                PhoneText("Your Mac shows this phone's name and a code. Say yes there only if it is this one:", 15.5f, color = Ink.detail, lineSpacing = 2f)
-                PairingCode(code, Modifier.padding(vertical = 10.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-                    Mark(MarkKind.RUNNING, 20.dp)
-                    PhoneText("Waiting for your Mac", 15f, color = Ink.detail)
-                }
-                Pill("Cancel", kind = PillKind.PLAIN, height = 44.dp, onClick = onCancel)
-            }
-        }
-    }
-}
-
-/** What a [PaperLine] says: a plain remark, work under way (the spinner after it), or a problem. */
-enum class PaperLineKind { INFO, WORKING, PROBLEM }
+/** Where the codes page is (Pairing.swift CodeStage): waiting for the Mac's yes, paired, refused, or cancelling. */
+enum class CodesStage { WAITING, MATCHED, REFUSED, CANCELLING }
 
 /**
- * One line in a white card that says what is happening (the redesign's PaperLine): a plain remark in the paper's dim
- * ink, work with the spinner after its words, or a problem in red on a faint red wash where the action was.
+ * The codes page (Pairing.swift codesPage): the link picture stays at the top, its light travelling while it waits;
+ * the six digits both screens show, to compare before saying yes on the Mac. When the Mac says yes the Mac's disc turns
+ * white with a green tick and the card says Paired; when it says no, the card says so in red with Pair again; Cancel
+ * becomes "Cancelling" with the spinner while the Mac is told.
+ */
+@Composable
+fun CodesPage(
+    code: String,
+    insets: PhoneInsets = PhoneInsets.Lab,
+    onCancel: (() -> Unit)? = {},
+    stage: CodesStage = CodesStage.WAITING,
+    onPairAgain: (() -> Unit)? = {},
+    refused: String = "Your Mac said no, so this phone wasn’t paired.",
+) {
+    val waiting = stage == CodesStage.WAITING || stage == CodesStage.CANCELLING
+    GatePage(insets, hero = {
+        LinkPicture(if (stage == CodesStage.MATCHED) LinkKind.DIRECT else LinkKind.SEARCH, modifier = Modifier.padding(top = 56.dp),
+            name = "Your Mac", travelling = waiting, paired = stage == CodesStage.MATCHED,
+            status = when (stage) { CodesStage.MATCHED -> "Paired"; CodesStage.REFUSED -> "Not paired yet"; else -> "Waiting for your yes" })
+    }) {
+        when (stage) {
+            CodesStage.MATCHED -> {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    com.ferb.design.components.Tick(20.dp, com.ferb.design.Lamp.green)
+                    PhoneText("Paired", com.ferb.design.PhoneInk.HEADING, Ink.black, Modifier.semantics { heading() })
+                }
+                PhoneText("Your phone and your Mac are linked.", com.ferb.design.PhoneInk.BODY, com.ferb.design.PhoneTone.onPaperDim)
+                PairingCode(code, Modifier.alpha(0.45f))
+            }
+            CodesStage.REFUSED -> {
+                PhoneText("Not paired", com.ferb.design.PhoneInk.HEADING, Ink.black, Modifier.semantics { heading() })
+                PaperLine(refused, PaperLineKind.PROBLEM)
+                Pill("Pair again", onClick = onPairAgain)
+            }
+            else -> {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    com.ferb.design.components.LampDot(com.ferb.design.PhoneTone.amber, 10.dp)
+                    PhoneText("Now say yes on your Mac", com.ferb.design.PhoneInk.HEADING, Ink.black, Modifier.semantics { heading() })
+                }
+                PhoneText("Your Mac shows this phone’s name and a code. Say yes there only if it is this one:", com.ferb.design.PhoneInk.BODY,
+                    com.ferb.design.PhoneTone.onPaperDim)
+                PairingCode(code)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                    PhoneText("Waiting for your Mac", com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onPaperDim)
+                    com.ferb.design.components.Spinner(12.dp, com.ferb.design.PhoneTone.onPaperDim)
+                }
+                Pill("Cancel", kind = PillKind.GREY, height = 44.dp, onClick = onCancel,
+                    phase = if (stage == CodesStage.CANCELLING) com.ferb.design.components.ActionPhase.Working("Cancelling") else com.ferb.design.components.ActionPhase.Idle)
+            }
+        }
+    }
+}
+
+/** What a [PaperLine] says: a plain remark, work under way (the spinner after it), a problem, or a result (its tick). */
+enum class PaperLineKind { INFO, WORKING, PROBLEM, DONE }
+
+/**
+ * One line in a white card that says what is happening (Kit+Phone.swift PaperLine): a plain remark in the paper's dim
+ * ink, work with the spinner after its words, a problem in red on a faint red wash where the action was, or a result
+ * with its tick.
  */
 @Composable
 fun PaperLine(words: String, kind: PaperLineKind = PaperLineKind.INFO, modifier: Modifier = Modifier) {
@@ -550,8 +657,9 @@ fun PaperLine(words: String, kind: PaperLineKind = PaperLineKind.INFO, modifier:
             .semantics(mergeDescendants = true) { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (kind == PaperLineKind.DONE) com.ferb.design.components.Tick(14.dp, Ink.black)
         PhoneText(words, 14f, if (kind == PaperLineKind.INFO) FerbType.Regular else FerbType.Medium,
-            when (kind) { PaperLineKind.PROBLEM -> com.ferb.design.PhoneTone.red; PaperLineKind.WORKING -> Ink.black; PaperLineKind.INFO -> com.ferb.design.PhoneTone.onPaperDim },
+            when (kind) { PaperLineKind.PROBLEM -> com.ferb.design.PhoneTone.red; PaperLineKind.INFO -> com.ferb.design.PhoneTone.onPaperDim; else -> Ink.black },
             Modifier.weight(1f, fill = false))
         if (kind == PaperLineKind.WORKING) com.ferb.design.components.Spinner(13.dp, com.ferb.design.PhoneTone.onPaperDim)
     }

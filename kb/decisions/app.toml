@@ -5431,6 +5431,30 @@ words_source = "Owner 2026-12-04, after seeing N1 (one 176 x 52 box for every th
 rule = "Supersedes APP-1193. Things waiting in the composer are drawn at the redesign lab's sizes (re.given, re.given.many). APP-1193's other half stands with APP-1175: when the row scrolls, the native scroller sits under the things, never over one."
 
 [APP-1195]
+title = "A sign-in code's boxes show a dot per typed digit, never the digit"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "dot per digit is good."
+words_source = "Owner in the build session, answering the questions agent's question (QU-G18)"
+rule = "A sign-in code's boxes show a dot per typed digit, never the digit, although the redesign lab draws the digits (narrows APP-1192 for re.ask.code)."
+why = "Asked whether the code boxes may show the typed digits as the lab draws them; he kept a dot per digit."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ApprovalView.swift"]
+untestable = "Nothing changes: the boxes already draw a dot per digit; the owner judges the look (APP-567)."
+
+[APP-1196]
+title = "A waiting request's slip doesn't repeat its question's reason shown elsewhere"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "remove if its redundant"
+words_source = "Owner in the build session, answering the questions agent's question (QU-G28)"
+rule = "A waiting request's slip does not repeat its question's reason where the question on the composer or the slip's own step line already shows it (narrows APP-1192 for QU-G28)."
+why = "Asked whether the waiting line under the slip is wanted now that the slip has no head, since it repeats the reason shown just below it."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/RequestSlip.swift"]
+untestable = "Which line a slip draws is the owner's look to judge (APP-567); the shots of re.ask.* and re.request show it."
+
+[APP-1197]
 title = "A sent message's entry says what he gave as facts: files, pastes and web addresses"
 by = "agent"
 date = 2026-12-04
@@ -5441,7 +5465,7 @@ rejected = ["given on the ack frame: every recorded ack would change; the entry 
 paths = ["engine/crates/ferb-core/src/given.rs", "engine/crates/ferb-core/src/chat_entry.rs", "engine/crates/ferb-sanitize/src/untrusted.rs", "engine/crates/ferb-supervisor/src/flow/chat.rs", "engine/crates/ferb-supervisor/src/flow/entries.rs"]
 evidence = "ferb-core given.rs tests (3); ferb-sanitize untrusted.rs paste_tests; ferb-supervisor tests/reply_to.rs what_he_gave_is_kept_in_the_message_entry_as_facts_and_the_ack_is_as_before."
 
-[APP-1196]
+[APP-1198]
 title = "given.link: the daemon reads a pasted address's page for its own title, description and picture"
 by = "agent"
 date = 2026-12-04

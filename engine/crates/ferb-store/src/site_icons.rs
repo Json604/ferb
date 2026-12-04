@@ -40,7 +40,7 @@ pub fn put(conn: &Connection, host: &str, png: Option<&[u8]>, at: &str, why: &st
     Ok(())
 }
 
-/// APP-1196: whether a message the owner sent holds an address of `host` in his own words (its entry's `given`).
+/// APP-1198: whether a message the owner sent holds an address of `host` in his own words (its entry's `given`).
 pub fn given_by_the_owner(conn: &Connection, host: &str) -> Result<bool> {
     let quoted = format!("\"{host}\"");
     Ok(conn

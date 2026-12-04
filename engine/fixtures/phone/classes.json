@@ -394,7 +394,7 @@
       "on_mac_screen": false,
       "refused_params": [],
       "owner_to_confirm": false,
-      "why": "what the page at an address the owner pasted says of itself (APP-1196)"
+      "why": "what the page at an address the owner pasted says of itself (APP-1198)"
     },
     "identity.check": {
       "class": "plain",

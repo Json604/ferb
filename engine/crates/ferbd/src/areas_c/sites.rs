@@ -456,7 +456,7 @@ pub struct Icons {
     hosts: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     offline: Mutex<HashMap<String, Instant>>,
     at_once: tokio::sync::Semaphore,
-    /// APP-1196: the sites of the addresses the owner pasted in this run (`given.link`), which get an icon too.
+    /// APP-1198: the sites of the addresses the owner pasted in this run (`given.link`), which get an icon too.
     gave: Mutex<std::collections::HashSet<String>>,
 }
 
@@ -472,7 +472,7 @@ impl Icons {
         }
     }
 
-    /// APP-1196: the owner pasted an address of `host`.
+    /// APP-1198: the owner pasted an address of `host`.
     pub fn owner_gave(&self, host: &str) {
         self.gave
             .lock()
@@ -542,7 +542,7 @@ fn kept(d: &Deps, host: &str, now: &str) -> Result<(Option<Vec<u8>>, bool, bool)
     let db = lock(&d.db);
     let fault = |e: ferb_store::Error| HandlerError::fault("OperationalError", e.to_string());
     let held = ferb_store::site_icons::get(db.conn(), host).map_err(fault)?;
-    // APP-1196: a site the owner himself gave an address of (in a message he sent) is asked for too
+    // APP-1198: a site the owner himself gave an address of (in a message he sent) is asked for too
     let named = ferb_store::site_icons::named_by_a_result(db.conn(), host).map_err(fault)?
         || ferb_store::site_icons::given_by_the_owner(db.conn(), host).map_err(fault)?;
     Ok(match held {

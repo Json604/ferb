@@ -173,7 +173,7 @@ struct AnswerReaderView: View {
     private func save() {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = answer.title.replacingOccurrences(of: "/", with: "-") + ".md"
-        guard panel.runModal() == .OK, let target = panel.url else { return }
+        guard AppWindowPresentation.runModal(panel) == .OK, let target = panel.url else { return }   // on this Space (APP-796)
         do {
             try ("# " + answer.title + "\n\n" + answer.words).write(to: target, atomically: true, encoding: .utf8)
         } catch {

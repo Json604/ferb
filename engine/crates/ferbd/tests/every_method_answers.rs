@@ -56,7 +56,7 @@ fn reads() -> Vec<(&'static str, Value)> {
         ("sites.icon", json!({"host": "example.com"})),
         // ORCH-815: a picture FERB showed (a test daemon holds none: {})
         ("pictures.get", json!({"id": "pic-none"})),
-        // APP-1196: a pasted address's page (plain http is never fetched)
+        // APP-1198: a pasted address's page (plain http is never fetched)
         ("given.link", json!({"url": "http://example.com/"})),
         ("phone.list", json!({})),
         ("phone.upload_folder", json!({})),

@@ -1,4 +1,4 @@
-//! `given.link {url}` (APP-1196, FERB.app's own; a phone by class): what the page at an address the owner pasted says
+//! `given.link {url}` (APP-1198, FERB.app's own; a phone by class): what the page at an address the owner pasted says
 //! of itself, before he sends: its title, its own short description and its own picture. Read by the daemon, never by
 //! FERB.app, with no model call: one GET of the page as the site icons are fetched (https only, internet addresses
 //! only, no cookies, no saved login, no referrer, redirects checked one by one), then at most one picture.
@@ -233,7 +233,7 @@ pub async fn read(url: &str, http: &dyn IconHttp, draw: &Draw, hidden: bool) -> 
 /// a JPEG in base64) or `{url, site, read: false, why}` with `why` one of `not_an_address`, `not_https`,
 /// `private_address`, `one_time` (nothing was fetched), `sign_in`, `not_found`, `not_a_page`, `too_slow`, `offline`,
 /// `failed`. The site becomes one `sites.icon` answers for. Nothing is stored.
-// decision: APP-1196
+// decision: APP-1198
 pub async fn link_read(
     d: Deps,
     icons: Arc<Icons>,
@@ -346,7 +346,7 @@ mod tests {
         <meta name=\"description\" content=\"  Small plates from the\n wood oven, a set menu for groups of six or more.  \">\
         <meta property=\"og:image\" content=\"/img/autumn.jpg?w=1200&amp;h=630\"></head><body>hello</body></html>";
 
-    // decision: APP-1196
+    // decision: APP-1198
     #[test]
     fn a_page_is_read_for_its_own_title_description_and_picture() {
         let http = Fake::new(vec![
@@ -374,7 +374,7 @@ mod tests {
         assert_eq!(http.asked.lock().unwrap().len(), 2);
     }
 
-    // decision: APP-1196
+    // decision: APP-1198
     #[test]
     fn a_one_time_link_a_local_address_and_plain_http_are_never_fetched() {
         let http = Fake::new(vec![]);
@@ -422,7 +422,7 @@ mod tests {
         }
     }
 
-    // decision: APP-1196
+    // decision: APP-1198
     #[test]
     fn a_page_that_cannot_be_read_says_why() {
         let http = Fake::new(vec![

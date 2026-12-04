@@ -1,0 +1,349 @@
+import AppKit
+import AVFoundation
+import SwiftUI
+import XCTest
+import FerbKit
+@testable import FERBNotch
+@testable import NotchCore
+
+/// What the owner gives FERB, as FERB.app draws it (APP-1192: re.given.paste, re.given.sent, re.given.many,
+/// re.given.open, re.given.drop), for the owner to compare with the lab's pictures. Each is the real view over the real
+/// model, drawn off screen over FERB's black into the folder FERB_REDESIGN_SHOTS names, called like the lab's pictures.
+/// Invented data only. Nothing is compared here: the Mac keeps no pixel goldens.
+@MainActor
+final class GivenShotsTests: XCTestCase {
+    private var folder: URL?
+
+    override func setUp() async throws {
+        guard let dir = ProcessInfo.processInfo.environment["FERB_REDESIGN_SHOTS"], !dir.isEmpty else {
+            throw XCTSkip("FERB_REDESIGN_SHOTS")
+        }
+        folder = URL(fileURLWithPath: dir)
+        try FileManager.default.createDirectory(at: URL(fileURLWithPath: dir), withIntermediateDirectories: true)
+    }
+
+    static let address = "https://lanternkitchen.example/menus/autumn?utm_source=share&ref=maya"
+    static let booking = "Booked. Lantern Kitchen, Thursday at 8 pm."
+
+    private func model(_ name: String) -> NotchModel {
+        let model = NotchModel(rpc: ScriptedRPC(), preferences: scratchDefaults("ferb-given-\(name)"))
+        model.onPresentationChange = { _ in }
+        model.onBackgroundChange = { _ in }
+        model.isNotchDocked = true
+        model.hasHardwareNotch = true
+        model.handleWidth = 185
+        model.cutoutHeight = 32
+        model.availableSurfaceSize = CGSize(width: 1400, height: 900)
+        return model
+    }
+
+    /// Invented files: two pictures, a twelve-page PDF, a big film, a Sketch file, a folder.
+    private func files() throws -> (photo: URL, dusk: URL, pdf: URL, clip: URL, sketch: URL, folder: URL) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ferb-given-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        func picture(_ name: String, _ top: NSColor, _ bottom: NSColor) throws -> URL {
+            let image = NSImage(size: CGSize(width: 1200, height: 900), flipped: false) { rect in
+                NSGradient(starting: top, ending: bottom)?.draw(in: rect, angle: -90)
+                NSColor.white.withAlphaComponent(0.85).setFill()
+                NSBezierPath(ovalIn: CGRect(x: 780, y: 560, width: 160, height: 160)).fill()
+                return true
+            }
+            let rep = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
+            let url = dir.appendingPathComponent(name)
+            try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: url)
+            return url
+        }
+        let photo = try picture("IMG_2041.png", .systemTeal, .systemYellow)
+        let dusk = try picture("Back room.png", .systemPurple, .systemOrange)
+        let pdf = dir.appendingPathComponent("Lease agreement.pdf")
+        let data = NSMutableData()
+        var box = CGRect(x: 0, y: 0, width: 595, height: 842)
+        let consumer = try XCTUnwrap(CGDataConsumer(data: data as CFMutableData))
+        let context = try XCTUnwrap(CGContext(consumer: consumer, mediaBox: &box, nil))
+        for page in 0..<12 {
+            context.beginPDFPage(nil)
+            context.setFillColor(NSColor.black.withAlphaComponent(0.7).cgColor)
+            context.fill(CGRect(x: 60, y: 740, width: 300, height: 26))
+            for line in 0..<18 {
+                context.setFillColor(NSColor.black.withAlphaComponent(0.2).cgColor)
+                context.fill(CGRect(x: 60, y: 690 - line * 30, width: line % 4 == 3 ? 260 : 470, height: 8))
+            }
+            _ = page
+            context.endPDFPage()
+        }
+        context.closePDF()
+        try (data as Data).write(to: pdf)
+        let clip = dir.appendingPathComponent("Site visit.mov")
+        try Data(repeating: 1, count: 4_000).write(to: clip)
+        let sketch = dir.appendingPathComponent("Sign outside.sketch")
+        try Data(repeating: 2, count: 64_000).write(to: sketch)
+        let folder = dir.appendingPathComponent("Site photos", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for n in 0..<24 { try Data(repeating: 3, count: 90_000).write(to: folder.appendingPathComponent("p\(n).jpg")) }
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        return (photo, dusk, pdf, clip, sketch, folder)
+    }
+
+    /// A link held in the composer as pasting one does, in the phase given.
+    @discardableResult
+    private func holdLink(_ model: NotchModel, _ phase: GivenLinkPages.Phase, picture: NSImage? = nil) -> UUID {
+        model.holdPaste(Self.address, at: 0)
+        let id = model.heldPastes.last!.id
+        model.heldLinks.insert(id)
+        GivenLinkPages.shared.set(Self.address, GivenLinkPages.Page(
+            phase: phase, site: "lanternkitchen.example", title: phase == .read ? "Autumn menu" : nil,
+            summary: phase == .read ? "Small plates from the wood oven, a set menu for groups of six or more, and the back room for private dinners." : nil,
+            picture: picture))
+        return id
+    }
+
+    private func answered(_ model: NotchModel) {
+        var archive = ConversationArchive()
+        let id = UUID()
+        archive.begin(id: id, request: "Find a table for four on Thursday at 8.", sources: [], date: Date().addingTimeInterval(-300))
+        archive.finish(id: id, answer: Self.booking, status: "done", artifacts: [])
+        model.savedConversation = archive
+    }
+
+    // MARK: re.given.paste
+
+    func testPastingALink() throws {
+        let pasted = model("paste-pasted")
+        pasted.session.draft = Self.address
+        try open(pasted, "re.given.paste--pasted")
+
+        let recognised = model("paste-recognised")
+        holdLink(recognised, .reading)
+        try open(recognised, "re.given.paste--recognised")
+
+        let read = model("paste-read")
+        holdLink(read, .read)
+        try open(read, "re.given.paste--page-read")
+
+        let words = model("paste-words")
+        holdLink(words, .read)
+        words.session.draft = "Can you book a table here for Thursday at 8?"
+        try open(words, "re.given.paste--with-your-words")
+
+        let unread = model("paste-unread")
+        holdLink(unread, .unread)
+        unread.session.draft = "Can you book a table here for Thursday at 8?"
+        try open(unread, "re.given.paste--couldn’t-read-the-page")
+
+        let stay = model("paste-stay")
+        holdLink(stay, .read)
+        stay.session.draft = "Sam can’t make it before 8, so ask for 8:30 instead."
+        try open(stay, "re.given.paste--words-stay-words")
+    }
+
+    // MARK: re.given.sent
+
+    func testYourSentMessage() throws {
+        let f = try files()
+        GivenLinkPages.shared.set(Self.address, GivenLinkPages.Page(phase: .read, site: "lanternkitchen.example",
+                                                                     title: "Autumn menu"))
+        func sent(_ model: NotchModel, _ words: String, _ sources: [URL], links: Bool) -> UUID {
+            var archive = ConversationArchive()
+            let id = UUID()
+            let request = links ? Self.address + "\n" + words : words
+            archive.begin(id: id, request: request, sources: sources, date: Date().addingTimeInterval(-60))
+            if links { archive.give(id: id, [.link(Self.address)]) }
+            model.savedConversation = archive
+            return id
+        }
+        let with = model("sent-with")
+        _ = sent(with, "Can you book a table here for Thursday at 8?", [f.pdf], links: true)
+        try open(with, "re.given.sent--with-words")
+
+        let sending = model("sent-sending")
+        let id = sent(sending, "Everything from the site visit.", [f.photo, f.clip, f.pdf], links: false)
+        sending.sendingTurns.insert(id)
+        try open(sending, "re.given.sent--still-sending")
+
+        let failed = model("sent-failed")
+        let gone = sent(failed, "Everything from the site visit.", [f.photo, f.clip, f.pdf], links: false)
+        failed.unsentTurns[gone] = "FERB isn’t running, so your message wasn’t sent."
+        try open(failed, "re.given.sent--couldn’t-send")
+
+        let alone = model("sent-alone")
+        _ = sent(alone, "", [], links: true)
+        try open(alone, "re.given.sent--one-thing-alone")
+
+        let paste = model("sent-paste")
+        var archive = ConversationArchive()
+        let pid = UUID()
+        let long = (0..<48).map { "Line \($0 + 1) of the notes before Thursday: the venue changed and we need the projector." }
+            .joined(separator: "\n")
+        archive.begin(id: pid, request: "Tidy these notes.\n" + long, sources: [], date: Date())
+        archive.give(id: pid, [.paste(long)])
+        paste.savedConversation = archive
+        try open(paste, "re.given.sent--a-long-paste")
+    }
+
+    // MARK: re.given.many
+
+    func testThingsThatCantGo() throws {
+        let f = try files()
+        let big = model("many-too-big")
+        answered(big)
+        big.session.attach([f.photo, f.clip, f.pdf, f.folder])
+        big.fileProblems[f.clip] = "Too big for FERB to read · 3.2 GB"
+        big.session.draft = "Here’s everything for Thursday."
+        try open(big, "re.given.many--too-big")
+
+        let sketch = model("many-sketch")
+        answered(sketch)
+        sketch.session.attach([f.photo, f.sketch, f.pdf, f.folder])
+        sketch.fileProblems[f.sketch] = "FERB can’t open Sketch files"
+        sketch.session.draft = "Here’s everything for Thursday."
+        try open(sketch, "re.given.many--can’t-be-opened")
+
+        let without = model("many-without")
+        without.session.attach([f.photo, f.clip, f.pdf, f.sketch])
+        without.fileProblems[f.clip] = "Too big for FERB to read · 3.2 GB"
+        without.fileProblems[f.sketch] = "FERB can’t open Sketch files"
+        without.session.draft = "Here’s everything for Thursday."
+        without.startWork()
+        without.sendingTurns = []
+        try open(without, "re.given.many--sent-without-them")
+    }
+
+    // MARK: re.given.open
+
+    func testLookingBeforeSending() throws {
+        let f = try files()
+        func composer(_ name: String) -> NotchModel {
+            let model = model(name)
+            answered(model)
+            model.session.attach([f.photo, f.pdf])
+            model.session.draft = "Check the lease allows a sign outside."
+            return model
+        }
+        let picture = composer("open-picture")
+        picture.toggleShownFile(f.photo)
+        try open(picture, "re.given.open--a-picture")
+
+        let document = composer("open-document")
+        document.toggleShownFile(f.pdf)
+        try open(document, "re.given.open--a-document")
+
+        let link = composer("open-link")
+        let id = holdLink(link, .read, picture: NSImage(contentsOf: f.dusk))
+        link.toggleShownPaste(id)
+        try open(link, "re.given.open--a-link")
+
+        let paste = composer("open-paste")
+        paste.holdPaste((0..<48).map { "Hi all, a few notes before Thursday, line \($0 + 1)." }.joined(separator: "\n"), at: 0)
+        paste.toggleShownPaste(paste.heldPastes.last!.id)
+        try open(paste, "re.given.open--a-long-paste")
+    }
+
+    // MARK: re.given.drop
+
+    private final class Arriving: PromisedFile {
+        let name: String?
+        init(_ name: String) { self.name = name }
+        func receive(into folder: URL, arrived: @escaping @MainActor (Result<URL, Error>) -> Void) {}
+    }
+
+    func testDroppedOnTheNotch() throws {
+        let f = try files()
+        let begins = model("drop-begins")
+        begins.dropWell = DropWellState(count: 3, files: [f.photo, f.pdf, f.folder])
+        try closed(begins, "re.given.drop--a-drag-begins")
+
+        let over = model("drop-over")
+        over.dropWell = DropWellState(count: 3, files: [f.photo, f.pdf, f.folder])
+        over.isDropTarget = true
+        try closed(over, "re.given.drop--over-ferb")
+
+        let refused = model("drop-refused")
+        refused.dropWell = DropWellState(count: 3, files: [f.photo, f.pdf, f.folder])
+        refused.session.beginVoicePreview()
+        refused.session.collapse()
+        try closed(refused, "re.given.drop--refused")
+
+        let dropped = model("drop-dropped")
+        answered(dropped)
+        _ = dropped.drop(DroppedItems(files: [f.photo], promises: [Arriving("Lease agreement.pdf"), Arriving("Site photos")]))
+        try open(dropped, "re.given.drop--dropped")
+    }
+
+    // MARK: re.given.kinds (the kinds read from the file: a sound, a table)
+
+    func testKindsFromTheFile() throws {
+        let f = try files()
+        let dir = f.photo.deletingLastPathComponent()
+        let memo = dir.appendingPathComponent("Voice memo.wav")
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8000 * 48))
+        buffer.frameLength = 8000 * 48
+        let samples = try XCTUnwrap(buffer.floatChannelData?[0])
+        for index in 0..<Int(buffer.frameLength) {
+            let t = Double(index) / 8000
+            samples[index] = Float(sin(t * 2 * .pi * 220) * (0.2 + 0.8 * abs(sin(t * 1.7))))
+        }
+        do {    // the file is finished (its header written) when the writer goes away
+            let file = try AVAudioFile(forWriting: memo, settings: format.settings)
+            try file.write(from: buffer)
+        }
+        let guests = dir.appendingPathComponent("Guests.csv")
+        try ("Name,Email,Diet,Table\n" + (1...12).map { "Guest \($0),guest\($0)@studio.example,none,\($0 % 3 + 1)" }
+            .joined(separator: "\n")).write(to: guests, atomically: true, encoding: .utf8)
+        for url in [memo, guests] { GivenFileFacts.shared.load(url) }
+        let until = Date().addingTimeInterval(10)
+        while Date() < until, GivenFileFacts.shared.facts(memo) == nil || GivenFileFacts.shared.facts(guests) == nil {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        let kinds = model("kinds")
+        kinds.session.attach([memo, guests, f.folder])
+        kinds.session.draft = "Here’s everything for Thursday."
+        try open(kinds, "re.given.kinds--from-the-file")
+    }
+
+    // MARK: Drawing (as NotchRedesignShotsTests draws)
+
+    private func open(_ model: NotchModel, _ name: String) throws {
+        model.expand()
+        let presentation = NotchPresentation()
+        let size = CGSize(width: model.bodyWidth, height: model.cutoutHeight + model.bodyHeight)
+        let canvas = CGSize(width: size.width + 16, height: size.height + 12)
+        presentation.backdrop.frame = CGRect(origin: .zero, size: canvas)
+        try draw(NotchView(model: model, presentation: presentation), size: canvas, name: name) {
+            presentation.present(size: size, expanded: true, animate: false) {}
+        }
+    }
+
+    private func closed(_ model: NotchModel, _ name: String) throws {
+        let presentation = NotchPresentation()
+        let size = model.surfaceSize
+        let canvas = CGSize(width: max(size.width, 440) + 16, height: size.height + 12)
+        presentation.backdrop.frame = CGRect(origin: .zero, size: canvas)
+        try draw(NotchView(model: model, presentation: presentation), size: canvas, name: name) {
+            presentation.present(size: size, expanded: true, animate: false) {}
+        }
+    }
+
+    private func draw<V: View>(_ view: V, size: CGSize, name: String, prepare: () -> Void) throws {
+        let root = view.environment(\.colorScheme, .dark).background(Color.black)
+        let host = NSHostingView(rootView: root)
+        host.appearance = NSAppearance(named: .darkAqua)
+        host.sizingOptions = []
+        host.frame = CGRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = .black
+        window.contentView = host                                     // never ordered front
+        prepare()
+        for _ in 0..<10 {
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        host.layoutSubtreeIfNeeded()
+        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds), name)
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+        try png.write(to: try XCTUnwrap(folder).appendingPathComponent(name + ".png"))
+        withExtendedLifetime(window) {}
+    }
+}

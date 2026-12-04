@@ -305,7 +305,10 @@ internal fun Composer(vm: FerbViewModel, draft: String, placeholder: String, mod
             val now by vm.ui.collectAsState()
             FeelQuestions(questions, now.busy, now.note)
         }
+        // after a reload the chat's record says it (AC-G18): the last answered question while its turn is the last
+        val lastAnswered = if (alerts == null && !temporary) vm.ui.collectAsState().value.answeredLast else null
         val said = answered?.takeIf { !stillAsked && it.label.isNotEmpty() }
+            ?: lastAnswered?.takeIf { a -> questions.none { it.approvalId == a.approvalId } }?.let { AnsweredAsk(it.approvalId, it.label, it.question) }
         if (said != null && asked == null) {
             com.ferb.design.components.AskDock(Modifier.testTag("ask-dock-answered"), answered = stringResource(R.string.question_answered, said.label),
                 question = said.question, field = {
@@ -363,7 +366,7 @@ internal fun Composer(vm: FerbViewModel, draft: String, placeholder: String, mod
                             val look = rememberGivenLook(c.path, c.name)
                             val size = android.text.format.Formatter.formatShortFileSize(context, c.size)
                             AttachmentChip(c.name, look.pages?.let { n -> pluralStringResource(R.plurals.given_pages_size, n, n, size) } ?: size,
-                                thumbnail = look.picture, video = look.video, length = look.length,
+                                thumbnail = look.picture, video = look.video, length = look.length, arriving = c.arriving,
                                 removeLabel = stringResource(R.string.attach_remove, c.name), onRemove = { vm.unpick(c.key) })
                         }
                         for (a in ready) {

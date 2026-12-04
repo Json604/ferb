@@ -45,14 +45,17 @@ internal fun DrawScope.lampDot(color: Color, center: Offset, radius: Float) {
     drawCircle(color, radius, center)
 }
 
-/** Theme.swift FerbMark: the logo, an ivory "f" and its amber dot on a dark tile. Its dot is always amber. */
+/**
+ * Theme.swift FerbMark: the logo, an ivory "f" and its dot on a dark tile. The dot is amber; a gate page that failed
+ * turns it red ([dot], the lab's mood `.failed`: the one part of the mark that ever changes).
+ */
 @Composable
-fun FerbMark(size: Dp = 64.dp, modifier: Modifier = Modifier) {
+fun FerbMark(size: Dp = 64.dp, modifier: Modifier = Modifier, dot: Color = Lamp.amber) {
     Canvas(modifier.size(size).semantics { contentDescription = "FERB" }) {
         val s = this.size.width
         ferbTile(s)
         drawPath(ferbLetter(s), Tone.text)
-        ferbDot(s)
+        lampDot(dot, Offset(s * FERB_DOT_X, s * FERB_DOT_Y), s / 12)
     }
 }
 

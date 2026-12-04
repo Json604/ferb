@@ -1,4 +1,5 @@
 import FerbAppModel
+import FerbCore
 import FerbDesign
 import FerbMobile
 import SwiftUI
@@ -8,9 +9,12 @@ import UIKit
 let shieldWay = "shield"
 let lockedWay = "locked"
 
-/// The Mac tab's "Keep my Mac working" (APP-980; Android's InsomniaCard): the switch (on opens the warning, off ends
-/// it), the Mac's own line and End while it is on, someone at the Mac with Show me, Lock my Mac and It's fine (APP-983),
-/// and the warnings (APP-981). Shown only when the Mac says it can (an older Mac has no `insomnia`).
+/// The Mac tab's "Keep my Mac working" (APP-980; the redesign's phonemore.mac.cards): on white, the switch with the Mac's
+/// own line under it (off: what that means; starting: "Starting…" with the spinner and the switch dimmed), the Mac's
+/// warnings as amber lines with their dot, a problem with FERB's helper in red in the Mac's own words, and End, which
+/// says "Ending" while it works. Someone at the Mac (APP-983) turns it into FERB's amber-tinted card: its heading in
+/// amber, the Mac's words, Show me as the one white button, Lock my Mac (then "Locking your Mac") and It's fine. Shown
+/// only when the Mac says it can (an older Mac has no `insomnia`).
 struct InsomniaCard: View {
     @Bindable var model: AppModel
     let i: Insomnia
@@ -18,62 +22,80 @@ struct InsomniaCard: View {
     var body: some View {
         let busy = model.ui.busy
         let ending = busy.contains("insomnia-end")
-        Card(padding: 16) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .center, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L.s("insomnia_row")).phone(.strong, Ink.black)
-                        if i.on && !i.line.isEmpty {
-                            Text(i.line).phone(.note, Ink.detail).fixedSize(horizontal: false, vertical: true)
-                                .accessibilityAddTraits(.updatesFrequently)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    PhoneSwitch(on: i.on, onChange: ending || busy.contains("insomnia") ? nil : { on in
-                        if on { model.askInsomnia() } else { _ = model.ask(.endInsomnia) }
-                    }, label: L.s("insomnia_row"))
-                }
-                if i.on, let n = i.notice {
-                    Text(n.text).phone(.body, Ink.black).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
+        let starting = busy.contains("insomnia")
+        Group {
+            if i.on, let n = i.notice {
+                let locking = busy.contains("lock-mac")
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(L.s(n.kind == "activation" ? "n_insomnia_activation" : "n_insomnia_touched")).phone(.heading, CardTint.asking.phoneAccent)
+                    Text(n.text).phone(.note, CardTint.asking.phoneInkDim).fixedSize(horizontal: false, vertical: true)
+                    PhonePill(L.s("insomnia_show_me"), symbol: "camera", look: .white, height: 46) { model.showCamera() }
                     HStack(spacing: 8) {
-                        Pill(title: L.s("insomnia_show_me"), kind: .black, symbol: "camera", height: 44) { model.showCamera() }
-                        Pill(title: L.s("insomnia_lock_mac"), kind: .grey, symbol: "lock", height: 44,
-                             onClick: busy.contains("lock-mac") ? nil : { model.lockMac() })
-                    }
-                    .padding(.top, 10)
-                    Pill(title: L.s("insomnia_fine"), kind: .plain, height: 40,
-                         onClick: busy.contains("insomnia-fine") ? nil : { model.insomniaFine(n.id) })
-                        .padding(.top, 4)
-                }
-                // why the mode isn't on yet, or why its helper is off (the Mac's own words, APP-1162): shown on and off,
-                // with what fixes it, opened on the Mac (APP-1165): FERB in Login Items
-                let problem = MacAsleep.helperProblem(i)
-                let helperFix = problem == nil ? nil : FixShown.of(i.helper?.fix, resend: nil)
-                if let problem {
-                    Text(problem).phone(.note, Ink.detail).fixedSize(horizontal: false, vertical: true).padding(.top, 10)
-                    if let helperFix { InsomniaFix(model: model, fix: helperFix) }
-                }
-                if i.on {
-                    // the lid closed on battery without FERB's helper: the same place, unless the helper's line offers it
-                    let lidFix = helperFix == nil ? FixShown.of(i.lidFix, resend: nil) : nil
-                    ForEach(Array(i.warnings.enumerated()), id: \.offset) { _, w in
-                        Text(w.text).phone(.note, Ink.detail).fixedSize(horizontal: false, vertical: true).padding(.top, 10)
-                        // the cover is down and its words say he can lock his Mac from here: Lock my Mac (APP-1165,
-                        // PHN-655); a notice above offers it already
-                        if w.kind == "shield_down" && i.notice == nil {
-                            Pill(title: L.s("insomnia_lock_mac"), kind: .grey, symbol: "lock", height: 44,
-                                 phase: busy.contains("lock-mac") ? .working(L.s("insomnia_lock_mac")) : .idle) { model.lockMac() }
-                                .padding(.top, 10)
-                                .accessibilityIdentifier("insomnia-lock")
+                        PhonePill(L.s("insomnia_lock_mac"), look: .onColour, phase: locking ? .working(L.s("insomnia_locking")) : .idle, height: 44) {
+                            model.lockMac()
                         }
-                        if w.kind == "lid_closed_battery", let lidFix { InsomniaFix(model: model, fix: lidFix) }
+                        if !locking {
+                            PhonePill(L.s("insomnia_fine"), look: .onColour, height: 44,
+                                      action: busy.contains("insomnia-fine") ? nil : { model.insomniaFine(n.id) })
+                                .transition(.opacity)
+                        }
                     }
-                    Pill(title: L.s("insomnia_end"), kind: .grey, height: 44, onClick: ending ? nil : { _ = model.ask(.endInsomnia) })
-                        .padding(.top, 12)
                 }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background { ZStack { SurfaceFill(radius: PhoneRadius.card); PhoneRadius.shape(PhoneRadius.card).fill(CardTint.asking.phoneWash) } }
+                .animation(KitMotion.quick, value: locking)
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(L.s("insomnia_row")).phone(.strong, .black)
+                            let line = starting && !i.on ? L.s("insomnia_starting") : (i.on ? i.line : L.s("insomnia_off_line"))
+                            if !line.isEmpty {
+                                HStack(spacing: 7) {
+                                    Text(line).phone(.note, PhoneTone.onPaperDim).fixedSize(horizontal: false, vertical: true)
+                                        .accessibilityAddTraits(.updatesFrequently)
+                                    if starting && !i.on { Spin(size: 12, color: PhoneTone.onPaperDim) }
+                                }
+                            }
+                        }
+                        Spacer(minLength: 8)
+                        PhoneSwitch(on: i.on || starting, onChange: ending || starting ? nil : { on in
+                            if on { model.askInsomnia() } else { _ = model.ask(.endInsomnia) }
+                        }, label: L.s("insomnia_row"))
+                        .opacity(starting ? 0.5 : 1)
+                    }
+                    if i.on {
+                        ForEach(Array(i.warnings.enumerated()), id: \.offset) { _, w in
+                            HStack(alignment: .top, spacing: 8) {
+                                LampDot(color: PhoneTone.amber, size: 7).padding(.top, 6)
+                                Text(w.text).phone(.note, PhoneTone.amberOnPaper).fixedSize(horizontal: false, vertical: true)
+                            }
+                            // the cover is down and the Mac's words say he can lock his Mac from here: Lock my Mac
+                            // (PHN-655: what the words offer, the card does)
+                            if w.kind == "shield_down" {
+                                PhonePill(L.s("insomnia_lock_mac"), symbol: "lock", look: .grey,
+                                          phase: busy.contains("lock-mac") ? .working(L.s("insomnia_locking")) : .idle, height: 44) { model.lockMac() }
+                                    .accessibilityIdentifier("insomnia-lock")
+                            }
+                        }
+                    }
+                    // why the mode isn't on yet, or why its helper is off: red, in the Mac's own words (APP-1162)
+                    if let problem = MacAsleep.helperProblem(i) {
+                        Text(problem).phone(.note, PhoneTone.red).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if i.on {
+                        PhonePill(L.s("insomnia_end"), look: .grey, phase: ending ? .working(L.s("insomnia_ending")) : .idle, height: 44) {
+                            _ = model.ask(.endInsomnia)
+                        }
+                    }
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(PhoneTone.paper, in: PhoneRadius.shape(PhoneRadius.card))
             }
         }
-        .padding(.horizontal, 16).padding(.bottom, 12)
+        .padding(.horizontal, 16).padding(.bottom, 8)
     }
 }
 
@@ -170,55 +192,81 @@ struct InsomniaSheet: View {
     }
 }
 
-/// Show me (APP-983): the Mac's camera while this shows. With the owner's screenshot switch on, the picture is kept out
-/// of screenshots where this iOS allows it (the secure canvas) and the app is hidden while the screen is captured (PHN-811).
+/// Show me (APP-983): the Mac's camera while this shows (the redesign's phonemore.camera, FullScreen.swift `cameraPage`):
+/// the title at the phone's title size and its close button; opened from a notice, the reason at the top on FERB's
+/// amber-tinted card; the picture in a 4:3 well in the middle (the wait with the spinner after its words, every ending its
+/// calm symbol); at the foot the way on for the state. With the owner's screenshot switch on, the picture is kept out of
+/// screenshots where this iOS allows it (the secure canvas) and the app is hidden while the screen is captured (PHN-811).
 struct CameraView: View {
     @Bindable var model: AppModel
     let insets: PhoneInsets
+    var bio: Biometry = .current
 
     var body: some View {
         if let v = model.camera.view {
             let image = v.frame.flatMap { UIImage(data: $0) }
             let notice = model.ui.status?.insomnia?.notice
+            let locking = model.ui.busy.contains("lock-mac")
+            let unlock = v.needsUnlock
+            // it ended, or the Mac says it is off or didn't start: Watch again
+            let over = v.ended != nil || v.state == "off" || v.state == "failed"
+            let denied = v.ended == nil && v.state == "denied"
             VStack(spacing: 0) {
-                HStack {
-                    Text(L.s("camera_title")).phone(.heading, Ink.white).accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    CloseButton { model.closeCamera() }
+                DarkHead(L.s("camera_title"), onClose: { model.closeCamera() })
+                if let n = notice, v.ended == nil {
+                    // the reason it was opened stays at the top, on FERB's amber-tinted card
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(L.s(n.kind == "activation" ? "n_insomnia_activation" : "n_insomnia_touched")).phone(.strong, CardTint.asking.phoneAccent)
+                        Text(n.text).phone(.note, CardTint.asking.phoneInkDim).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background { ZStack { PhoneRadius.shape(PhoneRadius.card).fill(PhoneTone.ferbLifted); PhoneRadius.shape(PhoneRadius.card).fill(CardTint.asking.phoneWash) } }
+                    .padding(.horizontal, 12).padding(.top, 14)
                 }
-                .padding(.horizontal, 16)
+                Spacer()
                 ZStack {
-                    if let image {
-                        Image(uiImage: image).resizable().scaledToFit().screenshotShielded()
+                    PhoneRadius.shape(PhoneRadius.inner).fill(DarkWell.fill)
+                    if let image, !over {
+                        Image(uiImage: image).resizable().scaledToFill().screenshotShielded()
+                            .clipShape(PhoneRadius.shape(PhoneRadius.inner))
                             .accessibilityLabel(Text(L.s("camera_title")))
                     } else {
-                        Text(v.ended?.text ?? v.text ?? L.s("camera_starting")).phone(.body, Ink.onDark)
-                            .multilineTextAlignment(.center).padding(.horizontal, 16)
+                        let symbol: String? = unlock ? bioSymbol(bio)
+                            : v.endCode == "needs_better_path" ? "cloud"
+                            : (over || denied) ? "video.slash" : nil
+                        WellWords(v.ended?.text ?? v.text ?? L.s("camera_starting"), spinner: !over && !denied && v.text == nil,
+                                  symbol: symbol)
                             .accessibilityAddTraits(.updatesFrequently)
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(16)
-                VStack(spacing: 8) {
-                    HStack(spacing: 8) {
-                        Pill(title: L.s("insomnia_lock_mac"), kind: .grey, symbol: "lock", height: 46,
-                             onClick: model.ui.busy.contains("lock-mac") ? nil : { model.lockMac() })
-                        if let n = notice {
-                            Pill(title: L.s("insomnia_fine"), kind: .grey, height: 46) {
-                                model.insomniaFine(n.id)
-                                model.closeCamera()
-                            }
+                .aspectRatio(4 / 3, contentMode: .fit)
+                .padding(.horizontal, 12)
+                Spacer()
+                VStack(spacing: 10) {
+                    if locking {
+                        PhonePill(L.s("insomnia_lock_mac"), look: .white, phase: .working(L.s("insomnia_locking")), height: 48)
+                    } else if unlock {
+                        PhonePill(L.s("mac_needs_unlock"), symbol: bioSymbol(bio), look: .white, height: 48) { model.cameraAgain() }
+                        DarkPill(L.s("live_close")) { model.closeCamera() }
+                    } else if over {
+                        PhonePill(L.s("live_again"), symbol: "eye", look: .white, height: 48) { model.cameraAgain() }
+                        DarkPill(L.s("live_close")) { model.closeCamera() }
+                    } else if let n = notice {
+                        PhonePill(L.s("insomnia_lock_mac"), symbol: "lock", look: .white, height: 48) { model.lockMac() }
+                        DarkPill(L.s("insomnia_fine")) {
+                            model.insomniaFine(n.id)
+                            model.closeCamera()
                         }
-                    }
-                    if v.ended != nil {
-                        Pill(title: L.s("live_again"), kind: .grey, symbol: "eye", height: 46) { model.cameraAgain() }
                     } else {
-                        Pill(title: L.s("live_close"), kind: .grey, height: 46) { model.closeCamera() }
+                        DarkPill(L.s("insomnia_lock_mac"), symbol: "lock") { model.lockMac() }
+                        DarkPill(L.s("live_close")) { model.closeCamera() }
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 20).padding(.bottom, 12)
             }
-            .padding(.top, insets.top + 8).padding(.bottom, insets.bottom + 8)
+            .padding(.top, insets.top).padding(.bottom, insets.bottom)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Color.black.ignoresSafeArea())
             .environment(\.onFerb, true)
             // opened over the page, it rises and fades in, and fades out (kb PHN-623)

@@ -360,7 +360,7 @@ extension NotchModel {
     /// Typed or dictated, a message is sent the same way: FERB replies in text only, never aloud (VOICE-409). Into
     /// either chat: a temporary chat's turn goes with `fresh` (ORCH-699), and each frame is handled on its chat.
     /// `replyTo`: the engine's id of the message this one quotes (`reply_to`).
-    func submitToDaemon(localID: UUID, text: String, sources: [URL], replyTo: String? = nil) {
+    func submitToDaemon(localID: UUID, text: String, sources: [URL], replyTo: String? = nil, carryOn: String? = nil) {
         let source = self.source(ofTurn: localID)
         submissions[localID] = Task { [weak self] in
             guard let self else { return }
@@ -369,6 +369,7 @@ extension NotchModel {
                 self.inChat(source) { self.conversation.clearLiveLine(id: localID) }
                 self.finishSubmission(localID: localID)
                 self.submissions.removeValue(forKey: localID)
+                self.sendingTurns.remove(localID)
             }
             do {
                 if self.conversationID == nil { try await self.attachDaemon() }
@@ -379,6 +380,8 @@ extension NotchModel {
                 var params: [String: Any] = ["session_id": self.conversationID!, "text": text]
                 if !sources.isEmpty { params["input_paths"] = sources.map(\.path) }
                 if let replyTo, !replyTo.isEmpty { params["reply_to"] = replyTo }
+                // e1 §6: a stopped request carried on in place (its task id); FERB's code decides, no planner call
+                if let carryOn, !carryOn.isEmpty { params["carry_on"] = carryOn }
                 // ENG-14: with the shared conversation, this install's ids, so the one resend below is safe
                 params = self.inChat(source, otherwise: params) { self.entrySendParams(params) }
                 let resendable = params["submission_id"] != nil
@@ -389,6 +392,7 @@ extension NotchModel {
                         for try await event in self.rpc.stream("chat.send", params: params) {
                             guard !Task.isCancelled else { return }
                             heard = true
+                            self.sendingTurns.remove(localID)      // FERB has it: no longer dim
                             self.receiveChatEvent(event, localID: localID)
                             if event["type"] as? String == "ack", source == .saved {
                                 await self.receiveOwnAck(event, localID: localID)
@@ -424,7 +428,10 @@ extension NotchModel {
                                       : FixButton(id: "tasks", label: FixWords.showTasks, act: .showTasks)]
                 if again != nil { buttons.append(FixButton(id: "again", label: FixWords.sendAgain, act: .resend)) }
                 // the line shows while its turn's session is the one in front, as before
-                if self.session.attentionMessage == words { self.showProblem(words, buttons, message: again) }
+                if unsent, again != nil {
+                    // Not sent at all: said under his message, with Try again (re.given.sent, notch.chat.owner)
+                    self.unsentTurns[localID] = words
+                } else if self.session.attentionMessage == words { self.showProblem(words, buttons, message: again) }
                 else { self.promptError = self.session.attentionMessage }
                 self.onBackgroundChange?(true)
                 await self.refreshDaemonStatus()
@@ -784,6 +791,11 @@ extension NotchModel {
             }
         case "task.steered":
             if let taskID, data["goal"] is String || data["name"] is String { runningTasks[taskID] = Self.heading(data) }
+            // RQ-G13 (asked of e1: `request_id`, `said`): his change lands in the slip it changed
+            if let taskID, conversation.steer(taskID: taskID, requestID: data["request_id"] as? String,
+                                              said: data["said"] as? String) {
+                saveConversation()
+            }
         case "task.created":
             // either chat's task (one not known as the temporary chat's yet counts there once its turn names it); none
             // of a temporary chat that ended

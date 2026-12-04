@@ -1,4 +1,4 @@
-//! APP-1195: what the owner gave with a message, as facts beside its words (`given` on the `ack` frame and in the
+//! APP-1197: what the owner gave with a message, as facts beside its words (`given` on the `ack` frame and in the
 //! message entry's body): each file (what it is, its size), each paste and each web address in his own words (where
 //! it is in the stored text). Structure only: a file's kind is its extension's, a paste is what the composer's own
 //! brackets held, an address is an `http(s)://` run. Nothing here reads a file's content or judges his words.
@@ -191,7 +191,7 @@ pub fn given(text: &str, pastes: &[(usize, usize)], files: Vec<Value>) -> Vec<Va
 mod tests {
     use super::*;
 
-    // decision: APP-1195
+    // decision: APP-1197
     #[test]
     fn a_message_s_pastes_and_addresses_are_ranges_of_its_text_in_utf16() {
         let text = "caf\u{e9} \u{1f600} see https://Lanternkitchen.example/menus/autumn?x=1). and\npasted https://in.paste.example/x here";
@@ -211,7 +211,7 @@ mod tests {
         assert!(g.iter().all(|i| i["url"] != "https://in.paste.example/x"));
     }
 
-    // decision: APP-1195
+    // decision: APP-1197
     #[test]
     fn an_address_keeps_its_own_brackets_and_a_word_joined_to_http_is_not_one() {
         let l = links(
@@ -227,7 +227,7 @@ mod tests {
         assert_eq!(site_of("http://localhost/x"), None);
     }
 
-    // decision: APP-1195
+    // decision: APP-1197
     #[test]
     fn a_file_is_its_kind_and_size_a_folder_its_count_and_a_missing_one_says_so() {
         let dir = std::env::temp_dir().join(format!("ferb-given-{}", std::process::id()));

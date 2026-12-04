@@ -120,7 +120,7 @@ pub const METHODS: &[Method] = &[
     // DEVICE_ADDITIONS.
     m("device.report", &[Role::Cli], true),
     m("doctor.check", &[Role::Cli], false),
-    // APP-1196: what the page at an address the owner pasted says of itself. Not Python's: GIVEN_ADDITIONS.
+    // APP-1198: what the page at an address the owner pasted says of itself. Not Python's: GIVEN_ADDITIONS.
     m("given.link", &[Role::Cli], true),
     m("identity.check", &[Role::Cli], false),
     m("identity.choose", &[Role::Cli], true),
@@ -346,7 +346,7 @@ pub const RUNTIME_ADDITIONS: [&str; 1] = ["runtimes.prepare"];
 /// reaches them by class (private). Not Python's.
 pub const HISTORY_ADDITIONS: [&str; 2] = ["sites.icon", "tasks.search"];
 
-/// APP-1196: reading a pasted address's page before sending. FERB.app's own (`app_only`); a phone reaches it by class
+/// APP-1198: reading a pasted address's page before sending. FERB.app's own (`app_only`); a phone reaches it by class
 /// (private). Not Python's.
 pub const GIVEN_ADDITIONS: [&str; 1] = ["given.link"];
 

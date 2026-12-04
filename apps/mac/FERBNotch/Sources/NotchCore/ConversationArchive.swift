@@ -82,6 +82,14 @@ public struct ConversationTurn: Identifiable, Codable, Equatable {
     public var receiptCards: [ResultCard]?
     /// The request this message was read together with (`merged`, ORCH-318): it has no reply of its own.
     public var mergedInto: String?
+    /// RQ-G23 (asked of e1: the plan's `picking_up`): "Picking up “…” from yesterday.", a grey line before the slip.
+    public var pickingUp: String?
+    /// RQ-G13 (asked of e1: `task.steered` `request_id`, `said`): his changes sent while it ran, inside its slip.
+    public var steers: [String]?
+    /// RQ-G13: this message changed a running request (its task id); it shows in that request's slip, not on its own.
+    public var steeredInto: String?
+    /// RQ-G25 (e1 §8 `used_memory`): what FERB remembered and had in hand for this answer, in his words.
+    public var usedMemory: [AnswerMemory]?
     /// The kinds of secret the daemon hid in this message (the ack's `hidden`: "saved secret" or a format's name, never
     /// a value); the notice under the message says so (`hiddenNotice`).
     public var hiddenKinds: [String]?
@@ -107,6 +115,9 @@ public struct ConversationTurn: Identifiable, Codable, Equatable {
     public var answerEntryID: String?
     /// The message the owner quoted when he sent this one (its entry's `reply_to`); nil for a message that quotes none.
     public var replyTo: ReplyQuote?
+    /// The links and long pastes he gave with this message, drawn as things (`shownGiven`, GivenItems.swift). Memory
+    /// only: never saved.
+    public var given: [GivenItem]? = nil
 
     /// The typing-dots bubble (APP-300): from the acknowledgement until FERB's first words (a streamed plan line or
     /// reply, the plan, the reply).
@@ -184,6 +195,7 @@ public struct ConversationTurn: Identifiable, Codable, Equatable {
         case planLine, planLines, direct, receipts, card, note, codeLines, runtimeSwitch, fix, mergedInto
         case cards, receiptCards, hiddenKinds, checklist, sentElsewhere, sealed
         case entryID, planEntryID, answerEntryID, replyTo
+        case pickingUp, steers, steeredInto, usedMemory
     }
 }
 
@@ -232,6 +244,10 @@ extension ConversationTurn {
         planEntryID = try c.decodeIfPresent(String.self, forKey: .planEntryID)
         answerEntryID = try c.decodeIfPresent(String.self, forKey: .answerEntryID)
         replyTo = try c.lossy(ReplyQuote.self, .replyTo)
+        pickingUp = try c.decodeIfPresent(String.self, forKey: .pickingUp)
+        steers = try c.decodeIfPresent([String].self, forKey: .steers)
+        steeredInto = try c.decodeIfPresent(String.self, forKey: .steeredInto)
+        usedMemory = try c.lossyList(AnswerMemory.self, .usedMemory)
     }
 }
 
@@ -945,6 +961,7 @@ public struct ConversationArchive: Codable, Equatable {
             let name = ShortName.of(details, fallback: "goal")
             if !name.isEmpty { turns[index].taskName = name }
         }
+        if let picking = details["picking_up"] as? String, !picking.isEmpty { turns[index].pickingUp = picking }
         if let line = details["plan_line"] as? String {
             turns[index].planLine = line
             turns[index].planLines = (details["lines"] as? [String] ?? []).filter { !$0.isEmpty }
@@ -1117,6 +1134,7 @@ public struct ConversationArchive: Codable, Equatable {
             turns[index].runtimeSwitch = offer
             turns[index].fix = fix
             if let cards = ResultCard.list(event["cards"]) { turns[index].cards = keepingSettled(cards, turns[index].cards) }
+            if let used = AnswerMemory.list(cards: event["cards"]) { turns[index].usedMemory = used }
         }
         if let card = TurnCard(event["card"], taskID: taskID) { place(card, at: index) }
         // APP-894: what each step ended as, from the outcome's record; the checklist collapses to its one line
@@ -1318,4 +1336,65 @@ public struct ConversationArchive: Codable, Equatable {
 
     /// Statuses of a turn that has no answer yet.
     private static let awaitingAnswer: Set<String> = ["working", "interrupted"]
+}
+
+/// RQ-G25: a memory FERB had in hand for an answer (e1 §8: the result's `used_memory` card, its `items`: `id`, `words`,
+/// `origin`), and what he did with it here.
+public struct AnswerMemory: Codable, Equatable {
+    public let id: String
+    public var words: String
+    /// `owner_stated` (his own words: "Because you said"), else `inferred`, `observed`, `third_party`.
+    public var origin: String?
+    /// nil while it stands; "corrected" after Change and Save, "forgotten" after Forget.
+    public var state: String?
+
+    public init(id: String, words: String, origin: String? = "owner_stated", state: String? = nil) {
+        self.id = id; self.words = words; self.origin = origin; self.state = state
+    }
+
+    public init?(_ value: Any) {
+        guard let used = value as? [String: Any], let id = used["id"] as? String, !id.isEmpty,
+              let words = (used["words"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty
+        else { return nil }
+        self.init(id: id, words: words, origin: used["origin"] as? String)
+    }
+
+    /// His own words, said back as "Because you said"; anything else isn't said to be his.
+    public var saidByOwner: Bool { origin == "owner_stated" }
+
+    /// The result's `used_memory` card's items, from its raw cards; nil when it has none.
+    public static func list(cards value: Any?) -> [AnswerMemory]? {
+        let card = (value as? [Any] ?? []).compactMap { $0 as? [String: Any] }.first { $0["type"] as? String == "used_memory" }
+        let used = (card?["items"] as? [Any] ?? []).compactMap(AnswerMemory.init)
+        return used.isEmpty ? nil : used
+    }
+}
+
+extension ConversationArchive {
+    /// RQ-G13: his change to a running request (`task.steered`): its words land in that request's slip, and the message
+    /// that carried them is drawn there instead of on its own. False when no request of this chat is the task.
+    @discardableResult
+    public mutating func steer(taskID: String, requestID: String?, said: String?) -> Bool {
+        guard let lead = turns.lastIndex(where: { $0.backendTaskID == taskID }) else { return false }
+        var words = said?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let requestID, let index = turns.firstIndex(where: { $0.requestID == requestID }), index != lead {
+            turns[index].steeredInto = taskID
+            if words?.isEmpty ?? true { words = turns[index].request }
+        }
+        guard let words, !words.isEmpty else { return false }
+        if !(turns[lead].steers ?? []).contains(words) { turns[lead].steers = (turns[lead].steers ?? []) + [words] }
+        return true
+    }
+
+    /// RQ-G25: a memory changed or forgotten from under an answer, on every answer that used it.
+    public mutating func settleMemoryUse(itemID: String, words: String? = nil, forgotten: Bool = false) {
+        for index in turns.indices {
+            guard var used = turns[index].usedMemory, used.contains(where: { $0.id == itemID }) else { continue }
+            for i in used.indices where used[i].id == itemID {
+                if let words { used[i].words = words }
+                used[i].state = forgotten ? "forgotten" : "corrected"
+            }
+            turns[index].usedMemory = used
+        }
+    }
 }

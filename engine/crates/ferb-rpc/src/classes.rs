@@ -233,7 +233,7 @@ pub const PHONE_METHODS: &[PhoneMethod] = &[
     plain("tasks.list", "which tasks run; no content"),
     private("tasks.search", "what the owner asked and what came back (APP-1182)"),
     private("sites.icon", "the icon of a site a task used (APP-1183)"),
-    private("given.link", "what the page at an address the owner pasted says of itself (APP-1196)"),
+    private("given.link", "what the page at an address the owner pasted says of itself (APP-1198)"),
     private("tasks.preview", "the Mac's screen, unmasked inside the link only (PHN-454, APP-922)"),
     private("trace.get", "what a task did, with its content"),
     private("timeline.get", "what FERB did, with its content"),

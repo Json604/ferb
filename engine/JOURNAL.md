@@ -20494,7 +20494,7 @@ question's topic.
 
 **Unverified.** No phone app reads it yet; not against a real Mac.
 
-## 2026-12-04 · 374 · The image tool, a question's facts, who answered, and what he gave (ORCH-815, GATE-640, GATE-641, APP-1195, APP-1196)
+## 2026-12-04 · 374 · The image tool, a question's facts, who answered, and what he gave (ORCH-815, GATE-640, GATE-641, APP-1197, APP-1198)
 
 The engine side of the redesign's question cards and given things (APP-1192), and T-1372's tool (ORCH-806, ORCH-807).
 All five are agents' rulings; every field is additive and absent when FERB has no such fact.
@@ -20516,10 +20516,10 @@ All five are agents' rulings; every field is additive and absent when FERB has n
 - **Who answered, why closed (GATE-641).** The phone's gate names the phone before its answer (`Questions::answering`,
   `Approvals::answering`); `resolve` keeps it on the question; the `question.answered` row and the entry's `answer`
   gain `from` (a phone only) and `why` (`stopped`).
-- **What he gave (APP-1195).** `ferb-sanitize` `mark_with_pastes` reads the composer's paste brackets as ranges before
+- **What he gave (APP-1197).** `ferb-sanitize` `mark_with_pastes` reads the composer's paste brackets as ranges before
   they are removed; `ferb-core/src/given.rs` makes the list (files by metadata, pastes, addresses, UTF-16 ranges);
   `chat.rs` puts it on the frame the message entry is made from (`MessageBody.given`), never on the stream's ack.
-- **A pasted address's page (APP-1196).** `given.link {url}` (ferbd `areas_c/links.rs`): the page's own title,
+- **A pasted address's page (APP-1198).** `given.link {url}` (ferbd `areas_c/links.rs`): the page's own title,
   description and picture, fetched by the daemon as the icons are; a token-shaped address is never fetched.
   `sites.icon` also answers for a site he gave (`Icons::owner_gave`, `site_icons::given_by_the_owner`).
 

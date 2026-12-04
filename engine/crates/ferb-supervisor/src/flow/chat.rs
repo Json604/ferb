@@ -255,7 +255,7 @@ impl Inner {
         let (row_id, at) = (self.new_id(), self.now_iso());
         let (marked, pastes) = mark_with_pastes(&text);
         let message = ferb_orchestrator::py::strip(&marked.for_model).to_string();
-        // decision: APP-1195 — what he gave, as facts beside his words: the files' kinds and sizes (metadata only),
+        // decision: APP-1197 — what he gave, as facts beside his words: the files' kinds and sizes (metadata only),
         // and where the pastes and the web addresses are in the stored text. In the message entry only: the ack frame
         // a client's stream gets is unchanged
         let ranges: &[(usize, usize)] = if message.len() == marked.for_model.len() {

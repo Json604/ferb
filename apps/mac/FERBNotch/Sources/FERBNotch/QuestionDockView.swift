@@ -64,7 +64,7 @@ extension NotchModel {
         if dockVoiceMissed, dockedQuestion != nil { return "FERB didn’t catch that. Hold the keys and say it again." }
         if dockState.mode == .open, let question = dockedQuestion, let hint = QuestionDock.hint(question) { return hint }
         // with things on it, what to do with them (the lab's ThingComposer)
-        let things = session.attachments.count + receivingFiles.count + heldPastes.count
+        let things = goingFiles.count + receivingFiles.count + heldPastes.count   // the ones that will go
         if things > 0 { return "Say what to do with \(things == 1 ? "this" : "these")…" }
         // a request set down until he says how to go on (re.notch.slip, "Paused")
         if pausedTaskCount > 0 { return "Say how to go on…" }

@@ -428,10 +428,10 @@ fn a_line_shows_no_quote_whose_line_is_gone_and_the_excerpt_alone_for_one_with_n
     );
 }
 
-/// APP-1195: what he gave with a message is kept in its entry as facts beside its words (a paste and a web address
+/// APP-1197: what he gave with a message is kept in its entry as facts beside its words (a paste and a web address
 /// as UTF-16 ranges of the stored text, read from the composer's own brackets before they are removed); the ack frame
 /// a client's stream gets, and the words every model reads, are as before.
-// decision: APP-1195
+// decision: APP-1197
 #[test]
 fn what_he_gave_is_kept_in_the_message_entry_as_facts_and_the_ack_is_as_before() {
     let mut w = world_with("plain_reply", |_| {});

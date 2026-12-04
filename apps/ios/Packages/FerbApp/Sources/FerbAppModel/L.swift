@@ -22,6 +22,9 @@ public enum L {
         String(format: s(key), locale: Locale.current, count, bioWord(kind))
     }
 
+    /// A plural whose words never say the number (strings.py writes it as `key` and `key_one`).
+    public static func pluralWords(_ key: String, _ count: Int) -> String { count == 1 ? s(key + "_one") : s(key) }
+
     public static func bioWord(_ kind: Biometry = .current) -> String {
         switch kind {
         case .faceID: s("bio_face")
