@@ -59,7 +59,7 @@ final class AppScreensTests: XCTestCase {
     func testTheScannerKeepsTheCameraInsideItsFrame() {
         let maroon = (r: UInt8(0x7A), g: UInt8(0x2E), b: UInt8(0x4A))
         for (name, hour) in [("dawn", 6.1), ("noon", 12.5), ("night", 22.5)] {
-            let page = ScanPageLayout(access: .allowed, insets: .lab, onAllow: {}, onTypeCode: {}, onCancel: {}) {
+            let page = ScanPageLayout(state: .live, insets: .lab, onAllow: {}, onTypeCode: {}, onCancel: {}) {
                 ZStack {
                     Color(red: Double(maroon.r) / 255, green: Double(maroon.g) / 255, blue: Double(maroon.b) / 255)
                     Color.white.frame(width: 150, height: 110)
@@ -80,15 +80,15 @@ final class AppScreensTests: XCTestCase {
                     minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
                 }
             }
-            // the well: 40 page margin + 16 card padding each side of 402 points, a square 290 wide
+            // the well (the redesign's phone.scan): 16 page margin + 12 card padding each side of 402 points, 330 high
             XCTAssertGreaterThan(count, 30_000, "\(name): the picture shows in the well")
-            XCTAssertGreaterThanOrEqual(minX, 56, name)
-            XCTAssertLessThanOrEqual(maxX, 346, name)
-            XCTAssertLessThanOrEqual(maxY - minY + 1, 290, "\(name): no taller than the well")
+            XCTAssertGreaterThanOrEqual(minX, 28, name)
+            XCTAssertLessThanOrEqual(maxX, 374, name)
+            XCTAssertLessThanOrEqual(maxY - minY + 1, 330, "\(name): no taller than the well")
             AppSnapshot.assert(view, size: PhoneInsets.labSize, path: "app/scanner-live-\(name).png")
         }
-        shot(ScanPageLayout(access: .none, insets: .lab, onAllow: {}, onTypeCode: {}, onCancel: {}) { EmptyView() }, app: "scanner-no-camera-noon")
-        shot(ScanPageLayout(access: .notAsked, insets: .lab, onAllow: {}, onTypeCode: {}, onCancel: {}) { EmptyView() }, app: "scanner-camera-noon")
+        shot(ScanPageLayout(state: .none, insets: .lab, onAllow: {}, onTypeCode: {}, onCancel: {}) { EmptyView() }, app: "scanner-no-camera-noon")
+        shot(ScanPageLayout(state: .notAsked, insets: .lab, onAllow: {}, onTypeCode: {}, onCancel: {}) { EmptyView() }, app: "scanner-camera-noon")
     }
 
     /// FERB's account pages at an iPhone SE's width and height (375 by 667, the smallest iOS 17 runs on) and the lab's

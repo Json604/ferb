@@ -202,6 +202,22 @@ final class SheetShotsTests: XCTestCase {
                                "ofgem.gov.uk", "which.co.uk", "trustpilot.com", "energysavingtrust.org.uk"], insets: lab, close: none) { _ in }
         }
 
+        // How it went (re.phone.request "The trail"), invented sites
+        let row = TaskRow(taskId: "t1", name: "Dinner for four", goal: "", status: "done", createdAt: nil, updatedAt: nil, answer: "",
+                          stepsDone: 4, stepsTotal: 4)
+        let trailSites = [
+            TrailSite(site: "tablemap.example", title: nil, took: "Found eleven places within ten minutes of the office", chosen: false, calls: []),
+            TrailSite(site: "cityeats.example", title: nil, took: "Three had a table for four at 8", chosen: false, calls: []),
+            TrailSite(site: "reviews.example", title: nil, took: "Lantern Kitchen was rated best for groups", chosen: false, calls: []),
+            TrailSite(site: "lanternkitchen.example", title: nil, took: "Booked here, under your name", chosen: true, calls: []),
+        ]
+        let steps = (1...4).map { TrailStep(id: "s\($0)", title: "Step \($0)", state: "done", site: nil, sites: [], line: nil, took: nil, seen: nil) }
+        let page = RequestPage(row: row, asked: "Book dinner for four near the office", parts: [], cards: [], fix: nil, stopped: nil,
+                               pausedWhy: nil, trail: steps, trailSites: trailSites, sitesSoFar: [])
+        write("re.phone.request--the-trail", hour: 17.5) {
+            TrailSheet(page: page, loading: false, problem: nil, insets: lab, close: none) { _ in }
+        }
+
         // Insomnia
         m = model()
         write("phonemore.sheet.insomnia--cover-the-screen") { InsomniaSheet(model: m, insets: lab) }

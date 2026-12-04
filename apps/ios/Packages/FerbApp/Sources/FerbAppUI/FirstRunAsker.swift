@@ -53,6 +53,8 @@ final class FirstRunAsker {
     private(set) var asking = false
     /// Continue's questions are under way; the page keeps its rows until they end.
     private(set) var running = false
+    /// The last ask was answered: Continue says "All set" with its tick for a moment before the page rises away.
+    private(set) var allSet = false
     @ObservationIgnored private let prefs: Prefs
     @ObservationIgnored private let sensors: Sensors
     @ObservationIgnored private let system: System
@@ -154,12 +156,19 @@ final class FirstRunAsker {
                 guard runID == me else { return }
                 states[a] = granted ? .allowed : .refused
             }
+            allSet = true
+            try? await Task.sleep(for: .milliseconds(400))
+            allSet = false
+            guard runID == me else { return }
             running = false
             asking = false
             states = [:]
             showWhatIsLeft()
         }
     }
+
+    /// The ask iOS is asking now (its row shows the spinner).
+    var current: FirstRun.Ask? { states.first { $0.value == .asking }?.key }
 
     /// Not now: passed over; each feature explains itself when it is used.
     func notNow() {

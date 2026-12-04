@@ -1,3 +1,5 @@
+import AVFoundation
+import PDFKit
 import FerbAppModel
 import FerbCore
 import FerbDesign
@@ -107,10 +109,10 @@ struct NoteToast: View {
         PhoneToast(note.text, kind: Self.kind(note), action: note.action.map { L.s($0.labelKey) }, onAction: { act() },
                    dismissLabel: L.s("alert_dismiss"), onDismiss: { model.note(nil) })
             .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in held = true }.onEnded { _ in held = false })
-            .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
+            .transition(.rise)
             .task(id: "\(note.key)|\(held)") {
                 guard note.lapses, !held else { return }
-                try? await Task.sleep(nanoseconds: UInt64(AlertToast.seconds * 1_000_000_000))
+                try? await Task.sleep(nanoseconds: UInt64(AlertToast.seconds(for: note.text) * 1_000_000_000))
                 if !held, model.ui.note == note { model.note(nil) }
             }
             .task(id: "\(shown)|\(ended)") {
@@ -237,9 +239,15 @@ struct Composer: View {
     var onStop: (() -> Void)? = nil
     @Environment(\.skyInk) private var ink
     @FocusState private var boxFocused: Bool
+    /// Each message he sends, for its light tap (phonechat.feel).
+    @State private var sends = 0
     /// The answer just pressed on the docked question (its question, its words): once the question is gone, one line keeps
     /// what he said for a moment, then the box returns (re.phone.request; Android's Main.kt, the same 2.5 s).
     @State private var answered: (id: String, label: String)?
+
+    /// Every hold-to-talk failure is said above the composer in FERB's words (phonechat.voice), the microphone off too:
+    /// the lab draws no Settings button there, so none is offered (the lead's ruling for IC-G21: APP-1192 over APP-1165).
+    static func voiceLine(_ n: Note) -> Bool { n.key.hasPrefix("voice_") && n.key != "voice_ready" }
 
     var body: some View {
         let t = model.transfers
@@ -253,6 +261,15 @@ struct Composer: View {
             // the work row above the message box (kb PHN-725; FERB.app ChatBody.swift WorkRowView)
             // (a temporary chat's own while it shows)
             if workRow, dock == nil, let r = temporary ? model.temporaryRunning : model.ui.running { WorkRowFor(model: model, r: r) }
+            // why the microphone couldn't: one short line just above the composer, where he is looking (phonechat.voice)
+            if let n = model.ui.note, Self.voiceLine(n) {
+                StatusChip(n.text).frame(maxWidth: .infinity, alignment: .leading).transition(.arrive)
+                    .task(id: n.key) {
+                        try? await Task.sleep(nanoseconds: UInt64(AlertToast.seconds(for: n.text) * 1_000_000_000))
+                        if !Task.isCancelled, model.ui.note == n { model.note(nil) }
+                    }
+                    .accessibilityIdentifier("voice-line")
+            }
             // PHN-643: what the microphone is doing is said in the box's own field until words come ("Getting ready…",
             // "Listening…", "Getting your last words…"; the lab's phonechat.voice, Android's Main.kt the same); why it
             // couldn't is the one toast's
@@ -261,7 +278,7 @@ struct Composer: View {
                     EmptyView()
                 } field: {
                     // one card: the line on top, the box's own field under it (re.phone.request · Answered)
-                    box(placeholder: hasFiles ? L.s("chat_placeholder_files") : placeholder, files: hasFiles, quote: quote, answering: nil, joined: true)
+                    box(placeholder: hasFiles ? L.pluralWords("chat_placeholder_things", chips.count + t.ready.count) : placeholder, files: hasFiles, quote: quote, answering: nil, joined: true)
                 }
                 .accessibilityIdentifier("ask-dock-answered")
                 .transition(.opacity)
@@ -277,7 +294,7 @@ struct Composer: View {
                 }
                 .transition(.opacity)
             } else {
-                box(placeholder: hasFiles ? L.s("chat_placeholder_files") : placeholder, files: hasFiles, quote: quote, answering: nil)
+                box(placeholder: hasFiles ? L.pluralWords("chat_placeholder_things", chips.count + t.ready.count) : placeholder, files: hasFiles, quote: quote, answering: nil)
             }
         }
         .animation(FerbMotion.item.animation, value: quote?.entryId)
@@ -292,6 +309,8 @@ struct Composer: View {
         .task(id: model.focusAsk) {
             if model.focusAsk { boxFocused = true; model.focusTaken() }
         }
+        // a light tap as his message goes (phonechat.feel)
+        .sensoryFeedback(.impact(weight: .light), trigger: sends)
         // a tick when FERB starts and stops hearing him
         .sensoryFeedback(trigger: model.mic) { old, new in
             if new == .listening && old != .listening { return .start }
@@ -314,6 +333,7 @@ struct Composer: View {
                               _ = model.answer(q.approvalId, q.shown?.answerBox == "correction" ? .correct(text: text) : .words(text: text))
                               model.typed("")
                           } else {
+                              if !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.outgoing.chips.isEmpty { sends += 1 }
                               model.send()
                           }
                       },
@@ -335,8 +355,8 @@ struct Composer: View {
                           if files {
                               AttachmentRow {
                                   ForEach(chips, id: \.key) { c in
-                                      AttachmentChip(c.name, detail: ByteCountFormatter.string(fromByteCount: c.size, countStyle: .file),
-                                                     thumbnail: Thumbnail.of(c.path, c.name),
+                                      AttachmentChip(c.name, detail: Thumbnail.detail(c.path, c.name, size: c.size),
+                                                     thumbnail: Thumbnail.of(c.path, c.name), length: Thumbnail.length(c.path, c.name),
                                                      removeLabel: L.s("attach_remove", c.name)) { model.unpick(c.key) }
                                   }
                                   ForEach(t.ready, id: \.uploadId) { a in
@@ -370,7 +390,8 @@ struct FootToasts: View {
     @Bindable var model: AppModel
     var body: some View {
         VStack(spacing: 8) {
-            if let n = model.ui.note { NoteToast(model: model, note: n) }
+            // hold-to-talk's failures are said in the line above the composer, not here (phonechat.voice)
+            if let n = model.ui.note, !Composer.voiceLine(n) { NoteToast(model: model, note: n) }
             AlertToastView(model: model)
         }
         .animation(FerbMotion.enter.animation, value: model.ui.note)
@@ -403,7 +424,9 @@ struct HomeView: View {
                  needsRows: needsRows,
                  running: w.running.map { HomeRun(title: $0.title, done: $0.progress?.done ?? 0, total: $0.progress?.total ?? 0, line: $0.detail) },
                  runningCount: L.s("home_on_mac", w.running.count),
-                 back: back.map { HomeRow(kind: $0.kind, title: $0.title.isEmpty ? asking : $0.title, detail: $0.detail) },
+                 // a finished one as the thing it made (re.phone.home, Came back; e3 §2); its verb waits on e1
+                 back: back.map { HomeRow(kind: $0.kind, title: $0.title.isEmpty ? asking : $0.title, detail: $0.detail,
+                                          thing: $0.thing.map { ThingFace.of(kind: $0.kind, at: $0.at, amount: $0.amount, docType: $0.docType) }) },
                  backMore: back.count > 3 ? L.s("home_more", back.count - 3) : nil,
                  loading: reaching && link?.phase == .connecting,
                  awayNote: awayNote,
@@ -497,6 +520,11 @@ struct ChatView: View {
             if temporary != nil {
                 TemporaryBanner(L.s("temporary_banner")).padding(.top, 10).accessibilityIdentifier("temporary-banner")
             }
+            // while it starts, the working line under the bar (phonechat.temporary, APP-1192 IC-G20)
+            if temporary == nil, model.ui.busy.contains("temporary") {
+                StatusChip("Starting a temporary chat", mark: .working).padding(.top, 10).transition(.arrive)
+                    .accessibilityIdentifier("temporary-starting")
+            }
             // the app's one status line: small words on FERB's dark capsule, its tone's mark (kb PHN-660, PHN-661)
             if let (text, tone) = statusLine {
                 StatusLine(text, tone: tone).padding(.top, 10).transition(.motionItem)
@@ -544,6 +572,24 @@ struct ChatView: View {
                 } else if rows.isEmpty && model.ui.conversation == nil && model.ui.link?.phase == .online {
                     // nothing stored yet and the first page on its way: the chat's own shape, never a blank screen (PHN-628)
                     ChatWaiting(L.s(model.ui.macLine == .slow ? "mac_slow" : "chat_loading")).frame(maxHeight: .infinity, alignment: .bottom)
+                } else if rows.isEmpty && !earlier && model.ui.link?.phase == .online {
+                    // a day with nothing said yet says so on the sky (re.phone.opening, Nothing said today)
+                    VStack(spacing: 16) {
+                        StatusCapsule("Today")
+                        SkyNote("Nothing said today yet. What you ask FERB shows here; yesterday is a scroll away.")
+                    }
+                    .padding(.bottom, 140).frame(maxHeight: .infinity, alignment: .bottom)
+                    .accessibilityIdentifier("chat-empty-today")
+                } else if rows.isEmpty && !earlier && model.ui.link != nil {
+                    // the Mac can't be reached and nothing is stored (re.phone.opening, Offline, nothing stored): the attention
+                    // line and the note (the lead's ruling for IC-G19 over PHN-756 here; waiting rows keep their own line)
+                    VStack(spacing: 12) {
+                        if statusLine == nil { StatusLine(L.s("mac_asleep"), tone: .attention) }
+                        SkyNote("Your chat shows here as soon as your Mac answers. You can write now: it waits on this phone and goes when your Mac wakes.")
+                            .padding(.top, 20)
+                    }
+                    .padding(.bottom, 120).frame(maxHeight: .infinity, alignment: .bottom)
+                    .accessibilityIdentifier("chat-empty-offline")
                 }
                 // the one list every conversation on the phone uses (kb PHN-826): follows the end, the jump control, the
                 // keyboard; the chat adds its days, its slips and its toasts
@@ -612,14 +658,23 @@ struct ChatView: View {
                     pull.onOpen = { [model] in model.openChat() }
                 }
             }
-            Composer(model: model, placeholder: L.s("chat_placeholder"), picking: picking, dock: dock,
+            // "Ask anything…" when nothing is said, "Add to this" in a conversation (phonechat.composer, APP-555)
+            Composer(model: model, placeholder: rows.isEmpty ? "Ask anything…" : L.s("chat_placeholder"), picking: picking, dock: dock,
                      workRow: showsWorkRow(temporary: temporary != nil), onStop: earlier ? nil : stopAction(temporary: temporary != nil))
                 .padding(.horizontal, 16).padding(.bottom, insets.bottom + 8)
+                // FERB's answer arriving while he watches: a soft tap; a task finishing: success (phonechat.feel)
+                .sensoryFeedback(.impact(flexibility: .soft), trigger: Self.lastAnswerKey(rows)) { old, new in old != nil && new != nil }
+                .sensoryFeedback(.success, trigger: model.ui.running?.tasks.count ?? 0) { old, new in new < old }
         }
         .animation(FerbMotion.item.animation, value: statusLine?.0)
     }
 
     private static func isDay(_ row: ChatRow) -> Bool { if case .day = row { return true } else { return false } }
+
+    /// The key of FERB's newest finished answer in the chat, if any.
+    private static func lastAnswerKey(_ rows: [ChatRow]) -> String? {
+        rows.last { if case .answer = $0 { return true } else { return false } }?.key
+    }
 
     /// The row to bring into view: the asked one, or the slip that holds it (a row gathered into a slip has no place of
     /// its own in the list).
@@ -681,6 +736,7 @@ struct ChatRowView: View {
     var quoteLit: String? = nil
     @Environment(\.skyInk) private var ink
     @Environment(\.inSlip) private var inSlip
+    @Environment(\.ferbSurface) private var surface
 
     /// Whatever FERB says or did sits on FERB's dark surface; the owner's own messages stay white (kb PHN-734).
     private var fromFerb: Bool {
@@ -742,18 +798,24 @@ struct ChatRowView: View {
         case .line(_, let text, let quotes, let live):
             VStack(alignment: .leading, spacing: 4) {
                 // the turn's live line: one line of its words, as FERB.app's LiveLineView, no time (kb APP-1156)
-                if live { PhoneLiveLine(text) } else { StatusChip(text) }
+                // on FERB's compact capsule, never straight on the sky (phonechat.lines, Live line; PHN-660); no spinner
+                // after its words (APP-1186)
+                if live {
+                    PhoneLiveLine(text).padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(inSlip ? AnyShapeStyle(Color.clear) : AnyShapeStyle(surface), in: Capsule())
+                } else { StatusChip(text) }
                 ForEach(quotes, id: \.self) { Text($0).phone(.note, PhoneTone.onFerbDim) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         // FERB.app's status words and notices under a reply: small on FERB's dark capsule, "Delivered, with parts not
         // done" amber (kb PHN-773)
-        case .small(_, let text, let amber):
+        case .small(let key, let text, let amber):
             if inSlip {
                 Text(text).phone(.note, amber ? PhoneTone.amber : PhoneTone.onFerbDim).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                StatusChip(text, amber: amber).frame(maxWidth: .infinity, alignment: .leading)
+                // "Draft · still responding" keeps its spinner (phonechat.lines, Small words)
+                StatusChip(text, mark: key.hasSuffix(":draft") ? .working : .info, amber: amber).frame(maxWidth: .infinity, alignment: .leading)
             }
         case .task(let t):
             // a task this chat holds no slip for (a reply's): its own slip, as the request's
@@ -831,7 +893,14 @@ struct SlipView: View {
 
     var body: some View {
         let t = slip.anyTask
-        let sites = slip.outcome.flatMap { row -> [String] in if case .answer(_, let a) = row { return a.sites } else { return [] } }
+        // the answer's sites once it came, else the ones reached so far while it works (e3 §9e)
+        let answered = slip.outcome.flatMap { row -> [String] in if case .answer(_, let a) = row { return a.sites } else { return [] } }
+        let sites = answered.isEmpty ? slip.request.sites : answered
+        // "How it went ›" (re.phone.request): an ended request that reached sites opens its trail (e3 §9b)
+        let trailId: String? = {
+            guard let id = slip.request.taskId, !sites.isEmpty else { return nil }
+            switch slip.state { case .working, .asks, .paused: return nil; default: return id }
+        }()
         let parts = slip.task?.parts ?? []
         // the head of a finished request whose parts are not all done: "1 of 3 done" (the parts done by their kind,
         // Android's Slips.kt the same), never the tick
@@ -839,7 +908,7 @@ struct SlipView: View {
         PhoneSlip(slip.request.title.isEmpty ? (t?.headline ?? "") : slip.request.title, state: slip.state, words: Self.words,
                   hasParts: slip.task != nil,
                   partsNotDone: slip.state == .done && slip.task != nil && done < parts.count ? (done, parts.count) : nil,
-                  hasFoot: !sites.isEmpty || !slip.foot.isEmpty) {
+                  hasFoot: !sites.isEmpty || !slip.foot.isEmpty || trailId != nil) {
             if let c = slip.task {
                 PhonePartsList(parts: c.parts, cooled: { if case .paused = slip.state { return true } else { return false } }(),
                                onPart: { _ in model.showTask(c.taskId) },
@@ -864,6 +933,7 @@ struct SlipView: View {
                     }
                 }
             }
+            if let trailId { SlipHowItWent(L.s("trail_title")) { model.showTrail(trailId) } }
         }
         .environment(\.inSlip, true)
     }
@@ -913,22 +983,37 @@ struct TaskFileRow: View {
 
     var body: some View {
         let t = model.transfers.ofTask(taskId, index: UInt64(index))
-        let detail: String? = {
-            guard let t else { return line.detail }
-            if t.phase == .done { return L.s("tr_card_ready") }
-            if let p = t.problem { return p.text }
-            if t.phase == .running { return L.s("tr_card_getting", Int(t.fraction * 100)) }
-            return L.s("tr_card_paused")
+        let state: TaskFileLine.State = {
+            guard let t else { return .onMac(line.detail ?? "") }
+            if t.phase == .done { return .here(L.s("tr_card_ready")) }
+            if let p = t.problem { return .problem(p.text) }
+            if t.phase == .running { return .getting(t.fraction, Self.bytes(t.done, of: t.total)) }
+            return .paused(t.fraction)
         }()
-        CardRow(title: line.title, detail: detail, onClick: {
-            guard let t else { model.fetchTaskFile(taskId, index: index, name: line.title); return }
-            switch t.phase {
-            case .done: showing = URL(fileURLWithPath: t.local); model.handedOut(t.key)
-            case .running: break
-            default: model.transfers.resume(t.key)
-            }
-        }) { FileIcon(name: line.title, width: 26) } trailing: { Opens() }
+        // "Paused. Tap to go on": its first word in soft blue (phonechat.answers)
+        let paused = L.s("tr_card_paused")
+        let cut = paused.firstIndex(of: ".") ?? paused.endIndex
+        TaskFileLine(name: line.title, state: state, pausedWords: (String(paused[..<cut]), String(paused[cut...])))
+            .pressable({
+                guard let t else { model.fetchTaskFile(taskId, index: index, name: line.title); return }
+                switch t.phase {
+                case .done: showing = URL(fileURLWithPath: t.local); model.handedOut(t.key)
+                case .running: break
+                default: model.transfers.resume(t.key)
+                }
+            }, label: line.title)
             .ferbFullScreenCover(item: $showing) { url in QuickLookView(url: url) { showing = nil } }
+    }
+
+    /// "1.1 of 2.5 MB": what came of the whole, the unit said once (phonechat.answers).
+    static func bytes(_ done: Int64, of total: Int64) -> String {
+        guard total > 0 else { return ByteCountFormatter.string(fromByteCount: done, countStyle: .file) }
+        let whole = ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
+        let f = ByteCountFormatter()
+        f.countStyle = .file
+        f.allowedUnits = total >= 1_000_000_000 ? .useGB : total >= 1_000_000 ? .useMB : .useKB
+        f.includesUnit = false
+        return f.string(fromByteCount: done) + " of " + whole
     }
 }
 
@@ -951,29 +1036,43 @@ struct OutboxRow: View {
             : L.s(MacAsleep.waitingLine(item.waitingFor, asleep: MacAsleep.waiting(model.ui.status, model.ui.link, lost: model.ui.linkLost)))
         VStack(alignment: .trailing, spacing: 6) {
             // the quote keeps the sent message's colour: only the waiting words are dimmed (owner, 2026-11-28)
-            if let q = item.replyTo { SentQuote(quoteShown(q, model: model)) }
-            OwnerBubble(item.text).opacity(failed ? 1 : 0.7)
-            HStack(spacing: 6) {
-                HStack(spacing: 7) {
-                    Text(status).phone(.status, failed ? Lamps.redSoft : PhoneTone.onFerbDim).fixedSize(horizontal: false, vertical: true)
-                    if sending { Spin(size: 11, color: PhoneTone.onFerbDim) }
+            OwnerBubble(item.text, quote: item.replyTo.map { quoteShown($0, model: model) }, dim: !failed)
+            let asleep = !failed && !sending && MacAsleep.waiting(model.ui.status, model.ui.link, lost: model.ui.linkLost)
+            let chip = HStack(spacing: 7) {
+                Text(status).phone(.status, failed ? Lamps.redSoft : PhoneTone.onFerbDim).fixedSize(horizontal: false, vertical: true)
+                if sending { Spin(size: 11, color: PhoneTone.onFerbDim) }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .ferbBackground(radius: 16)
+            .frame(maxWidth: 260, alignment: .trailing)
+            .accessibilityAddTraits(.updatesFrequently)
+            let remove = MiniPill(L.s(failed ? "outbox_remove" : "outbox_cancel")) { _ = model.ask(.removeUnsent(id: item.id)) }
+            // the redesign's phonechat.owner (OwnerJourney): failed and asleep stack their line above what he can do,
+            // Remove before Try again; waiting keeps Cancel beside its line
+            if failed {
+                VStack(alignment: .trailing, spacing: 6) {
+                    chip
+                    HStack(spacing: 6) {
+                        remove
+                        // what the Mac didn't take goes again as a new message (APP-1165); its working state while it goes
+                        let retrying = model.ui.busy.contains("cancel:\(item.id)")
+                        MiniPill(L.s("try_again"), primary: true, phase: retrying ? .working(L.s("try_again")) : .idle) { model.retryOutbox(item) }
+                            .accessibilityIdentifier("outbox-retry")
+                    }
                 }
-                .padding(.horizontal, 12).padding(.vertical, 7)
-                .ferbBackground(radius: 16)
-                .frame(maxWidth: 260, alignment: .trailing)
-                .accessibilityAddTraits(.updatesFrequently)
-                if failed {
-                    // what the Mac didn't take goes again as a new message (APP-1165); its working state while it goes
-                    let retrying = model.ui.busy.contains("cancel:\(item.id)")
-                    MiniPill(L.s("try_again"), primary: true, phase: retrying ? .working(L.s("try_again")) : .idle) { model.retryOutbox(item) }
-                        .accessibilityIdentifier("outbox-retry")
-                }
-                if !sending {
-                    MiniPill(L.s(failed ? "outbox_remove" : "outbox_cancel")) { _ = model.ask(.removeUnsent(id: item.id)) }
+                .transition(.arrive)
+            } else if asleep {
+                VStack(alignment: .trailing, spacing: 6) { chip; remove }.transition(.arrive)
+            } else {
+                HStack(spacing: 6) {
+                    chip
+                    if !sending { remove }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
+        // not sent: an error (phonechat.feel)
+        .sensoryFeedback(.error, trigger: item.state == "failed") { old, new in !old && new }
     }
 }
 
@@ -992,17 +1091,18 @@ struct TasksView: View {
         TasksPage(groups: groups.map { label, items in
             WorkGroup(label: label, rows: items.map {
                 WorkRow(kind: $0.kind, title: $0.title.isEmpty ? asking : $0.title, detail: $0.detail,
-                        done: $0.progress?.done, total: $0.progress?.total)
+                        done: $0.progress?.done, total: $0.progress?.total, paused: $0.paused)
             })
         }, waiting: nil, onTab: { model.choose($0) }, onProfile: { model.show(.profile) },
         onRow: { g, r in if g < groups.count, r < groups[g].1.count { open(model, groups[g].1[r]) } },
-        empty: AnyView(SkyNote(L.s("tasks_empty")).padding(.top, 22)),
+        // the lab's EmptySky: the sky's own ink, in the middle of the page (phonemore.tasks, Empty)
+        empty: AnyView(EmptySky(L.s("tasks_empty"))),
         waitingGroup: w.waiting.isEmpty ? nil : 0,
         // the Mac's list on its way, nothing known yet: rows in the shape of tasks (never "Nothing yet" too early)
         loading: online && model.ui.macTasks == nil && model.ui.conversation == nil,
         // the Mac out of reach: the list is what the phone last heard, and says so (phonemore.tasks)
         note: model.ui.linkLost && !groups.isEmpty ? L.s("tasks_last_heard") : nil,
-        count: { L.s("progress", $0, $1) })
+        count: { L.s("progress", $0, $1) }, pausedWord: L.s("slip_paused"))
     }
 }
 
@@ -1029,18 +1129,16 @@ struct MacView: View {
             return L.s("mac_offline")
         }()
         let stopped = model.ui.status?.stopped == true
-        // FERB on the Mac is stopped: the row says so instead of offering to stop again. With the Mac in reach the phone
-        // lifts the stop itself, so the row says only that, beside Let FERB work again; out of reach it keeps the Mac's
-        // words (the lab's) and offers nothing (APP-1165)
-        let stoppedRow: (title: String, detail: String?)? = !stopped ? nil
-            : online ? (L.s("mac_stopped_row"), nil) : (L.s("mac_stopped_title"), L.s("mac_stopped_line"))
+        // FERB on the Mac is stopped: the row says so, quiet and grey, with nothing to press: the stop is lifted on the
+        // Mac (phonemore.mac, FERB stopped; APP-1192 over APP-1165's lift)
+        let stoppedRow: (title: String, detail: String?)? = stopped ? (L.s("mac_stopped_title"), L.s("mac_stopped_line")) : nil
         let note: String? = {
             // the phone's own words: the link's carry its raw reason in brackets (ORCH-789)
             if case .ownFallback = l?.relay { return L.s("mac_own_fallback") }
             if l?.macOlder == true { return L.s("mac_mac_older") }
             if l?.macNewer == true { return L.s("mac_mac_newer") }
-            // out of reach: what would bring it back ("Open FERB on the Mac"), never the link's raw reason (ORCH-789)
-            if !online { return l?.problem?.allow.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } }
+            // out of reach and not between tries: the lab's plain note, nothing to press (phonemore.mac, Can't be reached)
+            if !online && l?.phase != .connecting && l?.retryInS == nil { return L.s("mac_no_answer") }
             return nil
         }()
         MacPage(link: kind, macName: name, ownRelay: l?.ownRelayUrl.map(hostOf), settingsDetail: L.s("mac_settings_detail").replacingOccurrences(of: "%@", with: Words.bioName),
@@ -1057,12 +1155,7 @@ struct MacView: View {
                 noteAttention: note != nil && online,
                 relayRow: online && l?.path == .publicRelay ? (L.s("conn_shared"), L.s("mac_relay_row")) : nil,
                 unreachable: online ? nil : L.s("mac_stop_needs_mac"),
-                terminalOpening: model.ui.busy.contains("terminal"),
-                // out of reach and not dialling now: Try again dials at once, as the connection sheet's (APP-1165, PHN-752)
-                noteAction: !online && l?.phase != .connecting ? L.s("try_again") : nil, onNoteAction: { model.retryLink() },
-                // FERB stopped and the Mac in reach: Let FERB work again, signed, on his own press (APP-1165)
-                liftStop: stopped && online ? L.s("mac_lift_stop") : nil, onLiftStop: { model.liftStop() },
-                lifting: model.ui.busy.contains("lift-stop"))
+                terminalOpening: model.ui.busy.contains("terminal"))
     }
 }
 
@@ -1079,19 +1172,23 @@ extension MacView {
     }
 }
 
-/// FERB may use the Mac's screen until the owner is back (PHN-611): the line and "Ask me again", on FERB's dark card
-/// (the redesign's phonemore.mac.cards).
+/// FERB may use the Mac's screen until the owner is back (PHN-611): the line and "Ask me again" (the redesign's
+/// phonemore.mac.cards, Screen use).
 struct ScreenUseCard: View {
     @Bindable var model: AppModel
     var body: some View {
-        FerbCard(padding: 18) {
-            Text(L.s("screen_use_active")).phone(.strong, .white).frame(maxWidth: .infinity, alignment: .leading)
+        // the lab's white paper card: the line in strong black, a grey "Ask me again" that says "Saving" while it works
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L.s("screen_use_active")).phone(.strong, .black).frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.updatesFrequently)
-            VerbPill(L.s("screen_use_end"), look: .main, phase: model.ui.busy.contains("screen-use") ? .working(L.s("screen_use_end")) : .idle,
-                     action: { model.endScreenUse() })
+            PhonePill(L.s("screen_use_end"), look: .grey, phase: model.ui.busy.contains("screen-use") ? .working(L.s("screen_use_saving")) : .idle,
+                      height: 44) { model.endScreenUse() }
         }
-        .padding(.horizontal, 16).padding(.bottom, 12)
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PhoneTone.paper, in: PhoneRadius.shape(PhoneRadius.card))
+        .padding(.horizontal, 16).padding(.bottom, 8)
     }
 }
 
@@ -1161,14 +1258,28 @@ struct MacNeedCard: View {
     let busy: Bool
     let onUnlock: () -> Void
 
+    /// Unlock has been reaching the Mac for 6 s.
+    @State private var slow = false
+    /// Pictures of the card after those 6 s.
+    var stillReaching = false
+
     var body: some View {
-        FerbCard(padding: 18) {
-            Text(L.s("mac_needs_title")).phone(.heading, .white)
-            Text(Self.words(need)).phone(.note, PhoneTone.onFerbDim).fixedSize(horizontal: false, vertical: true)
-            VerbPill(L.s("mac_needs_unlock"), symbol: Words.bioSymbol, look: .main, phase: busy ? .working(L.s("mac_opening")) : .idle, grows: true,
-                     action: onUnlock)
+        // a deep amber tint, white words and one white button, its own progress: "Reaching your Mac", then "Still
+        // reaching your Mac" after 6 s (phonechat.macneed, NeedCard; PHN-645)
+        FerbCard(.asking) {
+            Text(L.s("mac_needs_title")).phone(.heading, .white).fixedSize(horizontal: false, vertical: true)
+            Text(Self.words(need)).phone(.note, CardTint.asking.phoneInkDim).fixedSize(horizontal: false, vertical: true)
+            PhonePill(L.s("mac_needs_unlock"), symbol: busy ? nil : Words.bioSymbol, look: .white,
+                      phase: busy ? .working(slow || stillReaching ? "Still reaching your Mac" : "Reaching your Mac") : .idle, height: 48, action: onUnlock)
+                .padding(.top, 2)
         }
         .padding(.horizontal, 16).padding(.top, 12)
+        .task(id: busy) {
+            slow = false
+            guard busy else { return }
+            try? await Task.sleep(for: .seconds(6))
+            if !Task.isCancelled { slow = true }
+        }
     }
 
     static func words(_ need: MacNeed) -> String {
@@ -1230,9 +1341,35 @@ struct WithFilesRow: View {
 @MainActor
 enum Thumbnail {
     private static var made: [String: Image] = [:]
+    private static var lengths: [String: String] = [:]
+    private static var pageCounts: [String: Int] = [:]
     private static let kinds: Set<String> = ["jpg", "jpeg", "png", "heic", "heif", "gif", "webp", "bmp", "tiff"]
+    private static let videos: Set<String> = ["mov", "mp4", "m4v"]
+
+    static func isVideo(_ name: String) -> Bool { videos.contains((name as NSString).pathExtension.lowercased()) }
+
+    /// A video's length as the redesign's tile says it ("0:42", "1:02:05"); nil for anything else.
+    static func length(_ path: String, _ name: String) -> String? {
+        guard isVideo(name) else { return nil }
+        if let l = lengths[path] { return l }
+        let s = Int(CMTimeGetSeconds(AVURLAsset(url: URL(fileURLWithPath: path)).duration).rounded())
+        guard s > 0 else { return nil }
+        let l = s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+        lengths[path] = l
+        return l
+    }
+
+    /// A document's detail as the redesign's tile says it: "12 pages · 2.1 MB" for a PDF, else its size.
+    static func detail(_ path: String, _ name: String, size: Int64) -> String {
+        let bytes = ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+        guard (name as NSString).pathExtension.lowercased() == "pdf" else { return bytes }
+        let n = pageCounts[path] ?? PDFDocument(url: URL(fileURLWithPath: path))?.pageCount ?? 0
+        pageCounts[path] = n
+        return n > 0 ? "\(n) \(n == 1 ? "page" : "pages") · \(bytes)" : bytes
+    }
 
     static func of(_ path: String, _ name: String) -> Image? {
+        if isVideo(name) { return poster(path) }
         guard kinds.contains((name as NSString).pathExtension.lowercased()) else { return nil }
         if let i = made[path] { return i }
         guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
@@ -1240,6 +1377,18 @@ enum Thumbnail {
                                                                     kCGImageSourceThumbnailMaxPixelSize: 108,
                                                                     kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary)
         else { return nil }
+        let i = Image(decorative: cg, scale: 3)
+        made[path] = i
+        return i
+    }
+
+    /// A video's first frame, as its poster.
+    private static func poster(_ path: String) -> Image? {
+        if let i = made[path] { return i }
+        let g = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: path)))
+        g.appliesPreferredTrackTransform = true
+        g.maximumSize = CGSize(width: 312, height: 192)
+        guard let cg = try? g.copyCGImage(at: .zero, actualTime: nil) else { return nil }
         let i = Image(decorative: cg, scale: 3)
         made[path] = i
         return i
@@ -1261,22 +1410,24 @@ struct AlertToastView: View {
         let open = model.ui.alertsOpen && alerts.count > 1
         ZStack {
             if let newest = alerts.last {
-                VStack(spacing: 8) {
+                Group {
                     if open {
-                        ForEach(alerts.dropLast(), id: \.id) { a in
-                            PhoneToast(a.text, kind: .alert(1), dismissLabel: L.s("alert_dismiss"), onDismiss: { model.dismissAlert(a.id) }, lines: 4)
-                                .accessibilityIdentifier("alert-row")
-                        }
+                        // the stack opened is one card: its head, then every alert under a hairline (phonechat.toasts)
+                        AlertStackCard(rows: alerts.reversed().map { AlertStackCard.Row(id: $0.id, words: $0.text) },
+                                       countLabel: L.s("alerts_count", alerts.count), fewerLabel: "Show fewer",
+                                       dismissLabel: L.s("alert_dismiss"), onFewer: { model.toggleAlerts() },
+                                       onDismiss: { model.dismissAlert($0) })
+                    } else {
+                        PhoneToast(newest.text, kind: .alert(alerts.count),
+                                   countLabel: alerts.count > 1 ? L.s("alerts_count", alerts.count) : nil,
+                                   onCount: { model.toggleAlerts() },
+                                   dismissLabel: L.s("alert_dismiss"), onDismiss: { model.dismissAlert(newest.id) }, lines: 2)
+                            .accessibilityIdentifier("alert-row")
                     }
-                    PhoneToast(newest.text, kind: .alert(alerts.count),
-                               countLabel: alerts.count > 1 ? L.s("alerts_count", alerts.count) : nil,
-                               onCount: { model.toggleAlerts() },
-                               dismissLabel: L.s("alert_dismiss"), onDismiss: { model.dismissAlert(newest.id) }, lines: open ? 4 : 2)
-                        .accessibilityIdentifier("alert-row")
                 }
                 .simultaneousGesture(DragGesture(minimumDistance: 0)
                     .onChanged { _ in model.holdAlert(true) }.onEnded { _ in model.holdAlert(false) })
-                .transition(reduce ? .opacity : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
+                .transition(reduce ? .opacity : .rise)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("alert-toast")
             }
@@ -1309,6 +1460,30 @@ struct WorkRowFor: View {
     }
 }
 
+/// Undo under a result (the lab's `Verbs` with Undo, re.phone.results; e3 §9f): the quiet pill (Face ID's mark when it
+/// asks for it), then "Removed" or "Not kept" with no way back; gone when the Mac refused it.
+struct UndoLine: View {
+    @Bindable var model: AppModel
+    let target: UndoTarget?
+    var body: some View {
+        if let t = target, !model.undoGone.contains(t.id) {
+            if model.undone.contains(t.id) {
+                Text(L.s(t.isMemory ? "undo_not_kept" : t.isTimer ? "undo_stopped" : "undo_removed")).phone(.note, PhoneTone.onFerbDim)
+                    .transition(.opacity)
+            } else {
+                HStack(spacing: 8) {
+                    let verb = L.s(t.isTimer ? "undo_stop" : "undo")
+                    VerbPill(verb, symbol: t.signed ? Words.bioSymbol : nil, look: .quiet,
+                             phase: model.ui.busy.contains("undo:" + t.id) ? .working(verb) : .idle,
+                             action: { model.undo(t) })
+                        .accessibilityIdentifier("undo:" + t.id)
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+    }
+}
+
 /// A turn's answer as FERB.app draws it (kb PHN-723, PHN-724; ConversationTranscript.swift AnswerView).
 struct AnswerRow: View {
     @Bindable var model: AppModel
@@ -1320,27 +1495,42 @@ struct AnswerRow: View {
     @Environment(\.inSlip) private var inSlip
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(a.above.enumerated()), id: \.offset) { _, c in ResultCardView(c).padding(.trailing, inSlip ? 0 : 28) }
+            ForEach(Array(a.above.enumerated()), id: \.offset) { i, c in
+                VStack(alignment: .leading, spacing: 8) {
+                    ResultCardView(c)
+                    UndoLine(model: model, target: i < a.aboveUndo.count ? a.aboveUndo[i] : nil)
+                }.padding(.trailing, inSlip ? 0 : 28)
+            }
             if a.bubble {
                 FerbRichBubble(copy: a.copy) {
                     let tail = a.gaps.map { (GapLines.label + " " + $0, true) }
                         + (a.note.map { [("Couldn't confirm: " + $0, true)] } ?? []) + a.lines.map { ($0, false) }
                     RichBlocksView(a.blocks, look: .onBlack, key: key, fold: .answer, more: L.s("show_all"), less: L.s("show_less"), tail: tail)
                     if !a.details.isEmpty {
-                        Button { details.toggle() } label: {
-                            Text(L.s("answer_details")).font(.system(size: 14.5, weight: .semibold)).foregroundStyle(RichLook.onBlack.link)
+                        // a white label with its chevron; it opens in place, the answer moving to make room (phonechat.answers)
+                        Button { withAnimation(KitMotion.move) { details.toggle() } } label: {
+                            HStack(spacing: 5) {
+                                Text(L.s("answer_details"))
+                                Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
+                                    .rotationEffect(.degrees(details ? 180 : 0))
+                            }
+                            .font(PhoneInk.label.font).foregroundStyle(.white).frame(minHeight: 32)
+                            .contentShape(Rectangle())
                         }.buttonStyle(.plain)
-                        if details { RichBlocksView(a.details, look: .onBlack, key: key + ":full") }
+                        if details { RichBlocksView(a.details, look: .onBlack, key: key + ":full").transition(.arrive) }
                     }
                 }
             }
             if !a.below.isEmpty {
                 VStack(spacing: 8) {
-                    ForEach(Array(a.below.enumerated()), id: \.offset) { _, c in
+                    ForEach(Array(a.below.enumerated()), id: \.offset) { i, c in
                         if case let .secret(name, place, shownPlace) = c {
                             SecretRow(model: model, name: name, place: place, shownPlace: shownPlace)
                         } else {
-                            ResultCardView(c)
+                            VStack(alignment: .leading, spacing: 8) {
+                                ResultCardView(c)
+                                UndoLine(model: model, target: i < a.belowUndo.count ? a.belowUndo[i] : nil)
+                            }
                         }
                     }
                 }.padding(.trailing, inSlip ? 0 : 28)
@@ -1349,15 +1539,19 @@ struct AnswerRow: View {
                 SitesChip(sites: a.sites, onOpen: { h in if let u = Present.siteLink(h) { openURL(u) } }, onAll: { model.show(.sites(row: key)) })
             }
             if !a.files.isEmpty {
-                Card {
-                    ForEach(Array(a.files.enumerated()), id: \.offset) { i, c in
-                        if i > 0 { Divide() }
-                        if let taskId = c.taskId, let index = c.index {
-                            TaskFileRow(model: model, line: c, taskId: taskId, index: index)
-                        } else {
-                            CardRow(title: c.title, detail: c.detail) { FileIcon(name: c.title, width: 26) }
+                // the files FERB made on its own dark card, hairlines between them (phonechat.answers, Sites and files)
+                FerbCard(padding: 12) {
+                    VStack(spacing: 0) {
+                        ForEach(Array(a.files.enumerated()), id: \.offset) { i, c in
+                            if i > 0 { Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1) }
+                            if let taskId = c.taskId, let index = c.index {
+                                TaskFileRow(model: model, line: c, taskId: taskId, index: index)
+                            } else {
+                                TaskFileLine(name: c.title, state: .onMac(c.detail ?? ""))
+                            }
                         }
                     }
+                    .padding(.horizontal, 4)
                 }
                 .padding(.trailing, inSlip ? 0 : 28)
             }
@@ -1415,22 +1609,25 @@ struct NoticeRow: View {
     @Environment(\.inSlip) private var inSlip
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(ui.above.enumerated()), id: \.offset) { _, c in ResultCardView(c).padding(.trailing, inSlip ? 0 : 28) }
+            ForEach(Array(ui.above.enumerated()), id: \.offset) { _, c in
+                // a reminder or timer going off is its one box (re.phone.notices)
+                if case let .reminder(timer, title, _, due, _, _, _) = c {
+                    ArrivalBox(kind: timer ? "Timer done" : "Reminder", title: title, when: due ?? "", timer: timer)
+                        .padding(.trailing, inSlip ? 0 : 28)
+                } else {
+                    ResultCardView(c).padding(.trailing, inSlip ? 0 : 28)
+                }
+            }
             if !ui.boxSays {
                 FerbRichBubble(copy: text) {
                     RichWords(richText(FerbDesign.RichBlock.plain(text), .onBlack), look: .onBlack, key: key)
                     ForEach(Array(ui.notes.enumerated()), id: \.offset) { _, c in ResultCardView(c) }
+                    // Review is the white verb inside the note (re.phone.notices, The day's memory note)
                     if let label = ui.review {
-                        Pill(title: label, height: 40, fill: false, onClick: onReview).padding(.top, 4)
-                            .accessibilityIdentifier("review:open")
+                        VerbPill(label, look: .main, action: onReview).accessibilityIdentifier("review:open")
                     }
                     ForEach(Array(quotes.enumerated()), id: \.offset) { _, q in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(q.text).phone(.note, .white).lineSpacing(2)
-                            if !q.origin.isEmpty { Text(q.origin).phone(.note, Ink.onDark) }
-                        }
-                        .padding(.leading, 10)
-                        .overlay(alignment: .leading) { Capsule().fill(Ink.onDark).frame(width: 2) }
+                        NoticeQuoteView(words: q.text, origin: q.origin)
                     }
                 }
             }
@@ -1451,10 +1648,13 @@ struct SecretRow: View {
     @State private var copied = false
 
     var body: some View {
-        TimelineView(.periodic(from: Date(), by: 1)) { context in
+        // the ring drains smoothly while the value shows (the redesign's phonechat.secret); nothing ticks otherwise
+        TimelineView(.animation(paused: !shownNow)) { context in
             SecretCardView(name: name, place: shownPlace, phase: phase, now: context.date, copied: copied,
-                           onShow: show, onCopy: copy, onHide: hide)
+                           bio: Words.bioName, bioSymbol: Words.bioSymbol, onShow: show, onCopy: copy, onHide: hide)
         }
+        // copied: success (phonechat.feel)
+        .sensoryFeedback(.success, trigger: copied) { old, new in !old && new }
         .task(id: phase) {
             guard case .shown(_, let until) = phase else { return }
             try? await Task.sleep(for: .seconds(max(0, until.timeIntervalSinceNow)))
@@ -1463,13 +1663,22 @@ struct SecretRow: View {
         .onDisappear(perform: hide)
     }
 
+    private var shownNow: Bool {
+        if case .shown = phase { return true }
+        return false
+    }
+
     private func show() {
-        model.showSecret(place: place, name: name, shown: { value in
+        if case .asking = phase { return }
+        phase = .asking
+        let task = model.showSecret(place: place, name: name, shown: { value in
             copied = false
             phase = .shown(value: value, until: Date().addingTimeInterval(secretShowFor))
         }, failed: { why in
-            if !why.isEmpty { phase = .failed(why) }
+            phase = why.isEmpty ? .kept : .failed(why)
         })
+        // a prompt closed (or no key) answers neither way: Show comes back as it was
+        Task { await task.value; if case .asking = phase { phase = .kept } }
     }
 
     private func copy() {

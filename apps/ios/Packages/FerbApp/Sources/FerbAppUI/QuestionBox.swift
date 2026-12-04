@@ -50,6 +50,7 @@ struct QuestionCard: View {
     @Environment(\.questions) private var questions
     @Environment(\.busy) private var busySet
     @Environment(\.answeredTold) private var told
+    @Environment(\.sendingWords) private var sendingWords
     @State private var secret = ""
     @State private var digits: [UInt16] = []
     @State private var evidenceOpen = false
@@ -84,13 +85,21 @@ struct QuestionCard: View {
                 }
             } else {
                 // before the question is known: what it waits for, never a bare line
+                // (phonechat.question.more, Before it is known: "Getting the details from your Mac" with the spinner)
                 if let reason, !reason.isEmpty { AskHeader(reason, count: countWords) }
                 Text(title ?? L.s("question_needs_answer")).phone(.heading, .white).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 7) {
+                    Text("Getting the details from your Mac").phone(.note, dim)
+                    Spin(size: 11, color: dim)
+                }
+                .accessibilityElement(children: .combine)
             }
         }
         .accessibilityIdentifier("question:\(approvalId)")
         .onDisappear { secret = ""; for i in digits.indices { digits[i] = 0 }; digits = [] }
         .sensoryFeedback(.warning, trigger: approvalId)
+        // a medium tap when his answer goes (phonechat.feel); the Mac taking it is the chat's success
+        .sensoryFeedback(.impact(weight: .medium), trigger: busy) { old, new in !old && new }
     }
 
     private var countWords: String? { count.flatMap { $0.1 > 1 ? L.s("question_count", $0.0, $0.1) : nil } }
@@ -139,15 +148,20 @@ struct QuestionCard: View {
             case "evidence":
                 Button { withAnimation(KitMotion.move) { evidenceOpen.toggle() } } label: {
                     HStack(spacing: 6) {
-                        Text("App-use evidence").phone(.label, dim)
-                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(dim)
+                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold))
                             .rotationEffect(.degrees(evidenceOpen ? 90 : 0))
+                        Text("App-use evidence")
                     }
+                    .font(PhoneInk.label.font).foregroundStyle(.white)
                     .frame(minHeight: 32)
                 }
                 .buttonStyle(.plain)
                 if evidenceOpen {
-                    ForEach(l.text.components(separatedBy: "\n"), id: \.self) { Text($0).phone(.note, dim).padding(.leading, 12) }
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(l.text.components(separatedBy: "\n"), id: \.self) { Text($0).phone(.note, dim) }
+                    }
+                    .padding(.leading, 17)
+                    .transition(.arrive)
                 }
             case "note":
                 if !q.onlyOnMac { Text(l.text).phone(.caption, dim).fixedSize(horizontal: false, vertical: true) }
@@ -173,9 +187,19 @@ struct QuestionCard: View {
 
     private static func hasField(_ q: Question) -> Bool { q.lines.contains { $0.role == "field" } }
 
-    private func onlyOnMac(_ q: Question) -> some View {
-        Text([q.needs?.problem, L.s("question_on_mac")].compactMap { $0 }.joined(separator: "\n\n")).phone(.note, dim)
-            .fixedSize(horizontal: false, vertical: true)
+    /// Only on the Mac (phonechat.question.more): the laptop and the words in white on a faint wash, where the answers
+    /// would be.
+    @ViewBuilder private func onlyOnMac(_ q: Question) -> some View {
+        if let problem = q.needs?.problem { Text(problem).phone(.note, dim).fixedSize(horizontal: false, vertical: true) }
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "laptopcomputer").font(.system(size: 15, weight: .medium))
+            Text(L.s("question_on_mac")).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(PhoneInk.label.font)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 12).padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white.opacity(0.08), in: PhoneRadius.shape(PhoneRadius.chip))
     }
 
     /// The head: the header in amber with the task's title beside it (and the count), the question in the card's
@@ -197,12 +221,12 @@ struct QuestionCard: View {
         case "header", "context", "from_task": EmptyView()
         case "question":
             if hasBasis {
-                HStack(alignment: .top, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(l.text).phone(.heading, .white).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button { withAnimation(KitMotion.move) { basisShown = !(basisShown ?? basisShownAtFirst) } } label: {
-                        Image(systemName: (basisShown ?? basisShownAtFirst) ? "info.circle.fill" : "info.circle").font(.system(size: 16)).foregroundStyle(dim)
-                            .padding(.top, 3).frame(minWidth: 32, minHeight: 32, alignment: .top).contentShape(Rectangle())
+                        Image(systemName: (basisShown ?? basisShownAtFirst) ? "info.circle.fill" : "info.circle").font(.system(size: 19, weight: .medium))
+                            .foregroundStyle(.white).frame(width: 44, height: 30).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(L.s("question_more"))
@@ -212,10 +236,11 @@ struct QuestionCard: View {
             }
         case "basis":
             if basisShown ?? basisShownAtFirst {
-                Text(l.text).phone(.note, dim).fixedSize(horizontal: false, vertical: true)
+                Text(l.text).phone(.note, .white).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12).padding(.vertical, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12).padding(.vertical, 9)
-                    .background(.black.opacity(0.32), in: PhoneRadius.shape(PhoneRadius.chip))
+                    .background(.white.opacity(0.08), in: PhoneRadius.shape(PhoneRadius.chip))
+                    .transition(.arrive)
             }
         case "why": Text(l.text).phone(.note, .white).fixedSize(horizontal: false, vertical: true)
         // the payment page (GATE-579): the phone shows why it couldn't be captured
@@ -246,7 +271,7 @@ struct QuestionCard: View {
                 // while the answer goes Yes says so in full, taking the room first; the others dim (the lab's AskBody,
                 // Android's the same)
                 VerbPill(yes.label, symbol: strong ? Words.bioSymbol : nil, look: .main,
-                         phase: busy ? .working(L.s("question_sending")) : .idle, grows: true, action: act(yes.input))
+                         phase: busy ? .working(sendingWords ?? L.s("question_sending")) : .idle, grows: true, action: act(yes.input))
                     .layoutPriority(busy ? 1 : 0)
                 VerbPill(no.label, look: .wash, grows: busy, action: act(no.input)).opacity(busy ? 0.45 : 1)
             }
@@ -262,17 +287,17 @@ struct QuestionCard: View {
                 Text(L.s("until_back_note")).phone(.caption, dim).fixedSize(horizontal: false, vertical: true)
             }
         } else {
-            // the first choice in white, the others on the card's wash, one under another (both phones)
-            VStack(spacing: 8) {
-                ForEach(Array(choices.enumerated()), id: \.offset) { i, c in
-                    if i == 0 {
-                        VerbPill(c.label, look: .main, phase: busy ? .working(L.s("question_sending")) : .idle, grows: true, action: act(c.input))
-                    } else {
-                        VerbPill(c.label, look: .wash, grows: true, action: act(c.input)).opacity(busy ? 0.45 : 1)
-                    }
-                }
+            // every choice the same quiet pill in one row, so none looks chosen before he chooses
+            // (phonechat.question.choose); one under another only when the row can't hold them
+            let pills = ForEach(Array(choices.enumerated()), id: \.offset) { _, c in
+                PhonePill(c.label, look: .onColour, height: 44, action: busy ? nil : act(c.input)).opacity(busy ? 0.45 : 1)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { pills }
+                VStack(spacing: 8) { pills }
             }
             .padding(.top, 4)
+            if busy { StatusChip(sendingWords ?? L.s("question_sending"), mark: .working) }
         }
     }
 
@@ -321,7 +346,7 @@ struct QuestionCard: View {
         }
         .phone(.caption, dim)
         HStack(spacing: 8) {
-            VerbPill(send, look: .main, phase: busy ? .working(L.s("question_sending")) : .idle, grows: true,
+            VerbPill(send, look: .main, phase: busy ? .working(sendingWords ?? L.s("question_sending")) : .idle, grows: true,
                      action: (q.isCode ? digits.isEmpty : secret.isEmpty) ? nil : {
                 if q.isCode {
                     _ = model.answerHidden(q.approvalId, units: &digits)
@@ -349,10 +374,32 @@ struct HomeQuestion: View {
     let q: Question
     let count: (Int, Int)
     var body: some View {
-        FerbCard(.asking, padding: 18) {
-            QuestionCard(model: model, approvalId: q.approvalId, title: q.title, reason: q.reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : q.reason, count: count)
+        VStack(spacing: 0) {
+            FerbCard(.asking, padding: 18) {
+                QuestionCard(model: model, approvalId: q.approvalId, title: q.title, reason: q.reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : q.reason, count: count)
+            }
+            // a second question waits behind the first, as a stacked edge: one amber card at a time (re.phone.home)
+            if count.1 > 1 {
+                UnevenRoundedRectangle(bottomLeadingRadius: PhoneRadius.inner, bottomTrailingRadius: PhoneRadius.inner, style: .continuous)
+                    .fill(Lamp.amber.opacity(0.16))
+                    .frame(height: 10)
+                    .padding(.horizontal, 18)
+                    .accessibilityHidden(true)
+            }
         }
         .environment(\.questions, model.ui.questions)
         .environment(\.busy, model.ui.busy)
+        // the pressed answer on Home says "Holding it" (re.phone.home, Sending)
+        .environment(\.sendingWords, "Holding it")
+    }
+}
+
+private struct SendingWordsKey: EnvironmentKey { static let defaultValue: String? = nil }
+
+extension EnvironmentValues {
+    /// The words a pressed answer says while it goes to the Mac, where they differ from the catalog's.
+    var sendingWords: String? {
+        get { self[SendingWordsKey.self] }
+        set { self[SendingWordsKey.self] = newValue }
     }
 }

@@ -451,18 +451,23 @@ public struct ProgressRing: View {
 
 public struct ProgressBar: View {
     public var value: Double
+    public var tint: Color
+    public var height: CGFloat
 
-    public init(value: Double) {
+    public init(value: Double, tint: Color = Tone.text, height: CGFloat = 3) {
         self.value = value
+        self.tint = tint
+        self.height = height
     }
 
     public var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Capsule().fill(Tone.fill2)
-                Capsule().fill(Tone.text).frame(width: geo.size.width * value)
+                Capsule().fill(tint).frame(width: height > 3 ? max(height, geo.size.width * min(max(value, 0), 1)) : geo.size.width * value)
             }
         }
-        .frame(height: 3)
+        .frame(height: height)
+        .animation(KitMotion.move, value: value)
     }
 }

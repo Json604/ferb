@@ -79,6 +79,8 @@ APP_SETTINGS = dict(COMMON_TARGET, **{
     "DEAD_CODE_STRIPPING": "YES",
     # the system's own Sign in with Apple (kb PHN-841)
     "CODE_SIGN_ENTITLEMENTS": "App/FERB.entitlements",
+    # FERB on the lock screen and in the Dynamic Island while it works or asks (kb APP-1192, PH-G9)
+    "INFOPLIST_KEY_NSSupportsLiveActivities": "YES",
     **{"INFOPLIST_KEY_" + k: v for k, v in USAGE.items()},
 })
 
@@ -91,6 +93,20 @@ GALLERY_SETTINGS = dict(COMMON_TARGET, **{
     "INFOPLIST_KEY_UILaunchScreen_Generation": "YES",
     "INFOPLIST_KEY_UISupportedInterfaceOrientations": "UIInterfaceOrientationPortrait",
     "LD_RUNPATH_SEARCH_PATHS": "$(inherited) @executable_path/Frameworks",
+})
+
+# The Live Activity's widget extension (kb APP-1192, PH-G9): it only draws what the app keeps current. Its Info.plist
+# is generated and merged with Extensions/Activity-Info.plist (NSExtension, which build settings can't say); that file
+# sits outside the extension's synchronized folder so it is never copied as a resource.
+ACTIVITY_SETTINGS = dict(COMMON_TARGET, **{
+    "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE_ID + ".activity",
+    "PRODUCT_NAME": "$(TARGET_NAME)",
+    "GENERATE_INFOPLIST_FILE": "YES",
+    "INFOPLIST_FILE": "Extensions/Activity-Info.plist",
+    "INFOPLIST_KEY_CFBundleDisplayName": "FERB",
+    "LD_RUNPATH_SEARCH_PATHS": "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks",
+    "SKIP_INSTALL": "YES",
+    "APPLICATION_EXTENSION_API_ONLY": "YES",
 })
 
 UITEST_SETTINGS = dict(COMMON_TARGET, **{
@@ -120,11 +136,15 @@ PROJECT_SETTINGS = {
 # (target name, product type, product file, folder, settings, package products, depends on)
 TARGETS = [
     ("FERB", "com.apple.product-type.application", "FERB.app", "App", APP_SETTINGS, [("FerbApp", "FerbAppUI")], None),
+    ("FERB Activity", "com.apple.product-type.app-extension", "FERB Activity.appex", "Activity", ACTIVITY_SETTINGS,
+     [("FerbDesign", "FerbDesign")], None),
     ("FERB Gallery", "com.apple.product-type.application", "FERB Gallery.app", "Gallery", GALLERY_SETTINGS,
      [("FerbDesign", "FerbGallery")], None),
     ("FERBUITests", "com.apple.product-type.bundle.ui-testing", "FERBUITests.xctest", "UITests", UITEST_SETTINGS, [], "FERB"),
 ]
-PACKAGES = ["FerbApp", "FerbCore", "FerbDesign", "FerbMobile"]  # every local package, so the FERB scheme runs all their tests
+PACKAGES = ["FerbApp", "FerbCore", "FerbDesign", "FerbMobile"]
+# The extensions an app carries in its PlugIns folder (and builds first).
+EMBEDS = {"FERB": ["FERB Activity"]}  # every local package, so the FERB scheme runs all their tests
 
 
 def project():
@@ -139,7 +159,8 @@ def project():
 
     for name, ptype, product, folder, s, deps, depends_on in TARGETS:
         t = oid("target", name)
-        obj(oid("product", name), f"{{isa = PBXFileReference; explicitFileType = {q('wrapper.application' if product.endswith('.app') else 'wrapper.cfbundle')}; includeInIndex = 0; path = {q(product)}; sourceTree = BUILT_PRODUCTS_DIR; }}")
+        kind = 'wrapper.application' if product.endswith('.app') else 'wrapper.app-extension' if product.endswith('.appex') else 'wrapper.cfbundle'
+        obj(oid("product", name), f"{{isa = PBXFileReference; explicitFileType = {q(kind)}; includeInIndex = 0; path = {q(product)}; sourceTree = BUILT_PRODUCTS_DIR; }}")
         obj(oid("folder", name), f"{{isa = PBXFileSystemSynchronizedRootGroup; path = {q(folder)}; sourceTree = \"<group>\"; }}")
         phases = []
         for kind, isa in (("sources", "PBXSourcesBuildPhase"), ("frameworks", "PBXFrameworksBuildPhase"), ("resources", "PBXResourcesBuildPhase")):
@@ -149,15 +170,22 @@ def project():
                 files = "".join(f"\n\t\t\t\t{oid('buildfile', name, prod)} /* {prod} */," for _, prod in deps)
             obj(pid, f"{{isa = {isa}; buildActionMask = 2147483647; files = ({files}\n\t\t\t); runOnlyForDeploymentPostprocessing = 0; }}")
             phases.append(pid)
+        if EMBEDS.get(name):
+            pid = oid("phase", name, "embed")
+            files = "".join(f"\n\t\t\t\t{oid('embedfile', name, e)} /* {e} */," for e in EMBEDS[name])
+            for e in EMBEDS[name]:
+                obj(oid("embedfile", name, e), f"{{isa = PBXBuildFile; fileRef = {oid('product', e)}; settings = {{ATTRIBUTES = (RemoveHeadersOnCopy, ); }}; }}")
+            obj(pid, f"{{isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = \"\"; dstSubfolderSpec = 13; files = ({files}\n\t\t\t); name = \"Embed Foundation Extensions\"; runOnlyForDeploymentPostprocessing = 0; }}")
+            phases.append(pid)
         for pkg, prod in deps:
             obj(oid("dep", name, prod), f"{{isa = XCSwiftPackageProductDependency; package = {oid('package', pkg)}; productName = {q(prod)}; }}")
             obj(oid("buildfile", name, prod), f"{{isa = PBXBuildFile; productRef = {oid('dep', name, prod)}; }}")
         target_deps = ""
-        if depends_on:
-            proxy = oid("proxy", name, depends_on)
-            obj(proxy, f"{{isa = PBXContainerItemProxy; containerPortal = {root}; proxyType = 1; remoteGlobalIDString = {oid('target', depends_on)}; remoteInfo = {q(depends_on)}; }}")
-            obj(oid("tdep", name, depends_on), f"{{isa = PBXTargetDependency; target = {oid('target', depends_on)}; targetProxy = {proxy}; }}")
-            target_deps = f"\n\t\t\t\t{oid('tdep', name, depends_on)},"
+        for dep in ([depends_on] if depends_on else []) + EMBEDS.get(name, []):
+            proxy = oid("proxy", name, dep)
+            obj(proxy, f"{{isa = PBXContainerItemProxy; containerPortal = {root}; proxyType = 1; remoteGlobalIDString = {oid('target', dep)}; remoteInfo = {q(dep)}; }}")
+            obj(oid("tdep", name, dep), f"{{isa = PBXTargetDependency; target = {oid('target', dep)}; targetProxy = {proxy}; }}")
+            target_deps += f"\n\t\t\t\t{oid('tdep', name, dep)},"
         configs = []
         for c in ("Debug", "Release"):
             cid = oid("config", name, c)

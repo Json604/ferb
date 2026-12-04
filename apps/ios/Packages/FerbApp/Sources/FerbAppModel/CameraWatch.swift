@@ -14,6 +14,8 @@ public struct CameraScreen: Equatable, Sendable {
     public var ended: Note? = nil
     /// The app locked under it: a tap unlocks and looks again.
     public var needsUnlock: Bool = false
+    /// The library's code for how it ended (`needs_better_path`, `needs_unlock`, `closed`, …): the page's symbol.
+    public var endCode: String? = nil
 
     public init(frame: Data? = nil, state: String = "starting", text: String? = nil, ended: Note? = nil, needsUnlock: Bool = false) {
         self.frame = frame
@@ -88,6 +90,7 @@ public final class CameraWatch {
         default: view?.ended = Note("err_mac_said", detail ?? "")
         }
         view?.needsUnlock = code == "needs_unlock"
+        view?.endCode = code
     }
 
     /// The camera's answers, on its own thread: posted to the main actor.

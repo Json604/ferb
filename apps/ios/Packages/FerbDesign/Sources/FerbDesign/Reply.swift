@@ -25,26 +25,23 @@ public struct QuoteShown {
     }
 }
 
-/// What a sent message quotes, above his bubble (FERB.app's SentQuoteLine): one compact line on FERB's dark surface, in
-/// the shape of the chat's small lines, so it reads on any sky; at most a bubble wide.
+/// What a sent message quotes, inside his bubble above his words (the redesign's phonechat.reply `SentQuote`): a
+/// thin dark rule and the quoted words, at most two lines, in the paper's dim ink; a tap shows the quoted message.
 public struct SentQuote: View {
     let quote: QuoteShown
     public init(_ quote: QuoteShown) { self.quote = quote }
     public var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "arrowshape.turn.up.left.fill").font(.system(size: 11, weight: .semibold)).foregroundStyle(Ink.onDark)
-            Text(quote.line).phone(.note, Ink.onDark).lineLimit(1).truncationMode(.tail)
+        HStack(spacing: 8) {
+            Capsule().fill(Color.black.opacity(0.22)).frame(width: 3)
+            Text(quote.line).phone(.note, PhoneTone.onPaperDim).lineLimit(2)
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(Ink.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .fixedSize(horizontal: false, vertical: true)
+        .contentShape(Rectangle())
         .pressable(quote.onTap)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(quote.label))
         .accessibilityHint(quote.hint.map { Text($0) } ?? Text(""))
         .accessibilityAddTraits(quote.onTap == nil ? [] : .isButton)
-        .frame(maxWidth: 310, alignment: .trailing)
-        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
 
@@ -213,9 +210,14 @@ public struct QuoteGlow<S: Shape>: ViewModifier {
     let shape: S
     public init(lit: Bool, shape: S) { self.lit = lit; self.shape = shape }
     public func body(content: Content) -> some View {
+        // a white glow around it, not a grey wash (phonechat.reply `LitGlow`)
         content
-            .background { shape.fill(Ink.white.opacity(lit ? 0.45 : 0)).padding(-5).allowsHitTesting(false) }
-            .overlay { shape.fill(Ink.white.opacity(lit ? 0.16 : 0)).allowsHitTesting(false) }
+            .overlay {
+                shape.stroke(Ink.white.opacity(0.9), lineWidth: 2.5).padding(-3)
+                    .shadow(color: Ink.white.opacity(0.6), radius: 8)
+                    .opacity(lit ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
             .animation(.easeOut(duration: lit ? 0.18 : 0.6), value: lit)
     }
 }
