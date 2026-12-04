@@ -36,13 +36,28 @@ class LocalFiles(
     fun fetchTarget(key: String, name: String): File = File(File(fetched, key), safe(name)).also { it.parentFile?.mkdirs() }
 
     /** Copies a picked file (a content Uri as text) into `outgoing`; null when it can't be read. Blocking. */
-    fun stage(uri: String): Staged? {
-        val p = runCatching { pick(uri) }.getOrNull() ?: return null
+    fun stage(uri: String): Staged? = peek(uri)?.let { stage(it) }
+
+    /** What a picked file is (its name and size, if known) before it is copied; null when it can't be read. */
+    fun peek(uri: String): Picked? = runCatching { pick(uri) }.getOrNull()
+
+    /** Copies [p] into `outgoing`, telling [copied] the bytes so far; null when it can't be read. Blocking. */
+    fun stage(p: Picked, copied: (Long) -> Unit = {}): Staged? {
         val dir = File(outgoing, UUID.randomUUID().toString()).also { it.mkdirs() }
         val out = File(dir, safe(p.name))
         return try {
             val input = p.open() ?: return null.also { dir.deleteRecursively() }
-            input.use { i -> out.outputStream().use { o -> i.copyTo(o) } }
+            input.use { i -> out.outputStream().use { o ->
+                val buf = ByteArray(64 * 1024)
+                var total = 0L
+                while (true) {
+                    val r = i.read(buf)
+                    if (r < 0) break
+                    o.write(buf, 0, r)
+                    total += r
+                    copied(total)
+                }
+            } }
             Staged(out.path, p.name, out.length())
         } catch (e: Exception) {
             dir.deleteRecursively()

@@ -26,6 +26,39 @@ public struct AnswerUi: Equatable, Sendable {
     public var gaps: [String] = []
     /// FERB's way out of what stopped it (APP-1165), whatever the answer's status: its buttons under the words.
     public var fix: FixShown? = nil
+    /// Each card's Undo, in the order of `above` and `below` (nil: that card has none), e3 §9f.
+    public var aboveUndo: [UndoTarget?] = []
+    public var belowUndo: [UndoTarget?] = []
+}
+
+/// What Undo on a result calls on the Mac (e3 §9f): a reminder or timer is cancelled plainly; a schedule and a kept
+/// memory are sensitive (signed, Face ID first). After it the card says what happened and has no way back.
+public enum UndoTarget: Hashable, Sendable {
+    /// `timer`: the same call, its verb "Stop" as the lab draws a timer's.
+    case reminder(String, timer: Bool = false), schedule(String), memory(String)
+
+    public var id: String {
+        switch self { case .reminder(let i, _): return "r:" + i; case .schedule(let i): return "s:" + i; case .memory(let i): return "m:" + i }
+    }
+    public var isTimer: Bool { if case .reminder(_, true) = self { return true } else { return false } }
+    public var isMemory: Bool { if case .memory = self { return true } else { return false } }
+    /// Asks for Face ID / Touch ID first.
+    public var signed: Bool { if case .reminder = self { return false } else { return true } }
+
+    public static func of(_ c: ResultCard) -> UndoTarget? {
+        switch c.kindOf {
+        case "event":
+            guard let id = c.id, !id.isEmpty else { return nil }
+            if c.kind == "reminder" || c.kind == "timer" { return .reminder(id, timer: c.kind == "timer") }
+            if c.kind == "schedule" { return .schedule(id) }
+            return nil
+        case "note":
+            guard c.state != "forgotten", let item = c.itemId, !item.isEmpty else { return nil }
+            return .memory(item)
+        default:
+            return nil
+        }
+    }
 }
 
 /// His message a fix sends again (APP-1165): the turn's own words and the quote they carried (kb APP-1146). Never its
@@ -262,7 +295,9 @@ public enum Present {
                     CardLine(title: ChatModel.fileName(f.path), detail: ChatModel.folderOf(f.path), file: true,
                              taskId: f.index != nil ? taskId : nil, index: f.index.map(Int.init))
                 },
-                statusWords: s.statusWords, gaps: gaps)
+                statusWords: s.statusWords, gaps: gaps,
+                aboveUndo: s.above.compactMap { c in shown(c, words: nil).map { _ in UndoTarget.of(c) } },
+                belowUndo: s.below.compactMap { c in shown(c, words: nil).map { _ in UndoTarget.of(c) } })
         }
     }
 
@@ -357,7 +392,8 @@ public enum Present {
         switch c.kindOf {
         case "reminder":
             return .reminder(timer: c.kind == "timer", title: c.title ?? "Scheduled reminder", words: words,
-                             due: time(c.due).map { "Due " + day($0) + ", " + clock($0) }, repeats: c.repeatRule != nil, countdown: countdown(c))
+                             due: time(c.due).map { "Due " + day($0) + ", " + clock($0) }, repeats: c.repeatRule != nil, countdown: countdown(c),
+                             at: time(c.due))
         case "event":
             let timer = c.kind == "timer"
             let symbol = timer ? "timer" : c.kind == "reminder" ? "alarm" : "calendar"
@@ -370,7 +406,7 @@ public enum Present {
             let rule = c.repeatRule.map { cap($0) + (c.watch.map { ", " + $0 } ?? "") } ?? c.watch.map(cap)
             let w = time(c.when)
             return .event(meta: meta, symbol: symbol, what: c.what ?? "", day: w.map { day($0) }, time: w.map(clock), repeats: c.repeatRule != nil,
-                          rule: rule, changes: changes, countdown: countdown(c))
+                          rule: rule, changes: changes, countdown: countdown(c), at: w)
         case "note":
             let meta = ["proposed": "Saved in my words · waits for your Keep", "corrected": "Remembered · corrected", "forgotten": "Forgotten"][c.state ?? ""] ?? "Remembered"
             return .note(meta: meta, text: c.text ?? "", forgotten: c.state == "forgotten")

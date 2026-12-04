@@ -42,7 +42,6 @@ import com.ferb.app.model.Work
 import com.ferb.app.model.WorkItem
 import com.ferb.app.ui.Host
 import com.ferb.app.ui.Main
-import com.ferb.app.ui.Message
 import com.ferb.app.ui.Sheets
 import com.ferb.core.KeyHealth
 import com.ferb.core.KeyState
@@ -447,8 +446,7 @@ class ScreenShotsTest {
         compose.setContent {
             Box(Modifier.size(Phone.frameWidth, Phone.frameHeight).testTag(PHONE)) {
                 PhoneScreen(moment, insets = PhoneInsets.Lab, glide = false, sheet = { LabAndroidChrome() }) {
-                    Message(androidx.compose.ui.res.stringResource(R.string.no_lock_title), androidx.compose.ui.res.stringResource(R.string.no_lock_text),
-                        androidx.compose.ui.res.stringResource(R.string.no_lock_open_settings), PhoneInsets.Lab) {}
+                    com.ferb.app.ui.NoScreenLock(PhoneInsets.Lab)
                 }
             }
         }

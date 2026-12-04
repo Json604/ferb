@@ -1,4 +1,5 @@
 import FerbAppModel
+import FerbCore
 import FerbDesign
 import SwiftUI
 import UIKit
@@ -52,8 +53,9 @@ struct TerminalScreensFor: View {
                 default:
                     TerminalListPage(title: L.s("terminal_title"), rows: (t.list?.sessions ?? []).map(Self.row), banner: banner,
                                      empty: L.s("terminal_empty"), note: t.list?.hookInstalled == false ? L.s("terminal_hook_off") : nil,
-                                     waiting: t.reconnecting ? L.s("terminal_reconnecting") : nil,
-                                     newTitle: L.s("terminal_new"), notice: t.notice?.text, insets: insets, spoken: Self.spoken,
+                                     waiting: t.reconnecting ? L.s("terminal_reconnecting") : (t.list == nil ? L.s("terminal_opening") : nil),
+                                     newTitle: L.s("terminal_new"), notice: t.notice?.text, opening: t.list == nil && !t.reconnecting,
+                                     insets: insets, spoken: Self.spoken,
                                      onClose: onClose,
                                      onRow: { i in if let s = t.list?.sessions[safe: i] { t.show(s.id) } },
                                      onMore: { i in closing = t.list?.sessions[safe: i]?.id },
@@ -67,8 +69,9 @@ struct TerminalScreensFor: View {
             // pale red wash that says it is at work until the Mac closed it (the redesign's phonemore.terminal.list; PHN-416)
             MotionSwitch(closing, kind: .sheet) { id in
                 let cancel = { if !closingBusy { closing = nil } }
+                // red "Close terminal" with its ✕, saying "Closing" while the Mac closes it (phonemore.terminal.list)
                 Confirm(title: L.s("terminal_close_title"), text: L.s("terminal_close_text"), act: L.s("terminal_close"), insets: insets,
-                        busy: closingBusy, close: cancel) {
+                        busy: closingBusy, working: L.s("terminal_closing"), symbol: "xmark", close: cancel) {
                     closingBusy = true
                     Task {
                         await t.closeSession(id).value
@@ -78,14 +81,14 @@ struct TerminalScreensFor: View {
                 }
                 .sensoryFeedback(.warning, trigger: id)
             }
-            // the lock came back (five idle minutes, the phone locked): while the phone's own prompt is up, the
-            // terminal's dark place says so, with the unlock as the one white pill at work and Close Terminal under it
+            // the lock came back (five idle minutes, the phone locked): the terminal's dark place says so, with the
+            // unlock as the one white pill ("Unlocking" while the phone's own prompt is up) and Close Terminal under it
             // (the redesign's phonemore.terminal.way · Locked again; the same page as Android's)
-            if t.opening && t.screen != .closed {
-                TerminalLockedPage(insets: insets, onClose: onClose).transition(.opacity)
+            if t.lockedAgain && t.screen != .closed {
+                TerminalLockedPage(insets: insets, unlocking: t.opening, onUnlock: { t.unlockAgain() }, onClose: onClose).transition(.opacity)
             }
         }
-        .animation(KitMotion.quick, value: t.opening && t.screen != .closed)
+        .animation(KitMotion.quick, value: t.lockedAgain && t.screen != .closed)
     }
 
     /// What a screen reader says for the marks without words: the catalog's, under Android's names (PHN-416).
@@ -200,7 +203,7 @@ private struct TerminalSessionView: View {
         let s = t.session
         TerminalPage(title: s?.title ?? "", place: s?.shortCwd ?? "", size: s.map { "\($0.cols)×\($0.rows)" } ?? "",
                      status: t.reconnecting ? L.s("terminal_reconnecting") : nil,
-                     connected: t.connected, fit: Self.fitWords(s?.fit ?? .auto), keys: keys, notice: t.notice?.text,
+                     connected: t.connected, fit: Self.fitWords(s?.fit ?? .auto), fitting: t.fitting, keys: keys, notice: t.notice?.text,
                      lost: t.inputLost ? L.s("terminal_input_lost") : nil, insets: insets,
                      showsDraft: t.draftOpen, menu: TerminalMenu(scrollEnd: L.s("terminal_scroll_end"), close: L.s("terminal_close")),
                      menuOpen: more, spoken: TerminalScreensFor.spoken,
@@ -318,30 +321,40 @@ private extension Array {
 }
 
 
-/// Terminal locked again (the redesign's phonemore.terminal.way): the terminal's own dark place, the lock, what happened,
-/// the unlock as the one white pill (at work while the phone's own prompt is up) and Close Terminal under it.
+/// Terminal locked again (the redesign's phonemore.terminal.way, Locked again): the terminal's dark page with its title
+/// and ×, the lock, what happened, the unlock as the one white pill with the phone's own mark ("Unlocking" while the
+/// phone's prompt is up) and Close Terminal on colour under it.
 struct TerminalLockedPage: View {
     let insets: PhoneInsets
+    var bio: Biometry = .current
+    var unlocking = false
+    var onUnlock: () -> Void = {}
     let onClose: () -> Void
 
     var body: some View {
-        ZStack {
-            Color.black
+        VStack(spacing: 0) {
+            DarkHead(L.s("terminal_title"), onClose: onClose)
+            Spacer()
             VStack(spacing: 10) {
-                Image(systemName: "lock.fill").font(.system(size: 22)).foregroundStyle(.white.opacity(0.8))
+                Image(systemName: "lock.fill").font(.system(size: 26, weight: .medium)).foregroundStyle(.white.opacity(0.7)).padding(.bottom, 6)
                 Text(L.s("terminal_locked_title")).phone(.heading, .white).accessibilityAddTraits(.isHeader)
-                Text(L.bio("terminal_locked_text")).phone(.body, PhoneTone.onFerbDim).fixedSize(horizontal: false, vertical: true)
+                Text(L.bio("terminal_locked_text")).phone(.body, .white.opacity(0.65)).fixedSize(horizontal: false, vertical: true)
             }
             .multilineTextAlignment(.center)
-            .padding(.horizontal, 32)
+            .padding(.horizontal, 36)
+            Spacer()
             VStack(spacing: 8) {
-                PhonePill(L.bio("terminal_unlock"), look: .white, phase: .working(L.bio("terminal_unlock")))
-                PhonePill(L.s("terminal_leave"), look: .grey, action: onClose).environment(\.onFerb, true)
+                // "Unlocking" while the phone's own prompt is up
+                PhonePill(L.bio("terminal_unlock"), symbol: bioSymbol(bio), look: .white,
+                          phase: unlocking ? .working(L.s("terminal_unlocking")) : .idle, height: 50, action: unlocking ? nil : onUnlock)
+                    .accessibilityIdentifier("terminal-unlock")
+                PhonePill(L.s("terminal_leave"), look: .onColour, height: 48, action: onClose)
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, insets.bottom + 8)
-            .frame(maxHeight: .infinity, alignment: .bottom)
+            .padding(.horizontal, 20).padding(.bottom, 12)
         }
+        .padding(.top, insets.top).padding(.bottom, insets.bottom)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black)
         .ignoresSafeArea()
         .accessibilityIdentifier("terminal-locked")
     }

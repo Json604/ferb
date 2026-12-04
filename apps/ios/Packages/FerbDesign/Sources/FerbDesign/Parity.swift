@@ -52,8 +52,9 @@ public func richText(_ blocks: [RichBlock], _ look: RichLook, tail: [(String, Bo
             // inline code keeps its monospaced face and no fill behind it (APP-1181); a fenced block keeps its own
             if r.strike { p.strikethroughStyle = .single }
             if let link = r.link, let url = URL(string: link) {
+                // links in the words' own ink, underlined (phonechat.ferb, FerbMessage; APP-1192, IC-G12)
                 p.link = url
-                p.foregroundColor = look.link
+                p.foregroundColor = color ?? look.ink
                 p.underlineStyle = .single
             }
             a += p
@@ -73,7 +74,8 @@ public func richText(_ blocks: [RichBlock], _ look: RichLook, tail: [(String, Bo
         switch b {
         case .paragraph(let r): out += runs(r, size: look.size)
         case .heading(let level, let r):
-            out += runs(r, size: look.size * (level == 1 ? 17 / 12 : level == 2 ? 15 / 12 : 13 / 12), bold: true)
+            // the first level at a card's headline size, the others strong (phonechat.ferb, RichHeading)
+            out += runs(r, size: level == 1 ? look.size * PhoneInk.heading.size / PhoneInk.body.size : look.size, bold: true)
         case .item(let marker, let level, let r):
             out += plain(String(repeating: "    ", count: level) + marker + "  ", size: look.size, color: look.dim)
             out += runs(r, size: look.size)
@@ -174,13 +176,30 @@ public struct RichWords: View {
         let shown = fold == .none || (fold == .answer && viewport <= 0) ? nil
             : FoldRule.lines(fold, total: Int((RichMeasure.height(text, size: look.size, width: width) / lineHeight).rounded()), lineHeight: lineHeight, viewport: viewport)
         VStack(alignment: .leading, spacing: 6) {
-            Text(text).lineSpacing(2).lineLimit(shown != nil && !open ? shown : nil)
+            let folded = shown != nil && !open
+            Text(text).lineSpacing(2).lineLimit(folded ? shown : nil)
                 .textSelection(.enabled)
-            if shown != nil, !open, let whenFolded { Text(whenFolded).lineSpacing(2) }
+                // the folded words fade out over their last lines (phonechat.ferb, FoldedText)
+                .mask {
+                    VStack(spacing: 0) {
+                        Rectangle()
+                        LinearGradient(colors: [.black, .black.opacity(folded && whenFolded == nil ? 0 : 1)], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 40)
+                    }
+                }
+            if folded, let whenFolded { Text(whenFolded).lineSpacing(2) }
             if shown != nil {
-                Button { opened.toggle() } label: {
-                    Text(open ? less : more).font(.system(size: look.size - 1, weight: .semibold)).foregroundStyle(look.link)
-                        .padding(.vertical, 6)
+                // "Show all" in the words' own ink with its chevron, which turns as it opens (FoldedText)
+                Button { withAnimation(KitMotion.move) { opened.toggle() } } label: {
+                    HStack(spacing: 5) {
+                        Text(open ? less : more)
+                        Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
+                            .rotationEffect(.degrees(open ? 180 : 0))
+                    }
+                    .font(PhoneInk.label.font)
+                    .foregroundStyle(look.ink)
+                    .frame(minHeight: 32)
+                    .contentShape(Rectangle().inset(by: -6))
                 }.buttonStyle(.plain)
             }
         }
@@ -244,7 +263,7 @@ public struct SitesChip: View {
     public var body: some View {
         if let first = sites.first {
             HStack(spacing: 7) {
-                Image(systemName: "globe").font(.system(size: 14, weight: .medium)).foregroundStyle(PhoneTone.onFerbDim)
+                Favicon(first, size: 18)
                 Text(first).font(.system(size: 14, weight: .medium)).underline().foregroundStyle(.white).lineLimit(1)
                 if sites.count > 1 {
                     Text("+\(sites.count - 1)").font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
@@ -293,8 +312,8 @@ public struct ScheduleShown: Equatable, Sendable {
 
 /// One result card's words, as the app read them from the card (FERB.app's views by `type`).
 public enum ResultShown: Equatable, Sendable {
-    case reminder(timer: Bool, title: String, words: String?, due: String?, repeats: Bool, countdown: CountdownShown?)
-    case event(meta: String, symbol: String, what: String, day: String?, time: String?, repeats: Bool, rule: String?, changes: [String], countdown: CountdownShown?)
+    case reminder(timer: Bool, title: String, words: String?, due: String?, repeats: Bool, countdown: CountdownShown?, at: Date? = nil)
+    case event(meta: String, symbol: String, what: String, day: String?, time: String?, repeats: Bool, rule: String?, changes: [String], countdown: CountdownShown?, at: Date? = nil)
     case note(meta: String, text: String, forgotten: Bool)
     case payment(title: String, site: String?, savedCard: String?, amount: String?)
     case send(initials: String, title: String, verb: String, symbol: String, account: String?)
@@ -323,39 +342,88 @@ public struct ResultCardView: View {
         }
     }
 
+    /// The redesign's re.phone.results (APP-1192, IC-G9): each result drawn as the thing it is, in its slip: a reminder by
+    /// its hour, a timer by the Clock app's orange ring, an event by its calendar day with "Was:" struck through and
+    /// "Now:", the schedules with when each runs next, a payment as a receipt (the card by its saved name only,
+    /// ORCH-321), a forgotten memory struck through. Verbs and Undo wait on the Mac's calls (IC-G10).
     private var regular: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             switch card {
             case .secret:
                 EmptyView()
-            case let .reminder(timer, title, words, due, repeats, countdown):
-                meta(timer ? "timer" : "alarm", timer ? "Timer" : "Reminder", timer: timer)
-                Text(title).phone(.heading, ink.primary).fixedSize(horizontal: false, vertical: true)
-                if let words { Text(words).phone(.body, ink.primary).lineSpacing(2) }
-                chips { if let due { chip("clock", due) }; if repeats { repeatsBadge } }
-                if let countdown, live { countdownView(countdown) }
-            case let .event(m, symbol, what, day, time, repeats, rule, changes, countdown):
-                meta(symbol, m)
-                Text(what).phone(.heading, ink.primary).fixedSize(horizontal: false, vertical: true)
-                ForEach(changes, id: \.self) { Text($0).phone(.note, ink.secondary).lineLimit(3) }
-                chips { if let day { chip("calendar", day) }; if let time { chip("clock", time) }; if repeats { repeatsBadge } }
-                if let rule { Text(rule).phone(.note, ink.secondary) }
-                if let countdown, live { countdownView(countdown) }
-            case let .note(m, text, forgotten):
-                meta("brain", m)
-                Text(text).phone(.body, forgotten ? ink.secondary : ink.primary).strikethrough(forgotten).lineSpacing(2)
-            case let .payment(title, site, savedCard, amount):
-                HStack(spacing: 12) {
-                    Image(systemName: "creditcard.fill").font(.system(size: 18)).foregroundStyle(ink.primary).frame(width: 44, height: 44)
-                        .background(ink.fill, in: PhoneRadius.shape(PhoneRadius.chip))
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(title).phone(.strong, ink.primary).lineLimit(2)
-                        chips { chip("checkmark.seal", "You approved"); if let site { chip("globe", site) }; if let savedCard { chip("creditcard", savedCard) } }
+            case let .reminder(timer, title, words, due, repeats, countdown, at):
+                if timer {
+                    timerThing(title, countdown: countdown, at: at)
+                } else {
+                    HStack(alignment: .center, spacing: 14) {
+                        if let hour = (at ?? countdown?.at).map(Self.hour) {
+                            Text(hour).font(.system(size: 30, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(ink.primary)
+                                .lineLimit(1).minimumScaleFactor(0.6)
+                                .frame(width: 84, height: 52).background(tile, in: PhoneRadius.shape(PhoneRadius.chip))
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(title).phone(.heading, ink.primary).fixedSize(horizontal: false, vertical: true)
+                            if let due { Text(due + (repeats ? " · Repeats" : "")).phone(.note, ink.secondary).fixedSize(horizontal: false, vertical: true) }
+                        }
                     }
-                    Spacer(minLength: 8)
-                    Text(amount ?? "Amount not read").font(.system(size: amount == nil ? 14 : 22, weight: .semibold, design: amount == nil ? .default : .rounded))
-                        .foregroundStyle(amount == nil ? ink.secondary : ink.primary).lineLimit(1).monospacedDigit()
+                    if let words { Text(words).phone(.body, ink.primary).lineSpacing(2) }
+                    if let countdown, live { countdownView(countdown) }
                 }
+            case let .event(m, symbol, what, day, time, repeats, rule, changes, countdown, at):
+                if symbol == "timer" {
+                    timerThing(what, countdown: countdown, at: at)
+                } else {
+                    HStack(spacing: 14) {
+                        if let at { DayTile(day: Self.weekday(at), date: Self.date(at)) }
+                        VStack(alignment: .leading, spacing: 2) {
+                            if at == nil { meta(symbol, m) }
+                            Text(what).phone(.heading, ink.primary).fixedSize(horizontal: false, vertical: true)
+                            if let when = [day, time].compactMap({ $0 }).joined(separator: " at ").nilIfEmpty {
+                                Text(when).phone(.note, ink.secondary)
+                            }
+                            if let rule { Text(rule).phone(.note, ink.secondary) }
+                        }
+                    }
+                    if !changes.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(changes, id: \.self) { line in
+                                if let colon = line.range(of: ": "), line.hasPrefix("Was") || line.hasPrefix("Instructions were") {
+                                    (Text(line[..<colon.upperBound]).fontWeight(.semibold).foregroundColor(ink.secondary)
+                                        + Text(line[colon.upperBound...]).foregroundColor(ink.secondary).strikethrough())
+                                        .lineLimit(3)
+                                } else if let colon = line.range(of: ": ") {
+                                    (Text(line[..<colon.upperBound]).fontWeight(.semibold).foregroundColor(ink.primary)
+                                        + Text(line[colon.upperBound...]).foregroundColor(ink.primary))
+                                        .lineLimit(3)
+                                } else {
+                                    Text(line).foregroundColor(ink.secondary).lineLimit(3)
+                                }
+                            }
+                        }
+                        .font(PhoneInk.note.font)
+                    }
+                    if let countdown, live { countdownView(countdown) }
+                }
+            case let .note(m, text, forgotten):
+                Text(m).phone(.caption, ink.secondary)
+                Text(text).phone(.strong, forgotten ? ink.secondary : ink.primary).strikethrough(forgotten, color: ink.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            case let .payment(title, site, savedCard, amount):
+                HStack(alignment: .firstTextBaseline) {
+                    Text(amount ?? "Amount not read").font(.system(size: amount == nil ? 17 : 34, weight: .semibold, design: .rounded))
+                        .monospacedDigit().foregroundStyle(amount == nil ? ink.secondary : ink.primary).lineLimit(1).minimumScaleFactor(0.6)
+                    Spacer()
+                    Text("Paid").phone(.caption, Lamp.green)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    receiptLine("To", title)
+                    if let site { receiptLine("On", site) }
+                    if let savedCard { receiptLine("Card", savedCard) }
+                    receiptLine("Asked", "You approved")
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(tile, in: PhoneRadius.shape(PhoneRadius.chip))
             case let .send(initials, title, verb, symbol, account):
                 HStack(alignment: .top, spacing: 12) {
                     Text(initials).phone(.label, ink.primary).frame(width: 44, height: 44).background(ink.fill, in: Circle())
@@ -366,12 +434,24 @@ public struct ResultCardView: View {
                     }
                 }
             case let .schedules(m, rows):
-                meta("calendar", m)
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(r.name).phone(.strong, ink.primary)
-                        Text(r.rule).phone(.note, ink.secondary)
-                        chips { if let s = r.state { chip(nil, s) }; if let d = r.day { chip("calendar", d) }; if let t = r.time { chip("clock", t) } }
+                Text(m).phone(.caption, ink.secondary)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { index, r in
+                        if index > 0 { Rectangle().fill(ink.primary.opacity(0.1)).frame(height: 1) }
+                        HStack(alignment: .center, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(r.name).phone(.strong, ink.primary)
+                                Text(r.rule + (r.state.map { " · " + $0 } ?? "")).phone(.note, ink.secondary)
+                            }
+                            Spacer(minLength: 8)
+                            if let next = [r.day, r.time].compactMap({ $0 }).joined(separator: " ").nilIfEmpty {
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    Text("Next").phone(.caption, ink.secondary)
+                                    Text(next).phone(.caption, ink.primary).monospacedDigit()
+                                }
+                            }
+                        }
+                        .padding(.vertical, 10)
                     }
                 }
             }
@@ -382,6 +462,55 @@ public struct ResultCardView: View {
         .background(inSlip ? AnyShapeStyle(PhoneTone.ferbFill.opacity(0.6)) : AnyShapeStyle(onFerb ? surface : ink.card),
                     in: PhoneRadius.shape(inSlip ? PhoneRadius.chip : PhoneRadius.card))
         .accessibilityElement(children: .combine)
+    }
+
+    /// The tile a thing's face sits on: FERB's fill on its dark surface, the card's fill on the white card.
+    private var tile: AnyShapeStyle { onFerb || inSlip ? AnyShapeStyle(PhoneTone.ferbFill) : AnyShapeStyle(ink.fill) }
+
+    /// The redesign's `TimerThing`: the Clock app's orange ring with steady digits, "Done" in the full ring once due
+    /// (APP-762, APP-763). The ring drains only when the timer's length is known (waiting on the Mac's card, IC-G9).
+    private func timerThing(_ name: String, countdown: CountdownShown?, at: Date?) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            let now = clock ?? ctx.date
+            let end = countdown?.at ?? at
+            let done = end.map { $0 <= now } ?? false
+            HStack(spacing: 16) {
+                ZStack {
+                    Circle().stroke(Lamps.orange.opacity(0.25), lineWidth: 4)
+                    Circle().stroke(Lamps.orange, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                    Text(done ? "Done" : end.map { Self.left($0, now: now) } ?? "")
+                        .font(.system(size: done ? 15 : 17, weight: .semibold, design: .rounded)).monospacedDigit()
+                        .foregroundStyle(done ? Lamps.orange : ink.primary)
+                }
+                .frame(width: 64, height: 64)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).phone(.heading, ink.primary).fixedSize(horizontal: false, vertical: true)
+                    if let end { Text((done ? "Done at " : "Rings at ") + Self.clockWords(end)).phone(.note, ink.secondary) }
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private func receiptLine(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(label).phone(.caption, ink.secondary).frame(width: 52, alignment: .leading)
+            Text(value).phone(.note, ink.primary)
+        }
+    }
+
+    static func hour(_ d: Date) -> String {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+        let h = (c.hour ?? 0) % 12
+        return String(format: "%d:%02d", h == 0 ? 12 : h, c.minute ?? 0)
+    }
+    static func weekday(_ d: Date) -> String { d.formatted(.dateTime.weekday(.abbreviated)).uppercased() }
+    static func date(_ d: Date) -> String { String(Calendar.current.component(.day, from: d)) }
+    static func clockWords(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
+    /// "3:12" (minutes and seconds) under an hour, "1:05:00" past it.
+    static func left(_ end: Date, now: Date) -> String {
+        let s = max(0, Int(end.timeIntervalSince(now).rounded(.up)))
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
     }
 
     private func meta(_ symbol: String, _ text: String, timer: Bool = false) -> some View {
@@ -536,11 +665,15 @@ public struct TaskShortView: View {
     var stopped: Bool
     var words: StopWords
     var watchTitle: String
+    /// The open question's words while the task asks him (its sheet's title is then "FERB has a question").
+    var question: String?
     /// Stop asks first, in the sheet itself (phonemore.sheet.task): "Stop this task?" with Keep going beside it.
     @State private var asking: Bool
     public init(task: WorkTask, empty: String?, onWatch: (() -> Void)?, onStop: (() -> Void)?, shield: @escaping (AnyView) -> AnyView = { $0 },
                 stopping: Bool = false, stopped: Bool = false, asking: Bool = false, done: Int? = nil, total: Int? = nil,
-                count: @escaping (Int, Int) -> String = { "\($0) of \($1)" }, words: StopWords = StopWords(), watchTitle: String = "Watch live") {
+                count: @escaping (Int, Int) -> String = { "\($0) of \($1)" }, words: StopWords = StopWords(), watchTitle: String = "Watch live",
+                question: String? = nil) {
+        self.question = question
         self.task = task; self.empty = empty; self.onWatch = onWatch; self.onStop = onStop; self.shield = shield
         self.stopping = stopping; self.stopped = stopped; self.done = done; self.total = total; self.count = count
         self.words = words; self.watchTitle = watchTitle
@@ -553,23 +686,38 @@ public struct TaskShortView: View {
                 if let p = task.picture {
                     shield(AnyView(Image(uiImage: p).resizable().scaledToFit()))
                         .clipShape(PhoneRadius.shape(PhoneRadius.inner - 6)).padding(6)
+                        .opacity(stopped ? 0.5 : 1)
                 } else if let empty {
                     Text(empty).phone(.note, PhoneTone.onPaperDim).multilineTextAlignment(.center).padding(.horizontal, 24)
+                } else if !stopped {
+                    // before the first picture: a calm line and the spinner where the picture will be (phonemore.sheet.task)
+                    PaperLoader(words.firstPicture)
                 }
             }
             .aspectRatio(16 / 10, contentMode: .fit)
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 7) {
-                    Text(task.line).phone(task.waiting ? .note : .body, task.waiting ? PhoneTone.amberOnPaper : .black)
-                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                    if !task.waiting && !task.paused && !task.line.isEmpty { Spin(size: 12, color: .black) }
+                if stopped {
+                    Text(words.stoppedLine).phone(.body, .black)
+                    Text(words.stoppedNote).phone(.note, PhoneTone.onPaperDim).fixedSize(horizontal: false, vertical: true)
+                } else if stopping {
+                    HStack(spacing: 7) { Text(words.stoppingLine).phone(.body, .black); Spin(size: 12, color: .black) }
+                } else if task.waiting {
+                    // it asks him: the question in strong black, then where to answer it, in amber
+                    if let question, !question.isEmpty {
+                        Text(question).phone(.strong, .black).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text(words.waitingAnswer).phone(.note, PhoneTone.amberOnPaper).fixedSize(horizontal: false, vertical: true)
+                } else if !task.line.isEmpty {
+                    HStack(spacing: 7) {
+                        Text(task.line).phone(.body, .black).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        if !task.paused { Spin(size: 12, color: .black) }
+                    }
                 }
                 if let done, let total, total > 1 {
                     HStack(spacing: 10) {
-                        PhoneTrack(step: done + 1, of: total, ink: .black, running: task.paused || task.waiting ? PhoneTone.paperLine : PhoneTone.amber,
-                                   faint: PhoneTone.paperLine)
-                            .frame(width: 60)
-                        Text(count(done, total)).phone(.caption, PhoneTone.onPaperDim).monospacedDigit()
+                        PaperStepTrack(states: PaperStepTrack.states(done: done, total: total, stopped: stopped)).frame(width: 60)
+                        Text(stopped ? words.doneCount(done, total) : count(min(done + 1, total), total))
+                            .phone(.caption, PhoneTone.onPaperDim).monospacedDigit()
                     }
                 }
             }
@@ -607,9 +755,19 @@ public struct TaskShortView: View {
 /// slip_stopped, live_stop).
 public struct StopWords: Sendable {
     public var stop: String, ask: String, keep: String, yes: String, stopping: String, stopped: String
+    /// The short view's lines (phonemore.sheet.task): while it stops, once it stopped, before the first picture, while it
+    /// asks him, and the stopped count.
+    public var stoppingLine: String, stoppedLine: String, stoppedNote: String, firstPicture: String, waitingAnswer: String
+    public var doneCount: @Sendable (Int, Int) -> String
     public init(stop: String = "Stop", ask: String = "Stop this task? What FERB found so far stays in the chat.", keep: String = "Keep going",
-                yes: String = "Stop task", stopping: String = "Stopping", stopped: String = "Stopped") {
+                yes: String = "Stop task", stopping: String = "Stopping", stopped: String = "Stopped",
+                stoppingLine: String = "Stopping on your Mac", stoppedLine: String = "Stopped.",
+                stoppedNote: String = "What FERB found so far stays in the chat.", firstPicture: String = "Waiting for the first picture…",
+                waitingAnswer: String = "Waiting for your answer in the chat",
+                doneCount: @escaping @Sendable (Int, Int) -> String = { "\($0) of \($1) done" }) {
         self.stop = stop; self.ask = ask; self.keep = keep; self.yes = yes; self.stopping = stopping; self.stopped = stopped
+        self.stoppingLine = stoppingLine; self.stoppedLine = stoppedLine; self.stoppedNote = stoppedNote; self.firstPicture = firstPicture
+        self.waitingAnswer = waitingAnswer; self.doneCount = doneCount
     }
 }
 
@@ -846,44 +1004,164 @@ public struct RichBlocksView: View {
     }
 
     public var body: some View {
-        if !blocks.contains(where: { if case .table = $0 { return true } else { return false } }) {
+        if !blocks.contains(where: Self.isBlockView) {
             // kept per message (RichTextCache): a body run again, or a row scrolling back in, builds nothing (kb PHN-716)
             RichWords(RichTextCache.text(key, blocks, look, tail: tail), look: look, key: key, fold: fold, more: more, less: less,
                       whenFolded: tail.isEmpty ? nil : RichTextCache.text(key + ":tail", [], look, tail: tail), width: width)
         } else {
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(Array(segments.enumerated()), id: \.offset) { i, seg in
-                    switch seg {
-                    case .words(let bs): Text(RichTextCache.text("\(key):\(i)", bs, look, tail: i == segments.count - 1 ? tail : [])).lineSpacing(2).textSelection(.enabled)
-                    case .table(let header, let rows): grid(header, rows)
+            // a list, code or a table is its own block (phonechat.ferb: RichList's hanging indent, RichCode's well,
+            // RichTable's grid; APP-1192, IC-G12); the words between stay one selectable text each
+            RichFold(height: RichMeasure.height(RichTextCache.text(key, blocks, look, tail: tail), size: look.size, width: width),
+                     look: look, fold: fold, more: more, less: less) {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(segments.enumerated()), id: \.offset) { i, seg in
+                        switch seg {
+                        case .words(let bs):
+                            Text(RichTextCache.text("\(key):\(i)", bs, look, tail: i == segments.count - 1 ? tail : [])).lineSpacing(2)
+                                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        case .list(let items): list(items)
+                        case .code(let text, let language): code(text, language)
+                        case .table(let header, let rows): grid(header, rows)
+                        }
+                    }
+                    if case .words = segments.last {} else if !tail.isEmpty {
+                        Text(RichTextCache.text("\(key):tail", [], look, tail: tail)).lineSpacing(2)
                     }
                 }
             }
         }
     }
 
-    private enum Segment { case words([RichBlock]), table([[RichRun]], [[[RichRun]]]) }
+    private static func isBlockView(_ b: RichBlock) -> Bool {
+        switch b {
+        case .table, .item, .code: return true
+        default: return false
+        }
+    }
+
+    private enum Segment {
+        case words([RichBlock]), list([(String, Int, [RichRun])]), code(String, String), table([[RichRun]], [[[RichRun]]])
+    }
 
     private var segments: [Segment] {
-        var out: [Segment] = [], run: [RichBlock] = []
-        for b in blocks {
-            if case .table(let h, let r) = b { if !run.isEmpty { out.append(.words(run)); run = [] }; out.append(.table(h, r)) } else { run.append(b) }
+        var out: [Segment] = [], run: [RichBlock] = [], items: [(String, Int, [RichRun])] = []
+        func flush() {
+            if !run.isEmpty { out.append(.words(run)); run = [] }
+            if !items.isEmpty { out.append(.list(items)); items = [] }
         }
-        if !run.isEmpty { out.append(.words(run)) }
+        for b in blocks {
+            switch b {
+            case let .item(marker, level, r):
+                if !run.isEmpty { out.append(.words(run)); run = [] }
+                items.append((marker, level, r))
+            case let .table(h, r): flush(); out.append(.table(h, r))
+            case let .code(t, l): flush(); out.append(.code(t, l))
+            default:
+                if !items.isEmpty { out.append(.list(items)); items = [] }
+                run.append(b)
+            }
+        }
+        flush()
         return out
     }
 
+    /// RichList: the markers in the dim ink, each item's wrapped lines hanging under its first word.
+    private func list(_ items: [(String, Int, [RichRun])]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(item.0).font(.system(size: look.size)).foregroundStyle(look.dim).monospacedDigit()
+                        .frame(minWidth: 12, alignment: .leading)
+                    Text(richText([.paragraph(item.2)], look)).lineSpacing(2).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.leading, CGFloat(item.1) * 20)
+            }
+        }
+    }
+
+    /// RichCode: monospaced on a darker well, its language in a caption.
+    private func code(_ text: String, _ language: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !language.isEmpty { Text(language).phone(.caption, look.dim) }
+            Text(text).font(.system(size: look.size - 2, design: .monospaced)).foregroundStyle(look.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(look.ink.opacity(0.08), in: PhoneRadius.shape(PhoneRadius.chip))
+    }
+
+    /// RichTable: the header in the dim ink, hairlines between rows, figures to the right; wider than its place, it
+    /// scrolls sideways (at most 12 columns and 200 rows reach here).
     private func grid(_ header: [[RichRun]], _ rows: [[[RichRun]]]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
-                ForEach(Array(([header] + rows).enumerated()), id: \.offset) { r, row in
+        let cellLook = RichLook(size: look.size - 2, ink: look.ink, dim: look.dim, link: look.link, codeFill: look.codeFill)
+        let headLook = RichLook(size: PhoneInk.caption.size, ink: look.dim, dim: look.dim, link: look.link, codeFill: look.codeFill)
+        return ScrollView(.horizontal, showsIndicators: false) {
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 7) {
+                GridRow {
+                    ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
+                        Text(richText([.paragraph(cell)], headLook)).fontWeight(.medium).frame(maxWidth: 220, alignment: .leading)
+                    }
+                }
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    Rectangle().fill(look.ink.opacity(0.12)).frame(height: 1).gridCellUnsizedAxes(.horizontal)
                     GridRow {
-                        ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                            Text(richText([.paragraph(cell)], RichLook(size: look.size - 1, ink: look.ink, dim: look.dim, link: look.link, codeFill: look.codeFill)))
-                                .fontWeight(r == 0 ? .semibold : .regular).frame(minWidth: 64, maxWidth: 220, alignment: .leading)
+                        ForEach(Array(row.enumerated()), id: \.offset) { index, cell in
+                            Text(richText([.paragraph(cell)], cellLook)).monospacedDigit().frame(maxWidth: 220, alignment: index == 0 ? .leading : .trailing)
+                                .gridColumnAlignment(index == 0 ? .leading : .trailing)
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Blocks folded by height as `RichWords` folds its words (FERB.app's CollapsePolicy on the whole message's lines), with
+/// the same fade and "Show all".
+struct RichFold<Content: View>: View {
+    let height: CGFloat
+    let look: RichLook
+    var fold: Fold
+    var more: String, less: String
+    @ViewBuilder var content: Content
+    @Environment(\.chatViewport) private var viewport
+    @Environment(\.foldsOpen) private var foldsOpen
+    @State private var opened = false
+
+    init(height: CGFloat, look: RichLook, fold: Fold, more: String, less: String, @ViewBuilder content: () -> Content) {
+        self.height = height; self.look = look; self.fold = fold; self.more = more; self.less = less; self.content = content()
+    }
+
+    var body: some View {
+        let lineHeight = UIFont.systemFont(ofSize: look.size).lineHeight + 2
+        let shown = fold == .none || (fold == .answer && viewport <= 0) ? nil
+            : FoldRule.lines(fold, total: Int((height / lineHeight).rounded()), lineHeight: lineHeight, viewport: viewport)
+        let open = opened || foldsOpen
+        let folded = shown != nil && !open
+        VStack(alignment: .leading, spacing: 6) {
+            content
+                .frame(maxHeight: folded ? CGFloat(shown ?? 0) * lineHeight : nil, alignment: .top)
+                .clipped()
+                .mask {
+                    VStack(spacing: 0) {
+                        Rectangle()
+                        LinearGradient(colors: [.black, .black.opacity(folded ? 0 : 1)], startPoint: .top, endPoint: .bottom).frame(height: 40)
+                    }
+                }
+            if shown != nil {
+                Button { withAnimation(KitMotion.move) { opened.toggle() } } label: {
+                    HStack(spacing: 5) {
+                        Text(open ? less : more)
+                        Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold)).rotationEffect(.degrees(open ? 180 : 0))
+                    }
+                    .font(PhoneInk.label.font)
+                    .foregroundStyle(look.ink)
+                    .frame(minHeight: 32)
+                    .contentShape(Rectangle().inset(by: -6))
+                }.buttonStyle(.plain)
             }
         }
     }
@@ -917,4 +1195,9 @@ public enum RichTextCache {
         lock.unlock()
         return made
     }
+}
+
+extension String {
+    /// nil for "", the string otherwise.
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }

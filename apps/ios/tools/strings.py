@@ -84,6 +84,8 @@ IOS = {
     # kb PHN-765 on iOS: notifications off is the one thing he changes (no channels, Stay connected or battery setting)
     "cant_notify_off": "Notifications are off for FERB on this iPhone, so its questions can't reach you outside the app.",
     "cant_notify_open_settings": "Open Settings",
+    # iOS's Settings is the app's name (the lab's phone.scan, phone.gates: "Open Settings")
+    "no_lock_open_settings": "Open Settings",
     # Terminal's row on the Mac tab: the phone's own unlock kind (T-1367)
     "terminal_row_detail": "Opening it asks for %@",
     # Terminal locked again (the redesign's phonemore.terminal.way): the phone's own kind
@@ -114,6 +116,21 @@ DROP = {
 # Only iOS: what replaces Stay connected, the phone's own kind of lock, Info.plist-free words the app needs.
 NEW = {
     "bio_face": "Face ID",
+    # the slip's trail (the lab's re.phone.request "The trail"; the counts in digits)
+    "trail_title": "How it went",
+    "trail_chosen": "Chosen.",
+    "trail_line": "%1$@, %2$@. Tap a site to open the page FERB used.",
+    "trail_sites_one": "%@ site",
+    "trail_sites": "%@ sites",
+    "trail_steps_one": "%@ step",
+    "trail_steps": "%@ steps",
+    "trail_loading": "Getting it from your Mac…",
+    # Undo on a result (the lab's re.phone.results and re.phone.memory)
+    "undo": "Undo",
+    "undo_removed": "Removed",
+    "undo_not_kept": "Not kept",
+    "undo_stop": "Stop",
+    "undo_stopped": "Stopped",
     "bio_touch": "Touch ID",
     "bio_optic": "Optic ID",
     "bio_passcode": "your passcode",
@@ -130,8 +147,6 @@ NEW = {
     "profile_lock": "%@ to open",
     "pick_photos": "Photos",
     "pick_files": "Files",
-    # only the iPhone signs in with the system's own Sign in with Apple (kb PHN-841): no browser then
-    "signin_finishing_apple": "Finishing sign-in with Apple…",
     # the notifications sheet's Continue while iOS asks (the redesign's phonemore.sheet.notifications, APP-1192)
     "sheet_asking_ios": "Asking iOS",
 }
@@ -189,8 +204,18 @@ def catalog():
         strings[name] = {"extractionState": "manual",
                          "localizations": {"en": {"stringUnit": {"state": "translated", "value": words[name]}}}}
     for name in sorted(plurals):
+        forms = plurals[name]
+        if not any("%" in t for t in forms.values()):
+            # a plural that never says the number (Xcode refuses a plural variation without it): two plain strings,
+            # <name> (other) and <name>_one, which L.pluralWords picks between
+            for key, q in ((name, "other"), (name + "_one", "one")):
+                if key in strings or key in words:
+                    sys.exit(f"strings.py: {key} clashes with a string")
+                strings[key] = {"extractionState": "manual",
+                                "localizations": {"en": {"stringUnit": {"state": "translated", "value": forms.get(q, forms["other"])}}}}
+            continue
         strings[name] = {"extractionState": "manual", "localizations": {"en": {"variations": {"plural": {
-            q: {"stringUnit": {"state": "translated", "value": t}} for q, t in sorted(plurals[name].items())}}}}}
+            q: {"stringUnit": {"state": "translated", "value": t}} for q, t in sorted(forms.items())}}}}}
     strings = dict(sorted(strings.items()))
     return json.dumps({"sourceLanguage": "en", "strings": strings, "version": "1.0"}, indent=2, ensure_ascii=False) + "\n"
 

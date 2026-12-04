@@ -108,10 +108,10 @@ public extension View {
     }
 }
 
-// MARK: Touch (not from the lab: it draws no touch; DESIGN.md "Motion": a press sinks to 0.97)
+// MARK: Touch (the lab's PhonePress: a press sinks to 0.97 and 85 % on its own press spring)
 
-/// A press that sinks to 0.97 and 85 % (Theme.swift FerbButton's numbers) on PairIt's springs: quick at touch-down,
-/// settling at release (FerbMotion.pressDown, .pressUp; kb PHN-624). Under Reduce Motion it only dims.
+/// A press that sinks to 0.97 and 85 % on the lab's press spring (FerbKit Motion.press, tokens.json `motion.press`:
+/// 0.16 s, no bounce), down and back alike (kb APP-1192 over PHN-620). Under Reduce Motion it only dims.
 public struct PressStyle: ButtonStyle {
     public init() {}
     public func makeBody(configuration: Configuration) -> some View {
@@ -128,7 +128,7 @@ private struct PressLook<Label: View>: View {
             .contentShape(Rectangle())
             .scaleEffect(pressed && !reduce ? FerbMotion.pressScale : 1)
             .opacity(pressed ? FerbMotion.pressAlpha : 1)
-            .animation((pressed ? FerbMotion.pressDown : FerbMotion.pressUp).animation, value: pressed)
+            .animation(FerbMotion.press, value: pressed)
     }
 }
 
@@ -779,7 +779,10 @@ public struct PhoneComposer: View {
                 if let text {
                     ZStack(alignment: .leading) {
                         if text.wrappedValue.isEmpty {
-                            Text(listening ? listeningText ?? placeholder : placeholder).phone(.body, PhoneTone.onFerbDim).lineLimit(1)
+                            HStack(spacing: 6) {
+                                Text(listening ? listeningText ?? placeholder : placeholder).phone(.body, PhoneTone.onFerbDim).lineLimit(1)
+                                if micState == .finishing { Spin(size: 12, color: PhoneTone.onFerbDim) }
+                            }
                                 .accessibilityAddTraits(listening ? .updatesFrequently : [])
                         }
                         let spoken = listening && !text.wrappedValue.isEmpty
@@ -799,11 +802,18 @@ public struct PhoneComposer: View {
                     Group { if listening { Self.heard(typed) } else { Text(typed).phone(.body, .white) } }
                         .lineLimit(4).fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text(listening ? listeningText ?? placeholder : placeholder).phone(.body, PhoneTone.onFerbDim).lineLimit(1)
+                    HStack(spacing: 6) {
+                                Text(listening ? listeningText ?? placeholder : placeholder).phone(.body, PhoneTone.onFerbDim).lineLimit(1)
+                                if micState == .finishing { Spin(size: 12, color: PhoneTone.onFerbDim) }
+                            }
                                 .accessibilityAddTraits(listening ? .updatesFrequently : [])
                 }
             }
             .padding(.leading, attach ? 0 : 10)
+            // letting go: "Getting your last words…" with the spinner after them (phonechat.voice, Finishing)
+            .overlay(alignment: .trailing) {
+                if micState == .finishing && hasWords { Spin(size: 12, color: PhoneTone.onFerbDim).padding(.trailing, 4) }
+            }
             .frame(maxWidth: .infinity, alignment: .leading)
             mic
             if hasWords || sendable {

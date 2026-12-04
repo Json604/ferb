@@ -416,4 +416,31 @@ final class FixTests: XCTestCase {
         XCTAssertEqual(notice.id, "in:n-1")
         XCTAssertEqual(notice.buttons.map(\.choice), [NotificationButton.lockMac])
     }
+
+    /// Undo on a result (e3 §9f): a reminder is cancelled plainly; a schedule and a kept memory ask Face ID first and
+    /// nothing is sent when he cancels; a refusal drops the verb and says nothing.
+    // decision: APP-1192, PHN-112
+    func testUndoAsksFirstOnlyWhereTheMacSaysItIsSensitive() async {
+        let vm = rig.model()
+        await vm.undo(.reminder("rem-1")).value
+        XCTAssertTrue(phone.calls.contains("cancelReminder:rem-1"))
+        XCTAssertEqual(phone.signed.count, 0, "a reminder needs no Face ID")
+        XCTAssertTrue(vm.undone.contains(UndoTarget.reminder("rem-1").id))
+
+        prompts.cancel = true
+        await vm.undo(.schedule("sch-1")).value
+        XCTAssertEqual(phone.signed.count, 0, "the prompt closed: nothing sent")
+        XCTAssertFalse(vm.undone.contains(UndoTarget.schedule("sch-1").id))
+        prompts.cancel = false
+        await vm.undo(.schedule("sch-1")).value
+        XCTAssertEqual(phone.signed.count, 1)
+        XCTAssertEqual(prompts.whys.last, .yes)
+        XCTAssertTrue(vm.undone.contains(UndoTarget.schedule("sch-1").id))
+
+        phone.undoRefused = true
+        await vm.undo(.memory("mem-1")).value
+        XCTAssertTrue(vm.undoGone.contains(UndoTarget.memory("mem-1").id))
+        XCTAssertFalse(vm.undone.contains(UndoTarget.memory("mem-1").id))
+        XCTAssertNil(vm.ui.note, "a refused Undo says nothing more")
+    }
 }

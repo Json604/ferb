@@ -178,6 +178,30 @@ sealed interface Sheet {
     data object Terminal : Sheet
 }
 
+/**
+ * What a sheet's own action came to, said in that sheet where it happened (the redesign keeps a sheet's result in the
+ * sheet: phonemore.sheet.*, APP-1192): [at] the place (a row, the sheet's foot), [note] the words. It goes when the sheet
+ * changes. The places: [LOCK_OFF], [KEYS], [CITY], [SETTINGS], [SAVED] + a setting's key, [DAYS], [STOPPED], [FORGOT],
+ * [LOCATION_SENT], [LOCATION_NONE], [CODE], [INSOMNIA_ON], [DELETE].
+ */
+data class SheetSaid(val at: String, val note: Note) {
+    companion object {
+        const val LOCK_OFF = "lock-off"
+        const val KEYS = "keys"
+        const val CITY = "city"
+        const val SETTINGS = "settings"
+        const val SAVED = "saved:"
+        const val DAYS = "days"
+        const val STOPPED = "stopped"
+        const val FORGOT = "forgot"
+        const val LOCATION_SENT = "location-sent"
+        const val LOCATION_NONE = "location-none"
+        const val CODE = "code"
+        const val INSOMNIA_ON = "insomnia-on"
+        const val DELETE = "delete"
+    }
+}
+
 /** What pressing the microphone needs from the screen: nothing more, or Android's microphone question. */
 enum class VoicePress { DONE, ASK_MICROPHONE }
 
@@ -356,6 +380,8 @@ data class UiState(
     /** What finished or failed since the app was last open (the home screen's list and the corpus's counts). */
     val away: List<WorkItem> = emptyList(),
     val questions: List<Question> = emptyList(),
+    /** The last answered question while nothing came after its turn (AC-G18: the "You answered" box after a reload). */
+    val answeredLast: com.ferb.app.model.AnsweredLast? = null,
     val older: OlderState = OlderState.Unknown,
     val needsMacUnlock: Boolean = false,
     /** Why the Mac's side needs the fingerprint again: the card with its one button (PHN-649); null: nothing to do. */
@@ -398,6 +424,10 @@ data class UiState(
     val accountNote: Note? = null,
     /** The Mac's own words for why it removed this phone (an account that isn't its own, kb PHN-828), or null. */
     val removedNote: Note? = null,
+    /** What the open sheet's own action came to, said in the sheet where it happened (the redesign, APP-1192), or null. */
+    val said: SheetSaid? = null,
+    /** The lock page's prompt was closed without unlocking: its line says so (the redesign's phone.unlock, APP-1192). */
+    val unlockCancelled: Boolean = false,
 ) {
     /** The pairing's error is the Mac's refusal of this phone's account (kb PHN-828): another account fixes it (PHN-842). */
     val pairAccountRefused: Boolean get() = pairErrorCode in FerbViewModel.ACCOUNT_REFUSALS
@@ -997,7 +1027,7 @@ class FerbViewModel(
         val away = chatWork.earlier.filter { it.entry !in seen }.map { it.copy(detail = com.ferb.app.model.WorkModel.oneLine(it.detail)) }
         _ui.update {
             it.copy(conversation = view?.conversation, rows = made.rows, requests = made.requests, running = made.running, chatWork = chatWork, away = away,
-                questions = questions, older = view?.older ?: OlderState.Unknown, status = status, days = made.days, temporary = temporary)
+                questions = questions, answeredLast = com.ferb.app.model.Questions.lastAnswered(view), older = view?.older ?: OlderState.Unknown, status = status, days = made.days, temporary = temporary)
         }
         showAlerts(status)
         if (!storedShown && _ui.value.rows.isNotEmpty()) {
@@ -1220,7 +1250,7 @@ class FerbViewModel(
             val signer = p.signer(KeyKind.LOCK)
             val sig = withContext(io) { runCatching { signer.sign(payload) }.getOrNull() }
             AppLog.i("prompt result ${if (sig != null) "passed" else "cancelled"} after ${now() - shown} ms")
-            if (sig == null) return@busy
+            if (sig == null) { _ui.update { it.copy(unlockCancelled = true) }; return@busy }
             openApp()
             AppLog.i("local unlock done; the statement waits for the link")
             statement = UnlockStatement(payload, sig, steady())
@@ -1234,6 +1264,8 @@ class FerbViewModel(
             openApp()
             api.unlocked()
             AppLog.i("local unlock done")
+        } else {
+            _ui.update { it.copy(unlockCancelled = true) }
         }
     }
 
@@ -1245,7 +1277,7 @@ class FerbViewModel(
         opened()
         statementExpired = false
         macInfoDue = unasked
-        _ui.update { it.copy(macNeed = null, needsMacUnlock = false) }
+        _ui.update { it.copy(macNeed = null, needsMacUnlock = false, unlockCancelled = false) }
     }
 
     /**
@@ -1308,7 +1340,7 @@ class FerbViewModel(
             is Outcome.Ok -> {
                 prefs.lockOnOpen = false
                 refreshProfile()
-                note(Note(R.string.profile_lock_off_note))
+                sayInSheet(Sheet.Profile, SheetSaid.LOCK_OFF, Note(R.string.profile_lock_off_note))
             }
             is Outcome.Failed -> if (r.error !is FerbException.NotSigned) failed(r.error)
         }
@@ -1519,7 +1551,11 @@ class FerbViewModel(
     fun registerKeys() = busy("keys", tap = true) {
         val p = prompts ?: return@busy
         when (val r = api.registerKeys { kind -> p.signer(kind, Why.KEYS) }) {
-            is Outcome.Ok -> { _ui.update { it.copy(newKeys = false) }; if (r.value) note(Note(R.string.keys_registered)) }
+            is Outcome.Ok -> {
+                // the row stays with "Done." under it while the sheet is open (phonemore.sheet.phone · Face ID changed)
+                if (r.value) sayInSheet(Sheet.Profile, SheetSaid.KEYS, Note(R.string.keys_registered))
+                _ui.update { it.copy(newKeys = false) }
+            }
             is Outcome.Failed -> if (r.error !is FerbException.NotSigned) failed(r.error)
         }
     }
@@ -1580,27 +1616,39 @@ class FerbViewModel(
     fun pair(code: String) = busy("pair") {
         val text = code.trim()
         if (text.isEmpty()) return@busy
-        _ui.update { it.copy(pairing = true, pairError = null, pairErrorCode = null) }
-        _sheet.value = null
+        // typed: the sheet stays, its Pair says "Pairing", and a wrong code is said in red under the field with the text
+        // kept (phonemore.sheet.pairing · Pairing, Wrong code); scanned: the page behind says it, as before
+        val typed = _sheet.value == Sheet.TypeCode
+        _ui.update { it.copy(pairing = !typed, pairError = null, pairErrorCode = null, said = null) }
+        if (!typed) _sheet.value = null
+        val refused = { n: Note?, code: String? ->
+            if (typed && _sheet.value == Sheet.TypeCode && n != null && code !in ACCOUNT_REFUSALS) {
+                _ui.update { it.copy(pairing = false, said = SheetSaid(SheetSaid.CODE, n)) }
+            } else {
+                if (typed && _sheet.value == Sheet.TypeCode) _sheet.value = null
+                _ui.update { it.copy(pairing = false, pairError = n, pairErrorCode = code) }
+            }
+        }
         // kb PHN-828: the server's signed statement of this phone's account, for this link's own id; the Mac's daemon
         // refuses a phone of another account (or of none) before it asks the owner
         val endpoint = api.endpointId()
         val statement = when (val a = endpoint?.let { account.assertion(it) }) {
             is Answer.Ok -> a.value
-            null -> { _ui.update { it.copy(pairing = false, pairError = Note(R.string.err_try_again)) }; return@busy }
-            Answer.Offline -> { _ui.update { it.copy(pairing = false, pairError = Note(R.string.pair_needs_internet)) }; return@busy }
+            null -> { refused(Note(R.string.err_try_again), null); return@busy }
+            Answer.Offline -> { refused(Note(R.string.pair_needs_internet), null); return@busy }
             is Answer.Refused -> {
                 // signed out by the server: the sign-in page comes by itself; else the server isn't answering
                 val n = if (a.error == AccountModel.SIGNED_OUT) null else Note(R.string.signin_not_answering)
-                _ui.update { it.copy(pairing = false, pairError = n) }
+                refused(n, null)
                 return@busy
             }
         }
         when (val r = api.pair(text, statement)) {
-            is Outcome.Ok -> Unit
-            is Outcome.Failed -> _ui.update {
-                it.copy(pairing = false, pairError = pairNote(r.error.linkCode ?: r.code, r.detail), pairErrorCode = r.error.linkCode ?: r.code)
+            is Outcome.Ok -> if (typed) {
+                _ui.update { it.copy(pairing = true) }
+                if (_sheet.value == Sheet.TypeCode) _sheet.value = null
             }
+            is Outcome.Failed -> refused(pairNote(r.error.linkCode ?: r.code, r.detail), r.error.linkCode ?: r.code)
         }
     }
 
@@ -1673,8 +1721,9 @@ class FerbViewModel(
      * comes, with a line when the server couldn't be told.
      */
     fun signOut() = busy("account", tap = true) {
-        _sheet.value = null
+        // the sheet stays and its pill says "Signing out" while it works (phonemore.sheet.account · Signing out)
         forgetMac()
+        if (_sheet.value == Sheet.SignOut) _sheet.value = null
         account.signOut()
         saved["pair_now"] = false
         _ui.update { it.copy(accountNote = null, pairError = null, pairErrorCode = null, removedNote = null, macForgotPhone = false) }
@@ -1682,10 +1731,11 @@ class FerbViewModel(
 
     /** Delete account (after its question): only when the server deleted it, the Mac and everything here go too. */
     fun deleteAccount() = busy("account", tap = true) {
-        _ui.update { it.copy(accountNote = null) }
+        _ui.update { it.copy(accountNote = null, said = null) }
         if (!account.delete()) {
-            _ui.update { it.copy(accountNote = Note(R.string.account_delete_failed)) }
-            _sheet.value = Sheet.Account
+            // said in red in the delete sheet, above Delete account to try again (phonemore.sheet.account · Couldn't delete)
+            if (_sheet.value == Sheet.DeleteAccount) _ui.update { it.copy(said = SheetSaid(SheetSaid.DELETE, Note(R.string.account_delete_failed))) }
+            else _ui.update { it.copy(accountNote = Note(R.string.account_delete_failed)) }
             return@busy
         }
         _sheet.value = null
@@ -1809,7 +1859,7 @@ class FerbViewModel(
     }
 
     /** Android's answer to the microphone question. */
-    fun microphoneAnswered(granted: Boolean) = note(Note(if (granted) R.string.voice_ready else R.string.voice_denied))
+    fun microphoneAnswered(granted: Boolean) { if (granted) note(Note(R.string.voice_ready)) else voiceMiss(R.string.voice_denied) }
 
     private fun voiceEnded(end: Dictation.End) {
         dictation = null
@@ -1829,7 +1879,9 @@ class FerbViewModel(
                 // the phone has no on-device speech for this language: its own service next time, after its words
                 val next = voice?.kind()
                 if (end.languageMissing && next == SpeechKind.SERVICE && next.name !in prefs.voiceTold) show(Sheet.Voice(next))
-                else voiceFailure(end).let { res -> if (NoteAction.of(res) != null) note(Note(res)) else voiceMiss(res) }
+                // every failure is the lab's StatusChip line above the box, with no button (phonechat.voice; the lead's
+                // ruling for APP-1192: APP-1165's Settings toast stays only where the lab draws none)
+                else voiceMiss(voiceFailure(end))
             }
         }
     }
@@ -2056,16 +2108,24 @@ class FerbViewModel(
 
     /** "Stop everything on the Mac" (DMN-1, PHN-125): after the owner's confirmation; no fingerprint, never queued. */
     fun stopEverything() = busy("stop-all", tap = true) {
-        _sheet.value = null
         when (val r = api.stopEverything()) {
             is Outcome.Ok -> {
-                // the Mac in reach: the toast says only that, with Let FERB work again, as the Mac tab's stopped row; out
-                // of reach it keeps the Mac's words and offers nothing (APP-1165)
+                // the Mac in reach: the sheet says "Stopped" with its tick, then folds, and the Mac tab's row says it is
+                // stopped with Let FERB work again (phonemore.sheet.stop · Stopped); out of reach the sheet folds and the
+                // toast keeps the Mac's words, offering nothing (APP-1165)
                 val inReach = _ui.value.link?.phase == LinkPhase.ONLINE
-                note(Note(if (inReach) R.string.stop_all_stopped else R.string.stop_all_done))
-                api.status(); apply(null, statusOnly = true)
+                if (inReach && _sheet.value == Sheet.StopAll) {
+                    _ui.update { it.copy(said = SheetSaid(SheetSaid.STOPPED, Note(R.string.sheet_stopped))) }
+                    api.status(); apply(null, statusOnly = true)
+                    delay(STOPPED_SHOWN_MS)
+                    if (_sheet.value == Sheet.StopAll) show(null)
+                } else {
+                    if (_sheet.value == Sheet.StopAll) show(null)
+                    note(Note(if (inReach) R.string.stop_all_stopped else R.string.stop_all_done))
+                    api.status(); apply(null, statusOnly = true)
+                }
             }
-            is Outcome.Failed -> failed(r.error)
+            is Outcome.Failed -> { if (_sheet.value == Sheet.StopAll) show(null); failed(r.error) }
         }
     }
 
@@ -2114,8 +2174,14 @@ class FerbViewModel(
         when (val r = unlocker.run { api.startInsomnia(variant, screenYes, signer()) }) {
             is Outcome.Ok -> {
                 keepInsomnia(r.value.insomnia)
-                if (_sheet.value == Sheet.Insomnia) _sheet.value = null
-                if (r.value.already) note(Note(R.string.insomnia_already))
+                // already on: said in the sheet in place of its ends line, with Close (phonemore.sheet.insomnia · Already
+                // on); else the sheet folds and the Mac tab's card shows it on
+                if (r.value.already && _sheet.value == Sheet.Insomnia) {
+                    _ui.update { it.copy(said = SheetSaid(SheetSaid.INSOMNIA_ON, Note(R.string.insomnia_already))) }
+                } else {
+                    if (_sheet.value == Sheet.Insomnia) _sheet.value = null
+                    if (r.value.already) note(Note(R.string.insomnia_already))
+                }
             }
             is Outcome.Failed -> if (r.error !is FerbException.NotSigned) failed(r.error)
         }
@@ -2266,6 +2332,31 @@ class FerbViewModel(
                 if (r is Outcome.Ok) counts[place] = r.value.total.toLong() else break
             }
             _ui.update { it.copy(files = it.files.copy(counts = counts)) }
+        }
+    }
+
+    // ---- the sites' own icons (contract e3 §1, AC-G7, PS-G30) ----------------------------------------------------
+
+    private val _siteIcons = MutableStateFlow<Map<String, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap())
+    /** The sites' own icons FERB on the Mac holds, by host (the kit's `LocalSiteIcon` reads them; else the letter tile). */
+    val siteIcons: StateFlow<Map<String, androidx.compose.ui.graphics.ImageBitmap>> = _siteIcons
+    /** When each host was last asked: once per host while the app runs, again after [SITE_ICON_RETRY_MS] if it had none. */
+    private val siteIconAsked = HashMap<String, Long>()
+
+    /**
+     * Asks the Mac for a site's icon when a view first draws that host (FERB.app's `SiteIcons.shared` rule): never
+     * twice for a host that has one; a refusal (the shared relay, locked, offline) or none is asked again 10 minutes on.
+     */
+    fun wantSiteIcon(host: String) {
+        if (host.isEmpty() || host in _siteIcons.value) return
+        val t = now()
+        val last = siteIconAsked[host]
+        if (last != null && t - last < SITE_ICON_RETRY_MS) return
+        siteIconAsked[host] = t
+        viewModelScope.launch {
+            val bytes = (withContext(io) { api.siteIcon(host) } as? Outcome.Ok)?.value ?: return@launch
+            val image = withContext(io) { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() } ?: return@launch
+            _siteIcons.update { it + (host to image) }
         }
     }
 
@@ -2434,10 +2525,31 @@ class FerbViewModel(
     /** Files the owner picked in the system's picker (content Uris as text): copied here, then sent to the Mac. */
     fun sendFiles(uris: List<String>, forChat: Boolean) = busy("stage") {
         if (uris.isEmpty()) return@busy
+        if (forChat) { stageIntoBox(uris); return@busy }
         val staged = withContext(Dispatchers.IO) { uris.mapNotNull(local::stage) }
         if (staged.size < uris.size) note(Note(R.string.files_unreadable))
         // for the chat they wait in the message box until Send (kb PHN-690); from the Files tab the tap is the send
         if (staged.isNotEmpty()) { if (forChat) outgoing.pick(staged) else transfers.send(staged, forChat = false) }
+    }
+
+    /**
+     * Picked for the chat (AC-G4): each file's tile is in the box at once, dim with its bar while it is copied in
+     * (re.phone.given · Still arriving); one that can't be read leaves and the note says so.
+     */
+    private suspend fun stageIntoBox(uris: List<String>) {
+        val picked = withContext(io) { uris.map { u -> local.peek(u) } }
+        val keys = picked.map { p -> p?.let { outgoing.arriving(it.name, it.size ?: 0L) } }
+        var unread = picked.count { it == null }
+        for ((p, key) in picked.zip(keys)) {
+            if (p == null || key == null) continue
+            val size = p.size?.takeIf { it > 0 }
+            var shown = 0f
+            val staged = withContext(io) {
+                local.stage(p) { n -> size?.let { (n.toFloat() / it).coerceIn(0f, 1f) }?.takeIf { it - shown >= 0.02f }?.let { shown = it; outgoing.arrivingAt(key, it) } }
+            }
+            if (staged != null) outgoing.arrived(key, staged) else { outgoing.lost(key); unread++ }
+        }
+        if (unread > 0) note(Note(R.string.files_unreadable))
     }
 
     /** The files of a finished batch go to the composer, to send with a message. */
@@ -2591,15 +2703,25 @@ class FerbViewModel(
     /** "Try again" on the connection sheet (kb PHN-752): the link dials now; it never waits on the main thread. */
     fun retryLink() {
         viewModelScope.launch(io) { api.retryLink() }
+        // the connection sheet's Try again says "Trying" until the link answers or a short while passes
+        // (phonemore.sheet.connection · Trying again)
+        busy("retry-link") {
+            kotlinx.coroutines.withTimeoutOrNull(RETRY_SHOWN_MS) { _ui.first { it.link?.phase == LinkPhase.ONLINE } }
+        }
     }
 
     fun openSettings(): Job = busy("settings", tap = true) {
         show(Sheet.Settings)
+        _ui.update { it.copy(said = null) }
         when (val r = unlocker.run { api.settings() }) {
             is Outcome.Ok -> _ui.update { it.copy(settings = MacSettings.rows(r.value)) }
-            is Outcome.Failed -> {
-                if (r.error !is FerbException.NotSigned) failed(r.error) { openSettings() }
-                if (_ui.value.settings == null && _sheet.value == Sheet.Settings) _sheet.value = null
+            is Outcome.Failed -> when {
+                r.error is FerbException.NotSigned -> if (_ui.value.settings == null && _sheet.value == Sheet.Settings) _sheet.value = null
+                // the sheet stays and says it in place, with Try again (phonemore.sheet.settings · Couldn't read)
+                _sheet.value == Sheet.Settings && _ui.value.settings == null -> _ui.update {
+                    it.copy(said = SheetSaid(SheetSaid.SETTINGS, if (r.error is FerbException.Offline) Note(R.string.sheet_settings_unreachable) else errorNote(r.error)))
+                }
+                else -> failed(r.error) { openSettings() }
             }
         }
     }
@@ -2612,7 +2734,11 @@ class FerbViewModel(
             is Outcome.Ok -> {
                 val row = MacSettings.row(spec, r.value)
                 _ui.update { u -> u.copy(settings = u.settings?.map { if (it.spec.key == key) row else it }) }
-                if (_sheet.value is Sheet.Days) _sheet.value = Sheet.Settings
+                if (_sheet.value is Sheet.Days) show(Sheet.Settings)
+                // a switch says "Saved" under its row (phonemore.sheet.settings · Saved)
+                else if (_sheet.value == Sheet.Settings && spec.kind == com.ferb.app.model.SettingKind.SWITCH) {
+                    _ui.update { it.copy(said = SheetSaid(SheetSaid.SAVED + key, Note(R.string.sheet_saved))) }
+                }
             }
             is Outcome.Failed -> if (r.error !is FerbException.NotSigned) failed(r.error)
         }
@@ -2663,7 +2789,9 @@ class FerbViewModel(
 
     fun setDays(key: String, text: String) {
         val days = text.trim().toIntOrNull()
-        if (days == null || days < 1) { note(Note(R.string.set_days_invalid)); return }
+        // a wrong number is said in red under the field (phonemore.sheet.settings · Days: not a number)
+        if (days == null || days < 1) { _ui.update { it.copy(said = SheetSaid(SheetSaid.DAYS, Note(R.string.set_days_invalid))) }; return }
+        _ui.update { if (it.said?.at == SheetSaid.DAYS) it.copy(said = null) else it }
         setSetting(key, days.toString())
     }
 
@@ -2809,8 +2937,14 @@ class FerbViewModel(
         val watching = { x: Sheet? -> x is Sheet.Live || x is Sheet.Task }
         if (watching(_sheet.value) && !watching(s)) live.stop()
         if (_sheet.value is Sheet.Camera && s !is Sheet.Camera) camera.stop()
+        if (s != _sheet.value) _ui.update { if (it.said != null) it.copy(said = null) else it }
         _sheet.value = s
         if (s == null && pendingLocation != null) showPending()
+    }
+
+    /** [note] said in [sheet] at [at] while that sheet is open; else in the toast, as before (APP-1192). */
+    private fun sayInSheet(sheet: Sheet, at: String, note: Note) {
+        if (_sheet.value == sheet) _ui.update { it.copy(said = SheetSaid(at, note)) } else note(note)
     }
 
     fun note(n: Note?) = _ui.update { it.copy(note = n) }
@@ -2860,11 +2994,16 @@ class FerbViewModel(
 
     /** Forget this Mac (PHN-408): the fetched chat, the Mac, the keys and the files here go; the pairing screen comes. */
     fun forget() = busy("forget", tap = true) {
-        _sheet.value = null
-        when (val told = forgetMac()) {
-            null -> Unit
-            false -> note(Note(R.string.forget_mac_kept))
-            true -> Unit
+        when (forgetMac()) {
+            null -> if (_sheet.value == Sheet.Forget) show(null)
+            // the Mac couldn't be told: said in the sheet, its pill "Forgotten on this phone", before it closes
+            // (phonemore.sheet.forget · Mac out of reach)
+            false -> if (_sheet.value == Sheet.Forget) {
+                _ui.update { it.copy(said = SheetSaid(SheetSaid.FORGOT, Note(R.string.forget_mac_kept))) }
+                delay(FORGET_SAID_MS)
+                if (_sheet.value == Sheet.Forget) show(null)
+            } else note(Note(R.string.forget_mac_kept))
+            true -> if (_sheet.value == Sheet.Forget) show(null)
         }
     }
 
@@ -2931,21 +3070,34 @@ class FerbViewModel(
 
     /** The owner said no: the Mac is told at once, plainly. */
     fun declineLocation(requestId: String) = busy("location") {
-        answerLocation(requestId, null, say(R.string.loc_why_no))
+        answerLocation(requestId, null, say(R.string.loc_why_no), declined = true)
     }
 
-    private suspend fun answerLocation(requestId: String, fix: com.ferb.mobile.LocationFix?, why: String?) {
-        if ((_sheet.value as? Sheet.Location)?.requestId == requestId) _sheet.value = null
+    private suspend fun answerLocation(requestId: String, fix: com.ferb.mobile.LocationFix?, why: String?, declined: Boolean = false) {
+        val open = (_sheet.value as? Sheet.Location)?.requestId == requestId
+        if (open && declined) _sheet.value = null
         locationAnswered()
         when (val r = api.answerLocation(requestId, fix, why)) {
-            is Outcome.Ok -> note(Note(if (fix != null) R.string.exact_sent else R.string.exact_not_sent))
-            is Outcome.Failed -> failed(r.error)
+            is Outcome.Ok -> when {
+                // said in the sheet: "Sent to your Mac" with its tick, then it folds; a fix not found in time, in red
+                // with Close (phonemore.sheet.location · Sent, Not shared)
+                open && !declined && (_sheet.value as? Sheet.Location)?.requestId == requestId -> if (fix != null) {
+                    _ui.update { it.copy(said = SheetSaid(SheetSaid.LOCATION_SENT, Note(R.string.exact_sent))) }
+                    delay(STOPPED_SHOWN_MS)
+                    if ((_sheet.value as? Sheet.Location)?.requestId == requestId) show(null)
+                } else {
+                    _ui.update { it.copy(said = SheetSaid(SheetSaid.LOCATION_NONE, Note(R.string.sheet_exact_not_shared))) }
+                }
+                else -> note(Note(if (fix != null) R.string.exact_sent else R.string.exact_not_sent))
+            }
+            is Outcome.Failed -> { if (open && (_sheet.value as? Sheet.Location)?.requestId == requestId) show(null); failed(r.error) }
         }
     }
 
     /** The owner's switch for sharing the city changed (the screen asked Android first): read the profile again. */
     fun cityChanged(granted: Boolean) {
-        if (!granted) note(Note(R.string.city_denied))
+        // said in red under the city's switch while This phone is open (phonemore.sheet.phone · City refused)
+        if (!granted) sayInSheet(Sheet.Profile, SheetSaid.CITY, Note(R.string.city_denied))
         refreshProfile()
     }
 
@@ -2986,6 +3138,12 @@ class FerbViewModel(
 
         /** How long a stopped task's "Stopped" stays in its sheet before the sheet folds. */
         const val STOPPED_SHOWN_MS = 1_200L
+
+        /** How long the connection sheet's Try again says "Trying" at most (the link's own redial goes on after). */
+        const val RETRY_SHOWN_MS = 8_000L
+
+        /** How long Forget this Mac's "couldn't reach your Mac" stays in its sheet before the sheet closes. */
+        const val FORGET_SAID_MS = 4_000L
 
         /** How long the chat may take to find a tapped quote's message (a page switch, rows still coming) before it lets go. */
         const val QUOTED_WAIT_MS = 3_000L
@@ -3035,6 +3193,8 @@ class FerbViewModel(
         const val GIVEN_MOST = 24
         /** His messages' small pictures kept in memory at once (about 0.5 MB each). */
         const val GIVEN_PICTURES_KEPT = 40
+        /** A site whose icon couldn't be had is asked again after this (contract e3 §1). */
+        const val SITE_ICON_RETRY_MS = 10 * 60_000L
 
         /** The exact fix's bound: the Mac waits 60 s for the answer; the owner's yes and the fix share that. */
         const val EXACT_WAIT_MS = 20_000L
@@ -3044,6 +3204,9 @@ class FerbViewModel(
 
         /** The Mac's refusals of this phone's account at pairing (the link's codes, kb PHN-828). */
         val ACCOUNT_REFUSALS = setOf("account_mismatch", "mac_signed_out", "account_unconfirmed")
+
+        /** The Mac said no to this phone after the codes (ferb-link bridge.rs: "Pairing was not approved on the Mac."). */
+        const val PAIR_DENIED = "pair_denied"
 
         /** The Mac no longer knows this phone: pair again. */
         val REMOVED_CODES = setOf("device_revoked", "not_paired", "unknown_phone")

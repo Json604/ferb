@@ -41,6 +41,9 @@ class StayConnectedService : Service() {
             .setContentText(getString(R.string.stay_text))
             .setOngoing(true)
             .setContentIntent(tap)
+            // the line in the shade can be dealt with where it is (phonemore.android.stay · The ongoing notice)
+            .addAction(Notification.Action.Builder(null, getString(R.string.stay_turn_off),
+                PendingIntent.getBroadcast(this, 0, Intent(this, StayOffReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)).build())
             // shown at once: the owner just turned it on (Android defers a new service's line up to 10 s otherwise)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
@@ -69,6 +72,15 @@ class StayConnectedService : Service() {
             val i = Intent(context, StayConnectedService::class.java)
             if (on) context.startForegroundService(i) else context.stopService(i)
         }
+    }
+}
+
+/** The ongoing notice's Turn off: Stay connected off, as the switch in This phone turns it off. */
+class StayOffReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext as FerbApplication
+        app.prefs.stayConnected = false
+        StayConnectedService.set(context, false)
     }
 }
 

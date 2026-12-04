@@ -52,6 +52,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Theme.Ferb"
         android:supportsRtl="true"
+        android:enableOnBackInvokedCallback="true"
         android:usesCleartextTraffic="false">
 
         <activity
@@ -85,6 +86,8 @@
         <receiver android:name=".AnswerReceiver" android:exported="false" />
         <receiver android:name=".InsomniaReceiver" android:exported="false" />
         <receiver android:name=".StopReceiver" android:exported="false" />
+        <!-- the Stay connected notice's Turn off -->
+        <receiver android:name=".StayOffReceiver" android:exported="false" />
 
         <!-- after an update, Stay connected comes back if it was on -->
         <receiver android:name=".UpdatedReceiver" android:exported="false">

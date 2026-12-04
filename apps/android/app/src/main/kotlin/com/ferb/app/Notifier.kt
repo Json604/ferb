@@ -144,7 +144,8 @@ class Notifier(
         }
         val plan = alerts.decide(waiting, session.front.value, !session.locked.value, HashMap(posted), prefs.announced)
         // a running task in the shade, and on Android 16 the status-bar chip (re.phone.android, APP-1192)
-        LiveUpdate.post(context, LiveUpdate.tasks(view, status))
+        val shown = (api.activity(prefs.hideChecksOnLockScreen) as? Outcome.Ok)?.value
+        LiveUpdate.post(context, LiveUpdate.tasks(view, status, shown))
         val announced = plan.announced.toMutableSet()
         for (p in plan.post) question(p.question, quietly = p.quiet)
         for (q in plan.update) question(q, quietly = true)

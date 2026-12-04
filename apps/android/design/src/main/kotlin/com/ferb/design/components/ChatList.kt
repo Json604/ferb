@@ -340,10 +340,13 @@ fun AttachmentChip(
     /** A video: [thumbnail] is its poster (104 wide) with the play disc and [length] ("0:42"). */
     video: Boolean = false,
     length: String? = null,
+    /** Still being copied in (re.phone.given · Still arriving): how far, the tile at 0.72 with a 3 black bar at its foot. */
+    arriving: Float? = null,
 ) {
     // the redesign's PhoneGivenTile: what he gives FERB stays a thing, a white tile (it is his) 64 high: a picture its
     // picture, a document its page with its name and size; its × to take it away at the corner
     Box(modifier.padding(top = if (onRemove != null) 6.dp else 0.dp, end = if (onRemove != null) 6.dp else 0.dp)) {
+      Box(if (arriving != null) Modifier.graphicsLayer { alpha = 0.72f } else Modifier) {
         if (video && thumbnail != null) {
             // the lab's video tile: its poster 104 × 64 under a 20 % shade, the play disc, its length in a capsule
             Box(Modifier.size(104.dp, 64.dp).clip(RoundedCornerShape(com.ferb.design.PhoneRadius.chip))
@@ -379,6 +382,9 @@ fun AttachmentChip(
                 }
             }
         }
+        if (arriving != null) MeasuredBar(arriving, Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            .padding(start = 10.dp, end = 10.dp, bottom = 6.dp), tint = Ink.black, height = 3.dp)
+      }
         if (onRemove != null) {
             Box(Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp).size(32.dp).pressable(onRemove, label = removeLabel)
                 .semantics { removeLabel?.let { contentDescription = it } }, contentAlignment = Alignment.Center) {

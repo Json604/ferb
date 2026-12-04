@@ -58,6 +58,8 @@ public final class AppShell: ObservableObject {
                          // Terminal (T-1367): the library's terminal calls (TerminalLibrary.swift)
                          terminalApi: api)
         model.prompts = Self.prompts(phone)
+        // the sites' own icons (e3 contract §1): asked through the link, the lettered stand-in on none or any refusal
+        SiteIconStore.shared.loader = { host in if case .ok(let data?) = await api.siteIcon(host: host) { return data } else { return nil } }
         firstRun.refreshProfile = { [model] in model.refreshProfile() }
         Task { [firstRun] in await firstRun.refresh() }  // ready before the first unlock ends
         let poster = self.poster
@@ -277,6 +279,8 @@ public final class FerbAppDelegate: NSObject, UIApplicationDelegate {
     public lazy var app = AppShell()
 
     public func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        // FERB on the lock screen and in the Dynamic Island (APP-1192, PH-G9): only the app itself, never a test
+        LiveActivityKeeper.enabled = true
         UNUserNotificationCenter.current().delegate = app.poster
         app.poster.registerCategories()
         return true

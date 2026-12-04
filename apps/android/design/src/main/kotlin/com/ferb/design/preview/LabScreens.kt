@@ -110,20 +110,24 @@ fun LabScreenView(
 }
 
 /**
- * The relay sheet's words. The lab's rows ("Small ones", "Off") were its old rule; the owner's is that the shared relay
- * carries text, questions and Stop only (PHN-410, PHN-444): files, pictures and Watch live wait for a direct path or
- * the owner's own relay. The phone keeps trying for a direct path meanwhile (PHN-425, PHN-445).
+ * The relay sheet's words (Sheets.swift relaySheets): the owner's rule is that the shared relay carries text, questions
+ * and Stop only (PHN-410, PHN-444): files, pictures and Watch live wait for a direct path or the owner's own relay. The
+ * phone keeps trying for a direct path meanwhile (PHN-425, PHN-445).
  */
 val labRelay = RelayCopy(
-    explanation = "Your phone and Mac can't reach each other directly on these networks, so they meet at a free shared relay. " +
-        "It only passes on what is already encrypted, and only messages, questions and Stop: files, pictures and Watch live " +
-        "wait until your phone reaches your Mac directly or through your own relay.",
+    explanation = "Your phone and Mac can’t reach each other directly on these networks, so they meet at a free shared relay. " +
+        "It only passes on what is already encrypted.",
     works = listOf(
         "Messages, questions, answers, Stop" to "Always",
         "Files and pictures" to "Not on the shared relay",
         "Watch live" to "Not on the shared relay",
     ),
-    fullSpeed = "For everything at full speed: the same Wi-Fi as your Mac, or your own relay.",
+    ok = listOf(true, false, false),
+    foot = listOf(
+        "A direct connection can form on any Wi-Fi and on mobile data, not only on your Mac’s Wi-Fi, and often comes back by itself.",
+        "To nudge it: turn Airplane Mode on and off, or reconnect your phone to its network.",
+        "Your own relay also carries everything at full speed.",
+    ),
 )
 
 /**

@@ -64,9 +64,10 @@ final class FixShotsTests: XCTestCase {
         for (hour, name) in [(12.5, "noon"), (22.5, "night")] { shot(chat, "answers-\(name)", hour: hour) }
     }
 
-    /// FERB stopped on the Mac, the Mac in reach: Let FERB work again on the stopped row.
-    // decision: APP-1165, PHN-416
-    func testGoldenTheMacTabOffersToLetFerbWorkAgain() async {
+    /// FERB stopped on the Mac, the Mac in reach: the stopped row, quiet and grey, with nothing to press (the redesign's
+    /// phonemore.mac, FERB stopped: the stop is lifted on the Mac).
+    // decision: APP-1192, PHN-416
+    func testGoldenTheMacTabSaysFerbIsStopped() async {
         rig.phone.link = FakePhone.status(.online, paired: true, path: .direct)
         rig.phone.status = phoneStatus(stopped: true)
         rig.phone.view = emptyView()
