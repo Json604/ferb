@@ -122,10 +122,24 @@ public enum GivenPiece: Equatable, Sendable {
     case paste(first: String, detail: String)
 }
 
-/// One paste or address as its tile (the redesign's PhoneThing on the paper's grey, 64 high, the bubble's width).
+/// One paste or address as its tile (the redesign's PhoneThing on the paper's grey, 64 high, the bubble's width). In the
+/// message box (`onRemove`) it is white with its × (re.phone.given's PhoneGivenTile): an address at most 250 wide, a paste
+/// 220.
 public struct GivenPieceTile: View {
     let piece: GivenPiece
-    public init(piece: GivenPiece) { self.piece = piece }
+    var onRemove: (() -> Void)?
+    var removeLabel: String?
+    public init(piece: GivenPiece, removeLabel: String? = nil, onRemove: (() -> Void)? = nil) {
+        self.piece = piece
+        self.removeLabel = removeLabel
+        self.onRemove = onRemove
+    }
+    private var inBox: Bool { onRemove != nil }
+    private var width: CGFloat? {
+        guard inBox else { return nil }
+        if case .paste = piece { return 220 }
+        return nil
+    }
     public var body: some View {
         Group {
             switch piece {
@@ -141,7 +155,7 @@ public struct GivenPieceTile: View {
                         if let first { Text(first).phone(.label, .black).lineLimit(1) }
                         if !second.isEmpty { Text(second).phone(.caption, PhoneTone.onPaperDim).lineLimit(1) }
                     }
-                    Spacer(minLength: 0)
+                    if !inBox { Spacer(minLength: 0) }
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel([first, second.isEmpty ? site : second].compactMap { $0 }.joined(separator: ", "))
@@ -155,8 +169,11 @@ public struct GivenPieceTile: View {
             }
         }
         .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, minHeight: 64, maxHeight: 64, alignment: .leading)
-        .background(PhoneTone.paperFill, in: PhoneRadius.shape(PhoneRadius.chip))
+        .frame(width: width, alignment: .leading)
+        .frame(maxWidth: inBox ? (width ?? 250) : .infinity, minHeight: 64, maxHeight: 64, alignment: .leading)
+        .fixedSize(horizontal: inBox, vertical: false)
+        .background(inBox ? Color.white : PhoneTone.paperFill, in: PhoneRadius.shape(PhoneRadius.chip))
+        .modifier(RemoveCross(onRemove: onRemove, label: removeLabel))
     }
 }
 

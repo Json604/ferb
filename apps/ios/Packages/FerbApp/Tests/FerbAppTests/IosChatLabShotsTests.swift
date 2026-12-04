@@ -3,6 +3,7 @@
 import FerbCore
 import FerbDesign
 import FerbMobile
+import AVFoundation
 import SwiftUI
 import XCTest
 @testable import FerbAppUI
@@ -186,6 +187,160 @@ final class IosChatLabShotsTests: XCTestCase {
         }
         write("re.given.phone--in-ferb’s-answer") { answer() }
         write("re.given.phone--in-ferb’s-answer-night", hour: 22.5) { answer() }
+    }
+
+    /// What he gives FERB in the message box and while its files go (re.phone.given, re.given.phone; IC-G1..IC-G5): the
+    /// real Composer over a real model, pasted things held by `typed(_, holding:)` as a paste makes them, picked files
+    /// as real copies (pictures, a 12-page PDF, a 42-second video), and a message with files in each SendPhase.
+    func testGivenComposer() async throws {
+        try XCTSkipIf(folder == nil, "lab pictures only when FERB_LAB_SHOTS is set")
+        let dir = rig.root.appendingPathComponent("picked", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        func photo(_ name: String, _ top: UInt32, _ bottom: UInt32) -> FerbAppModel.Chip {
+            let url = dir.appendingPathComponent(name)
+            let data = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 300)).image { c in
+                UIColor(Color(hex: top)).setFill(); c.fill(CGRect(x: 0, y: 0, width: 300, height: 190))
+                UIColor(Color(hex: bottom)).setFill(); c.fill(CGRect(x: 0, y: 190, width: 300, height: 110))
+                UIColor.white.withAlphaComponent(0.85).setFill(); c.cgContext.fillEllipse(in: CGRect(x: 70, y: 60, width: 60, height: 60))
+            }.jpegData(compressionQuality: 0.9)!
+            try? data.write(to: url)
+            return FerbAppModel.Chip(key: name, name: name, size: Int64(data.count), path: url.path)
+        }
+        let pdfURL = dir.appendingPathComponent("Lease agreement.pdf")
+        try UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 200, height: 260)).writePDF(to: pdfURL) { c in
+            for _ in 0..<12 { c.beginPage() }
+        }
+        let pdf = FerbAppModel.Chip(key: "pdf", name: "Lease agreement.pdf", size: 2_100_000, path: pdfURL.path)
+        let photos = [photo("IMG_2041.jpeg", 0xE9B97F, 0x6F4E6E), photo("IMG_2042.jpeg", 0x8FB3D9, 0x3E5C76), photo("IMG_2043.jpeg", 0xB7C99A, 0x55684A)]
+        let clipURL = dir.appendingPathComponent("walkthrough.mov")
+        try await Self.video(clipURL, seconds: 42)
+        let clip = FerbAppModel.Chip(key: "clip", name: "walkthrough.mov", size: 18_400_000, path: clipURL.path)
+
+        let url = "https://lanternkitchen.example/menus/autumn"
+        let decide = "Decide today: sign the lease by 5, and pick Tuesday or Wednesday for the supplier."
+        let booked = "Booked. Lantern Kitchen, Thursday at 8 pm, a table for four."
+        func box(_ m: AppModel) -> some View {
+            Composer(model: m, placeholder: L.s("chat_placeholder"), picking: Picking(), workRow: false)
+        }
+        /// A model whose box holds these files and these pastes, then these typed words.
+        func model(_ chips: [FerbAppModel.Chip], pastes: [String] = [], typed: String = "") async -> AppModel {
+            let m = rig.model()
+            // the box as FERB left it is read first (empty here); then these files are in it
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            m.outgoing.setForPreview(chips)
+            for p in pastes { m.typed(m.draft + p, holding: true) }
+            if !typed.isEmpty { m.typed(m.draft + typed, holding: true) }
+            return m
+        }
+        func page(_ m: AppModel) -> some View {
+            RequestSamples.chat { OwnerBubble("Morning brief"); FerbBubble(decide) } foot: { box(m) }
+        }
+
+        // re.given.phone: a link, a photo and a PDF with typed words; a pasted address while its page is read, then read
+        rig.phone.linkPages = [url: LinkPage(url: url, site: "lanternkitchen.example", read: true, title: "Autumn menu",
+                                             summary: nil, why: nil, picture: nil)]
+        let withThings = await model([photos[0], pdf], pastes: [url], typed: "Check the lease allows a sign outside.")
+        await withThings.askLinkPages([url])?.value
+        await eventually("page read") { withThings.linkPages[url] != nil }
+        for (name, hour) in [("re.given.phone--composer-with-things", 12.5), ("re.given.phone--composer-with-things-night", 22.5)] {
+            write(name, hour: hour) { RequestSamples.chat { FerbBubble(booked) } foot: { box(withThings) } }
+        }
+        let gate = Latch()
+        rig.phone.linkGate = gate
+        let reading = await model([], pastes: [url])
+        write("re.given.phone--pasting-a-link") { RequestSamples.chat { FerbBubble(booked) } foot: { box(reading) } }
+        gate.release()
+        await eventually("page read") { reading.linkPages[url] != nil }
+        reading.typed(reading.draft + "What’s on this for groups?", holding: true)
+        write("re.given.phone--pasting-a-link-night", hour: 22.5) { RequestSamples.chat { FerbBubble(booked) } foot: { box(reading) } }
+        rig.phone.linkGate = nil
+
+        // re.phone.given, each state's composer half
+        rig.phone.linkPages[url] = LinkPage(url: url, site: "lanternkitchen.example", read: true, title: "Lantern Kitchen \u{00B7} Menu",
+                                            summary: nil, why: nil, picture: nil)
+        let aLink = await model([], pastes: [url])
+        await aLink.askLinkPages([url])?.value
+        await eventually("page read") { aLink.linkPages[url] != nil }
+        write("re.phone.given--a-link") { page(aLink) }
+        let pasted = (1...48).map { i in i == 1 ? "Hi all, a few notes before Thursday: the venue changed and we still need a final head count." : "Note \(i): the room, the menu and the times stay as agreed." }
+            .joined(separator: "\n")
+        let m_a_long_paste = await model([], pastes: [pasted])
+        write("re.phone.given--a-long-paste") { page(m_a_long_paste) }
+        let m_photos = await model(photos)
+        write("re.phone.given--photos") { page(m_photos) }
+        let m_a_document = await model([pdf])
+        write("re.phone.given--a-document") { page(m_a_document) }
+        let several = await model([pdf, photos[0]], pastes: [url], typed: "Book this place for Thursday at 8 and check the lease allows a sign outside.")
+        await several.askLinkPages([url])?.value
+        await eventually("page read") { several.linkPages[url] != nil }
+        write("re.phone.given--several-things") { page(several) }
+        let m_still_arriving = await model([pdf, clip])
+        write("re.phone.given--still-arriving") { page(m_still_arriving) }
+
+        // the sent halves of Photos and A document, after delivery (IC-G1's bubble, APP-1189)
+        let sm = rig.model()
+        rig.phone.things = [pdf.path: GivenThing(path: pdf.path, name: pdf.name, kind: "document", size: 2_100_000, pages: 12, closed: false, gone: false)]
+        for p in photos {
+            rig.phone.things[p.path] = GivenThing(path: p.path, name: p.name, kind: "picture", size: UInt64(p.size), pages: nil, closed: false, gone: false)
+            rig.phone.pictures[p.path] = try Data(contentsOf: URL(fileURLWithPath: p.path))
+        }
+        await sm.askGiven([pdf.path] + photos.map(\.path))?.value
+        func sentPage(_ text: String, _ files: [String]) -> some View {
+            RequestSamples.chat {
+                FerbBubble(decide)
+                ChatRowView(model: sm, row: .owner(key: "s\(files.count)", text: text, files: files, note: nil), today: 0, olderLoading: false)
+                TypingDots()
+            } foot: { PhoneComposer(placeholder: L.s("chat_placeholder")) }
+        }
+        write("re.phone.given--photos-sent", hour: 22.5) { sentPage("Make an album of these called Thursday dinner.", photos.map(\.path)) }
+        write("re.phone.given--a-document-sent", hour: 22.5) { sentPage("Does the lease allow a sign outside?", [pdf.path]) }
+
+        // its files going, waiting and not sent (SendPhase in the app's words)
+        let m = rig.model()
+        func sending(_ phase: SendPhase, done: Int64 = 0, note: Note? = nil) -> some View {
+            let s = Sending(id: "s-\(phase.rawValue)", text: "Does the lease allow a sign outside?", chips: [pdf, photos[0]], onMac: [],
+                            phase: phase, note: note, done: done, total: pdf.size + photos[0].size)
+            return RequestSamples.chat { FerbBubble(decide); WithFilesRow(model: m, m: s) } foot: { box(m) }
+        }
+        write("re.phone.given--files-on-their-way") { sending(.uploading, done: (pdf.size + photos[0].size) * 62 / 100) }
+        write("re.phone.given--files-on-their-way-2") { sending(.sending) }
+        write("re.phone.given--files-on-their-way-3", hour: 22.5) { sending(.waitingLink) }
+        write("re.phone.given--files-waiting") { sending(.waitingPath) }
+        write("re.phone.given--files-waiting-2", hour: 22.5) { sending(.locked) }
+        write("re.phone.given--files-not-sent") { sending(.stopped) }
+        write("re.phone.given--files-not-sent-2") { sending(.closed) }
+        write("re.phone.given--files-not-sent-3", hour: 22.5) { sending(.failed, note: Note("send_files_gone")) }
+    }
+
+    /// A short video of `seconds` (one frame a second), for a picked clip's poster and length.
+    private static func video(_ url: URL, seconds: Int) async throws {
+        try? FileManager.default.removeItem(at: url)
+        let w = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 160, AVVideoHeightKey: 96])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: 160, kCVPixelBufferHeightKey as String: 96])
+        w.add(input)
+        w.startWriting()
+        w.startSession(atSourceTime: .zero)
+        for i in 0...seconds {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 2_000_000) }
+            var buffer: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &buffer)
+            guard let b = buffer else { continue }
+            CVPixelBufferLockBaseAddress(b, [])
+            let base = CVPixelBufferGetBaseAddress(b)!.assumingMemoryBound(to: UInt8.self)
+            for y in 0..<96 {
+                for x in 0..<160 {
+                    let o = y * CVPixelBufferGetBytesPerRow(b) + x * 4
+                    let sky = y < 60
+                    base[o] = sky ? 0xD9 : 0x76; base[o + 1] = sky ? 0xB3 : 0x5C; base[o + 2] = sky ? 0x8F : 0x3E; base[o + 3] = 0xFF
+                }
+            }
+            CVPixelBufferUnlockBaseAddress(b, [])
+            adaptor.append(b, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: 1))
+        }
+        input.markAsFinished()
+        await w.finishWriting()
     }
 
     private func chat<Rows: View>(@ViewBuilder _ rows: () -> Rows) -> some View {

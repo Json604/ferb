@@ -652,13 +652,18 @@ public struct GivenPart: Equatable, Hashable, Sendable {
                 let site = g.site ?? URL(string: url)?.host ?? url
                 out.append(GivenPart(kind: .link(url: url, site: site), at: s..<e))
             } else {
-                let first = words.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-                    .filter { !$0.isEmpty }.prefix(3).joined(separator: " ")
                 let lines = g.lines.map(Int.init) ?? words.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).count
-                out.append(GivenPart(kind: .paste(first: String(first.prefix(200)), lines: lines), at: s..<e))
+                out.append(GivenPart(kind: .paste(first: firstWords(words), lines: lines), at: s..<e))
             }
         }
         return out
+    }
+
+    /// A paste's first words on one line, as its tile shows them.
+    public static func firstWords(_ words: String) -> String {
+        let first = words.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }.prefix(3).joined(separator: " ")
+        return String(first.prefix(200))
     }
 
     /// His words without these parts: what stays under their tiles.

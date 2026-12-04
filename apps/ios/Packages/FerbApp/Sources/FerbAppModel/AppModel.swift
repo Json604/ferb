@@ -767,7 +767,7 @@ public final class AppModel {
         s.tab = Self.name(of: tab)
         s.home = home
         // what is typed in a temporary chat is never kept (nothing of it is saved by the phone)
-        s.draft = temporary == nil ? draft : ""
+        s.draft = temporary == nil ? held.expanded(draft) : ""
         s.presented = presented.sorted()
         return s
     }
@@ -2003,10 +2003,22 @@ public final class AppModel {
 
     // ---- chat -----------------------------------------------------------------------------------------------------
 
-    public func typed(_ text: String) {
+    /// His edit of the box's words. With `holding` (the chat's box, not an answer typed under a question) a paste that is
+    /// wholly a web address, or one over the lab's limit, leaves the words and waits in the box as its thing (APP-1192,
+    /// re.phone.given); for an address the Mac reads its page (`given.link`) so its tile can show it.
+    public func typed(_ text: String, holding: Bool = false) {
         dictation?.cancel()
-        draft = text
+        let before = held.things.count
+        draft = held.edited(from: draft, to: text, hold: holding)
+        let urls = held.things.dropFirst(before).compactMap { t -> String? in if case .link(let u) = t.kind { return u } else { return nil } }
+        if !urls.isEmpty { askLinkPages(urls) }
     }
+
+    /// What he pasted that waits in the box as a thing (a page's tile, "Pasted text"), each at its place in his words.
+    public private(set) var held = HeldThings()
+
+    /// A held thing's ×: it and its words leave the box (the lab's ✕ drops it, APP-934).
+    public func removeHeld(_ id: Int) { held.remove(id) }
 
     // ---- speaking to FERB (kb PHN-603..PHN-605) ---------------------------------------------------------------------
 
@@ -2140,7 +2152,9 @@ public final class AppModel {
     @discardableResult
     public func send() -> Task<Void, Never> {
         busy("send") { [self] in
-            let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            // what he pasted as things goes back into his words at its places, exactly as pasted (APP-1192)
+            let text = held.expanded(draft).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty || !outgoing.chips.isEmpty { held.clear() }
             let files = transfers.ready
             // the temporary chat sends as the chat does (the owner, 2026-11-24, ORCH-715), to the Mac's memory only
             // (never the outbox): the box's files go to the Mac first, then the message with them; files already on the

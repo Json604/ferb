@@ -231,4 +231,30 @@ final class SendWithFilesTests: XCTestCase {
         await eventually("its copies too") { copies.allSatisfy { !FileManager.default.fileExists(atPath: $0) } }
         XCTAssertTrue(phone.sentWith.isEmpty && !phone.calls.contains { $0.hasPrefix("temporary-send") })
     }
+
+    /// A pasted address and a long paste wait in the box as things (re.phone.given): the words he types stay words, an
+    /// answer under a question never holds one, × drops it, and Send puts each back at its place exactly as pasted.
+    // decision: PHN-886, APP-934
+    func testPastedThingsWaitInTheBoxAndGoAsTheTextPasted() async {
+        let vm = rig.model()
+        let url = "https://lanternkitchen.example/menu"
+        vm.typed("Book ", holding: true)
+        vm.typed("Book " + url, holding: true)
+        XCTAssertEqual(vm.draft, "Book ")
+        XCTAssertEqual(vm.held.things.map(\.text), [url])
+        vm.typed("Book for Thursday", holding: true)
+        let long = Array(repeating: "a line", count: 31).joined(separator: "\n")
+        vm.typed("Book for Thursday " + long, holding: true)
+        XCTAssertEqual(vm.held.things.count, 2, "over 30 lines is held")
+        vm.typed("Book for Thursday x", holding: true)
+        vm.typed("Book for Thursday", holding: true)
+        vm.typed("Book for Thursday https://a.example/b", holding: false)
+        XCTAssertEqual(vm.held.things.count, 2, "an answer's words stay words")
+        vm.typed("Book for Thursday", holding: true)
+        XCTAssertEqual(vm.held.expanded(vm.draft), "Book " + url + " for Thursday " + long)
+        vm.removeHeld(vm.held.things[1].id)
+        await vm.send().value
+        XCTAssertTrue(rig.phone.calls.contains("send:Book " + url + " for Thursday"), "\(rig.phone.calls)")
+        XCTAssertTrue(vm.held.things.isEmpty && vm.draft.isEmpty)
+    }
 }
