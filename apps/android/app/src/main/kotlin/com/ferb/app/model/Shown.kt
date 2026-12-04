@@ -182,16 +182,23 @@ object Present {
             val gaps = shownGaps.reasons.ifEmpty { fullGaps.reasons }
             val words = if (gaps.isEmpty()) a else a.copy(text = fullGaps.body, displayText = a.displayText?.let { GapLines.of(it).body })
             val s = com.ferb.mobile.answerShown(words, card, hidden)
+            // a comparison card draws the answer's first table as the comparison; the words keep the rest (FERB.app's
+            // ConversationTranscript; the iPhone's the same)
+            val (blocks, compared) = comparing(s.blocks.map(::block), s.below.mapNotNull { card(it, zone, null) })
+            val undos = s.below.filter { card(it, zone, null) != null }.map { UndoTarget.of(it) }
+            // a comparison with no table in the words and no reason has nothing to draw
+            val kept = compared.indices.filter { i -> (compared[i] as? ResultShown.Comparison)?.let { it.header.isNotEmpty() || it.reason != null } ?: true }
+            val below = kept.map { compared[it] }
             AnswerUi(
                 bubble = s.bubble || gaps.isNotEmpty(),
-                blocks = s.blocks.map(::block),
+                blocks = blocks,
                 copy = s.copy,
                 note = s.note,
                 lines = s.lines,
                 details = s.details.map(::block),
                 sites = s.sites,
                 above = s.above.mapNotNull { card(it, zone, null) },
-                below = s.below.mapNotNull { card(it, zone, null) },
+                below = below,
                 pages = s.pages.map(::page),
                 files = s.files.map { f ->
                     CardLine(ChatModel.fileName(f.path), ChatModel.folderOf(f.path), file = true,
@@ -201,7 +208,7 @@ object Present {
                 gaps = gaps,
                 fix = a.fix,
                 aboveUndo = s.above.filter { card(it, zone, null) != null }.map { UndoTarget.of(it) },
-                belowUndo = s.below.filter { card(it, zone, null) != null }.map { UndoTarget.of(it) },
+                belowUndo = kept.map { undos[it] },
                 pictures = s.pictures.mapNotNull { p ->
                     p.id?.takeIf { it.isNotEmpty() }?.let { PictureShown(it, p.caption ?: p.name ?: p.site ?: "") }
                 },
@@ -240,7 +247,7 @@ object Present {
 
     private fun runs(s: List<com.ferb.mobile.RichSpan>): List<RichRun> = s.map { RichRun(it.text, it.bold, it.italic, it.code, it.strike, it.link) }
 
-    private fun block(b: com.ferb.mobile.RichBlock): RichBlock = when (b) {
+    internal fun block(b: com.ferb.mobile.RichBlock): RichBlock = when (b) {
         is com.ferb.mobile.RichBlock.Paragraph -> RichBlock.Paragraph(runs(b.spans))
         is com.ferb.mobile.RichBlock.Heading -> RichBlock.Heading(b.level.toInt(), runs(b.spans))
         is com.ferb.mobile.RichBlock.ListItem -> RichBlock.Item(b.marker, b.level.toInt(), runs(b.spans))
@@ -286,6 +293,25 @@ object Present {
             return CountdownShown(next.toEpochMilli(), "until the next one, " + day(next, zone) + " " + clock(next, zone), "next run due")
         }
         return null
+    }
+
+    /**
+     * The first comparison card takes the answer's first table: what was compared across the top, the rows down the
+     * side, FERB's pick lit as a column (else a row); the table leaves the words. Without a table nothing changes.
+     */
+    fun comparing(blocks: List<RichBlock>, below: List<ResultShown>): Pair<List<RichBlock>, List<ResultShown>> {
+        val at = below.indexOfFirst { it is ResultShown.Comparison }
+        val t = blocks.indexOfFirst { it is RichBlock.Table }
+        if (at < 0 || t < 0) return blocks to below
+        val c = below[at] as ResultShown.Comparison
+        val table = blocks[t] as RichBlock.Table
+        fun text(runs: List<com.ferb.design.components.RichRun>) = runs.joinToString("") { it.text }.trim()
+        val header = table.header.map(::text)
+        val rows = table.rows.map { r -> r.map(::text) }
+        val pick = c.pickName?.trim()?.lowercase()
+        val column = pick?.let { p -> header.indices.drop(1).firstOrNull { header[it].lowercase() == p } }
+        val row = if (column == null) pick?.let { p -> rows.indexOfFirst { it.firstOrNull()?.lowercase() == p }.takeIf { it >= 0 } } else null
+        return blocks.filterIndexed { i, _ -> i != t } to below.toMutableList().also { it[at] = c.copy(header = header, rows = rows, pickColumn = column, pickRow = row) }
     }
 
     fun card(c: ResultCard, zone: ZoneId, words: String?): ResultShown? = when (c.kindOf) {
@@ -343,8 +369,28 @@ object Present {
                 w?.dayOfMonth?.toString(),
                 listOf(listOfNotNull(w?.let { clock(it.toInstant(), zone) }, c.detail), listOfNotNull(c.foot, c.address))
                     .map { it.joinToString(" · ") }.filter { it.isNotEmpty() },
+                c.address,
             )
         }
+        // e3 §11a, PHN-887: the worker's call (FERB.app's SentThing for a call, re.thing.sent "A call"): whom it was to as
+        // their initial, what came of it, "Called <who> · what they said"; no Call back (no number reaches the phone)
+        "call" -> {
+            val who = c.recipient ?: c.app ?: c.site ?: ""
+            if (c.outcome == null && who.isBlank()) null else {
+                val line = listOfNotNull(who.takeIf { it.isNotBlank() }?.let { "Called $it" }, c.said).joinToString(" · ")
+                ResultShown.Call((who.ifBlank { c.outcome ?: "?" }).trim().take(1).uppercase().ifEmpty { "?" }, c.outcome ?: who,
+                    line.ifEmpty { null })
+            }
+        }
+        // PHN-887: a refund the worker asked for (FERB.app's ReceiptThing for a refund, re.thing.paid "A refund")
+        "refund" -> if (c.amount == null && c.merchant == null) null else ResultShown.Refund(
+            c.merchant ?: c.site ?: "", c.amount, c.detail ?: ("To your " + (c.savedCard ?: "card")), c.reason,
+            c.url?.takeIf { u -> runCatching { java.net.URI(u) }.getOrNull()?.let { it.scheme?.lowercase() in setOf("https", "http") && it.host != null } == true },
+        )
+        // PHN-887: a list FERB wrote (FERB.app's ListThing): numbered rows with hairlines, and Copy
+        "list" -> if (c.listItems.isEmpty()) null else ResultShown.Items(c.listItems)
+        // PHN-887: a comparison: its table is the answer's ([comparing] fills it in); here its pick and its reason
+        "comparison" -> ResultShown.Comparison(emptyList(), emptyList(), null, null, c.reason, c.pick)
         // kb GATE-634: a saved secret the owner asked to see, drawn by its own live card (place and name, never a value)
         "secret" -> c.place?.let { place -> ResultShown.Secret(c.name ?: "Secret", place, c.shownPlace) }
         // a kind this build doesn't draw: nothing (its line stays in FERB's words, as on the Mac)

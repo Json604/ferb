@@ -1,5 +1,6 @@
 package com.ferb.design.components
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.zIndex
 import androidx.compose.runtime.remember
@@ -15,6 +16,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -275,7 +279,19 @@ sealed interface ResultShown {
      * A booking (contract e3 §11a, the redesign's BookingThing): its day as a calendar page ([day] "THU", [date] "10"),
      * the place as its headline, then its time and what it is, then whose name and where.
      */
-    data class Booking(val place: String, val day: String?, val date: String?, val lines: List<String>) : ResultShown
+    data class Booking(val place: String, val day: String?, val date: String?, val lines: List<String>, val address: String? = null) : ResultShown
+    /** A call the worker made (e3 §11a, PHN-887; FERB.app's SentThing for a call): the initial, what came of it, the line. */
+    data class Call(val initials: String, val title: String, val line: String?) : ResultShown
+    /** A refund the worker asked for (FERB.app's ReceiptThing): the amount or none, the merchant, where it goes, why, its page. */
+    data class Refund(val title: String, val amount: String?, val line: String?, val reason: String?, val email: String?) : ResultShown
+    /**
+     * A comparison (FERB.app's ComparisonThing): the answer's table, what was compared across the top, FERB's pick lit (a
+     * column, else a row), the reason under it. [pickName]: the Mac's pick, before the table is known.
+     */
+    data class Comparison(val header: List<String>, val rows: List<List<String>>, val pickColumn: Int?, val pickRow: Int?,
+                          val reason: String?, val pickName: String? = null) : ResultShown
+    /** A list FERB wrote (FERB.app's ListThing): numbered rows with hairlines. */
+    data class Items(val items: List<String>) : ResultShown
     /** A saved secret the owner asked to see (kb GATE-634): its name, where it is kept, and for a login its place. */
     data class Secret(val name: String, val place: String, val shownPlace: String?) : ResultShown
 }
@@ -288,12 +304,18 @@ data class ScheduleShown(val name: String, val rule: String, val state: String?,
 fun ResultCard(card: ResultShown, modifier: Modifier = Modifier) {
     // the live card (its Show) is the app's; drawn alone here, kept back
     if (card is ResultShown.Secret) return SecretCard(card.name, card.shownPlace, SecretPhase.Kept, 0L, modifier = modifier)
-    // a booking sits straight on its request's slip, as the redesign's BookingThing does; on the sky its card
-    if (card is ResultShown.Booking && LocalInSlip.current) return BookingThing(card, modifier.semantics(mergeDescendants = true) {})
+    // a booking sits straight on its request's slip, as the redesign's BookingThing does, and the worker's other things
+    // the same way (PHN-887); on the sky each is its card
+    val bare = card is ResultShown.Booking || card is ResultShown.Call || card is ResultShown.Refund || card is ResultShown.Comparison ||
+        card is ResultShown.Items
+    if (bare && LocalInSlip.current) return Column(modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        WorkerThing(card)
+    }
     val ink = CardInk.current()
     ResultSurface(modifier.semantics(mergeDescendants = true) {}) {
         when (card) {
-            is ResultShown.Booking -> BookingThing(card)
+            is ResultShown.Booking, is ResultShown.Call, is ResultShown.Refund, is ResultShown.Comparison, is ResultShown.Items ->
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { WorkerThing(card) }
             is ResultShown.Reminder -> {
                 // a reminder or timer going off, as its one box (the redesign's ArrivalBox, APP-769): the bell or the timer
                 // in its tile (the timer's orange), what kind, the title as a headline, when
@@ -373,15 +395,150 @@ fun ResultCard(card: ResultShown, modifier: Modifier = Modifier) {
     }
 }
 
-/** Kit+RPhone.swift `BookingThing`: the day tile, the place as a heading, its lines under it (no verb: none has a call). */
+/** The words of the cards' verbs, from the app's catalog (strings.xml); these defaults are the same words. */
+@Immutable
+data class CardWords(val directions: String = "Directions", val theirEmail: String = "Their email", val copy: String = "Copy")
+
+val LocalCardWords = androidx.compose.runtime.staticCompositionLocalOf { CardWords() }
+
+/** The worker's things, each as the Mac lab draws it in the phone's pieces (the iPhone's Parity.swift the same). */
+@Composable
+private fun WorkerThing(card: ResultShown) {
+    val ink = CardInk.current()
+    val words = LocalCardWords.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    when (card) {
+        is ResultShown.Booking -> BookingThing(card)
+        is ResultShown.Call -> Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(52.dp).background(ink.fill, CircleShape), contentAlignment = Alignment.Center) {
+                PhoneText(card.initials, 20f, androidx.compose.ui.text.font.FontWeight.SemiBold, ink.primary)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                PhoneText(card.title, com.ferb.design.PhoneInk.HEADING, ink.primary)
+                card.line?.let { PhoneText(it, com.ferb.design.PhoneInk.NOTE, ink.secondary) }
+            }
+        }
+        is ResultShown.Refund -> {
+            val uri = androidx.compose.ui.platform.LocalUriHandler.current
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(84.dp, 52.dp).background(ink.fill, RoundedCornerShape(com.ferb.design.PhoneRadius.chip)).padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.Center) {
+                    if (card.amount == null) PhoneText("Amount not read", com.ferb.design.PhoneInk.CAPTION, ink.secondary, maxLines = 2,
+                        align = androidx.compose.ui.text.style.TextAlign.Center)
+                    else PhoneText(card.amount, 20f, androidx.compose.ui.text.font.FontWeight.SemiBold, ink.primary, maxLines = 1)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    PhoneText(card.title, com.ferb.design.PhoneInk.HEADING, ink.primary)
+                    for (line in listOfNotNull(card.line, card.reason)) PhoneText(line, com.ferb.design.PhoneInk.NOTE, ink.secondary)
+                }
+            }
+            card.email?.let { page -> VerbPill(words.theirEmail, look = VerbLook.MAIN, onClick = { runCatching { uri.openUri(page) } }) }
+        }
+        is ResultShown.Comparison -> {
+            if (card.header.isNotEmpty()) ComparisonTable(card)
+            card.reason?.let { PhoneText(it, com.ferb.design.PhoneInk.NOTE, ink.secondary) }
+            if (card.header.isNotEmpty() && LocalCardsLive.current) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                VerbPill(words.copy, onClick = {
+                    clipboard.setText(androidx.compose.ui.text.AnnotatedString((listOf(card.header) + card.rows).joinToString("\n") { it.joinToString("\t") }))
+                })
+            }
+        }
+        is ResultShown.Items -> {
+            Column {
+                card.items.forEachIndexed { i, item ->
+                    if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(ink.primary.copy(alpha = 0.1f)))
+                    Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PhoneText("${i + 1}", com.ferb.design.PhoneInk.CAPTION, ink.faint, modifier = Modifier.width(14.dp).padding(top = 2.dp),
+                            align = androidx.compose.ui.text.style.TextAlign.End)
+                        PhoneText(item, com.ferb.design.PhoneInk.BODY, ink.primary, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+            if (LocalCardsLive.current) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                VerbPill(words.copy, onClick = {
+                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(card.items.mapIndexed { i, t -> "${i + 1}. $t" }.joinToString("\n")))
+                })
+            }
+        }
+        else -> Unit
+    }
+}
+
+/**
+ * The lab's `Comparison` at the phone's width (the iPhone's the same): the row names down the side (64 wide), what was
+ * compared across the top, FERB's pick lit on a soft fill, hairlines between the rows; a long cell ends in "…".
+ */
+@Composable
+private fun ComparisonTable(card: ResultShown.Comparison) {
+    val ink = CardInk.current()
+    val height = 30.dp
+    val columns = (card.header.size - 1).coerceAtLeast(0)
+    Box(Modifier.fillMaxWidth()) {
+        Column(Modifier.matchParentSize()) {
+            Spacer(Modifier.height(height))
+            card.rows.indices.forEach { r ->
+                Box(Modifier.fillMaxWidth().height(1.dp).background(ink.primary.copy(alpha = 0.1f)))
+                Box(Modifier.fillMaxWidth().height(height - 1.dp).then(if (r == card.pickRow) Modifier.background(ink.fill, RoundedCornerShape(6.dp)) else Modifier))
+            }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            Column(Modifier.width(64.dp)) {
+                Box(Modifier.height(height), contentAlignment = Alignment.CenterStart) {
+                    PhoneText(card.header.firstOrNull().orEmpty(), com.ferb.design.PhoneInk.CAPTION, ink.faint, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+                card.rows.forEachIndexed { r, row ->
+                    Box(Modifier.height(height), contentAlignment = Alignment.CenterStart) {
+                        PhoneText(row.firstOrNull().orEmpty(), com.ferb.design.PhoneInk.CAPTION, if (r == card.pickRow) ink.primary else ink.faint, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            for (c in 0 until columns) {
+                val picked = c + 1 == card.pickColumn
+                Column(Modifier.weight(1f).then(if (picked) Modifier.background(ink.fill, RoundedCornerShape(10.dp)) else Modifier).padding(horizontal = 8.dp)) {
+                    Box(Modifier.height(height), contentAlignment = Alignment.CenterStart) {
+                        PhoneText(card.header[c + 1], com.ferb.design.PhoneInk.LABEL, if (picked) ink.primary else ink.secondary, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                    card.rows.forEachIndexed { r, row ->
+                        Box(Modifier.height(height), contentAlignment = Alignment.CenterStart) {
+                            PhoneText(row.getOrNull(c + 1).orEmpty(), com.ferb.design.PhoneInk.NOTE,
+                                if (picked || r == card.pickRow) ink.primary else ink.secondary, maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Kit+RPhone.swift `BookingThing`: the day tile, the place as a heading, its lines under it; Directions (the lab's one
+ * verb) when the Mac gave the address and something on the phone opens a place (a maps app, through a `geo:` address).
+ */
 @Composable
 private fun BookingThing(card: ResultShown.Booking, modifier: Modifier = Modifier) {
     val ink = CardInk.current()
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (card.day != null && card.date != null) DayTile(card.day, card.date)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            PhoneText(card.place, com.ferb.design.PhoneInk.HEADING, ink.primary, maxLines = 2)
-            for (line in card.lines) PhoneText(line, com.ferb.design.PhoneInk.NOTE, ink.secondary)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val directions = androidx.compose.runtime.remember(card.address) {
+        card.address?.takeIf { it.isNotBlank() }?.let { a ->
+            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0?q=" + android.net.Uri.encode(a)))
+                .takeIf { it.resolveActivity(context.packageManager) != null }
+        }
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (card.day != null && card.date != null) DayTile(card.day, card.date)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                PhoneText(card.place, com.ferb.design.PhoneInk.HEADING, ink.primary, maxLines = 2)
+                for (line in card.lines) PhoneText(line, com.ferb.design.PhoneInk.NOTE, ink.secondary)
+            }
+        }
+        if (directions != null) {
+            VerbPill(LocalCardWords.current.directions, Modifier.testTag("booking:directions"), look = VerbLook.MAIN,
+                onClick = { runCatching { context.startActivity(directions.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } })
         }
     }
 }

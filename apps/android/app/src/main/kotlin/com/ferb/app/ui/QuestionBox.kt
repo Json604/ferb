@@ -184,7 +184,7 @@ fun QuestionBox(vm: FerbViewModel, approvalId: String, title: String?, reason: S
                     if (lines.none { it.role == "field" }) OnlyOnMac()
                 } else {
                     Answers(vm, q, busy)
-                    // what a Yes covers sits under the buttons, after the unlock line (the lab's AskBody)
+                    // what a Yes covers sits under the buttons (the lab's AskBody)
                     note?.let { QLine(it) }
                 }
                 is Part.Buttons -> if (!q.onlyOnMac && !(home && q.hidden)) {
@@ -375,6 +375,9 @@ private fun Evidence(lines: List<String>) {
     }
 }
 
+/** The Mac's status says this Yes needs the phone's fingerprint-only key (the `needs` fact). */
+private fun fingerprintYes(q: Question): Boolean = q.yesNo && q.needsProof && q.needs?.fingerprint == true
+
 /** A small line on the card (the lab's QLine): what a Yes covers, that it asks for the fingerprint. */
 @Composable
 private fun QLine(words: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null) {
@@ -415,15 +418,17 @@ private fun Answers(vm: FerbViewModel, q: Question, busy: Boolean) {
     fun quiet(input: AnswerInput) = Modifier.alpha(if (busy && input != carrier) DIMMED else 1f)
     if (q.yesNo) {
         val (no, yes) = choices[0] to choices[1]
-        // the phone's own line, said only where the Mac's status says the Yes needs the fingerprint-only key
-        val proof = q.needsProof && q.needs?.fingerprint == true
+        // the phone's own line just above the answers with its mark, in the card's dim ink (phonechat.question.yesno
+        // "Yes asks for Face ID", Android's words), said only where the Mac's status says the Yes needs the
+        // fingerprint-only key; the Yes keeps its mark (the lab's AskBody). The iPhone draws it the same.
+        val proof = fingerprintYes(q)
+        if (proof) QLine(stringResource(R.string.question_yes_fingerprint), FerbIcons.fingerprint)
         Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill(yes.label, Modifier.weight(1f).then(quiet(yes.input)), PillKind.WHITE, icon = if (proof) FerbIcons.fingerprint else null, height = 44.dp,
                 phase = phaseOf(yes), onClick = act(yes.input, yes.label))
             Pill(no.label, quiet(no.input), PillKind.ON_COLOUR, fill = false, height = 44.dp, phase = phaseOf(no), onClick = act(no.input, no.label))
         }
         for (c in choices.drop(2)) Pill(c.label, quiet(c.input), PillKind.ON_COLOUR, height = 44.dp, phase = phaseOf(c), onClick = act(c.input, c.label))
-        if (proof) PhoneText(stringResource(R.string.question_yes_fingerprint), PhoneInk.CAPTION, Tint.ASKS.inkDim)
         if (q.untilBack) {
             val back = stringResource(R.string.until_back_yes)
             Pill(back, quiet(AnswerInput.UntilBack), PillKind.ON_COLOUR, height = 44.dp,
