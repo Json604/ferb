@@ -41,7 +41,9 @@ sealed interface ChatRow {
                      /** The files' whole paths on the Mac, in [files]' order: what the Mac is asked about them (APP-1189). */
                      val paths: List<String> = emptyList(),
                      /** What each thing he gave is (contract e3 §10d): files first, then each paste and address in [text]. */
-                     val given: List<com.ferb.mobile.GivenItem> = emptyList()) : ChatRow
+                     val given: List<com.ferb.mobile.GivenItem> = emptyList(),
+                     /** The words FERB kept from it, marked in it, with the capsule under it (re.phone.memory; APP-1161). */
+                     val kept: KeptMark? = null) : ChatRow
 
     /** FERB's words in a black bubble. */
     data class Ferb(override val key: String, val text: String) : ChatRow
@@ -373,7 +375,8 @@ object ChatModel {
         val e = t.entry
         val words = t.words
         if (t.from == "owner" && words != null) {
-            out.add(ChatRow.Owner(e, words.text, words.files.map(::fileName), words.hiddenNotice, t.replyTo, t.messageQuote, words.files, words.given))
+            val kept = KeptMark.of(t.answer?.cards.orEmpty() + t.firstReply?.receiptCards.orEmpty(), words.text)
+            out.add(ChatRow.Owner(e, words.text, words.files.map(::fileName), words.hiddenNotice, t.replyTo, t.messageQuote, words.files, words.given, kept))
         } else if (t.goal != null) {
             out.add(ChatRow.Line("$e:goal", t.goal!!.ifEmpty { "A task from earlier" }))
         }

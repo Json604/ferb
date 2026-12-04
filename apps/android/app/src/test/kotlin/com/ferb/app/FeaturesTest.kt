@@ -557,32 +557,34 @@ class FeaturesTest {
         assertFalse(vm.ui.value.settings!!.first().on)
     }
 
-    // decision: PHN-873
+    // decision: PHN-890
     @Test
-    fun undo_calls_the_mac_signs_a_memory_and_a_refusal_drops_the_verb() {
+    fun undo_and_put_back_are_the_macs_signed_calls_and_a_failure_shows_its_words() {
         session.unlocked()
         val vm = vm()
-        val reminder = com.ferb.app.model.UndoTarget.Reminder("r-1")
-        val memory = com.ferb.app.model.UndoTarget.Memory("m-1")
-        idle(); signers.clear(); whys.clear()
-        vm.undo(reminder)
+        phone.undoStates["u-1"] = com.ferb.mobile.UndoState("u-1", "can", null, null)
         idle()
-        assertEquals("cancelReminder:r-1", phone.calls.last())
-        assertTrue(reminder.id in vm.undone.value)
-        assertEquals(emptyList<KeyKind>(), signers.map { it.kind })
-        vm.undo(memory)
+        // where it stands now is asked when the card is drawn
+        vm.askUndo("u-1")
         idle()
-        assertEquals("retractMemory:m-1", phone.calls.last())
+        assertEquals("undos:u-1", phone.calls.last())
+        assertEquals("can", vm.undos.value["u-1"]?.state)
+        signers.clear(); whys.clear()
+        vm.undo("u-1")
+        idle()
+        assertEquals("undo:u-1", phone.calls.last())
         assertEquals(listOf(Why.SETTING), whys)
-        assertTrue(memory.id in vm.undone.value)
-        // the Mac no longer has it: the verb goes, nothing is said
-        phone.undoRefused += "s-1"
-        val schedule = com.ferb.app.model.UndoTarget.Schedule("s-1")
-        vm.undo(schedule)
+        assertEquals(com.ferb.mobile.UndoState("u-1", "undone", "Removed", null), vm.undos.value["u-1"])
+        vm.undo("u-1", back = true)
         idle()
-        assertTrue(schedule.id in vm.undoGone.value)
-        assertFalse(schedule.id in vm.undone.value)
-        assertNull(vm.ui.value.note)
+        assertEquals("putBack:u-1", phone.calls.last())
+        assertEquals("can", vm.undos.value["u-1"]?.state)
+        // a real failure: the Mac's own sentence, and the card keeps the state it had
+        phone.undoFails["u-1"] = "macOS refused to move it back."
+        vm.undo("u-1")
+        idle()
+        assertEquals("can", vm.undos.value["u-1"]?.state)
+        assertEquals("macOS refused to move it back.", vm.ui.value.note?.words)
     }
 
     // decision: PHN-13

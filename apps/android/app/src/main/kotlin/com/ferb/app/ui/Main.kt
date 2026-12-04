@@ -1013,11 +1013,15 @@ internal fun ChatRowContent(vm: FerbViewModel, today: Long, olderLoading: Boolea
             // what his message quotes, inside it above his words; a tap shows the quoted message (kb APP-1146, the lab's
             // OwnerMessage); with things, above the bubble
             val bubble = Modifier.replyOn(vm, row.quote, com.ferb.design.components.OwnerBubbleShape, owner = true)
-            if (row.files.isEmpty() && row.given.none { it.kind == "paste" || it.kind == "link" }) OwnerBubble(row.text, bubble = bubble, quote = row.replyTo?.let { q -> { SentQuoteFor(vm, q) } })
+            // the words FERB kept from it stay marked until they are undone (re.phone.memory)
+            val keptUndone = row.kept?.undo?.let { t -> (vm.undos.collectAsState().value[t.id]?.state ?: t.state) == "undone" } == true
+            if (row.files.isEmpty() && row.given.none { it.kind == "paste" || it.kind == "link" }) OwnerBubble(row.text, bubble = bubble,
+                quote = row.replyTo?.let { q -> { SentQuoteFor(vm, q) } }, mark = row.kept?.words?.takeUnless { keptUndone })
             else {
                 row.replyTo?.let { q -> SentQuoteFor(vm, q) }
                 SentMessage(vm, row, bubble)
             }
+            row.kept?.let { KeptCapsule(vm, it) }
             // a note under it on the lab's StatusChip
             row.note?.let { com.ferb.design.components.StatusChip(it) }
         }
@@ -1074,25 +1078,67 @@ internal fun ChatRowContent(vm: FerbViewModel, today: Long, olderLoading: Boolea
 }
 
 /**
- * Undo under a result (the lab's `Verbs` with Undo, re.phone.results; e3 §9f): the quiet pill (the fingerprint's mark
- * when it asks for it), then "Removed", "Stopped" or "Not kept" with no way back; gone when the Mac refused it.
+ * Under his bubble, what FERB kept from it (re.phone.memory "Marked", "In FERB's words", "Undone"): "Kept for next time"
+ * or "Kept: …" with the Mac's Undo (the fingerprint first, e3 §12a); once undone, the Mac's words for it with no verb, as
+ * the lab's capsule draws it; when it can't be undone any more, no verb and the Mac's line why.
  */
 @Composable
-private fun UndoLine(vm: FerbViewModel, t: com.ferb.app.model.UndoTarget?) {
-    if (t == null) return
-    val undone by vm.undone.collectAsState()
-    val gone by vm.undoGone.collectAsState()
-    if (t.id in gone) return
-    val timer = (t as? com.ferb.app.model.UndoTarget.Reminder)?.timer == true
-    if (t.id in undone) {
-        PhoneText(stringResource(when { t is com.ferb.app.model.UndoTarget.Memory -> R.string.undo_not_kept; timer -> R.string.undo_stopped; else -> R.string.undo_removed }),
-            com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onFerbDim)
-    } else {
-        val verb = stringResource(if (timer) R.string.undo_stop else R.string.undo)
-        val busy = "undo:${t.id}" in vm.ui.collectAsState().value.busy
-        com.ferb.design.components.VerbPill(verb, Modifier.testTag("undo:${t.id}"), look = com.ferb.design.components.VerbLook.QUIET,
-            icon = if (t.signed) FerbIcons.fingerprint else null,
-            phase = if (busy) com.ferb.design.components.ActionPhase.Working(verb) else com.ferb.design.components.ActionPhase.Idle) { vm.undo(t) }
+private fun KeptCapsule(vm: FerbViewModel, kept: com.ferb.app.model.KeptMark) {
+    val t = kept.undo
+    if (t != null) LaunchedEffect(t.id) { vm.askUndo(t.id) }
+    val now = t?.let { vm.undos.collectAsState().value[it.id] }
+    val state = now?.state ?: t?.state
+    val busy = t != null && "undo:${t.id}" in vm.ui.collectAsState().value.busy
+    val words = kept.note?.let { stringResource(R.string.kept_words, it) } ?: stringResource(R.string.kept_next_time)
+    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        when {
+            t == null -> com.ferb.design.components.StatusCapsule(words)
+            state == "undone" -> com.ferb.design.components.StatusCapsule(now?.words?.takeIf { it.isNotBlank() } ?: stringResource(R.string.undo_not_kept))
+            state == "can" -> com.ferb.design.components.StatusCapsule(words, Modifier.testTag("undo:${t.id}"),
+                action = stringResource(if (busy) R.string.undo_working else R.string.undo), actionIcon = FerbIcons.fingerprint,
+                onAction = if (busy) null else ({ vm.undo(t.id) }))
+            else -> {
+                com.ferb.design.components.StatusCapsule(words)
+                now?.why?.takeIf { it.isNotBlank() }?.let { com.ferb.design.components.StatusChip(it) }
+            }
+        }
+    }
+}
+
+/**
+ * A result with the Mac's Undo (e3 §12a, PHN-890; the lab's re.phone.results "A reminder" and re.thing.undo): where it
+ * stands is asked each time the card is drawn. `can`: the card, then Undo (the fingerprint's mark: it is signed), its own
+ * progress while it runs. `undone`: the thing's place says the Mac's words with Put it back. `gone`: the card, no verb,
+ * and the Mac's one line why when it gave one. A card with no Undo is the card alone.
+ */
+@Composable
+private fun UndoableCard(vm: FerbViewModel, c: com.ferb.design.components.ResultShown, t: com.ferb.app.model.UndoTarget?) {
+    if (t == null) return ResultCard(c)
+    LaunchedEffect(t.id) { vm.askUndo(t.id) }
+    val now = vm.undos.collectAsState().value[t.id]
+    val state = now?.state ?: t.state
+    val busy = "undo:${t.id}" in vm.ui.collectAsState().value.busy
+    @Composable fun verb(title: String, working: String, look: com.ferb.design.components.VerbLook, back: Boolean) =
+        com.ferb.design.components.VerbPill(title, Modifier.testTag("undo:${t.id}"), look = look, icon = FerbIcons.fingerprint,
+            phase = if (busy) com.ferb.design.components.ActionPhase.Working(working) else com.ferb.design.components.ActionPhase.Idle) { vm.undo(t.id, back) }
+    val words = now?.words?.takeIf { it.isNotBlank() }
+    when {
+        state == "undone" && words != null -> com.ferb.design.components.UndoneThing(words) {
+            verb(stringResource(R.string.put_back), stringResource(R.string.put_back_working), com.ferb.design.components.VerbLook.MAIN, back = true)
+        }
+        // undone with no words from the Mac: the card stays and Put it back is under it (no words of the app's own)
+        state == "undone" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ResultCard(c)
+            verb(stringResource(R.string.put_back), stringResource(R.string.put_back_working), com.ferb.design.components.VerbLook.MAIN, back = true)
+        }
+        state == "can" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ResultCard(c)
+            verb(stringResource(R.string.undo), stringResource(R.string.undo_working), com.ferb.design.components.VerbLook.QUIET, back = false)
+        }
+        else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ResultCard(c)
+            now?.why?.takeIf { it.isNotBlank() }?.let { PhoneText(it, com.ferb.design.PhoneInk.NOTE, com.ferb.design.components.CardInk.current().secondary) }
+        }
     }
 }
 
@@ -1108,10 +1154,7 @@ private fun AnswerRow(vm: FerbViewModel, row: ChatRow.Answer, host: Host) {
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         a.above.forEachIndexed { i, c ->
-            Column(Modifier.padding(end = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ResultCard(c)
-                UndoLine(vm, a.aboveUndo.getOrNull(i))
-            }
+            Column(Modifier.padding(end = 28.dp)) { UndoableCard(vm, c, a.aboveUndo.getOrNull(i)) }
         }
         if (a.bubble || a.pictures.isNotEmpty()) FerbRichBubble(copy = a.copy, bubble = Modifier.replyOn(vm, row.quote, com.ferb.design.components.RoundedFerb)) {
             val tail = remember(a.gaps, a.note, a.lines) {
@@ -1134,10 +1177,7 @@ private fun AnswerRow(vm: FerbViewModel, row: ChatRow.Answer, host: Host) {
         if (a.below.isNotEmpty()) Column(Modifier.padding(end = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             a.below.forEachIndexed { i, c ->
                 if (c is com.ferb.design.components.ResultShown.Secret) SecretRow(vm, c)
-                else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ResultCard(c)
-                    UndoLine(vm, a.belowUndo.getOrNull(i))
-                }
+                else UndoableCard(vm, c, a.belowUndo.getOrNull(i))
             }
         }
         // inside a request's slip the sites are at the slip's foot

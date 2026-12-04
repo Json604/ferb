@@ -2871,39 +2871,35 @@ class FerbViewModel(
 
     fun setSwitch(key: String, on: Boolean) = setSetting(key, if (on) "true" else "false")
 
-    /** Results undone on this phone (e3 §9f): the card then says "Removed", "Stopped" or "Not kept", with no way back. */
-    private val _undone = MutableStateFlow<Set<String>>(emptySet())
-    val undone: StateFlow<Set<String>> = _undone.asStateFlow()
-    /** Results whose Undo the Mac refused: the verb goes and nothing more is said (e3 §9f). */
-    private val _undoGone = MutableStateFlow<Set<String>>(emptySet())
-    val undoGone: StateFlow<Set<String>> = _undoGone.asStateFlow()
+    /** Where each card's Undo stands now, by its undo id, as the Mac last said (e3 §12a, PHN-890). */
+    private val _undos = MutableStateFlow<Map<String, com.ferb.mobile.UndoState>>(emptyMap())
+    val undos: StateFlow<Map<String, com.ferb.mobile.UndoState>> = _undos.asStateFlow()
+    private val undosAsking = mutableSetOf<String>()
 
     /**
-     * Undo on a result (e3 §9f, PHN-873): a reminder or timer is cancelled plainly; a schedule or a kept memory asks for
-     * the fingerprint first (the sensitive class, PHN-112).
+     * Asks the Mac where a card's Undo stands now, each time the card is drawn (e3 §12a: FERB does not watch the disk and
+     * no event reaches the phone). One ask per id at a time; a failure leaves the card as it was.
      */
-    fun undo(t: com.ferb.app.model.UndoTarget) = busy("undo:${t.id}", tap = true) {
-        val r: Outcome<Unit> = when (t) {
-            is com.ferb.app.model.UndoTarget.Reminder -> unlocker.run { api.cancelReminder(t.reminder) }
-            is com.ferb.app.model.UndoTarget.Schedule -> {
-                val signer = freshSigner(Why.SETTING) ?: return@busy
-                when (val x = unlocker.run { api.cancelSchedule(t.schedule, signer()) }) {
-                    is Outcome.Ok -> Outcome.Ok(Unit)
-                    is Outcome.Failed -> x
-                }
-            }
-            is com.ferb.app.model.UndoTarget.Memory -> {
-                val signer = freshSigner(Why.SETTING) ?: return@busy
-                unlocker.run { api.retractMemory(t.item, signer()) }
-            }
+    fun askUndo(id: String) {
+        if (id.isEmpty() || !undosAsking.add(id)) return
+        viewModelScope.launch {
+            try {
+                val r = withContext(io) { api.undos(listOf(id)) }
+                if (r is Outcome.Ok) r.value.firstOrNull { it.id == id }?.let { u -> _undos.update { it + (id to u) } }
+            } finally { undosAsking.remove(id) }
         }
-        when (r) {
-            is Outcome.Ok -> _undone.update { it + t.id }
-            is Outcome.Failed -> when (r.error) {
-                is FerbException.NotSigned -> Unit
-                is FerbException.Refused, is FerbException.NotFound -> _undoGone.update { it + t.id }
-                else -> failed(r.error)
-            }
+    }
+
+    /**
+     * Undo on a result, or Put it back after one ([back]) (e3 §12a, PHN-890): the Mac's signed call, the fingerprint
+     * first. The answer is the state now (a stale card is never an error); a real failure shows the Mac's sentence and the
+     * card keeps the state it had.
+     */
+    fun undo(id: String, back: Boolean = false) = busy("undo:$id", tap = true) {
+        val signer = freshSigner(Why.SETTING) ?: return@busy
+        when (val r = unlocker.run { if (back) api.putBack(id, signer()) else api.undo(id, signer()) }) {
+            is Outcome.Ok -> _undos.update { it + (id to r.value) }
+            is Outcome.Failed -> if (r.error !is FerbException.NotSigned) failed(r.error)
         }
     }
 

@@ -360,21 +360,22 @@ class FakePhone : PhoneApi {
         return requestPage?.let { Outcome.Ok(it) } ?: Outcome.Failed(FerbException.Refused("unknown task", "not_found"))
     }
 
-    /** Undo's calls (e3 §9f): ids in [undoRefused] are refused by the Mac. */
-    val undoRefused = HashSet<String>()
-    private fun undone(what: String, id: String): Outcome<Unit> {
+    /** Undo's calls (e3 §12a): where each undo id stands; ids in [undoFails] fail with the Mac's sentence. */
+    val undoStates = HashMap<String, com.ferb.mobile.UndoState>()
+    val undoFails = HashMap<String, String>()
+    override suspend fun undos(ids: List<String>): Outcome<List<com.ferb.mobile.UndoState>> {
+        calls += "undos:${ids.joinToString(",")}"
+        return Outcome.Ok(ids.map { undoStates[it] ?: com.ferb.mobile.UndoState(it, "gone", null, null) })
+    }
+    private fun undoCall(what: String, id: String, signer: Signer, to: com.ferb.mobile.UndoState): Outcome<com.ferb.mobile.UndoState> {
+        signer.sign("results.$what") ?: return Outcome.Failed(FerbException.NotSigned("Nothing was sent.", null))
         calls += "$what:$id"
-        return if (id in undoRefused) Outcome.Failed(FerbException.Refused("not found", "not_found")) else Outcome.Ok(Unit)
+        undoFails[id]?.let { return Outcome.Failed(FerbException.Refused(it, "refused")) }
+        undoStates[id] = to
+        return Outcome.Ok(to)
     }
-    override suspend fun cancelReminder(id: String): Outcome<Unit> = undone("cancelReminder", id)
-    override suspend fun cancelSchedule(id: String, signer: Signer): Outcome<String> {
-        signer.sign("schedules.cancel") ?: return Outcome.Failed(FerbException.NotSigned("Nothing was sent.", null))
-        return when (val r = undone("cancelSchedule", id)) { is Outcome.Ok -> Outcome.Ok("Cancelled."); is Outcome.Failed -> r }
-    }
-    override suspend fun retractMemory(id: String, signer: Signer): Outcome<Unit> {
-        signer.sign("memory.retract") ?: return Outcome.Failed(FerbException.NotSigned("Nothing was sent.", null))
-        return undone("retractMemory", id)
-    }
+    override suspend fun undo(id: String, signer: Signer) = undoCall("undo", id, signer, com.ferb.mobile.UndoState(id, "undone", "Removed", null))
+    override suspend fun putBack(id: String, signer: Signer) = undoCall("putBack", id, signer, com.ferb.mobile.UndoState(id, "can", null, null))
 
     override suspend fun setSetting(key: String, valueJson: String, signer: Signer): Outcome<String> {
         calls += "set:$key=$valueJson"

@@ -177,10 +177,11 @@ interface PhoneApi {
     suspend fun activity(hideChecks: Boolean): Outcome<com.ferb.mobile.ActivityShown?> = Outcome.Ok(null)
     /** One request whole with its trail (e3 §9b, `tasks.list {task_id, trail}`): the slip's "How it went". */
     suspend fun request(taskId: String, trail: Boolean): Outcome<com.ferb.mobile.RequestPage> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
-    /** Undo on a result (e3 §9f, PHN-873): a reminder or timer (plain), a schedule and a kept memory (signed). */
-    suspend fun cancelReminder(id: String): Outcome<Unit> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
-    suspend fun cancelSchedule(id: String, signer: Signer): Outcome<String> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
-    suspend fun retractMemory(id: String, signer: Signer): Outcome<Unit> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
+    /** Where each card's Undo stands now (e3 §12a, PHN-890, `results.undos`, plain): one per id, in order. */
+    suspend fun undos(ids: List<String>): Outcome<List<com.ferb.mobile.UndoState>> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
+    /** A card's Undo and its Put it back (e3 §12a, PHN-890): signed; the state now, or the Mac's sentence as a failure. */
+    suspend fun undo(id: String, signer: Signer): Outcome<com.ferb.mobile.UndoState> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
+    suspend fun putBack(id: String, signer: Signer): Outcome<com.ferb.mobile.UndoState> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
     /** A pasted address's page as the Mac read it (e3 §10e, `given.link`; needs the unlock): title, site, picture. */
     suspend fun linkPage(url: String): Outcome<com.ferb.mobile.LinkPage> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
     /** A picture FERB shows (e3 §10c): its bytes, null once the Mac no longer holds it; refused on the shared relay. */
@@ -352,9 +353,9 @@ class LibraryPhone(private val phone: FerbPhone) : PhoneApi {
     override suspend fun siteIcon(host: String) = phone.call { it.siteIcon(host) }
     override suspend fun activity(hideChecks: Boolean) = phone.call { it.activity(hideChecks) }
     override suspend fun request(taskId: String, trail: Boolean) = phone.call { it.request(taskId, trail) }
-    override suspend fun cancelReminder(id: String) = phone.call { it.cancelReminder(id) }
-    override suspend fun cancelSchedule(id: String, signer: Signer) = phone.call { it.cancelSchedule(id, signer) }
-    override suspend fun retractMemory(id: String, signer: Signer) = phone.call { it.retractMemory(id, signer) }
+    override suspend fun undos(ids: List<String>) = phone.call { it.undos(ids) }
+    override suspend fun undo(id: String, signer: Signer) = phone.call { it.undo(id, signer) }
+    override suspend fun putBack(id: String, signer: Signer) = phone.call { it.putBack(id, signer) }
     override suspend fun linkPage(url: String) = phone.call { it.linkPage(url) }
     override suspend fun picture(id: String) = phone.call { it.picture(id) }
     override suspend fun reportDevice(report: DeviceReport) = phone.call { it.reportDevice(report) }

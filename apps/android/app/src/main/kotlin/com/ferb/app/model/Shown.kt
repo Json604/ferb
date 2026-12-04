@@ -42,7 +42,7 @@ data class AnswerUi(
     val gaps: List<String> = emptyList(),
     /** What FERB offers beside this answer (APP-1165): drawn as buttons under it ([Fixes]); null: nothing. */
     val fix: com.ferb.mobile.Fix? = null,
-    /** Each card's Undo, in the order of [above] and [below] (null: that card has none), e3 §9f. */
+    /** Each card's Undo, in the order of [above] and [below] (null: that card has none), e3 §12a. */
     val aboveUndo: List<UndoTarget?> = emptyList(),
     val belowUndo: List<UndoTarget?> = emptyList(),
     /** The pictures FERB shows under its words (contract e3 §10c, `AnswerShown.pictures`), in order; bytes by [PictureShown.id]. */
@@ -53,30 +53,33 @@ data class AnswerUi(
 data class PictureShown(val id: String, val label: String)
 
 /**
- * What Undo on a result calls on the Mac (e3 §9f, PHN-873): a reminder or timer is cancelled plainly; a schedule and a
- * kept memory are sensitive (signed, the fingerprint first). After it the card says what happened and has no way back.
+ * A card's Undo (e3 §12a, PHN-889, PHN-890): the Mac's own undo id and where it stood when the outcome was made. Only a
+ * card the Mac can take back whole carries one; where it stands now comes from `undos` when the card is drawn, and Undo
+ * and Put it back are the Mac's signed `undo` / `putBack`.
  */
-sealed interface UndoTarget {
-    val id: String
-    /** Asks for the fingerprint first. */
-    val signed: Boolean get() = this !is Reminder
-
-    /** [timer]: the same call, its verb "Stop" as the lab draws a timer's. */
-    data class Reminder(val reminder: String, val timer: Boolean = false) : UndoTarget { override val id get() = "r:$reminder" }
-    data class Schedule(val schedule: String) : UndoTarget { override val id get() = "s:$schedule" }
-    data class Memory(val item: String) : UndoTarget { override val id get() = "m:$item" }
-
+data class UndoTarget(val id: String, val state: String) {
     companion object {
-        fun of(c: ResultCard): UndoTarget? = when (c.kindOf) {
-            "event" -> c.id?.takeIf { it.isNotEmpty() }?.let { id ->
-                when (c.kind) {
-                    "reminder", "timer" -> Reminder(id, timer = c.kind == "timer")
-                    "schedule" -> Schedule(id)
-                    else -> null
-                }
+        fun of(c: ResultCard): UndoTarget? = c.undo?.takeIf { it.id.isNotEmpty() }?.let { UndoTarget(it.id, it.state) }
+    }
+}
+
+/**
+ * The words FERB kept from his own message (e3 §9a: a note card's `kept`, marked at its first place in his words; the
+ * redesign's re.phone.memory "Marked"): the capsule under his bubble says "Kept for next time", or "Kept: …" when FERB
+ * keeps it in its own words ([note]), with the card's Undo (e3 §12a) when the Mac gives one. This is where a kept memory
+ * shows: there is no "Remembered" card (APP-1161). No mark when the words aren't in his message.
+ */
+data class KeptMark(val words: String, val note: String?, val undo: UndoTarget?) {
+    companion object {
+        /** The first kept note among [cards] whose kept words are in [message]. */
+        fun of(cards: List<ResultCard>, message: String): KeptMark? {
+            for (c in cards) {
+                if (c.kindOf != "note" || c.state == "forgotten" || c.state == "proposed") continue
+                val kept = c.kept?.trim()?.takeIf { it.isNotEmpty() && message.contains(it) } ?: continue
+                val text = c.text?.trim().orEmpty()
+                return KeptMark(kept, text.takeIf { it.isNotEmpty() && it != kept }, UndoTarget.of(c))
             }
-            "note" -> c.itemId?.takeIf { it.isNotEmpty() && c.state != "forgotten" }?.let { Memory(it) }
-            else -> null
+            return null
         }
     }
 }
@@ -332,15 +335,13 @@ object Present {
             val w = time(c.`when`)
             ResultShown.Event(meta, icon, c.what ?: "", w?.let { day(it, zone) }, w?.let { clock(it, zone) }, c.repeatRule != null, rule, changes, countdown(c, zone))
         }
-        "note" -> ResultShown.Note(
-            when (c.state) {
-                "proposed" -> "Saved in my words · waits for your Keep"
-                "corrected" -> "Remembered · corrected"
-                "forgotten" -> "Forgotten"
-                else -> "Remembered"
-            },
-            c.text ?: "", c.state == "forgotten",
-        )
+        // a memory kept is marked in his own words (KeptMark), never a "Remembered" card (APP-1161); a note still waiting
+        // for his Keep and one forgotten are their cards
+        "note" -> when (c.state) {
+            "proposed" -> ResultShown.Note("Saved in my words · waits for your Keep", c.text ?: "", false)
+            "forgotten" -> ResultShown.Note("Forgotten", c.text ?: "", true)
+            else -> null
+        }
         "payment" -> ResultShown.Payment(c.merchant ?: c.site ?: "Payment", c.site?.takeIf { it != c.merchant }, c.savedCard, c.amount)
         "send" -> {
             val place = c.app ?: c.site ?: ""

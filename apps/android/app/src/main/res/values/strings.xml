@@ -524,6 +524,13 @@
     <string name="undo_not_kept">Not kept</string>
     <string name="undo_stop">Stop</string>
     <string name="undo_stopped">Stopped</string>
+    <!-- Undo's own progress and Put it back (re.thing.undo "Undoing", "Putting it back"; re.phone.results; e3 §12a) -->
+    <string name="undo_working">Undoing</string>
+    <string name="put_back">Put it back</string>
+    <string name="put_back_working">Putting it back</string>
+    <!-- under his bubble, what FERB kept from it (re.phone.memory "Marked", "In FERB's words"; APP-1192, AC-G25) -->
+    <string name="kept_next_time">Kept for next time</string>
+    <string name="kept_words">Kept: %1$s</string>
     <!-- insomnia mode (APP-980..APP-985): the contract's drafts; the owner reviews all wording before shipping -->
     <string name="insomnia_row">Keep my Mac working</string>
     <string name="insomnia_title">Keep your Mac working while you\'re away?</string>
