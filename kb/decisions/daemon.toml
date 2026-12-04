@@ -1291,3 +1291,13 @@ words_source = "Owner 2026-12-01, asked whether to rebuild the pinned helper for
 rule = "For DMN-624, REL-404. The secrets helper is rebuilt and pinned again now to reach the daemon over XPC with the daemon's signature checked on every message; a one-time Keychain prompt per saved secret on his Mac is accepted. FERB.app's two XPC notices land as shown to him."
 paths = ["engine/runtime/identity/secret_helper.swift"]
 live = ["LIVE-1231"]
+
+[DMN-626]
+title = "results.undos, results.undo, results.put_back and the result.undo event: one state per undo id"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192, ORCH-825. One function says where an undo id stands (can, undone with words, gone with or without why) from the stores and the disk. results.undo acts only from can, results.put_back only from undone; a stale press answers the state now and changes nothing. Put back: a cancelled reminder or timer pending again while its time is ahead; a cancelled schedule active with its next run booked from now; MEM-495; HAND-735. result.undo is told after either call and when a timer, schedule or memory changes another way. App-only; a phone: undos plain, the two changes sensitive."
+why = "The Mac's result views were built to these names (contract e1 section 5); one state function keeps every device and a card drawn twice saying the same."
+paths = ["engine/crates/ferb-daemon/src/areas_a/undo.rs", "engine/crates/ferb-daemon/src/areas_a/schedules.rs", "engine/crates/ferb-clock/src/timers.rs", "engine/crates/ferb-rpc/src/auth.rs", "engine/crates/ferb-rpc/src/classes.rs", "engine/crates/ferb-core/src/bus.rs"]
+evidence = "ferb-daemon tests/a_undo.rs (a reminder, a schedule, a memory, moved files, a made file; stale presses; unknown ids); ferb-rpc tests/golden.rs and phone_classes.rs; ferbd tests/every_method_answers.rs."

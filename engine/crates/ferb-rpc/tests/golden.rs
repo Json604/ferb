@@ -63,7 +63,7 @@ fn the_method_table_is_python_s_plus_the_stage_2_additions() {
         PHONE_ADDITIONS, PHONE_FILES, PHONE_LINK_ADDITIONS, PHONE_LOCK, PHONE_OWN, PHONE_PTY,
         PHONE_SESSION, PROJECT_ADDITIONS, RUNTIME_ADDITIONS, SCREEN_USE_ADDITIONS,
         SECRET_SHOW_ADDITIONS, SHOWN_ADDITIONS, STAGE2_ADDITIONS, TEMPORARY_ADDITIONS,
-        UNINSTALL_ADDITIONS,
+        UNDO_ADDITIONS, UNINSTALL_ADDITIONS,
     };
     let table = fixture("table.json");
     let added = |name: &str| {
@@ -93,6 +93,7 @@ fn the_method_table_is_python_s_plus_the_stage_2_additions() {
             || SECRET_SHOW_ADDITIONS.contains(&name)
             || SHOWN_ADDITIONS.contains(&name)
             || GIVEN_ADDITIONS.contains(&name)
+            || UNDO_ADDITIONS.contains(&name)
     };
     for role in Role::ALL {
         let ours: Vec<String> = METHODS
@@ -156,6 +157,7 @@ fn the_method_table_is_python_s_plus_the_stage_2_additions() {
         .chain(&SECRET_SHOW_ADDITIONS)
         .chain(&SHOWN_ADDITIONS)
         .chain(&GIVEN_ADDITIONS)
+        .chain(&UNDO_ADDITIONS)
     {
         let name = *name;
         let rows: Vec<_> = METHODS.iter().filter(|m| m.name == name).collect();
@@ -203,10 +205,11 @@ fn the_method_table_is_python_s_plus_the_stage_2_additions() {
             METHODS.iter().filter(|m| m.app_only).count()
         ),
         (
-            106 + 6 + 2 + 7 + 1 + 2 + 1 + 5 + 7 + 1 + 2 + 8 + 8 + 2 + 3 + 1 + 1 + 1 + 2 + 2,
+            // and 3: a result's Undo, Put it back and their state (DMN-626)
+            106 + 6 + 2 + 7 + 1 + 2 + 1 + 5 + 7 + 1 + 2 + 8 + 8 + 2 + 3 + 1 + 1 + 1 + 2 + 2 + 3,
             3,
             0,
-            20 + 6 + 2 + 7 + 4 + 1 + 2 + 1 + 5 + 7 + 1 + 2 + 8 + 2 + 3 + 5 + 1 + 1 + 1 + 2 + 2
+            20 + 6 + 2 + 7 + 4 + 1 + 2 + 1 + 5 + 7 + 1 + 2 + 8 + 2 + 3 + 5 + 1 + 1 + 1 + 2 + 2 + 3
         )
     );
     let mut sorted: Vec<&str> = METHODS.iter().map(|m| m.name).collect();

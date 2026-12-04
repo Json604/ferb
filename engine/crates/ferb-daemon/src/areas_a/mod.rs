@@ -20,6 +20,7 @@ pub mod retention;
 pub mod schedules;
 pub mod seams;
 pub mod settings;
+pub mod undo;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
@@ -91,6 +92,9 @@ pub struct Deps {
     pub logins: Arc<dyn Logins>,
     /// The retention pass's other stores and the downloads folder; `None`: not built (the pass doesn't run).
     pub purges: Option<Arc<dyn retention::Purges>>,
+    /// The owner's Undo on his files, made where the file tools and protection lists are; `None`: not built (a
+    /// moved or made file then has no Undo).
+    pub file_undo: Option<Arc<dyn undo::FileUndo>>,
 }
 
 /// One journal append (kind, data, origin), for code that only records.
@@ -119,6 +123,7 @@ pub struct State {
     pub questions: Arc<dyn Questions>,
     pub logins: Arc<dyn Logins>,
     pub purges: Option<Arc<dyn retention::Purges>>,
+    pub file_undo: Option<Arc<dyn undo::FileUndo>>,
     pub persona: RefCell<persona::PersonaReview>,
     /// `_shutting_down`.
     pub shutting_down: Cell<bool>,
@@ -371,6 +376,7 @@ impl State {
             questions: deps.questions,
             logins: deps.logins,
             purges: deps.purges,
+            file_undo: deps.file_undo,
             persona: RefCell::new(persona),
             shutting_down: Cell::new(false),
             stopped: Cell::new(false),
@@ -579,6 +585,7 @@ fn handlers() -> Vec<(&'static str, Handler)> {
     out.extend(memory_import::handlers());
     out.extend(schedules::handlers());
     out.extend(chat_history::handlers());
+    out.extend(undo::handlers());
     out
 }
 

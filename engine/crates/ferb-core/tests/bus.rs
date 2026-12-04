@@ -61,7 +61,8 @@ fn the_topic_lists_are_pythons() {
     // (decision: GATE-615); insomnia mode's state, steps under the cover, expected apps and the camera (decision: APP-980,
     // APP-983, APP-984); alerts seen or put away on one device (decision: APP-1106); a security change the owner
     // didn't make (decision: DMN-623); a phone's fix that opens a settings window on the Mac (decision: APP-1165)
-    const ADDED: [&str; 14] = [
+    const ADDED: [&str; 15] = [
+        "result.undo",
         "device.location_wanted",
         "phone.pair_requested",
         "phone.pair_ended",

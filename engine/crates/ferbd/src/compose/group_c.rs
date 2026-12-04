@@ -172,45 +172,7 @@ pub fn deps(p: Parts<'_>) -> Deps {
     });
     // `_path_closed("recovery.restore", owner=True)`: the owner is the one acting, so only the never-lifted rules
     // (FERB's own state, code, service, the network folders) close a restore
-    let protection = super::gateway::protection(
-        &p.config,
-        &opts.user_home,
-        &home,
-        opts.app_bundle.as_deref(),
-    )
-    .ok()
-    .map(ferb_gateway::gateway::SyncProtection);
-    let protection = Arc::new(protection);
-    let user_home = opts.user_home.to_string_lossy().into_owned();
-    let closed: areas_c::Closed = Arc::new(move |path: &str, access: &str| {
-        use ferb_gateway::words as w;
-        use ferb_policy::protection as pr;
-        let prot = &protection.as_ref().as_ref()?.0;
-        let rules = prot.fs_rules(path, access);
-        let rule = rules.first()?.as_str();
-        if !pr::NEVER_LIFTED.contains(&rule) {
-            return None;
-        }
-        let name = "recovery.restore";
-        let short = ferb_fs::recovery::short(path, &user_home);
-        Some(match rule {
-            pr::FERB_STATE => w::fill(w::FS_FERB_STATE, &[("name", name), ("path", &short)]),
-            pr::FERB_APP => w::fill(w::FS_FERB_APP, &[("name", name), ("path", &short)]),
-            pr::FERB_SERVICE => w::fill(w::FS_FERB_SERVICE, &[("name", name), ("path", &short)]),
-            _ => {
-                let store = prot
-                    .entry(rule)
-                    .map(|e| e.shown.clone())
-                    .unwrap_or_else(|| rule.to_string());
-                let text = if rule.starts_with("read:") {
-                    w::FS_NEVER_READ
-                } else {
-                    w::FS_NEVER_WRITE
-                };
-                w::fill(text, &[("name", name), ("path", &short), ("store", &store)])
-            }
-        })
-    });
+    let closed = super::file_undo::owner_closed(&p.config, opts, &home, "recovery.restore");
     let helper = Arc::new(super::areas::helper(opts, &home));
     let secret_present: Arc<dyn Fn(&str) -> bool + Send + Sync> = Arc::new(move |key: &str| {
         helper

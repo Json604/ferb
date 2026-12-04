@@ -977,6 +977,43 @@ impl Memory {
         Ok(true)
     }
 
+    /// A retracted item that nothing has replaced: no other current item holds its place (same kind, subject, key).
+    const UNRETRACTABLE: &'static str = "id = ? AND status = 'retracted' AND valid_to IS NULL AND NOT EXISTS (SELECT 1 \
+        FROM memory_items o WHERE o.id != memory_items.id AND o.kind = memory_items.kind AND o.subject = \
+        memory_items.subject AND o.key = memory_items.key AND o.status = 'active' AND o.valid_to IS NULL)";
+
+    /// decision: MEM-495 — whether [`Memory::unretract`] would put this item back.
+    pub fn can_unretract(&self, item_id: &str) -> Result<bool> {
+        Ok(self
+            .store
+            .one(
+                &format!("SELECT 1 FROM memory_items WHERE {}", Self::UNRETRACTABLE),
+                sql![item_id],
+            )?
+            .is_some())
+    }
+
+    /// decision: MEM-495 — the owner's "Put it back" of a memory his Undo retracted: active again as it was, when
+    /// nothing has taken its place since. Told as a restore is, and saved to the profile as a save is.
+    pub fn unretract(&self, item_id: &str) -> Result<bool> {
+        if self.store.exec(
+            &format!(
+                "UPDATE memory_items SET status = 'active' WHERE {}",
+                Self::UNRETRACTABLE
+            ),
+            sql![item_id],
+        )? == 0
+        {
+            return Ok(false);
+        }
+        (self.publish)("memory.restored", json!({"id": item_id}));
+        if let Some(it) = self.get(item_id)? {
+            self.saved_hook(&it)?;
+        }
+        self.changed();
+        Ok(true)
+    }
+
     fn never_again(&self, it: &Item) -> Result<()> {
         self.store.exec(
             "INSERT OR IGNORE INTO memory_forgotten (fingerprint, at) VALUES (?, ?)",

@@ -104,7 +104,19 @@ impl Inner {
             .as_deref()
             .and_then(|s| self.part_of(&root, s))
             .map(|(_, p)| p.id);
-        let data = json!({"task_id": root, "host": host, "step": step, "part": part});
+        // decision: ORCH-826 — and the request the task was started for (its row's), so a client can file the site by
+        // its request as well as by its task; null when the row names none
+        let request = {
+            let db = self.db();
+            db.conn()
+                .query_row("SELECT request_id FROM tasks WHERE id = ?", [&root], |r| {
+                    r.get::<_, Option<String>>(0)
+                })
+                .ok()
+                .flatten()
+                .filter(|r| !r.is_empty())
+        };
+        let data = json!({"task_id": root, "request_id": request, "host": host, "step": step, "part": part});
         self.journal("task.site", data.clone(), None);
         self.deps.daemon.publish("task.site", data);
     }

@@ -321,6 +321,24 @@ impl<'a> Timers<'a> {
         Ok(n > 0)
     }
 
+    /// decision: DMN-626 — the owner's "Put it back" of a reminder or timer his Undo cancelled: pending again with the
+    /// time it had, only while that time is still ahead (one whose time has passed stays cancelled: it would fire
+    /// late, at once). Told as every change is.
+    pub fn put_back(&self, tid: &str) -> Result<bool, TimerError> {
+        let now = py::iso(&py::utc(&self.clock.now()));
+        let n = self.db.conn().execute(
+            "UPDATE timers SET state = 'pending', claim_token = NULL, claimed_at = NULL, overdue_s = NULL \
+             WHERE id = ? AND state = 'cancelled' AND kind IN ('reminder', 'timer') AND fire_at > ?",
+            params![tid, now],
+        )?;
+        if n > 0 {
+            let t = self.get(tid)?;
+            self.changed(t.as_ref());
+            self.wake();
+        }
+        Ok(n > 0)
+    }
+
     /// The timer a fired timer's Repeat started (DMN-548).
     pub fn repeated_by(&self, tid: &str) -> Result<Option<String>, TimerError> {
         Ok(self

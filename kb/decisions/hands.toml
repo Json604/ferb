@@ -2924,3 +2924,13 @@ words_source = "Owner 2026-12-03 (relayed), answering whether installed apps go 
 rule = "Refines HAND-732; ORCH-514 stands (no installed-apps list in Layer 1). mac.apps with installed: true also lists every app installed on the Mac (name and bundle id), read by code from the app folders at each call. Every AI's prompt says FERB has this list, to look it up before choosing a service's website, to use the installed app, else the website, and that the owner's words naming the website or another way win. In a hand-off the front door and the architect (no Mac tools) name the service, not its website, and the worker settles it."
 why = "FERB went to websites of services whose Mac apps the owner uses; no role could tell which apps are installed."
 paths = ["engine/runtime/orchestrator/prompts/interaction.md", "engine/runtime/orchestrator/prompts/concierge.md", "engine/runtime/orchestrator/prompts/architect.md", "engine/runtime/orchestrator/prompts/worker.md", "engine/crates/ferb-mac-hands/src/tools.rs"]
+
+[HAND-735]
+title = "Undo moves a request's files back all or none, replacing nothing; a made file goes to the Bin"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192, DMN-626. Files a request moved go back only while each is where FERB left it, not written since its move ended (its time, one second of room), its old place free and that folder there; then each move is the move tool's own (folders opened, lists asked, exclusive rename), and a failure moves the ones made back. A file the request made new goes to the Bin with a recovery record only while it is the same file, unwritten since; Put it back restores by that record. The press is the owner's act: only the never-lifted rules close a path, as for recovery.restore."
+why = "Rule 3: code enforces where and what. Nothing is replaced or deleted by an Undo, and what can't go back whole is said (how many files changed), never half done."
+paths = ["engine/crates/ferb-fs/src/undo.rs", "engine/crates/ferb-fs/src/recovery.rs", "engine/crates/ferbd/src/compose/file_undo.rs"]
+evidence = "ferb-fs tests/undo.rs (back and again, changed or moved since, a closed path moves nothing, the Bin and back, a changed made file left); ferb-daemon tests/a_undo.rs through the calls."

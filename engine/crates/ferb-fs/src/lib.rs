@@ -26,6 +26,7 @@ pub mod protected;
 pub mod pypath;
 pub mod recovery;
 pub mod sys;
+pub mod undo;
 pub mod usage;
 
 use std::path::Path;

@@ -468,7 +468,7 @@ impl Inner {
                 .flatten();
             // decision: ORCH-812 — a reminder that repeats by the day says its days of the week and its time
             let rule = self.timers(|s| s.rule_of(&t.id)).ok().flatten();
-            side.cards.push(super::card_facts::with_week(
+            let mut card = super::card_facts::with_week(
                 ferb_orchestrator::cards::event(
                     if t.kind == "timer" {
                         "timer"
@@ -485,7 +485,11 @@ impl Inner {
                     started.as_deref(),
                 ),
                 rule.as_ref(),
-            ));
+            );
+            // decision: ORCH-825 — a reminder or timer just set can be taken back
+            card["undo"] =
+                ferb_orchestrator::undo::can(&ferb_orchestrator::undo::What::Timer(t.id.clone()));
+            side.cards.push(card);
         }
         let mut refused: Vec<(String, String)> = std::iter::once(not_set(&unset))
             .chain(existing.iter().map(|t| already_set(&facts(t), &zone)))

@@ -380,6 +380,10 @@ pub const PHONE_METHODS: &[PhoneMethod] = &[
     sensitive("reports.send", "sends a report off the Mac"),
     private("recovery.list", "the recovery copies of the owner's files"),
     sensitive("recovery.restore", "overwrites the owner's files"),
+    // DMN-626: a result's Undo (it cancels a reminder or schedule, retracts a memory, moves the owner's files)
+    plain("results.undos", "where each result's Undo stands"),
+    sensitive("results.undo", "takes back what a result did"),
+    sensitive("results.put_back", "puts back what an Undo took back"),
     // ---- the stored-data viewer and the owner's delete (STORE-422..425; PHN-402: viewing unlocked, deleting with
     //      the fingerprint)
     private("data.tables", "the stored data (PHN-402)"),

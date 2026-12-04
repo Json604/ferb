@@ -430,7 +430,11 @@ pub fn create(
         None,
     );
     // decision: ORCH-812 — a repeat by the day says its days of the week and its time
-    let card = super::card_facts::with_week(card, timed.then_some(&s.rule));
+    let mut card = super::card_facts::with_week(card, timed.then_some(&s.rule));
+    // decision: ORCH-825 — a schedule just set can be taken back (never a changed one's change)
+    card["undo"] =
+        ferb_orchestrator::undo::can(&ferb_orchestrator::undo::What::Schedule(s.id.clone()));
+    let card = card;
     if let Some(scope) = s.run_scope() {
         // ORCH-313: stated now, so the owner can correct it
         let mut shown = scope.clone();

@@ -222,6 +222,11 @@ pub async fn remember(
             card["kept"] = json!(kept);
         }
         card["replaces"] = json!(replaced_ids);
+        // decision: ORCH-825 — a memory just kept can be taken back whole, unless it took an older one's place
+        if replaced_ids.is_empty() {
+            card["undo"] =
+                ferb_orchestrator::undo::can(&ferb_orchestrator::undo::What::Memory(m.id.clone()));
+        }
         let full = if told.is_empty() {
             line
         } else {

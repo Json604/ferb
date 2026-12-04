@@ -125,3 +125,33 @@ fn a_watch_that_starts_mid_task_gets_each_running_step_s_state_after_its_catch_u
         "{got:?}"
     );
 }
+
+// A site a running task reached comes to a watch as a live frame that names its request (ORCH-826): the event says
+// the request itself, and the watch's wrapper repeats it, as it does for a stream's frames.
+// decision: ORCH-826
+#[test]
+fn a_site_reached_comes_to_a_watch_with_its_request() {
+    let w = world_with("one_step_task", |_| {});
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let mut s = watch(&w);
+    assert_eq!(next(&rt, &mut s, 1)[0]["type"], "caught_up");
+    let inner = Arc::clone(w.sup.inner());
+    let site = json!({"task_id": "tk-a", "request_id": REQUEST, "host": "tablemap.example", "step": "s1",
+                      "part": null});
+    inner.chat_log.bus(&inner, "task.site", site.clone());
+    // an event that names no request (an older build's journal, a task without one) says none
+    let bare = json!({"task_id": "tk-a", "host": "cityeats.example", "step": null, "part": null});
+    inner.chat_log.bus(&inner, "task.site", bare.clone());
+    w.sup.chat_flush();
+    let got = next(&rt, &mut s, 2);
+    assert_eq!(
+        got[0],
+        json!({"type": "live", "request_id": REQUEST,
+               "frame": {"type": "event", "topic": "task.site", "data": site}}),
+        "{got:?}"
+    );
+    assert_eq!(got[1]["request_id"], Value::Null, "{got:?}");
+    assert_eq!(got[1]["frame"]["data"], bare);
+}

@@ -315,7 +315,7 @@ fn one_request_read_by_its_id_carries_his_words_and_each_part_in_full() {
     );
 }
 
-// decision: APP-1183
+// decision: APP-1183, ORCH-827
 #[test]
 fn a_result_s_cards_come_to_one_thing() {
     let thing = |cards: Value| history::thing(cards.as_array().unwrap())["kind"].clone();
@@ -349,6 +349,26 @@ fn a_result_s_cards_come_to_one_thing() {
     assert_eq!(
         thing(json!([{"type": "file", "path": "/x/shot.png"}])),
         "picture"
+    );
+    // ORCH-827: a booking the worker declared is the request's booking, with its time when it gave one;
+    // a calendar event it made is a booked day too
+    let booked = history::thing(&[
+        json!({"type": "link", "host": "tablemap.example"}),
+        json!({"type": "booking", "by": "worker", "place": "Lantern Kitchen", "when": "2026-12-10T20:00:00+00:00"}),
+    ]);
+    assert_eq!(
+        booked,
+        json!({"kind": "booking", "at": "2026-12-10T20:00:00+00:00"})
+    );
+    assert_eq!(
+        history::thing(&[json!({"type": "booking", "by": "worker", "place": "Lantern Kitchen"})]),
+        json!({"kind": "booking", "at": ""})
+    );
+    assert_eq!(
+        thing(
+            json!([{"type": "event", "kind": "calendar", "by": "worker", "what": "Dentist", "when": "2026-12-11T09:00:00+00:00"}])
+        ),
+        "booking"
     );
     // a payment outranks the send and link that came with it
     assert_eq!(

@@ -20791,3 +20791,107 @@ answered as a model given today's schema answers it, with `"things": []` (the na
 only in a real run or the owner's live check. The phones' card types (ferb-mobile `CARD_TYPES`) don't have the new
 types yet (e3). Not built: a message's subject and first lines, a payment's purpose, a hold's deadline (they would
 be the worker's words on a card that says what FERB did).
+
+## 2026-12-05 · 383 · A result's Undo and Put it back: one state per undo, three calls, one event (APP-1192; ORCH-825, ORCH-826, ORCH-827, DMN-626, HAND-735, MEM-495)
+
+**Why.** The lab's Undo (RS-G36; `Undo.swift`: "FERB never offers an Undo that would only half work") and the Mac's
+result views, which landed built to `results.undos`, `results.undo {id}`, `results.put_back {id}`, the event
+`result.undo` and a card's `undo {id, state, words?, why?}`. Until now a card's Undo was the existing call per kind
+with no way back, and nothing for files. Not Python's; the fifth piece of the lead's list.
+
+**What.**
+- **On the card (ORCH-825).** A card just made says `undo: {id, state: "can"}` only where FERB can take the thing
+  back whole: a reminder or timer just set (`u-timer-<id>`, `side.rs`), a schedule just set, never a changed one
+  (`u-schedule-<id>`, `schedules_chat.rs`), a memory kept that replaced no older one (`u-memory-<id>`,
+  `remember.rs`), the moves card when every move it counts can be read back with its time (`u-files-<task>`), and a
+  file card whose file this request made new and has not been written since (`u-made-<span>`; both in
+  `card_facts.rs`, as pure functions `moves_undo` and `made_undo`). The moves card says it only while every moved
+  file stands where FERB left it, unwritten since, when the card is made: a file the request itself wrote after
+  moving it would otherwise be told back to him as one "you've changed". ferb-orchestrator `undo.rs` holds the ids, the
+  words and the readers of a tree's finished `fs.move` and `fs.write` calls (the tools' own results; a chain of
+  moves is one move; a write that kept a copy, wrote in place or was followed by another write of the path is never
+  "made new").
+- **The calls (DMN-626; ferb-daemon `areas_a/undo.rs`).** One function, `state`, says where an undo stands from the
+  stores and the disk: `can`, `undone` with words ("Removed", "Not kept", "Moved back"), or `gone` with a reason
+  ("Nothing to take back: it has gone off.", "You’ve changed N of these files since, …") or without one (the view
+  drops the verb). `results.undo` acts only from `can` and `results.put_back` only from `undone`; a press on a card
+  that is out of date answers the state now and changes nothing. Each is journaled (`result.undone`,
+  `result.undone_for_good`, `result.put_back`) and told as `result.undo` (a new topic on the bus; never one a plan
+  waits on). The same event is told when a reminder or timer goes off or is cancelled another way
+  (`timer_changed`), when a schedule is cancelled (`schedule_change`) and when a memory is retracted
+  (`memory.retract`). FERB does not watch the disk: a file's state changes only in the calls' answers.
+- **New store paths.** `Timers::put_back` (ferb-clock): a cancelled reminder or timer is pending again with the time
+  it had, only while that time is ahead. `schedule_put_back` (the daemon): a cancelled schedule is active again and
+  its next run booked from now, by the function a resume uses (`next_for`, taken out of `schedule_change`); a run
+  that was under way when it was cancelled is not given its standing permission back, as after a pause.
+  `Memory::unretract` (MEM-495): a retracted item active again when nothing took its place; offered only when the
+  newest journal row about that undo is `result.undone`. An Undo that also cleared a saved sign-in name made from
+  the memory (`clear_login_names` now says whether it cleared one) is `result.undone_for_good`: the card says "Not
+  kept" with no way back.
+- **Files (HAND-735; ferb-fs `undo.rs`, ferbd `compose/file_undo.rs`).** Moved files go back only while each is
+  where FERB left it, not written since its move ended (the file's time against the span's end, one second of
+  room), its old place free and that folder there; then each move is the move tool's own (both folders opened, the
+  lists asked about the item as macOS opened its folder, an exclusive rename that replaces nothing), and a failure
+  moves the ones already made back. Put it back moves them again. A file the request made new goes to the Bin as
+  `fs.trash` moves it, with a recovery record (so Settings → Data lists it too), only while it is the same file
+  (device, file number, time of the write); Put it back restores by that record (`recovery::binned`, new: the newest
+  Bin record of that very item while it still lies there). The press is the owner's own act, as a restore from
+  Settings is: the protection check is the one `recovery.restore` had (`owner_closed`, moved out of `group_c.rs` so
+  both use it): only the never-lifted rules close a path. `Deps` and `State` gain `file_undo` (None in the tests'
+  daemons: a moved or made file then has no Undo).
+- **The methods.** `results.undos`, `results.undo`, `results.put_back` in ferb-rpc's table (`UNDO_ADDITIONS`,
+  app-only) and the phone classes (the read plain; the two changes sensitive, as `schedules.change`,
+  `memory.retract` and `recovery.restore` are); `engine/fixtures/phone/classes.json` written again by its own test
+  (not Python-recorded).
+
+**Never an Undo.** A send, a reply, a post, a call, a payment, a booking, a calendar event, a changed schedule's
+change, an overwritten or edited file (its copy is in Settings → Data), a download: no id is ever made for them.
+
+**Named differences from Python (ENG-17).** The recorded reply frames (and, escaped once, the rows that keep the cards as
+text) of `timer_set_and_fired` (the timer card `tm-id-000021`) and `schedule_created_and_fired` (the schedule card
+`sc-id-000023`) gain the card's `undo` member: four pairs in ferb-supervisor `tests/replay/harness.rs` `FIXES` and the
+same four in ferbd `tests/chat_replay.rs` `FIXES`. In ferbd's replay the three note cards (`remember_then_forget`,
+`displaced_question`: `u-memory-id-000021`; `login_sites`: `u-memory-id-000040`) gain it too: the six MEM-491 pairs
+there now end with the `undo` member. No fixture file changed except `engine/fixtures/phone/classes.json` (its own
+test's output, three rows and two counts).
+
+**Two things e3 found on `rust`, settled here.**
+- **`task.site` named no request (ORCH-826).** The contract told the phones a watch's live frame of `task.site`
+  carries its `request_id`; in the code the event named only the task and the wrapper said null, so the phones
+  dropped every site until they filed them by task. Now the event's data has `request_id` (the request the root
+  task was started for, read from its row once per new site; null when the row names none), and
+  `chat.entries.watch`'s wrapper carries the request id a bus event's own data names (`chat_log.rs` `feed`; the one
+  bus topic that stays live state is `task.site`). `task_id` stays; FERB.app reads the event by task and is
+  unchanged.
+- **A worker's booking was not the request's thing (ORCH-827).** `history.rs` `thing` (APP-1183) counted only a
+  booked `event` card; a `booking` card (ORCH-822) now counts the same, after a payment and before a send, with
+  `at` = its `when` (empty when the worker gave none that parsed). The lab draws a booked table's request as the
+  booking's day (`Today.swift:9`, `Request.swift:76`, `History.swift:65`). ferb-mobile's `thing::of` mirrors the
+  rule and needs the same line (e3).
+
+**New owner-facing strings, not the lab's.** "Moved back" (files taken back); the errors of a move that macOS or
+the lists refused, each ending "nothing was moved" ("<name> couldn't be moved (<macOS's reason>)", "<name> is
+already there", "<name> is no longer in the Bin", "<name> is in the Bin, but FERB couldn't note where (…)",
+"these can't all go back any more", "these can't all be moved again", "that file has changed since FERB made it",
+"FERB can't move files back here").
+
+**Tests.** ferb-fs `tests/undo.rs` (4: back and again; changed, moved or its place taken stops the whole
+undo; a path the lists close moves nothing; the Bin and back, a changed made file left). ferb-daemon
+`tests/a_undo.rs` (5, through the RPC server on temporary folders with a stand-in Bin: a reminder until its time has
+passed, one gone off, one cancelled another way, unknown ids; a schedule with its next run booked; a memory, one
+whose place was taken, one retracted from the Memory page; moved files and a made file whole or not at all; no file
+side, no Undo). ferb-supervisor `tests/request_trail.rs` (the moves card's and a made file's `undo`),
+`tests/live_steps_watch.rs` (a site's live frame names its request), `tests/history_search.rs` (a booking card is a
+booking). Run and green on this branch: ferb-core `bus`, ferb-orchestrator `waits`, ferb-rpc `golden` and
+`phone_classes`, ferb-daemon `phone` (the class table over every method), `a_replay`, `b_runtimes`,
+`a_remember_kept`, `a_memory_flow`, `a_memory_said`, `a_more`, `a_behavior`; ferb-supervisor `replay`, `replay_more`,
+`control_scenarios`, `chat_entries`, `carry_on`; ferbd `every_method_answers`, `every_tool_through_the_program`,
+`chat_replay`; `./gate.sh lint` and `./gate.sh portable`.
+
+**Unverified.** The whole workspace test gate was not run by this agent. Nothing here was run in FERB.app
+or on a phone: a card's Undo pressed in the app, the event reaching a second device, and a real Bin move (the tests'
+Bin is a folder; the composed daemon's `file_undo` with the real protection lists and `NSFileManager`'s Bin is
+compiled and reached only by `every_method_answers`' read) are live checks. `task.site`'s `request_id` on a real
+browser call is not driven by any test (no test makes a running request reach a site). ferb-link's and ferb-mobile's
+own tests (crates outside the workspace) were not run here; they read the class table through ferb-rpc. The phones
+do not read `undo` or the new calls yet (e3).

@@ -1371,3 +1371,13 @@ rule = "For APP-1192 (RQ-G39). `memory.import.live` rows say \"… couldn't be r
 why = "The lab's rule for the import card: FERB doesn't speak of itself in the first person in a status line."
 paths = ["engine/crates/ferb-learning/src/import_live.rs"]
 evidence = "ferb-learning tests/import_live.rs."
+
+[MEM-495]
+title = "Put it back restores a memory only when a result's Undo retracted it and nothing took its place"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192, DMN-626. Memory::unretract makes a retracted item active again when it has no end date and no other current item holds its kind, subject and key; it is told as memory.restored and saved to the profile as a save is. results.put_back offers it only when the newest journal row about that undo is result.undone. An Undo that also cleared a saved sign-in name made from the memory is journaled result.undone_for_good: FERB can't fill the name in again, so the card says Not kept with no way back. A memory retracted any other way has no Undo state."
+why = "Before this a retract had no way back (memory.restore only lifts a set-aside). Restoring only what this Undo removed keeps a Forget from the Memory page final."
+paths = ["engine/crates/ferb-learning/src/items.rs", "engine/crates/ferb-daemon/src/areas_a/undo.rs", "engine/crates/ferb-daemon/src/areas_a/memory.rs"]
+evidence = "ferb-daemon tests/a_undo.rs a_memory_is_taken_back_and_put_back_and_one_retracted_elsewhere_is_gone."

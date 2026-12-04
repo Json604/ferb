@@ -34,6 +34,8 @@ pub const CRITICAL: &[&str] = &[
     "task.finished",
     "task.retried",
     "task.steered",
+    // DMN-626 (not Python's): where a result's Undo stands now (taken back, put back, gone off)
+    "result.undo",
     "approval.requested",
     "approval.resolved",
     "device.changed",
