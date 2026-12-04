@@ -5471,11 +5471,11 @@ title = "given.link: the daemon reads a pasted address's page for its own title,
 by = "agent"
 date = 2026-12-04
 status = "active"
-rule = "For APP-1192. given.link {url} (FERB.app's own; private for a phone) answers {url, site, read: true, title, summary, picture} from the page's own head (og:title or title, og:description or description, og:image as a small JPEG), or {read: false, why}. The daemon fetches as sites.icon does (https, internet addresses only, no cookies or login, 512 KB, 8 s); never FERB.app, never a model. An address shaped like a token (16+ mixed letters and digits, 24+ hex, or what the redactor would hide) is never fetched, so a one-time link is not used up. sites.icon also answers for a site he gave."
+rule = "For APP-1192. given.link {url} (FERB.app's own; private for a phone) answers {url, site, read: true, title, summary, picture} from the page's own head, or {read: false, why}. The daemon fetches as sites.icon does (https, internet addresses only, no cookies or login, 512 KB, 8 s); never a model. An address shaped like a token is never fetched, so a one-time link is not used up. sites.icon also answers for a site he gave. On the shared relay the phone link answers with picture null (ORCH-807; ferb-link PICTURE_FIELDS)."
 why = "The lab draws a pasted link as its page before sending. The app must not fetch (rule 6's proxy and the private-address rules live in the daemon), and a preview must not spend a reset or share link."
 rejected = ["A model-written summary: no model call the owner didn't ask for (MEM-466).", "A list of query names (token, key, sig) to spot one-time links: a keyword list; the shape of the value is a structural fact.", "Fetching through the owner's browser: it would send his cookies."]
-paths = ["engine/crates/ferbd/src/areas_c/links.rs", "engine/crates/ferbd/src/areas_c/sites.rs", "engine/crates/ferb-store/src/site_icons.rs", "engine/crates/ferb-rpc/src/auth.rs", "engine/crates/ferb-rpc/src/classes.rs"]
-evidence = "ferbd areas_c/links.rs tests (3, a stand-in fetcher in memory); ferb-rpc golden.rs and phone_classes.rs; ferbd every_method_answers. Not verified: a real site, the token shape's false positives on real links, sites.icon for a given site through a daemon."
+paths = ["engine/crates/ferbd/src/areas_c/links.rs", "engine/crates/ferbd/src/areas_c/sites.rs", "engine/crates/ferb-store/src/site_icons.rs", "engine/crates/ferb-rpc/src/auth.rs", "engine/crates/ferb-rpc/src/classes.rs", "engine/crates/ferb-link/src/role.rs", "engine/crates/ferb-link/src/bridge.rs"]
+evidence = "ferbd areas_c/links.rs tests (a stand-in fetcher); ferb-link remote.rs: picture null on the shared relay, the bytes on the owner's own relay. Not verified: a real site, a phone, a real relay; no test asks sites.icon for a given site."
 
 [APP-1199]
 title = "A drag brings the drop place forward, chat open or closed, and it takes the drop; words too"
