@@ -70,14 +70,25 @@ final class OwnerAlertsTests: XCTestCase {
         XCTAssertEqual(OwnerAlerts.toastSeconds, 6)
     }
 
-    /// A toast that carries a fix's button stays until he presses it or puts it away (APP-1165): the update FERB
-    /// couldn't install (Try Again) and the program that isn't FERB (Download FERB…).
-    // decision: APP-1171, APP-1152
-    func testAnAlertWithAFixWaitsForTheOwner() {
+    /// The lab's alerts for an update FERB couldn't install and for a program that isn't FERB carry no button, so they
+    /// leave by themselves (APP-1192, cards.toast.kinds); a problem In place found keeps its button and waits. The lamp
+    /// says the kind: red for what FERB couldn't do, blue for news about FERB, amber for the rest.
+    // decision: APP-1192, APP-1152
+    func testOnlyAnAlertWithAFixWaitsAndTheLampSaysTheKind() {
         let failed = OwnerAlert(id: UpdatePlan.installFailedID + "1764750000", text: "The update didn't install.", fromDaemon: false)
         let notFERB = OwnerAlert(id: XPCCutover.notFERBAlertID, text: XPCCutover.notFERBNotice, fromDaemon: false)
-        XCTAssertTrue(OwnerAlerts.needsOwner(failed))
-        XCTAssertTrue(OwnerAlerts.needsOwner(notFERB))
-        XCTAssertFalse(OwnerAlerts.needsOwner(OwnerAlert(id: "update-0.29.0", text: "Updated to 0.29.0", fromDaemon: false)))
+        let inPlace = OwnerAlert(id: "inplace-extension", text: "Chrome's extension is off.", fromDaemon: false)
+        let updated = OwnerAlert(id: "update-0.29.0", text: "Updated to 0.29.0", fromDaemon: false)
+        XCTAssertFalse(OwnerAlerts.needsOwner(failed))
+        XCTAssertFalse(OwnerAlerts.needsOwner(notFERB))
+        XCTAssertTrue(OwnerAlerts.needsOwner(inPlace))
+        XCTAssertFalse(OwnerAlerts.needsOwner(updated))
+        XCTAssertEqual(OwnerAlerts.kind(failed), .couldnt)
+        XCTAssertEqual(OwnerAlerts.kind(notFERB), .couldnt)
+        XCTAssertEqual(OwnerAlerts.kind(updated), .news)
+        XCTAssertEqual(OwnerAlerts.kind(OwnerAlert(id: "xpc-kept-socket", text: "k", fromDaemon: false)), .news)
+        XCTAssertEqual(OwnerAlerts.kind(OwnerAlert(id: "restart-after-tasks-screen-1", text: "r", fromDaemon: false)), .news)
+        XCTAssertEqual(OwnerAlerts.kind(OwnerAlert(id: "update-ask-0.29", text: "a", fromDaemon: false)), .warning)
+        XCTAssertEqual(OwnerAlerts.kind(OwnerAlert(id: "alert:hot", text: "h", fromDaemon: true)), .warning)
     }
 }

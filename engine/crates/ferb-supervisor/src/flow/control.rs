@@ -605,6 +605,8 @@ impl Inner {
             if let Some(s) = schedule {
                 data.insert("schedule_id".into(), json!(s));
             }
+            // decision: ORCH-810 — why it paused: the question FERB paused to ask ("" when the owner paused it)
+            data.insert("why".into(), json!(self.redact_text(&question)));
             self.deps.daemon.publish("task.paused", Value::Object(data));
         }
         self.interrupt(&tree, false);

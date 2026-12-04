@@ -127,3 +127,41 @@ public struct UpdateResult: Equatable {
 
     public var stored: [String: Any] { ["at": at, "failed": failed, "text": text] }
 }
+
+// MARK: - What changed (cards.update, AV-G7)
+
+public extension UpdatePlan {
+    /// The preference that keeps each found version's lines until FERB runs that version.
+    static let changesKey = "FERBUpdateChanges"
+
+    /// The plain lines of an appcast item's description (Sparkle's `itemDescription`): an HTML list's items, or else
+    /// its non-empty lines with a leading "-", "*" or "•" taken off; tags and entities removed. None when it has no
+    /// words.
+    static func changes(_ description: String?) -> [String] {
+        guard let description, !description.isEmpty else { return [] }
+        func plain(_ text: String) -> String {
+            var words = text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            for (entity, char) in [("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "’"),
+                                   ("&apos;", "’"), ("&nbsp;", " ")] {
+                words = words.replacingOccurrences(of: entity, with: char)
+            }
+            return words.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+        let items = description.components(separatedBy: "<li")
+        if items.count > 1 {
+            return items.dropFirst().compactMap { item in
+                guard let start = item.firstIndex(of: ">") else { return nil }
+                let body = item[item.index(after: start)...]
+                let end = body.range(of: "</li>")?.lowerBound ?? body.endIndex
+                let line = plain(String(body[..<end]))
+                return line.isEmpty ? nil : line
+            }
+        }
+        let text = description.replacingOccurrences(of: "<br\\s*/?>|</p>", with: "\n", options: .regularExpression)
+        return text.components(separatedBy: .newlines).compactMap { raw in
+            var line = plain(raw)
+            while let first = line.first, "-*•".contains(first) { line = String(line.dropFirst()).trimmingCharacters(in: .whitespaces) }
+            return line.isEmpty ? nil : line
+        }
+    }
+}

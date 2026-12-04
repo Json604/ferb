@@ -811,7 +811,7 @@ extension NotchModel {
                let r = (data["rect"] as? [Any])?.compactMap({ ($0 as? NSNumber)?.doubleValue }), r.count == 4 {
                 let display = (data["display"] as? NSNumber)?.uint32Value ?? CGMainDisplayID()
                 cursor?.point(taskID: taskID, kind: kind, rect: CGRect(x: r[0], y: r[1], width: r[2], height: r[3]),
-                              display: display)
+                              display: display, label: runningTasks[taskID])
             }
         case "task.progress":
             // APP-893: the task's plain live line (code's words, ORCH-531/532), the one source its card row, its short

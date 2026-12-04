@@ -124,7 +124,7 @@ final class FailureReportTests: XCTestCase {
         XCTAssertEqual(send.1["title"] as? String, "FERB report: I couldn't finish that: the folder was protected.")
         XCTAssertEqual(rpc.waits["reports.send"], ReportSender.sendWait)
         XCTAssertEqual(model.reports[turn.id], .sent)
-        XCTAssertEqual(ReportState.sent.line, "Sent")
+        XCTAssertEqual(ReportState.sent.line, "Sent to FERB’s developer. Thank you.")
         // Sent: a second click on the old button does nothing.
         model.sendReport(for: turn)
         await settle()
@@ -146,7 +146,7 @@ final class FailureReportTests: XCTestCase {
         let unsent = ReportState.unsent(report, reason: "Sending reports to the developer isn't set up yet")
         XCTAssertEqual(model.reports[turn.id], unsent)
         XCTAssertTrue(unsent.isUnsent)
-        XCTAssertEqual(unsent.line, "Couldn't send: Sending reports to the developer isn't set up yet "
+        XCTAssertEqual(unsent.line, "Couldn’t send: Sending reports to the developer isn't set up yet. "
                        + "The report is saved; you can send it again.")
         XCTAssertEqual(rpc.calls.filter { $0.0 == "reports.send" }.count, 1)     // no retry by itself
         // The connection failing is the same: kept, Send again.

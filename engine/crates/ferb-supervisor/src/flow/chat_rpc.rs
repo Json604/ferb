@@ -389,18 +389,46 @@ impl ChatRpc {
             Some(Value::String(id)) if !id.is_empty() => Some(id.clone()),
             Some(_) => return Err(refusal("task_id must be a task's id")),
         };
+        // decision: ORCH-813 — one day of History: the requests whose chat began that day, in the order asked
+        let day = match params.get("day") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(d))
+                if d.len() == 10
+                    && d.bytes().enumerate().all(|(i, b)| match i {
+                        4 | 7 => b == b'-',
+                        _ => b.is_ascii_digit(),
+                    }) =>
+            {
+                Some(d.clone())
+            }
+            Some(_) => return Err(refusal("day must be a date like 2026-12-02")),
+        };
         let inner = self.sup().inner();
         let rows = {
             let db = inner.db();
             let results = ferb_store::task_results::TaskResults::new(&db);
-            match &one {
-                Some(id) => results.rows_of(std::slice::from_ref(id)),
-                None => results.page(&before, limit + 1),
+            match (&one, &day) {
+                (Some(id), _) => results.rows_of(std::slice::from_ref(id)),
+                (None, Some(day)) => results.ids_on(day, TASK_PAGE_MAX).and_then(|ids| {
+                    let mut rows = results.rows_of(&ids)?;
+                    let place = |r: &Map<String, Value>| {
+                        let id = r.get("id").and_then(Value::as_str).unwrap_or("");
+                        ids.iter().position(|i| i == id).unwrap_or(usize::MAX)
+                    };
+                    rows.sort_by_key(place);
+                    Ok(rows)
+                }),
+                (None, None) => results.page(&before, limit + 1),
             }
             .map_err(|e| HandlerError::fault("OperationalError", e.to_string()))?
         };
+        let limit = if day.is_some() && one.is_none() {
+            TASK_PAGE_MAX
+        } else {
+            limit
+        };
         let mut kept = HashMap::new();
-        if cards && one.is_none() {
+        if cards && one.is_none() && day.is_none() {
             let ids: Vec<String> = rows
                 .iter()
                 .take(limit as usize)
@@ -424,6 +452,25 @@ impl ChatRpc {
             let mut row = self.task_row(&r, cards);
             if one.is_some() {
                 self.request_in_full(&mut row, &r)?;
+                // decision: ORCH-808 — the request's trail, when its page or its slip's foot asks
+                if matches!(params.get("trail"), Some(Value::Bool(true))) {
+                    let id = row
+                        .get("task_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let status = r
+                        .get("status")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let name = row
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    row.extend(inner.trail_of(&id, &status, &name));
+                }
             }
             out.push(Value::Object(row));
         }
@@ -479,6 +526,38 @@ impl ChatRpc {
             .collect();
         if parts.len() > 1 {
             row.insert("parts".into(), Value::Array(parts));
+        }
+        // decision: ORCH-811 — the page draws the result as the chat does: its cards, a failed request's fix, who
+        // stopped it and why, and why a paused one waits (all as recorded, already redacted)
+        let cards = super::history::cards(r);
+        if !cards.is_empty() {
+            row.insert("cards".into(), Value::Array(cards));
+        }
+        if let Some(fix) = outcome.get("fix").filter(|f| f.is_object()) {
+            row.insert("fix".into(), fix.clone());
+        }
+        let status = r.get("status").and_then(Value::as_str).unwrap_or("");
+        if status == "cancelled" {
+            let why = outcome
+                .get("stop_reason")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let by = if why == crate::words::STOPPED_BY_YOU {
+                "you"
+            } else {
+                "ferb"
+            };
+            row.insert(
+                "stopped".into(),
+                json!({"by": by, "why": inner.redact_text(why)}),
+            );
+        }
+        let paused = inner.live().pauses.get(&id).cloned();
+        if let Some(wait) = paused {
+            row.insert(
+                "paused".into(),
+                json!({"why": inner.redact_text(&wait.question)}),
+            );
         }
         Ok(())
     }

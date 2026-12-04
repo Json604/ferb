@@ -12,7 +12,9 @@ struct ReminderArrivalSurface: View {
     @ObservedObject var model: NotchModel
 
     var body: some View {
-        ScrollView { ReminderArrivalView(card: card, text: text, model: model) }
+        // it grows to fit its words and never scrolls, so Done is always reachable (cards.arrival.reminder)
+        ReminderArrivalView(card: card, text: text, model: model)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
             .contentShape(Rectangle())
             .pointingHand("reminder")
             .onTapGesture { model.openReminderChat() }
