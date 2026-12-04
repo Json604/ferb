@@ -3591,3 +3591,23 @@ rule = "For APP-1192 (RQ-G23); refines APP-1158. The plan event of a continue th
 why = "The lab draws it as a grey line before the request's card, not as the plan's first words."
 paths = ["engine/crates/ferb-supervisor/src/flow/control.rs", "engine/crates/ferb-supervisor/src/flow/tree.rs", "engine/crates/ferb-supervisor/src/flow/entries.rs", "engine/crates/ferb-core/src/chat_entry.rs"]
 evidence = "ferb-supervisor tests/waiting_ends.rs, tests/chat_entries.rs."
+
+[ORCH-822]
+title = "A done report's `things` say what only the worker can; code makes cards marked the worker's"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192. A worker's report has `things` (kind booking, event, call, refund, pick, list or caption; string fields). A done report's are stored in its step's output, only when there are some. The result's cards gain one per thing of a step that ended done: `by` worker, redacted, at most 6 a step, a url only on a site the task's calls reached, a time only when it parses; a call joins FERB's own call card, a caption its file card. A thing never makes a send or payment card. Recorded schemas are compared without it."
+why = "The lab's booking, calendar, call, refund, comparison and list cards show facts no tool result of FERB's holds; only the worker saw them."
+paths = ["engine/crates/ferb-orchestrator/src/things.rs", "engine/crates/ferb-context/src/schemas.rs", "engine/crates/ferb-orchestrator/src/validate.rs", "engine/crates/ferb-supervisor/src/flow/card_facts.rs", "engine/crates/ferb-supervisor/src/flow/tree.rs", "engine/crates/ferb-supervisor/src/flow/attempt.rs", "engine/crates/ferb-supervisor/src/flow/entries.rs"]
+evidence = "ferb-context tests/parity.rs; ferb-supervisor tests/request_trail.rs, tests/carry_on.rs (a stand-in worker's report through the real supervisor)."
+
+[ORCH-823]
+title = "task.steered says which message steered the task and the owner's words the change was taken from"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192 (RQ-G13). The `task.steered` event adds `request_id` (the steering turn's) and `said` (the owner's words of that turn FERB took the change from, redacted), beside `task_id`, `revision`, `goal` and `name`. The journal row is unchanged."
+why = "The lab shows a change made while a request runs inside the slip it changed; the app must know which message that was."
+paths = ["engine/crates/ferb-supervisor/src/flow/control.rs"]
+evidence = "ferb-supervisor tests/carry_on.rs."

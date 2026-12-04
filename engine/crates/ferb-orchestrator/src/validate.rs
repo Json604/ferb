@@ -534,6 +534,8 @@ pub(crate) fn models() -> Vec<ModelDef> {
                 opt("gaps", lm("ReportGap"), nothing),
                 // ORCH-769 (not Python's): a not-done report's one line for the owner
                 opt("owner_line", s(), empty),
+                // ORCH-822 (not Python's): what only the worker can say
+                opt("things", T::List(Box::new(T::Dict), 0), nothing),
             ],
             vec![loose_owner_line],
             Some(worker_tags),
@@ -2074,6 +2076,7 @@ fn worker_from(v: &Py) -> WorkerReport {
         loop_action: r.os("loop_action"),
         probe: r.maybe("probe", probe_from),
         part_updates: r.list("part_updates").to_vec(),
+        things: r.list("things").to_vec(),
         gaps: r.each("gaps", report_gap_from),
         owner_line: r.s("owner_line"),
     }
@@ -2111,10 +2114,21 @@ fn with_gaps(mut d: Py, gaps: Py) -> Py {
     d
 }
 fn worker_to(m: &WorkerReport) -> Py {
-    with_owner_line(
-        with_gaps(worker_to_python(m), pl(&m.gaps, report_gap_to)),
-        &m.owner_line,
+    with_things(
+        with_owner_line(
+            with_gaps(worker_to_python(m), pl(&m.gaps, report_gap_to)),
+            &m.owner_line,
+        ),
+        &m.things,
     )
+}
+/// ORCH-822: `things` is in a dump only when there are some, so a report without one dumps as Python's.
+fn with_things(mut d: Py, things: &[Py]) -> Py {
+    if let (Py::Dict(map), false) = (&mut d, things.is_empty()) {
+        map.0
+            .insert("things".into(), Py::List(List(things.to_vec())));
+    }
+    d
 }
 /// ORCH-769: `owner_line` is in a dump only when given, so a report or verdict without one dumps as Python's.
 fn with_owner_line(mut d: Py, line: &str) -> Py {

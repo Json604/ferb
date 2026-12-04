@@ -1380,8 +1380,9 @@ fn every_model_call_gets_its_kinds_effort_and_limit_and_runs_through_a_shared_pa
 /// ORCH-652's, ORCH-679's and ORCH-738's named differences: a report or check recorded against Python's schema,
 /// answered as a model given today's (whose `gaps`, and a check's `progress`, each result's `left` and its
 /// `unconfirmed_short`, are required) answers it: with `"gaps": []`, `"progress": null`, `"left": null` and
-/// `"unconfirmed_short": ""`; and ORCH-769's: a report's and a check's `"owner_line": ""`.
-// decision: ORCH-675, ORCH-679, ORCH-738, ORCH-769
+/// `"unconfirmed_short": ""`; and ORCH-769's: a report's and a check's `"owner_line": ""`; and ORCH-822's: a worker
+/// report's `"things": []`.
+// decision: ORCH-675, ORCH-679, ORCH-738, ORCH-769, ORCH-822, PRM-406
 fn gaps_answered(data: &mut Map<String, Value>) {
     for v in data.values_mut() {
         let Some(text) = v.as_str() else { continue };
@@ -1410,6 +1411,11 @@ fn gaps_answered(data: &mut Map<String, Value>) {
         }
         if answers && !report.contains_key("owner_line") {
             report.insert("owner_line".into(), json!(""));
+            changed = true;
+        }
+        // ORCH-822, PRM-406: a worker's report says what only it can (`things`), nothing here
+        if answers && !check && !report.contains_key("things") {
+            report.insert("things".into(), json!([]));
             changed = true;
         }
         if changed {
