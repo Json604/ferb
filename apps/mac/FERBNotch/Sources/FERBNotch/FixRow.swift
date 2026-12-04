@@ -97,8 +97,10 @@ struct FixButtons: View {
             }
         } else if !shown.isEmpty {
             HStack(spacing: Space.s) {
+                // the fix first and filled, the rest beside it (re.notch.trouble "Couldn’t", re.window.request)
                 ForEach(shown) { button in
-                    ActionButton(button.label, phase: model.fixPhase(button, key: key), compact: true) {
+                    ActionButton(button.label, phase: model.fixPhase(button, key: key),
+                                 rank: button.id == shown.first?.id ? .primary : .regular, compact: true) {
                         model.perform(button, key: key, message: message)
                     }
                     .disabled(model.fixBusy(key) && model.fixPresses[key]?.button != button.id)

@@ -119,8 +119,7 @@ fn a_fact_joins_the_review_on_its_check_date_by_code_and_each_answer_does_what_i
         .all(|i| i["note"] == "I said I'd check this on 5 Dec 2026"));
     assert_eq!(
         job.review_question().unwrap().unwrap(),
-        "Can you check a few things I learned about you?\n3 things I said I'd check with you. Untick anything that isn't \
-         right, or just tell me."
+        "Keep these about you?\n3 things I said I'd check with you. Untick anything that isn't right, or just tell me."
     );
     assert_eq!(model_calls(&env), 0);
     // Yes: kept, the date cleared, gone from the list
@@ -227,9 +226,10 @@ fn approve_all_answers_each_line_with_its_parts_yes_or_no() {
     let ended = dated_fact(&env, "trip", "The owner is in Goa", 1);
     later(&env, 1);
     let review = job.review().unwrap();
-    assert_eq!(review["all"][0]["label"], "Approve all");
-    assert_eq!(review["all"][1]["label"], "Decline all");
-    assert_eq!(review["some"], "Approve {n}");
+    assert_eq!(review["all"][0]["label"], "Keep 2");
+    assert_eq!(review["all"][1]["label"], "Keep none");
+    assert_eq!(review["some"], "Keep {n}");
+    assert!(review.get("source").is_none(), "FERB's own facts: {review}");
     assert_eq!(review["hint"], "Untick anything that isn't right.");
     let n = job
         .answer_all(
@@ -247,5 +247,33 @@ fn approve_all_answers_each_line_with_its_parts_yes_or_no() {
     let e = env.memory.get(&ended).unwrap().unwrap();
     assert!(e.valid_to.is_some(), "No, not any more ends it");
     assert_eq!(job.review().unwrap()["count"], 0);
+    assert_eq!(model_calls(&env), 0);
+}
+
+// decision: MEM-493 — the redesign lab's words (APP-1192): the main button counts what it keeps; the list names the one
+// assistant all of it came in from, and none when a fact of FERB's own is among them; a line's row says when it came
+#[test]
+fn the_review_counts_what_it_keeps_and_names_the_one_assistant_it_all_came_from() {
+    let env = Env::new("dates-keep", None);
+    at(&env, "2026-11-05T10:00:00+00:00");
+    let job = env.importer();
+    dated_line(&env, "course", "The owner is taking a pottery course", 1);
+    dated_line(&env, "trip", "The owner is in Goa", 1);
+    later(&env, 1);
+    let review = job.review().unwrap();
+    assert_eq!(review["count"], 2);
+    assert_eq!(
+        review["all"],
+        json!([{"answer": "approve", "label": "Keep 2"}, {"answer": "decline", "label": "Keep none"}])
+    );
+    assert_eq!(review["some"], "Keep {n}");
+    assert_eq!(review["source"], "claude_code", "{review}");
+    assert_eq!(job.brought().unwrap()["l-course"], "2026-11-05");
+    dated_fact(&env, "desk", "The owner is at the invented desk", 1);
+    later(&env, 1);
+    let review = job.review().unwrap();
+    assert_eq!(review["count"], 3);
+    assert_eq!(review["all"][0]["label"], "Keep 3");
+    assert!(review.get("source").is_none(), "{review}");
     assert_eq!(model_calls(&env), 0);
 }

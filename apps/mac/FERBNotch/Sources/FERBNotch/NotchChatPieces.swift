@@ -92,6 +92,17 @@ struct DaySummary: Equatable {
         self.requests = requests; self.titles = titles; self.sites = sites
     }
 
+    /// From the day's requests (`tasks.list {day}`, e1 §9): their names in the order asked and the sites they used.
+    init?(tasks: [[String: Any]]) {
+        guard !tasks.isEmpty else { return nil }
+        let names = tasks.compactMap { row in
+            ((row["name"] as? String) ?? (row["goal"] as? String))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        }.filter { !$0.isEmpty }
+        var seen = Set<String>()
+        let sites = tasks.flatMap { $0["sites"] as? [String] ?? [] }.filter { seen.insert($0).inserted }
+        self.init(requests: tasks.count, titles: names, sites: sites)
+    }
+
     /// "A table for Thursday, the lease, a reply to Maya, and 2 more": the first three names, the rest counted.
     var line: String {
         let shown = titles.prefix(3).enumerated().map { $0.offset == 0 ? $0.element : Self.lowered($0.element) }
@@ -126,6 +137,38 @@ struct DayOutcome: Equatable, Identifiable {
         state = (value["state"] as? String).flatMap(State.init(rawValue:)) ?? .done
         sites = value["sites"] as? [String] ?? []
         verb = value["verb"] as? String
+    }
+
+    /// One request of a past day as `tasks.list {day}` sends it (e1 §9): its name, its answer's first line in FERB's
+    /// words for how it ended, its sites; Answer on a question left open, Try again on one that couldn't finish.
+    init?(task row: [String: Any]) {
+        guard let id = row["task_id"] as? String else { return nil }
+        let name = ((row["name"] as? String) ?? (row["goal"] as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return nil }
+        let status = row["status"] as? String ?? ""
+        let answer = (row["answer"] as? String).flatMap {
+            $0.split(whereSeparator: \.isNewline).first.map { String($0).trimmingCharacters(in: .whitespaces) }
+        }
+        self.id = id
+        title = name
+        switch status {
+        case "done", "done_unverified": state = .done
+        case "done_with_gaps": state = .gaps
+        case "failed": state = .failed
+        case "needs_user", "waiting": state = .asks
+        case "cancelled", "stopped": state = .stopped
+        default: state = .interrupted
+        }
+        switch state {
+        case .done, .gaps: outcome = answer.flatMap { $0.isEmpty ? nil : $0 } ?? TaskListView.words(status, answer: nil)
+        case .failed: outcome = TaskListView.words("failed", answer: answer)
+        case .asks: outcome = "Waiting for your answer"
+        case .stopped: outcome = TaskListView.words("stopped", answer: nil)
+        case .interrupted: outcome = TaskListView.words("interrupted", answer: nil)
+        }
+        sites = row["sites"] as? [String] ?? []
+        verb = state == .asks ? "answer" : state == .failed ? "try_again" : nil
     }
 
     /// Left open: a question never answered, a request stopped with parts left. It stays at the top of its day.
@@ -230,6 +273,8 @@ struct HistoryList: View {
         }
         .buttonStyle(.plain)
         .pointingHand()
+        // what the day came to, read when its row comes on screen (e1 §9: the line is the app's, from the day's rows)
+        .task(id: day) { model.loadDaySummary(day) }
     }
 }
 
@@ -395,15 +440,31 @@ extension NotchModel {
         return dayOutcomes[shownDay]
     }
 
+    /// A History row's line and sites, read once when the row comes on screen (`tasks.list {day}`, e1 §9).
+    func loadDaySummary(_ day: Date) {
+        guard chatStore.store == .daemon else { return }
+        let start = Calendar.current.startOfDay(for: day)
+        guard historySummaries[start] == nil else { return }
+        Task { [weak self] in
+            guard let self, self.historySummaries[start] == nil,
+                  let reply = try? await self.rpc.call("tasks.list", params: ["day": HistoryEntry.day(start)]),
+                  let rows = reply["tasks"] as? [[String: Any]], let summary = DaySummary(tasks: rows) else { return }
+            self.historySummaries[start] = summary
+        }
+    }
+
     /// A past day's outcomes, asked for when the day opens (contract request notch NC-G16). An older daemon refuses the
     /// call: the day shows its conversation as before.
     func refreshDayOutcomes(_ day: Date) {
         guard chatStore.store == .daemon else { return }
         let start = Calendar.current.startOfDay(for: day)
         Task { [weak self] in
-            guard let self, let reply = try? await self.rpc.call("chat.history.day", params: ["day": HistoryEntry.day(start)]),
-                  let rows = reply["requests"] as? [[String: Any]] else { return }
-            let outcomes = rows.compactMap(DayOutcome.init)
+            // the day's requests in the order asked (e1 §9, `tasks.list {day}`); an older daemon refuses the day
+            guard let self, let reply = try? await self.rpc.call("tasks.list", params: ["day": HistoryEntry.day(start),
+                                                                                         "cards": true]),
+                  let rows = reply["tasks"] as? [[String: Any]] else { return }
+            if let summary = DaySummary(tasks: rows) { self.historySummaries[start] = summary }
+            let outcomes = rows.compactMap { DayOutcome(task: $0) }
             guard !outcomes.isEmpty else { return }
             self.dayOutcomes[start] = outcomes
         }

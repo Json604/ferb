@@ -323,7 +323,45 @@ fn unhash(text: &str) -> String {
 }
 
 /// The deliberate differences from Python (ENG-6), applied to the recording: (scenario, recorded, the port's).
-const FIXES: [(&str, &str, &str); 19] = [
+const FIXES: [(&str, &str, &str); 26] = [
+    // ORCH-817 in the later recordings: the same members of `chat.status`'s running row
+    (
+        "ask_step",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\"}], \"approvals\"",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\", \"steps\": {\"done\": 0, \"total\": 2}}], \"approvals\"",
+    ),
+    (
+        "correct_pending_check",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\"}], \"approvals\"",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\", \"line\": \"asking you\"}], \"approvals\"",
+    ),
+    (
+        "route_question",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\"}], \"approvals\"",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\", \"line\": \"asking you\"}], \"approvals\"",
+    ),
+    // ORCH-817 (a deliberate difference, not Python's): `chat.status`'s running row also says the live line FERB shows
+    // for the request (here its question waits: "asking you") and its checklist's count (the two steps APP-1159 shows)
+    (
+        "confirm_yes",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\"}], \"approvals\"",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\", \"line\": \"asking you\"}], \"approvals\"",
+    ),
+    (
+        "confirm_no",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\"}], \"approvals\"",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\", \"line\": \"asking you\"}], \"approvals\"",
+    ),
+    (
+        "confirm_stop_pending",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\"}], \"approvals\"",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\", \"line\": \"asking you\"}], \"approvals\"",
+    ),
+    (
+        "worker_question_answered",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\"}], \"approvals\"",
+        "\"started_at\": \"2026-01-01T09:00:00+00:00\", \"steps\": {\"done\": 0, \"total\": 2}}], \"approvals\"",
+    ),
     // ORCH-812 (a deliberate difference; ferb-supervisor's FIXES): a file card also says what the file is and how big
     (
         "confirm_yes",

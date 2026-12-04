@@ -64,15 +64,19 @@ pub const GROUP_YOU: &str = "About you";
 pub const GROUP_SETUP: &str = "Your setup";
 pub const ON_NOTE: &str = "Already always on";
 /// The card's question, its first line and what it says under it (the card is its face; this is what the planner
-/// reads). MEM-485: asked only by the day's first open, with five or fewer to check.
-pub const ASK_TITLE: &str = "Can you check a few things I learned about you?";
+/// reads). MEM-485: asked only by the day's first open, with five or fewer to check. MEM-493: the redesign lab's
+/// question (APP-1192).
+pub const ASK_TITLE: &str = "Keep these about you?";
 pub const ASK_ANSWER_HOW: &str = "Untick anything that isn't right, or just tell me.";
 /// MEM-485, MEM-486: the buttons for the whole list, at its top (the card's and the review list's): every ticked
 /// item gets its part's yes (Approve, Yes, Yes), every unticked one its part's no (Decline, No, not any more, No
-/// thanks). `APPROVE_SOME` stands in for Approve all while some are unticked: `{n}` is how many are ticked.
-pub const APPROVE_ALL: &str = "Approve all";
-pub const APPROVE_SOME: &str = "Approve {n}";
-pub const DECLINE_ALL: &str = "Decline all";
+/// thanks). MEM-493 (APP-1192, the redesign lab's words): the main button counts what it keeps, `KEEP_SOME` with
+/// `{n}` the ticked lines (every line in `all`, which the engine fills), and the other is `KEEP_NONE`.
+pub const KEEP_SOME: &str = "Keep {n}";
+pub const KEEP_NONE: &str = "Keep none";
+/// MEM-493: a line keeps at most this many of the chats it rests on (`import_profile` `timed`'s `from`), so a count
+/// is told only under it.
+pub const CHATS_KEPT: usize = 12;
 /// What the list says above its items.
 pub const UNTICK_HINT: &str = "Untick anything that isn't right.";
 /// MEM-485: at the day's first open, more than this many waiting is a note, not a card (the owner's number).
@@ -167,6 +171,23 @@ pub fn group_of(line: &Line) -> &'static str {
 
 fn button(answer: &str, label: &str) -> Value {
     json!({"answer": answer, "label": label})
+}
+
+/// The assistants an imported line came in from (`sources`); none for a fact that is no import's.
+fn sources_of(line: &Line) -> Vec<String> {
+    line.data
+        .get("sources")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s.as_str().map(str::to_owned))
+        .collect()
+}
+
+/// MEM-493: how many of that assistant's chats an imported line rests on, when FERB kept them all.
+fn chats_of(line: &Line) -> Option<usize> {
+    let n = line.data.get("from").and_then(Value::as_array)?.len();
+    (1..CHATS_KEPT).contains(&n).then_some(n)
 }
 
 impl ImportJob<'_> {
@@ -374,7 +395,13 @@ impl ImportJob<'_> {
     pub fn review(&self) -> Result<Value> {
         let (on, dated, old, offers) = self.review_all()?;
         let profile = self.in_profile()?;
-        let item = |l: &Line, text: String, note: String| json!({"id": l.item_id, "text": text, "note": note});
+        let item = |l: &Line, text: String, note: String| {
+            let mut it = json!({"id": l.item_id, "text": text, "note": note});
+            if let Some(n) = chats_of(l) {
+                it["chats"] = json!(n);
+            }
+            it
+        };
         let mut parts = Vec::new();
         if !on.is_empty() {
             // MEM-464: one already always on is kept or removed (it stays remembered either way); one FERB suggests is
@@ -455,9 +482,29 @@ impl ImportJob<'_> {
         }
         let count: usize = on.len() + dated.len() + old.len() + offers.len();
         // MEM-486: the whole list's buttons, at its top; each line is ticked until the owner unticks it
-        Ok(json!({"parts": parts, "count": count,
-            "all": [button("approve", APPROVE_ALL), button("decline", DECLINE_ALL)],
-            "some": APPROVE_SOME, "hint": UNTICK_HINT}))
+        // decision: MEM-493 — the lab's words: the main button counts what it keeps
+        let mut out = json!({"parts": parts, "count": count,
+            "all": [button("approve", &KEEP_SOME.replace("{n}", &count.to_string())),
+                    button("decline", KEEP_NONE)],
+            "some": KEEP_SOME, "hint": UNTICK_HINT});
+        // MEM-493: the one assistant every listed line came in from, when there is exactly one
+        let mut from: BTreeSet<String> = BTreeSet::new();
+        let mut every = count > 0;
+        let listed = on
+            .iter()
+            .chain(old.iter())
+            .chain(offers.iter())
+            .map(Some)
+            .chain(dated.iter().map(|d| d.line.as_ref()));
+        for l in listed {
+            let sources = l.map(sources_of).unwrap_or_default();
+            every &= !sources.is_empty();
+            from.extend(sources);
+        }
+        if every && from.len() == 1 {
+            out["source"] = json!(from.into_iter().next());
+        }
+        Ok(out)
     }
 
     /// The line in plain words to the owner ("You …"), else its words as kept.

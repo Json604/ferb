@@ -197,10 +197,7 @@ async fn five_is_a_card_and_six_is_a_note_that_opens_the_list() {
     let asked = of(&d, "ask");
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0]["kind"], "memory_review");
-    assert_eq!(
-        asked[0]["summary"],
-        "Can you check a few things I learned about you?"
-    );
+    assert_eq!(asked[0]["summary"], "Keep these about you?");
     assert!(of(&d, "tell_owner").is_empty());
     // the card shows them all: the list it draws holds the five
     let review = call(&d, "memory.review", json!({})).await;
@@ -340,10 +337,10 @@ async fn approve_all_with_exceptions_answers_every_line() {
     assert_eq!(review["count"], json!(3));
     assert_eq!(
         review["all"],
-        json!([{"answer": "approve", "label": "Approve all"},
-               {"answer": "decline", "label": "Decline all"}])
+        json!([{"answer": "approve", "label": "Keep 3"},
+               {"answer": "decline", "label": "Keep none"}])
     );
-    assert_eq!(review["some"], "Approve {n}");
+    assert_eq!(review["some"], "Keep {n}");
     assert_eq!(review["hint"], "Untick anything that isn't right.");
     assert_eq!(review["parts"][0]["part"], "always_on");
     assert_eq!(review["parts"][1]["part"], "still_true");

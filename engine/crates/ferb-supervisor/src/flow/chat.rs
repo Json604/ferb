@@ -38,6 +38,9 @@ pub struct SendParams {
     /// The chat entry the owner quoted (an entry id of the same conversation). One that names no entry FERB can quote
     /// is dropped: the message goes without it (journaled `chat.reply_to_dropped`), never refused.
     pub reply_to: Option<String>,
+    /// ORCH-815: the ended request this message carries on (its task id): the press of a button, so code makes the
+    /// turn's decision and no planner is called (carry_on.rs).
+    pub carry_on: Option<String>,
 }
 
 /// The longest `client_id` or `submission_id` (characters).
@@ -114,6 +117,12 @@ impl Supervisor {
             Some(Value::String(s)) => Some(s.clone()),
             Some(_) => Some(String::new()),
         };
+        // decision: ORCH-815 — `carry_on` names a request by its task id (a text when given)
+        let carry_on = match params.get("carry_on") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) if !s.trim().is_empty() => Some(s.clone()),
+            Some(_) => return Err(Refused(super::carry_on::CARRY_ON_ID.into())),
+        };
         // ENG-10: a client naming itself and no conversation writes in the current one (the phones send no session);
         // a caller without a client id keeps today's default
         let session_id = match (params.get("session_id"), &client_id) {
@@ -134,6 +143,7 @@ impl Supervisor {
             fresh,
             extra_context,
             reply_to,
+            carry_on,
         })
     }
 }
@@ -229,11 +239,25 @@ impl Inner {
         }
         // decision: ORCH-699 — a fresh message is the temporary chat's: its conversation and a request id that carries
         // the mark (ferb-core temporary), so every route reads the switch from the id
+        // decision: ORCH-815 — a carry-on is refused before anything is written when FERB can't carry that request on
+        if let Some(task_id) = &params.carry_on {
+            if params.fresh {
+                return Err(Refused(super::carry_on::CARRY_ON_TEMPORARY.into()));
+            }
+            if let Err(why) = self.can_carry_on(task_id, Some(&session)) {
+                return Err(Refused(why.into()));
+            }
+        }
         let (session, request_id) = if params.fresh {
             self.temporary_accept(params.extra_context.as_deref())
         } else {
             (session, self.new_id())
         };
+        if let Some(task_id) = &params.carry_on {
+            self.live()
+                .carry_on
+                .insert(request_id.clone(), task_id.clone());
+        }
         let hidden: Vec<String> = self
             .deps
             .redactor
