@@ -146,8 +146,16 @@ final class FERBWindowStore: ObservableObject {
     @Published private(set) var checkingHealth = false
     @Published private(set) var healthProblem: String?
 
-    init(rpc: DaemonRPCTransport) {
+    /// ST-G58: when FERB.app last ran Check FERB (its own fact: it starts `doctor.check`), kept in its own preferences
+    /// when it has them (`defaults`; none in tests), for the resting "Last checked …".
+    @Published private(set) var lastCheckedAt: Date?
+    private let defaults: UserDefaults?
+    static let lastCheckedKey = "about.lastChecked"
+
+    init(rpc: DaemonRPCTransport, defaults: UserDefaults? = nil) {
         self.rpc = rpc
+        self.defaults = defaults
+        lastCheckedAt = defaults?.object(forKey: Self.lastCheckedKey) as? Date
     }
 
     /// One RPC. A failure becomes the problem line and nil; never a crash or an empty list that reads as "nothing".
@@ -531,6 +539,8 @@ final class FERBWindowStore: ObservableObject {
             return
         }
         health = HealthLine.lines(reply)
+        lastCheckedAt = Date()
+        defaults?.set(lastCheckedAt, forKey: Self.lastCheckedKey)
     }
 
     /// Send diagnostics to developer (owner 2026-10-27): FERB writes the diagnostic file (secrets removed) and the

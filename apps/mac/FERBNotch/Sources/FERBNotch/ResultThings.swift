@@ -361,13 +361,15 @@ struct TimerThing: View {
         let fired = rung || record?.state == .fired || (ends.map { $0 <= now } ?? false)
         let length = ThingWords.timerLength(started: card.startedDate, ends: ends)
         let at = ends.map { (fired ? "rang at " : "rings at ") + ThingWords.time($0) }
-        let line = cancelled ? [length, "cancelled"].compactMap { $0 }.joined(separator: " · ")
+        // AV-G13: when FERB says when it was cancelled (DMN-626), the lab's "Cancelled at 10:39 AM"; else as before
+        let line = cancelled ? record?.cancelledAt.map { "Cancelled at " + CardTime.time($0) }
+                ?? [length, "cancelled"].compactMap { $0 }.joined(separator: " · ")
             : [length, at].compactMap { $0 }.joined(separator: " · ")
         let left = ends.map { $0.timeIntervalSince(now) } ?? 0
         let fraction = cancelled ? 0 : ends.flatMap { TimerClock.remaining(started: card.startedDate, ends: $0, now: now) } ?? 0
         return ThingRow(card.what ?? card.title ?? "Timer", line: line.isEmpty ? nil : line) {
-            TimerBlock(cancelled ? "–" : TimerClock.countdown(left), fraction: fraction, done: fired && !cancelled,
-                       filling: justRang && !glided && !reduceMotion)
+            TimerBlock(TimerClock.countdown(left), fraction: fraction, done: fired && !cancelled,
+                       filling: justRang && !glided && !reduceMotion, cancelled: cancelled)
         } verbs: {
             if live, let id = card.timerID {
                 if fired && model.timerAlertOpen(id) {

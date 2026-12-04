@@ -200,7 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 actions.runFerb = { [setup] arguments, line, done in setup.runner.run(arguments, line: line, done: done) }
             }
             actions.notch = coordinator.model                 // the window's sidebar foot says what FERB is doing
-            let store = FERBWindowStore(rpc: coordinator.model.rpc)
+            let store = FERBWindowStore(rpc: coordinator.model.rpc, defaults: .standard)
             SiteIcons.shared.loader = FERBWindowStore.siteIcon(coordinator.model.rpc)   // APP-1183: the sites' own icons
             // a pasted link's page, read by the daemon through FERB's proxy (re.given.paste; e2 §2.2 `given.link`)
             let linkRPC = coordinator.model.rpc

@@ -399,7 +399,7 @@ struct AdvancedPage: View {
         if store.checkingHealth { return .working("Checking the service, browser, database and permissions") }
         if let problem = store.healthProblem { return .failed(problem) }
         guard !store.health.isEmpty else {
-            if let at = store.about?.checkedAt { return .plain("Last checked " + UpdateWhen.said(at)) }
+            if let at = store.about?.checkedAt ?? store.lastCheckedAt { return .plain("Last checked " + UpdateWhen.said(at)) }
             return .plain("Checks the service, browser, database and permissions")
         }
         let failing = store.health.filter { !$0.ok }

@@ -414,6 +414,7 @@ extension NotchModel {
             before = next
         }
         guard chatSource != .temporary, conversationID == conversation, !found.isEmpty else { return }
+        if day == HistoryEntry.day(Date()) { restoreDockAnswers(found) }
         var shown = entryWatch.ownShown
         let changed = changeConversation { archive in
             var any = false

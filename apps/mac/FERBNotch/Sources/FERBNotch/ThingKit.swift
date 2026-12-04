@@ -109,19 +109,27 @@ struct TimerBlock: View {
     var done: Bool
     /// A timer that has just rung fills its ring as it glides to the chat's foot (cards.timer, AV-G16).
     var filling = false
+    /// AV-G13 (cards.timer "Cancelled"): an empty grey ring with a cross.
+    var cancelled = false
 
-    init(_ left: String, fraction: Double, done: Bool = false, filling: Bool = false) {
+    init(_ left: String, fraction: Double, done: Bool = false, filling: Bool = false, cancelled: Bool = false) {
         self.left = left
         self.fraction = fraction
         self.done = done
         self.filling = filling
+        self.cancelled = cancelled
     }
 
     var body: some View {
         ZStack {
-            ProgressRing(done ? (filling ? 0 : 1) : fraction, tint: Lamp.orange, line: 3)
-            Text(done ? "Done" : left).font(Figure.small).monospacedDigit().foregroundStyle(Lamp.orange)
-                .contentTransition(.numericText(countsDown: true))
+            if cancelled {
+                ProgressRing(0, tint: Tone.textFaint, line: 3)
+                Image(systemName: "xmark").font(.system(size: Ink.label.size, weight: .semibold)).foregroundStyle(Tone.textFaint)
+            } else {
+                ProgressRing(done ? (filling ? 0 : 1) : fraction, tint: Lamp.orange, line: 3)
+                Text(done ? "Done" : left).font(Figure.small).monospacedDigit().foregroundStyle(Lamp.orange)
+                    .contentTransition(.numericText(countsDown: true))
+            }
         }
         .frame(width: ThingSlot.side, height: ThingSlot.side)
         .animation(Motion.quick, value: left)

@@ -721,8 +721,11 @@ struct FileChip: View {
     let url: URL
     @ObservedObject var model: NotchModel
     @StateObject private var card = FileCardState()
+    @ObservedObject private var facts = GivenFileFacts.shared
     @State private var hovered = false
     func reveal() { card.reveal(url, with: model) }
+    /// NC-G52 (re.notch.trouble "A file that’s gone"): moved or deleted since, said on the chip without a click.
+    private var gone: Bool { card.unavailable || facts.facts(url)?.missing == true }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -742,8 +745,10 @@ struct FileChip: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Show \(url.lastPathComponent) in Finder")
             .modifier(FileCardMenu(url: url, model: model, card: card))
-            if card.unavailable { FileUnavailableLine() }
+            .opacity(gone ? 0.45 : 1)
+            if gone { FileUnavailableLine() }
         }
+        .onAppear { GivenFileFacts.shared.load(url) }
     }
 }
 

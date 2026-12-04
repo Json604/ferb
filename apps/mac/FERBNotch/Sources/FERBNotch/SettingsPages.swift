@@ -391,6 +391,8 @@ final class CleanupRunner: ObservableObject {
     @Published private(set) var lines: [String] = []
     /// The plan last read, kept while it runs so its page still lists what it removes.
     @Published private(set) var plan: CleanupPlan?
+    /// ST-G45: the newest count line of the run (kept out of `lines`, so it is never read as words or as the result).
+    @Published private(set) var progress: CleanupProgress?
 
     func preview(with actions: FERBAppActions) {
         guard let runFerb = actions.runFerb else { return }
@@ -412,11 +414,17 @@ final class CleanupRunner: ObservableObject {
         guard let runFerb = actions.runFerb, let arguments = plan.applyArguments else { return }
         phase = .running
         lines = []
-        let started = runFerb(arguments, { [weak self] line in self?.lines.append(line) }) { [weak self] status in
+        progress = nil
+        let started = runFerb(arguments, { [weak self] line in self?.receive(line) }) { [weak self] status in
             guard let self else { return }
             self.phase = .done(CleanupResult(FerbJSON.last(self.lines), status: status))
         }
         if !started { phase = .failed("FERB is already running a setup step; try again when it finishes.") }
+    }
+
+    /// A line of the run: a count line moves the count; anything else is the run's words.
+    func receive(_ line: String) {
+        if let count = CleanupProgress(line: line) { progress = count } else { lines.append(line) }
     }
 }
 
