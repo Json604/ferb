@@ -218,6 +218,23 @@ private struct Pickers: ViewModifier {
 
 // ---- the composer every page shares --------------------------------------------------------------------------------
 
+/// A paste or an address as its tile shows it (the redesign's re.given.phone "Pasting a link"): an address is a grey
+/// square and bar till the Mac says what its page is, then its page's name and site, or its site and that the page
+/// couldn't be read; while the Mac can't be asked, its site alone.
+@MainActor func givenPiece(_ kind: GivenPart.Kind, model: AppModel) -> GivenPiece {
+    switch kind {
+    case .paste(let first, let lines):
+        return .paste(first: first, detail: lines == 1 ? L.s("given_pasted_line") : L.s("given_pasted_lines", lines))
+    case .link(let url, let site):
+        guard let page = model.linkPages[url] else {
+            return .link(site: site, first: nil, second: site, reading: model.linkAsking(url))
+        }
+        let shownSite = page.site ?? site
+        if !page.read { return .link(site: shownSite, first: shownSite, second: L.s("given_link_unread"), reading: false) }
+        return .link(site: shownSite, first: page.title ?? shownSite, second: page.title == nil ? "" : shownSite, reading: false)
+    }
+}
+
 /// The owner's draft and send (the redesign's phonechat.composer): + picks files that wait in the box as chips until he
 /// sends (kb PHN-690: nothing leaves the phone before Send; the cross takes one out), with files already on the Mac from
 /// the Files tab beside them. Send shows only when there is something to send; while FERB works on something of this
@@ -254,7 +271,9 @@ struct Composer: View {
         let chips = model.outgoing.chips
         // the temporary chat's box is the chat's: + and its files too (the owner, 2026-11-24, ORCH-715)
         let temporary = model.temporary != nil
-        let hasFiles = !chips.isEmpty || !t.ready.isEmpty
+        // what he pasted as things waits in the box beside his files (re.phone.given)
+        let hasFiles = !chips.isEmpty || !t.ready.isEmpty || !model.held.things.isEmpty
+        let things = chips.count + t.ready.count + model.held.things.count
         let quote = model.shownQuote
         VStack(spacing: 8) {
             if toast { FootToasts(model: model) }
@@ -278,7 +297,7 @@ struct Composer: View {
                     EmptyView()
                 } field: {
                     // one card: the line on top, the box's own field under it (re.phone.request · Answered)
-                    box(placeholder: hasFiles ? L.pluralWords("chat_placeholder_things", chips.count + t.ready.count) : placeholder, files: hasFiles, quote: quote, answering: nil, joined: true)
+                    box(placeholder: hasFiles ? L.pluralWords("chat_placeholder_things", things) : placeholder, files: hasFiles, quote: quote, answering: nil, joined: true)
                 }
                 .accessibilityIdentifier("ask-dock-answered")
                 .transition(.opacity)
@@ -294,7 +313,7 @@ struct Composer: View {
                 }
                 .transition(.opacity)
             } else {
-                box(placeholder: hasFiles ? L.pluralWords("chat_placeholder_things", chips.count + t.ready.count) : placeholder, files: hasFiles, quote: quote, answering: nil)
+                box(placeholder: hasFiles ? L.pluralWords("chat_placeholder_things", things) : placeholder, files: hasFiles, quote: quote, answering: nil)
             }
         }
         .animation(FerbMotion.item.animation, value: quote?.entryId)
@@ -324,7 +343,8 @@ struct Composer: View {
         let t = model.transfers
         let chips = model.outgoing.chips
         let typedAnswer = q.flatMap { QuestionCard.fieldHint($0) } != nil
-        return PhoneComposer(placeholder: placeholder, text: Binding(get: { model.draft }, set: { model.typed($0) }),
+        // an answer typed under a question stays words; the chat's own box holds a pasted address or a long paste as a thing
+        return PhoneComposer(placeholder: placeholder, text: Binding(get: { model.draft }, set: { model.typed($0, holding: q == nil) }),
                       onSend: {
                           // the words answer the docked question when it asks to be answered by typing (its field)
                           if let q, typedAnswer {
@@ -333,7 +353,8 @@ struct Composer: View {
                               _ = model.answer(q.approvalId, q.shown?.answerBox == "correction" ? .correct(text: text) : .words(text: text))
                               model.typed("")
                           } else {
-                              if !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.outgoing.chips.isEmpty { sends += 1 }
+                              if !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.outgoing.chips.isEmpty
+                                  || !model.held.things.isEmpty { sends += 1 }
                               model.send()
                           }
                       },
@@ -354,6 +375,13 @@ struct Composer: View {
                           }
                           if files {
                               AttachmentRow {
+                                  // a pasted address as its page, a long paste as its first words (re.phone.given); its ×
+                                  // takes it and its words out of the box
+                                  ForEach(model.held.things) { h in
+                                      GivenPieceTile(piece: givenPiece(h.shown, model: model),
+                                                     removeLabel: L.s("attach_remove", h.name)) { model.removeHeld(h.id) }
+                                          .task(id: h.id) { if case .link(let url) = h.kind { model.askLinkPages([url]) } }
+                                  }
                                   ForEach(chips, id: \.key) { c in
                                       AttachmentChip(c.name, detail: Thumbnail.detail(c.path, c.name, size: c.size),
                                                      thumbnail: Thumbnail.of(c.path, c.name), length: Thumbnail.length(c.path, c.name),
@@ -766,22 +794,7 @@ struct ChatRowView: View {
                          video: shown && kind == "video", image: model.givenPictures[path])
     }
 
-    /// A paste or an address as its tile shows it (the redesign's re.given.phone "Pasting a link"): an address is a grey
-    /// square and bar till the Mac says what its page is, then its page's name and site, or its site and that the page
-    /// couldn't be read; while the Mac can't be asked, its site alone.
-    private func givenPiece(_ part: GivenPart) -> GivenPiece {
-        switch part.kind {
-        case .paste(let first, let lines):
-            return .paste(first: first, detail: lines == 1 ? L.s("given_pasted_line") : L.s("given_pasted_lines", lines))
-        case .link(let url, let site):
-            guard let page = model.linkPages[url] else {
-                return .link(site: site, first: nil, second: site, reading: model.linkAsking(url))
-            }
-            let shownSite = page.site ?? site
-            if !page.read { return .link(site: shownSite, first: shownSite, second: L.s("given_link_unread"), reading: false) }
-            return .link(site: shownSite, first: page.title ?? shownSite, second: page.title == nil ? "" : shownSite, reading: false)
-        }
-    }
+    private func givenPiece(_ part: GivenPart) -> GivenPiece { FerbAppUI.givenPiece(part.kind, model: model) }
 
     /// "12 pages · 2.1 MB", its size, "Folder", or that it is gone (Android's Main.kt `givenDetail`).
     static func givenDetail(_ t: GivenThing?) -> String {
@@ -1321,7 +1334,8 @@ struct WithFilesRow: View {
     let m: Sending
 
     var body: some View {
-        let bad = m.phase == .failed || m.phase == .closed
+        // not sent, for whatever reason, in the lab's amber (re.phone.given, Files not sent)
+        let bad = m.phase == .failed || m.phase == .closed || m.phase == .stopped
         let status: String = {
             switch m.phase {
             case .uploading: return L.s("send_progress", Int(m.fraction * 100))
@@ -1349,7 +1363,8 @@ struct WithFilesRow: View {
             actions.append((L.s("outbox_remove"), { _ = model.ask(.removeSending(id: m.id)) }))
         case .waitingLink, .locked: actions = [(L.s("outbox_remove"), { _ = model.ask(.removeSending(id: m.id)) })]
         }
-        return FilesMessage(files: m.chips.map { (name: $0.name, detail: ByteCountFormatter.string(fromByteCount: $0.size, countStyle: .file),
+        // each file as its tile said it in the box: a PDF's pages and size (re.phone.given, "12 pages · 2.1 MB")
+        return FilesMessage(files: m.chips.map { (name: $0.name, detail: Thumbnail.detail($0.path, $0.name, size: $0.size),
                                                     thumbnail: Thumbnail.of($0.path, $0.name)) },
                             text: m.text, status: m.phase == .uploading ? L.s("send_progress", Int(m.fraction * 100)) : status, bad: bad,
                             actions: actions, quiet: [L.s("outbox_remove"), L.s("outbox_cancel")], quote: m.replyTo.map { quoteShown($0, model: model) },

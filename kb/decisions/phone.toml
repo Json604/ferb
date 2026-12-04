@@ -4839,3 +4839,11 @@ date = 2026-12-05
 status = "active"
 rule = "For APP-1192, ORCH-822. booking, call, refund, comparison and list are drawn card types (below the words); ResultCard gains by (worker), detail, foot, address, end_time (the Mac's end), calendar, outcome, said, reason, pick and list_items (a list's items). A card with nothing to show is not drawn. thing::of stays the Mac's rule. Not in FERB.app's transcript bytes."
 paths = ["engine/crates/ferb-mobile/src/fold/model.rs", "engine/crates/ferb-mobile/src/shown.rs", "engine/crates/ferb-mobile-ffi/src/records.rs"]
+
+[PHN-886]
+title = "The iPhone's box holds a pasted address or a long paste as its thing, sent as the text pasted"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192 (IC-G2, IC-G3). One edit of the chat's box that puts in over one character at once is held when it is wholly one http(s) address with a dotted host (as FERB.app's GivenLink) or over 2,000 characters or 30 lines (APP-934): its tile above the words (the page via given.link, PHN-883), its × drops it and its words. It keeps its UTF-16 place through edits and on Send goes back there exactly as pasted (an address gets a space where it would touch a word), unmarked. An answer under a question stays words. No pasteboard is read."
+paths = ["apps/ios/Packages/FerbApp/Sources/FerbAppModel/Held.swift", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/AppModel.swift", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Tabs.swift"]

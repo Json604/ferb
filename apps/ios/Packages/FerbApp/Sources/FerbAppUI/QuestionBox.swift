@@ -272,6 +272,16 @@ struct QuestionCard: View {
         if q.yesNo {
             let no = choices[0], yes = choices[1]
             let strong = q.needsProof && q.needs?.fingerprint == true
+            // the phone's own line just above the answers with its symbol, in the card's dim ink, said only where the Mac's
+            // status says the Yes takes the strong key (PHN-417; phonechat.question.yesno "Yes asks for Face ID")
+            if strong {
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Image(systemName: Words.bioSymbol).font(.system(size: 14, weight: .medium))
+                    Text(L.bio("question_yes_fingerprint")).fixedSize(horizontal: false, vertical: true)
+                }
+                .font(PhoneInk.note.font).foregroundStyle(dim)
+                .accessibilityElement(children: .combine)
+            }
             // Yes first, in white, filling the row; No after it on the card's wash (the redesign's AskBody; both phones)
             HStack(spacing: 8) {
                 // while the answer goes Yes says so in full, taking the room first; the others dim (the lab's AskBody,
@@ -282,9 +292,6 @@ struct QuestionCard: View {
                 VerbPill(no.label, look: .wash, grows: busy, action: act(no.input)).opacity(busy ? 0.45 : 1)
             }
             .padding(.top, 4)
-            // the phone's own line under the answers, plain words, said only where the Mac's status says the Yes takes
-            // the strong key (PHN-417)
-            if strong { Text(L.bio("question_yes_fingerprint")).phone(.caption, dim).fixedSize(horizontal: false, vertical: true) }
             ForEach(Array(choices.dropFirst(2).enumerated()), id: \.offset) { _, c in
                 VerbPill(c.label, look: .wash, grows: true, action: act(c.input)).opacity(busy ? 0.45 : 1)
             }
