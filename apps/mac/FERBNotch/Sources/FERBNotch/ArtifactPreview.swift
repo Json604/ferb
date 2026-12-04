@@ -317,11 +317,19 @@ struct VisitedSitesView: View {
         if sites.remainingCount > 0 { listOpen = true } else { _ = model.openSite(sites.inline) }
     }
 
-    private var list: some View {
+    private var list: some View { VisitedSitesList(sites: sites.all, model: model) }
+}
+
+/// Every site a request visited, each its icon and its name as a link (the sites row's "N sites", clicked).
+struct VisitedSitesList: View {
+    let sites: [String]
+    @ObservedObject var model: NotchModel
+
+    var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Sites visited").ink(.heading).padding(.bottom, Space.m)
-                ForEach(Array(sites.all.enumerated()), id: \.offset) { index, host in
+                ForEach(Array(sites.enumerated()), id: \.offset) { index, host in
                     if index > 0 { Hairline().padding(.vertical, Space.s) }
                     HStack(spacing: 6) {
                         Favicon(host, size: 16)
@@ -331,7 +339,7 @@ struct VisitedSitesView: View {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
         }
-        .frame(width: 300, height: min(300, CGFloat(sites.all.count) * 42 + 58))
+        .frame(width: 300, height: min(300, CGFloat(sites.count) * 42 + 58))
         .background(TaskPreviewWindow(model: model))
     }
 }
