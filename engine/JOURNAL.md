@@ -20944,3 +20944,9 @@ For the redesign's Data › Clean up, where each kind counts down (APP-1192, ST-
 
 **Unverified.** The lines arriving one by one through FERB.app's runner (a pipe; each line is flushed); a large
 real store; a stopped run's counts beyond the tests; nothing live.
+
+**Lint, before this landing.** `./gate.sh portable` passes. `./gate.sh lint`: the phone crates pass; the workspace's
+clippy stops at `ferb-supervisor` `src/flow/control.rs:609` (a needless borrow, journal 369's line, not this
+entry's: reported to the coordinator). Each crate this agent touched was linted on its own and passes; one line of
+journal 376's was wrong and is fixed here (`ferbd` `areas_c/links.rs`: an `.into_iter()` clippy refuses, no change
+in behaviour).
