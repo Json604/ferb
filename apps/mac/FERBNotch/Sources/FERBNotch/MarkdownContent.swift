@@ -19,15 +19,18 @@ struct MarkdownContent: View, Equatable {
     let baseSize: CGFloat
     let note: String?
     let lines: [String]
-    init(_ source: String, size: CGFloat = Ink.body.size, note: String? = nil, lines: [String] = []) {
-        self.source = source; self.baseSize = size; self.note = note; self.lines = lines
+    /// The dim ink for the words (an answer's Details, notch.chat.ferb).
+    let secondary: Bool
+    init(_ source: String, size: CGFloat = Ink.body.size, note: String? = nil, lines: [String] = [],
+         secondary: Bool = false) {
+        self.source = source; self.baseSize = size; self.note = note; self.lines = lines; self.secondary = secondary
     }
 
     var body: some View {
         // code's "Not done:" lines (ORCH-651) come out of the words and are drawn small, as the note is (APP-978)
         let gapped = GapLines(source)
         NativeMessageText(MessageTextAttributes.joined([
-            MarkdownTextAttributes.make(gapped.body, size: baseSize),
+            MarkdownTextAttributes.make(gapped.body, size: baseSize, secondary: secondary),
             MarkdownTextAttributes.annotations(note: note, lines: lines, gaps: gapped.reasons, size: baseSize)
         ]))
     }
@@ -60,11 +63,12 @@ enum MarkdownTextAttributes {
             label.append(plain(note, size: Ink.note.size, secondary: true))
             parts.append(label)
         }
-        parts += lines.map { plain($0, size: Ink.caption.size, secondary: true) }
+        // what didn't happen after the turn, in FERB's words (ORCH-789): note size, the dim ink (notch.chat.ferb)
+        parts += lines.map { plain($0, size: Ink.note.size, secondary: true) }
         return MessageTextAttributes.joined(parts)
     }
 
-    static func make(_ source: String, size: CGFloat) -> NSAttributedString {
+    static func make(_ source: String, size: CGFloat, secondary: Bool = false) -> NSAttributedString {
         let result = NSMutableAttributedString(string: "")
         for block in MarkdownDocument(source).blocks {
             if result.length > 0 {
@@ -72,7 +76,7 @@ enum MarkdownTextAttributes {
                 result.append(plain("\n", size: size))
                 result.append(plain("\n", size: 7))
             }
-            result.append(render(block, size: size))
+            result.append(render(block, size: size, secondary: secondary))
         }
         return result
     }
@@ -83,14 +87,14 @@ enum MarkdownTextAttributes {
                                    bold: bold, monospaced: mono, alignment: .left)
     }
 
-    private static func render(_ block: MarkdownDocument.Block, size: CGFloat) -> NSAttributedString {
+    private static func render(_ block: MarkdownDocument.Block, size: CGFloat, secondary: Bool) -> NSAttributedString {
         switch block {
-        case .paragraph(let text): return plain(text, size: size, markdown: true)
+        case .paragraph(let text): return plain(text, size: size, secondary: secondary, markdown: true)
         case .heading(let text, let level):
             return plain(text, size: level == 1 ? 17 : (level == 2 ? 15 : 13), markdown: true, bold: true)
         case .listItem(let text, let marker, let level):
             let result = NSMutableAttributedString(attributedString: plain(marker + "\t", size: size, secondary: true))
-            result.append(plain(text, size: size, markdown: true))
+            result.append(plain(text, size: size, secondary: secondary, markdown: true))
             let paragraph = NSMutableParagraphStyle()
             paragraph.firstLineHeadIndent = CGFloat(level * 12)
             paragraph.headIndent = paragraph.firstLineHeadIndent + 20
@@ -98,7 +102,18 @@ enum MarkdownTextAttributes {
             result.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: result.length))
             return result
         case .quote(let text):
-            return inset(plain(text, size: size, secondary: true, markdown: true), fill: .white.withAlphaComponent(0.035))
+            // the kit's quote (notch.chat.ferb, Formatting): note size, the dim ink, italic, a 2 pt faint bar before it
+            let quote = NSMutableAttributedString(attributedString: plain(text, size: Ink.note.size, secondary: true, markdown: true))
+            quote.enumerateAttribute(.font, in: NSRange(location: 0, length: quote.length)) { font, range, _ in
+                guard let font = font as? NSFont else { return }
+                quote.addAttribute(.font, value: NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask), range: range)
+            }
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.firstLineHeadIndent = Space.s
+            paragraph.headIndent = Space.s
+            quote.addAttributes([.paragraphStyle: paragraph, .messageBlockBar: NSColor(Tone.textFaint)],
+                                range: NSRange(location: 0, length: quote.length))
+            return quote
         case .code(let text, let language):
             let result = NSMutableAttributedString(string: "")
             if !language.isEmpty { result.append(plain(language + "\n", size: 9, secondary: true)) }
@@ -121,6 +136,8 @@ enum MarkdownTextAttributes {
         return result
     }
 
+    /// The kit's table (notch.chat.ferb, Formatting): note size, the header semibold in the ink, the rows in the dim ink
+    /// with even digits, a hairline between rows, on black at 18 % with the inner corner.
     private static func table(headers: [String], rows: [[String]], alignments: [MarkdownDocument.Alignment],
                               size: CGFloat) -> NSAttributedString {
         let table = NSTextTable()
@@ -128,23 +145,39 @@ enum MarkdownTextAttributes {
         table.setContentWidth(100, type: .percentageValueType)
         table.layoutAlgorithm = .fixedLayoutAlgorithm
         table.collapsesBorders = true
+        let all = [headers] + rows
         let result = NSMutableAttributedString(string: "")
-        for (rowIndex, row) in ([headers] + rows).enumerated() {
+        for (rowIndex, row) in all.enumerated() {
             for column in headers.indices {
                 let block = NSTextTableBlock(table: table, startingRow: rowIndex, rowSpan: 1, startingColumn: column, columnSpan: 1)
                 block.setContentWidth(100 / CGFloat(headers.count), type: .percentageValueType)
-                block.setWidth(6, type: .absoluteValueType, for: .padding)
+                block.setWidth(Space.s, type: .absoluteValueType, for: .padding, edge: .minX)
+                block.setWidth(Space.s, type: .absoluteValueType, for: .padding, edge: .maxX)
+                block.setWidth(5, type: .absoluteValueType, for: .padding, edge: .minY)
+                block.setWidth(5, type: .absoluteValueType, for: .padding, edge: .maxY)
+                if rowIndex < all.count - 1 {                       // the kit's Hairline between rows
+                    block.setWidth(1, type: .absoluteValueType, for: .border, edge: .maxY)
+                    block.setBorderColor(NSColor(Tone.hairline), for: .maxY)
+                }
                 let paragraph = NSMutableParagraphStyle()
                 paragraph.textBlocks = [block]
                 paragraph.alignment = alignments[column] == .trailing ? .right : (alignments[column] == .center ? .center : .left)
                 let value = column < row.count ? row[column] : ""
-                let cell = NSMutableAttributedString(attributedString: plain(value + "\n", size: size, markdown: true, bold: rowIndex == 0))
+                let cell = NSMutableAttributedString(attributedString: plain(value + "\n", size: Ink.note.size,
+                                                                             secondary: rowIndex > 0, markdown: true,
+                                                                             bold: rowIndex == 0))
+                cell.enumerateAttribute(.font, in: NSRange(location: 0, length: cell.length)) { font, range, _ in
+                    guard let font = font as? NSFont, !font.fontDescriptor.symbolicTraits.contains(.monoSpace) else { return }
+                    let weight: NSFont.Weight = rowIndex == 0 ? .semibold : .regular
+                    cell.addAttribute(.font, value: NSFont.monospacedDigitSystemFont(ofSize: font.pointSize, weight: weight), range: range)
+                }
                 cell.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: cell.length))
                 result.append(cell)
             }
         }
-        result.addAttribute(.messageBlockFill, value: NSColor.black.withAlphaComponent(0.12),
+        result.addAttribute(.messageBlockFill, value: NSColor.black.withAlphaComponent(0.18),
                             range: NSRange(location: 0, length: result.length))
+        result.addAttribute(.messageBlockRadius, value: Radius.inner, range: NSRange(location: 0, length: result.length))
         return result
     }
 }
