@@ -75,7 +75,7 @@ pub const FRONT_DIRECT: [&str; 26] = [
     "mac.snapshot",
     "mac.volume",
     "memory.learned",
-    // ORCH-814: one image for the owner's eyes, in the front door's reply or on its question
+    // ORCH-815: one image for the owner's eyes, in the front door's reply or on its question
     "owner.show_image",
 ];
 /// Those of [`FRONT_DIRECT`] that change something: one done in a run that then fails is never done again by the

@@ -3713,7 +3713,7 @@ impl Inner {
         let side = tree.lock().side_cards.clone();
         let mut out: Vec<Value> = side.iter().map(|c| self.redact(c)).collect();
         out.extend(self.deps.daemon.ran_cards(&tree.id));
-        // decision: ORCH-814 — a picture the task's worker showed for its reply
+        // decision: ORCH-815 — a picture the task's worker showed for its reply
         out.extend(self.deps.daemon.shown_cards(&tree.id));
         let visits = {
             let db = self.db();

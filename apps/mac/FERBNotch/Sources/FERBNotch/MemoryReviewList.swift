@@ -12,8 +12,76 @@ struct MemoryReviewList: View {
     @ObservedObject var model: MemoryReviewModel
     /// The chat's card is narrower and smaller than the Memory page; its question already says how to untick.
     var compact = true
+    /// On the composer (re.ask.review): the keys that answer it are written in its buttons (↩ keeps, esc keeps none).
+    var keys = false
 
     var body: some View {
+        if compact { docked } else { page }
+    }
+
+    /// The list on the composer (re.ask.review): one flat row per thing, ticked to start with, then the answer that
+    /// counts what it will do ("Keep 5", "Keep 3" as he unticks, only "Keep none" with nothing ticked); while it loads,
+    /// the rows' shapes; pressed, "Keeping 3"; if it didn't reach FERB, the band says so with Try again.
+    private var docked: some View {
+        let ticked = model.review.ids.filter(model.isTicked).count
+        return VStack(alignment: .leading, spacing: Space.s) {
+            VStack(alignment: .leading, spacing: 2) {
+                if !model.loaded && model.review.parts.isEmpty {
+                    ForEach(0..<4, id: \.self) { index in
+                        HStack(spacing: Space.s) {
+                            Skeleton(width: 13, height: 13, radius: 7)
+                            Skeleton(width: [190, 150, 220, 170][index], height: 10)
+                        }
+                        .padding(.horizontal, Space.s).padding(.vertical, 8)
+                    }
+                } else {
+                    ForEach(model.review.parts) { part in
+                        ForEach(Array(part.groups.enumerated()), id: \.offset) { _, group in
+                            ForEach(group.items) { item in ItemRow(model: model, item: item, compact: true) }
+                        }
+                    }
+                }
+            }
+            if let failed = model.failedAll {
+                Problem(Self.didNotReach, action: "Try again") { Task { await model.answerAll(approve: failed) } }
+                    .transition(.arrive)
+            } else if let problem = model.problem {
+                Problem(problem)
+            }
+            HStack(spacing: Space.s) {
+                if ticked > 0 || !model.loaded {
+                    DockAnswerButton(title: Self.keep(ticked), rank: .primary,
+                                     key: keys && model.loaded && !model.sendingAll ? "↩" : nil,
+                                     sending: model.sendingAll && model.sendingApprove,
+                                     progress: Self.keeping(ticked)) {
+                        Task { await model.answerAll(approve: true) }
+                    }
+                    .disabled(!model.loaded || model.sendingAll)
+                    .opacity(model.loaded || ticked > 0 ? 1 : 0)
+                    .accessibilityIdentifier("review-approve")
+                }
+                DockAnswerButton(title: Self.keepNone, key: keys && model.loaded && !model.sendingAll ? "esc" : nil,
+                                 sending: model.sendingAll && !model.sendingApprove) {
+                    Task { await model.answerAll(approve: false) }
+                }
+                .disabled(!model.loaded || model.sendingAll)
+                .accessibilityIdentifier("review-decline")
+                Spacer(minLength: 0)
+            }
+            .padding(.top, Space.xxs)
+        }
+        .animation(Motion.quick, value: ticked)
+        .animation(Motion.move, value: model.failedAll)
+        .task { await model.load() }
+    }
+
+    /// re.ask.review's words (APP-1192; MEM-485's "Approve all" no longer holds for the chat's list).
+    static func keep(_ n: Int) -> String { "Keep \(n)" }
+    static func keeping(_ n: Int) -> String { "Keeping \(n)" }
+    static let keepNone = "Keep none"
+    static let didNotReach = "Your choice didn’t reach FERB, so nothing was kept yet."
+
+    private var page: some View {
         VStack(alignment: .leading, spacing: compact ? 12 : 16) {
             if !model.review.parts.isEmpty {
                 if !compact && !model.review.hint.isEmpty {

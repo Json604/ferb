@@ -61,6 +61,10 @@ final class IntroController {
     /// The tasks the owner started in Try, newest last: Control offers to stop one still running and starts none of
     /// its own (APP-696).
     var tryTasks: [UUID] = []
+    /// The last task Try ran, for the recap: its request and its turn (nil: it couldn't start).
+    var firstTask: (request: String, turn: UUID?)?
+    /// The beats this tour plays, for the recap's rows (only the steps it covered).
+    private(set) var plan: [IntroBeat] = []
     /// The owner's FERB account (APP-1138): the account step signs in through it and can't be skipped. Nil (tests that
     /// aren't about it): the step has nothing to do.
     var account: AccountSession?
@@ -119,6 +123,7 @@ final class IntroController {
             plan = before + beats.filter { $0 >= resume }
         }
         guard !plan.isEmpty else { return }
+        self.plan = plan
         running = true
         ProcessInfo.processInfo.disableAutomaticTermination(Self.terminationReason)
         sound.keepWarm(true)
@@ -203,6 +208,7 @@ final class IntroController {
             guard live else { return }
             beat = next
             notch.introSkippable = next >= .permissions    // APP-685
+            notch.introTrack = IntroTrack(plan: plan, at: next)
             if next != .home { progress.resumeBeat = next }
             switch next {
             case .meet: await meet()
@@ -291,6 +297,7 @@ final class IntroController {
         if stoppingSound { sound.stopAll() }
         notch.onIntroAction = nil
         notch.introSkippable = false
+        notch.introTrack = nil
         notch.introLine = nil
         notch.introHoldsWork = false
         if notch.promptError == NotchModel.introHeldWork { notch.promptError = nil }
@@ -463,13 +470,15 @@ final class IntroController {
         sideChoices = [Pick.openLoginItems: { [weak self] in
             guard let self, self.live else { return }
             self.setup.openLoginItems()
+            // opened: the same words, alive while FERB waits on the owner's switch, nothing left to press
+            self.say(IntroCopy.loginItemsWaiting.waiting(since: Date()))
             if !docked {
                 docked = true
                 self.orb.dockBesideSettings(dragging: nil, instruction: IntroCopy.loginItemsOrb)
             }
         }]
         defer { sideChoices = [:] }
-        say(IntroCopy.loginItems.waiting(since: Date()))         // waits on the owner's switch: alive meanwhile
+        say(IntroCopy.loginItems)                                  // the ask, with its one button (setup.meet)
         while live, let background = setup.background, await background.switchedOff() { await dwell(Timing.poll) }
         guard live else { return false }
         if docked {
@@ -493,12 +502,46 @@ final class IntroController {
         await orb.flyHome()
         guard live else { return }
         if notch.expanded { notch.collapse() }
-        say(IntroCopy.home(.now(notch.preferences)))
         await setup.refreshPermissions()
         await setup.refreshAI()
         guard live else { return }
+        // one look at what the tour set up and what is left, before the last line (setup.recap)
+        if case .choice(let picked)? = await ask(IntroCopy.recap(await recapFacts())), picked != Pick.recapDone {
+            notch.fixActions.openSettings?(picked == Pick.finish("permissions") ? .permissions : .browsers, nil)
+        }
+        guard live else { return }
+        say(IntroCopy.home(.now(notch.preferences)))
         remainingRequired = remaining()
         if remainingRequired.isEmpty { await setup.recordFinished() }
         await dwell(Timing.home)
+    }
+
+    /// The recap's facts, read now: each step this tour covered, as the system and the daemon say it stands.
+    private func recapFacts() async -> IntroCopy.Recap {
+        var facts = IntroCopy.Recap()
+        facts.email = account?.account?.email
+        if Self.connected(setup.ai) { facts.ai = AISnapshot.label(setup.ai?.current ?? "") }
+        if setup.permissions != nil {
+            let rows = setup.setupRows
+            facts.permissions = (rows.filter { $0.status == .granted }.count, rows.count,
+                                 rows.filter { $0.status != .granted }.map { PermissionCopy.label($0.id) })
+        }
+        if plan.contains(.browsers) {
+            await setup.refreshBrowsers()
+            let profiles = (setup.browsers?.browsers ?? []).flatMap { browser in
+                browser.profiles.filter { !$0.ferbIdentity }.map { (browser.label, $0) }
+            }
+            let left = profiles.first { $0.1.state != .paired }
+            facts.browsers = (profiles.filter { $0.1.state == .paired }.count, profiles.count,
+                              left.map { "\($0.0)’s \($0.1.name) profile" }, left?.1.state.canAdd == true)
+        }
+        if plan.contains(.identity) {        // as the beat left it: Later asks the engine nothing
+            facts.ownEmail = setup.identity?.paired == true
+        }
+        if let first = firstTask {
+            let result: IntroCopy.Outcome = first.turn.map { ended($0) ? outcome($0) : .stillRunning } ?? .notStarted
+            facts.firstTask = (first.request, result)
+        }
+        return facts
     }
 }

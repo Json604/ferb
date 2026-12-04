@@ -479,10 +479,10 @@ public struct ModelList: Equatable {
         return set.isEmpty || listed.contains(set) ? listed : listed + [set]
     }
 
-    /// The picker's Default entry: "Default (medium)", or "Default (the model's own)" when not documented.
+    /// The picker's Default entry: "Default (medium)", or plain "Default" when not documented (settings.thinking: Antigravity, opened).
     public func defaultLabel(for model: String) -> String {
         let level = defaultEfforts[model.isEmpty ? current : model] ?? ""
-        return level.isEmpty ? "Default (the model's own)" : "Default (\(level))"
+        return level.isEmpty ? "Default" : "Default (\(level))"
     }
 
     /// What the picker shows for a model: the list's own entry, else "Other…" (typed).

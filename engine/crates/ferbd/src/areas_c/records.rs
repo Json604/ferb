@@ -586,7 +586,7 @@ async fn tasks_preview(d: Deps, s: Session, p: Params) -> Result<Map<String, Val
     ok(Value::Object(out))
 }
 
-/// `pictures.get {id}` (ORCH-814): a picture FERB showed the owner, by the id a question's `pictures` or a reply's
+/// `pictures.get {id}` (ORCH-815): a picture FERB showed the owner, by the id a question's `pictures` or a reply's
 /// `picture` card names: `{id, image, mime}` (`image` base64), or `{}` once FERB no longer holds it (its question was
 /// answered or closed, its task ended, the daemon restarted). Read any number of times while held; never logged.
 async fn pictures_get(d: Deps, p: Params) -> Result<Map<String, Value>, HandlerError> {
@@ -602,7 +602,7 @@ async fn pictures_get(d: Deps, p: Params) -> Result<Map<String, Value>, HandlerE
 }
 
 /// `_question_picture` (rpc.py:238, FERB.app only; GATE-579): the payment question's picture; `{}` when there is
-/// none. ORCH-814 (a named difference from Python): held while the question is open, so FERB.app and the owner's
+/// none. ORCH-815 (a named difference from Python): held while the question is open, so FERB.app and the owner's
 /// phone can both read it, instead of removed by the first answer; it goes when the question is answered or closed.
 async fn questions_picture(d: Deps, p: Params) -> Result<Map<String, Value>, HandlerError> {
     let id = ferb_daemon::shared::text(&p, "approval_id");

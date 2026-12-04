@@ -131,6 +131,9 @@ struct ConversationTranscript: View {
     var earlier = EarlierEntries()
     /// Open questions, shown after the newest entry; they are live state and never enter history.
     var questions: [DaemonApproval] = []
+    /// The owner's words for questions (re.ask.typed, re.ask.instead, re.ask.code), each after the entry it was given
+    /// after: live state, never history.
+    var answers: [DockAnswered] = []
     /// The memory import's live card (MEM-456), after the questions: live state, never history.
     var memoryImport: MemoryImportCard?
     @ObservedObject var model: NotchModel
@@ -148,7 +151,11 @@ struct ConversationTranscript: View {
         // One box per timer, reminder and schedule: drawn only at its last entry (APP-769)
         let moved = CardBoxes.moved(entries)
         return [.top] + (earlier.loading ? [.loader] : [])
-            + entries.map { .entry($0, hidden: moved[$0.id] ?? []) }
+            + entries.flatMap { entry -> [TranscriptRow] in
+                [.entry(entry, hidden: moved[entry.id] ?? [])]
+                    + answers.filter { $0.afterEntry == entry.id }.map { TranscriptRow.answer($0) }
+            }
+            + answers.filter { $0.afterEntry == nil }.map { TranscriptRow.answer($0) }
             + questions.map { .question($0) } + (memoryImport.map { [.memoryImport($0)] } ?? []) + [.bottom]
     }
 
@@ -197,6 +204,7 @@ struct ConversationTranscript: View {
                 followNewest()
             }
             .onChange(of: questions) { _, _ in followNewest() }
+            .onChange(of: answers) { old, new in if new.count > old.count { followNewest() } }
             .onChange(of: memoryImport == nil) { _, gone in if !gone { followNewest() } }
             .onChange(of: footRoom) { _, room in makeRoom(room) }
             .onAppear {
@@ -282,6 +290,8 @@ struct ConversationTranscript: View {
             return AnyView(ApprovalView(model: model, approval: question)
                 .frame(maxWidth: ChatSide.width, alignment: .leading)
                 .transcriptAnchor(TranscriptTarget.question(question.id)))
+        case let .answer(answer):
+            return AnyView(DockAnswerBubble(answer: answer).transcriptAnchor("dock-answer-" + answer.id))
         case let .memoryImport(card):
             return AnyView(MemoryImportCardView(card: card)
                 .frame(maxWidth: ChatSide.width, alignment: .leading)
@@ -841,8 +851,19 @@ struct AnswerView: View {
                 // Nothing left once the cards say their lines (a timer's "Timer set"): no empty bubble
                 let details = turn.displayText != nil && turn.visibleAnswer != turn.answer
                 // what didn't happen (ORCH-789) is under the bubble in the dim ink, not inside it (notch.chat.ferb)
-                let shown = CardLayout.bubble(visibleParts.answer, cards, note: split.note, lines: [])
-                if let shown {
+                // a comparison card draws the answer's table as the comparison; the words keep the rest (APP-1192)
+                let compares = drawn.contains { $0.type == "comparison" }
+                let table = compares ? AnswerTable.first(in: visibleParts.answer) : nil
+                let shown = CardLayout.bubble(table != nil ? AnswerTable.removingFirst(from: visibleParts.answer)
+                                              : visibleParts.answer, cards, note: split.note, lines: [])
+                // a long answer in a request's slip is a document with Read (APP-1192, re.thing.answers, way A)
+                let long = inSlip && !details && turn.status != "failed" && shown.map {
+                    LongAnswer.isLong($0, width: model.bodyWidth - 72, viewport: model.preferredTranscriptHeight)
+                } == true
+                if long, let shown {
+                    LongAnswerThing(answer: LongAnswer(title: turn.taskName ?? turn.taskGoal ?? "FERB’s answer", words: shown,
+                                                       from: turn.sources.count == 1 ? turn.sources[0].lastPathComponent : nil))
+                } else if let shown {
                     FerbBubble(reply: model.bubbleReply(entryID: answerEntry, kind: "answer", owner: false,
                                                         text: turn.visibleAnswer)) {
                         if inSlip && turn.status == "failed" {
@@ -876,8 +897,14 @@ struct AnswerView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                ResultCardsView(cards: drawn, turnID: turn.id, model: model,
-                                keptAtBubble: turn.taskGoal == nil)
+                let cardsView = ResultCardsView(cards: drawn, turnID: turn.id, model: model, keptAtBubble: turn.taskGoal == nil)
+                    .environment(\.answerTable, table).environment(\.requestName, turn.taskName)
+                if inSlip && turn.status == "failed" && (CardLayout.below(drawn).count + CardLayout.files(drawn).count) > 0 {
+                    // what was already done when it couldn't finish stays as things, under a hairline (re.thing.failed)
+                    AlreadyDone { cardsView }
+                } else {
+                    cardsView
+                }
                 if !displayedSites.isEmpty && CardLayout.links(cards).isEmpty && !inSlip {  // a turn from before link cards
                     VisitedSitesView(sites: VisitedSites(displayedSites), model: model)
                 }
@@ -911,8 +938,14 @@ struct AnswerView: View {
         // APP-1165: the fix beside the answer, whatever its status; an answer saved before fixes keeps its offer of
         // another service (ORCH-315), drawn by the same row
         if let fix = turn.shownFix { FixRow(fix: fix, turn: turn, model: model) }
-        ForEach(turn.artifacts.filter { !cardFiles.contains($0.path) }, id: \.self) { url in   // not drawn as a chip
-            ArtifactRow(url: url, model: model)
+        // files without a card (APP-1192, re.thing.files): one look for a file, in a slip the thing, else the answer's file
+        let files = turn.artifacts.filter { !cardFiles.contains($0.path) }
+        if inSlip && files.count > 1 {
+            FilesThing(urls: files, model: model)
+        } else {
+            ForEach(files, id: \.self) { url in
+                if inSlip { FileThing(url: url, model: model) } else { AnswerFile(url: url, model: model) }
+            }
         }
     }
 }

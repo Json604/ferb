@@ -27,6 +27,11 @@ final class StoredDataModel: ObservableObject {
     /// A memory the owner is asked to forget, until Yes or Cancel.
     @Published var forgetting: String?
     @Published var showInternal = false
+    /// Rows the owner deleted or forgot, said in their place in the table (window.storeddata: Deleted, ST-G50):
+    /// "table:rowid" → its title and what happened.
+    @Published private(set) var gone: [String: (title: String, words: String)] = [:]
+    /// The row a delete or forget asked about.
+    private var pendingRow: (table: String, rowid: Int)?
     /// Where Back goes from a row: the page or the search it was opened from.
     private var back: Shown = .nothing
     private let rpc: any DaemonRPCTransport
@@ -112,6 +117,7 @@ final class StoredDataModel: ObservableObject {
 
     /// What deleting this turn removes and keeps, for the owner's Yes.
     func prepareDelete(_ action: StoredAction) async {
+        if case let .row(row) = shown { pendingRow = (row.table, row.rowid) }
         switch action.kind {
         case "forget": forgetting = action.id
         default:
@@ -125,7 +131,10 @@ final class StoredDataModel: ObservableObject {
         guard let reply = await ask("data.delete", ["request_id": preview.requestID, "confirm": true]),
               let done = StoredDeletion(reply) else { return }
         turnDeleted?(done.requestID)
-        note = "Deleted: " + (done.removes.isEmpty ? "nothing was left." : done.removes.joined(separator: "; ")) + "."
+        let learned = done.forgets.count
+        let words = "Deleted" + (learned == 0 ? "" : ", with the \(StoredDataModel.count(learned)) "
+            + (learned == 1 ? "thing" : "things") + " FERB learned only from it") + "."
+        said(title: "Turn", words: words, otherwise: "Deleted: " + (done.removes.isEmpty ? "nothing was left." : done.removes.joined(separator: "; ")) + ".")
         await refreshAfterChange()
     }
 
@@ -133,7 +142,7 @@ final class StoredDataModel: ObservableObject {
         guard let id = forgetting else { return }
         forgetting = nil
         guard await ask("memory.forget", ["id": id, "confirm": true]) != nil else { return }
-        note = "Forgotten."
+        said(title: "Memory", words: "Forgotten.", otherwise: "Forgotten.")
         await refreshAfterChange()
     }
 
@@ -141,6 +150,21 @@ final class StoredDataModel: ObservableObject {
         guard let fresh = freshConversation else { return }
         if let problem = await fresh() { self.problem = problem; return }
         note = "A fresh conversation started: FERB no longer reads the earlier messages. They stay in your chat history."
+    }
+
+    /// What a delete did, in the row it removed; the note only when it wasn't asked from a row.
+    private func said(title: String, words: String, otherwise: String) {
+        if let row = pendingRow {
+            gone["\(row.table):\(row.rowid)"] = ("\(title) \(row.rowid)", words)
+        } else {
+            note = otherwise
+        }
+        pendingRow = nil
+    }
+
+    static func count(_ n: Int) -> String {
+        let words = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
+        return n < words.count ? words[n] : "\(n)"
     }
 
     private func refreshAfterChange() async {
@@ -194,18 +218,21 @@ struct StoredDataSettingsPage: View {
                 ForEach(tables.groups) { group in
                     Overline(group.title).padding(.leading, Space.s).padding(.top, Space.s).padding(.bottom, 2)
                     if group.id == "model_input" {
-                        pick("Next turn: what FERB would read now", count: nil, chosen: isContext) { await model.openContext() }
-                        pick("Model calls (each with what it was given)", count: nil, chosen: isTable("spans", filtered: true)) {
+                        // the lab's short names (ST-G52); what each holds is in its help
+                        pick("Next turn", count: nil, chosen: isContext) { await model.openContext() }
+                            .help("What FERB would read now")
+                        pick("Model calls", count: nil, chosen: isTable("spans", filtered: true)) {
                             await model.open("spans", modelCalls: true)
                         }
+                        .help("Each with what it was given")
                     }
                     ForEach(tables.tables(in: group.id, internal: model.showInternal)) { table in
-                        pick(table.name, count: "\(table.rows)", chosen: isTable(table.name, filtered: false)) { await model.open(table.name) }
+                        pick(table.name, count: table.rows.formatted(), chosen: isTable(table.name, filtered: false)) { await model.open(table.name) }
                     }
                 }
                 Hairline().padding(.vertical, Space.xs).padding(.horizontal, Space.s)
                 HStack {
-                    Text("Show internal tables (\(tables.hiddenCount))").ink(.caption, .dim)
+                    Text("Internal tables").ink(.caption, .dim).help("\(tables.hiddenCount) of them")
                     Spacer(minLength: Space.s)
                     FerbSwitch("Show internal tables", isOn: $model.showInternal)
                 }
@@ -253,14 +280,20 @@ struct StoredDataSettingsPage: View {
             }
         case let .table(page, _):
             VStack(alignment: .leading, spacing: Space.s) {
-                SettingsCaption(left: page.table, right: "\(page.total) rows, newest first").help(page.columns.joined(separator: " · "))
+                SettingsCaption(left: page.table, right: "\(page.total.formatted()) rows, newest first").help(page.columns.joined(separator: " · "))
                 if !page.note.isEmpty { Text(page.note).ink(.caption, .faint).padding(.horizontal, 14) }
                 ListCard {
-                    ForEach(page.rows) { row in
-                        SettingsLinkRow(action: { Task { await model.openRow(table: page.table, rowid: row.rowid) } }) {
-                            ListRow(page.summary(row)) { RowChevron() }
+                    // what each row says, its id, who and when under it (ST-G51); a deleted one stays, dimmed, saying so (ST-G50)
+                    ForEach(listed(page), id: \.id) { item in
+                        switch item {
+                        case let .row(row):
+                            SettingsLinkRow(action: { Task { await model.openRow(table: page.table, rowid: row.rowid) } }) {
+                                ListRow(page.title(row), page.line(row)) { RowChevron() }
+                            }
+                            .help(page.summary(row))
+                        case let .gone(_, title, words):
+                            ListRow(title, note: .done(words), dimmed: true)
                         }
-                        .help(page.summary(row))
                     }
                 }
                 if page.next != nil {
@@ -280,7 +313,7 @@ struct StoredDataSettingsPage: View {
                         .frame(height: Metric.control - 4)
                     }
                     .accessibilityLabel("Back")
-                    Text("Row \(row.rowid)").ink(.strong)
+                    Text("Row \(String(row.rowid))").ink(.strong)
                     Spacer()
                     if let action = row.action {
                         Button(action.title) { Task { await model.prepareDelete(action) } }
@@ -292,7 +325,7 @@ struct StoredDataSettingsPage: View {
                     ForEach(Array(row.columns.enumerated()), id: \.offset) { index, column in
                         SettingsFieldRow(name: column, value: cellText(row.cells[index])) {
                             if let left = row.shown(column)?.left, left > 0 {
-                                Button("Show more (\(left) more characters)") { Task { await model.more(column) } }
+                                Button("Show All") { Task { await model.more(column) } }.help("\(left.formatted()) more characters")
                                     .buttonStyle(.ferb(.quiet, compact: true))
                             }
                         }
@@ -305,7 +338,7 @@ struct StoredDataSettingsPage: View {
                     .help(found.stopped ? "The search stopped early; not every table was read." : "")
                 if found.hits.isEmpty {
                     ListCard {
-                        ListRow("Nothing holds “\(found.text)”", "Try fewer words, or part of a word",
+                        ListRow("Nothing holds “\(found.text)”", "Try fewer words, or part of one: text matches as it was stored",
                                 dimmed: true)
                     }
                 } else {
@@ -324,13 +357,48 @@ struct StoredDataSettingsPage: View {
                 SettingsCaption(left: "What FERB would read next", right: "conversation \(context.conversation)")
                 ListCard {
                     if context.blocks.isEmpty { ListRow("Nothing: a fresh conversation.", dimmed: true) }
+                    // plain rows: what FERB reads, and where it comes from under it (ST-G52)
                     ForEach(context.blocks) { block in
-                        SettingsFieldRow(name: block.origins.isEmpty ? "" : "from: " + block.origins.joined(separator: ", "),
-                                         value: block.text, whole: true)
+                        ListRow(block.text, block.origins.isEmpty ? nil : "from " + joinedWords(block.origins))
                     }
                 }
             }
         }
+    }
+
+    private enum Listed {
+        case row(StoredRow)
+        case gone(rowid: Int, title: String, words: String)
+        var id: String {
+            switch self {
+            case let .row(row): return row.id
+            case let .gone(rowid, _, _): return "gone-\(rowid)"
+            }
+        }
+        var rowid: Int {
+            switch self {
+            case let .row(row): return row.rowid ?? Int.min
+            case let .gone(rowid, _, _): return rowid
+            }
+        }
+    }
+
+    /// The page's rows with the ones deleted here put back in their place, newest first.
+    private func listed(_ page: StoredPage) -> [Listed] {
+        let gone: [Listed] = model.gone.compactMap { key, said in
+            let parts = key.split(separator: ":")
+            guard parts.count == 2, String(parts[0]) == page.table, let rowid = Int(parts[1]),
+                  !page.rows.contains(where: { $0.rowid == rowid }) else { return nil }
+            return .gone(rowid: rowid, title: said.title, words: said.words)
+        }
+        guard !gone.isEmpty else { return page.rows.map { .row($0) } }
+        let lowest = page.rows.compactMap(\.rowid).min() ?? Int.min
+        var items: [Listed] = page.rows.map { .row($0) }
+        for item in gone where item.rowid >= lowest || page.next == nil {
+            let at = items.firstIndex { $0.rowid < item.rowid } ?? items.count
+            items.insert(item, at: at)
+        }
+        return items
     }
 
     private func cellText(_ cell: StoredCell) -> String {

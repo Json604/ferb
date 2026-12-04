@@ -448,7 +448,7 @@ impl TestDaemon {
             .as_object()
             .cloned()
             .unwrap_or_default();
-        // GATE-640, ORCH-814's named difference: a question's facts for the redesign's cards are not Python's
+        // GATE-640, ORCH-815's named difference: a question's facts for the redesign's cards are not Python's
         if topic == "approval.requested" {
             for k in ferb_gateway::questions::LAB_KEYS {
                 data.shift_remove(k);
@@ -2438,7 +2438,7 @@ pub fn run_scenario(
                         let params = v["params"].as_object().cloned().unwrap_or_default();
                         let got = rpc.unary(&method, &session, params).await;
                         let id = v["id"].clone();
-                        // GATE-640, ORCH-814's named difference: `chat.status` approvals carry the same facts
+                        // GATE-640, ORCH-815's named difference: `chat.status` approvals carry the same facts
                         let got = got.map(|mut result| {
                             for ap in result
                                 .get_mut("approvals")

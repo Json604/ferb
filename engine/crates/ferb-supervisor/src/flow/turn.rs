@@ -3256,7 +3256,7 @@ impl Inner {
             );
             secret_lines.push(line);
         }
-        // decision: ORCH-814 — the pictures the front door showed for this reply (`owner.show_image`), as cards; the
+        // decision: ORCH-815 — the pictures the front door showed for this reply (`owner.show_image`), as cards; the
         // bytes stay in the gateway's memory
         let shown_by = format!("{}{LOOKUPS}", turn.lock().unwrap().request_id);
         cards.extend(self.deps.daemon.shown_cards(&shown_by));

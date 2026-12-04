@@ -75,7 +75,7 @@ fn calls() -> Vec<(&'static str, Value, Expect, &'static str)> {
         // decision: HAND-733
         ("fs.delete", json!({"paths": ["c.txt"]}), NotCalled("asks the owner first: a permanent delete, and a test daemon has no owner to answer it"), "delete_permanent"),
         ("owner.ask", json!({"question": "Which one?", "options": ["A", "B"]}), NotCalled("answered by the gateway through the owner's chat: a test daemon has no owner to answer it"), "read"),
-        // decision: ORCH-814: the picture goes to the gateway's memory for the owner's apps; the result says only that
+        // decision: ORCH-815: the picture goes to the gateway's memory for the owner's apps; the result says only that
         ("owner.show_image", json!({"path": "dot.png"}), Works, "read"),
         ("recording.stop", json!({"id": "rec-none"}), Reaches("unknown recording id"), "write_file"),
         ("recording.inspect", json!({"path": "missing.mp4"}), Reaches("does not exist"), "read"),
@@ -257,7 +257,7 @@ fn declared_files() -> Vec<(&'static str, Value, Value, &'static str)> {
             json!([["~/Documents", "metadata"]]),
             "read",
         ),
-        // decision: ORCH-814: the file owner.show_image shows, read (a tool with no fs scope: the protection lists
+        // decision: ORCH-815: the file owner.show_image shows, read (a tool with no fs scope: the protection lists
         // are asked all the same)
         (
             "owner.show_image",

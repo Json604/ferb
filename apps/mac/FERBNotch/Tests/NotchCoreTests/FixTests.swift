@@ -194,15 +194,12 @@ final class FixTests: XCTestCase {
         XCTAssertEqual(status.helper?.fix, Fix(login))
         XCTAssertNil(try XCTUnwrap(InsomniaStatus(["on": false])).lidFix)
 
+        // the menu says the helper's problem on one quiet line and draws no item for its fix (setup.menubar.menu,
+        // APP-1192): Keep my Mac working… above it leads to the dialog that carries it
         let entries = StatusMenu.entries(state: .ready, paused: false, stopped: false, appName: "FERB", canSetUp: false,
-                                         hasWindow: true, keepingAwake: false, helperProblem: "Waiting for you.",
-                                         helperFix: Fix(login))
-        XCTAssertTrue(entries.contains(.item("Open Login Items…", .helperFix, key: "")))
-        let bare = StatusMenu.entries(state: .ready, paused: false, stopped: false, appName: "FERB", canSetUp: false,
-                                      hasWindow: true, keepingAwake: false, helperProblem: "Waiting for you.",
-                                      helperFix: Fix(kind: "unlock", label: "Unlock"))
-        XCTAssertFalse(bare.contains { if case .item(_, .helperFix, _) = $0 { return true } else { return false } },
-                       "a fix this Mac can't do draws no item")
+                                         hasWindow: true, keepingAwake: false, helperProblem: "Waiting for you.")
+        XCTAssertTrue(entries.contains(.status("Waiting for you.")))
+        XCTAssertFalse(entries.contains { if case .item("Open Login Items…", _, _) = $0 { return true } else { return false } })
         XCTAssertEqual(InsomniaDialog.buttons(.keepsWorking, fix: "Open Login Items…").last, "Open Login Items…")
     }
 

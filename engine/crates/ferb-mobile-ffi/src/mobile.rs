@@ -14,9 +14,9 @@ use crate::link::{Link, LinkInner};
 use crate::records::{
     ActivityShown, Attachment, CameraFrame, Cancelled, Conv, ConversationInfo, DeviceReport,
     Fetched, Folder, FoundFiles, GivenThing, GroupStarted, Insomnia, InsomniaEnded,
-    InsomniaStarted, LinkState, LocationFix, MacInfo, MacLocked, MemoryReview, OlderState,
-    OutboxItem, PhoneStatus, PreviewFrame, RecentFiles, ReplyQuote, ScreenUse, ScreenUseEnd,
-    SettingValue, TaskPage, TemporaryChat, TranscriptView, Tree, Uploaded,
+    InsomniaStarted, LinkState, LocationFix, MacInfo, MacLocked, MemoryForget, MemoryReview,
+    OlderState, OutboxItem, PhoneStatus, PreviewFrame, RecentFiles, ReplyQuote, RequestPage,
+    ScreenUse, ScreenUseEnd, SettingValue, TaskPage, TemporaryChat, TranscriptView, Tree, Uploaded,
 };
 
 fn signer_of(s: Arc<dyn Signer>) -> Arc<dyn ferb_mobile::Signer> {
@@ -1168,6 +1168,63 @@ impl Mobile {
     /// The Mac's tasks, newest first (`tasks.list`; needs the unlock). Network.
     pub fn tasks(&self, limit: u32, before: Option<String>) -> Result<TaskPage, FerbError> {
         guard(|| Ok(self.core()?.tasks(limit, before.as_deref())?.conv()))
+    }
+
+    /// PHN-873: one day of History (`tasks.list {day}`, `day` as `YYYY-MM-DD`), in the order asked. Network.
+    pub fn tasks_on(&self, day: String) -> Result<TaskPage, FerbError> {
+        guard(|| Ok(self.core()?.tasks_on(&day)?.conv()))
+    }
+
+    /// PHN-873: one request read whole: his words, parts, cards, fix, who stopped it, why it waits and, with `trail`,
+    /// its trail and sites. Needs the unlock. Network.
+    pub fn request(&self, task_id: String, trail: bool) -> Result<RequestPage, FerbError> {
+        guard(|| Ok(self.core()?.request(&task_id, trail)?.conv()))
+    }
+
+    /// PHN-873: Undo on a reminder or timer card (`reminders.cancel`). A refusal: draw no Undo. Network.
+    pub fn cancel_reminder(&self, id: String) -> Result<(), FerbError> {
+        guard(|| Ok(self.core()?.cancel_reminder(&id)?))
+    }
+
+    /// PHN-873: Undo on a schedule card (`schedules.change` cancel; signed). Returns the Mac's words. Network.
+    pub fn cancel_schedule(
+        &self,
+        id: String,
+        signer: Arc<dyn Signer>,
+    ) -> Result<String, FerbError> {
+        guard(|| Ok(self.core()?.cancel_schedule(&id, signer_of(signer))?))
+    }
+
+    /// PHN-873: Undo on a note card ("Not kept"; `memory.retract` with the card's `item_id`; signed). No way back.
+    /// Network.
+    pub fn retract_memory(&self, id: String, signer: Arc<dyn Signer>) -> Result<(), FerbError> {
+        guard(|| Ok(self.core()?.retract_memory(&id, signer_of(signer))?))
+    }
+
+    /// PHN-873: changes what FERB keeps (`memory.edit`; signed). Network.
+    pub fn edit_memory(
+        &self,
+        id: String,
+        content: String,
+        signer: Arc<dyn Signer>,
+    ) -> Result<(), FerbError> {
+        guard(|| Ok(self.core()?.edit_memory(&id, &content, signer_of(signer))?))
+    }
+
+    /// PHN-873: forgets a memory (`memory.forget`; signed): first without `confirm` for what would go, then with it.
+    /// Network.
+    pub fn forget_memory(
+        &self,
+        id: String,
+        confirm: bool,
+        signer: Arc<dyn Signer>,
+    ) -> Result<MemoryForget, FerbError> {
+        guard(|| {
+            Ok(self
+                .core()?
+                .forget_memory(&id, confirm, signer_of(signer))?
+                .conv())
+        })
     }
 
     /// What the Mac says about itself and this phone (its name, this phone's pairing date), kept. Network.

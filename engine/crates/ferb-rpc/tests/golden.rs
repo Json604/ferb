@@ -52,7 +52,7 @@ fn names(value: &Value) -> Vec<String> {
 // decision: HAND-730
 // decision: APP-1182
 // decision: APP-1183
-// decision: ORCH-814
+// decision: ORCH-815
 // decision: APP-1196
 #[test]
 fn the_method_table_is_python_s_plus_the_stage_2_additions() {
@@ -193,7 +193,7 @@ fn the_method_table_is_python_s_plus_the_stage_2_additions() {
     // act with the owner's authority, the security audit's A7; and 1: the owner started typing, RUN-497; and 1: the
     // owner's own look at a saved secret, GATE-634; and 1: a phone's fix opening a place on the Mac, APP-1165; and 2:
     // History's search and the sites' icons, APP-1182, APP-1183; and 2: a picture FERB showed and a pasted address's
-    // page, ORCH-814, APP-1196)
+    // page, ORCH-815, APP-1196)
     let count = |role| METHODS.iter().filter(|m| m.roles.contains(&role)).count();
     assert_eq!(
         (

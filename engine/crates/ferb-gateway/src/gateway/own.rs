@@ -90,7 +90,7 @@ impl Gateway {
             ap.corrects = q.corrects;
             ap.exact = q.exact.clone();
             let id = ap.id.clone();
-            // ORCH-814: what its task (or the front door, for this request) showed for its next question
+            // ORCH-815: what its task (or the front door, for this request) showed for its next question
             let pictures = i.shown.onto_question(&q.task_id, &q.request_id, &id);
             let ap = i.approvals.get_mut(&id).expect("just asked");
             ap.pictures = pictures;

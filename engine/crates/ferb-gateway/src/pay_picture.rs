@@ -38,7 +38,7 @@ impl PayPictures {
         self.held.remove(approval_id).map(|(_, b)| b)
     }
 
-    /// The picture while its question is open (ORCH-814: his Mac and his phone can both show it).
+    /// The picture while its question is open (ORCH-815: his Mac and his phone can both show it).
     pub fn peek(&self, approval_id: &str) -> Option<&[u8]> {
         self.held.get(approval_id).map(|(_, b)| b.as_slice())
     }

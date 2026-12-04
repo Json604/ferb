@@ -414,7 +414,7 @@ struct Inner {
     amount_asked: HashMap<String, HashSet<(String, Option<String>)>>,
     outside: HashMap<String, OutsideTexts>,
     pictures: PayPictures,
-    /// ORCH-814: the pictures FERB shows the owner (`owner.show_image`, and its own questions' surface), by id.
+    /// ORCH-815: the pictures FERB shows the owner (`owner.show_image`, and its own questions' surface), by id.
     shown: crate::shown::Shown,
     task_folders: HashMap<String, Vec<String>>,
     confirming: HashMap<String, Arc<tokio::sync::Mutex<()>>>,
@@ -903,7 +903,7 @@ impl Gateway {
         self.answers.notify_waiters();
     }
 
-    /// GATE-579, ORCH-814: a question's first picture (the payment page's), for the owner's apps. Held while the
+    /// GATE-579, ORCH-815: a question's first picture (the payment page's), for the owner's apps. Held while the
     /// question is open, so FERB.app and his phone can both show it; it goes with the question.
     pub fn take_picture(&self, approval_id: &str) -> Option<Vec<u8>> {
         let i = lock(&self.inner);
@@ -913,7 +913,7 @@ impl Gateway {
             .map(<[u8]>::to_vec)
     }
 
-    /// ORCH-814: a shown picture's bytes and type, for the owner's apps only (`pictures.get`). None once it is no
+    /// ORCH-815: a shown picture's bytes and type, for the owner's apps only (`pictures.get`). None once it is no
     /// longer held: its question was answered, set aside or closed, its task ended, or the daemon restarted.
     pub fn shown_picture(&self, id: &str) -> Option<(Vec<u8>, String)> {
         let mut i = lock(&self.inner);
@@ -936,13 +936,13 @@ impl Gateway {
             .map(|(bytes, mime, _)| (bytes.to_vec(), mime.to_string()))
     }
 
-    /// ORCH-814: the picture cards a task tree's work (or the front door's turn, by its own task) showed for its
+    /// ORCH-815: the picture cards a task tree's work (or the front door's turn, by its own task) showed for its
     /// reply, in order.
     pub fn shown_cards(&self, tree: &str) -> Vec<Value> {
         lock(&self.inner).shown.reply_cards(tree)
     }
 
-    /// ORCH-814: hold what a tool's run showed; each picture's facts as his apps get them.
+    /// ORCH-815: hold what a tool's run showed; each picture's facts as his apps get them.
     fn hold_shown(&self, c: &Call, shown: Vec<crate::shown::ShownPicture>) -> Vec<Value> {
         let by = crate::shown::By {
             task: c.grant.task_id.clone(),
@@ -4984,7 +4984,7 @@ impl Gateway {
             }
         }
         if out.refused.is_none() && !ask.is_empty() {
-            // decision: ORCH-814 — every question FERB asks itself about a send or a payment gets the surface's
+            // decision: ORCH-815 — every question FERB asks itself about a send or a payment gets the surface's
             // picture (ORCH-807: payment, new recipient, private-data send, bulk send), not the payment alone
             let picture = (c.pay.is_some()
                 && ask.iter().any(|n| Some(&n.key) == c.pay_key.as_ref()))
@@ -5380,7 +5380,7 @@ impl Gateway {
             } else if pays {
                 ap.picture = NOT_CAPTURED.into();
             }
-            // ORCH-814: what this task showed for its next question
+            // ORCH-815: what this task showed for its next question
             let more =
                 lock(&self.inner)
                     .shown
@@ -5694,7 +5694,7 @@ impl Gateway {
     }
 }
 
-/// ORCH-814: the facts of the gateway's own capture of the surface a call works on, as the question lists it. Its id
+/// ORCH-815: the facts of the gateway's own capture of the surface a call works on, as the question lists it. Its id
 /// is the question's (`pic-<approval id>`): the bytes are the payment picture's (`PayPictures`).
 fn surface_facts(approval_id: &str, c: &Call) -> Value {
     let name = c.tool.name();
@@ -5925,7 +5925,7 @@ impl Gateway {
             };
             ap.from_task = from_task;
             ap.corrects = !retry.is_empty();
-            // ORCH-814: what this task showed for its next question
+            // ORCH-815: what this task showed for its next question
             ap.pictures =
                 lock(&self.inner)
                     .shown
@@ -7066,7 +7066,7 @@ impl Gateway {
                     .await
             }
         };
-        // decision: ORCH-814 — what the run shows the owner is held here, in memory, and never recorded
+        // decision: ORCH-815 — what the run shows the owner is held here, in memory, and never recorded
         let shown = std::mem::take(&mut out.shown);
         if !shown.is_empty() && !out.result.is_error {
             self.hold_shown(c, shown);

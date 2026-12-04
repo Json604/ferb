@@ -369,7 +369,7 @@ final class PhoneSettingsTests: XCTestCase {
         XCTAssertEqual(line(["state": "own"]), PhoneWords.statusOwn)
         XCTAssertEqual(line(["state": "own"], always: true), PhoneWords.statusOwnAlways)
         XCTAssertEqual(line(["state": "own_fallback", "error": ["code": "own_relay_unreachable", "message": "no answer"]]),
-                       PhoneWords.statusOwnFallback + " No answer.")
+                       PhoneWords.statusOwnFallback + ". No answer.")
         XCTAssertEqual(line(["state": "own_down"]), PhoneWords.statusOwnDown)
         XCTAssertEqual(PhoneWords.linkMessage("device_limit: FERB already has 5 paired phones. (Remove one first)", allow: nil),
                        "FERB already has 5 paired phones. Remove one first.")
