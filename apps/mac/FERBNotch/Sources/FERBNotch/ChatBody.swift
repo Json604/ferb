@@ -22,6 +22,8 @@ struct ChatBodyView: View {
     /// only the band redraws when it changes.
     @State private var panelKey = PanelKeyState()
     static let toastGap: CGFloat = 4
+    /// The greeting's room above an empty chat's composer (notch.chat.greeting: 44).
+    static let greetingHeight: CGFloat = 44
 
     var body: some View {
         content
@@ -87,33 +89,29 @@ struct ChatBodyView: View {
 
     private var conversation: some View {
         VStack(alignment: .leading, spacing: 9) {
-            // The temporary chat's banner in the days' place: it shows on no day (TemporaryChatModel.swift)
-            if model.inTemporaryChat {
+            // The temporary chat's banner in the days' place: it shows on no day (TemporaryChatModel.swift); while it
+            // starts or ends, the banner says so (notch.chat.temporary)
+            if model.inTemporaryChat || model.temporaryToggling {
                 // ending it asks first in the banner's place once it holds messages (APP-1168)
                 if model.askingFirst == .endTemporary {
                     AskFirst(NotchAsk.endTemporary) { model.answerAsk($0) }
+                } else if model.temporaryToggling {
+                    HStack(spacing: 6) {
+                        LiveLine(model.inTemporaryChat ? NotchModel.temporaryChatEnding : NotchModel.temporaryChatStarting,
+                                 tone: .dim)
+                        Spinner(size: 9, color: Tone.textDim)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(height: Metric.controlCompact)
                 } else {
                     TemporaryChatBanner()
                 }
-            } else { days }
-            if (model.showingHistory || !model.viewingToday) && !model.inTemporaryChat {
-                ScrollView(.horizontal, showsIndicators: true) {
-                    HStack(spacing: Space.s) {
-                        ForEach(model.listedDays, id: \.self) { day in
-                            let chosen = !model.viewingToday && Calendar.current.isDate(day, inSameDayAs: model.selectedDay)
-                            Hoverable(radius: Radius.chip, rest: chosen ? Tone.fill3 : Tone.fill1,
-                                      action: { model.selectDay(day) }) { hovered in
-                                Text(day, format: .dateTime.month(.abbreviated).day())
-                                    .ink(.label, chosen || hovered ? .primary : .dim)
-                                    .padding(.horizontal, Space.s)
-                                    .frame(height: Metric.controlCompact)
-                            }
-                        }
-                        if model.listedDays.isEmpty {
-                            Text("Your conversations will appear here.").ink(.caption, .faint)
-                        }
-                    }
-                }.frame(height: 28)
+            } else { ChatDaysBar(model: model) }
+            if let problem = model.temporaryProblem {
+                Problem(problem, action: "Try again") { model.toggleTemporaryChat() }
+            }
+            if !model.viewingToday && !model.inTemporaryChat && !model.showingHistory {
+                DayHeader(day: model.selectedDay, requests: model.shownDayOutcomes?.count)
             }
             if let localSettingReply = model.localSettingReply {
                 // A setting changed by asking (notch.chat.composer, "A setting changed"): said beside a green tick,
@@ -125,7 +123,16 @@ struct ChatBodyView: View {
                 .padding(.leading, Space.xs)
             }
             Group {
-                if model.showsTranscript {
+                if model.showingHistory && !model.inTemporaryChat {
+                    // History (re.notch.days): the days by what they came to, in the chat's own height
+                    // the room the composer would take is the list's too: History draws no composer (re.notch.days)
+                    HistoryList(model: model)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                } else if let outcomes = model.shownDayOutcomes {
+                    // another day as what it came to (re.notch.days)
+                    DayOutcomesView(outcomes: outcomes, model: model)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                } else if model.showsTranscript {
                     // the open questions are on the composer (APP-1161), never in the transcript
                     ConversationTranscript(entries: model.visibleEntries, earlier: model.earlierEntries,
                                            questions: [], memoryImport: model.inlineMemoryImport,
@@ -136,14 +143,23 @@ struct ChatBodyView: View {
                     // re.notch.days "Loading a day": never an empty sentence)
                     DockBandReader(band: model.dockBand) {
                         VStack(alignment: .leading, spacing: Space.m) {
-                            Spacer(minLength: 0)
-                            DayLoading()
+                            if model.viewingToday { Spacer(minLength: 0) }
+                            DaySkeletons(today: model.viewingToday)
+                            if !model.viewingToday { Spacer(minLength: 0) }
                         }
                         .frame(maxWidth: .infinity).frame(height: model.chatTranscriptHeight)
                     }
                     .accessibilityLabel("Loading messages")
+                } else if model.connectionTroubleLine != nil && model.viewingToday && !model.inTemporaryChat
+                            && !model.daemonLink.everConnected {
+                    // FERB not there yet: the day's slips as their shapes, and the line under them (re.notch.trouble)
+                    VStack(alignment: .leading, spacing: Space.m) {
+                        Spacer(minLength: 0)
+                        ConnectingSkeletons()
+                    }
+                    .frame(maxWidth: .infinity).frame(height: model.chatTranscriptHeight)
                 } else if !model.viewingToday {
-                    Text("No messages on this day.").ink(.note, .faint)
+                    EmptyDayView(day: model.selectedDay)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -180,35 +196,25 @@ struct ChatBodyView: View {
             }
             if model.showsInsomniaLine { InsomniaLineView(model: model) }
             if model.showsWorkRow { WorkRowView(model: model) }
-            if model.viewingToday || model.inTemporaryChat { composer.disabled(!model.canCompose) }
-            else {
+            if !model.showingHistory || model.inTemporaryChat { ConnectionLine(model: model) }
+            if model.showingHistory && !model.inTemporaryChat {
+                EmptyView()                              // History draws no composer (re.notch.days)
+            } else if model.viewingToday || model.inTemporaryChat { composer.disabled(!model.canCompose) }
+            else if !model.showsTranscript && !model.shownDayLoading && model.shownDayOutcomes == nil {
+                // a day with nothing said (notch.chat.greeting)
                 Button("Continue in Today") { model.selectDay(Date()) }
-                    .buttonStyle(.ferb(.quiet, compact: true))
-            }
-        }
-    }
-
-    /// Today, the shown day, Tasks and History (re.notch.days): every word a quiet button, the one on show lit.
-    private var days: some View {
-        HStack(spacing: Space.xs) {
-            if model.viewingToday {
-                Text("Today").ink(.label).padding(.horizontal, Space.s)
+                    .buttonStyle(.ferb(.regular)).frame(maxWidth: .infinity)
             } else {
-                Button("Today") { model.selectDay(Date()) }.buttonStyle(.ferb(.quiet, compact: true))
-                Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(Tone.textFaint)
-                Text(model.selectedDay, format: .dateTime.month(.abbreviated).day()).ink(.label)
-                    .padding(.horizontal, Space.xs)
+                HStack(spacing: Space.s) {
+                    if model.shownDayOutcomes != nil {
+                        Button("Show the conversation") { model.openDayConversation() }
+                            .buttonStyle(.ferb(.quiet, compact: true))
+                    }
+                    Spacer()
+                    Button("Continue in Today") { model.selectDay(Date()) }.buttonStyle(.ferb(.regular))
+                }
             }
-            Spacer(minLength: Space.s)
-            Button("Tasks", action: model.toggleTasks).buttonStyle(.ferb(model.showingTasks ? .regular : .quiet, compact: true))
-            Button("History") {
-                model.showingHistory.toggle()
-                if model.showingHistory { model.refreshHistoryDays() }
-                model.onPresentationChange?(true)
-            }
-            .buttonStyle(.ferb(model.showingHistory ? .regular : .quiet, compact: true))
         }
-        .frame(height: Metric.controlCompact)
     }
 
     /// The composer (APP-572, notch.chat.composer): the greeting above an empty chat, and the one place to type. While
@@ -218,14 +224,14 @@ struct ChatBodyView: View {
             if !model.showsTranscript && model.inTemporaryChat {
                 // the empty temporary chat says how it ends, in the greeting's place
                 Text(NotchModel.temporaryChatEmpty)
-                    .ink(.note, .dim)
-                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .ink(.note, .dim).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 24)
+                    .frame(minHeight: Self.greetingHeight)
             } else if !model.showsTranscript {
                 Text("Go ahead. I’m here.").ink(.heading, weight: .medium, .dim)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 24)
+                    .frame(height: Self.greetingHeight)
             }
             // The band of a docked question above the composer's field, one rounded surface: the field stays in the
             // same place whether a question is docked or not, so its text view (caret, input method, keyboard) is never
@@ -282,21 +288,23 @@ struct ChatBodyView: View {
     /// in it; the microphone is filled ivory and finishes the dictation. A click on the words goes back to typing.
     private var dictatingField: some View {
         HStack(alignment: .center, spacing: Space.s) {
-            HeardText(words: model.heardWords, lines: 1)
-                .padding(.leading, Space.s)
-                .contentShape(Rectangle())
-                .onTapGesture { model.edit() }
-                .accessibilityHint("Type instead")
-            ZStack {
-                if model.voiceFinishing {
-                    Spinner(size: 12, color: Tone.text).frame(width: 24, height: 24).transition(.swap)
-                } else {
-                    IconButton("mic.fill", label: "Finish dictation", filled: true, tint: Tone.text, action: model.finishVoice)
-                        .transition(.swap)
-                }
+            // finishing: the words, then a spinner after them (notch.chat.composer, "Finishing")
+            HStack(spacing: Space.s) {
+                HeardText(words: model.heardWords, lines: 1)
+                if model.voiceFinishing { Spinner(size: 9, color: Tone.textDim).transition(.opacity) }
             }
-            .padding(.bottom, 1)
-            .animation(Motion.quick, value: model.voiceFinishing)
+            .padding(.leading, Space.s)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { model.edit() }
+            .accessibilityHint("Type instead")
+            // the microphone in amber finishes the dictation; while the last words are written it stays, faded
+            IconButton("mic.fill", label: model.voiceFinishing ? "Finishing" : "Finish dictation · release ⌘⌥",
+                       filled: true, tint: Lamp.amber, action: model.finishVoice)
+                .opacity(model.voiceFinishing ? 0.5 : 1)
+                .disabled(model.voiceFinishing)
+                .padding(.bottom, 1)
+                .animation(Motion.quick, value: model.voiceFinishing)
         }
         .padding(.horizontal, 6)
         .frame(height: model.composerHeight - 6)
@@ -414,25 +422,6 @@ struct ChatBodyView: View {
 
 /// The composer's own surface (APP-785: the even heavy smear behind it, with the kit's fill on it, one step lighter
 /// while it has the keyboard). Under a question's band the dock draws it.
-/// A day's first page on its way (re.notch.days, "Loading a day"): two slips' shapes, breathing.
-private struct DayLoading: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.m) {
-            HStack { Spacer(); Skeleton(width: 220, height: 30, radius: Radius.surface) }
-            VStack(alignment: .leading, spacing: Space.s) {
-                HStack {
-                    Skeleton(width: 150, height: 11)
-                    Spacer()
-                    Skeleton(width: 40, height: 9)
-                }
-                Skeleton(width: 260, height: 9)
-                Skeleton(width: 190, height: 9)
-            }
-            .card()
-        }
-    }
-}
-
 /// The work row under the chat (re.notch.watch): "N active tasks", the round pictures and View tasks; no time
 /// (APP-1156, APP-1158). The spinner turns only while work runs; a loop kept between its rounds is standing work (L31);
 /// a paused task is counted apart, with the pause mark when nothing runs (APP-901).
@@ -643,8 +632,10 @@ struct ChatTitle: View {
             .help(statusLabel)
     }
 
+    /// FERB's state while the notch is open (notch.shell): amber working or asking, green done. The closed marker's
+    /// acknowledged phase (`indicatorPhase`) is ready whenever the notch is open, so the live phase is read here.
     private var mood: Mood {
-        switch model.indicatorPhase {
+        switch model.hasRunningWork ? .working : model.displayPhase {
         case .working: return .working
         case .attention: return .asks
         case .result: return .done

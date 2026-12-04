@@ -1,5 +1,7 @@
 import AppKit
 import Combine
+import SwiftUI
+import FerbKit
 
 enum FERBScreenEdge: String { case top, right, bottom, left }
 
@@ -104,6 +106,10 @@ final class FerbIndicatorControl: NSView {
     private let model: NotchModel
     private var observation: AnyCancellable?
     private var isResting = false
+    /// Under the pointer it brightens one step; under a press it sinks (notch.pill, APP-779).
+    private var isHovered = false { didSet { if oldValue != isHovered { refreshAppearance() } } }
+    private var isPressed = false { didSet { if oldValue != isPressed { refreshAppearance() } } }
+    private var breathing = false
     var isDocked = false { didSet { if oldValue != isDocked { refreshAppearance() } } }
     var isAttached = false { didSet { if oldValue != isAttached { refreshAppearance() } } }
     private let logo = NSImageView(frame: CGRect(x: 5, y: 4, width: 22, height: 22))
@@ -130,11 +136,17 @@ final class FerbIndicatorControl: NSView {
         addSubview(logo)
         homeLine.wantsLayer = true
         homeLine.layer?.cornerRadius = 2
-        homeLine.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.72).cgColor
+        // the resting line: FERB's ivory at 78 % with a soft shadow, never the system's window colour (notch.closed)
+        homeLine.layer?.backgroundColor = NSColor(Tone.text).withAlphaComponent(0.78).cgColor
+        homeLine.layer?.shadowColor = NSColor.black.cgColor
+        homeLine.layer?.shadowOpacity = 0.45
+        homeLine.layer?.shadowRadius = 2
+        homeLine.layer?.shadowOffset = .zero
         homeLine.alphaValue = 0
         addSubview(homeLine)
         statusDot.wantsLayer = true
         statusDot.layer?.cornerRadius = 3
+        statusDot.layer?.shadowOffset = .zero
         addSubview(statusDot)
         observation = model.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.refreshAppearance() }
@@ -204,8 +216,8 @@ final class FerbIndicatorControl: NSView {
     // The camera control is a non-key window, then gets reparented into the
     // open chat. Native tracking follows both without relying solely on global
     // mouseMoved delivery (which excludes events delivered to FERB itself).
-    override func mouseEntered(with event: NSEvent) { onPointerChanged?() }
-    override func mouseExited(with event: NSEvent) { onPointerChanged?() }
+    override func mouseEntered(with event: NSEvent) { isHovered = true; onPointerChanged?() }
+    override func mouseExited(with event: NSEvent) { isHovered = false; isPressed = false; onPointerChanged?() }
     override func mouseMoved(with event: NSEvent) { onPointerChanged?() }
 
     override func layout() {
@@ -246,21 +258,60 @@ final class FerbIndicatorControl: NSView {
         // Inside the open surface the surface takes the press; on its own and docked, only the housing does.
         pressShape.isHidden = !(isDocked && !isAttached)
         setAccessibilityHelp(isDocked ? "Drag below the notch to detach FERB" : "Drag FERB to another edge or onto the Mac notch")
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            homeLine.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-        }
         layoutIndicatorContent()
         // The idle bar has no material capsule, outline, shadow, or status tint. Docked there is no capsule either, and
         // the pill's corner radius would clip the housing's press fill at its square top corners (APP-710).
         layer?.cornerRadius = (isResting || isDocked) ? 0 : 15
         layer?.borderWidth = 0
-        layer?.backgroundColor = (isResting || isAttached || isDocked) ? nil : NSColor.black.cgColor
-        layer?.borderColor = (glow ? NSColor.systemYellow : NSColor.white.withAlphaComponent(0.18)).cgColor
+        let pill = !(isResting || isAttached || isDocked)
+        layer?.backgroundColor = pill ? NSColor(isHovered || isPressed || isDragging ? Tone.ink3 : .black).cgColor : nil
+        layer?.borderColor = (glow ? NSColor(Lamp.amber) : NSColor.white.withAlphaComponent(0.18)).cgColor
+        // held, it lifts off the screen (notch.shell.docking, "Dragging")
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowOpacity = pill && isDragging ? 0.45 : 0
+        layer?.shadowRadius = 10
+        layer?.shadowOffset = CGSize(width: 0, height: -6)
+        layer?.masksToBounds = false
+        // a press sinks what it shows (the kit's sinks, 0.94), about its centre
+        let scale: CGFloat = pill && isPressed && !isDragging ? 0.94 : 1
+        var sink = CATransform3DMakeTranslation(bounds.midX, bounds.midY, 0)
+        sink = CATransform3DScale(sink, scale, scale, 1)
+        sink = CATransform3DTranslate(sink, -bounds.midX, -bounds.midY, 0)
+        layer?.sublayerTransform = sink
+        // FERB's lamps (notch.pill, Mood.lamp): amber working or asking, green done, red couldn't, faint paused, the
+        // ink when ready; lit with its glow, breathing while it works
+        let (color, mood) = Self.lamp(model)
+        statusDot.layer?.backgroundColor = NSColor(color).cgColor
+        statusDot.layer?.shadowColor = NSColor(color).cgColor
+        statusDot.layer?.shadowOpacity = mood == .ready || mood == .paused ? 0 : 0.7
+        statusDot.layer?.shadowRadius = 4
+        let breathe = mood == .working && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if breathe != breathing {
+            breathing = breathe
+            if breathe {
+                let pulse = CABasicAnimation(keyPath: "opacity")
+                pulse.fromValue = 1
+                pulse.toValue = 0.72
+                pulse.duration = 0.9
+                pulse.autoreverses = true
+                pulse.repeatCount = .infinity
+                pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                statusDot.layer?.add(pulse, forKey: "breathing")
+            } else {
+                statusDot.layer?.removeAnimation(forKey: "breathing")
+            }
+        }
+    }
+
+    /// The pill's lamp and the state it says.
+    static func lamp(_ model: NotchModel) -> (Color, Mood) {
+        if model.daemonPaused { return (Mood.paused.lamp, .paused) }
         switch model.indicatorPhase {
-        case .working: statusDot.layer?.backgroundColor = NSColor.systemYellow.cgColor
-        case .attention: statusDot.layer?.backgroundColor = NSColor.systemRed.cgColor
-        case .result: statusDot.layer?.backgroundColor = NSColor.systemGreen.cgColor
-        case .ready, .draft, .listening, .stopped: statusDot.layer?.backgroundColor = NSColor.white.cgColor
+        case .working: return (Lamp.amber, .working)
+        case .attention: return (Lamp.amber, .asks)
+        case .result:
+            return model.session.result?.status == "failed" ? (Lamp.red, .failed) : (Lamp.green, .done)
+        case .ready, .draft, .listening, .stopped: return (Tone.text, .ready)
         }
     }
 
@@ -270,6 +321,7 @@ final class FerbIndicatorControl: NSView {
     private func screenPoint(_ event: NSEvent) -> CGPoint { pointerLocation() }
 
     override func mouseDown(with event: NSEvent) {
+        isPressed = true
         let point = screenPoint(event)
         dragBeganAt = point
         isDragging = false
@@ -280,12 +332,13 @@ final class FerbIndicatorControl: NSView {
         guard dragBeganAt != nil else { return }
         let point = screenPoint(event)
         if let start = dragBeganAt, hypot(point.x - start.x, point.y - start.y) >= 3 { isDragging = true }
-        if isDragging { onDragged?(point) }
+        if isDragging { onDragged?(point); refreshAppearance() }
     }
 
     func cancelPointerCapture() {
         dragBeganAt = nil
         isDragging = false
+        isPressed = false
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -294,5 +347,7 @@ final class FerbIndicatorControl: NSView {
         if isDragging { onDragEnded?(point) } else { onClick?() }
         dragBeganAt = nil
         isDragging = false
+        isPressed = false
+        refreshAppearance()
     }
 }
