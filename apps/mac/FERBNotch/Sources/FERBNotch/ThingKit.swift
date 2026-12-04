@@ -400,6 +400,7 @@ struct UndoVerb: View {
                     Text(words).ink(.caption, .dim)
                     Button("Put it back", action: putBack).buttonStyle(.ferb(.regular, compact: true))
                 }
+                .fixedSize()
                 .transition(.swap)
             case .puttingBack:
                 ActionButton("Put it back", phase: .working("Putting it back"), compact: true).transition(.swap)
