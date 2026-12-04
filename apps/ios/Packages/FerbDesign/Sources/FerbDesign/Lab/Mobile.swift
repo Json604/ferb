@@ -842,13 +842,19 @@ public struct Sheet<Content: View>: View {
     var bottomInset: CGFloat = PhoneInsets.lab.bottom
     /// A tap on the dimmed page closes a sheet that can be closed.
     var onDismiss: (() -> Void)?
+    /// From the grabber to the first thing in the sheet (the redesign's PaperSheet: 16).
+    var grabberGap: CGFloat = 14
+    /// The room kept clear above the sheet (the top bar's): a taller sheet scrolls inside instead (the redesign's LongSheet).
+    var topRoom: CGFloat = 0
     var content: Content
 
     public init(lift: CGFloat = 0, bottomInset: CGFloat = PhoneInsets.lab.bottom, onDismiss: (() -> Void)? = nil,
-                @ViewBuilder content: () -> Content) {
+                grabberGap: CGFloat = 14, topRoom: CGFloat = 0, @ViewBuilder content: () -> Content) {
         self.lift = lift
         self.bottomInset = bottomInset
         self.onDismiss = onDismiss
+        self.grabberGap = grabberGap
+        self.topRoom = topRoom
         self.content = content()
     }
 
@@ -872,7 +878,7 @@ public struct Sheet<Content: View>: View {
                 .accessibilityHidden(onDismiss == nil)
                 .accessibilityAddTraits(.isButton)
             VStack(alignment: .leading, spacing: 0) {
-                Capsule().fill(PhoneTone.grabber).frame(width: 36, height: 5).frame(maxWidth: .infinity).padding(.top, 10).padding(.bottom, 14)
+                Capsule().fill(PhoneTone.grabber).frame(width: 36, height: 5).frame(maxWidth: .infinity).padding(.top, 10).padding(.bottom, grabberGap)
                     .accessibilityHidden(true)
                 content
             }
@@ -890,6 +896,7 @@ public struct Sheet<Content: View>: View {
             }
             .gesture(dismissDrag, including: onDismiss == nil || presence == nil ? .subviews : .all)
             .accessibilityAddTraits(.isModal)
+            .padding(.top, topRoom)
         }
     }
 
