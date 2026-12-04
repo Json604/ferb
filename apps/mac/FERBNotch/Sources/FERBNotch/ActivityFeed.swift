@@ -1,5 +1,6 @@
 import SwiftUI
 import NotchCore
+import FerbKit
 
 struct ActivityFeed: View {
     let session: NotchSession
@@ -45,7 +46,7 @@ struct ActivityFeed: View {
                             .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 3)))
                         }
                     }
-                    .animation(.easeOut(duration: 0.18), value: session.activity.count)
+                    .animation(Motion.quick, value: session.activity.count)
                 }
                 .scrollIndicators(.automatic)   // the native scroller, like every list (owner, 2026-12-04, APP-1175)
                 .onAppear { scroll.scrollTo(session.activity.last?.id, anchor: .bottom) }

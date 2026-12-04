@@ -72,17 +72,25 @@ public struct ResultCard: Codable, Equatable {
     public var shownPlace: String?
     /// What the card says to draw it as the thing it is (APP-1192, re.thing.*): a repeat's days, a letter's subject,
     /// a payment's purpose, files moved, a table, a list, pictures, Undo. All optional.
-    public var facts = ResultThingFacts()
+    public var facts: ResultThingFacts {
+        get { storedFacts ?? ResultThingFacts() }
+        set { storedFacts = newValue == ResultThingFacts() ? nil : newValue }
+    }
+    /// Saved only when it says something: a card without facts keeps the bytes it had before them (the chat archive,
+    /// and the fold's transcripts the phones are checked against, `engine/fixtures/chat-entries/transcripts.json`,
+    /// ENG-17).
+    private var storedFacts: ResultThingFacts?
 
     public static let types: Set<String> = ["reminder", "event", "note", "payment", "send", "link", "file", "page",
                                             "schedules", "secret", "booking", "refund", "moves", "comparison", "list",
-                                            "call", "draft"]
+                                            "call", "draft", "picture"]
 
     private enum CodingKeys: String, CodingKey {
         case type, line, title, due, repeatRule, nextRun, scheduleID, until, kind, id, what, when, watch, started
         case timerID, repeatOf, itemID, text, state, amount, merchant, site, savedCard, recipient, app, account, host
         case path, name, page, importedFrom, changed, wasRepeat, wasRequest, request, count, schedules
-        case place, shownPlace, kept, facts
+        case place, shownPlace, kept
+        case storedFacts = "facts"
     }
 
     /// Read tolerantly (APP-801): only `type` is required; a key saved before it existed reads as a new card's value
@@ -107,7 +115,7 @@ public struct ResultCard: Codable, Equatable {
         count = try c.decodeIfPresent(Int.self, forKey: .count)
         schedules = try c.lossyList(ScheduleListRow.self, .schedules)
         place = try words(.place); shownPlace = try words(.shownPlace)
-        facts = (try? c.decodeIfPresent(ResultThingFacts.self, forKey: .facts)) ?? ResultThingFacts()
+        facts = (try? c.decodeIfPresent(ResultThingFacts.self, forKey: .storedFacts)) ?? ResultThingFacts()
         kept = try words(.kept)
     }
 
@@ -195,6 +203,7 @@ public struct ResultCard: Codable, Equatable {
     public var fileURL: URL? { path.map { URL(fileURLWithPath: $0) } }
     /// A file card for a picture or a video FERB brought in (e1 4b: its `kind`, else by its name).
     public var isPictureFile: Bool {
+        if type == "picture" { return true }        // a picture FERB showed him (e2 §1: its bytes by `id`)
         guard type == "file" else { return false }
         if let kind { return kind == "picture" || kind == "video" }
         return false
@@ -263,7 +272,8 @@ public enum CardLayout {
                         "call", "draft"].contains($0.type) }
     }
     public static func links(_ cards: [ResultCard]) -> [ResultCard] { cards.filter { $0.type == "link" } }
-    public static func files(_ cards: [ResultCard]) -> [ResultCard] { cards.filter { $0.type == "file" } }
+    /// Files FERB made or brought in, and the pictures it showed him (`picture`, e2 §1), drawn together after the cards.
+    public static func files(_ cards: [ResultCard]) -> [ResultCard] { cards.filter { ["file", "picture"].contains($0.type) } }
     /// Buttons that open a page of FERB's window (step 12c).
     public static func pages(_ cards: [ResultCard]) -> [ResultCard] { cards.filter { $0.type == "page" } }
 

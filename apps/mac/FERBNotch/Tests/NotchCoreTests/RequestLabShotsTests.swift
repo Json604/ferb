@@ -147,6 +147,17 @@ final class RequestLabShotsTests: XCTestCase {
         try open(working, "re.request--working")
         try open(working, "re.sites--while-working")
 
+        // re.notch.trouble "Reconnecting": the working slip's line waits for FERB, nothing red (NC-G50)
+        let away = model("away")
+        away.savedConversation = archive
+        away.runningTasks["T1"] = "A table for Thursday"
+        away.stepLive["T1.s1"] = LiveProgress(text: "Comparing three places near the office", startedAt: Date())
+        away.liveSites["T1"] = Array(Self.places.prefix(3))
+        away.watchesConnection = true
+        away.daemonLink.succeeded()
+        away.daemonLink.failed(unreachable: false)
+        try open(away, "re.notch.trouble--reconnecting-while-working")
+
         let asks = model("asks")
         var waiting = ConversationArchive()
         task(&waiting, Self.table, task: "T1", name: "A table for Thursday", checklist: Self.tableSteps,
@@ -288,6 +299,9 @@ final class RequestLabShotsTests: XCTestCase {
     func testALongDay() throws {
         let day = model("long-day")
         var archive = ConversationArchive()
+        // the whole day stays today when the test runs soon after midnight (their order is what counts)
+        let sinceMidnight = Date().timeIntervalSince(Calendar.current.startOfDay(for: Date())) / 60
+        let scale = min(1, max(sinceMidnight - 0.2, 0.05) / 310)
         let earlier: [(String, String, String)] = [
             ("Morning brief", "What’s on today?", "Three decisions today; the lease by Friday"),
             ("A table for Thursday", Self.table, "Lantern Kitchen, Thursday at 8, a table for four"),
@@ -296,14 +310,14 @@ final class RequestLabShotsTests: XCTestCase {
             ("Printer ink", "Order printer ink.", "Ordered: two black cartridges, arriving Monday"),
             ("The parking permit", "Renew the parking permit.", "Renewed until next December")]
         for (offset, item) in earlier.enumerated() {
-            let id = task(&archive, item.1, task: "E\(offset)", name: item.0, checklist: ["Do it"], minutes: Double(300 - offset * 20))
+            let id = task(&archive, item.1, task: "E\(offset)", name: item.0, checklist: ["Do it"], minutes: Double(300 - offset * 20) * scale)
             archive.finish(id: id, answer: item.2, status: "done", artifacts: [])
             if offset == 1 { setCards(&archive, id, links(Array(Self.places.prefix(3)))) }
         }
         for (offset, item) in [("Venue notes", "Write up the venue notes.", "The venue notes are in Notes"),
                                ("Sam", "Tell Sam about the venue.", "Sent to Sam: Lantern Kitchen, Thursday at 8"),
                                ("The invoices", "Collect this week’s invoices.", "The mail account needs to be reconnected before FERB can read the invoices. Nothing was moved.")].enumerated() {
-            let id = task(&archive, item.1, task: "L\(offset)", name: item.0, checklist: ["Do it"], minutes: Double(40 - offset * 10))
+            let id = task(&archive, item.1, task: "L\(offset)", name: item.0, checklist: ["Do it"], minutes: Double(40 - offset * 10) * scale)
             archive.finish(id: id, answer: item.2, status: offset == 2 ? "failed" : "done", artifacts: [])
         }
         day.savedConversation = archive
@@ -416,6 +430,16 @@ final class RequestLabShotsTests: XCTestCase {
         setCards(&ended, turn, links(Self.weekSites))
         done.savedConversation = ended
         try open(done, "re.notch.parts--all-done")
+        // RS-G38: a thing FERB's records tie to one part (`part`, e1 7) shows under that part, the rest after the parts
+        let paidPart = model("parts-done-paid")
+        var paid = ended
+        if let index = paid.turns.firstIndex(where: { $0.id == turn }) {
+            paid.turns[index].cards = (paid.turns[index].cards ?? []) + [ResultCard([
+                "type": "payment", "part": "p1", "merchant": "Northgrid", "site": "northgrid.example", "amount": "$84.20",
+                "line": "Paid Northgrid $84.20"])].compactMap { $0 }
+        }
+        paidPart.savedConversation = paid
+        try open(paidPart, "re.notch.parts--all-done-a-part's-thing")
 
         let many = model("parts-many")
         var lots = ConversationArchive()

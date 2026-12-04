@@ -266,6 +266,17 @@ final class ResultThingsShotsTests: XCTestCase {
             name: "Private rooms for twelve", cards: rooms.enumerated().map { index, url in
                 ["type": "file", "kind": "picture", "path": url.path, "name": url.lastPathComponent, "from": hosts[index % 3]]
             } + hosts.map { ["type": "link", "host": $0] }))
+        // a picture FERB showed him (e2 §1: a `picture` card; its bytes by id, `pictures.get`), and one FERB no longer
+        // holds: its shape
+        let shown = try picture("Shown page.png", hue: 0.33)
+        ShownPictures.shared.set("pic-shot-1", path: shown.path)
+        try shoot("re.thing.pictures--a-picture-ferb-showed", request("Show me the booking page before you pay.",
+            name: "The booking page", cards: [["type": "picture", "id": "pic-shot-1", "from": "page",
+                                               "site": "lanternkitchen.example", "line": "The booking page, before paying"]]))
+        ShownPictures.shared.setGone("pic-shot-gone")
+        try shoot("re.thing.pictures--a-picture-no-longer-held", request("Show me the booking page before you pay.",
+            name: "The booking page", cards: [["type": "picture", "id": "pic-shot-gone", "from": "page",
+                                               "site": "lanternkitchen.example", "line": "The booking page, before paying"]]))
         let poster = try picture("Walk through.mov", hue: 0.95)
         try shoot("re.thing.pictures--a-video", request("Save the video of the inside of Lantern Kitchen.", name: "Inside Lantern Kitchen",
             cards: [["type": "file", "kind": "video", "path": poster.path, "name": poster.lastPathComponent,
@@ -320,14 +331,14 @@ final class ResultThingsShotsTests: XCTestCase {
                  "note": "FERB will fill in the time once it’s booked"],
                 ["type": "link", "host": "lanternkitchen.example"]],
             status: "failed", answer: "Lantern Kitchen is full at 8 on Thursday. It has a table at 9:15, or at 8 on Friday."))
-        let moves: [String: Any] = ["type": "moves", "from": "Downloads", "count": 21, "moved": 21,
+        let moves: [String: Any] = ["type": "moves", "from": "Downloads", "count": 38, "moved": 21,
             "undo": ["id": "u-m2", "state": "can"],
             "folders": [["name": "Pictures", "count": 9, "names": ["IMG_2041.jpeg", "Lantern menu.png", "Scan 3.png"]],
                         ["name": "Documents", "count": 7, "names": ["Lease agreement.pdf", "Sign drawings.pdf", "Rota.pdf"]],
                         ["name": "Installers", "count": 3, "names": ["Zoom.pkg", "Printer driver.dmg"]],
                         ["name": "Archives", "count": 2, "names": ["Photos from Maya.zip", "Old site.zip"]]]]
         try shoot("re.thing.failed--stopped-by-you", request("Tidy my Downloads.", name: "Tidy Downloads", cards: [moves],
-                                                              status: "stopped", answer: ""))
+                                                              status: "stopped"))
     }
 
     // MARK: re.thing.undo

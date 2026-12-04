@@ -24,7 +24,7 @@ extension NotchModel {
     /// A paste that is wholly one web address, place, date and time, phone number, email address, contact card or
     /// colour (GivenLink, GivenKind), just put in the field at `range`: after a moment it lifts out of the field into
     /// the row as that thing, held like a long paste (it goes out at its place, marked as a paste, APP-935); for a link
-    /// FERB reads its page (`link.read`, through the daemon). Nothing happens when the words were changed meanwhile.
+    /// FERB reads its page (`given.link`, through the daemon). Nothing happens when the words were changed meanwhile.
     func liftLink(_ text: String, at range: NSRange) {
         Task { @MainActor [weak self] in
             guard let wait = self?.liftWait else { return }
@@ -125,7 +125,7 @@ extension NotchModel {
     }
 }
 
-/// A pasted link's page as FERB read it (`link.read`, e2's contract): its name, the site's icon, its picture and a
+/// A pasted link's page as FERB read it (`given.link`, e2 §2.2): its name, the site's icon, its picture and a
 /// summary. FERB.app never fetches a page itself; the daemon reads it through FERB's network proxy.
 @MainActor
 final class GivenLinkPages: ObservableObject {
@@ -140,7 +140,7 @@ final class GivenLinkPages: ObservableObject {
         var picture: NSImage?
     }
 
-    /// The daemon's `link.read`; nil (a test, the lab) asks nothing.
+    /// The daemon's `given.link`; nil (a test, the lab) asks nothing.
     var reader: ((String) async -> [String: Any]?)?
     @Published private(set) var pages: [String: Page] = [:]
 

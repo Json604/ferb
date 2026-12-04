@@ -74,6 +74,27 @@ pub const PICTURES: &[&str] = &[
     "sites.icon",
     "tasks.preview",
 ];
+/// Fields of an answer that hold a picture's bytes beside its words (ORCH-807: no picture on the shared relay at
+/// all): on the public relays the bridge sends the answer with each of them null ([`without_pictures`]), so the words
+/// still arrive and the bytes never do. Structure only: which field of which method, never what it shows.
+pub const PICTURE_FIELDS: &[(&str, &[&str])] = &[("given.link", &["picture"])];
+
+/// `answer` of `method` with every field of [`PICTURE_FIELDS`] null (as when there is no picture).
+pub fn without_pictures(method: &str, answer: &mut Value) {
+    let fields = PICTURE_FIELDS
+        .iter()
+        .find(|(m, _)| *m == method)
+        .map(|(_, f)| *f)
+        .unwrap_or_default();
+    if let Some(m) = answer.as_object_mut() {
+        for f in fields {
+            if let Some(v) = m.get_mut(*f) {
+                *v = Value::Null;
+            }
+        }
+    }
+}
+
 /// A terminal's keys and sizes (HAND-730): a call per burst of typing, counted apart from the phone's other calls
 /// (`Limits::terminal_calls_per_10s`) and not written to the link's audit unless refused. Every path carries them,
 /// the public relay included (the owner, 2026-12-02).
@@ -143,6 +164,19 @@ mod tests {
         for (m, _) in PAGES {
             assert!(row(m).is_some(), "{m}");
         }
+        // decision: ORCH-807
+        for (m, _) in PICTURE_FIELDS {
+            assert!(row(m).is_some() && !PICTURES.contains(m), "{m}");
+        }
+        let mut answer = serde_json::json!({"title": "Autumn menu", "picture": "aW52ZW50ZWQ=", "site": "a.example"});
+        without_pictures("given.link", &mut answer);
+        assert_eq!(
+            answer,
+            serde_json::json!({"title": "Autumn menu", "picture": null, "site": "a.example"})
+        );
+        let mut other = serde_json::json!({"picture": "kept: another method's own field"});
+        without_pictures("chat.status", &mut other);
+        assert!(other["picture"].is_string());
         // decision: HAND-730
         for m in TERMINAL_KEYS {
             assert_eq!(class(m), Some(Class::Plain), "{m}");
