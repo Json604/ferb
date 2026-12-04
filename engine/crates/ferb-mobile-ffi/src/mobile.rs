@@ -14,9 +14,10 @@ use crate::link::{Link, LinkInner};
 use crate::records::{
     ActivityShown, Attachment, CameraFrame, Cancelled, Conv, ConversationInfo, DeviceReport,
     Fetched, Folder, FoundFiles, GivenThing, GroupStarted, Insomnia, InsomniaEnded,
-    InsomniaStarted, LinkState, LocationFix, MacInfo, MacLocked, MemoryForget, MemoryReview,
-    OlderState, OutboxItem, PhoneStatus, PreviewFrame, RecentFiles, ReplyQuote, RequestPage,
-    ScreenUse, ScreenUseEnd, SettingValue, TaskPage, TemporaryChat, TranscriptView, Tree, Uploaded,
+    InsomniaStarted, LinkPage, LinkState, LocationFix, MacInfo, MacLocked, MemoryForget,
+    MemoryReview, OlderState, OutboxItem, PhoneStatus, Picture, PreviewFrame, RecentFiles,
+    ReplyQuote, RequestPage, ScreenUse, ScreenUseEnd, SettingValue, TaskPage, TemporaryChat,
+    TranscriptView, Tree, Uploaded,
 };
 
 fn signer_of(s: Arc<dyn Signer>) -> Arc<dyn ferb_mobile::Signer> {
@@ -959,6 +960,19 @@ impl Mobile {
     /// stand-in then. Network.
     pub fn site_icon(&self, host: String) -> Result<Option<Vec<u8>>, FerbError> {
         guard(|| Ok(self.core()?.site_icon(&host)?))
+    }
+
+    /// A picture FERB showed the owner, on a question (`StatusQuestion.pictures`) or as a reply's picture card, by its
+    /// id (`pictures.get`, PHN-881): none once the Mac no longer holds it. Needs the unlock; refused on the public
+    /// relays (a picture, ORCH-807). Network.
+    pub fn picture(&self, id: String) -> Result<Option<Picture>, FerbError> {
+        guard(|| Ok(self.core()?.picture(&id)?.map(Conv::conv)))
+    }
+
+    /// What the page at an address the owner pasted says of itself, as the Mac read it (`given.link`, PHN-883): its
+    /// title and summary, or why it wasn't read. Needs the unlock. Network.
+    pub fn link_page(&self, url: String) -> Result<LinkPage, FerbError> {
+        guard(|| Ok(self.core()?.link_page(&url)?.conv()))
     }
 
     /// What runs and what waits, for the Live Activity / Live Update (PHN-872), from the last status and the current

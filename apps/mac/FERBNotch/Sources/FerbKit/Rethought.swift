@@ -36,7 +36,7 @@ public final class SiteIcons: ObservableObject {
         Self.host(site).flatMap { images[$0] }
     }
 
-    /// A site's icon FERB brought another way (reading a pasted link's page, `link.read`).
+    /// A site's icon FERB brought another way (reading a pasted link's page, `given.link`).
     public func put(_ site: String, png: Data) {
         guard let host = Self.host(site), let image = NSImage(data: png), image.isValid else { return }
         images[host] = image

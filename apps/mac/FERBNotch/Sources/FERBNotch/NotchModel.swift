@@ -287,6 +287,9 @@ final class NotchModel: ObservableObject {
     /// The words the owner gave a question, as his message quoting it (re.ask.typed, re.ask.instead, re.ask.code
     /// "Entered"): live state, never history (a lasting record waits on the daemon's answer entry).
     @Published var dockAnswers: [DockAnswered] = []
+    /// Questions answered while this Mac didn't answer them, until their entry says who did (e2 §3.2: the question
+    /// entry's `answer.from`); the newest few only.
+    var answeredElsewhere: [String: DaemonApproval] = [:]
     /// Questions that went without an answer (`approval.resolved` "superseded"), kept a moment, grey, with why
     /// (re.ask.yes-no "No longer needed").
     @Published var dockLetGo: DockLetGo?

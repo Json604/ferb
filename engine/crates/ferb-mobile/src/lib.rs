@@ -47,7 +47,9 @@ pub use api::{
     LinkState, Listener, Mobile, MobileError, OlderState, OutboxItem, Signer, Spawner,
     ThreadSpawner, TranscriptView,
 };
-pub use device::{DeviceReport, Fix, FoundFile, FoundFiles, GivenThing, Place, RecentFiles};
+pub use device::{
+    DeviceReport, Fix, FoundFile, FoundFiles, GivenThing, LinkPage, Picture, Place, RecentFiles,
+};
 pub use reply::ReplyQuote;
 pub use temporary::TemporaryChat;
 pub use terminal::{

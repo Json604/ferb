@@ -808,17 +808,12 @@ extension NotchModel {
                 letDockGo(gone, why: (data["why"] as? String).flatMap { $0.isEmpty ? nil : $0 })
             }
             if let id, let gone = pendingApprovals.first(where: { $0.id == id }), !dockAnswers.contains(where: { $0.id == id }),
-               let from = data["from"] as? [String: Any], from["device"] as? String == "phone" {
-                // answered on a phone (re.ask.screen "Answered on your phone", e2 §3.9): his answer, quoting the question;
-                // dots for a hidden input, never its value
-                let said = [data["said"], data["choice"]].lazy.compactMap { ($0 as? String).flatMap { $0.isEmpty ? nil : $0 } }.first
-                let words = data["secret"] as? Bool == true ? DockAnswered.secretDots : said ?? ""
-                if !words.isEmpty {
-                    noteDockAnswer(gone, words: words, sending: false)
-                    if let index = dockAnswers.firstIndex(where: { $0.id == id }) {
-                        dockAnswers[index].from = from["kind"] as? String == "iphone" ? "From your iPhone" : "From your phone"
-                    }
+               data["state"] as? String != "superseded" {
+                // not answered here: who did is on the question's entry (e2 §3.2), which comes after this
+                if answeredElsewhere.count >= 8, let oldest = answeredElsewhere.keys.sorted().first {
+                    answeredElsewhere.removeValue(forKey: oldest)
                 }
+                answeredElsewhere[id] = gone
             }
             resolveApproval(id)
             promptError = nil

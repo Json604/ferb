@@ -53,6 +53,8 @@ pub struct AnswerShown {
     pub below: Vec<ResultCard>,
     /// Buttons that open a page (`page` cards).
     pub pages: Vec<ResultCard>,
+    /// PHN-881: the pictures FERB showed (`picture` cards, ORCH-821) under the words, in order: several are one gallery.
+    pub pictures: Vec<ResultCard>,
     /// The files: file cards first, then the task's other files.
     pub files: Vec<FileShown>,
     /// A later answer's own ending in words ("Delivered, with parts not done", "Failed"…), none when done.
@@ -315,6 +317,7 @@ pub fn answer(a: &AnswerView, card: bool, hidden: &[String]) -> AnswerShown {
     let mut shown = AnswerShown {
         below,
         pages: of("page"),
+        pictures: of("picture"),
         files,
         status_words: a.status.as_deref().and_then(status_words),
         ..AnswerShown::default()
