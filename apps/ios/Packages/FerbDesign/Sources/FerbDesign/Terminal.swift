@@ -99,6 +99,8 @@ public struct TerminalListPage: View {
     var newTitle: String
     /// A line over the page (an error while it shows); a tap puts it away.
     var notice: String?
+    /// The list's first answer is on its way ("Opening…" in `waiting`): no rows or empty words yet, New terminal dimmed.
+    var opening: Bool
     var insets: PhoneInsets
     var spoken: TerminalSpoken
     var onClose: (() -> Void)?
@@ -110,7 +112,7 @@ public struct TerminalListPage: View {
 
     public init(title: String = "Terminal", rows: [TerminalRowData] = TerminalSample.rows, banner: TerminalBanner? = TerminalSample.banner,
                 empty: String = "No terminals are open. Start one here, or open a terminal on your Mac.", note: String? = nil,
-                waiting: String? = nil, newTitle: String = "New terminal", notice: String? = nil, insets: PhoneInsets = .lab,
+                waiting: String? = nil, newTitle: String = "New terminal", notice: String? = nil, opening: Bool = false, insets: PhoneInsets = .lab,
                 spoken: TerminalSpoken = TerminalSpoken(), onClose: (() -> Void)? = nil,
                 onRow: ((Int) -> Void)? = nil, onMore: ((Int) -> Void)? = nil, onNew: (() -> Void)? = nil,
                 onDismissBanner: (() -> Void)? = nil, onNotice: (() -> Void)? = nil) {
@@ -122,6 +124,7 @@ public struct TerminalListPage: View {
         self.waiting = waiting
         self.newTitle = newTitle
         self.notice = notice
+        self.opening = opening
         self.insets = insets
         self.spoken = spoken
         self.onClose = onClose
@@ -134,17 +137,16 @@ public struct TerminalListPage: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .center) {
-                Text(title).phone(.heading, Ink.white).accessibilityAddTraits(.isHeader)
-                Spacer()
-                CloseButton(onClick: onClose)
-            }
-            .padding(.horizontal, 16)
+            // the dark page's title at the phone's size, with its ×, as Watch live's (phonemore.terminal.list)
+            DarkHead(title, onClose: onClose)
             FitOrScroll {
                 VStack(alignment: .leading, spacing: 12) {
                     if let waiting { TerminalWaiting(text: waiting) }
                     if let banner { TerminalBannerView(banner: banner, onDismiss: onDismissBanner) }
-                    if rows.isEmpty {
+                    // the list's first answer still coming: "Opening…" alone, no rows yet
+                    if opening {
+                        EmptyView()
+                    } else if rows.isEmpty {
                         Text(empty).phone(.body, Ink.onDark).fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 8).padding(.top, 10)
                     } else {
@@ -156,19 +158,23 @@ public struct TerminalListPage: View {
                         }
                         .padding(6)
                         .background(Ink.darkFill, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                        // while the list comes again its rows step back (phonemore.terminal.list, Reconnecting)
+                        .opacity(waiting != nil ? 0.55 : 1)
+                        .animation(KitMotion.quick, value: waiting != nil)
                     }
                     if let note {
                         Text(note).phone(.note, Ink.onDark).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8)
                     }
                 }
-                .padding(16)
+                .padding(.horizontal, 14).padding(.top, 16)
             }
-            // the lab's grey pill, as Watch live's
-            Pill(title: newTitle, kind: .grey, symbol: "plus", onClick: onNew)
-                .padding(.horizontal, 16)
+            // the lab's grey pill, as Watch live's; dimmed while the list opens
+            PhonePill(newTitle, symbol: "plus", look: .grey, height: 50, action: opening ? nil : onNew)
+                .opacity(opening ? 0.45 : 1)
+                .padding(.horizontal, 20).padding(.bottom, 12)
         }
-        .padding(.top, insets.top + 8)
-        .padding(.bottom, insets.bottom + 8)
+        .padding(.top, insets.top)
+        .padding(.bottom, insets.bottom)
         .background(Color.black)
         .overlay(alignment: .top) {
             if let notice { TerminalNotice(text: notice, onClick: onNotice).padding(.top, insets.top + 56) }
@@ -177,13 +183,13 @@ public struct TerminalListPage: View {
     }
 }
 
-/// The list coming (again): the turning mark and its words, on black.
+/// The list coming (again): the turning mark, then its words (FullScreen.swift `TermWaiting`), on black.
 struct TerminalWaiting: View {
     let text: String
     var body: some View {
-        HStack(spacing: 8) {
-            Text(text).phone(.body, Ink.onDark).accessibilityAddTraits(.updatesFrequently)
-            Spin(size: 13, color: Ink.onDark)
+        HStack(spacing: 10) {
+            Spin(size: 15, color: .white.opacity(0.6))
+            Text(text).phone(.label, .white.opacity(0.6)).accessibilityAddTraits(.updatesFrequently)
         }
         .padding(.horizontal, 6).padding(.vertical, 4)
     }
@@ -206,18 +212,22 @@ public struct TerminalRow: View {
             HStack(spacing: 14) {
                 Image(systemName: "apple.terminal").font(.system(size: 20)).foregroundStyle(Ink.white).frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(row.title).phone(.strong, Ink.white).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                    Text(row.detail).phone(.note, Ink.onDark).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    // the whole title and folder, wrapping (phonemore.terminal.list)
+                    Text(row.title).phone(.strong, Ink.white).fixedSize(horizontal: false, vertical: true)
+                    Text(row.detail).phone(.note, .white.opacity(0.6)).fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: 8)
-                if let value = row.value { Text(value).font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(Ink.faint) }
+                Spacer(minLength: 6)
+                if let value = row.value {
+                    Text(value).font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(.white.opacity(0.4)).fixedSize()
+                }
             }
-            .padding(.leading, 14)
-            .padding(.vertical, 13)
+            .padding(.leading, 12)
+            .padding(.vertical, 8)
+            .frame(minHeight: 56)
             .pressable(onClick)
             .accessibilityElement(children: .combine)
-            Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold)).foregroundStyle(Ink.onDark)
-                .frame(width: 44, height: 44)
+            Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white.opacity(0.65))
+                .frame(width: 36, height: 44)
                 .pressable(onMore, label: moreLabel)
         }
         .padding(.trailing, 2)
@@ -370,7 +380,7 @@ public struct NewTerminalSheet<Field: View>: View {
     public var body: some View {
         Sheet(bottomInset: insets.bottom, onDismiss: onClose) {
             SheetTitle(title, onClose: onClose)
-            Text(folderLabel).phone(.strong, Ink.detail).padding(.top, 14).accessibilityAddTraits(.isHeader)
+            Text(folderLabel).phone(.label, PhoneTone.onPaperDim).padding(.top, 14).accessibilityAddTraits(.isHeader)
             HStack(spacing: 6) {
                 ForEach(Array(places.enumerated()), id: \.offset) { i, p in
                     TermChip(title: p, on: place == i, onClick: onPlace.map { f in { f(i) } })
@@ -380,8 +390,9 @@ public struct NewTerminalSheet<Field: View>: View {
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
                     Image(systemName: "folder.fill").font(.system(size: 16)).foregroundStyle(Ink.black)
+                    // the whole path, wrapping (phonemore.terminal.new)
                     Text(folder).font(.system(size: 14, weight: .medium, design: .monospaced)).foregroundStyle(Ink.black)
-                        .lineLimit(1).truncationMode(.head)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
                     if canGoUp {
                         HStack(spacing: 3) {
@@ -394,7 +405,7 @@ public struct NewTerminalSheet<Field: View>: View {
                         .pressable(onUp)
                     }
                 }
-                .padding(.horizontal, 14).frame(height: 48)
+                .padding(.horizontal, 14).frame(minHeight: 48)
                 Rectangle().fill(Ink.line).frame(height: 1)
                 FitOrScroll {
                     VStack(spacing: 0) {
@@ -427,10 +438,11 @@ public struct NewTerminalSheet<Field: View>: View {
             }
             .background(Ink.fill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .padding(.top, 10)
-            Text(commandLabel).phone(.strong, Ink.detail).padding(.top, 18).accessibilityAddTraits(.isHeader)
+            Text(commandLabel).phone(.label, PhoneTone.onPaperDim).padding(.top, 18).accessibilityAddTraits(.isHeader)
+            // the lab's PaperField: 54 high, the chip's radius and 2
             field
-                .padding(.horizontal, 14).frame(height: 48)
-                .background(Ink.fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.horizontal, 14).frame(height: 54)
+                .background(Ink.fill, in: RoundedRectangle(cornerRadius: PhoneRadius.chip + 2, style: .continuous))
                 .padding(.top, 8)
             HStack(spacing: 6) {
                 ForEach(Array(commands.enumerated()), id: \.offset) { i, c in

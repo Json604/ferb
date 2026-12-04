@@ -61,8 +61,11 @@ struct SheetsView: View {
                 if case .slip(_, let slip) = row, slip.request.taskId == taskId, slip.total > 0 { return (slip.done, slip.total) }
                 return nil
             }.first
+            // while it asks him: "FERB has a question", the question in strong black, then where to answer it
+            let asks = r?.waiting == true
+            let q = asks ? model.ui.questions.first { $0.taskId == taskId && !$0.held } : nil
             Sheet(bottomInset: insets.bottom, onDismiss: close) {
-                SheetTitle(r?.title ?? L.s("question_default_title"), onClose: close)
+                SheetTitle(asks ? L.s("task_short_question_title") : (r?.title ?? L.s("question_default_title")), onClose: close)
                 TaskShortView(task: WorkTask(id: taskId, title: r?.title ?? "", line: shown?.line ?? r?.line ?? "", waiting: r?.waiting ?? false,
                                              paused: r?.paused ?? false, picture: shown?.frame.flatMap { UIImage(data: $0) }),
                               empty: shown?.ended?.text ?? shown?.empty,
@@ -70,7 +73,7 @@ struct SheetsView: View {
                               shield: { AnyView($0.screenshotShielded()) },
                               stopping: model.ui.busy.contains("stop:\(taskId)"), stopped: model.stoppedTasks.contains(taskId),
                               done: steps?.0, total: steps?.1, count: { L.s("progress", $0, $1) }, words: stopWords,
-                              watchTitle: L.s("live_title"))
+                              watchTitle: L.s("live_title"), question: q.map { $0.shown?.question ?? $0.title ?? $0.reason })
                     .padding(.top, 4)
             }
             // "Stopped" with its tick a moment, then the sheet folds (phonemore.sheet.task)
@@ -387,25 +390,26 @@ struct Profile: View {
 struct LiveView: View {
     @Bindable var model: AppModel
     let insets: PhoneInsets
+    var bio: Biometry = .current
 
     var body: some View {
         if let v = model.live.view {
             let image = v.frame.flatMap { UIImage(data: $0) }.map { Image(uiImage: $0) }
             let placeholder = v.ended?.text ?? v.empty ?? L.s("live_waiting")
-            let line = image != nil ? (v.ended?.text ?? v.line) : (v.ended == nil ? v.line : nil)
+            let unlock = v.needsUnlock || v.ended?.key == "err_needs_unlock"
             ZStack(alignment: .bottom) {
-                LivePage(title: L.s("live_title"), frame: image, placeholder: placeholder, line: line,
+                LivePage(title: L.s("live_title"), frame: image, placeholder: placeholder, line: v.ended == nil ? v.line : nil,
                          closeTitle: L.s("live_close"), stopTitle: L.s("live_stop"), insets: insets,
                          onClose: { model.closeLive() }, onStop: { model.stop(v.taskId) },
                          // the picture of the Mac out of screenshots while the owner's switch is on (PHN-810, PHN-811)
                          shieldFrame: { AnyView($0.screenshotShielded()) },
                          waiting: v.ended == nil && v.empty == nil, stopping: model.ui.busy.contains("stop:\(v.taskId)"),
-                         stopped: model.stoppedTasks.contains(v.taskId), words: stopWords)
-                if v.ended != nil {
-                    PhonePill(L.s("live_again"), symbol: "eye", look: .grey) { model.watchAgain() }
-                        .environment(\.onFerb, true)
-                        .padding(.horizontal, 16).padding(.bottom, insets.bottom + 72)
-                }
+                         stopped: model.stoppedTasks.contains(v.taskId), words: stopWords,
+                         // every ending its own calm symbol and its way on (phonemore.live): Unlock with the phone's own
+                         // mark when it must be unlocked, else Watch again; never Stop
+                         ended: v.ended != nil, endSymbol: endSymbol(v.ended?.key, unlock: unlock ? bioSymbol(bio) : nil),
+                         again: unlock ? (L.s("mac_needs_unlock"), bioSymbol(bio)) : (L.s("live_again"), "eye"),
+                         onAgain: { model.watchAgain() })
             }
             // opened over the page, it rises and fades in, and fades out (kb PHN-623)
             .presenceFade()
@@ -471,8 +475,32 @@ struct DaysView: View {
     }
 }
 
+/// The calm symbol over a dark well that ended (phonemore.live, phonemore.camera): stopped, unlock, the shared relay, the
+/// Mac out of reach; nil for the Mac's own words about anything else.
+func endSymbol(_ key: String?, unlock: String?, stopped: String = "pause.circle") -> String? {
+    if let unlock { return unlock }
+    switch key {
+    case "live_ended", "camera_ended": return stopped
+    case "not_on_shared_relay", "err_needs_better_path": return "cloud"
+    case "err_offline": return "wifi.slash"
+    default: return nil
+    }
+}
+
+/// The phone's own unlock mark: Face ID, Touch ID or Optic ID, else the lock.
+func bioSymbol(_ bio: Biometry) -> String {
+    switch bio {
+    case .faceID: return "faceid"
+    case .touchID: return "touchid"
+    case .opticID: return "opticid"
+    case .none: return "lock"
+    }
+}
+
 /// The words of a task's Stop (phonemore.sheet.task, phonemore.live): it asks first, then says it is at work.
 @MainActor var stopWords: StopWords {
     StopWords(stop: L.s("live_stop"), ask: L.s("task_stop_ask"), keep: L.s("task_keep_going"), yes: L.s("task_stop_yes"),
-              stopping: L.s("task_stopping"), stopped: L.s("slip_stopped"))
+              stopping: L.s("task_stopping"), stopped: L.s("slip_stopped"), stoppingLine: L.s("task_short_stopping"),
+              stoppedLine: L.s("stopped"), stoppedNote: L.s("task_short_stopped_kept"), firstPicture: L.s("live_waiting"),
+              waitingAnswer: L.s("task_short_waiting_answer"), doneCount: { L.s("task_short_done_count", $0, $1) })
 }

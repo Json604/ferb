@@ -457,10 +457,14 @@ public struct TasksPage: View {
     var loading: Bool
     var note: String?
     var count: (Int, Int) -> String
+    /// The word that leads a paused task's line.
+    var pausedWord: String
 
     public init(groups: [WorkGroup] = LabSample.tasks, waiting: PhoneTab? = .tasks, onTab: ((PhoneTab) -> Void)? = nil,
                 onProfile: (() -> Void)? = nil, onRow: ((Int, Int) -> Void)? = nil, empty: AnyView? = nil, waitingGroup: Int? = 0,
-                loading: Bool = false, note: String? = nil, count: @escaping (Int, Int) -> String = { "\($0) of \($1)" }) {
+                loading: Bool = false, note: String? = nil, count: @escaping (Int, Int) -> String = { "\($0) of \($1)" },
+                pausedWord: String = "Paused") {
+        self.pausedWord = pausedWord
         self.groups = groups
         self.waiting = waiting
         self.onTab = onTab
@@ -477,35 +481,30 @@ public struct TasksPage: View {
         VStack(spacing: 0) {
             TopBar(chosen: .tasks, waiting: waiting, onTab: onTab, onProfile: onProfile)
             FitOrScroll {
-                VStack(spacing: 0) {
-                    if let note { StatusChip(note, mark: .attention).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 10) }
+                // Kit+PhoneMore.swift `TabPage`: the page's parts 8 apart, 16 from the sides, 6 under the bar
+                VStack(alignment: .leading, spacing: 8) {
+                    if let note { StatusChip(note, mark: .attention).padding(.top, 4) }
                     if loading && groups.isEmpty {
-                        SkyLabel(text: " ")
-                        Card(padding: 12) {
-                            ForEach(0..<3, id: \.self) { i in
-                                HStack(spacing: 14) {
-                                    Circle().fill(PhoneTone.paperFill).frame(width: 24, height: 24)
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        PhoneSkeleton(width: [180, 140, 200][i], height: 13, onPaper: true)
-                                        PhoneSkeleton(width: [120, 170, 100][i], height: 10, onPaper: true)
-                                    }
-                                    Spacer(minLength: 0)
-                                }
-                                .padding(.vertical, 8)
-                            }
+                        // Tasks.swift `tasksLoading`: two groups in the shape of tasks, their labels as shapes too
+                        skeletonLabel(110)
+                        PaperList {
+                            skeletonRow(170, 230)
+                            skeletonRow(140, 200)
+                            skeletonRow(190, 160)
                         }
-                        .accessibilityHidden(true)
+                        skeletonLabel(80)
+                        PaperList {
+                            skeletonRow(150, 210)
+                            skeletonRow(180, 120)
+                        }
                     } else if groups.isEmpty, let empty { empty }
                     ForEach(Array(groups.enumerated()), id: \.offset) { g, group in
-                        SkyLabel(text: group.label)
+                        SkyLabel(text: group.label).padding(.bottom, -4)   // the lab's label: 2 above its card
                         if g == waitingGroup && group.rows.allSatisfy({ $0.kind == .asking }) {
-                            VStack(spacing: 8) {
-                                ForEach(Array(group.rows.enumerated()), id: \.offset) { i, row in asks(row).pressable(onRow.map { f in { f(g, i) } }) }
-                            }
+                            ForEach(Array(group.rows.enumerated()), id: \.offset) { i, row in asks(row).pressable(onRow.map { f in { f(g, i) } }) }
                         } else {
-                            Card {
+                            PaperList {
                                 ForEach(Array(group.rows.enumerated()), id: \.offset) { i, row in
-                                    if i > 0 { Divide() }
                                     task(row).pressable(onRow.map { f in { f(g, i) } })
                                 }
                             }
@@ -513,58 +512,109 @@ public struct TasksPage: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, -6)
+                .padding(.top, 6)
                 .padding(.bottom, 16)
             }
         }
     }
 
-    /// What waits for him: FERB's dark card under the deep amber tint, its line in amber.
-    private func asks(_ row: WorkRow) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.title).phone(.strong, .white).lineLimit(2)
-                Text(row.detail).phone(.note, PhoneTone.amber).fixedSize(horizontal: false, vertical: true)
+    /// Tasks.swift `SkyLabel(" ")` with a skeleton laid over it.
+    private func skeletonLabel(_ width: CGFloat) -> some View {
+        SkyLabel(text: " ").overlay(alignment: .leading) { PhoneSkeleton(width: width, height: 13).padding(.leading, 8).padding(.top, 12) }
+            .padding(.bottom, -4)
+            .accessibilityHidden(true)
+    }
+
+    /// Tasks.swift `SkeletonTaskRow`: a row-shaped placeholder on white while the list is on its way.
+    private func skeletonRow(_ title: CGFloat, _ line: CGFloat) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Circle().fill(PhoneTone.paperFill).frame(width: 24, height: 24)
+            VStack(alignment: .leading, spacing: 8) {
+                PhoneSkeleton(width: title, height: 13, onPaper: true)
+                PhoneSkeleton(width: line, height: 11, onPaper: true)
             }
-            Spacer(minLength: 8)
-            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(CardTint.asking.phoneInkDim)
+            Spacer()
         }
-        .padding(.horizontal, 16).padding(.vertical, 14)
+        .padding(.vertical, 15)
+        .accessibilityHidden(true)
+    }
+
+    /// What waits for him (Tasks.swift `TaskSamples.waiting` in `FerbCard(.asks, padding: 16)`): FERB's dark card under
+    /// the deep amber tint, white words, its line in amber.
+    private func asks(_ row: WorkRow) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(row.title).phone(.strong, .white).fixedSize(horizontal: false, vertical: true)
+                if !row.detail.isEmpty {
+                    Text(row.detail).phone(.note, PhoneTone.amber).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 6)
+            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.white.opacity(0.45)).padding(.top, 4)
+        }
+        .padding(.vertical, 3)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { ZStack { SurfaceFill(radius: PhoneRadius.inner + 2); PhoneRadius.shape(PhoneRadius.inner + 2).fill(CardTint.asking.phoneWash) } }
+        .background { ZStack { SurfaceFill(radius: PhoneRadius.card); PhoneRadius.shape(PhoneRadius.card).fill(CardTint.asking.phoneWash) } }
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 
-    /// A task on the white card: its mark, its title, its line (red and in full when it failed; "Paused" leading it
-    /// when paused, with the spinner after it while it runs), the count and track while it runs.
+    /// Tasks.swift `TaskRow` on the white card: its mark, its whole title, its line (in code's words with the spinner
+    /// after it while it runs; red and in full when it failed; "Paused" leading it when paused, dim and still), the count
+    /// of the step under way and the track from two steps on.
     private func task(_ row: WorkRow) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            (row.paused ? TaskMark(kind: TaskMark.Kind.paused) : TaskMark(kind: row.kind)).padding(.top, 2)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(row.title).phone(.strong, row.paused ? PhoneTone.onPaperFaint : .black).lineLimit(2)
-                if !row.detail.isEmpty {
-                    HStack(spacing: 6) {
-                        Text(row.detail).phone(.note, row.kind == .failed ? PhoneTone.red : PhoneTone.onPaperDim)
-                            .lineLimit(row.kind == .failed ? nil : 2).fixedSize(horizontal: false, vertical: true)
-                        if row.kind == .running && !row.paused { Spin(size: 11, color: PhoneTone.onPaperDim) }
+        let dim = PhoneTone.onPaperDim
+        let live = row.kind == .running && !row.paused
+        return HStack(alignment: .top, spacing: 14) {
+            (row.paused ? TaskMark(kind: TaskMark.Kind.paused) : TaskMark(kind: row.kind)).padding(.top, 1)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(row.title).phone(.strong, row.paused ? dim : .black).fixedSize(horizontal: false, vertical: true)
+                if row.paused {
+                    // Paused on white: dim and still, the word "Paused" doing the work
+                    (Text(pausedWord).font(.system(size: 14, weight: .semibold)).foregroundColor(dim)
+                        + Text(row.detail.isEmpty ? "" : ". " + row.detail).font(PhoneInk.note.font).foregroundColor(PhoneTone.onPaperFaint))
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if !row.detail.isEmpty {
+                    if live {
+                        HStack(spacing: 7) {
+                            Text(row.detail).phone(.note, dim).lineLimit(2)
+                            Spin(size: 11, color: dim)
+                        }
+                    } else {
+                        Text(row.detail).phone(.note, row.kind == .failed ? PhoneTone.red : dim).fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                if let done = row.done, let total = row.total, total > 1, row.kind == .running {
-                    HStack(spacing: 8) {
-                        PhoneTrack(step: done + 1, of: total, ink: .black, faint: Color(hex: 0xE0E0E0)).frame(width: min(CGFloat(total) * 13, 78))
-                        Text(count(done, total)).phone(.caption, PhoneTone.onPaperDim).monospacedDigit()
+                if let done = row.done, let total = row.total, total >= 2, row.kind == .running {
+                    HStack(spacing: 10) {
+                        PaperStepTrack(states: PaperStepTrack.states(done: done, total: total)).frame(width: min(CGFloat(total) * 18, 150))
+                        Text(count(min(done + 1, total), total)).phone(.caption, dim).monospacedDigit()
                     }
-                    .padding(.top, 3)
+                    .padding(.top, 2)
                 } else if let value = row.value {
-                    Text(value).phone(.caption, PhoneTone.onPaperDim).monospacedDigit()
+                    Text(value).phone(.caption, dim).monospacedDigit()
                 }
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
             Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(PhoneTone.chevron).padding(.top, 4)
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
+        .padding(.vertical, 13)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Tasks.swift `EmptySky`: an empty page: what will show here, and how it comes, straight on the sky in its own ink,
+/// centred, 250 points down the page.
+public struct EmptySky: View {
+    let words: String
+    @Environment(\.skyInk) private var ink
+    public init(_ words: String) { self.words = words }
+    public var body: some View {
+        Text(words).phone(.body, ink.low).multilineTextAlignment(.center).frame(maxWidth: 290)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 250)
     }
 }
 
@@ -593,7 +643,7 @@ public struct TaskMark: View {
                 Text("?").font(.system(size: size * 0.6, weight: .heavy)).foregroundStyle(PhoneTone.amberOnPaper)
             case .running:
                 Circle().strokeBorder(PhoneTone.amber, lineWidth: 2.2)
-                LampDot(color: PhoneTone.amber, size: size * 0.34)
+                BreathingLamp(color: PhoneTone.amber, size: size * 0.34)
             case .done:
                 Circle().fill(PhoneTone.onPaper)
                 Tick(size: size * 0.55, color: .white)
@@ -613,10 +663,11 @@ public struct TaskMark: View {
 }
 
 /// FERB's surface for the sky behind it, as a shape's fill.
-struct SurfaceFill: View {
+public struct SurfaceFill: View {
     var radius: CGFloat
     @Environment(\.ferbSurface) private var surface
-    var body: some View { PhoneRadius.shape(radius).fill(surface) }
+    public init(radius: CGFloat) { self.radius = radius }
+    public var body: some View { PhoneRadius.shape(radius).fill(surface) }
 }
 
 /// PhoneFilesPage: search, a transfer, places, recent, and sending files to the Mac.
@@ -742,8 +793,7 @@ public struct MacPage: View {
     /// The Terminal row (HAND-730, PHN-857), first, when the app gives its words.
     var terminal: (title: String, detail: String)?
     var onTerminal: (() -> Void)?
-    /// FERB on the Mac is stopped (Stop everything): the row says so in grey (`stoppedRow`'s words), or only its title
-    /// beside the lift (no detail).
+    /// FERB on the Mac is stopped (Stop everything): the row says so in grey, at 55 %, with nothing to press.
     var stopped: (title: String, detail: String?)?
     /// The note is something to act on (amber lamp).
     var noteAttention: Bool
@@ -753,13 +803,6 @@ public struct MacPage: View {
     var unreachable: String?
     /// Terminal is opening (the phone's prompt and the Mac): the row's spinner in place of its chevron.
     var terminalOpening: Bool
-    /// Not from the lab: the note's fix under it (APP-1165: Try again while the Mac can't be reached), its words.
-    var noteAction: String?
-    var onNoteAction: (() -> Void)?
-    /// Not from the lab: the stopped row's fix (APP-1165: lifting the stop, signed), its words and its working state.
-    var liftStop: String?
-    var onLiftStop: (() -> Void)?
-    var lifting: Bool
 
     public init(link: LinkKind = .direct, macName: String = "MacBook Pro", ownRelay: String? = "relay.example.net",
                 ownRelayUnset: String = "Not set", settingsDetail: String = "Each change asks for your fingerprint",
@@ -768,14 +811,7 @@ public struct MacPage: View {
                 onOwnRelay: (() -> Void)? = nil, onSettings: (() -> Void)? = nil, onStopAll: (() -> Void)? = nil,
                 notice: AnyView? = nil, terminal: (title: String, detail: String)? = nil, onTerminal: (() -> Void)? = nil,
                 stopped: (title: String, detail: String?)? = nil, noteAttention: Bool = false,
-                relayRow: (title: String, detail: String)? = nil, unreachable: String? = nil, terminalOpening: Bool = false,
-                noteAction: String? = nil, onNoteAction: (() -> Void)? = nil,
-                liftStop: String? = nil, onLiftStop: (() -> Void)? = nil, lifting: Bool = false) {
-        self.noteAction = noteAction
-        self.onNoteAction = onNoteAction
-        self.liftStop = liftStop
-        self.onLiftStop = onLiftStop
-        self.lifting = lifting
+                relayRow: (title: String, detail: String)? = nil, unreachable: String? = nil, terminalOpening: Bool = false) {
         self.terminalOpening = terminalOpening
         self.relayRow = relayRow
         self.unreachable = unreachable
@@ -806,17 +842,14 @@ public struct MacPage: View {
     public var body: some View {
         VStack(spacing: 0) {
             TopBar(chosen: .mac, waiting: waiting, onTab: onTab, onProfile: onProfile)
-            Spacer(minLength: 40).frame(maxHeight: 90)
-            LinkPicture(kind: link, macName: macName, status: status, name: name, onClick: onLink)
+            // with cards above the rows the picture is the lab's compact one, close under the bar (phonemore.mac.cards)
+            Spacer(minLength: notice == nil ? 40 : 6).frame(maxHeight: notice == nil ? 90 : 6)
+            LinkPicture(kind: link, macName: macName, status: status, name: name, compact: notice != nil, onClick: onLink)
+            // the page's note on FERB's surface under the picture (Files.swift `SkyNote`): the amber dot leads what wants
+            // him; nothing to press (phonemore.mac)
             if let note {
-                StatusChip(note, mark: noteAttention ? .attention : .info)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24).padding(.top, 10)
-            }
-            if let noteAction, let onNoteAction {
-                VerbPill(noteAction, look: .main, action: onNoteAction)
-                    .padding(.top, 10)
-                    .accessibilityIdentifier("mac-note-action")
+                FerbNote(note, attention: noteAttention)
+                    .padding(.horizontal, 16).padding(.top, 10)
             }
             Spacer(minLength: 12)
             if let notice { notice }
@@ -838,15 +871,8 @@ public struct MacPage: View {
                 Divide()
                 CardRow(title: "FERB's settings", detail: settingsDetail, onClick: onSettings) { RowIcon(symbol: "slider.horizontal.3") } trailing: { Opens() }
                 Divide()
-                if let stopped, let liftStop, let onLiftStop {
-                    // FERB stopped: the row says so; with the Mac in reach it offers to lift the stop, on his own press
-                    VStack(spacing: 0) {
-                        CardRow(title: stopped.title, detail: stopped.detail) { RowIcon(symbol: "stop.circle") }
-                        VerbPill(liftStop, look: .black, phase: lifting ? .working(liftStop) : .idle, grows: true, action: onLiftStop)
-                            .padding(.horizontal, 16).padding(.bottom, 14)
-                            .accessibilityIdentifier("lift-stop")
-                    }
-                } else if let stopped {
+                if let stopped {
+                    // FERB stopped: the row says so in grey, quiet; the stop is lifted on the Mac (phonemore.mac)
                     CardRow(title: stopped.title, detail: stopped.detail) { RowIcon(symbol: "stop.circle") }.opacity(0.55)
                 } else {
                     CardRow(title: "Stop everything on the Mac", detail: reachable ? nil : unreachable, danger: true, onClick: reachable ? onStopAll : nil) {

@@ -26,9 +26,12 @@ public struct WorkItem: Equatable, Sendable {
     public var entry: String? = nil
     public var approvalId: String? = nil
     public var taskId: String? = nil
+    /// Paused (the redesign's phonemore.tasks, Long work): the row is dim and still, "Paused" leading its line
+    /// (`detail` what follows it).
+    public var paused: Bool = false
 
     public init(kind: MarkKind, title: String, detail: String, progress: WorkProgress? = nil, entry: String? = nil,
-                approvalId: String? = nil, taskId: String? = nil) {
+                approvalId: String? = nil, taskId: String? = nil, paused: Bool = false) {
         self.kind = kind
         self.title = title
         self.detail = detail
@@ -36,6 +39,7 @@ public struct WorkItem: Equatable, Sendable {
         self.entry = entry
         self.approvalId = approvalId
         self.taskId = taskId
+        self.paused = paused
     }
 }
 
@@ -77,11 +81,13 @@ public enum WorkModel {
             if l != nil || t.status == "working" || t.status == "needs_user" {
                 let detail = l?.line?.text ?? l?.activity ?? l?.rows.first(where: \.spinner)?.words ?? t.firstReply?.planLine ?? ""
                 let kind: MarkKind = (l?.state == "needs_you" || t.status == "needs_user") ? .asking : .running
-                place(WorkItem(kind: kind, title: title(t), detail: detail, progress: prog, entry: t.entry, taskId: t.taskId),
+                place(WorkItem(kind: kind, title: title(t), detail: detail, progress: prog, entry: t.entry, taskId: t.taskId,
+                               paused: l?.state == "paused"),
                       &waiting, &running)
             } else if t.status != "merged" {
-                let said = t.answer.map { oneLine(ChatModel.plain($0.displayText ?? $0.text)) } ?? ""
-                earlier.append(WorkItem(kind: ChatModel.markOf(t.status), title: title(t), detail: said, entry: t.entry, taskId: t.taskId))
+                let mark = ChatModel.markOf(t.status)
+                earlier.append(WorkItem(kind: mark, title: title(t), detail: said(t.answer.map { ChatModel.plain($0.displayText ?? $0.text) } ?? "", mark),
+                                        entry: t.entry, taskId: t.taskId))
             }
         }
         return Work(waiting: waiting, running: running, earlier: earlier)
@@ -89,8 +95,12 @@ public enum WorkModel {
 
     /// The Tasks tab from the Mac's own list (`tasks.list`: every task, not only the ones this chat started): what
     /// waits for the owner is `waiting` (the open questions); a task runs while its status is not a finished one;
-    /// `chat` gives the chat entry of a task this conversation holds, so a tap opens it there.
-    public static func fromMac(_ rows: [TaskRow], waiting: [WorkItem], chat: Work) -> Work {
+    /// `chat` gives the chat entry of a task this conversation holds, so a tap opens it there. A running row's line is
+    /// what FERB is doing now in code's words (`live`, the running tasks this phone follows, by task id), never its goal
+    /// (the redesign's phonemore.tasks, PT-G3).
+    public static func fromMac(_ rows: [TaskRow], waiting: [WorkItem], chat: Work, live: [RunTask] = []) -> Work {
+        var lines: [String: RunTask] = [:]
+        for t in live { if let id = t.taskId { lines[id] = t } }
         var entries: [String: String?] = [:]
         for w in chat.running + chat.earlier { if let id = w.taskId { entries[id] = w.entry } }
         var waiting = waiting
@@ -104,10 +114,11 @@ public enum WorkModel {
             let entry = entries[r.taskId] ?? nil
             if !finished {
                 let kind: MarkKind = mark == .asking ? .asking : .running
-                place(WorkItem(kind: kind, title: title, detail: oneLine(r.goal != title ? r.goal : ""), progress: progress,
-                               entry: entry, taskId: r.taskId), &waiting, &running)
+                let now = lines[r.taskId]
+                place(WorkItem(kind: kind, title: title, detail: now?.line ?? "", progress: progress,
+                               entry: entry, taskId: r.taskId, paused: r.status == "paused" || now?.paused == true), &waiting, &running)
             } else {
-                earlier.append(WorkItem(kind: mark, title: title, detail: oneLine(ChatModel.plain(r.answer)), entry: entry, taskId: r.taskId))
+                earlier.append(WorkItem(kind: mark, title: title, detail: said(ChatModel.plain(r.answer), mark), entry: entry, taskId: r.taskId))
             }
         }
         return Work(waiting: waiting, running: running, earlier: earlier)
@@ -129,6 +140,11 @@ public enum WorkModel {
         if let c = t.card { return WorkProgress(done: Int(c.done), total: Int(c.total)) }
         if let c = t.checklist { return WorkProgress(done: c.ended.count, total: c.steps.count) }
         return nil
+    }
+
+    /// What a finished task said: a failure's reason whole, on as many lines as it needs (PT-G1); else its first line.
+    static func said(_ answer: String, _ mark: MarkKind) -> String {
+        mark == .failed ? answer.trimmingCharacters(in: .whitespacesAndNewlines) : oneLine(answer)
     }
 
     public static func title(_ t: TurnItem) -> String { oneLine(t.taskName ?? t.words?.text ?? t.goal ?? "") }

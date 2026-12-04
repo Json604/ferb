@@ -337,7 +337,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Unlock to see your Mac's camera."
+            "value": "Unlock to see your Mac’s camera."
           }
         }
       }
@@ -348,7 +348,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Starting your Mac's camera…"
+            "value": "Starting your Mac’s camera…"
           }
         }
       }
@@ -359,7 +359,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your Mac's camera"
+            "value": "Your Mac’s camera"
           }
         }
       }
@@ -1024,6 +1024,28 @@
         }
       }
     },
+    "file_today": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "today"
+          }
+        }
+      }
+    },
+    "file_yesterday": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yesterday"
+          }
+        }
+      }
+    },
     "files_back": {
       "extractionState": "manual",
       "localizations": {
@@ -1068,6 +1090,17 @@
         }
       }
     },
+    "files_folder_row": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder"
+          }
+        }
+      }
+    },
     "files_folder_unreadable": {
       "extractionState": "manual",
       "localizations": {
@@ -1086,6 +1119,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Get this whole folder"
+          }
+        }
+      }
+    },
+    "files_getting_list": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Getting the list…"
           }
         }
       }
@@ -1509,6 +1553,17 @@
         }
       }
     },
+    "found_folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, folder"
+          }
+        }
+      }
+    },
     "given_folder": {
       "extractionState": "manual",
       "localizations": {
@@ -1675,6 +1730,17 @@
         }
       }
     },
+    "insomnia_ending": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ending"
+          }
+        }
+      }
+    },
     "insomnia_ends": {
       "extractionState": "manual",
       "localizations": {
@@ -1692,7 +1758,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "It's fine"
+            "value": "It’s fine"
           }
         }
       }
@@ -1741,6 +1807,17 @@
         }
       }
     },
+    "insomnia_locking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Locking your Mac"
+          }
+        }
+      }
+    },
     "insomnia_not_now": {
       "extractionState": "manual",
       "localizations": {
@@ -1748,6 +1825,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Not now"
+          }
+        }
+      }
+    },
+    "insomnia_off_line": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your Mac may sleep while you’re away, and FERB’s work waits until it wakes."
           }
         }
       }
@@ -1803,6 +1891,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Show me"
+          }
+        }
+      }
+    },
+    "insomnia_starting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting…"
           }
         }
       }
@@ -2093,13 +2192,24 @@
         }
       }
     },
+    "mac_no_answer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your Mac didn’t answer. It may be asleep or off the network."
+          }
+        }
+      }
+    },
     "mac_offline": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Can't be reached right now"
+            "value": "Can’t be reached right now"
           }
         }
       }
@@ -2198,7 +2308,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Can't be reached right now. Trying again in a moment."
+            "value": "Can’t be reached right now. Trying again in a moment."
           }
         }
       }
@@ -2429,7 +2539,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Someone's at your Mac"
+            "value": "Someone’s at your Mac"
           }
         }
       }
@@ -3860,7 +3970,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "FERB may use your Mac's screen until you're back"
+            "value": "FERB may use your Mac’s screen until you’re back"
           }
         }
       }
@@ -3883,6 +3993,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "FERB will ask again before it uses your Mac's screen."
+          }
+        }
+      }
+    },
+    "screen_use_saving": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving"
           }
         }
       }
@@ -4768,6 +4889,61 @@
         }
       }
     },
+    "task_short_done_count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld of %2$lld done"
+          }
+        }
+      }
+    },
+    "task_short_question_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FERB has a question"
+          }
+        }
+      }
+    },
+    "task_short_stopped_kept": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What FERB found so far stays in the chat."
+          }
+        }
+      }
+    },
+    "task_short_stopping": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopping on your Mac"
+          }
+        }
+      }
+    },
+    "task_short_waiting_answer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for your answer in the chat"
+          }
+        }
+      }
+    },
     "task_stop_ask": {
       "extractionState": "manual",
       "localizations": {
@@ -5006,6 +5182,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Close this terminal?"
+          }
+        }
+      }
+    },
+    "terminal_closing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Closing"
           }
         }
       }
@@ -5373,6 +5560,17 @@
         }
       }
     },
+    "terminal_starting_now": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting"
+          }
+        }
+      }
+    },
     "terminal_title": {
       "extractionState": "manual",
       "localizations": {
@@ -5391,6 +5589,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unlock with %@"
+          }
+        }
+      }
+    },
+    "terminal_unlocking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlocking"
           }
         }
       }
@@ -5468,6 +5677,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "On this phone. Tap to open"
+          }
+        }
+      }
+    },
+    "tr_count_bytes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ of %2$@"
+          }
+        }
+      }
+    },
+    "tr_count_files": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld of %2$lld files, %3$@"
+          }
+        }
+      }
+    },
+    "tr_count_photos": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld of %2$lld photos, %3$@"
           }
         }
       }
@@ -5670,6 +5912,17 @@
         }
       }
     },
+    "tr_stopped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped"
+          }
+        }
+      }
+    },
     "tr_unreadable": {
       "extractionState": "manual",
       "localizations": {
@@ -5689,6 +5942,28 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "tr_waiting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting"
+          }
+        }
+      }
+    },
+    "tr_waiting_path": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This waits until your phone reaches your Mac directly or through your own relay."
           }
         }
       }

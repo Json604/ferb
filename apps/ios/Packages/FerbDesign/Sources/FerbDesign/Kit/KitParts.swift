@@ -255,7 +255,7 @@ public struct PhonePill: View {
                 Text(words).transition(.opacity)
             }
         }
-        .font(.system(size: height < PhoneMetric.hitTarget + 1 ? 14 : 16, weight: .semibold))
+        .font(.system(size: height < PhoneMetric.hitTarget ? 14 : 16, weight: .semibold))   // the lab's: under 44 high, 14
         .foregroundStyle(ink)
         .lineLimit(1)
         .fixedSize(horizontal: !fill, vertical: false)

@@ -992,17 +992,18 @@ struct TasksView: View {
         TasksPage(groups: groups.map { label, items in
             WorkGroup(label: label, rows: items.map {
                 WorkRow(kind: $0.kind, title: $0.title.isEmpty ? asking : $0.title, detail: $0.detail,
-                        done: $0.progress?.done, total: $0.progress?.total)
+                        done: $0.progress?.done, total: $0.progress?.total, paused: $0.paused)
             })
         }, waiting: nil, onTab: { model.choose($0) }, onProfile: { model.show(.profile) },
         onRow: { g, r in if g < groups.count, r < groups[g].1.count { open(model, groups[g].1[r]) } },
-        empty: AnyView(SkyNote(L.s("tasks_empty")).padding(.top, 22)),
+        // the lab's EmptySky: the sky's own ink, in the middle of the page (phonemore.tasks, Empty)
+        empty: AnyView(EmptySky(L.s("tasks_empty"))),
         waitingGroup: w.waiting.isEmpty ? nil : 0,
         // the Mac's list on its way, nothing known yet: rows in the shape of tasks (never "Nothing yet" too early)
         loading: online && model.ui.macTasks == nil && model.ui.conversation == nil,
         // the Mac out of reach: the list is what the phone last heard, and says so (phonemore.tasks)
         note: model.ui.linkLost && !groups.isEmpty ? L.s("tasks_last_heard") : nil,
-        count: { L.s("progress", $0, $1) })
+        count: { L.s("progress", $0, $1) }, pausedWord: L.s("slip_paused"))
     }
 }
 
@@ -1029,18 +1030,16 @@ struct MacView: View {
             return L.s("mac_offline")
         }()
         let stopped = model.ui.status?.stopped == true
-        // FERB on the Mac is stopped: the row says so instead of offering to stop again. With the Mac in reach the phone
-        // lifts the stop itself, so the row says only that, beside Let FERB work again; out of reach it keeps the Mac's
-        // words (the lab's) and offers nothing (APP-1165)
-        let stoppedRow: (title: String, detail: String?)? = !stopped ? nil
-            : online ? (L.s("mac_stopped_row"), nil) : (L.s("mac_stopped_title"), L.s("mac_stopped_line"))
+        // FERB on the Mac is stopped: the row says so, quiet and grey, with nothing to press: the stop is lifted on the
+        // Mac (phonemore.mac, FERB stopped; APP-1192 over APP-1165's lift)
+        let stoppedRow: (title: String, detail: String?)? = stopped ? (L.s("mac_stopped_title"), L.s("mac_stopped_line")) : nil
         let note: String? = {
             // the phone's own words: the link's carry its raw reason in brackets (ORCH-789)
             if case .ownFallback = l?.relay { return L.s("mac_own_fallback") }
             if l?.macOlder == true { return L.s("mac_mac_older") }
             if l?.macNewer == true { return L.s("mac_mac_newer") }
-            // out of reach: what would bring it back ("Open FERB on the Mac"), never the link's raw reason (ORCH-789)
-            if !online { return l?.problem?.allow.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } }
+            // out of reach and not between tries: the lab's plain note, nothing to press (phonemore.mac, Can't be reached)
+            if !online && l?.phase != .connecting && l?.retryInS == nil { return L.s("mac_no_answer") }
             return nil
         }()
         MacPage(link: kind, macName: name, ownRelay: l?.ownRelayUrl.map(hostOf), settingsDetail: L.s("mac_settings_detail").replacingOccurrences(of: "%@", with: Words.bioName),
@@ -1057,12 +1056,7 @@ struct MacView: View {
                 noteAttention: note != nil && online,
                 relayRow: online && l?.path == .publicRelay ? (L.s("conn_shared"), L.s("mac_relay_row")) : nil,
                 unreachable: online ? nil : L.s("mac_stop_needs_mac"),
-                terminalOpening: model.ui.busy.contains("terminal"),
-                // out of reach and not dialling now: Try again dials at once, as the connection sheet's (APP-1165, PHN-752)
-                noteAction: !online && l?.phase != .connecting ? L.s("try_again") : nil, onNoteAction: { model.retryLink() },
-                // FERB stopped and the Mac in reach: Let FERB work again, signed, on his own press (APP-1165)
-                liftStop: stopped && online ? L.s("mac_lift_stop") : nil, onLiftStop: { model.liftStop() },
-                lifting: model.ui.busy.contains("lift-stop"))
+                terminalOpening: model.ui.busy.contains("terminal"))
     }
 }
 
@@ -1079,19 +1073,23 @@ extension MacView {
     }
 }
 
-/// FERB may use the Mac's screen until the owner is back (PHN-611): the line and "Ask me again", on FERB's dark card
-/// (the redesign's phonemore.mac.cards).
+/// FERB may use the Mac's screen until the owner is back (PHN-611): the line and "Ask me again" (the redesign's
+/// phonemore.mac.cards, Screen use).
 struct ScreenUseCard: View {
     @Bindable var model: AppModel
     var body: some View {
-        FerbCard(padding: 18) {
-            Text(L.s("screen_use_active")).phone(.strong, .white).frame(maxWidth: .infinity, alignment: .leading)
+        // the lab's white paper card: the line in strong black, a grey "Ask me again" that says "Saving" while it works
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L.s("screen_use_active")).phone(.strong, .black).frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.updatesFrequently)
-            VerbPill(L.s("screen_use_end"), look: .main, phase: model.ui.busy.contains("screen-use") ? .working(L.s("screen_use_end")) : .idle,
-                     action: { model.endScreenUse() })
+            PhonePill(L.s("screen_use_end"), look: .grey, phase: model.ui.busy.contains("screen-use") ? .working(L.s("screen_use_saving")) : .idle,
+                      height: 44) { model.endScreenUse() }
         }
-        .padding(.horizontal, 16).padding(.bottom, 12)
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PhoneTone.paper, in: PhoneRadius.shape(PhoneRadius.card))
+        .padding(.horizontal, 16).padding(.bottom, 8)
     }
 }
 

@@ -294,6 +294,7 @@ final class FakePhone: PhoneApi {
         }
         calls.append("files:\(path ?? "-"):\(signer != nil)")
         if let s = signer?.sign(payload: "files:\(path ?? "")") { signed.append(s) }
+        if let g = filesGate { await g.wait() }
         return folders[path ?? "~"].map { .ok($0) } ?? .failed(.NotFound(detail: "No such folder.", linkCode: nil))
     }
     func fetch(id: String, path: String, saveTo: String, offset: UInt64, signer: Signer?, listener: TransferListener) async -> Outcome<Fetched> {
@@ -338,7 +339,15 @@ final class FakePhone: PhoneApi {
         .failed(.NotFound(detail: "No such file.", linkCode: nil))
     }
     @ObservationIgnored var recent = RecentFiles(files: [], skipped: 0)
-    func recentFiles(limit: Int) async -> Outcome<RecentFiles> { calls.append("recent"); return .ok(recent) }
+    /// Hold a folder's, Recent's or a search's answer until the test lets it go (a page on its way).
+    @ObservationIgnored var filesGate: Latch?
+    @ObservationIgnored var recentGate: Latch?
+    @ObservationIgnored var searchGate: Latch?
+    func recentFiles(limit: Int) async -> Outcome<RecentFiles> {
+        calls.append("recent")
+        if let g = recentGate { await g.wait() }
+        return .ok(recent)
+    }
     @ObservationIgnored var things: [String: GivenThing] = [:]
     @ObservationIgnored var pictures: [String: Data] = [:]
     func givenThings(paths: [String]) async -> Outcome<[GivenThing]> {
@@ -355,6 +364,7 @@ final class FakePhone: PhoneApi {
             calls.append("search-more:\(query):\(after)")
             return moreFound.isEmpty ? .failed(.NotFound(detail: "No more.", linkCode: nil)) : .ok(moreFound.removeFirst())
         }
+        if let g = searchGate { await g.wait() }
         return .ok(found ?? FoundFiles(path: path ?? "~", query: query, files: [], looked: 0, skipped: 0, cut: false, incomplete: false,
                                        from: 0, next: nil))
     }

@@ -1219,7 +1219,9 @@ public final class AppModel {
             AppLog.i("chat entries ready \(Int(Date().timeIntervalSince(born) * 1000)) ms after the app started: \(rows.count) rows")
         }
         ui.chatWork = chatWork
+        // the home list keeps a failure's first line; the Tasks tab says it whole (PT-G1)
         ui.away = chatWork.earlier.filter { w in w.entry.map { !seen.contains($0) } ?? true }
+            .map { w in var w = w; w.detail = WorkModel.oneLine(w.detail); return w }
         ui.questions = questions
         ui.older = view?.older ?? .unknown
         ui.status = status
@@ -1274,7 +1276,7 @@ public final class AppModel {
     private func rebuildWork() {
         let waiting = waitingOf(ui.questions, ui.chatWork)
         if let mac = ui.macTasks {
-            ui.work = WorkModel.fromMac(mac, waiting: waiting, chat: ui.chatWork)
+            ui.work = WorkModel.fromMac(mac, waiting: waiting, chat: ui.chatWork, live: ui.running?.tasks ?? [])
         } else {
             var w = ui.chatWork
             w.waiting = waiting
@@ -2524,8 +2526,20 @@ public final class AppModel {
             case .failed(let e):
                 if case .NotSigned = e { return }
                 ui.files.problem = filesNote(e)
+                filesRetry = { [weak self] in _ = self?.fetchFolder() }
             }
         }
+    }
+
+    /// What the red problem box's Try again does (phonemore.files, Couldn't open): the same call once more.
+    @ObservationIgnored private var filesRetry: (() -> Void)?
+
+    /// Try again on a folder that couldn't be opened, read further or listed whole.
+    public func retryFiles() {
+        let again = filesRetry
+        filesRetry = nil
+        ui.files.problem = nil
+        again?()
     }
 
     /// A folder the owner picked in the system's folder picker: sent whole to the Mac.
@@ -2558,7 +2572,9 @@ public final class AppModel {
             ui.files.loading = nil
             switch r {
             case .ok(let f): ui.files.folder = f
-            case .failed(let e): ui.files.problem = filesNote(e)
+            case .failed(let e):
+                ui.files.problem = filesNote(e)
+                filesRetry = { [weak self] in _ = self?.openFolder(path, keyPlace: keyPlace) }
             }
         }
     }
@@ -2575,7 +2591,9 @@ public final class AppModel {
             case .ok(var page):
                 page.entries = now.entries + page.entries
                 ui.files.folder = page
-            case .failed(let e): ui.files.problem = filesNote(e)
+            case .failed(let e):
+                ui.files.problem = filesNote(e)
+                filesRetry = { [weak self] in _ = self?.folderMore() }
             }
         }
     }

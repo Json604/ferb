@@ -536,11 +536,15 @@ public struct TaskShortView: View {
     var stopped: Bool
     var words: StopWords
     var watchTitle: String
+    /// The open question's words while the task asks him (its sheet's title is then "FERB has a question").
+    var question: String?
     /// Stop asks first, in the sheet itself (phonemore.sheet.task): "Stop this task?" with Keep going beside it.
     @State private var asking: Bool
     public init(task: WorkTask, empty: String?, onWatch: (() -> Void)?, onStop: (() -> Void)?, shield: @escaping (AnyView) -> AnyView = { $0 },
                 stopping: Bool = false, stopped: Bool = false, asking: Bool = false, done: Int? = nil, total: Int? = nil,
-                count: @escaping (Int, Int) -> String = { "\($0) of \($1)" }, words: StopWords = StopWords(), watchTitle: String = "Watch live") {
+                count: @escaping (Int, Int) -> String = { "\($0) of \($1)" }, words: StopWords = StopWords(), watchTitle: String = "Watch live",
+                question: String? = nil) {
+        self.question = question
         self.task = task; self.empty = empty; self.onWatch = onWatch; self.onStop = onStop; self.shield = shield
         self.stopping = stopping; self.stopped = stopped; self.done = done; self.total = total; self.count = count
         self.words = words; self.watchTitle = watchTitle
@@ -553,23 +557,38 @@ public struct TaskShortView: View {
                 if let p = task.picture {
                     shield(AnyView(Image(uiImage: p).resizable().scaledToFit()))
                         .clipShape(PhoneRadius.shape(PhoneRadius.inner - 6)).padding(6)
+                        .opacity(stopped ? 0.5 : 1)
                 } else if let empty {
                     Text(empty).phone(.note, PhoneTone.onPaperDim).multilineTextAlignment(.center).padding(.horizontal, 24)
+                } else if !stopped {
+                    // before the first picture: a calm line and the spinner where the picture will be (phonemore.sheet.task)
+                    PaperLoader(words.firstPicture)
                 }
             }
             .aspectRatio(16 / 10, contentMode: .fit)
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 7) {
-                    Text(task.line).phone(task.waiting ? .note : .body, task.waiting ? PhoneTone.amberOnPaper : .black)
-                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                    if !task.waiting && !task.paused && !task.line.isEmpty { Spin(size: 12, color: .black) }
+                if stopped {
+                    Text(words.stoppedLine).phone(.body, .black)
+                    Text(words.stoppedNote).phone(.note, PhoneTone.onPaperDim).fixedSize(horizontal: false, vertical: true)
+                } else if stopping {
+                    HStack(spacing: 7) { Text(words.stoppingLine).phone(.body, .black); Spin(size: 12, color: .black) }
+                } else if task.waiting {
+                    // it asks him: the question in strong black, then where to answer it, in amber
+                    if let question, !question.isEmpty {
+                        Text(question).phone(.strong, .black).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text(words.waitingAnswer).phone(.note, PhoneTone.amberOnPaper).fixedSize(horizontal: false, vertical: true)
+                } else if !task.line.isEmpty {
+                    HStack(spacing: 7) {
+                        Text(task.line).phone(.body, .black).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        if !task.paused { Spin(size: 12, color: .black) }
+                    }
                 }
                 if let done, let total, total > 1 {
                     HStack(spacing: 10) {
-                        PhoneTrack(step: done + 1, of: total, ink: .black, running: task.paused || task.waiting ? PhoneTone.paperLine : PhoneTone.amber,
-                                   faint: PhoneTone.paperLine)
-                            .frame(width: 60)
-                        Text(count(done, total)).phone(.caption, PhoneTone.onPaperDim).monospacedDigit()
+                        PaperStepTrack(states: PaperStepTrack.states(done: done, total: total, stopped: stopped)).frame(width: 60)
+                        Text(stopped ? words.doneCount(done, total) : count(min(done + 1, total), total))
+                            .phone(.caption, PhoneTone.onPaperDim).monospacedDigit()
                     }
                 }
             }
@@ -607,9 +626,19 @@ public struct TaskShortView: View {
 /// slip_stopped, live_stop).
 public struct StopWords: Sendable {
     public var stop: String, ask: String, keep: String, yes: String, stopping: String, stopped: String
+    /// The short view's lines (phonemore.sheet.task): while it stops, once it stopped, before the first picture, while it
+    /// asks him, and the stopped count.
+    public var stoppingLine: String, stoppedLine: String, stoppedNote: String, firstPicture: String, waitingAnswer: String
+    public var doneCount: @Sendable (Int, Int) -> String
     public init(stop: String = "Stop", ask: String = "Stop this task? What FERB found so far stays in the chat.", keep: String = "Keep going",
-                yes: String = "Stop task", stopping: String = "Stopping", stopped: String = "Stopped") {
+                yes: String = "Stop task", stopping: String = "Stopping", stopped: String = "Stopped",
+                stoppingLine: String = "Stopping on your Mac", stoppedLine: String = "Stopped.",
+                stoppedNote: String = "What FERB found so far stays in the chat.", firstPicture: String = "Waiting for the first picture…",
+                waitingAnswer: String = "Waiting for your answer in the chat",
+                doneCount: @escaping @Sendable (Int, Int) -> String = { "\($0) of \($1) done" }) {
         self.stop = stop; self.ask = ask; self.keep = keep; self.yes = yes; self.stopping = stopping; self.stopped = stopped
+        self.stoppingLine = stoppingLine; self.stoppedLine = stoppedLine; self.stoppedNote = stoppedNote; self.firstPicture = firstPicture
+        self.waitingAnswer = waitingAnswer; self.doneCount = doneCount
     }
 }
 

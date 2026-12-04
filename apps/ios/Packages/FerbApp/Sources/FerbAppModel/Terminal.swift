@@ -118,6 +118,8 @@ public final class TerminalModel {
     public private(set) var reconnecting = false
     /// The prompt and `pty.open` are under way.
     public private(set) var opening = false
+    /// A change of the fit is on its way to the Mac: the fit's words go grey until it answers (phonemore.terminal.session).
+    public private(set) var fitting = false
     /// The paired Mac's FERB has no terminals (`mac_link_older`): Terminal is hidden until the link connects again.
     public private(set) var unsupported = false
     /// The banner's ×: the unwrapped terminals put away, by tty (kept only while they are still there).
@@ -607,7 +609,9 @@ public final class TerminalModel {
     public func cycleFit() -> Task<Void, Never>? {
         guard case .terminal(let id) = screen, let s = session else { return nil }
         let next = s.fit.next
+        fitting = true
         return Task {
+            defer { fitting = false }
             switch await api.terminalFit(id: id, fit: next) {
             case .ok(let changed):
                 guard screen == .terminal(changed.id) else { return }
