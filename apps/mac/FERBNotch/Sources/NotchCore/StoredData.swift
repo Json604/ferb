@@ -96,7 +96,7 @@ public struct StoredAction: Equatable {
         self.id = id
     }
 
-    public var title: String { kind == "forget" ? "Forget this memory…" : "Delete this turn…" }
+    public var title: String { kind == "forget" ? "Forget This Memory…" : "Delete This Turn…" }
 }
 
 /// A row in a page or opened in full: its cells, the cut ones' full lengths, and what can be done to it.
@@ -149,6 +149,28 @@ public struct StoredPage: Equatable {
     /// The few cells a list line shows: the first text-like ones.
     public func summary(_ row: StoredRow) -> String {
         row.cells.prefix(4).map(\.short).joined(separator: "  ·  ")
+    }
+
+    /// What the row says (window.storeddata: A table, ST-G51): its longest text cell that isn't a time or a structure;
+    /// the summary when it has none.
+    public func title(_ row: StoredRow) -> String {
+        let texts = row.cells.compactMap(\.text).filter { StoredData.time($0) == nil && !StoredData.structured($0) }
+        guard let longest = texts.max(by: { $0.count < $1.count }), !longest.isEmpty else { return summary(row) }
+        return longest.replacingOccurrences(of: "\n", with: " ")
+    }
+
+    /// Under it: the row's id, who or what kind (a role, kind, status or label column), and when,
+    /// "1204 · owner · 3 Dec, 09:05".
+    public func line(_ row: StoredRow) -> String {
+        let texts = row.cells.compactMap(\.text)
+        let when = texts.lazy.compactMap { StoredData.time($0) }.first
+        let who = ["role", "author", "who", "kind", "status", "label"].lazy.compactMap { name -> String? in
+            guard let index = columns.firstIndex(of: name), index < row.cells.count,
+                  let text = row.cells[index].text, !text.isEmpty, text.count <= 24 else { return nil }
+            return text
+        }.first
+        let at = when.map { StoredData.shortWhen.string(from: $0) }
+        return [row.rowid.map(String.init), who, at].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -312,6 +334,32 @@ public struct StoredDeletion: Equatable {
 }
 
 public enum StoredData {
+    /// "3 Dec, 09:05".
+    static let shortWhen: DateFormatter = {
+        let format = DateFormatter()
+        format.dateFormat = "d MMM, HH:mm"
+        return format
+    }()
+
+    /// A cell that is a moment: ISO 8601 or "2026-12-03 09:05:12".
+    static func time(_ text: String) -> Date? {
+        guard text.count >= 16, text.count <= 35, text.first?.isNumber == true else { return nil }
+        let iso = ISO8601DateFormatter()
+        if let date = iso.date(from: text) { return date }
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = iso.date(from: text) { return date }
+        let plain = DateFormatter()
+        plain.locale = Locale(identifier: "en_US_POSIX")
+        plain.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return plain.date(from: String(text.prefix(19)))
+    }
+
+    /// A cell that holds a structure (JSON), not words.
+    static func structured(_ text: String) -> Bool {
+        let first = text.trimmingCharacters(in: .whitespaces).first
+        return first == "{" || first == "["
+    }
+
     /// The line a fresh conversation leaves in the chat (STORE-427), the same words the engine's entry carries.
     public static let freshMarker = "New conversation: FERB doesn't read the messages above."
     static func int(_ value: Any?) -> Int? {

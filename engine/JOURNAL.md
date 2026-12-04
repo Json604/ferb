@@ -20479,3 +20479,17 @@ the fake Mac with invented data; ferb-mobile-ffi's tests unchanged and passing.
 measured over the relay. Not here: `used_memory` and `memory.list {said}` (e1's journal 371 landed while this was built: the next part), and because e1 didn't build them: a carry-on call, `part` on cards, the
 worker's things, Put it back; nor e2's `link.read`, `pictures.get`, `FileEntry.children`, the `given` list, the
 question's topic.
+
+## 2026-12-04 · 373 · The phones read the memories a request had in hand (APP-1192, PHN-874)
+
+**Why.** e1's journal 371 (ORCH-814) puts a `used_memory` card in a result's cards; the lab draws it under the answer
+("Because you said …", change or forget in place).
+
+- `ResultCard.items: Vec<UsedMemory {id, words, origin, kept_at}>` (skip-serialised: the transcript golden is
+  unchanged); `used_memory` joins `CARD_TYPES` (as entries.rs keeps it); a card with no readable item is not drawn;
+  `AnswerShown.below` carries it. Change and forget in place are journal 372's `edit_memory` and `forget_memory`.
+- Not carried: `memory.list {said: true}` (MEM-492): the phones have no Memory page call yet, so nothing reads it.
+
+**Tests.** ferb-mobile `remote.rs` (a request read whole now carries the card; an item without words is left out).
+
+**Unverified.** No phone app reads it yet; not against a real Mac.
