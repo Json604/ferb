@@ -80,7 +80,7 @@ val LocalSkyInk = androidx.compose.runtime.staticCompositionLocalOf { SkyInk.WHI
 
 /**
  * A press that sinks (DESIGN.md: "Touch-down sinks"): scale 0.97 and 85 % the moment a finger lands, even inside a
- * scrolling list (PairIt's GlassUI.pressFeedback; Compose's own press waits out a tap timeout there), on PairIt's
+ * scrolling list (PairIt's GlassUI.pressFeedback; Compose's own press waits out a tap timeout there), on the redesign's
  * springs (Motion.pressDown, Motion.pressUp); a scroll that takes the touch lets it rise again. Nothing is consumed:
  * the click, scrolling and TalkBack are Compose's. With motion reduced it only dims. Small targets keep their drawn
  * size; Compose widens their touch area to the 48 dp minimum by itself.

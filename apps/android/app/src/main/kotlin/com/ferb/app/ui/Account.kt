@@ -35,37 +35,68 @@ import com.ferb.design.screens.MacFirstWords
 import com.ferb.design.screens.PhoneInsets
 import com.ferb.design.screens.SignInPage
 import com.ferb.design.screens.SignInWords
+import com.ferb.design.screens.PaperLineKind
+import com.ferb.design.components.ActionPhase
+import androidx.compose.ui.platform.LocalContext
 
-/** The sign-in page (kb PHN-827): after the lock, before anything else, while signed out of FERB's account. */
+/**
+ * The sign-in page (kb PHN-827): after the lock, before anything else, while signed out of FERB's account. The button
+ * pressed carries the sign-in's progress (the redesign's phone.signin); [signedIn]: held a moment after it finished,
+ * the Google button's tick and the line naming the account.
+ */
 @Composable
-internal fun SignIn(vm: FerbViewModel, ui: UiState, insets: PhoneInsets) {
+internal fun SignIn(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, signedIn: Boolean = false) {
     val a = ui.account
     val waiting = a.step != SignInStep.IDLE || "signin" in ui.busy
+    val done = ActionPhase.Done(stringResource(R.string.signin_done))
     SignInPage(
         SignInWords(stringResource(R.string.signin_title), stringResource(R.string.signin_text), stringResource(R.string.signin_google),
             stringResource(R.string.signin_apple), stringResource(R.string.signin_footnote)),
         insets,
-        line = a.note?.let { noteText(it) },
-        finishing = if (waiting) stringResource(R.string.signin_finishing) else null,
+        line = when {
+            signedIn -> a.account?.email?.let { stringResource(R.string.signin_signed_in_as, it) }
+            else -> a.note?.let { noteText(it) }
+        },
+        lineKind = when {
+            signedIn -> PaperLineKind.DONE
+            a.note?.res in SIGN_IN_PROBLEMS -> PaperLineKind.PROBLEM
+            else -> PaperLineKind.INFO
+        },
+        google = when {
+            signedIn && a.provider != Provider.APPLE -> done
+            waiting && a.provider != Provider.APPLE -> ActionPhase.Working(stringResource(R.string.signin_finishing_browser))
+            else -> ActionPhase.Idle
+        },
+        apple = when {
+            signedIn && a.provider == Provider.APPLE -> done
+            waiting && a.provider == Provider.APPLE -> ActionPhase.Working(stringResource(R.string.signin_finishing_apple))
+            else -> ActionPhase.Idle
+        },
         onGoogle = { vm.signIn(Provider.GOOGLE) },
         onApple = { vm.signIn(Provider.APPLE) },
     )
 }
 
+/** The sign-in lines that say something went wrong (red on the faint wash); the rest are notices in grey. */
+private val SIGN_IN_PROBLEMS = setOf(R.string.signin_failed, R.string.signin_unreachable, R.string.signin_not_answering,
+    R.string.signin_slow_down, R.string.signin_no_email, R.string.signin_account_conflict)
+
 /**
- * Signed in, no Mac paired yet (kb PHN-841): FERB runs on the Mac, its download address; then pair. "Use another
- * account" signs out at once, nothing being paired to lose (owner kb PHN-842), with its pending state.
+ * Signed in, no Mac paired yet (kb PHN-841): FERB runs on the Mac, its address opens the site; then pair. "Use another
+ * account" signs out at once, nothing being paired to lose (owner kb PHN-842), as "Signing out" with its spinner.
  */
 @Composable
 internal fun MacFirst(vm: FerbViewModel, ui: UiState, insets: PhoneInsets) {
     val email = ui.account.account?.email.orEmpty()
+    val context = LocalContext.current
+    val url = stringResource(R.string.mac_app_url)
     MacFirstPage(
         MacFirstWords(stringResource(R.string.macfirst_title), stringResource(R.string.macfirst_text, email), stringResource(R.string.macfirst_site),
             stringResource(R.string.macfirst_pair), stringResource(R.string.signin_signed_in_as, email), stringResource(R.string.account_other)),
         insets,
-        signingOut = if (ui.signingOut) stringResource(R.string.account_signing_out) else null,
+        signingOut = if (ui.signingOut) stringResource(R.string.account_signing_out_short) else null,
         onPair = { vm.pairNow(true) },
-        onAccount = { vm.show(Sheet.Account) },
+        onSite = { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) },
         onOther = { vm.signOut() },
     )
 }

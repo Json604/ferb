@@ -33,12 +33,12 @@ import com.ferb.design.Phone
 import com.ferb.design.Radius
 import com.ferb.design.Space
 import com.ferb.design.Tone
-import com.ferb.design.components.AppleLogo
+import com.ferb.design.components.AppleMark
 import com.ferb.design.components.Card
 import com.ferb.design.components.CardRow
 import com.ferb.design.components.CloseButton
 import com.ferb.design.components.FerbSurface
-import com.ferb.design.components.GoogleG
+import com.ferb.design.components.GoogleMark
 import com.ferb.design.components.SignInButton
 import com.ferb.design.components.SignInProvider
 import com.ferb.design.components.Divide
@@ -152,15 +152,15 @@ fun ShowSignInButtons() = Column(Modifier.background(Ink.white).padding(16.dp).w
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(176.dp).background(Color(0xFF131314), RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) { GoogleG(80.dp) }
-        Box(Modifier.size(176.dp).background(Color.White, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) { GoogleG(80.dp) }
+        Box(Modifier.size(176.dp).background(Color(0xFF131314), RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) { GoogleMark(Color.White) }
+        Box(Modifier.size(176.dp).background(Color.White, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) { GoogleMark(Color.Black) }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(176.dp).background(Color(0xFF131314), RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
-            AppleLogo(76.dp, Color.White)
+            AppleMark(Color.White, Modifier.size(76.dp))
         }
         Box(Modifier.size(176.dp).background(Color.White, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
-            AppleLogo(76.dp, Color.Black)
+            AppleMark(Color.Black, Modifier.size(76.dp))
         }
     }
 }
