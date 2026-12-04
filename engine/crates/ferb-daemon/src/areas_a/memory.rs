@@ -895,6 +895,73 @@ pub fn item_dict(
     Ok(row)
 }
 
+/// decision: MEM-492 — `said`: the owner's chat message a memory was kept from, as the journal keeps it (its text and
+/// time), with `kept`, the memory's own words, when they are his and found in it. `None` for a memory that came from
+/// anything else. Nothing new is stored.
+pub fn said_of(st: &State, it: &Item) -> ferb_learning::Result<Option<Value>> {
+    let from: Vec<String> = it
+        .source_ids
+        .iter()
+        .filter_map(|s| s.strip_prefix("journal:").map(str::to_owned))
+        .collect();
+    let message = st
+        .journal
+        .by_ids(&from)?
+        .into_iter()
+        .find(|e| e.kind == "chat.message");
+    let Some(entry) = message else {
+        return Ok(None);
+    };
+    let text = st.redact_text(entry.data.get("text").and_then(Value::as_str).unwrap_or(""));
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    let mut said = json!({"text": text, "at": entry.at});
+    if it.origin == "owner_stated" && !it.content.is_empty() && text.contains(&it.content) {
+        said["kept"] = json!(st.redact_text(&it.content));
+    }
+    Ok(Some(said))
+}
+
+/// decision: MEM-492 — `used`, by memory id: the newest listed request whose result's `used_memory` card (ORCH-814)
+/// names the memory: `{task_id, name, at}`. One read of the results that have cards; a temporary chat's never.
+pub fn last_used(st: &State) -> ferb_learning::Result<std::collections::HashMap<String, Value>> {
+    let rows = st.store.query(
+        &format!(
+            "SELECT c.task_id AS id, c.cards_json AS cards, r.at AS at, r.goal AS goal, \
+             COALESCE(NULLIF(n.name, ''), json_extract(x.spec_json, '$.name'), '') AS name \
+             FROM task_result_cards c JOIN task_results r ON r.task_id = c.task_id \
+             JOIN tasks t ON t.id = c.task_id LEFT JOIN task_context x ON x.task_id = c.task_id \
+             LEFT JOIN task_result_names n ON n.task_id = c.task_id \
+             WHERE c.cards_json LIKE '%\"used_memory\"%' AND t.parent_id IS NULL \
+             AND COALESCE(t.request_id, '') NOT LIKE '{}%' ORDER BY r.at DESC, r.rowid DESC",
+            ferb_core::temporary::REQUEST_PREFIX
+        ),
+        Vec::new(),
+    )?;
+    let mut out: std::collections::HashMap<String, Value> = std::collections::HashMap::new();
+    for r in rows {
+        let cards: Value = serde_json::from_str(&r.s("cards")).unwrap_or(Value::Null);
+        let name = r.opt("name").filter(|n| !n.is_empty());
+        let shown = st.redact_text(&ferb_orchestrator::names::shown_name(
+            name.as_deref(),
+            &r.opt("goal").unwrap_or_default(),
+        ));
+        let row = json!({"task_id": r.s("id"), "name": shown, "at": r.s("at")});
+        for card in cards.as_array().into_iter().flatten() {
+            if card.get("type").and_then(Value::as_str) != Some("used_memory") {
+                continue;
+            }
+            for item in card["items"].as_array().into_iter().flatten() {
+                if let Some(id) = item.get("id").and_then(Value::as_str) {
+                    out.entry(id.to_string()).or_insert_with(|| row.clone());
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 // ---------- the handlers ----------
 
 pub(crate) fn handlers() -> Vec<(&'static str, Handler)> {
@@ -1157,14 +1224,30 @@ async fn memory_list(st: Rc<State>, params: Params) -> HandlerResult {
                 }
         })
         .collect();
+    // decision: MEM-492 — FERB.app's Memory page asks where each memory came from and when it was last in hand
+    let said = truthy(&params, "said");
+    let used = if said {
+        le(last_used(&st))?
+    } else {
+        std::collections::HashMap::new()
+    };
     let mut out = Vec::new();
     for it in items {
-        out.push(le(item_dict(
+        let mut row = le(item_dict(
             &st,
             it,
             false,
             Some(where_.get(&it.id).cloned().unwrap_or_default()),
-        ))?);
+        ))?;
+        if said {
+            if let Some(words) = le(said_of(&st, it))? {
+                row["said"] = words;
+            }
+            if let Some(u) = used.get(&it.id) {
+                row["used"] = u.clone();
+            }
+        }
+        out.push(row);
     }
     ok(json!({"items": out}))
 }

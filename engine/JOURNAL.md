@@ -20414,3 +20414,34 @@ worker wrote to `~/.zshrc`), and a note card's `kept` in `remember_then_forget`,
 `named_diffs::app_1192_cards`, which adds exactly those members to exactly those cards of the goldens
 (`chat-entries/scenarios.json`, `engine_*.json`) before they are compared. The golden files are unchanged: FERB.app's
 and the phones' tests read them, and a card without the new members is what an older build sent.
+
+## 2026-12-04 · 371 · The memories a request had in hand, and where a memory came from (APP-1192; ORCH-814, MEM-492)
+
+Second engine piece for APP-1192 (agent e1). The lab shows, under an answer, the memory it used ("Because you said …",
+to change or forget in place), and on the Memory page each memory inside his own sentence with when FERB last used it.
+No model is called, nothing a model receives changes, no new method, table or migration.
+
+- **The `used_memory` card (ORCH-814).** `flow/card_facts.rs used_memory` reads, at a task's end, the tree's
+  `context.exposure` spans whose `reference` is `memory.read item_id=<id>` (the block ferb-daemon `candidates.rs` makes
+  for a memory that matched; `worker_memory` gives them to every worker run), then the worker's own finished
+  `memory.read` calls by id. Each id once, only an item still `active` with no `valid_to`, at most 5; `card_facts`
+  appends `{"type": "used_memory", "items": [{id, words, origin, kept_at}]}` to the result's cards (`words` through
+  the redactor). `entries.rs CARD_TYPES` keeps the card. `cards::tree_args` is public for it.
+- **`memory.list {said: true}` (MEM-492).** A row adds `said {text, at, kept?}`: the journal's `chat.message` entry
+  among the item's sources (`memory_sources` kind journal), its text redacted, and `kept` = the item's content when
+  its origin is `owner_stated` and the text contains it. And `used {task_id, name, at}`: one read of
+  `task_result_cards` rows holding a `used_memory` card, newest result first, root tasks only, never a temporary
+  chat's (`last_used`). Without `said` the reply is byte for byte as before.
+
+**Why not `task_memory_refs`.** Migration 0039's table was made for this, but cleanup empties it whole
+(`ferb-store cleanup.rs EMPTIED`, "no longer written or read"): Python stopped using it on purpose. The spans hold
+the fact while the trace lives, and the card stored with the result holds it after.
+
+**Tests.** `ferb-supervisor tests/request_trail.rs` (the ids from the spans and the calls, the retracted and ended
+ones left out, another tree's not counted), `ferb-daemon tests/a_memory_said.rs`. **Unverified.** Nothing live. The
+card through a real run's end is not tested (the reader is; `card_facts` compiles it in). It means "FERB put this in
+front of the request's workers", not that the model leaned on it: the contract says so. A reply FERB gave without
+starting a task has no card (the planner's own exposures stay on the turn). `kept` is the memory's content, which the
+save may have widened to a whole clause of his message. `used` reads every stored result that has such a card on
+each `memory.list {said: true}` (one scan of `task_result_cards` per opening of the Memory page; grows with the
+results kept; not measured). A result from before this build has no card, so its memories show no `used`.
