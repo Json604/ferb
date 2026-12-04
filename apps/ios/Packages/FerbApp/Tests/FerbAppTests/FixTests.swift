@@ -417,27 +417,49 @@ final class FixTests: XCTestCase {
         XCTAssertEqual(notice.buttons.map(\.choice), [NotificationButton.lockMac])
     }
 
-    /// A result's Undo is the Mac's (e3 §12a, ORCH-825): it asks Face ID first and nothing is sent when he cancels; the
-    /// card then shows the Mac's words and Put it back brings it back; a press on a stale card answers where it stands
-    /// now; a real failure says the Mac's sentence and the card keeps its state.
-    // decision: APP-1192, PHN-112
+    /// A result's Undo is the Mac's (e3 §12a, ORCH-825), signed only where the library says (e3 §13a): a reminder's or a
+    /// timer's goes at once with no prompt; a schedule's or a memory's asks Face ID first and nothing is sent when he
+    /// cancels. The card then shows the Mac's words and Put it back brings it back; a press on a stale card answers where
+    /// it stands now; a real failure says the Mac's sentence and the card keeps its state.
+    // decision: APP-1192, PHN-112, PHN-892
     func testUndoAndPutBackAreTheMacsAndAskFirst() async {
         let vm = rig.model()
-        let t = UndoTarget("u-reminder-rem-1")
+        let t = UndoTarget("u-timer-rem-1")
+        XCTAssertFalse(t.signed, "the library's fact: a reminder's Undo is not signed")
         XCTAssertEqual(vm.undoState(t).state, "can", "the card's own state until the Mac answers")
 
         prompts.cancel = true
         await vm.undo(t).value
-        XCTAssertEqual(phone.signed.count, 0, "the prompt closed: nothing sent")
-        XCTAssertEqual(vm.undoState(t).state, "can")
-        prompts.cancel = false
-        await vm.undo(t).value
-        XCTAssertEqual(prompts.whys.last, .yes)
-        XCTAssertEqual(vm.undoState(t).state, "undone")
+        XCTAssertEqual(prompts.shown, 0, "a reminder's Undo asks nothing")
+        XCTAssertEqual(phone.signed.count, 0)
+        XCTAssertEqual(vm.undoState(t).state, "undone", "it went at once")
         XCTAssertEqual(vm.undoState(t).words, "Removed", "the Mac's words, none of the phone's")
         await vm.undo(t, back: true).value
-        XCTAssertTrue(phone.calls.contains("putBack:u-reminder-rem-1"))
+        XCTAssertTrue(phone.calls.contains("putBack:u-timer-rem-1"))
         XCTAssertEqual(vm.undoState(t).state, "can")
+        let timer = UndoTarget("u-timer-tea-1")
+        await vm.undo(timer).value
+        XCTAssertEqual(vm.undoState(timer).state, "undone")
+        XCTAssertEqual(prompts.shown, 0, "nor a timer's")
+        prompts.cancel = false
+
+        for id in ["u-schedule-sch-1", "u-memory-m-1"] {
+            let s = UndoTarget(id)
+            XCTAssertTrue(s.signed, id)
+            prompts.cancel = true
+            await vm.undo(s).value
+            XCTAssertFalse(phone.calls.contains("undo:" + id), "\(id): the prompt closed: nothing sent")
+            XCTAssertEqual(vm.undoState(s).state, "can")
+            prompts.cancel = false
+            let before = prompts.shown
+            await vm.undo(s).value
+            XCTAssertEqual(prompts.shown, before + 1, "\(id): Face ID first")
+            XCTAssertEqual(prompts.whys.last, .yes)
+            XCTAssertEqual(vm.undoState(s).state, "undone")
+            await vm.undo(s, back: true).value
+            XCTAssertEqual(prompts.shown, before + 2, "\(id): Put it back asks too")
+            XCTAssertEqual(vm.undoState(s).state, "can")
+        }
 
         let stale = UndoTarget("u-files-t1")
         phone.undoNow["u-files-t1"] = UndoState(id: "u-files-t1", state: "gone", words: nil, why: "You’ve changed 1 of these files since.")

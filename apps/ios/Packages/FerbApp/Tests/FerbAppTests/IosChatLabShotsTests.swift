@@ -23,13 +23,14 @@ final class IosChatLabShotsTests: XCTestCase {
 
     override func tearDown() async throws { rig.tearDown() }
 
-    private func write<V: View>(_ name: String, hour: Double = 12.5, @ViewBuilder _ view: () -> V) {
+    private func write<V: View>(_ name: String, hour: Double = 12.5, width: CGFloat = PhoneInsets.labSize.width, @ViewBuilder _ view: () -> V) {
         guard let folder else { return }
+        let size = CGSize(width: width, height: PhoneInsets.labSize.height)
         let content = PhoneScreen(moment: .lab(hour), glide: false) { view() }
-            .frame(width: PhoneInsets.labSize.width, height: PhoneInsets.labSize.height).stillMotion()
+            .frame(width: size.width, height: size.height).stillMotion()
             .environment(\.colorScheme, .light)
         let renderer = ImageRenderer(content: AnyView(content))
-        renderer.proposedSize = ProposedViewSize(PhoneInsets.labSize)
+        renderer.proposedSize = ProposedViewSize(size)
         renderer.scale = 2
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         if let data = renderer.uiImage?.pngData() { try? data.write(to: folder.appendingPathComponent(name + ".png")) }
@@ -602,25 +603,32 @@ final class IosChatLabShotsTests: XCTestCase {
         // the Mac's Undo under a result (e3 §12a), after it (the Mac's words with Put it back), and once it can't go back
         let um = rig.model()
         let callSam = ResultShown.reminder(timer: false, title: "Call Sam", words: nil, due: "Today at 6:00 PM", repeats: false, countdown: nil, at: sixPM)
-        func undoable(_ t: UndoTarget, _ ask: String = "Remind me to call Sam at 6.", _ card: ResultShown? = nil) -> some View {
+        func undoable(_ t: UndoTarget, _ ask: String = "Remind me to call Sam at 6.", _ card: ResultShown? = nil, title: String = "A reminder") -> some View {
             chat {
                 OwnerBubble(ask)
-                RequestSamples.slip("A reminder", .done, outcome: AnyView(
+                RequestSamples.slip(title, .done, outcome: AnyView(
                     UndoableCard(model: um, card: card ?? callSam, target: t).environment(\.inSlip, true).environment(\.onFerb, true)))
             }
             .environment(\.cardClock, sixPM.addingTimeInterval(-3600 * 3))
         }
-        let rem = UndoTarget("u-reminder-rem-1")
+        let rem = UndoTarget("u-timer-rem-1")
         write("re.phone.results--a-reminder-with-undo") { undoable(rem) }
         await um.undo(rem).value
         write("re.phone.results--a-reminder-undone") { undoable(rem) }
-        let wentOff = UndoTarget("u-reminder-rem-2")
+        let wentOff = UndoTarget("u-timer-rem-2")
         rig.phone.undoNow[wentOff.id] = UndoState(id: wentOff.id, state: "gone", words: nil, why: "Nothing to take back: it has gone off.")
         await um.askUndos([wentOff.id])?.value
         write("re.phone.results--a-reminder-no-longer-possible") {
             undoable(wentOff, "Remind me to call Maya about Thursday at 6:30.",
                      .reminder(timer: false, title: "Call Maya about Thursday", words: nil, due: "Today at 6:30 PM", repeats: false, countdown: nil,
                                at: sixPM.addingTimeInterval(1800)))
+        }
+        // a schedule's Undo stays signed (e3 §13a, PHN-892): Face ID's mark on it, where a reminder's has none
+        write("re.phone.results--an-event,-changed-with-undo") {
+            undoable(UndoTarget("u-schedule-sch-1"), "Move parents\u{2019} evening to 6.",
+                     .event(meta: "Schedule changed", symbol: "calendar", what: "Parents\u{2019} evening", day: "Thursday", time: "6:00 PM", repeats: false,
+                            rule: nil, changes: ["Was: Thursday at 5:40 PM", "Now: Thursday at 6:00 PM"], countdown: nil, at: thu),
+                     title: "Parents\u{2019} evening")
         }
         write("re.phone.results--a-timer") {
             result("Set a tea timer for 4 minutes.", "Tea timer", .event(meta: "Timer set", symbol: "timer", what: "Tea", day: nil, time: nil, repeats: false,
@@ -669,6 +677,10 @@ final class IosChatLabShotsTests: XCTestCase {
                                          picks: ["Arc Desk"])
         XCTAssertTrue(compared.0.isEmpty, "the table leaves the words")
         write("re.thing.answers--a-comparison") {
+            result("Compare three standing desks under $650 for me.", "Three standing desks", compared.1[0])
+        }
+        // the narrowest iPhone the app runs on (375 pt): each cell still reads whole
+        write("re.thing.answers--a-comparison-375", width: 375) {
             result("Compare three standing desks under $650 for me.", "Three standing desks", compared.1[0])
         }
         write("re.thing.answers--a-list") {

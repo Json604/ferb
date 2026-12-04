@@ -82,15 +82,22 @@ public struct KeptMark: Equatable, Sendable {
 
 /// A result's Undo as the Mac made it (e3 §12a, ORCH-825, PHN-890): the card's `undo`, only where FERB can take it back
 /// whole. `state` is the one it had when the outcome was made; where it stands now is the Mac's `undos` answer.
+/// `signed`: the library's fact (e3 §13a, PHN-892) whether Undo and Put it back need his Face ID / fingerprint; the app
+/// never decides it.
 public struct UndoTarget: Hashable, Sendable {
     public let id: String
     public let state: String
+    public let signed: Bool
 
-    public init(_ id: String, state: String = "can") { self.id = id; self.state = state }
+    public init(_ id: String, state: String = "can", signed: Bool? = nil) {
+        self.id = id
+        self.state = state
+        self.signed = signed ?? undoNeedsSignature(id: id)
+    }
 
     public static func of(_ c: ResultCard) -> UndoTarget? {
         guard let u = c.undo, !u.id.isEmpty else { return nil }
-        return UndoTarget(u.id, state: u.state)
+        return UndoTarget(u.id, state: u.state, signed: u.signed)
     }
 }
 

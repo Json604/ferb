@@ -2418,13 +2418,16 @@ public final class AppModel {
         }
     }
 
-    /// Undo on a result, or Put it back after one (e3 §12a; sensitive, signed: Face ID / Touch ID first, PHN-112). The
-    /// Mac answers the state now, also for a stale card; a real failure shows the Mac's own sentence and the card keeps
-    /// the state it had.
+    /// Undo on a result, or Put it back after one (e3 §12a). Signed (Face ID / Touch ID first, PHN-112) only where the
+    /// library says so (`t.signed`, e3 §13a, PHN-892); a reminder's or timer's goes at once, with only the unlock window.
+    /// The Mac answers the state now, also for a stale card; a real failure shows the Mac's own sentence and the card
+    /// keeps the state it had.
     @discardableResult
     public func undo(_ t: UndoTarget, back: Bool = false) -> Task<Void, Never> {
         busy("undo:" + t.id, tap: true) { [self] in
-            guard let signer = await freshSigner(.yes) else { return }
+            // unsigned: the library never asks the signer, so none is made (no prompt, no key registration)
+            let fresh: Signer? = t.signed ? await freshSigner(.yes) : Declined()
+            guard let signer = fresh else { return }
             let r = await unlocker.run { back ? await api.putBack(id: t.id, signer: signer) : await api.undo(id: t.id, signer: signer) }
             switch r {
             case .ok(let st): undoNow[t.id] = UndoState(id: t.id, state: st.state, words: st.words, why: st.why)

@@ -1500,7 +1500,7 @@ struct WorkRowFor: View {
 }
 
 /// A result with the Mac's Undo (re.phone.results, e3 §12a, ORCH-825): the thing with Undo under it while it can go
-/// back (the lab's `Verbs`, quiet; Face ID's mark: Undo is signed); once undone, the Mac's words in its place with Put it
+/// back (the lab's `Verbs`, quiet; Face ID's mark only where Undo is signed, the library's `signed`, e3 §13a); once undone, the Mac's words in its place with Put it
 /// back (the lab's slip `undone`: the sentence, then the verb); when it can no longer go back, the Mac's line under the
 /// thing and no verb (the Mac lab's re.thing.undo "No longer possible"), or nothing. Where it stands is asked as it is
 /// drawn. No `target`: the thing alone, as before.
@@ -1516,14 +1516,14 @@ struct UndoableCard: View {
                 if st.state == "undone" {
                     VStack(alignment: .leading, spacing: 14) {
                         if let words = st.words { Text(words).phone(.body, .white).fixedSize(horizontal: false, vertical: true) }
-                        verb(L.s("undo_put_back"), look: .main, working: working) { model.undo(t, back: true) }
+                        verb(L.s("undo_put_back"), signed: t.signed, look: .main, working: working) { model.undo(t, back: true) }
                     }
                     .transition(.arrive)
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
                         ResultCardView(card)
                         if st.state == "can" {
-                            verb(L.s("undo"), look: .quiet, working: working) { model.undo(t) }
+                            verb(L.s("undo"), signed: t.signed, look: .quiet, working: working) { model.undo(t) }
                         } else if let why = st.why {
                             Text(why).phone(.note, PhoneTone.onFerbDim).fixedSize(horizontal: false, vertical: true)
                         }
@@ -1538,9 +1538,9 @@ struct UndoableCard: View {
         }
     }
 
-    private func verb(_ words: String, look: VerbLook, working: Bool, _ action: @escaping () -> Void) -> some View {
+    private func verb(_ words: String, signed: Bool, look: VerbLook, working: Bool, _ action: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
-            VerbPill(words, symbol: Words.bioSymbol, look: look, phase: working ? .working(words) : .idle, action: action)
+            VerbPill(words, symbol: signed ? Words.bioSymbol : nil, look: look, phase: working ? .working(words) : .idle, action: action)
             Spacer(minLength: 0)
         }
     }
@@ -1561,7 +1561,7 @@ struct KeptCapsule: View {
         } else {
             let can = st?.state == "can" && !(kept.undo.map { model.ui.busy.contains("undo:" + $0.id) } ?? false)
             StatusCapsule(kept.note.map { L.s("kept_words", $0) } ?? L.s("kept_next_time"),
-                          action: can ? L.s("undo") : nil, actionSymbol: can ? Words.bioSymbol : nil,
+                          action: can ? L.s("undo") : nil, actionSymbol: can && kept.undo?.signed == true ? Words.bioSymbol : nil,
                           onAction: can ? { if let t = kept.undo { model.undo(t) } } : nil)
                 .accessibilityIdentifier("undo:" + (kept.undo?.id ?? ""))
                 .task(id: kept.undo?.id) { if let t = kept.undo { model.askUndos([t.id]) } }

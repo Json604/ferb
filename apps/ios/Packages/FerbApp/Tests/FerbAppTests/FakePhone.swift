@@ -444,12 +444,15 @@ final class FakePhone: PhoneApi {
     }
     func undo(id: String, signer: Signer) async -> Outcome<UndoState> { await undoing(id, signer, back: false) }
     func putBack(id: String, signer: Signer) async -> Outcome<UndoState> { await undoing(id, signer, back: true) }
+    /// As the library does (e3 §13a, PHN-892): the signer is asked only where the Mac's table needs a signature.
     private func undoing(_ id: String, _ signer: Signer, back: Bool) async -> Outcome<UndoState> {
-        calls.append((back ? "putBack:" : "undo:") + id)
-        guard let sig = signer.sign(payload: back ? "results.put_back" : "results.undo") else {
-            return .failed(.NotSigned(detail: "Nothing was sent.", linkCode: nil))
+        if undoNeedsSignature(id: id) {
+            guard let sig = signer.sign(payload: back ? "results.put_back" : "results.undo") else {
+                return .failed(.NotSigned(detail: "Nothing was sent.", linkCode: nil))
+            }
+            signed.append(sig)
         }
-        signed.append(sig)
+        calls.append((back ? "putBack:" : "undo:") + id)
         if let f = undoFails { return .failed(.Refused(detail: f, linkCode: nil)) }
         if let now = undoNow[id], now.state == "gone" { return .ok(now) }
         let st = back ? UndoState(id: id, state: "can", words: nil, why: nil) : UndoState(id: id, state: "undone", words: undoWords, why: nil)
