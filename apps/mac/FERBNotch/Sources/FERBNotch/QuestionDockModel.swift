@@ -196,6 +196,12 @@ struct DockAnswered: Identifiable, Equatable {
     var from: String? = nil
 
     static let secretDots = "••••••"
+
+    /// "From your iPhone" when the phone's app says so, else "From your phone".
+    static func fromPhone(_ from: [String: Any]) -> String {
+        let app = ((from["app"] as? String) ?? (from["kind"] as? String) ?? "").lowercased()
+        return app.contains("ios") || app.contains("iphone") ? "From your iPhone" : "From your phone"
+    }
 }
 
 /// A question that went without an answer (re.ask.yes-no "No longer needed"): grey, dimmed, with why, then gone.
@@ -241,6 +247,21 @@ extension NotchModel {
         dockAnswers.removeAll { $0.id == q.id }
         dockAnswers.append(DockAnswered(id: q.id, words: words, quote: q.visibleReason, sending: sending,
                                         afterEntry: visibleEntries.last?.id))
+    }
+
+    /// A question answered on a paired phone, as its entry says (e2 §3.2, `answer.from` `{device: "phone", name,
+    /// app}`; absent for this Mac): his answer as his message quoting it, with where it came from (re.ask.screen
+    /// "Answered on your phone"). Dots for a hidden input, never its value; nothing when the entry has no words.
+    func noteAnswered(_ q: DaemonApproval, on body: [String: Any]) {
+        guard let answer = body["answer"] as? [String: Any], let from = answer["from"] as? [String: Any],
+              from["device"] as? String == "phone" else { return }
+        let said = [answer["said"], answer["choice"]].lazy.compactMap { ($0 as? String).flatMap { $0.isEmpty ? nil : $0 } }.first
+        let words = body["secret"] as? Bool == true ? DockAnswered.secretDots : said ?? ""
+        guard !words.isEmpty else { return }
+        noteDockAnswer(q, words: words, sending: false)
+        if let index = dockAnswers.firstIndex(where: { $0.id == q.id }) {
+            dockAnswers[index].from = DockAnswered.fromPhone(from)
+        }
     }
 
     /// FERB has the words: the message stops being dim.
