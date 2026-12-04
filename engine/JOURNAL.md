@@ -20575,3 +20575,63 @@ imported line), `a_memory_daily_review.rs`, `a_memory_flow.rs`, `a_memory_live.r
 **Unverified.** Nothing live. No client reads `picking_up` on `rust` yet (the Mac's reader is in the `request`
 agent's worktree; the phones have none): until they do, the sentence is not shown. ferb-mobile's own review test
 still spells the old labels in its invented reply (e3's crate).
+
+## 2026-12-04 · 376 · The image tool, a question's facts, who answered, and what he gave (ORCH-821, GATE-640, GATE-641, APP-1197, APP-1198)
+
+The engine side of the redesign's question cards and given things (APP-1192), and T-1372's tool (ORCH-806, ORCH-807).
+All five are agents' rulings; every field is additive and absent when FERB has no such fact.
+
+- **`owner.show_image` (ORCH-821).** A Rust addition after `owner.ask` (`catalog_additions.json`, `tool_lines.json`),
+  offered to every grant `owner.ask` is and one of the front door's direct tools (`FRONT_DIRECT` 25 → 26). The tool
+  (ferbd `compose/tools/show.rs`) only fetches and draws: a file as `fs.look` reads it, a tab or window through that
+  surface's own `pay_picture`, an https image through the icon fetcher's `follow` (described as an opened address, so
+  the link rule's private-data check runs). Its pictures ride `ToolOutput::shown`; the gateway holds them
+  (`shown.rs`) and its result says only `{shown, where}`. With `with: question` they go onto the asker's next question
+  (`Approval.pictures`, sent as `pictures` by `card_parts`); with `reply` they are `picture` cards of the task tree's
+  result (`tree.rs result_cards`) or of the front door's turn (`turn.rs`). `pictures.get {id}` (ferbd
+  `areas_c/records.rs`; app_only; private for a phone; in ferb-link's `PICTURES`, so never on the shared relay).
+- **FERB's own questions capture the surface** for money, a send and a link that carries private data, not the payment
+  alone (`topic_of`), listed first as `pic-<approval id>`.
+- **A question's facts (GATE-640).** `ferb-policy/src/check_facts.rs` builds `topic`, `hard`, `destructive`, `thing`
+  and `progress_labels` from the rules that asked and the card's own redacted values; `set_card` keeps them on the
+  `Approval` (`check`) and `card_parts` sends them, on `ferb.confirm` only.
+- **Who answered, why closed (GATE-641).** The phone's gate names the phone before its answer (`Questions::answering`,
+  `Approvals::answering`); `resolve` keeps it on the question; the `question.answered` row and the entry's `answer`
+  gain `from` (a phone only) and `why` (`stopped`).
+- **What he gave (APP-1197).** `ferb-sanitize` `mark_with_pastes` reads the composer's paste brackets as ranges before
+  they are removed; `ferb-core/src/given.rs` makes the list (files by metadata, pastes, addresses, UTF-16 ranges);
+  `chat.rs` puts it on the frame the message entry is made from (`MessageBody.given`), never on the stream's ack.
+- **A pasted address's page (APP-1198).** `given.link {url}` (ferbd `areas_c/links.rs`): the page's own title,
+  description and picture, fetched by the daemon as the icons are; a token-shaped address is never fetched.
+  `sites.icon` also answers for a site he gave (`Icons::owner_gave`, `site_icons::given_by_the_owner`).
+
+**Named differences from the fixtures.** (1) `questions.picture` and the payment picture are no longer taken once: a
+question's picture is held while the question is open (`scenarios.rs held_while_open` rewrites the recorded second
+read). (2) `approval.requested` for `ferb.confirm` carries the new keys (`questions::LAB_KEYS`), taken out of the
+events the gateway scenarios compare. (3) `picture: "shown"` is now also said for a send's or a link's capture.
+(4) The method table has two more of FERB.app's own (`pictures.get`, `given.link`; `fixtures/phone/classes.json`
+written again from classes.rs). (5) The tool catalog has one more addition. Every replay takes the same keys out
+of a question before comparing: the shared `tests/common/named_diffs.rs` walker (an object with an `approval_id`),
+which the supervisor's harness and ferbd's `chat_replay`, `replay` and `front_door_replay` read through; the
+supervisor's harness also takes them out of the events it republishes (`replay/harness.rs`).
+
+**Tests.** ferb-policy `check_facts` (4); ferb-gateway `shown` (2), `scenarios.rs`
+`a_payment_question_carries_its_facts_and_the_page_s_picture_while_it_is_open`,
+`a_shown_picture_is_on_the_asker_s_next_question_or_a_card_of_its_reply_and_never_in_a_result`,
+`an_answer_says_whether_it_was_given_at_the_mac_or_from_a_named_phone`, `catalog.rs`; ferb-core `given` (3);
+ferb-sanitize `paste_tests`; ferb-supervisor `reply_to.rs what_he_gave_is_kept_…`; ferbd `links` (3),
+`every_tool_through_the_program` (the file it names reaches the protection lists), `every_method_answers`,
+`areas_c`; ferb-daemon `phone.rs answers_follow_the_question_s_kind` (an admitted answer is named as the phone's, a
+refused one is not); ferb-rpc `golden`, `phone_classes`; ferb-link `classes`, `remote`. Run again after the merge
+with the other agents' work (this entry's decisions were renumbered on each merge: ORCH-821, APP-1197, APP-1198): every ferb-gateway test; ferb-supervisor
+`replay`, `replay_more`, `request_trail`, `front_door`, `chat_entries`, `control_scenarios`, `temporary_chat`,
+`question_lapses`, `plan_lacks_model`, `unsupported_answers`, `task_waits`, `open_items`; ferb-daemon `b_compose`;
+ferbd `chat_replay`, `replay`, `front_door_replay`, `crash_and_restart`, `follow_up_grid`, `fresh_run`, `lifecycle`,
+`save_login`, `wiring`.
+
+**Unverified.** Nothing live: no real runtime has called the tool, no real page or window was pictured through it, no
+real site was read (`given.link` and the web image run only against stand-ins in memory). The phone gate's call is tested
+against a stand-in for the questions, not through the composed daemon; the `stopped` reason has no test. A front-door picture shown for a
+question it never asks stays in memory until the daemon stops, as a reply's does (how long a reply's picture is held
+is the owner's to say). The token shape will refuse some ordinary long ids (a document id): they say `one_time`.
+The whole workspace's suite was not run by this agent (the lab's build slots), only the binaries named above.

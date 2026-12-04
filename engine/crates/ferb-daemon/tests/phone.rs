@@ -308,6 +308,17 @@ async fn answers_follow_the_question_s_kind() {
         json!({"approval_id": "routine", "granted": true, "choice": 1}),
     )
     .await;
+    // decision: GATE-641: each answer the gate admitted is named as this phone's before it is given; the refused
+    // one was not
+    {
+        let answered = w.questions.answered.lock().unwrap();
+        let ids: Vec<&str> = answered.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(ids, ["declined", "plain", "routine"]);
+        for (_, from) in answered.iter() {
+            assert_eq!(from["device"], "phone");
+            assert!(from["name"].is_string(), "{from}");
+        }
+    }
     // a hard check: the proof, by the fingerprint key, with the challenge its question came with
     let params = json!({"approval_id": "hard", "granted": true});
     assert_eq!(

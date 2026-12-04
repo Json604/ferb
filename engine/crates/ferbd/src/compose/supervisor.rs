@@ -703,6 +703,13 @@ impl SupDaemon {
         if !said.is_empty() && choice.is_empty() {
             row["said"] = json!(said);
         }
+        // decision: GATE-641 — said only when it adds a fact: an answer from a phone, a question code closed
+        if let Some(from) = ap.from.as_ref().filter(|f| f["device"] == "phone") {
+            row["from"] = from.clone();
+        }
+        if !ap.closed_why.is_empty() {
+            row["why"] = json!(ap.closed_why);
+        }
         self.journal_row("question.answered", row);
     }
 
@@ -1474,6 +1481,10 @@ impl Daemon for SupDaemon {
                 .unwrap_or_default();
         out.extend(ferb_orchestrator::cards::sends(&db, tree_id).unwrap_or_default());
         out
+    }
+    // decision: ORCH-821
+    fn shown_cards(&self, tree_id: &str) -> Vec<Value> {
+        self.gateway.shown_cards(tree_id)
     }
     fn write_notes(&self, path: &str, text: &str) -> Result<(), String> {
         let p = std::path::Path::new(path);

@@ -14,6 +14,7 @@ pub mod device;
 pub mod errors;
 /// What FERB offers to do about a blocked or failed line (APP-1165).
 pub mod fix;
+pub mod given;
 pub mod ids;
 pub mod interfaces;
 #[cfg(unix)]

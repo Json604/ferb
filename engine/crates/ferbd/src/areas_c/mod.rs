@@ -8,6 +8,7 @@
 //! Each handler reads the daemon's parts through [`Deps`]; what touches the Mac (TCC reads, prompts, the pasteboard,
 //! the self-test) is the [`Mac`] seam, so a daemon started for a test answers the recorder's facts.
 
+pub mod links;
 pub mod logs;
 pub mod mac;
 pub mod records;
@@ -223,6 +224,7 @@ pub fn register(server: &Server, deps: &Deps) {
     setup::register(server, deps);
     logs::register(server, deps);
     sites::register(server, deps, deps.icons.clone());
+    links::register(server, deps, deps.icons.clone());
 }
 
 /// The redactor's text pass.
