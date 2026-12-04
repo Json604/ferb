@@ -2321,6 +2321,7 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
             Self.spacesLog.notice("A file drag: no overlay space, FERB's windows take it as ordinary windows")
         }
         overlaySpace.holdOut(dropWindows)
+        model.dragBegan(on: dragPasteboard())       // the closed notch grows its drop place (re.given.drop)
         fileDragPointerMoved()
         fileDragWatch = Task { [weak self, fileDragWait] in
             while let self, !Task.isCancelled, self.leftButtonDown() {
@@ -2341,6 +2342,7 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
         // The panel while FERB yields is out on purpose; its yield brings it back.
         overlaySpace.endHoldOut(keepOut: model.isYielded ? [panel] : [])
         model.drops.dragEnded()
+        model.dragFinished()
     }
 
     /// The pointer is over the closed handle's place, as FERB reads it during a file drag (`fileDragPointerMoved`).

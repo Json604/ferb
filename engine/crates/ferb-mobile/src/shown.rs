@@ -48,7 +48,8 @@ pub struct AnswerShown {
     pub sites: Vec<String>,
     /// Cards above the words (a reminder that came due).
     pub above: Vec<ResultCard>,
-    /// Cards under the words, one surface each: event, note, payment, send, schedules, secret, moves (PHN-873).
+    /// Cards under the words, one surface each: event, note, payment, send, schedules, secret, moves (PHN-873),
+    /// used_memory (PHN-874).
     pub below: Vec<ResultCard>,
     /// Buttons that open a page (`page` cards).
     pub pages: Vec<ResultCard>,
@@ -305,6 +306,7 @@ pub fn answer(a: &AnswerView, card: bool, hidden: &[String]) -> AnswerShown {
                 "schedules",
                 "secret",
                 "moves",
+                "used_memory",
             ]
             .contains(&c.kind_of.as_str())
         })

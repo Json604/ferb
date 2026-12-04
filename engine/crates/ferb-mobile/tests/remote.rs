@@ -917,6 +917,7 @@ fn the_mac_s_rows_carry_their_thing_and_sites_and_a_site_s_icon_is_a_picture() {
 /// live line from its own row; one day of History; and a card's Undo goes through the Mac's existing calls, the
 /// sensitive ones signed.
 // decision: PHN-873
+// decision: PHN-874
 #[test]
 fn a_request_read_whole_carries_its_trail_cards_and_live_line_and_undo_uses_the_mac_s_calls() {
     let mac = FakeMac::new("C1");
@@ -960,6 +961,16 @@ fn a_request_read_whole_carries_its_trail_cards_and_live_line_and_undo_uses_the_
     assert_eq!(event.at_time.as_deref(), Some("09:00"));
     let paid = r.cards.iter().find(|c| c.kind_of == "payment").unwrap();
     assert_eq!(paid.url.as_deref(), Some("https://backup.example/receipt"));
+    // the memories FERB had in hand (PHN-874), an item without its words left out
+    let used = r.cards.iter().find(|c| c.kind_of == "used_memory").unwrap();
+    assert_eq!(used.items.len(), 1);
+    assert_eq!(
+        (
+            used.items[0].words.as_str(),
+            used.items[0].origin.as_deref()
+        ),
+        ("leases live in Documents", Some("owner_stated"))
+    );
     assert_eq!(r.trail[0].took.as_deref(), Some("Copied the lease"));
     assert_eq!(r.trail[0].seen.as_deref(), Some("ev-9"));
     assert!(r.trail_sites[0].chosen);

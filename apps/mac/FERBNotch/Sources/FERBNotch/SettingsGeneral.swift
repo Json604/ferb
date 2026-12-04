@@ -266,6 +266,10 @@ enum UpdateWhen {
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
             return "yesterday at " + time
         }
+        // within the week, the day's name ("on Monday at 11:40", window.data: Files to put back)
+        if let week = calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: now)), date >= week, date < now {
+            return "on " + date.formatted(.dateTime.weekday(.wide)) + " at " + time
+        }
         return "on " + date.formatted(.dateTime.day().month(.abbreviated)) + " at " + time
     }
 

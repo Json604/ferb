@@ -721,6 +721,10 @@ impl Transport for FakeMac {
                                  "repeat": "Every Monday at 9:00 AM",
                                  "days": [true, false, false, false, false, false, false], "at": "09:00"},
                                 {"type": "payment", "amount": "$4", "merchant": "Backup Co", "url": "https://backup.example/receipt"},
+                                {"type": "used_memory", "items": [
+                                    {"id": "m-office", "words": "leases live in Documents", "origin": "owner_stated",
+                                     "kept_at": "2026-11-12T09:00:00+05:30"},
+                                    {"id": "m-gone"}]},
                             ]);
                         }
                         if p["trail"] == json!(true) {

@@ -99,7 +99,7 @@ struct SettingsAskPanel: View {
                         .disabled(running)
                 }
                 Spacer(minLength: 0)
-                Button { ask.onCancel() } label: { HStack(spacing: 6) { Text(ask.cancel); KeyHint("esc") } }
+                Button(ask.cancel) { ask.onCancel() }  // Esc answers it; the lab draws no key hint (settings.* sheets)
                     .buttonStyle(.ferb(.regular))
                     .keyboardShortcut(.cancelAction)
                     .disabled(running)
@@ -170,11 +170,21 @@ enum OnlyInstalled {
 /// A card still waiting for its values: its rows in the shape they will have.
 struct SettingsSkeleton: View {
     var rows: Int = 2
+    /// A group title's width over the card (the lab's SkeletonGroup `title`); nil for a card with no title.
+    var title: CGFloat? = nil
     var control: CGFloat = 34
     /// Rows with a line under their name; false for rows that are a name and a control only.
     var lines = true
 
     var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            if let title { Skeleton(width: title, height: 11).padding(.leading, Space.xs).padding(.vertical, 1) }
+            card
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var card: some View {
         VStack(spacing: 0) {
             ForEach(0..<rows, id: \.self) { index in
                 if index > 0 { Hairline() }
@@ -192,7 +202,6 @@ struct SettingsSkeleton: View {
         }
         .padding(.horizontal, 14)
         .background(Tone.fill1, in: Radius.shape(Radius.group))
-        .accessibilityHidden(true)
     }
 }
 

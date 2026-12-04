@@ -11,7 +11,7 @@ struct NotchView: View {
     var body: some View {
         ZStack(alignment: .top) {
             NotchSurfaceShape(expansion: presentation.expansion, docked: model.isNotchDocked)
-                .fill(Palette.green.opacity(model.isDropTarget ? 0.1 : 0))
+                .fill(Lamp.blue.opacity(model.isDropTarget && model.expanded ? 0.1 : 0))   // his blue: what he hands over is his (re.given.drop)
                 .frame(width: presentation.size.width, height: presentation.size.height)
                 .offset(x: presentation.surfaceOffset.x, y: presentation.surfaceOffset.y)
             VStack(spacing: 0) {
@@ -20,6 +20,11 @@ struct NotchView: View {
                                        act: model.introActions, typed: $model.introTyped,
                                        canSkip: model.introSkippable, track: model.introTrack,
                                        voice: model.voiceSignal)
+                        .frame(height: presentation.size.height, alignment: .top)
+                } else if model.compactContent == .dropWell {
+                    // a drag under way anywhere: the place to drop it, under the camera (re.given.drop)
+                    DropWellView(model: model)
+                        .padding(.top, model.isNotchDocked ? model.cutoutHeight : 0)
                         .frame(height: presentation.size.height, alignment: .top)
                 } else if model.compactContent == .pulse {
                     Color.clear.frame(height: presentation.size.height)
