@@ -48,10 +48,14 @@ extension NotchModel {
     // The owner-facing words (contract, 2026-11-23)
     static let temporaryChatLabel = "Temporary chat"
     static let endTemporaryChatLabel = "End temporary chat"
-    static let temporaryChatBanner = "Temporary chat · FERB won't use what it knows or keep this chat"
-    static let temporaryChatEmpty = "This chat starts fresh. Tap the dashed bubble again to end it."
-    static let temporaryChatStartFailed = "Couldn't start a temporary chat. Try again."
-    static let temporaryChatEndFailed = "Couldn't end the temporary chat. Try again."
+    // notch.chat.greeting, notch.chat.temporary (APP-1192)
+    static let temporaryChatBanner = "Temporary chat"
+    static let temporaryChatBannerNote = "FERB won’t use what it knows, or keep this chat"
+    static let temporaryChatEmpty = "This chat starts fresh. Click the dashed bubble again to end it."
+    static let temporaryChatStartFailed = "Couldn’t start a temporary chat."
+    static let temporaryChatEndFailed = "Couldn’t end the temporary chat."
+    static let temporaryChatStarting = "Starting a temporary chat"
+    static let temporaryChatEnding = "Ending the temporary chat"
 
     var inTemporaryChat: Bool { temporaryChat != nil }
 
@@ -81,6 +85,7 @@ extension NotchModel {
         guard !temporaryToggling else { return }
         let on = temporaryChat == nil
         temporaryToggling = true
+        temporaryProblem = nil
         temporary.taps += 1                     // a read begun before this answer is stale
         Task { [weak self] in
             guard let self else { return }
@@ -88,14 +93,11 @@ extension NotchModel {
             do {
                 let reply = try await self.rpc.call("chat.temporary.set", params: ["on": on])
                 self.temporary.taps += 1
-                if [Self.temporaryChatStartFailed, Self.temporaryChatEndFailed].contains(self.promptError) {
-                    self.promptError = nil
-                }
+                self.temporaryProblem = nil
                 self.applyTemporaryChat(reply)
             } catch {
-                // MAC-28 (APP-1165): with Try Again beside it
-                self.showProblem(on ? Self.temporaryChatStartFailed : Self.temporaryChatEndFailed,
-                                 [FixButton(id: "again", label: FixWords.tryAgain, act: .temporaryChat)])
+                // MAC-28 (APP-1165): in red under the banner, with Try again beside it (notch.chat.temporary)
+                self.temporaryProblem = on ? Self.temporaryChatStartFailed : Self.temporaryChatEndFailed
                 self.onBackgroundChange?(true)
             }
         }

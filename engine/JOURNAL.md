@@ -20315,7 +20315,41 @@ live on a phone. No video length or frame (a video is its shape with the play ma
 on the public relay is not asked again until the app starts again; ImageIO and PDFKit are reached only through stand-ins
 in the tests.
 
-## 2026-12-04 · 369 · The image tool, a question's facts, who answered, and what he gave (ORCH-808, GATE-640, GATE-641, APP-1195, APP-1196)
+## 2026-12-04 · 369 · The phones' data for the redesign, first part: things, the sites' icons, his answers, what runs outside the app (APP-1192, PHN-869..PHN-872)
+
+**Why.** APP-1192 (the owner, 2026-12-04): the phones draw the redesign lab's screens exactly. Several of them need a
+fact the phone library didn't hand the apps; this part gives the ones the Mac already sends (the contract the phone
+agents decode: `~/Desktop/ferb-play-lab/contract/e3.md`, outside the repo).
+
+- **The thing a request came to (PHN-869; PH-G1, AC-G9, IC-G9).** `Mobile.tasks` asks `tasks.list` with `cards: true`
+  (APP-1183's tile fields); `TaskRow` gains `sites` and `thing` (`Thing {kind, at, amount, path, doc_type}`, absent
+  from an older Mac). `result_thing(cards)` (ferb-mobile `thing::of`) is ferb-supervisor `history.rs::thing` ported, so
+  a turn in the phone's chat comes to the same thing as its row in the Mac's list; its test holds the Mac test's cases.
+  The lab's `ThingFace` cases are exactly these kinds.
+- **A site's own icon (PHN-870; AC-G7, IC-G7, PS-G30).** `Mobile.site_icon(host)` calls `sites.icon` (APP-1183;
+  private, the unlock) and returns the PNG bytes, none when the Mac has no usable icon. `sites.icon` joins ferb-link's
+  `role::PICTURES`: the public relays refuse it before the Mac is asked (ORCH-807, PHN-444), and the apps draw the
+  lettered stand-in.
+- **What he answered (PHN-871; AC-G18).** `QuestionItem.answered`, not serialised: an answered or declined question's
+  chosen option in its own button words, or his typed words; none for a hidden input, a review, words the Mac didn't
+  keep, and while open or expired.
+- **What runs and waits outside the app (PHN-872; PH-G9, PH-G10).** `Mobile.activity(hide_checks)`: from the last
+  status and the current chat, no call to the Mac. Each running task's count (the live checklist's, else the stored
+  card's or checklist's) and live line in code's words where the chat follows it; each open question's `routine`, its
+  banner words only where the lock screen may show them (never a hidden input or held words, never one of FERB's own
+  checks while the owner's switch is on, PHN-422) and its buttons only for a routine question with words. No picture.
+
+**Tests.** ferb-mobile `tests/things.rs` (the Mac's thing cases, his answer's words, the lock screen's rules, the
+progress-lines fixture's live line and count frame by frame), `tests/remote.rs`
+`the_mac_s_rows_carry_their_thing_and_sites_and_a_site_s_icon_is_a_picture` (the fake Mac answers `cards: true` and
+`sites.icon`, refused on the public relay). The transcript golden is unchanged (every new field is skipped when
+serialised).
+
+**Unverified.** Nothing on a phone or against a real Mac. A running task the phone's chat doesn't hold has no live line
+or count (the Mac's status doesn't carry them: asked of e1), and no task has sites while it works until e1's
+`task.site` lands. The apps' views for these are the phone agents' (and-*, ios-*).
+
+## 2026-12-04 · 370 · The image tool, a question's facts, who answered, and what he gave (ORCH-808, GATE-640, GATE-641, APP-1195, APP-1196)
 
 The engine side of the redesign's question cards and given things (APP-1192), and T-1372's tool (ORCH-806, ORCH-807).
 All five are agents' rulings; every field is additive and absent when FERB has no such fact.

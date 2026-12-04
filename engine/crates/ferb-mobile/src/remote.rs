@@ -239,6 +239,12 @@ pub struct TaskRow {
     /// The checklist's count, when it has one.
     pub steps_done: Option<u32>,
     pub steps_total: Option<u32>,
+    /// PHN-869: the sites its result's cards name (a link's host, a send's and a payment's site), in order, each once;
+    /// empty from a Mac older than APP-1183.
+    pub sites: Vec<String>,
+    /// PHN-869: the thing it came to (`tasks.list {cards: true}`'s `thing`, history.rs's rule); none from a Mac older
+    /// than APP-1183.
+    pub thing: Option<crate::thing::Thing>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -504,6 +510,27 @@ impl Mobile {
             return Err(MobileError::closed());
         }
         Ok(lock(&self.shared.status).clone())
+    }
+
+    /// What runs and what waits, for the Live Activity / Live Update (PHN-872): the last status read and the current
+    /// conversation's transcript, through the lock screen's rules (`activity::shown`). No call to the Mac; none before
+    /// the first status.
+    pub fn activity(
+        &self,
+        hide_checks: bool,
+    ) -> MobileResult<Option<crate::activity::ActivityShown>> {
+        let Some(status) = self.last_status()? else {
+            return Ok(None);
+        };
+        let view = match self.current_conversation()? {
+            Some(c) => self.transcript(&c).ok(),
+            None => None,
+        };
+        Ok(Some(crate::activity::shown(
+            &status,
+            view.as_ref(),
+            hide_checks,
+        )))
     }
 
     // ---- FERB using the screen "until I'm back" (GATE-615) ------------------------------------------------------
@@ -1032,7 +1059,8 @@ impl Mobile {
     /// conversation started. `before`: the last row's `created_at`, for the next page.
     pub fn tasks(&self, limit: u32, before: Option<&str>) -> MobileResult<TaskPage> {
         let t = self.shared.transport_online()?;
-        let mut params = json!({"limit": limit.clamp(1, 50)});
+        // PHN-869: each row's sites and thing, as FERB.app's History asks (APP-1183); an older Mac leaves them out
+        let mut params = json!({"limit": limit.clamp(1, 50), "cards": true});
         if let Some(b) = before {
             params["before"] = json!(b);
         }
@@ -1053,6 +1081,14 @@ impl Mobile {
                     answer: text(&r["answer"]),
                     steps_done: r["steps"]["done"].as_u64().map(|n| n as u32),
                     steps_total: r["steps"]["total"].as_u64().map(|n| n as u32),
+                    sites: r["sites"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect(),
+                    thing: crate::thing::read(&r["thing"]),
                 })
                 .collect(),
             more: v["more"].as_bool().unwrap_or(false),

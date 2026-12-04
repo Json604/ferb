@@ -8,6 +8,8 @@ final class AcknowledgementNotice {
     private(set) var text: String?
     private(set) var turn: UUID?
     private(set) var reminderCard: ResultCard?
+    /// Its words are still coming: the closed notch shows a spinner after them (re.notch.closed, "Acknowledgement").
+    var streaming: Bool { text != nil && turn != nil && completedTurn != turn }
     var changed: ((String?) -> Void)?
     private let duration: Duration
     private var expiry: Task<Void, Never>?

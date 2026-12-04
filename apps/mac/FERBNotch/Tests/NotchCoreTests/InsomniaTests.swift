@@ -385,7 +385,7 @@ final class InsomniaTests: XCTestCase {
         form.screenYes.state = .off
         XCTAssertEqual(form.choice.startParams as NSDictionary, ["variant": "shield", "screen_yes": false])
         XCTAssertEqual(InsomniaWords.ends(minutes: 10),
-                       "This ends when you're back, when you end it, or 10 minutes after FERB's work is done.")
+                       "This ends when you’re back, when you end it, or 10 minutes after FERB’s work is done.")
     }
 
     // decision: APP-980
@@ -623,7 +623,7 @@ final class PowerHelperTests: XCTestCase {
                        InsomniaWords.closedLid(.keepsWorking))
         XCTAssertEqual(InsomniaWords.lidLine(nil, local: .sleeps), InsomniaWords.closedLid(.sleeps))
         let text = InsomniaDialog.informative(minutes: 10, lidLine: "The lid line.")
-        XCTAssertTrue(text.hasPrefix(InsomniaWords.body + "\n" + "The lid line.\n\n"))
+        XCTAssertTrue(text.hasPrefix(InsomniaWords.lead + "\n\n" + "The lid line.\n\n"))
         XCTAssertTrue(text.hasSuffix(InsomniaWords.ends(minutes: 10)))
     }
 

@@ -14,22 +14,14 @@ final class OrbViewState: ObservableObject {
     @Published var bubbleOnLeft = false
 }
 
-/// The guide's canvas around its mark: the soft lift under the mark (it never reads as a stray Dock icon beside a white
-/// window), an amber glow while it waits for the owner, and its bubble on the side with room. The mark itself is drawn
-/// by the small window above (OrbCardPanel), the only part that takes the mouse.
+/// The guide's canvas around its mark (cards.guide): FERB's mark alone (drawn by the small window above, OrbCardPanel,
+/// the only part that takes the mouse), its dot breathing while it waits for the owner, and its bubble on the side with
+/// room.
 struct OrbCanvas: View {
     @ObservedObject var state: OrbViewState
 
     var body: some View {
-        let side = OrbController.size.width * state.scale
         ZStack {
-            // the lift: a shape exactly under the mark, only its shadow showing past the mark's edges
-            RoundedRectangle(cornerRadius: side * 0.23, style: .continuous)
-                .fill(Tone.ink0)
-                .frame(width: side, height: side)
-                .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
-                .shadow(color: Lamp.amber.opacity(state.waiting ? 0.22 : 0), radius: 18)
-                .animation(Motion.enter, value: state.waiting)
             if let line = state.instruction {
                 InstructionBubble(line: line)
                     .frame(width: OrbPanel.bubbleWidth, alignment: state.bubbleOnLeft ? .trailing : .leading)
@@ -46,30 +38,24 @@ struct OrbCanvas: View {
     }
 }
 
-/// What the guide says beside a window: FERB's floating surface sized to its words (no outline), the instruction and
-/// its reason line, with a tick when something lands (Added, Switched on, a grant macOS confirmed).
+/// What the guide says beside a window (the lab's GuideBubble): FERB's floating surface, 240 wide, the instruction and
+/// its reason line in the caption size, with a tick when something lands (Added, Switched on, a grant macOS confirmed).
 struct InstructionBubble: View {
     let line: IntroLine
 
     var body: some View {
-        HStack(spacing: Space.s) {
-            if let path = line.iconPath {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: path))
-                    .resizable().frame(width: 26, height: 26).accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: Space.xxs) {
+            HStack(spacing: 6) {
+                if line.done { Tick(size: 11, color: Lamp.green).transition(.swap) }
+                Text(IntroNarrationView.shown(line.text)).ink(.strong)
             }
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    if line.done { Tick(size: 11, color: Lamp.green).transition(.swap) }
-                    Text(IntroNarrationView.shown(line.text)).ink(.strong)
-                }
-                if let detail = line.detail, !detail.isEmpty {
-                    Text(IntroNarrationView.shown(detail)).ink(.note, .dim).fixedSize(horizontal: false, vertical: true)
-                }
+            if let detail = line.detail, !detail.isEmpty {
+                Text(IntroNarrationView.shown(detail)).ink(.caption, .dim).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.horizontal, Space.m)
         .padding(.vertical, Space.s + 2)
-        .fixedSize(horizontal: false, vertical: true)       // as wide as its words, wrapping within the canvas's room
+        .frame(width: 240, alignment: .leading)
         .background(Tone.floating, in: Radius.shape(Radius.surface))
         .shadow(color: .black.opacity(0.4), radius: 14, y: 6)
         .environment(\.colorScheme, .dark)

@@ -47,6 +47,12 @@ fun SecretCard(
     phase: SecretPhase,
     now: Long,
     copied: Boolean = false,
+    /**
+     * The phone's own prompt is up (and the Mac being asked): Show carries it in its own words with the spinner after
+     * them (the lab's phonechat.secret "Asking for Face ID", the fingerprint on Android: [askingWords]).
+     */
+    asking: Boolean = false,
+    askingWords: String = "Asking for your fingerprint",
     onShow: () -> Unit = {},
     onCopy: () -> Unit = {},
     onHide: () -> Unit = {},
@@ -87,10 +93,10 @@ fun SecretCard(
                 }
             }
             else -> {
-                PhoneText(place?.let { "For $it · in your Mac's Keychain" } ?: "In your Mac's Keychain", com.ferb.design.PhoneInk.NOTE, ink.secondary)
-                if (phase is SecretPhase.Failed) PhoneText("Couldn't show it: ${phase.why}", com.ferb.design.PhoneInk.NOTE, ink.red)
-                Pill(if (phase is SecretPhase.Failed) "Try again" else "Show", kind = PillKind.WHITE, icon = FerbIcons.fingerprint, height = 44.dp,
-                    onClick = onShow)
+                PhoneText(place?.let { "For $it · in your Mac’s Keychain" } ?: "In your Mac’s Keychain", com.ferb.design.PhoneInk.NOTE, ink.secondary)
+                if (phase is SecretPhase.Failed && !asking) PhoneText("Couldn’t show it: ${phase.why}", com.ferb.design.PhoneInk.NOTE, ink.red)
+                Pill(if (phase is SecretPhase.Failed && !asking) "Try again" else "Show", kind = PillKind.WHITE, icon = FerbIcons.fingerprint, height = 44.dp,
+                    phase = if (asking) ActionPhase.Working(askingWords) else ActionPhase.Idle, onClick = onShow)
             }
         }
     }

@@ -103,13 +103,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             // Settings → Phone: the link's helper is reached only through the daemon (S4, T-1204; kb PHN-441)
             actions.phoneLink = coordinator.model.rpc
             // APP-1110: Settings' Turn FERB off; the next launch starts everything as usual (turnBackOn, then setup)
-            actions.runningTasks = { [weak model = coordinator.model] in model?.runningTasks.count ?? 0 }
+            actions.runningTasks = { [weak model = coordinator.model] in
+                guard let model else { return [] }
+                return model.runningTasks.keys.sorted().map { model.runningTasks[$0] ?? "" }
+            }
             if appSetup.isPackaged {
+                // a failure is said on the row's own line (settings.general, Couldn’t turn off)
                 actions.turnOff = {
-                    if await DaemonService().turnOff() { NSApp.terminate(nil); return }
-                    let alert = NSAlert()
-                    alert.messageText = TurnOffPlan.failed
-                    _ = AppWindowPresentation.runModal(alert)
+                    if await DaemonService().turnOff() { NSApp.terminate(nil); return true }
+                    return false
                 }
             }
             let loginItems = LoginItemController.installed(available: appSetup.isPackaged)
@@ -158,15 +160,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             updates.onInstallFailed = { [weak model = coordinator.model] line in
                 model?.noteFromSetup(id: UpdatePlan.installFailedID + "\(Int(Date().timeIntervalSince1970))", text: line)
             }
-            updateOffer = updates.$status.sink { [weak coordinator] status in
+            updateOffer = updates.$status.sink { [weak coordinator, weak updates] status in
                 guard let coordinator else { return }
-                switch status {
-                case .available(let version): (coordinator.updateOffer, coordinator.updateAsks) = (version, false)
-                case .asking(let version):                     // the Developer ID switch asks first (APP-903)
-                    (coordinator.updateOffer, coordinator.updateAsks) = (version, true)
+                if case .asking(let version) = status {          // the Developer ID switch asks first (APP-903)
                     coordinator.model.noteUpdateAsk(version: version)
-                default: (coordinator.updateOffer, coordinator.updateAsks) = (nil, false)
                 }
+                if case .waiting(let version, let work) = status {
+                    // why the update waits, said in the notch too (cards.update, Waits for a task)
+                    coordinator.model.noteUpdateWaiting(version: version, work: work)
+                }
+                // the menu always has the way to install: an offer, an update waiting for a task, one that failed
+                // (setup.updates.states); `updates.status` isn't set yet while its sink runs, so the status is read here
+                let install: (version: String, asks: Bool)? = {
+                    switch status {
+                    case .available(let version): return (version, false)
+                    case .asking(let version): return (version, true)
+                    case .waiting(let version, _): return (version, false)
+                    case .failed: return updates?.lastVersion.map { ($0, false) }
+                    default: return nil
+                    }
+                }()
+                (coordinator.updateOffer, coordinator.updateAsks) = (install?.version, install?.asks ?? false)
             }
             if appSetup.isPackaged {
                 let setup = appSetup.model
@@ -184,10 +198,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 actions.replayIntro = { [appSetup] in appSetup.replayIntro() }
                 actions.account = appSetup.account
                 actions.runFerb = { [setup] arguments, line, done in setup.runner.run(arguments, line: line, done: done) }
-            }
-            actions.correctMemory = { [weak coordinator] text in
-                coordinator?.model.prepareMemoryCorrection(text)
-                coordinator?.showFromMenu()
             }
             actions.notch = coordinator.model                 // the window's sidebar foot says what FERB is doing
             let store = FERBWindowStore(rpc: coordinator.model.rpc)

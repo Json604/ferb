@@ -233,4 +233,24 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(gone.body, L.s("question_gone"))
         XCTAssertEqual(delivered.count, 4)
     }
+
+    /// The Mac asks for this phone's exact location while FERB is away: a notification with no buttons whose tap opens
+    /// the sheet (phonemore.notifications "Exact location"); in front the sheet asks instead. Answered, it goes.
+    // decision: GATE-613, PHN-537, APP-1192
+    func testTheMacsLocationRequestIsANotificationWhileFerbIsAway() async {
+        var delivered: [NotificationAction] = []
+        let notifier = Notifier(api: rig.phone, prefs: rig.prefs, session: rig.session, lockedNow: { false }, deliver: { delivered += $0 })
+        notifier.start()
+        defer { notifier.stop() }
+        rig.session.foreground(false)
+        rig.phone.emit(.locationWanted(requestId: "loc-1"))
+        await eventually("posted") { !self.posted(delivered).isEmpty }
+        let p = posted(delivered).first
+        XCTAssertEqual(p?.id, NotificationPlanner.locationId)
+        XCTAssertEqual(p?.title, L.s("n_exact_title"))
+        XCTAssertEqual(p?.buttons, [], "no button shares anything")
+        XCTAssertEqual(p?.tap, .location("loc-1"))
+        notifier.locationAnswered()
+        XCTAssertEqual(delivered.last, .remove(id: NotificationPlanner.locationId))
+    }
 }
