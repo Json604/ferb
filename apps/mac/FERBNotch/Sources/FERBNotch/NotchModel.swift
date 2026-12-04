@@ -309,6 +309,12 @@ final class NotchModel: ObservableObject {
     @Published var pausedTasks: Set<String> = [] {
         didSet { if pausedTasks != oldValue { taskListCache.invalidate() } }
     }
+    /// Why each paused task paused, in the task's own words (task.paused's `why`, RQ-G15): the paused slip's body and
+    /// the Tasks row's "Paused: …". None from a daemon that doesn't send it.
+    @Published var pausedWhy: [String: String] = [:]
+    /// The sites each running task has reached so far, in order (task.progress's `site`, RQ-G2): they gather at its
+    /// slip's foot while it works. None from a daemon that doesn't send them.
+    @Published var liveSites: [String: [String]] = [:]
     /// Keyed by task, and by step for a card row's watch button (its step task id).
     private var taskPreviews: [String: TaskPreview] = [:]
     let previewAccess = PreviewAccess()

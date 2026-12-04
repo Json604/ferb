@@ -4703,3 +4703,35 @@ date = 2026-12-04
 status = "active"
 rule = "For APP-1189, ORCH-807. phone.things {paths} (at most 24) says each file's name, kind (picture, video, folder, document), size and a PDF's pages, judged as phone.recent is: a key place or FERB's own data only closed, a missing file gone. phone.thing_picture {path} is a JPEG at most 480 px of a picture, a picture class the link refuses on the public relays. Both private (the unlock). Each phone asks once per path per run."
 paths = ["engine/crates/ferb-daemon/src/phone/find.rs", "engine/crates/ferb-mobile/src/device.rs", "apps/android/app/src/main/kotlin/com/ferb/app/ui/Main.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Tabs.swift"]
+
+[PHN-869]
+title = "The phones' rows and slips show the thing a request came to, by the Mac's own rule"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192, APP-1183. ferb-mobile asks tasks.list with cards: true; TaskRow carries sites (the hosts the result's cards name, in order, each once) and thing (kind receipt with amount, booking with at, letter, picture with path, document with its type, reminder with at, or brief), absent from an older Mac. result_thing(cards) applies the same rule (ferb-supervisor history.rs thing, ported to thing.rs) to a turn's cards in the phone's transcript, so a request is the same thing on every screen. A face whose time can't be read is drawn as a brief."
+paths = ["engine/crates/ferb-mobile/src/thing.rs", "engine/crates/ferb-mobile/src/remote.rs", "engine/crates/ferb-mobile-ffi/src/records.rs", "engine/crates/ferb-mobile-ffi/src/shown.rs"]
+
+[PHN-870]
+title = "A phone shows a site's own icon from the Mac's sites.icon, never over the public relay"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192, APP-1183, ORCH-807, PHN-444. Mobile.site_icon(host) calls sites.icon (private: the unlock) and gives the PNG bytes, none when the Mac has no usable icon. sites.icon is in ferb-link's PICTURES, so the public relays refuse it before the Mac is asked (needs a better path); the phone then draws the lettered stand-in. Each phone asks once per host per run (again after 10 minutes when it failed), as FERB.app's SiteIcons does."
+paths = ["engine/crates/ferb-mobile/src/device.rs", "engine/crates/ferb-mobile-ffi/src/mobile.rs", "engine/crates/ferb-link/src/role.rs"]
+
+[PHN-871]
+title = "A question no longer open keeps what he answered, in its own button words"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192 (AC-G18). QuestionItem.answered: for an answered or declined question, the button words of the option he chose (the question's own buttons for its options, else the choice), or his typed words; none while open, expired or withdrawn, for a hidden input, for words the Mac didn't keep and for a review answered item by item. Read from the question entry's body.answer, which the Mac writes for an answer from any device. Not in FERB.app's transcript bytes."
+paths = ["engine/crates/ferb-mobile/src/question.rs", "engine/crates/ferb-mobile/src/fold/mod.rs", "engine/crates/ferb-mobile-ffi/src/records.rs"]
+
+[PHN-872]
+title = "One reading of what runs and waits for the Live Activity and Live Update, lock screen rules applied"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192 (PH-G9, PH-G10), PHN-422, PHN-126, PHN-454. Mobile.activity(hide_checks) reads the last status and the current chat, no call to the Mac: each running task's name, count and live line in code's words where the chat follows it, its sites when the Mac sends them; each open question's routine flag, its banner words only where the lock screen may show them (never a hidden input or held words; with the owner's switch on, never one of FERB's own checks) and its buttons only for a routine question with words. No picture."
+paths = ["engine/crates/ferb-mobile/src/activity.rs", "engine/crates/ferb-mobile/src/remote.rs", "engine/crates/ferb-mobile-ffi/src/records.rs", "engine/crates/ferb-mobile-ffi/src/mobile.rs"]

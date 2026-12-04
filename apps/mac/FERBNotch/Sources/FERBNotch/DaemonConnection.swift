@@ -766,7 +766,7 @@ extension NotchModel {
             var result = data
             if let taskID, let name = runningTasks.removeValue(forKey: taskID), result["goal"] == nil,
                result["name"] == nil { result["name"] = name }
-            if let taskID { taskActivities.removeValue(forKey: taskID); pausedTasks.remove(taskID) }
+            if let taskID { taskActivities.removeValue(forKey: taskID); pausedTasks.remove(taskID); liveSites.removeValue(forKey: taskID) }
             if result["at"] == nil { result["at"] = event["at"] }
             receiveOutcome(result)
             if let taskID { cursor?.end(taskID: taskID) }
@@ -797,8 +797,21 @@ extension NotchModel {
         case "task.paused", "task.resumed":
             // ORCH-308: the owner paused the task in place, or it carries on (APP-901: the work row counts it apart)
             guard let taskID, !taskID.isEmpty else { return }
-            if event["topic"] as? String == "task.paused" { pausedTasks.insert(taskID) }
-            else { pausedTasks.remove(taskID) }
+            if event["topic"] as? String == "task.paused" {
+                pausedTasks.insert(taskID)
+                if let why = (data["why"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !why.isEmpty {
+                    pausedWhy[taskID] = why
+                }
+            } else {
+                pausedTasks.remove(taskID)
+                pausedWhy.removeValue(forKey: taskID)
+            }
+        case "task.site":
+            // RQ-G2 (e1's contract): a site the task reached, once per host; they gather at its slip's foot
+            if let taskID, let site = (data["host"] as? String)?.trimmingCharacters(in: .whitespaces),
+               VisitedSites.link(site) != nil, !(liveSites[taskID] ?? []).contains(site) {
+                liveSites[taskID, default: []].append(site)
+            }
         case "task.part":
             receivePart(data)
         case "task.step":

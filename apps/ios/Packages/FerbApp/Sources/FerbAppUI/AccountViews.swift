@@ -138,8 +138,9 @@ struct MacFirstView: View {
     }
 }
 
-/// The account's sheet (This phone → the account's row): who is signed in and how, the refresh's line when it
-/// couldn't check, Sign out, Delete account….
+/// The account's sheet (This phone → the account's row; the redesign's phonemore.sheet.account): the refresh's calm grey
+/// line in a chip above the rows when it couldn't check, who is signed in and how, Sign out (it opens its confirmation),
+/// Delete account…; the rows inside the sheet's own margins.
 struct AccountSheet: View {
     @Bindable var model: AppModel
     let insets: PhoneInsets
@@ -147,27 +148,21 @@ struct AccountSheet: View {
 
     var body: some View {
         let a = model.account
-        Sheet(bottomInset: insets.bottom, onDismiss: close) {
-            SheetTitle(L.s("account_title"), onClose: close)
-            if a.checkFailed {
-                Text(L.s("account_check_failed")).phone(.body, Ink.detail).fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 6)
+        PaperSheet(L.s("account_title"), insets: insets, onDismiss: close) {
+            if a.checkFailed { PaperChipNote(L.s("account_check_failed")) }
+            RowStack {
+                WrapRow(L.s("account_signed_in_as", a.account?.email ?? ""),
+                        detail: AccountModel.providerWords(a.account?.providers ?? []), symbol: "person.crop.circle")
+                WrapRow(L.s("account_sign_out"), symbol: "rectangle.portrait.and.arrow.right", onClick: { model.show(.signOut) }) { RowOpens() }
+                WrapRow(L.s("account_delete"), symbol: "trash", danger: true, onClick: { model.show(.deleteAccount) })
             }
-            Card {
-                CardRow(title: L.s("account_signed_in_as", a.account?.email ?? ""),
-                        detail: AccountModel.providerWords(a.account?.providers ?? [])) { RowIcon(symbol: "person.crop.circle") }
-                Divide()
-                CardRow(title: L.s("account_sign_out"), onClick: { model.show(.signOut) }) { RowIcon(symbol: "rectangle.portrait.and.arrow.right") }
-                Divide()
-                CardRow(title: L.s("account_delete"), danger: true, onClick: { model.show(.deleteAccount) }) { RowIcon(symbol: "trash", danger: true) }
-            }
-            .padding(.horizontal, -14)
-            .padding(.top, 8)
         }
     }
 }
 
-/// Sign out's confirmation (the phone leaves its Mac with it) and Delete account's (the site must delete it first).
+/// Sign out's confirmation (the phone leaves its Mac with it) and Delete account's (the site must delete it first):
+/// red pills with their symbols that become "Signing out" / "Deleting your account"; a delete that failed in red above
+/// the button to try again (phonemore.sheet.account).
 struct SignOutSheet: View {
     @Bindable var model: AppModel
     let insets: PhoneInsets
@@ -176,7 +171,7 @@ struct SignOutSheet: View {
     var body: some View {
         let busy = model.ui.busy.contains("account")
         Confirm(title: L.s("signout_title"), text: L.s("signout_text"), act: L.s("signout_yes"), insets: insets, busy: busy,
-                working: L.s("account_signing_out"), close: close) { model.signOut() }
+                working: L.s("sheet_signing_out"), symbol: "rectangle.portrait.and.arrow.right", close: close) { model.signOut() }
     }
 }
 
@@ -188,12 +183,11 @@ struct DeleteAccountSheet: View {
     var body: some View {
         let busy = model.ui.busy.contains("account")
         Confirm(title: L.s("delete_title"), text: L.s("delete_text", model.account.account?.email ?? ""), act: L.s("delete_yes"),
-                insets: insets, busy: busy, close: close) {
-            if let p = model.ui.accountProblem {
-                PaperLine(p.text, .problem).padding(.top, 12)
-            }
+                insets: insets, busy: busy, working: L.s("sheet_deleting_account"), symbol: "trash", close: close) {
+            if let p = model.ui.accountProblem, !busy { PaperProblem(p.text) }
         } onAct: {
             model.deleteAccount()
         }
+        .sensoryFeedback(.error, trigger: model.ui.accountProblem) { _, new in new != nil }
     }
 }
