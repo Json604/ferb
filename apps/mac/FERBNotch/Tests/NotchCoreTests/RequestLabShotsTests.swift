@@ -169,6 +169,39 @@ final class RequestLabShotsTests: XCTestCase {
         try open(done, "re.sites--at-the-foot-of-a-result")
     }
 
+    // MARK: One site; memory kept as a mark on his words (RQ-G3, RQ-G24)
+
+    func testOneSiteAndMemoryKept() throws {
+        let one = model("one-site")
+        var site = ConversationArchive()
+        let turn = task(&site, "When does Lantern Kitchen open on Sunday?", task: "T9", name: "Lantern Kitchen on Sunday",
+                        checklist: ["Look it up"])
+        site.finish(id: turn, answer: "Lantern Kitchen opens at noon on Sunday and takes bookings until 9:30 PM.",
+                    status: "done", artifacts: [])
+        setCards(&site, turn, [ResultCard(["type": "link", "host": "lanternkitchen.example",
+                                           "title": "Lantern Kitchen · Opening hours"])!])
+        one.savedConversation = site
+        try open(one, "re.sites--one-site")
+
+        for (name, before, kept, text, state) in [
+            ("marked", "Good, but ", "keep morning briefs short, with decisions first.",
+             "keep morning briefs short, with decisions first.", "saved"),
+            ("in-ferb’s-words", "That was too long. ", "Three lines at most, and start with what I have to decide.",
+             "briefs short, decisions first", "saved"),
+            ("undone", "Good, but ", "keep morning briefs short, with decisions first.",
+             "keep morning briefs short, with decisions first.", "retracted")] {
+            let shown = model("kept-" + name)
+            var chat = ConversationArchive()
+            let id = UUID()
+            chat.begin(id: id, request: before + kept, sources: [], date: Date().addingTimeInterval(-60))
+            chat.finish(id: id, answer: "Will do.", status: "done", artifacts: [])
+            setCards(&chat, id, [ResultCard(["type": "note", "item_id": "m-1", "text": text, "state": state,
+                                             "kept": kept])!])
+            shown.savedConversation = chat
+            try open(shown, "re.memory.kept--" + name)
+        }
+    }
+
     // MARK: A request in parts
 
     func testARequestInParts() throws {

@@ -110,6 +110,13 @@ extension NotchModel {
     }
 
     /// The sites a request's cards name, for its foot (re.sites): their icons, then the one host or "N sites".
+    /// RQ-G3 (re.sites "One site"): the page's own name for a site, from its link card or `task.site`; nil: the host.
+    func slipSiteTitle(_ turn: ConversationTurn, _ host: String) -> String? {
+        let cards = (turn.receiptCards ?? []) + (turn.cards ?? [])
+        return cards.first { $0.type == "link" && $0.host == host && $0.title != nil }?.title
+            ?? turn.backendTaskID.flatMap { liveSiteTitles[$0]?[host] }
+    }
+
     func slipSites(_ turn: ConversationTurn) -> [String] {
         var seen = Set<String>()
         let fromCards = LinkCardsRow.sites((turn.receiptCards ?? []) + (turn.cards ?? [])).all
@@ -167,7 +174,8 @@ struct RequestSlip: View {
         SlipCard(title: NotchModel.slipTitle(turn), tint: model.slipTint(mark), progress: model.slipProgress(turn)) {
             FirstReplyView(turn: turn, model: model)
             if let cards = turn.receiptCards {
-                ResultCardsView(cards: CardBoxes.shown(cards, hiding: hidden), turnID: turn.id, model: model)
+                ResultCardsView(cards: CardBoxes.shown(cards, hiding: hidden), turnID: turn.id, model: model,
+                                keptAtBubble: turn.taskGoal == nil)
             }
             // re.notch.slip, "Paused": why it paused, in the task's words, in its body
             if let task = turn.backendTaskID, model.pausedTasks.contains(task), let why = model.pausedWhy[task] {
@@ -185,7 +193,8 @@ struct RequestSlip: View {
             if let card = turn.card {
                 TurnCardView(card: card, turn: turn, model: model)
                 if let cards = turn.cards {
-                    ResultCardsView(cards: CardBoxes.shown(cards, hiding: hidden), turnID: turn.id, model: model)
+                    ResultCardsView(cards: CardBoxes.shown(cards, hiding: hidden), turnID: turn.id, model: model,
+                                    keptAtBubble: turn.taskGoal == nil)
                 }
             }
             ForEach(Array((turn.parts ?? []).enumerated()), id: \.offset) { _, part in    // parts saved before cards
@@ -215,7 +224,7 @@ struct RequestSlip: View {
             let steps = stepsLine(checklistKey, ended: stepsEnded)
             if !sites.isEmpty || steps != nil {
                 SlipFoot(steps: steps) {
-                    if !sites.isEmpty { SlipSites(sites: sites, model: model) }
+                    if !sites.isEmpty { SlipSites(sites: sites, title: model.slipSiteTitle(turn, sites[0]), model: model) }
                 } trailing: { EmptyView() }
             }
         }
@@ -337,6 +346,8 @@ private struct SlipOutcome: View {
 /// faint caption with no box. A click opens the one site, or the list of all.
 struct SlipSites: View {
     let sites: [String]
+    /// The one site's page name (the lab's SiteChip); nil: its host.
+    var title: String? = nil
     @ObservedObject var model: NotchModel
     @State private var listOpen = false
 
@@ -346,7 +357,7 @@ struct SlipSites: View {
         } label: {
             HStack(spacing: Space.s) {
                 FaviconStack(sites, size: 14).fixedSize()
-                Text(sites.count == 1 ? sites[0] : "\(sites.count) sites").ink(.caption, .faint).lineLimit(1)
+                Text(sites.count == 1 ? (title ?? sites[0]) : "\(sites.count) sites").ink(.caption, .faint).lineLimit(1)
             }
             .contentShape(Rectangle())
         }

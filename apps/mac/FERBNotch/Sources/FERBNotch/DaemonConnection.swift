@@ -761,7 +761,10 @@ extension NotchModel {
             var result = data
             if let taskID, let name = runningTasks.removeValue(forKey: taskID), result["goal"] == nil,
                result["name"] == nil { result["name"] = name }
-            if let taskID { taskActivities.removeValue(forKey: taskID); pausedTasks.remove(taskID); liveSites.removeValue(forKey: taskID) }
+            if let taskID {
+                taskActivities.removeValue(forKey: taskID); pausedTasks.remove(taskID)
+                liveSites.removeValue(forKey: taskID); liveSiteTitles.removeValue(forKey: taskID)
+            }
             if result["at"] == nil { result["at"] = event["at"] }
             receiveOutcome(result)
             if let taskID { cursor?.end(taskID: taskID) }
@@ -806,6 +809,9 @@ extension NotchModel {
             if let taskID, let site = (data["host"] as? String)?.trimmingCharacters(in: .whitespaces),
                VisitedSites.link(site) != nil, !(liveSites[taskID] ?? []).contains(site) {
                 liveSites[taskID, default: []].append(site)
+                if let title = (data["title"] as? String)?.trimmingCharacters(in: .whitespaces), !title.isEmpty {
+                    liveSiteTitles[taskID, default: [:]][site] = title
+                }
             }
         case "task.part":
             receivePart(data)
