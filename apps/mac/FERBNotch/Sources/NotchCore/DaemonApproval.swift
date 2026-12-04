@@ -66,6 +66,35 @@ public struct DaemonApproval: Identifiable, Equatable {
     public let hasPicture: Bool
     /// GATE-579: the line the card shows in the picture's place when the page couldn't be captured.
     public let pictureProblem: String?
+    /// re.ask.*: the words each answer becomes while it goes ("Holding", "Paying"), one per option; "" or missing keeps
+    /// the button's own words with its spinner (contract requests/questions.md, QU-G1).
+    public let progressLabels: [String]
+    /// A task's typed question's hint: what a good answer looks like (QU-G7).
+    public let hint: String?
+    /// What the question is about, from the gateway's rule (contract e2 §3.1): the keys read it with `hard`.
+    public let topic: String?
+    /// The daemon says the Yes is hard to undo (e2 §3.1); nil from an older daemon.
+    public let hard: Bool?
+    /// The answer that destroys (deleting for good, QU-G10): drawn red.
+    public let destructiveIndex: Int?
+    /// The exact thing drawn as itself (re.ask.exact; QU-G11..QU-G14, QU-G16): a receipt, a letter, files, a command.
+    public let thing: ExactThing?
+    /// A login code's digits, when the page says (QU-G18): its boxes. Never its value.
+    public let codeLength: Int?
+    /// The screen question may be answered "Yes, until I'm back at my Mac" (re.ask.screen, e2 §3.6).
+    public let untilBack: Bool
+    /// The page's own words refusing the code he gave the last time (QU-G21; e2 §3.5 `again.refused`). Never the code.
+    public let refused: String?
+
+    /// What a waiting slip says it waits for (re.ask.*, e2 §3.10): the asking AI's reason, else the question's summary.
+    public var slipLine: String? { why ?? summary.flatMap { $0.isEmpty ? nil : $0 } }
+
+    /// The words option `index` becomes while it goes, or nil.
+    public func progressLabel(_ index: Int) -> String? {
+        guard progressLabels.indices.contains(index) else { return nil }
+        let words = progressLabels[index].trimmingCharacters(in: .whitespaces)
+        return words.isEmpty ? nil : words
+    }
 
     /// The card's text box (APP-726): none, an answer (a secret, a question without choices, a task's question with
     /// choices, in a row too), or the owner's words for the task beside a safety check's buttons.
@@ -102,7 +131,96 @@ public struct DaemonApproval: Identifiable, Equatable {
         runtimeSwitch = RuntimeSwitch(value["runtime_switch"])
         optionsOnly = value["options_only"] as? Bool ?? false
         corrects = value["corrects"] as? Bool ?? false
-        hasPicture = value["picture"] as? Bool ?? false
+        // e2 §1.1: a question's pictures; the first is what `questions.picture` answers
+        hasPicture = value["picture"] as? Bool ?? false || !((value["pictures"] as? [Any]) ?? []).isEmpty
         pictureProblem = (value["picture_problem"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        progressLabels = value["progress_labels"] as? [String] ?? []
+        hint = (value["hint"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        topic = (value["topic"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        hard = value["hard"] as? Bool
+        destructiveIndex = (value["destructive"] as? NSNumber)?.intValue
+        thing = ExactThing(value["thing"])
+        codeLength = (value["code_length"] as? NSNumber).map(\.intValue).flatMap { (1...12).contains($0) ? $0 : nil }
+        untilBack = value["until_back"] as? Bool ?? false
+        refused = ((value["again"] as? [String: Any])?["refused"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    }
+}
+
+/// The exact thing a hard-to-undo question approves, drawn as what it is (re.ask.exact, the lab's ExactPayment,
+/// ExactEmail, ExactDelete, ExactCommand). Fields as the daemon sends them; a card is named, never its digits (ORCH-321).
+public enum ExactThing: Equatable {
+    case payment(amount: String, was: String?, payee: String, site: String, card: String?, purpose: String?)
+    case email(toName: String?, toAddress: String, from: String?, subject: String?, preview: String?, moreLines: Int?,
+               attachments: Int?)
+    case delete(count: Int, size: String?, folder: [String], names: [String], more: Int?, kinds: [String],
+                untouched: String?, list: [String])
+    case command(command: String, app: String?, folder: String?, user: String?)
+
+    /// Built from contract e2 §3.2's `thing`. A letter only when the send carries its subject or first lines (else
+    /// the question's code box, as before); the folder line, first names, kinds and untouched line of a deletion are
+    /// read from its paths.
+    public init?(_ wire: Any?) {
+        guard let v = wire as? [String: Any], let kind = v["kind"] as? String else { return nil }
+        func s(_ k: String) -> String? { (v[k] as? String).flatMap { $0.isEmpty ? nil : $0 } }
+        func n(_ k: String) -> Int? { (v[k] as? NSNumber)?.intValue }
+        func list(_ k: String) -> [String] { (v[k] as? [String] ?? []).filter { !$0.isEmpty } }
+        switch kind {
+        case "payment":
+            guard let amount = s("amount") else { return nil }
+            self = .payment(amount: amount, was: s("was"), payee: s("payee") ?? s("site") ?? "", site: s("site") ?? "",
+                            card: s("card"), purpose: s("purpose"))
+        case "send":
+            let to = list("to")
+            guard s("verb") != "call", !to.isEmpty, s("subject") != nil || s("preview") != nil else { return nil }
+            let (name, address) = to.count == 1 ? Self.recipient(to[0]) : (nil, to.joined(separator: ", "))
+            self = .email(toName: name, toAddress: address, from: s("from"), subject: s("subject"), preview: s("preview"),
+                          moreLines: n("more_lines"), attachments: n("attachments"))
+        case "delete":
+            guard let count = n("count") else { return nil }
+            let paths = list("paths")
+            let parents = Set(paths.map { ($0 as NSString).deletingLastPathComponent })
+            let folder = parents.count == 1 ? Self.shownFolder(parents.first ?? "") : []
+            let names = paths.prefix(3).map { ($0 as NSString).lastPathComponent }
+            var kinds: [String] = []
+            for path in paths {
+                let ext = (path as NSString).pathExtension.uppercased()
+                if !ext.isEmpty, !kinds.contains(ext) { kinds.append(ext) }
+                if kinds.count == 3 { break }
+            }
+            self = .delete(count: count, size: s("size"), folder: folder, names: names,
+                           more: count > names.count ? count - names.count : nil, kinds: kinds,
+                           untouched: folder.first.map { "Nothing else in \($0) is touched." },
+                           list: paths.map(Self.shownPath))
+        case "command":
+            guard let command = s("command") else { return nil }
+            let folder = v["home"] as? Bool == true ? "your home folder"
+                : s("folder").map { ($0 as NSString).lastPathComponent }
+            let user = s("as").map { $0 == "administrator" ? "an administrator" : $0 }
+            self = .command(command: command, app: s("app"), folder: folder, user: user)
+        default:
+            return nil
+        }
+    }
+
+    /// "Sam Okafor <sam@studio.example>" as its name and address; a bare address has no name.
+    static func recipient(_ text: String) -> (String?, String) {
+        guard let open = text.lastIndex(of: "<"), text.hasSuffix(">") else { return (nil, text) }
+        let name = text[..<open].trimmingCharacters(in: .whitespaces)
+        let address = String(text[text.index(after: open)..<text.index(before: text.endIndex)])
+        return (name.isEmpty ? nil : name, address)
+    }
+
+    /// A folder as the owner names it: inside his home, the folders under it ("Downloads › Old installers").
+    static func shownFolder(_ path: String) -> [String] {
+        let parts = (path as NSString).pathComponents.filter { $0 != "/" }
+        if parts.count >= 2, parts[0] == "Users" { return Array(parts.dropFirst(2)) }
+        return parts
+    }
+
+    /// A path in the list: "~/…" inside a home folder.
+    static func shownPath(_ path: String) -> String {
+        let parts = (path as NSString).pathComponents.filter { $0 != "/" }
+        guard parts.count > 2, parts[0] == "Users" else { return path }
+        return "~/" + parts.dropFirst(2).joined(separator: "/")
     }
 }

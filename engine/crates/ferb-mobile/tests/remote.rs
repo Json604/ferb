@@ -911,3 +911,109 @@ fn the_mac_s_rows_carry_their_thing_and_sites_and_a_site_s_icon_is_a_picture() {
         ErrorCode::NeedsBetterPath
     );
 }
+
+/// One request read whole: his words, its cards with e1's new facts (a file's size and folder, files moved, a kept
+/// memory's own words, a schedule's days, a receipt's page), its trail and sites; a running row in the list carries its
+/// live line from its own row; one day of History; and a card's Undo goes through the Mac's existing calls, the
+/// sensitive ones signed.
+// decision: PHN-873
+#[test]
+fn a_request_read_whole_carries_its_trail_cards_and_live_line_and_undo_uses_the_mac_s_calls() {
+    let mac = FakeMac::new("C1");
+    let phone = Phone::new();
+    let m = connected(&phone, &mac, "direct");
+    let page = m.tasks(20, None).unwrap();
+    assert_eq!(
+        page.tasks[0].line.as_deref(),
+        Some("Comparing price and delivery")
+    );
+    assert_eq!(
+        page.tasks[1].line, None,
+        "an ended request has no live line"
+    );
+    let asked = mac.calls_of("tasks.list");
+    assert_eq!(asked.len(), 2, "one more call, for the running row only");
+    assert_eq!(asked[1], json!({"task_id": "t2", "trail": true}));
+
+    let r = m.request("t1", true).unwrap();
+    assert_eq!(
+        r.asked.as_deref(),
+        Some("Back up the lease and tidy Downloads")
+    );
+    let file = r.cards.iter().find(|c| c.kind_of == "file").unwrap();
+    assert_eq!(
+        (file.size, file.folder.as_deref(), file.source.as_deref()),
+        (
+            Some(48213),
+            Some("Documents › Lease"),
+            Some("backup.example")
+        )
+    );
+    let moves = r.cards.iter().find(|c| c.kind_of == "moves").unwrap();
+    assert_eq!(moves.count, Some(3));
+    assert_eq!(moves.from_path.as_deref(), Some("/Users/sam/Downloads"));
+    assert_eq!(moves.folders[0].names.len(), 3);
+    let note = r.cards.iter().find(|c| c.kind_of == "note").unwrap();
+    assert_eq!(note.kept.as_deref(), Some("back up my lease every week"));
+    let event = r.cards.iter().find(|c| c.kind_of == "event").unwrap();
+    assert!(event.days.as_ref().unwrap()[0]);
+    assert_eq!(event.at_time.as_deref(), Some("09:00"));
+    let paid = r.cards.iter().find(|c| c.kind_of == "payment").unwrap();
+    assert_eq!(paid.url.as_deref(), Some("https://backup.example/receipt"));
+    assert_eq!(r.trail[0].took.as_deref(), Some("Copied the lease"));
+    assert_eq!(r.trail[0].seen.as_deref(), Some("ev-9"));
+    assert!(r.trail_sites[0].chosen);
+    assert!(r.trail_sites[0].calls[1].approved);
+    assert_eq!(r.sites_so_far, vec!["backup.example".to_string()]);
+    assert_eq!(r.live_line(), None);
+    assert!(
+        m.request("t9", false).is_err(),
+        "a request the Mac doesn't have"
+    );
+
+    let day = m.tasks_on("2026-01-01").unwrap();
+    assert_eq!(
+        mac.calls_of("tasks.list")
+            .iter()
+            .filter(|c| c["day"] == json!("2026-01-01"))
+            .count(),
+        1
+    );
+    assert!(!day.more);
+
+    m.cancel_reminder("r-1").unwrap();
+    assert!(
+        m.cancel_reminder("r-2").is_err(),
+        "it already went off: no Undo"
+    );
+    let signer = Arc::new(Recorded::default());
+    assert_eq!(
+        m.cancel_schedule("sch-1", signer.clone()).unwrap(),
+        "Cancelled Lease backup."
+    );
+    m.retract_memory("m-4", signer.clone()).unwrap();
+    m.edit_memory("m-4", "Back up leases monthly", signer.clone())
+        .unwrap();
+    let first = m.forget_memory("m-4", false, signer.clone()).unwrap();
+    assert!(!first.confirmed);
+    assert_eq!(first.will_delete, vec!["the memory".to_string()]);
+    assert!(
+        m.forget_memory("m-4", true, signer.clone())
+            .unwrap()
+            .confirmed
+    );
+    let calls = mac.lock().calls.clone();
+    for method in [
+        "schedules.change",
+        "memory.retract",
+        "memory.edit",
+        "memory.forget",
+    ] {
+        let call = calls.iter().find(|c| c.0 == method).unwrap();
+        assert!(call.2.is_some(), "{method} is signed");
+    }
+    assert_eq!(
+        mac.calls_of("schedules.change")[0],
+        json!({"id": "sch-1", "action": "cancel"})
+    );
+}

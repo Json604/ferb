@@ -187,6 +187,28 @@ impl ScheduleRow {
     }
 }
 
+/// PHN-873: one folder files went to, on a `moves` card (ORCH-812): its name, path, how many went there and the first
+/// three names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+pub struct MovedFolder {
+    pub name: String,
+    pub path: String,
+    pub count: i64,
+    pub names: Vec<String>,
+}
+
+impl MovedFolder {
+    pub fn read(v: &Value) -> Option<MovedFolder> {
+        let m = v.as_object()?;
+        Some(MovedFolder {
+            name: words(m, "name")?,
+            path: words(m, "path")?,
+            count: m.get("count").and_then(whole).unwrap_or(0),
+            names: strs(m, "names").unwrap_or_default(),
+        })
+    }
+}
+
 /// A typed card (step 8e) built from FERB's own records: which card is the daemon's `type`.
 #[derive(Debug, Clone, PartialEq, Serialize, Default)]
 pub struct ResultCard {
@@ -269,10 +291,29 @@ pub struct ResultCard {
     pub place: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shown_place: Option<String>,
+    // ---- APP-1192 (PHN-873): e1's facts on a card; not in FERB.app's transcript bytes ----
+    #[serde(skip_serializing)]
+    pub url: Option<String>,
+    #[serde(skip_serializing)]
+    pub days: Option<Vec<bool>>,
+    #[serde(skip_serializing)]
+    pub at_time: Option<String>,
+    #[serde(skip_serializing)]
+    pub size: Option<i64>,
+    #[serde(skip_serializing)]
+    pub folder: Option<String>,
+    #[serde(skip_serializing)]
+    pub source: Option<String>,
+    #[serde(skip_serializing)]
+    pub from_path: Option<String>,
+    #[serde(skip_serializing)]
+    pub folders: Vec<MovedFolder>,
+    #[serde(skip_serializing)]
+    pub kept: Option<String>,
 }
 
 /// The card types FERB.app draws (`ResultCard.types`).
-pub const CARD_TYPES: [&str; 10] = [
+pub const CARD_TYPES: [&str; 11] = [
     "reminder",
     "event",
     "note",
@@ -283,6 +324,8 @@ pub const CARD_TYPES: [&str; 10] = [
     "page",
     "schedules",
     "secret",
+    // PHN-873: files FERB moved (ORCH-812); the Mac's saved chat keeps it (entries.rs CARD_TYPES)
+    "moves",
 ];
 
 impl ResultCard {
@@ -337,6 +380,19 @@ impl ResultCard {
                 .and_then(|f| words(f, "imported_from")),
             place: w("place"),
             shown_place: w("shown_place"),
+            url: w("url"),
+            days: m.get("days").and_then(|v| list_of(v, |x| x.as_bool())),
+            at_time: w("at"),
+            size: m.get("size").and_then(whole),
+            folder: w("folder"),
+            source: w("from"),
+            from_path: w("from_path"),
+            folders: m
+                .get("folders")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(MovedFolder::read).collect())
+                .unwrap_or_default(),
+            kept: w("kept"),
         };
         let has_nothing = match c.kind_of.as_str() {
             "note" => c.item_id.is_none() || c.text.is_none(),
@@ -348,6 +404,7 @@ impl ResultCard {
             "page" => c.page.is_none(),
             "schedules" => c.schedules.is_none(),
             "secret" => c.place.is_none() || c.name.is_none(),
+            "moves" => c.folders.is_empty(),
             _ => false,
         };
         (!has_nothing).then_some(c)
@@ -403,6 +460,16 @@ impl ResultCard {
             schedules: lossy_list(m, "schedules", ScheduleRow::saved)?,
             place: w("place")?,
             shown_place: w("shownPlace")?,
+
+            url: None,
+            days: None,
+            at_time: None,
+            size: None,
+            folder: None,
+            source: None,
+            from_path: None,
+            folders: Vec::new(),
+            kept: None,
         })
     }
 
