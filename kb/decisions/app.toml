@@ -5511,3 +5511,12 @@ rule = "For APP-1192 and APP-1161. The Mac composer keeps its paperclip button t
 why = "It is the only always-visible way to pick files on the Mac; removing it to match the lab would take a working feature away."
 paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ChatBody.swift"]
 untestable = "Whether a button is drawn is the owner's eye on the composer (APP-567); the picker itself is AppKit's open panel."
+
+[APP-1202]
+title = "A hidden input's sealed field sits in the lab's dark well, not FERB's light field fill"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "Narrows APP-896 and APP-897 for APP-1192 (re.ask.code). A question's hidden input (a code or a secret) draws its field on the redesign's dark well (black 28% over the panel, blue ring while focused) instead of FerbField's light fill. Every other field keeps APP-896's look, and APP-897 holds for all: the transcript table's near-black editing background never shows, in the well or out of it."
+why = "APP-1192 (owner): every lab gap is built as the lab draws it; the lab's SealedField is the exact thing's dark well. The past bug was AppKit's #1E1E1E editor background, which the test still refuses."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ApprovalView.swift"]

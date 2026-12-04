@@ -68,10 +68,16 @@ final class FileCardTests: XCTestCase {
             try name(in: hosting, "report final.md").finishPress(clickCount: 1)
             XCTAssertFalse(views(in: hosting).contains { $0 is QLPreviewView })
         }
-        // a thing in the composer or in his sent message (re.given): its click is the same reveal
+        // a thing in his sent message (re.given): its click is the same reveal; a document still in the composer opens
+        // above the row instead (re.given.open), never in a Quick Look view
         let tile = GivenFileTile(url: url, model: model, onRemove: {})
         XCTAssertFalse(views(in: host(AnyView(tile))).contains { $0 is QLPreviewView })
         tile.reveal()
+        XCTAssertEqual(model.shownFile, url)
+        XCTAssertEqual(revealed, [[url], [url]])
+        let sent = GivenFileTile(url: url, model: model, onBlue: true)
+        XCTAssertFalse(views(in: host(AnyView(sent))).contains { $0 is QLPreviewView })
+        sent.reveal()
         XCTAssertEqual(revealed, [[url], [url], [url]])
         XCTAssertEqual(model.previewPopoverCount, 0)
     }

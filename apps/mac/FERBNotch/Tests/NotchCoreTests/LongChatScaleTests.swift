@@ -34,18 +34,25 @@ final class LongChatScaleTests: XCTestCase {
         model.conversation = try Self.archive(turns: 120, day: Date())
         await settle(host)
         let scroll = try XCTUnwrap(scrollView(in: host))
-        let bottom = scroll.contentView.bounds.minY
-        XCTAssertGreaterThan(bottom, 2000, "today's chat opens at its newest entry")
-        // the oldest turn's card footer, far above and not built: the transcript reaches it through its entry
+        // today's ended requests fold under "N earlier today" but the last few (RQ-G21)
+        XCTAssertGreaterThan(model.earlierToday.requests, 100, "a long day opens folded")
+        // the oldest turn's card footer, folded away and not built: the fold opens and the transcript reaches it
+        // through its entry
         let oldest = try XCTUnwrap(model.visibleEntries.first(where: {
             if case let .turn(turn, _) = $0 { return turn.card != nil } else { return false } }))
         model.requestScroll(TranscriptTarget.footer(turn: oldest.id), .needsYou)
         for _ in 0..<6 { await settle(host) }
-        XCTAssertLessThan(scroll.contentView.bounds.minY, bottom / 2, "the view moved up to the oldest card, near the top")
+        XCTAssertTrue(model.expandedText.isOpen(NotchModel.earlierTodayFold), "the fold opened for it")
+        let height = scroll.documentView?.frame.height ?? 0
+        XCTAssertGreaterThan(height, 2000, "the whole day is in the list now")
+        XCTAssertLessThan(scroll.contentView.bounds.minY, height / 4, "the view moved up to the oldest card, near the top")
         let shown = textViews(in: host).filter { view in
             view.convert(view.bounds, to: scroll.contentView).intersects(scroll.contentView.bounds)
         }
-        XCTAssertTrue(shown.contains { $0.string.hasPrefix("3 of 3 done") }, "its footer is in view")
+        // the footer draws no words of its own now (APP-1187, APP-1188): the card's last row, just above it, is in view
+        guard case let .turn(card, _) = oldest else { return XCTFail("a turn") }
+        let last = String(try XCTUnwrap(card.card?.rows.last?.text).prefix(24))
+        XCTAssertTrue(shown.contains { $0.string.hasPrefix(last) }, "its footer is in view")
         withExtendedLifetime(window) {}
     }
 

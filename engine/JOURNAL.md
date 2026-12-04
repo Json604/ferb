@@ -20847,3 +20847,27 @@ answered before the fill, so the refusal is known only at the next ask. A code's
 
 **Unverified.** The box count through a real `browser.secret` call (the test hands the gateway the count); nothing
 live; no real runtime has been offered the new `hint` property.
+
+## 2026-12-05 · 383 · `screen.use`: a call on the screen in front says so while it runs (GATE-643)
+
+For the redesign's "FERB is using your screen" in the question's place (APP-1192, QU-G25); an agent's ruling.
+
+- **What is told.** A call that has the foreground need (`confirm::foreground_need`, the same fact that asks the
+  screen question) publishes `screen.use {task_id, active: true, app, tool, why}` right before its tool runs and
+  `{task_id, active: false}` when the run ends. The end is a guard's drop (`ScreenUse`, ferb-gateway `gateway.rs`),
+  so a cancelled run and a failed one tell it too. A call the owner said No to, or one refused, never reaches the
+  tool and tells nothing. `why` is the worker's own reason for the call (absent when it gave none), redacted by the
+  bus like any event text.
+- **The topic** is one the bus never drops (`ferb-core` `bus.rs` `CRITICAL`: a lost end would leave the band up) and
+  one a plan cannot wait on (`ferb-orchestrator` `waits.rs` `NOT_WAITED`).
+- **What it is not.** FERB does not hold the screen between calls, so there is no state from the Yes to the task's
+  end and nothing on `chat.status`: the event brackets each input. A view that wants a steady band keeps it up for
+  a moment after `active: false`. The lab's "move the pointer or press a key to take it back" is true only of the
+  until-back answer (GATE-615..619); this event promises nothing of the kind.
+
+**Named difference.** Python sent no such event. The one recorded scenario with a foreground call that runs
+(`fixtures/gateway/scenarios.json` `browser_page_asks_every_input_and_pairing_once`) is compared without it: the
+gateway's scenario harness keeps `screen.use` apart from the compared events. No other fixture has a foreground call.
+
+**Unverified.** FERB.app's band against it (it reads `active` and `task_id` today); a real foreground input; nothing
+live. Phones do not get it (they read `chat.status` and the streams, which carry no bus topic).

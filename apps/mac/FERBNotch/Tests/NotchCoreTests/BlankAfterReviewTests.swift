@@ -170,7 +170,8 @@ final class BlankAfterReviewTests: XCTestCase {
     func testAnEmptyDayShowsTheGreetingAndComposer() throws {
         let model = NotchModel(rpc: ScriptedRPC(), preferences: scratchDefaults("BlankEmpty"))
         XCTAssertFalse(model.showsTranscript)
-        XCTAssertEqual(model.bodyHeight, min(31, model.chatTranscriptHeight) + model.conversationChromeHeight, accuracy: 0.5)
+        XCTAssertEqual(model.bodyHeight, min(ChatBodyView.greetingHeight + 7, model.chatTranscriptHeight)
+                       + model.conversationChromeHeight, accuracy: 0.5)
         let (composer, body) = try composerPlace(model)
         XCTAssertTrue(body.contains(composer.minY) && body.contains(composer.maxY),
                       "the composer \(composer) inside the body \(body)")

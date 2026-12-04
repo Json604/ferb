@@ -153,11 +153,6 @@ NEW = {
     "memory_forget": "Forget",
     "memory_keep_it": "Keep it",
     "memory_forget_asks": "Forget asks for %@.",
-    # what he gave in his sent message (the redesign's re.given.phone and re.phone.given, APP-1192, IC-G2, IC-G3): a
-    # long paste's line count, a pasted address whose page FERB couldn't read
-    "given_pasted_lines": "Pasted text · %lld lines",
-    "given_pasted_line": "Pasted text · 1 line",
-    "given_link_unread": "Couldn’t read the page",
 }
 
 def unescape(text):

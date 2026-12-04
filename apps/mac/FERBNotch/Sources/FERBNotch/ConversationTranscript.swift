@@ -146,6 +146,11 @@ struct ConversationTranscript: View {
     var footRoom: CGFloat = 0
     @State private var place = TranscriptPlace()
 
+    private func foldsToOutcome(_ entry: TranscriptEntry) -> Bool {
+        if case let .turn(turn, _) = entry { return model.foldsToOutcome(turn) }
+        return false
+    }
+
     /// The list's rows: the space under the fade, the loader while an earlier page comes, the entries, the questions.
     private var rows: [TranscriptRow] {
         // One box per timer, reminder and schedule: drawn only at its last entry (APP-769)
@@ -162,14 +167,14 @@ struct ConversationTranscript: View {
         // RQ-G21: a long day folds its earlier requests into one line until it is opened
         var fold: [TranscriptRow] = []
         let earlier = model.earlierToday
-        if earlier.requests > 0 && !model.expandedText.isOpen(NotchModel.earlierTodayKey) {
+        if earlier.requests > 0 && !model.expandedText.isOpen(NotchModel.earlierTodayFold) {
             let ids = Set(earlier.ids)
             shown.removeAll { ids.contains($0.id) }
             fold = [.earlierToday(earlier.requests)]
         }
         return [.top] + (self.earlier.loading ? [.loader] : []) + fold
             + shown.flatMap { entry -> [TranscriptRow] in
-                [.entry(entry, hidden: moved[entry.id] ?? [])]
+                [.entry(entry, hidden: (moved[entry.id] ?? []).union(foldsToOutcome(entry) ? [TranscriptRow.outcomeFold] : []))]
                     + answers.filter { $0.afterEntry == entry.id }.map { TranscriptRow.answer($0) }
             }
             + answers.filter { $0.afterEntry == nil }.map { TranscriptRow.answer($0) }
@@ -436,8 +441,9 @@ private struct TurnView: View {
     var hidden: Set<String> = []
     @ObservedObject var model: NotchModel
 
-    /// RQ-G21: a request that ended before the newest: his words fold into its slip, which folds to its outcome.
-    private var folded: Bool { model.foldsToOutcome(turn) }
+    /// RQ-G21: a request that ended before the newest: his words fold into its slip, which folds to its outcome. The
+    /// row carries it (TranscriptRow.outcomeFold), so a row whose fold changes is a changed row, measured again.
+    private var folded: Bool { hidden.contains(TranscriptRow.outcomeFold) }
 
     var body: some View {
         let folded = folded
@@ -1159,7 +1165,7 @@ struct EarlierTodayLine: View {
     @ObservedObject var model: NotchModel
 
     var body: some View {
-        Button { model.expandedText.toggle(NotchModel.earlierTodayKey) } label: {
+        Button { model.expandedText.toggle(NotchModel.earlierTodayFold) } label: {
             HStack(spacing: Space.s) {
                 Text(EarlierToday.line(requests)).ink(.caption, .faint)
                 Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold)).foregroundStyle(Tone.textFaint)

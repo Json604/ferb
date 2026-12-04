@@ -41,6 +41,7 @@ pub const CRITICAL: &[&str] = &[
     "timer.fired",
     "memory.committed",
     "timer.changed", // DMN-548: a timer set, cancelled (by any path) or fired: every client shows it
+    "screen.use", // GATE-643: a call's input goes to the screen in front, and when it lets go (a lost end would stay)
     "runtimes.changed", // DMN-580: a role's connection, model or effort, or a runtime's refusal, changed
     "memory.retired",
     "memory.expires",

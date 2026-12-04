@@ -70,15 +70,15 @@ struct ApprovalView: View {
         if let problem = model.dockProblems[approval.id] {
             Problem(problem.words, action: problem.retry == nil ? nil : "Try again") { model.retryDock(approval) }
                 .transition(.arrive)
-        } else if let refused = approval.refused {
-            Problem(refused).transition(.arrive)
+        } else if let again = approval.askedAgainLine {
+            Problem(again).transition(.arrive)
         }
     }
 
     /// The phone can answer it too, said where it matters (re.ask.code, QU-G22): when a phone is paired (e2 §3.13: a
     /// paired phone is offered every kind, so the lab's "Only on this Mac" line is never drawn).
     @ViewBuilder private var phoneLine: some View {
-        if approval.isSecret, approval.refused == nil, model.dockProblems[approval.id] == nil, model.phonePaired {
+        if approval.isSecret, approval.askedAgainLine == nil, model.dockProblems[approval.id] == nil, model.phonePaired {
             Text("Your phone can answer this too.").ink(.caption, .faint)
         }
     }
@@ -301,9 +301,9 @@ struct ApprovalView: View {
                         .privacySensitive()
                         .onSubmit(sendSecret)
                         .accessibilityLabel(approval.kind == "owner_login_code" ? "Private verification code" : "Private password or secret")
-                    SealedLook(count: answer.count, length: approval.kind == "owner_login_code" ? approval.codeLength : nil,
+                    SealedLook(count: answer.count, length: approval.codeLength,
                                placeholder: approval.fieldLabel ?? (approval.kind == "owner_login_code" ? "Code" : "Type it here"),
-                               focused: inputFocused, refused: approval.refused != nil)
+                               focused: inputFocused, refused: approval.askedAgainLine != nil)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
@@ -338,7 +338,7 @@ struct ApprovalView: View {
         }
         .animation(Motion.hover, value: inputFocused)
         // a refused code empties the boxes for the next one (re.ask.code "Refused")
-        .onChange(of: approval.refused) { _, refused in if refused != nil { answer = "" } }
+        .onChange(of: approval.askedAgainLine) { _, again in if again != nil { answer = "" } }
     }
 
     /// "App-use evidence": what FERB tried before it asks for the screen, folded until opened.

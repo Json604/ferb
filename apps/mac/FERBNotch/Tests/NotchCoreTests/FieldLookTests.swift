@@ -35,16 +35,17 @@ final class FieldLookTests: XCTestCase {
         // input's own sealed field.
         let approval = DaemonApproval(["approval_id": "code", "kind": "owner_login_code", "reason": "Enter the code.",
                                        "field_label": "Code", "decline_label": "Don't enter", "send_label": "Enter code"])!
-        let cases: [(String, AnyView)] = [
-            ("a hidden input's sealed field", AnyView(ApprovalView(model: model, approval: approval))),
-            ("a multi-line field", AnyView(TextField("In your words…", text: .constant(""), axis: .vertical)
-                .font(.system(size: 12)).ferbField(inset: 7).padding(20))),
-        ]
-        for (name, row) in cases {
-            let (inside, around) = try await render(row, inTranscript: true)
-            XCTAssertGreaterThanOrEqual(inside.darkest, around - 0.01, "\(name): no part of it is darker than the panel")
-            XCTAssertGreaterThan(inside.mean, around + 0.02, "\(name): its light fill shows")
-        }
+        let field = AnyView(TextField("In your words…", text: .constant(""), axis: .vertical)
+            .font(.system(size: 12)).ferbField(inset: 7).padding(20))
+        let (inside, around) = try await render(field, inTranscript: true)
+        XCTAssertGreaterThanOrEqual(inside.darkest, around - 0.01, "a multi-line field: no part of it is darker than the panel")
+        XCTAssertGreaterThan(inside.mean, around + 0.02, "a multi-line field: its light fill shows")
+        // decision: APP-1202
+        // The sealed field is drawn on the lab's dark well (black 28% over the panel, re.ask.code), never on the
+        // table's near-black editing background (#1E1E1E) the past bug drew.
+        let (sealed, panel) = try await render(AnyView(ApprovalView(model: model, approval: approval)), inTranscript: true)
+        XCTAssertGreaterThanOrEqual(sealed.darkest, panel * 0.72 - 0.02, "a hidden input's sealed field: nothing darker than its well")
+        XCTAssertGreaterThan(sealed.darkest, 0.2, "a hidden input's sealed field: no near-black editing background")
     }
 
     /// The field focused and typed in, in a dark window, drawn: the luminance inside the field's box (its control and

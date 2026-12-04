@@ -165,7 +165,9 @@ final class QuestionShotsTests: XCTestCase {
             world(m, state == "mac-password" ? "Install the macOS update tonight." : Self.bill, task: "T5",
                   name: state == "mac-password" ? "Install the macOS update" : "Pay the electricity bill")
             var code: [String: Any] = [
-                "approval_id": "q-code", "kind": "owner_login_code", "capability": "browser.login_code", "task_id": "T5",
+                // e2 §3.3: boxes only when the task named the code's boxes one by one (a hidden question, never
+                // owner_login_code)
+                "approval_id": "q-code", "kind": "owner_secret", "capability": "browser.secret", "task_id": "T5",
                 "title": "Private — only the page gets this", "reason": "northgrid.example asks for a login code",
                 "summary": "northgrid.example asks for a login code", "why": "The site sent a code to finish signing in.",
                 "detail": "The page asks for “Enter the 6-digit code”. Type the code the site sent you (by email or text). FERB enters it on that page once and doesn’t keep it; it never reaches the service FERB thinks with.",

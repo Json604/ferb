@@ -127,6 +127,8 @@ final class TranscriptJumpTests: XCTestCase {
             let probe = TranscriptScrollProbeTests()
             let model = NotchModel(rpc: ScriptedRPC(), preferences: scratchDefaults("TranscriptJump"))
             model.conversation = try TranscriptScrollProbeTests.archive(day: Date(), entries: 40)
+            // the day's earlier requests open (a long chat, not "N earlier today" folded, RQ-G21)
+            model.expandedText.toggle(NotchModel.earlierTodayFold)
             let (host, window) = Self.host(model: model, inWindow: inWindow)
             await probe.settle(host)
             let scroll = try XCTUnwrap(probe.scrollView(in: host), "the transcript's scroll view")
