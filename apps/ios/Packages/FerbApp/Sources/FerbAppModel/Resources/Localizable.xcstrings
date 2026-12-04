@@ -1751,6 +1751,17 @@
         }
       }
     },
+    "given_link_unread": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t read the page"
+          }
+        }
+      }
+    },
     "given_pages": {
       "extractionState": "manual",
       "localizations": {
@@ -1793,6 +1804,17 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "given_pasted_lines": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasted text · %1$lld lines"
           }
         }
       }

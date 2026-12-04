@@ -45,7 +45,12 @@ data class AnswerUi(
     /** Each card's Undo, in the order of [above] and [below] (null: that card has none), e3 §9f. */
     val aboveUndo: List<UndoTarget?> = emptyList(),
     val belowUndo: List<UndoTarget?> = emptyList(),
+    /** The pictures FERB shows under its words (contract e3 §10c, `AnswerShown.pictures`), in order; bytes by [PictureShown.id]. */
+    val pictures: List<PictureShown> = emptyList(),
 )
+
+/** A picture FERB shows (e3 §10c): its id for `picture(id)` and what a screen reader says for it. */
+data class PictureShown(val id: String, val label: String)
 
 /**
  * What Undo on a result calls on the Mac (e3 §9f, PHN-873): a reminder or timer is cancelled plainly; a schedule and a
@@ -197,6 +202,9 @@ object Present {
                 fix = a.fix,
                 aboveUndo = s.above.filter { card(it, zone, null) != null }.map { UndoTarget.of(it) },
                 belowUndo = s.below.filter { card(it, zone, null) != null }.map { UndoTarget.of(it) },
+                pictures = s.pictures.mapNotNull { p ->
+                    p.id?.takeIf { it.isNotEmpty() }?.let { PictureShown(it, p.caption ?: p.name ?: p.site ?: "") }
+                },
             )
         }
 
@@ -323,6 +331,18 @@ object Present {
                     ScheduleShown(r.name, cap(r.repeatRule) + (r.watch?.let { ", $it" } ?: ""), r.state.takeIf { it != "active" },
                         next?.let { day(it, zone) }, next?.let { clock(it, zone) })
                 },
+            )
+        }
+        // e3 §11a: a booking the worker made, as the redesign's BookingThing (its day, place, time and what, whose name)
+        "booking" -> (c.place ?: c.site)?.let { place ->
+            val w = time(c.`when`)?.atZone(zone)
+            val locale = Locale.getDefault()
+            ResultShown.Booking(
+                place,
+                w?.dayOfWeek?.getDisplayName(java.time.format.TextStyle.SHORT, locale)?.uppercase(locale)?.trimEnd('.'),
+                w?.dayOfMonth?.toString(),
+                listOf(listOfNotNull(w?.let { clock(it.toInstant(), zone) }, c.detail), listOfNotNull(c.foot, c.address))
+                    .map { it.joinToString(" · ") }.filter { it.isNotEmpty() },
             )
         }
         // kb GATE-634: a saved secret the owner asked to see, drawn by its own live card (place and name, never a value)
