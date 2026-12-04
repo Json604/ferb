@@ -293,9 +293,16 @@ final class NotchModel: ObservableObject {
     /// Questions that went without an answer (`approval.resolved` "superseded"), kept a moment, grey, with why
     /// (re.ask.yes-no "No longer needed").
     @Published var dockLetGo: DockLetGo?
-    /// FERB holds the screen for a task (`foreground.changed`; re.ask.screen "Using your screen"): the question's place
-    /// says so. Live state only.
+    /// FERB holds the screen for a task (`screen.use`, e2 §3.4; re.ask.screen "Using your screen"): the question's
+    /// place says so. Live state only.
     @Published var screenInUse: ScreenInUse?
+    /// The band's let-go after a call's `active: false`, held a moment so a task's calls one after another read as one.
+    var screenLetGo: Task<Void, Never>?
+    /// How long the band stays after a call lets the screen go (tests set none).
+    var screenLetGoHold: Duration = .milliseconds(1500)
+    /// "Until I'm back at my Mac" holds (GATE-615, `screen.until_back`): only then does his pointer or a key take the
+    /// screen back, so only then does the band say so.
+    @Published var untilBackHolds = false
     /// A phone is paired (`phone.list`, read when a hidden input is asked): its question says the phone can answer too.
     @Published var phonePaired = false
     /// Nothing was heard while a question was docked: the field says so until he types or speaks again.

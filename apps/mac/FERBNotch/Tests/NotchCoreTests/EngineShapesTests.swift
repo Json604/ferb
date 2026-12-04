@@ -87,6 +87,31 @@ final class EngineShapesTests: XCTestCase {
         XCTAssertEqual(address, "sam@example.com")
     }
 
+    /// e2 §3.4: `screen.use` brackets one call; the band stays across a task's calls one after another and goes a
+    /// moment after the last; "take it back" is said only while "until I'm back" holds (GATE-615).
+    // decision: APP-1192
+    func testTheScreenBandFollowsTheCallsAndSaysTakeItBackOnlyUnderUntilBack() async throws {
+        let m = model("screen")
+        m.screenLetGoHold = .zero
+        m.receiveBusEvent(["topic": "screen.use", "data": ["task_id": "T4", "active": true, "app": "Notes", "tool": "mac.act",
+                                                           "why": "Typing the list into the note"]])
+        XCTAssertEqual(m.screenInUse, ScreenInUse(taskID: "T4", app: "Notes", why: "Typing the list into the note"))
+        m.receiveBusEvent(["topic": "screen.use", "data": ["task_id": "T4", "active": false]])
+        XCTAssertNotNil(m.screenInUse, "still shown right after the call")
+        m.receiveBusEvent(["topic": "screen.use", "data": ["task_id": "T4", "active": true, "app": "Notes", "tool": "mac.act"]])
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(m.screenInUse?.taskID, "T4", "the next call keeps it up")
+        XCTAssertNil(m.screenInUse?.why, "no words of its own for this call")
+        m.receiveBusEvent(["topic": "screen.use", "data": ["task_id": "T4", "active": false]])
+        for _ in 0..<200 where m.screenInUse != nil { await Task.yield() }
+        XCTAssertNil(m.screenInUse, "gone after the last call")
+        XCTAssertFalse(m.untilBackHolds)
+        m.receiveBusEvent(["topic": "screen.until_back", "data": ["state": "started"]])
+        XCTAssertTrue(m.untilBackHolds)
+        m.receiveBusEvent(["topic": "screen.until_back", "data": ["state": "ended", "why": "owner_input"]])
+        XCTAssertFalse(m.untilBackHolds)
+    }
+
     /// e1 §10b: `task.steered` names the message that steered it and his words; the change lands in the slip it changed.
     // decision: APP-1192
     func testASteerLandsInTheSlipItChanged() throws {
