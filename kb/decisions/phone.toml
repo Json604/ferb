@@ -4783,3 +4783,59 @@ date = 2026-12-05
 status = "active"
 rule = "For APP-1192 (QU-G31), MEM-493. MemoryReview.source: the assistant every listed line came in from, none when FERB's own facts or two assistants are among them; ReviewItem.chats: how many of that assistant's chats a line rests on, none at 12 or more. The review's button words stay the Mac's own labels."
 paths = ["engine/crates/ferb-mobile/src/review.rs", "engine/crates/ferb-mobile-ffi/src/records.rs"]
+
+[PHN-879]
+title = "The phones read what one of FERB's own checks is: topic, hard, the deleting answer, thing, pictures"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192, GATE-640, ORCH-821. StatusQuestion carries chat.status approvals' topic, hard, destructive, thing (payment, send, delete or command facts, as the card's words), progress_labels (per answer) and pictures (id, from, name, path, site, url, app, caption, w, h; one without an id is left out). Display only. Held words carry none; the lock screen's rules are unchanged and show no picture."
+paths = ["engine/crates/ferb-mobile/src/status.rs", "engine/crates/ferb-mobile/src/question.rs", "engine/crates/ferb-mobile-ffi/src/records.rs"]
+
+[PHN-880]
+title = "A phone's question entry says which paired phone answered it and why code closed it"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192 (QU-G3, QU-G4, QU-G27), GATE-641. QuestionItem.answered_from: the question entry's answer.from (device phone, name, app), none for an answer at the Mac; QuestionItem.closed_why: answer.why (stopped when its task was stopped). Not in FERB.app's transcript bytes."
+paths = ["engine/crates/ferb-mobile/src/fold/mod.rs", "engine/crates/ferb-mobile/src/question.rs", "engine/crates/ferb-mobile-ffi/src/records.rs"]
+
+[PHN-881]
+title = "The phones draw a reply's pictures as a gallery and fetch them by id, never on the shared relay"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192, ORCH-821, ORCH-807. picture is a drawn card type (ResultCard caption, width, height; one without an id is not drawn); AnswerShown.pictures lists them in order under the words. Mobile.picture(id) is pictures.get: mime and bytes, none once the Mac no longer holds it; the link refuses it on the shared relay. Not in FERB.app's transcript bytes."
+paths = ["engine/crates/ferb-mobile/src/fold/model.rs", "engine/crates/ferb-mobile/src/shown.rs", "engine/crates/ferb-mobile/src/device.rs", "engine/crates/ferb-mobile-ffi/src/records.rs", "engine/crates/ferb-mobile-ffi/src/shown.rs", "engine/crates/ferb-mobile-ffi/src/mobile.rs"]
+
+[PHN-882]
+title = "His words on a phone carry what each thing he gave is, with offsets that hold for the words shown"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192, APP-1197. OwnerWords.given: the message entry's given (files first: path, name, file_kind from is, ext, size, children, gone; then pastes and links with UTF-16 start and end, lines, site, url). A paste or link out of the text's bounds, or into words the phone changed (paste markers taken out), is left out; files stay. Not in FERB.app's transcript bytes."
+paths = ["engine/crates/ferb-mobile/src/fold/model.rs", "engine/crates/ferb-mobile/src/fold/mod.rs", "engine/crates/ferb-mobile-ffi/src/records.rs"]
+
+[PHN-883]
+title = "A phone reads a pasted address's page through the Mac's given.link, its picture only where allowed"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192 (IC-G2), APP-1198. Mobile.link_page(url) is given.link: url, site, read, and title and summary when read, else why (the Mac's reason word; failed when it gives none). picture: the page's JPEG bytes where the path carries pictures; none on the shared relay (the link takes it out, ORCH-807), for a page without one or bytes that don't decode."
+paths = ["engine/crates/ferb-mobile/src/device.rs", "engine/crates/ferb-mobile-ffi/src/records.rs", "engine/crates/ferb-mobile-ffi/src/mobile.rs"]
+
+[PHN-884]
+title = "The phones keep the sites a task reached by its task: the Mac's task.site comes with no request"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192, ORCH-809. A chat watch sends the bus's task.site as a live frame with request_id null (ferb-supervisor chat_log.rs feed), so LiveState keeps each task's sites by its root task id, each once in order, and LiveView.sites is the turn's task's. A watch's restart keeps them: a site reached stays reached and the Mac does not tell it again."
+paths = ["engine/crates/ferb-mobile/src/live.rs"]
+
+[PHN-885]
+title = "The phones draw what only the worker can say as cards marked its own word"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192, ORCH-822. booking, call, refund, comparison and list are drawn card types (below the words); ResultCard gains by (worker), detail, foot, address, end_time (the Mac's end), calendar, outcome, said, reason, pick and list_items (a list's items). A card with nothing to show is not drawn. thing::of stays the Mac's rule. Not in FERB.app's transcript bytes."
+paths = ["engine/crates/ferb-mobile/src/fold/model.rs", "engine/crates/ferb-mobile/src/shown.rs", "engine/crates/ferb-mobile-ffi/src/records.rs"]

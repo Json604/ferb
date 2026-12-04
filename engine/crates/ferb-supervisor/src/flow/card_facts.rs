@@ -223,6 +223,24 @@ pub fn used_memory(db: &Db, tree_id: &str) -> Vec<(String, String, String, Strin
     out
 }
 
+/// ORCH-822: a date and time as a worker wrote it from a page ("2026-12-10T20:00", with or without an offset) as an
+/// ISO time with its offset: the Mac's own zone for one without. None for a day alone or anything else.
+pub fn local_time(zone: &ferb_clock::zone::Zone, text: &str) -> Option<String> {
+    if !text.contains('T') {
+        return None;
+    }
+    match ferb_clock::py::parse_maybe_naive(text) {
+        Ok(Some(t)) => Some(ferb_clock::py::iso(&t)),
+        Ok(None) => {
+            let d = ferb_py::time::DateTime::from_isoformat(text).ok()?;
+            let naive = chrono::NaiveDate::from_ymd_opt(d.year, d.month, d.day)?
+                .and_hms_opt(d.hour, d.minute, d.second)?;
+            zone.wall_dt(naive).ok().map(|t| ferb_clock::py::iso(&t))
+        }
+        Err(_) => None,
+    }
+}
+
 impl Inner {
     /// decision: ORCH-812 — a result's cards with the facts FERB holds about them: a `file` card's `kind`, `size`,
     /// `folder` and `from`; a `payment` card's `url` (the page the approved payment went through on); and one `moves`
@@ -263,9 +281,8 @@ impl Inner {
                 .all(|p| p.as_deref() == Some(first.as_str()))
                 .then_some(first)
         };
-        let made_by: Vec<(String, String)> = self
-            .plans(|p| p.steps(tree_id))
-            .unwrap_or_default()
+        let steps = self.plans(|p| p.steps(tree_id)).unwrap_or_default();
+        let made_by: Vec<(String, String)> = steps
             .iter()
             .filter_map(|(step, state)| {
                 let part = self.part_of(tree_id, step).map(|(_, p)| p.id)?;
@@ -337,6 +354,33 @@ impl Inner {
                 card
             })
             .collect();
+        // decision: ORCH-822 — what only the worker could say (a booking, an event it made, a call, a refund, its
+        // pick, a list, a picture's caption): the `things` of each step that ended done, as cards marked the worker's
+        let reached = ferb_orchestrator::trail::hosts(visits);
+        let zone = self.deps.clock.zone();
+        let when = |text: &str| local_time(&zone, text);
+        for (step, state) in &steps {
+            if !ferb_orchestrator::cards::DONE_STEP.contains(&state.status.as_str()) {
+                continue;
+            }
+            let things: Vec<Value> = state
+                .output
+                .get("things")
+                .and_then(Value::as_array)
+                .map(|t| t.iter().map(|t| self.redact(t)).collect())
+                .unwrap_or_default();
+            if things.is_empty() {
+                continue;
+            }
+            let part = self.part_of(tree_id, step).map(|(_, p)| p.id);
+            let made = ferb_orchestrator::things::cards(&things, &mut out, &reached, &when);
+            out.extend(made.into_iter().map(|mut card| {
+                if let Some(part) = &part {
+                    card["part"] = json!(part);
+                }
+                card
+            }));
+        }
         if let Some(card) = moves_card(&moves) {
             out.push(self.redact(&card));
         }

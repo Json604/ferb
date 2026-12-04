@@ -158,6 +158,8 @@ pub struct AnswerShown {
     pub above: Vec<ResultCard>,
     pub below: Vec<ResultCard>,
     pub pages: Vec<ResultCard>,
+    /// PHN-881: the pictures FERB showed, under the words in order (several are one gallery).
+    pub pictures: Vec<ResultCard>,
     pub files: Vec<FileShown>,
     pub status_words: Option<String>,
 }
@@ -222,6 +224,7 @@ pub fn answer_shown(answer: AnswerView, card: bool, hidden: Vec<String>) -> Answ
         above: card(s.above),
         below: card(s.below),
         pages: card(s.pages),
+        pictures: card(s.pictures),
         files: s
             .files
             .into_iter()

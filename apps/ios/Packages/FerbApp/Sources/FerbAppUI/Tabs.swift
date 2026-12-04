@@ -778,11 +778,11 @@ struct ChatRowView: View {
 
     @ViewBuilder private var content: some View {
         switch row {
-        case .owner(_, let text, let files, let note):
+        case .owner(_, let text, let files, let note, let kept):
             VStack(alignment: .trailing, spacing: 6) {
                 let quote = reply?.quoting.map { quoteShown($0, model: model) }
                 if files.isEmpty {
-                    OwnerBubble(text, quote: quote)
+                    OwnerBubble(text, quote: quote, mark: kept.flatMap { model.undone.contains($0.undo.id) ? nil : $0.words })
                 } else {
                     // what he gave, as the things they are (APP-1189, the redesign's PhoneThingBubble): what each file
                     // is comes from the Mac, asked as the row is drawn; till then each shows its name (Android's
@@ -791,6 +791,7 @@ struct ChatRowView: View {
                         .task(id: files) { model.askGiven(files) }
                 }
                 if let note { StatusChip(note) }
+                if let kept { KeptCapsule(model: model, kept: kept) }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         case .ferb(_, let text):
@@ -1484,6 +1485,43 @@ struct UndoLine: View {
     }
 }
 
+/// Under his bubble, what FERB kept from it (the redesign's re.phone.memory "Marked", "In FERB's words", "Undone"):
+/// "Kept for next time" or "Kept: …" with Undo (Face ID first: `retractMemory`), then "Not kept"; when the Mac refused
+/// the Undo the words stay and the verb goes (e3 §9f).
+struct KeptCapsule: View {
+    @Bindable var model: AppModel
+    let kept: KeptMark
+    var body: some View {
+        let t = kept.undo
+        if model.undone.contains(t.id) {
+            StatusCapsule(L.s("undo_not_kept")).transition(.opacity)
+        } else {
+            let gone = model.undoGone.contains(t.id) || model.ui.busy.contains("undo:" + t.id)
+            StatusCapsule(kept.note.map { L.s("kept_words", $0) } ?? L.s("kept_next_time"),
+                          action: gone ? nil : L.s("undo"), actionSymbol: gone ? nil : Words.bioSymbol,
+                          onAction: gone ? nil : { model.undo(t) })
+                .accessibilityIdentifier("undo:" + t.id)
+        }
+    }
+}
+
+/// Under an answer, a memory of his own words FERB used for it (re.phone.memory "Used"): "Because you said “…”" with
+/// Change, which opens the memory as the "What FERB keeps" sheet. Gone once he forgot it here.
+struct UsedCapsule: View {
+    @Bindable var model: AppModel
+    let used: UsedShown
+    var body: some View {
+        if !model.memoriesForgotten.contains(used.id) {
+            HStack {
+                StatusCapsule("\u{201C}\(model.memoryWords[used.id] ?? used.words)\u{201D}", lead: L.s("because_you_said"),
+                              action: L.s("memory_change"), onAction: { model.showMemory(used) })
+                    .accessibilityIdentifier("memory:" + used.id)
+                Spacer(minLength: 16)
+            }
+        }
+    }
+}
+
 /// A turn's answer as FERB.app draws it (kb PHN-723, PHN-724; ConversationTranscript.swift AnswerView).
 struct AnswerRow: View {
     @Bindable var model: AppModel
@@ -1535,8 +1573,11 @@ struct AnswerRow: View {
                     }
                 }.padding(.trailing, inSlip ? 0 : 28)
             }
+            ForEach(a.used) { u in UsedCapsule(model: model, used: u) }
             if !a.sites.isEmpty && !inSlip {
-                SitesChip(sites: a.sites, onOpen: { h in if let u = Present.siteLink(h) { openURL(u) } }, onAll: { model.show(.sites(row: key)) })
+                // a site opens the exact page FERB read when the Mac named it (e3 §9a `url`), else the site
+                SitesChip(sites: a.sites, onOpen: { h in if let u = a.pageOf[h].flatMap(Present.webPage) ?? Present.siteLink(h) { openURL(u) } },
+                          onAll: { model.show(.sites(row: key)) })
             }
             if !a.files.isEmpty {
                 // the files FERB made on its own dark card, hairlines between them (phonechat.answers, Sites and files)

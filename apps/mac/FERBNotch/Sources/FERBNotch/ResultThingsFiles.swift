@@ -243,7 +243,15 @@ struct MovesThing: View {
     var model: NotchModel?
     @State private var open = false
     @Environment(\.cardsLive) private var live
+    @Environment(\.finishStopped) private var finish
     @ObservedObject private var undos = ResultUndo.shared
+
+    /// Fewer moved than there were (a stop part-way): the rest are where they were.
+    static func partly(_ card: ResultCard) -> Bool {
+        guard card.type == "moves" else { return false }
+        let count = card.count ?? (card.facts.folders ?? []).reduce(0) { $0 + $1.count }
+        return (card.facts.moved ?? count) < count
+    }
 
     var body: some View {
         let facts = card.facts, folders = facts.folders ?? []
@@ -262,6 +270,8 @@ struct MovesThing: View {
                      onPutBack: { if let model, let id = facts.undo?.id { undos.putBack(id, model: model) } }) {
                 CountBlock(String(moved), "FILES")
             } verbs: {
+                // re.thing.failed "Stopped by you": the way to finish what the stop left, on the thing itself
+                if partly, live, let finish { Verb("Finish it") { finish() } }
                 if !folders.isEmpty {
                     Verb(open ? "Hide the list" : "See the list", open ? .quiet : .regular) {
                         withAnimation(Motion.move) { open.toggle() }
@@ -452,6 +462,63 @@ struct ListThing: View {
 
 // MARK: - Pictures
 
+/// The pictures FERB showed him in a reply (e2 §1, `owner.show_image`): a `picture` card names one by `id`; the daemon
+/// holds its bytes in memory and hands them to this app (`pictures.get`). Each is kept in this app's own temporary
+/// folder, emptied when the app first needs it, so the views that draw a file (and Open, Save) draw it too. A picture
+/// of a file on this Mac is that file. While it comes it is its shape; one FERB no longer holds (`{}`: the daemon
+/// restarted) says so, as a file that's gone does (re.notch.trouble).
+@MainActor
+final class ShownPictures: ObservableObject {
+    static let shared = ShownPictures()
+    @Published private(set) var paths: [String: String] = [:]
+    /// Pictures FERB no longer holds.
+    @Published private(set) var gone: Set<String> = []
+    /// The daemon's `pictures.get`; nil (a test, the lab) asks nothing.
+    var fetch: ((String) async -> [String: Any]?)?
+    private var asked: Set<String> = []
+
+    private lazy var folder: URL = {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("FERB pictures", isDirectory: true)
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        return folder
+    }()
+
+    /// Where the card's picture is now; nil while it comes (or when FERB no longer holds it).
+    func path(_ card: ResultCard) -> String? {
+        if card.type != "picture" { return card.path }
+        if card.facts.from == "file", let path = card.path, FileManager.default.fileExists(atPath: path) { return path }
+        return card.id.flatMap { paths[$0] }
+    }
+
+    func load(_ card: ResultCard) {
+        guard card.type == "picture", path(card) == nil, let id = card.id, !id.isEmpty, !asked.contains(id),
+              let fetch else { return }
+        asked.insert(id)
+        Task {
+            guard let reply = await fetch(id) else { asked.remove(id); return }     // not reached: asked again later
+            guard let image = reply["image"] as? String, let data = Data(base64Encoded: image) else {
+                gone.insert(id)
+                return
+            }
+            let name = String(id.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "_" })
+            let url = folder.appendingPathComponent(name + (reply["mime"] as? String == "image/png" ? ".png" : ".jpg"))
+            guard (try? data.write(to: url, options: .atomic)) != nil else { return }
+            paths[id] = url.path
+        }
+    }
+
+    /// For the shots: a picture as if FERB had handed it over.
+    func set(_ id: String, path: String) { paths[id] = path }
+    /// For the shots: a picture FERB no longer holds.
+    func setGone(_ id: String) { gone.insert(id) }
+
+    func isGone(_ card: ResultCard) -> Bool { card.type == "picture" && path(card) == nil && card.id.map(gone.contains) == true }
+
+    static let goneLine = "This picture is no longer available."
+}
+
 /// When the answer is pictures FERB brought in (file cards of kind picture or video, e1 4b), the pictures: one across
 /// the slip with what it is and where it came from and Save and Open; several a gallery with Open all; a video its
 /// picture with the play mark and Play (re.thing.pictures). Outside a slip, inside FERB's answer, the lab's answer
@@ -462,23 +529,44 @@ struct PicturesThing: View {
     @Environment(\.requestName) private var requestName
     @Environment(\.inSlip) private var inSlip
     @Environment(\.cardsLive) private var live
+    @ObservedObject private var shown = ShownPictures.shared
 
     var body: some View {
-        if cards.count == 1, let card = cards.first {
-            one(card)
-        } else {
-            several
+        Group {
+            if cards.count == 1, let card = cards.first {
+                if let path = shown.path(card) {
+                    one(card, path: path)
+                } else if shown.isGone(card) {
+                    VStack(alignment: .leading, spacing: Space.xs) {
+                        RoundedRectangle(cornerRadius: Radius.inner).fill(Tone.fill1).frame(height: 120).opacity(0.45)
+                        Text(ShownPictures.goneLine).ink(.caption, .faint)
+                    }
+                } else {
+                    PictureSkeleton()
+                }
+            } else {
+                several
+            }
         }
+        .onAppear { cards.forEach(shown.load) }
+    }
+
+    /// Where a picture came from, as a site: a page's or the web's `site` for a picture FERB showed (e2 §1, whose
+    /// `from` says the kind of source), else the brought-in file's `from`.
+    private func site(_ card: ResultCard) -> String? {
+        card.type == "picture" ? card.site : card.facts.from
     }
 
     private func isVideo(_ card: ResultCard) -> Bool {
         card.kind == "video" || GivenFileKind(URL(fileURLWithPath: card.path ?? "")) == .video
     }
 
-    @ViewBuilder private func one(_ card: ResultCard) -> some View {
-        let path = card.path ?? "", video = isVideo(card)
-        let name = card.title ?? card.name ?? URL(fileURLWithPath: path).lastPathComponent
-        let line = card.facts.detail ?? card.facts.from
+    @ViewBuilder private func one(_ card: ResultCard, path: String) -> some View {
+        let video = isVideo(card)
+        let caption = card.type == "picture" ? card.line.flatMap { $0.isEmpty ? nil : $0 } : nil
+        let name = card.title ?? card.name ?? caption ?? (card.type == "picture" ? card.site ?? card.app ?? "A picture"
+                                                           : URL(fileURLWithPath: path).lastPathComponent)
+        let line = card.facts.detail ?? site(card)
         if inSlip {
             VStack(alignment: .leading, spacing: Space.m) {
                 BigPicture(path: path, height: video ? 186 : 196, video: video).onTapGesture { open(path) }
@@ -505,7 +593,7 @@ struct PicturesThing: View {
                     }
                     .clipShape(Radius.shape(Radius.inner))
                     .onTapGesture { open(path) }
-                if let site = card.facts.from {
+                if let site = site(card) {
                     HStack { SiteChip(site, title: card.title); Spacer(minLength: 0) }
                 } else if live, !video {
                     HStack(spacing: 6) { Button("Save") { save(path) }.buttonStyle(.ferb(.quiet, compact: true)) }
@@ -515,16 +603,16 @@ struct PicturesThing: View {
     }
 
     private var several: some View {
-        let paths = cards.compactMap(\.path)
-        let places = Set(cards.compactMap(\.facts.from)).count
+        let paths = cards.compactMap { shown.path($0) }
+        let places = Set(cards.compactMap(site)).count
         let from = places == 1 ? "1 place" : "\(places) places"
         let kind = cards.allSatisfy(isVideo) ? "videos" : cards.contains(where: isVideo) ? "pictures and videos" : "pictures"
         return VStack(alignment: .leading, spacing: Space.m) {
-            Gallery(paths: paths, more: max(0, paths.count - 5), loaded: min(paths.count, 5)) { index in
+            Gallery(paths: paths, more: max(0, cards.count - 5), loaded: min(paths.count, 5)) { index in
                 if index < paths.count { open(paths[index]) }
             }
             // the request's name over how many and from where (re.thing.pictures)
-            let count = places > 0 ? "\(paths.count) \(kind) from \(from)" : "\(paths.count) \(kind)"
+            let count = places > 0 ? "\(cards.count) \(kind) from \(from)" : "\(cards.count) \(kind)"
             ThingRow(requestName ?? count, line: requestName == nil ? nil : count) {
                 EmptyView()
             } verbs: {

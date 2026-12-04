@@ -20664,3 +20664,154 @@ leave out; this part hands it to the phone apps (contract: `~/Desktop/ferb-play-
 `reply.rs` (Carry on goes as `chat.send`'s `carry_on`; an older store upgrades with none) against the fake Mac.
 
 **Unverified.** No phone app reads these yet; not against a real Mac.
+
+## 2026-12-05 · 378 · A pasted page's picture stays off the shared relay (ORCH-807; APP-1198 corrected)
+
+**The defect** (found by e3, checked by the lead and by me in `ferb-link/src/role.rs`): `given.link` (journal 376)
+answers with the page's picture as base64, and the method was not one the phone link keeps off the public relays, so
+on the shared relay those bytes crossed. The owner's ORCH-807: "yeah no pic on shared relay at all".
+
+**The fix.** `ferb-link` gains `PICTURE_FIELDS`: the fields of an answer that hold a picture's bytes beside its words
+(`given.link`: `picture`). On a path that carries no pictures (`!tier.carries_bulk()`) the bridge answers with each
+of them null, exactly as when the page names no picture (`role::without_pictures`, called where a plain call's answer
+comes back, `bridge.rs`). The title and summary still cross; the whole method is not refused. On a direct path or
+the owner's own relay nothing changes. `PICTURES` (methods whose whole answer is a picture) is as it was.
+
+**Swept for the same thing** (everything journal 376 added that names a picture): a question's `pictures` and the
+reply's `picture` card are facts only (id, from, name, path, site, url, app, caption, w, h; `ferb-gateway/src/shown.rs`
+`facts_of`, `reply_cards`), the bytes are read only through `pictures.get` and `questions.picture`, both in
+`PICTURES` with `sites.icon`; the tool's result is `{shown, where}`; `given` in a message is metadata.
+
+**Tests.** `ferb-link` `remote.rs`: on the shared relay `given.link` answers its words with `picture` null
+(`the_public_relay_carries_text_questions_and_stop_only`), and on the owner's own relay with the bytes
+(`a_pasted_page_s_picture_arrives_on_the_owner_s_own_relay`); `role.rs`: every `PICTURE_FIELDS` method is a row of the
+engine's table and not also in `PICTURES`.
+
+**Unverified.** Against the stand-in daemon only; not on a phone or a real relay.
+
+## 2026-12-05 · 379 · The phones' data for the redesign, fifth part: e2's question facts, pictures, who answered, what he gave (APP-1192, PHN-879..PHN-883)
+
+**Why.** e2's journal 376 (ORCH-821, GATE-640, GATE-641, APP-1197, APP-1198) put on the wire what FERB's own checks
+are, the pictures FERB shows, who answered a question and what each thing the owner gave is; this part hands it to
+the phone apps (contract: `~/Desktop/ferb-play-lab/contract/e3.md`).
+
+- **A check says what it is (PHN-879, GATE-640).** `StatusQuestion` gains `topic`, `hard`, `destructive`, `thing`
+  (`QuestionThing`: the payment, send, delete or command facts as strings; the Mac's `as` is `run_as`),
+  `progress_labels` (one per answer, "" kept so the index holds) and `pictures` (`ShownPicture`; one without an id
+  is left out). The question entry's saved body has none of them (ferb-supervisor `QuestionBody` keeps only the
+  card's words), so they are on the status's open question only. Held words: the gate sends only the kind, so none.
+  The lock screen's rules are unchanged: FERB's own checks stay wordless with the switch on, and `ActivityAsk` has
+  no picture.
+- **Who answered, why closed (PHN-880, GATE-641).** `QuestionItem.answered_from` (`AnsweredFrom`: device, name,
+  app) from the entry's `answer.from`, written only for a paired phone; `closed_why` from `answer.why`.
+- **A reply's pictures (PHN-881, ORCH-821).** `picture` joins the drawn card types (13; the Mac's saved chat keeps
+  it too), with `caption`, `width`, `height` (`w`, `h`); one with no id is not drawn. `AnswerShown.pictures`
+  lists them under the words, in order: one gallery. `Mobile::picture(id)` is `pictures.get` (mime and bytes; none
+  once the Mac no longer holds it); ferb-link's `PICTURES` refuses it on the shared relay.
+- **What he gave (PHN-882, APP-1197).** `OwnerWords.given` (`GivenItem`; the Mac's `is` is `file_kind`). The
+  paste and link offsets are UTF-16 into the entry's `text`; the phone shows that text with a terminal's paste
+  markers taken out, so when it changed them the pastes and links are dropped (the files stay), as are any out of
+  bounds. FERB.app's saved form has no `given`.
+- **A pasted page (PHN-883, APP-1198).** `Mobile::link_page(url)` is `given.link`: `LinkPage` url, site, read,
+  title and summary, or why, and `picture` (the page's JPEG bytes). On the shared relay the link now takes the
+  picture out (e2's 4a6d99c2, ferb-link `PICTURE_FIELDS`), so it is none there, as for a page without one; the
+  words still cross. Bytes that don't decode are none, never an error for the page.
+- Not carried yet (not built on the Mac): `hint`, `again`, `code_length`, `screen.use`, `cancelled_at`.
+
+**Tests.** ferb-mobile `things.rs` (a check's facts and pictures, held words none, the lock screen; which phone
+answered and why closed; a reply's gallery; what he gave, UTF-16 offsets around an emoji, out of bounds and changed
+words), `remote.rs` (`picture` and `link_page` against the fake Mac, none once gone, refused on the public relay; the
+page's picture there, none on the public relay with its words kept).
+
+**Unverified.** No phone app reads these yet; not against a real Mac.
+
+## 2026-12-05 · 380 · What only the worker can say becomes cards marked the worker's; a steer's event names its message (APP-1192; ORCH-822, ORCH-823, PRM-406, PRM-407)
+
+Agent `e1`, piece 4 of the redesign lab's engine side (T-1373).
+
+**Why.** The lab's booking, calendar-event, call, refund, comparison and list cards and a picture's caption show
+facts no tool result of FERB's holds: a table booked on a page, an event made in an app, what a call achieved, a
+refund agreed, which option is recommended. Only the worker saw them.
+
+**What.**
+- **The report's `things` (ORCH-822, PRM-406).** `ferb_context::schemas::worker_schema` puts `things` after `gaps` on
+  every worker report: an array of `{kind, title, detail, foot, when, end, who, amount, url, path, items, pick}`
+  (strings, `items` strings; `kind` one of booking, event, call, refund, pick, list, caption). Its description
+  (`THINGS_DESCRIPTION`) is the only instruction: done reports only, only what FERB's records can't show, what the
+  page or app showed and never a guess, times as shown. No runtime Markdown changes. `WorkerReport.things` is in a
+  dump only when there are some (`with_things`), so a Python-recorded report dumps the same.
+- **Kept with the step.** A done report's things are the member's (`TreeState.things`, cleared when an attempt
+  starts) and go into the step's stored output (`plan_steps.output`, the `plan.step` row) only when there are some.
+- **Cards made by code.** `ferb_orchestrator::things::cards` (pure) turns the things of each step that ended done
+  into cards in `card_facts`, after FERB's own: `booking` (`place`, `when`, `detail`, `foot`, `address`, `url`,
+  `site`), `event` of kind `calendar` (`what`, `when`, `end`, `calendar`, `detail`; no id, no undo), `call`
+  (`recipient`, `outcome`, `said`; when FERB's own `send` card of kind call names the same person, that card gains
+  `outcome` and `said` instead), `refund` (`merchant`, `amount`, `detail`, `reason`, `url`), `comparison` (`title`,
+  `pick`, `reason`), `list` (`title`, `items`); a `caption` adds `title` and `detail` to the file card with that
+  path. Each is marked `"by": "worker"`, redacted, on one line and cut (a title 120 characters, a detail 300, a list
+  12 items, 6 things a step), and carries `part` when its step is one part's. A `url` is kept only for a web page on
+  a site the task's recorded browser calls reached; `when` and `end` only when they parse as a date and time (the
+  Mac's zone when the worker wrote none; `card_facts::local_time`). A thing never makes a send or a payment card.
+- **The saved chat** keeps the new card types (`entries.rs` `CARD_TYPES`: booking, call, refund, comparison, list).
+- **`task.steered` (ORCH-823).** The bus event adds `request_id` (the steering turn's) and `said` (the owner's words
+  of that turn FERB took the change from, redacted). The journal row is unchanged.
+
+**A bug of mine fixed (journal 370, ORCH-809).** `task.site` was journaled and published by name but never
+declared on the bus (`ferb_core::bus`): `Bus::publish` refuses an undeclared topic, so in the composed program the
+event reached no client (the per-id row's `sites_so_far` and the trail did work: they read the journal). It is now a
+telemetry topic (a lost one is covered by `sites_so_far`) and named in `waits::NOT_WAITED`. ferb-orchestrator's
+`waits.rs` `every_topic_the_engine_publishes_is_on_the_bus` fails without it; I had not run that test for batch 1.
+
+**Named difference from Python (ENG-17).** The worker's answer schema has one more member. Every comparison with a
+recorded schema goes through `schemas::as_recorded`, which now also takes `things` out (`before_things`); the
+recorded schemas, calls and frames are unchanged. Cost, as a rate, on every worker call of every user: the member
+is 1,620 bytes of schema as the worker receives it (927 of them its description; measured from the code, and held
+to that size by the parity test), about 400 input tokens at four bytes a token, in the cached prefix. No tokenizer
+of a provider was run (no model call in a test), so the token figure is worked out from the bytes, not counted. On
+the answer: `"things": []` on a report with none (about 5 output tokens, estimated), 40 to 150 with one
+(estimated); no new model call. For a light user (10 worker calls a day) about 4,000 cached input tokens a day, for
+a heavy one (300) about 120,000.
+
+**The owner agreed to that cost (PRM-407).** The lead asked him: "Result cards for bookings, events, calls, refunds
+and lists need the worker to declare them. That adds about 400 cached input tokens to every worker call and no new
+model call. Is that all right?" He answered on 2026-12-05: "yeah its ok" (I read both in the lead's session
+record). My first description was 1,178 characters (1,873 bytes for the member, about 470 tokens): more than the
+"about 400" I had told the lead, so I shortened it to fit what he was asked before landing. The question named
+five kinds; `pick` and `caption` ride the same member inside the same bytes (PRM-406, an agent's ruling).
+
+**Tests.** ferb-context `parity.rs` `reports_carry_what_only_the_worker_can_say` (all 64 worker schemas: after
+`gaps`, required, inside Anthropic's and Gemini's limits, absent as recorded); ferb-supervisor `request_trail.rs`
+(each kind's card, the cap, a page on a site never reached, a day alone, a call joining FERB's own card, a caption)
+and `carry_on.rs` (a stand-in worker's done report naming a booking through the real supervisor: the outcome's
+card and the step's stored output; a recorded steer's event). ferb-daemon `b_runtimes.rs` `checks`: the runtime check's recorded worker reply is
+answered as a model given today's schema answers it, with `"things": []` (the named difference beside `gaps` and
+`owner_line`); without it the check's worker line failed on the missing member.
+
+**Unverified.** No real model has been given the schema: what a worker writes in `things`, and how often, shows
+only in a real run or the owner's live check. The phones' card types (ferb-mobile `CARD_TYPES`) don't have the new
+types yet (e3). Not built: a message's subject and first lines, a payment's purpose, a hold's deadline (they would
+be the worker's words on a card that says what FERB did).
+
+## 2026-12-05 · 381 · The phones' data for the redesign, sixth part: the worker's own cards, and the sites a task reached as the Mac really sends them (APP-1192, PHN-884, PHN-885)
+
+**Why.** e1's 0c7259cd (ORCH-822, ORCH-823) adds cards from the worker's own report and fixes `task.site`, which had
+never been delivered on the bus; this part hands them to the phone apps (contract: `~/Desktop/ferb-play-lab/contract/e3.md`).
+
+- **The worker's cards (PHN-885, ORCH-822).** `booking`, `call`, `refund`, `comparison` and `list` join the drawn
+  card types (18), drawn below the words; until now the phones dropped them. `ResultCard` gains `by` ("worker"),
+  `detail`, `foot`, `address`, `end_time` (the Mac's `end`), `calendar`, `outcome`, `said`, `reason`, `pick` and
+  `list_items` (a list's `items`; the field `items` stays the `used_memory` card's). A card with nothing to show is
+  not drawn (a booking with no place and no time, a call with no one, a refund with no merchant or amount, a
+  comparison with no pick, an empty list). `thing::of` is left as the Mac's rule (history.rs `thing`), which does not
+  read a `booking` card as a booking: that is e1's to change, then both.
+- **`task.site` as it really arrives (PHN-884).** Read on rust: the chat log feeds the bus's `task.site` to the
+  projector as `Input::Bus`, and `feed` sends a bus input's live frame with `request_id` null (only a stream frame has
+  one); the frame's data names the root task, not the request. Journal 372's reader keyed the sites by request, so
+  the real event was dropped (offline tests passed a request id the Mac never sends). `LiveState` now keeps each
+  task's sites by its task id and draws them on the turn running that task; a watch's restart keeps them.
+- **`task.steered` (ORCH-823) not carried:** no phone ledger reads it (checked the and-* and ios-* ledgers).
+
+**Tests.** ferb-mobile `things.rs`: the sites test now sends `task.site` with no request id, as the Mac does, across a
+restart, with another task's site kept apart; the worker's cards read, drawn below, and left out when empty.
+
+**Unverified.** No phone app reads these yet; not against a real Mac.

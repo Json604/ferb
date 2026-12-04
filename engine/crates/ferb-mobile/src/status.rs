@@ -76,6 +76,26 @@ pub struct StatusQuestion {
     /// What FERB.app's card shows for it (kb PHN-739), from the approval's own fields; while held, the kind's words.
     #[serde(skip_serializing)]
     pub words: Option<crate::question::QuestionShown>,
+    // ---- PHN-879: e2's facts (GATE-640, ORCH-821); none or empty from a Mac from before and while held ----
+    /// The pictures shown on it, FERB's own capture first (`Mobile::picture(id)` gives the bytes).
+    #[serde(skip_serializing)]
+    pub pictures: Vec<crate::question::ShownPicture>,
+    /// Which of FERB's own checks asked it (`ferb.confirm` only): money, deletion, account_security, sending,
+    /// terminal, certificates, publish, files, browser_page, pair, link, locked, screen or other.
+    #[serde(skip_serializing)]
+    pub topic: Option<String>,
+    /// Its Yes is hard to undo (false only for screen and locked).
+    #[serde(skip_serializing)]
+    pub hard: Option<bool>,
+    /// The index of the answer that deletes for good (a deletion).
+    #[serde(skip_serializing)]
+    pub destructive: Option<u32>,
+    /// The exact thing it is about, as facts.
+    #[serde(skip_serializing)]
+    pub thing: Option<crate::question::QuestionThing>,
+    /// What each answer is doing once pressed, in the options' order ("Paying", ""); empty when FERB has none.
+    #[serde(skip_serializing)]
+    pub progress_labels: Vec<String>,
 }
 
 /// A task that runs now.
@@ -534,6 +554,19 @@ impl PhoneStatus {
                     needs: QuestionNeeds::read(&a["phone"]),
                     temporary: a["temporary"].as_bool().unwrap_or(false),
                     words: Some(crate::question::shown(a)),
+                    // decision: PHN-879
+                    pictures: crate::question::ShownPicture::list(a.get("pictures")),
+                    topic: opt(&a["topic"]),
+                    hard: a["hard"].as_bool(),
+                    destructive: a["destructive"]
+                        .as_u64()
+                        .and_then(|n| u32::try_from(n).ok()),
+                    thing: crate::question::QuestionThing::read(a.get("thing")),
+                    progress_labels: list(&a["progress_labels"])
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect(),
                 })
                 .collect(),
             running: list(&v["running"])

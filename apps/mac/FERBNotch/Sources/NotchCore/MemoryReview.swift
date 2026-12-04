@@ -45,6 +45,13 @@ public struct MemoryReview: Equatable {
     public let count: Int
     /// The whole list's buttons, at its top (MEM-486): Approve all, Decline all.
     public var all: [Button] = []
+    /// An imported line rests on this many of its assistant's chats (e1 8, `chats`): "From 4 chats" (re.window.memory,
+    /// the lab's TickItem). Absent at 12 or more and for FERB's own facts: the line keeps FERB's note.
+    static func chatsNote(_ value: Any?) -> String? {
+        guard let count = (value as? NSNumber)?.intValue, count > 0 else { return nil }
+        return count == 1 ? "From 1 chat" : "From \(count) chats"
+    }
+
     /// The main button's words while some lines are unticked: "Approve {n}".
     public var some: String = ""
     /// The line above the items ("Untick anything that isn't right.").
@@ -78,7 +85,7 @@ public struct MemoryReview: Equatable {
                  groups: (p["groups"] as? [[String: Any]] ?? []).map { g in
                      Group(title: words(g, "title"),
                            items: (g["items"] as? [[String: Any]] ?? []).map {
-                               Item(id: words($0, "id"), text: words($0, "text"), note: words($0, "note"),
+                               Item(id: words($0, "id"), text: words($0, "text"), note: Self.chatsNote($0["chats"]) ?? words($0, "note"),
                                     answers: buttons($0["answers"]))
                            },
                            all: buttons(g["all"]))

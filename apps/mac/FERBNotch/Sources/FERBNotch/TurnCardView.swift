@@ -130,6 +130,15 @@ struct TurnCardView: View {
     let card: TurnCard
     let turn: ConversationTurn
     @ObservedObject var model: NotchModel
+    /// What the request came to, as cards: a link, payment or file FERB's records tie to one part (`part`, e1 7) is
+    /// drawn under that part (re.notch.parts "One opened", RS-G38).
+    var things: [ResultCard] = []
+
+    /// A card drawn under its part rather than after the parts.
+    static func placed(_ thing: ResultCard, in card: TurnCard) -> Bool {
+        guard ["payment", "file"].contains(thing.type), let part = thing.facts.part else { return false }
+        return card.shownRows.contains { $0.part == part }
+    }
 
     var body: some View {
         let questions = model.rowQuestions(turn)
@@ -166,6 +175,11 @@ struct TurnCardView: View {
                 CardRowView(row: row, display: displays[index], questions: questions[row.part] ?? [], turnID: turn.id,
                             folded: folded, model: model)
                     .transcriptAnchor(TranscriptTarget.row(turn: turn.id, part: row.part))
+                let partThings = things.filter { Self.placed($0, in: card) && $0.facts.part == row.part }
+                if !partThings.isEmpty {
+                    ResultCardsView(cards: partThings, turnID: turn.id, model: model)
+                        .padding(.leading, 19).padding(.top, Space.xs).transition(.arrive)
+                }
                 if let lines = feeders[row.part], !lines.isEmpty {
                     // APP-895: the steps this row waits on that answer no row, each with its own line
                     VStack(alignment: .leading, spacing: 5) {

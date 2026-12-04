@@ -1158,3 +1158,26 @@ why = "Live 2026-12-03 task f6c9dc5e (\"send me that doc here in chat\"): the ch
 paths = ["engine/runtime/orchestrator/prompts/worker.md", "engine/runtime/orchestrator/prompts/verifier.md", "engine/fixtures/catalog/prompt_changes.json"]
 evidence = "ferb-supervisor tests/action_routes.rs a_file_asked_for_here_and_listed_in_artifacts_is_done_with_its_card (each role's instructions carry the change's text; the task ends done with the file card)."
 untestable = "The models' behaviour: TEST-500 keeps exact prompt text out of offline tests; a replay of the case or the owner's live check shows it."
+
+[PRM-406]
+title = "The worker's answer schema gains `things`; its description is the only instruction"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For PRM-407, ORCH-822. What a worker receives changes by one member of its answer schema, `things`, on every runtime; its description (schemas.rs THINGS_DESCRIPTION) is its only instruction: done reports only, only what FERB's records can't show, as the page or app showed it, never a guess. Seven kinds (pick and caption beside the five PRM-407 names) in 1,620 bytes, about 400 cached input tokens a worker call (worked out from bytes); about 5 output tokens with none, 40 to 150 with one. No runtime Markdown changes; no new model call."
+why = "A frozen contract (ENG-17) changes only as a named difference; the schema is the one path every runtime shares (ORCH-719)."
+paths = ["engine/crates/ferb-context/src/schemas.rs"]
+evidence = "ferb-context tests/parity.rs reports_carry_what_only_the_worker_can_say: on all 64 worker schemas, after `gaps`, inside both providers' limits, absent from the schema as recorded."
+untestable = "The models' behaviour: what a worker writes in `things` shows only in a real run or the owner's live check."
+
+[PRM-407]
+title = "The worker may declare bookings, events, calls, refunds and lists, at about 400 cached tokens a call"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "yeah its ok"
+words_source = "Owner 2026-12-05 to the lead's question (relayed; read in the lead's session record), quoted whole in the rule."
+rule = "The lead asked: \"Result cards for bookings, events, calls, refunds and lists need the worker to declare them. That adds about 400 cached input tokens to every worker call and no new model call. Is that all right?\" The owner agreed. The mechanism is the agents' (PRM-406, ORCH-822)."
+why = "FERB's records don't hold a booking, a calendar event made in an app, a call's outcome, a refund or a list; only the worker can say them, and that changes what every worker call receives (a cost on every user)."
+paths = ["engine/crates/ferb-context/src/schemas.rs"]
+evidence = "ferb-context tests/parity.rs reports_carry_what_only_the_worker_can_say holds the member to the agreed size (1,620 bytes as sent)."

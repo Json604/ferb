@@ -325,11 +325,22 @@ struct TimerThing: View {
     /// The timer's arrival delivered into the chat (its reminder card): it rang.
     var rung = false
     @Environment(\.cardsLive) private var live
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// AV-G16 (cards.timer): a timer that has just rung glides down into its place at the chat's foot.
+    @State private var glided = false
 
     private var record: TimerRecord? { card.timerID.flatMap { model.timerRecords[$0] } }
     private var ends: Date? { card.timerEnds }
 
+    /// It rang a moment ago, here: its one box has just moved to the chat's foot (APP-769). A box restored from the
+    /// saved chat, or seen later, doesn't move (APP-571).
+    private var justRang: Bool {
+        guard live, rung, record?.state != .cancelled, let ends else { return false }
+        return Date().timeIntervalSince(ends) < 15
+    }
+
     var body: some View {
+        let gliding = justRang && !glided && !reduceMotion
         Group {
             if live, !rung, record?.state ?? .running == .running, let ends, ends > Date() {
                 TimelineView(.periodic(from: Date(), by: 1)) { context in row(now: context.date) }
@@ -337,7 +348,12 @@ struct TimerThing: View {
                 row(now: Date())
             }
         }
-        .onAppear { if live { model.needTimerState(card.timerID) } }
+        .offset(y: gliding ? -Space.xl : 0)
+        .opacity(gliding ? 0 : 1)
+        .onAppear {
+            if live { model.needTimerState(card.timerID) }
+            if justRang, !glided { withAnimation(Motion.move) { glided = true } }
+        }
     }
 
     private func row(now: Date) -> some View {
@@ -350,7 +366,8 @@ struct TimerThing: View {
         let left = ends.map { $0.timeIntervalSince(now) } ?? 0
         let fraction = cancelled ? 0 : ends.flatMap { TimerClock.remaining(started: card.startedDate, ends: $0, now: now) } ?? 0
         return ThingRow(card.what ?? card.title ?? "Timer", line: line.isEmpty ? nil : line) {
-            TimerBlock(cancelled ? "–" : TimerClock.countdown(left), fraction: fraction, done: fired && !cancelled)
+            TimerBlock(cancelled ? "–" : TimerClock.countdown(left), fraction: fraction, done: fired && !cancelled,
+                       filling: justRang && !glided && !reduceMotion)
         } verbs: {
             if live, let id = card.timerID {
                 if fired && model.timerAlertOpen(id) {

@@ -164,7 +164,7 @@ final class FileDropTests: XCTestCase {
     }
 
     /// The sticky window's spring (in the notch nothing springs: the drop place takes the drop).
-    // decision: APP-739, APP-1199
+    // decision: APP-739, APP-1199, APP-1200
     func testTheSpringOpenedChatWaitsForThePointerToLeaveAndFoldsWhenTheDragEnds() async throws {
         let session = FileDropSession()
         var open = false, folds = 0, waits = 0
@@ -237,7 +237,7 @@ final class FileDropTests: XCTestCase {
     /// Owner, after APP-930: "istn that better??? a crop only box that opens on teh same height no matter wiht ferb
     /// chat thign??? it comes forward whenver im dragging???": in the notch a held drag opens nothing; the drop place
     /// takes the drop, and the drop opens the chat with the thing in the composer.
-    // decision: APP-1199
+    // decision: APP-1199, APP-1200
     func testAHeldDragOpensNothingInTheNotchAndTheDropOpensTheChat() async throws {
         for hover in [false, true] {
             let h = try harness(hover: hover)

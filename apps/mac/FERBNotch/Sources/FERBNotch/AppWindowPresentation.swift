@@ -486,10 +486,8 @@ extension AppWindowPresentation {
         // Alerts
         .init(name: "Quit and Install? (update)", mechanism: .opening, file: "UpdateCoordinator.swift", code: "NSAlert()"),
         .init(name: "FERB's own alerts (setup.alerts): Set Up From This App?, a file FERB couldn't open, the service "
-                  + "isn't installed", mechanism: .opening, file: "FerbAlert.swift",
+                  + "isn't installed, Keep your Mac working while you're away? (APP-980)", mechanism: .opening, file: "FerbAlert.swift",
               code: "FerbAlertPanel: NSPanel"),
-        .init(name: "Keep your Mac working while you're away? (insomnia mode's warning, APP-980)", mechanism: .opening,
-              file: "InsomniaDialog.swift", code: "NSAlert()"),
         // File pickers
         .init(name: "The chat's file picker (notch and sticky window)", mechanism: .opening, file: "NotchModel.swift",
               code: "NSOpenPanel()"),

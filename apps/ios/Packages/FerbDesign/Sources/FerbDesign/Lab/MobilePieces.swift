@@ -19,13 +19,23 @@ public struct OwnerBubble: View {
     var quote: QuoteShown? = nil
     /// Still on its way: the bubble and words dim, the quote keeps its colour (owner, 2026-11-28).
     var dim = false
-    public init(_ text: String, quote: QuoteShown? = nil, dim: Bool = false) { self.text = text; self.quote = quote; self.dim = dim }
+    /// The words FERB kept from this message, marked in soft grey where he said them, as a reader marks a line (the
+    /// redesign's PhoneKeptBubble, re.phone.memory "Marked"); only their first place.
+    var mark: String? = nil
+    public init(_ text: String, quote: QuoteShown? = nil, dim: Bool = false, mark: String? = nil) {
+        self.text = text; self.quote = quote; self.dim = dim; self.mark = mark
+    }
+    private var words: AttributedString {
+        var all = AttributedString(text)
+        if let mark, !mark.isEmpty, let r = all.range(of: mark) { all[r].backgroundColor = Color(hex: 0xE2E2E2) }
+        return all
+    }
     public var body: some View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: PhoneRadius.inner, bottomLeadingRadius: PhoneRadius.inner,
                                            bottomTrailingRadius: PhoneRadius.tail, topTrailingRadius: PhoneRadius.inner, style: .continuous)
         VStack(alignment: .leading, spacing: 8) {
             if let quote { SentQuote(quote) }
-            Text(text).phone(.body, .black).lineSpacing(2).opacity(dim ? 0.7 : 1)
+            Text(words).phone(.body, .black).lineSpacing(2).opacity(dim ? 0.7 : 1)
         }
         .padding(.horizontal, 16).padding(.vertical, 11)
         .background(Ink.white.opacity(dim ? 0.7 : 1), in: shape)

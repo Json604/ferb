@@ -10,8 +10,13 @@ import UIKit
 /// One running task as the work row and its short view show it.
 public struct RunTask: Equatable, Sendable {
     public var entry: String, taskId: String?, title: String, line: String, waiting: Bool, paused: Bool
-    public init(entry: String, taskId: String?, title: String, line: String, waiting: Bool, paused: Bool) {
+    /// How far it is (parts done of all), when known: the chat's card or checklist, else the Mac's own running row
+    /// (`StatusTask.stepsDone/stepsTotal`, e3 §6); and the sites it reached so far (`LiveView.sites`, e3 §9e).
+    public var done: Int? = nil, total: Int? = nil, sites: [String] = []
+    public init(entry: String, taskId: String?, title: String, line: String, waiting: Bool, paused: Bool,
+                done: Int? = nil, total: Int? = nil, sites: [String] = []) {
         self.entry = entry; self.taskId = taskId; self.title = title; self.line = line; self.waiting = waiting; self.paused = paused
+        self.done = done; self.total = total; self.sites = sites
     }
 }
 
@@ -46,8 +51,10 @@ public enum RunningModel {
             }
             let title = WorkModel.title(t)
             if l.state != "sleeping" {
+                let prog = WorkModel.progress(t)
                 tasks.append(RunTask(entry: l.entry, taskId: t.taskId ?? t.card?.taskId ?? t.checklist?.taskId, title: title.isEmpty ? "A task from earlier" : title,
-                                     line: line, waiting: l.state == "needs_you", paused: l.state == "paused"))
+                                     line: line, waiting: l.state == "needs_you", paused: l.state == "paused",
+                                     done: prog?.done, total: prog?.total, sites: l.sites))
             }
         }
         // FERB.app counts every running task, not only this chat's: the Mac's live status adds the ones started elsewhere
@@ -58,8 +65,11 @@ public enum RunningModel {
             let isPaused = listed == "paused"
             if isPaused { paused += 1 } else { active += 1 }
             let title = WorkModel.oneLine(r.name.isEmpty ? r.goal : r.name)
+            // the Mac's own live line and count for its running row (e3 §6, batch 4); none while it holds the words
+            let total = r.stepsTotal.flatMap { $0 > 0 ? Int($0) : nil }
             tasks.append(RunTask(entry: "mac:\(r.taskId)", taskId: r.taskId, title: title.isEmpty ? "A task from earlier" : title,
-                                 line: "", waiting: listed == "needs_user" || asking.contains(r.taskId), paused: isPaused))
+                                 line: r.line ?? "", waiting: listed == "needs_user" || asking.contains(r.taskId), paused: isPaused,
+                                 done: total.map { _ in Int(r.stepsDone ?? 0) }, total: total))
         }
         guard active + paused + kept > 0 else { return nil }
         return RunningUi(words: .of(active: active, paused: paused, kept: kept), running: active > 0, tasks: tasks)

@@ -94,6 +94,8 @@ struct SheetsView: View {
             ReviewSheet(model: model, insets: insets, close: close)
         case .terminal:
             TerminalScreens(model: model, insets: insets)
+        case .memory(let m):
+            MemorySheet(model: model, memory: m, insets: insets, close: close)
         case .trail:
             TrailSheet(page: model.trail, loading: model.ui.busy.contains("trail"), problem: model.ui.said["trail"],
                        insets: insets, close: close) { h in if let u = Present.siteLink(h) { openURL(u) } }
@@ -788,4 +790,73 @@ struct LocationSheet: View {
               stopping: L.s("task_stopping"), stopped: L.s("slip_stopped"), stoppingLine: L.s("task_short_stopping"),
               stoppedLine: L.s("stopped"), stoppedNote: L.s("task_short_stopped_kept"), firstPicture: L.s("live_waiting"),
               waitingAnswer: L.s("task_short_waiting_answer"), doneCount: { L.s("task_short_done_count", $0, $1) })
+}
+
+/// A memory FERB used, as the redesign draws it (re.phone.memory "Changing it" and "Forget asks first", IC-G36): his
+/// words in a box he can change, the day he said them, Save (Face ID first: `editMemory`) and Forget this in red; Forget
+/// this asks the Mac what would go and shows it ("FERB deletes:", the Mac's list), then Forget (Face ID first) or Keep it.
+struct MemorySheet: View {
+    @Bindable var model: AppModel
+    let memory: UsedShown
+    let insets: PhoneInsets
+    let close: () -> Void
+    @State private var words = ""
+
+    /// "From what you said on Thursday.": the day it was kept, in the phone's words; nil when the Mac gave none.
+    static func from(_ date: Date?, now: Date = Date(), calendar: Calendar = .current) -> String? {
+        guard let date else { return nil }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
+        if days <= 0 { return L.s("memory_from_today") }
+        if days == 1 { return L.s("memory_from_yesterday") }
+        let day = days < 7 ? date.formatted(.dateTime.weekday(.wide)) : date.formatted(.dateTime.day().month(.abbreviated))
+        return L.s("memory_from_on", day)
+    }
+
+    var body: some View {
+        let saving = model.ui.busy.contains("memory-save")
+        let forgetting = model.ui.busy.contains("memory-forget")
+        if let f = model.forgetting {
+            PaperSheet(L.s("memory_forget_title"), insets: insets, onDismiss: close) {
+                Text(L.s("memory_deletes")).phone(.strong, Ink.black)
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(f.willDelete.enumerated()), id: \.offset) { _, line in
+                        Text("\u{2022} " + line).phone(.note, PhoneTone.onPaperDim)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Text(L.s("memory_forget_keeps")).phone(.note, PhoneTone.onPaperDim).fixedSize(horizontal: false, vertical: true)
+                PhonePill(L.s("memory_forget"), symbol: Words.bioSymbol, look: .red, phase: forgetting ? .working(L.s("memory_forget")) : .idle) {
+                    model.forgetMemory(memory.id)
+                }
+                PhonePill(L.s("memory_keep_it"), look: .grey) { model.keepMemory() }.disabled(forgetting)
+                Text(L.bio("memory_forget_asks")).phone(.caption, PhoneTone.onPaperDim).frame(maxWidth: .infinity)
+            }
+        } else {
+            PaperSheet(L.s("memory_title"), insets: insets, onDismiss: close) {
+                TextField("", text: $words, axis: .vertical)
+                    .phone(.body, Ink.black)
+                    .padding(16)
+                    .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
+                    .background(PhoneTone.paperFill, in: PhoneRadius.shape(PhoneRadius.inner))
+                    .disabled(saving || forgetting)
+                if let from = Self.from(memory.keptAt) {
+                    Text(from).phone(.note, PhoneTone.onPaperDim).fixedSize(horizontal: false, vertical: true)
+                }
+                PhonePill(L.s("memory_save"), symbol: Words.bioSymbol, look: .black, phase: saving ? .working(L.s("memory_save")) : .idle) {
+                    model.saveMemory(memory.id, words)
+                }
+                .disabled(words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || forgetting)
+                Text(L.bio("memory_save_asks")).phone(.caption, PhoneTone.onPaperDim).frame(maxWidth: .infinity)
+                Button { model.forgetMemory(memory.id) } label: {
+                    HStack(spacing: 8) {
+                        Text(L.s("memory_forget_this")).phone(.strong, PhoneTone.red)
+                        if forgetting { ProgressView().controlSize(.small).tint(PhoneTone.red) }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).disabled(saving || forgetting)
+            }
+            .onAppear { if words.isEmpty { words = model.memoryWords[memory.id] ?? memory.words } }
+        }
+    }
 }

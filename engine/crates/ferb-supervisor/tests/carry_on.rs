@@ -173,3 +173,80 @@ fn ping_s_stop_facts_are_when_the_stop_was_engaged_and_the_requests_it_ended() {
         json!({"stopped_at": "2026-12-04T11:20:00+00:00", "stopped_tasks": 2})
     );
 }
+
+/// A worker's done report that names a booking: the task's result carries it as a card marked the worker's, and the
+/// step's stored output keeps what the report named.
+// decision: ORCH-822
+#[test]
+fn a_done_report_s_thing_is_a_card_of_the_result() {
+    let name = "one_step_task";
+    let mut w = support_control::world_with(name, |calls| {
+        for call in calls.iter_mut().filter(|c| c["key"] == "worker") {
+            for event in call["events"].as_array_mut().unwrap() {
+                if event["kind"] != "final" {
+                    continue;
+                }
+                let mut report: Value =
+                    serde_json::from_str(event["data"]["text"].as_str().unwrap()).unwrap();
+                report["things"] = json!([{"kind": "booking", "title": "Lantern Kitchen",
+                    "when": "2026-12-10T20:00", "detail": "table for four", "foot": "", "end": "", "who": "",
+                    "amount": "", "url": "https://never-reached.example/b", "path": "", "items": [], "pick": ""}]);
+                event["data"]["text"] = json!(report.to_string());
+            }
+        }
+    });
+    let report = support_control::run(&mut w, name);
+    let frames: Vec<Value> = report
+        .sent
+        .iter()
+        .flat_map(|(_, frames)| frames.iter().cloned())
+        .collect();
+    let cards: Vec<Value> = frames
+        .iter()
+        .filter_map(|f| f["cards"].as_array().cloned())
+        .flatten()
+        .filter(|c| c["type"] == "booking")
+        .collect();
+    assert!(!cards.is_empty(), "no booking card in {frames:?}");
+    assert_eq!(cards[0]["place"], "Lantern Kitchen");
+    assert_eq!(cards[0]["by"], "worker");
+    assert_eq!(cards[0]["detail"], "table for four");
+    assert!(cards[0]["when"]
+        .as_str()
+        .is_some_and(|t| t.starts_with("2026-12-10T20:00:00")));
+    assert!(
+        cards[0].get("url").is_none(),
+        "a site the task never reached"
+    );
+    let db = w.db.lock().unwrap();
+    let stored: String = db
+        .conn()
+        .query_row(
+            "SELECT group_concat(output, ' ') FROM plan_steps WHERE task_id = ?1",
+            [TASK],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(stored.contains("Lantern Kitchen"), "{stored}");
+}
+
+/// A change made while a request runs: the event names the message that made it and the words it was taken from.
+// decision: ORCH-823
+#[test]
+fn a_steer_s_event_says_which_message_steered_the_task() {
+    let name = "steer_running_task";
+    let mut w = support_control::world(name);
+    let _ = support_control::run(&mut w, name);
+    let published = w.daemon.published.lock().unwrap().clone();
+    let steered: Vec<&Value> = published
+        .iter()
+        .filter(|(topic, _)| topic == "task.steered")
+        .map(|(_, data)| data)
+        .collect();
+    assert_eq!(steered.len(), 1, "{published:?}");
+    assert_eq!(steered[0]["task_id"], TASK);
+    // the steering turn's request, as the journal's own task.steered row names it
+    assert_eq!(steered[0]["request_id"], "id-000031");
+    assert_eq!(steered[0]["said"], "mention it starts at 3pm");
+    assert_eq!(steered[0]["revision"], 1);
+}

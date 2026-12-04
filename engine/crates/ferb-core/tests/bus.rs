@@ -86,7 +86,8 @@ fn the_topic_lists_are_pythons() {
     assert_eq!(sorted(&python), strs(&fx["critical"]));
     // Python's telemetry topics, and the ones added after it: a browser window that came up during a task, for the
     // owner's line (decision: HAND-546); the memory import's live card (decision: MEM-456)
-    const ADDED_TELEMETRY: [&str; 2] = ["browser.window_shown", "memory.import.live"];
+    // a site a running request just reached (decision: ORCH-809)
+    const ADDED_TELEMETRY: [&str; 3] = ["browser.window_shown", "memory.import.live", "task.site"];
     let python: Vec<&str> = TELEMETRY
         .iter()
         .copied()

@@ -88,7 +88,7 @@ final class TemporaryChatTests: XCTestCase {
         XCTAssertEqual(vm.draft, "")
         let shown = vm.temporary?.shown(vm.ui.questions) ?? []
         XCTAssertEqual(shown.map(\.key).filter { !$0.hasPrefix("t-e") }, [], "only the temporary chat's rows")
-        XCTAssertTrue(shown.contains { if case .owner(_, let t, _, _) = $0 { return t == "What is 2+2?" } else { return false } })
+        XCTAssertTrue(shown.contains { if case .owner(_, let t, _, _, _) = $0 { return t == "What is 2+2?" } else { return false } })
         XCTAssertEqual(vm.rows, normal, "the normal chat is untouched underneath")
 
         // the same bubble ends it: the normal chat as it was
@@ -158,7 +158,7 @@ final class TemporaryChatTests: XCTestCase {
         let vm = await opened()
         await eventually("the temporary chat") { vm.temporary?.id == "tmp7" }
         let rows = vm.temporary!.shown(vm.ui.questions)
-        let tidy = rows.firstIndex { if case .owner(_, let t, _, _) = $0 { return t == "tidy my desktop" } else { return false } }!
+        let tidy = rows.firstIndex { if case .owner(_, let t, _, _, _) = $0 { return t == "tidy my desktop" } else { return false } }!
         let asks = rows.enumerated().compactMap { i, r -> (String, Int)? in
             if case .asking(_, let id, _, _, _) = r { return (id, i) } else { return nil }
         }
@@ -268,7 +268,7 @@ final class TemporaryChatTests: XCTestCase {
         gate.release()
         await sent.value
         await eventually("the Mac's row in its place") {
-            outbox().isEmpty && vm.temporary?.rows.contains { if case .owner(_, let t, _, _) = $0 { t == "What is 2+2?" } else { false } } == true
+            outbox().isEmpty && vm.temporary?.rows.contains { if case .owner(_, let t, _, _, _) = $0 { t == "What is 2+2?" } else { false } } == true
         }
         XCTAssertEqual(vm.temporary?.rows.filter { if case .owner = $0 { true } else { false } }.count, 1)
 
@@ -341,7 +341,7 @@ final class TemporaryChatTests: XCTestCase {
                                            rev: phone.temporaryNow.rev + 1, transcript: v)
         phone.emit(.temporary)
         await eventually("its new turn shows") {
-            vm.temporary?.rows.contains { if case .owner(_, let t, _, _) = $0 { t == "look this up" } else { false } } == true
+            vm.temporary?.rows.contains { if case .owner(_, let t, _, _, _) = $0 { t == "look this up" } else { false } } == true
         }
         XCTAssertTrue(phone.calls.contains("temporary-last"))
         XCTAssertEqual(phone.calls.filter { $0 == "temporary" }.count, reads, "never read from the Mac per change")
