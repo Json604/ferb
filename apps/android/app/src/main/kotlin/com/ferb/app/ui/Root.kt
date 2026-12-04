@@ -237,22 +237,34 @@ private object AsksScreen
 /** The phone-first page (kb PHN-829), a screen of the pairing gate of its own (MotionSwitch's key). */
 private object MacFirstScreen
 
-/** What the first run's page needs: the asks still to make, Continue and Not now (kb PHN-636). */
-class FirstRunUi(val pending: List<FirstRun.Ask>, val onContinue: () -> Unit, val onNotNow: () -> Unit)
+/**
+ * What the first run's page needs: its asks ([pending] empty once it is over), Android's answers so far ([answers]),
+ * whether Android's questions are under way ([asking]), Continue and Not now (kb PHN-636).
+ */
+class FirstRunUi(
+    val pending: List<FirstRun.Ask>,
+    val onContinue: () -> Unit,
+    val onNotNow: () -> Unit,
+    val answers: Map<FirstRun.Ask, Boolean> = emptyMap(),
+    val asking: Boolean = false,
+)
 
 @Composable
 internal fun Asks(asks: FirstRunUi, insets: PhoneInsets) {
+    val notAllowed = stringResource(R.string.first_run_not_allowed)
     val rows = asks.pending.map { a ->
+        val answer = asks.answers[a]
         when (a) {
-            FirstRun.Ask.NOTIFICATIONS -> AskRow(FerbIcons.bell, stringResource(R.string.first_run_notifications), stringResource(R.string.first_run_notifications_why))
-            FirstRun.Ask.LOCATION -> AskRow(FerbIcons.location, stringResource(R.string.first_run_location), stringResource(R.string.first_run_location_why))
-            FirstRun.Ask.CAMERA -> AskRow(FerbIcons.camera, stringResource(R.string.first_run_camera), stringResource(R.string.first_run_camera_why))
-            FirstRun.Ask.MICROPHONE -> AskRow(FerbIcons.mic, stringResource(R.string.first_run_microphone), stringResource(R.string.first_run_microphone_why))
+            FirstRun.Ask.NOTIFICATIONS -> AskRow(FerbIcons.bell, stringResource(R.string.first_run_notifications), stringResource(R.string.first_run_notifications_why), answer, notAllowed)
+            FirstRun.Ask.LOCATION -> AskRow(FerbIcons.location, stringResource(R.string.first_run_location), stringResource(R.string.first_run_location_why), answer, notAllowed)
+            FirstRun.Ask.CAMERA -> AskRow(FerbIcons.camera, stringResource(R.string.first_run_camera), stringResource(R.string.first_run_camera_why), answer, notAllowed)
+            FirstRun.Ask.MICROPHONE -> AskRow(FerbIcons.mic, stringResource(R.string.first_run_microphone), stringResource(R.string.first_run_microphone_why), answer, notAllowed)
         }
     }
     PermissionsPage(stringResource(R.string.first_run_title), stringResource(R.string.first_run_intro), rows,
         stringResource(R.string.first_run_continue), stringResource(R.string.first_run_not_now), insets,
-        onContinue = asks.onContinue, onNotNow = asks.onNotNow)
+        onContinue = asks.onContinue, onNotNow = asks.onNotNow,
+        asking = if (asks.asking) stringResource(R.string.first_run_asking) else null)
 }
 
 /**
@@ -274,12 +286,16 @@ fun rememberFirstRun(activity: MainActivity, vm: FerbViewModel): FirstRunUi {
         }
     }
     var pending by remember(run) { mutableStateOf(run.pending()) }
+    // the page keeps its rows while Android asks, each with its answer (phonemore.android.firstrun · Halfway)
+    var answers by remember(run) { mutableStateOf(emptyMap<FirstRun.Ask, Boolean>()) }
+    var underWay by remember(run) { mutableStateOf(false) }
     val asking = remember { arrayOfNulls<FirstRun.Ask>(1) }
     val next = remember { arrayOf<() -> Unit>({}) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val a = asking[0] ?: return@rememberLauncherForActivityResult
         asking[0] = null
         run.answered(a, granted)
+        answers = answers + (a to granted)
         if (a == FirstRun.Ask.LOCATION && granted) {
             app.prefs.shareCity = true
             app.sensors.city()
@@ -291,12 +307,14 @@ fun rememberFirstRun(activity: MainActivity, vm: FerbViewModel): FirstRunUi {
         val a = run.pending().firstOrNull()
         if (a == null) {
             pending = emptyList()
+            underWay = false
         } else {
+            underWay = true
             asking[0] = a
             runCatching { launcher.launch(permissionOf(a)) }.onFailure { run.answered(a); next[0]() }
         }
     }
-    return FirstRunUi(pending, onContinue = { next[0]() }, onNotNow = { run.notNow(); pending = emptyList() })
+    return FirstRunUi(pending, onContinue = { next[0]() }, onNotNow = { run.notNow(); pending = emptyList() }, answers = answers, asking = underWay)
 }
 
 private fun permissionOf(a: FirstRun.Ask): String = when (a) {
@@ -404,7 +422,8 @@ fun Message(title: String, text: String, action: String, insets: PhoneInsets, ot
 fun rememberStayConnected(activity: MainActivity, vm: FerbViewModel): (Boolean) -> Unit {
     val app = activity.application as FerbApplication
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted) vm.note(com.ferb.app.Note(R.string.notify_denied))
+        // refused: the sheet that says what that means, with its fix and Not now (phonemore.sheet.notifications · Notifications are off)
+        if (!granted) vm.show(Sheet.CantNotify(com.ferb.app.NotifyBlocker.NOTIFICATIONS_OFF))
         app.prefs.stayConnected = true
         StayConnectedService.set(activity, true)
         vm.refreshProfile()
@@ -497,7 +516,8 @@ fun rememberMicrophone(activity: MainActivity, vm: FerbViewModel): (com.ferb.app
 fun rememberNotificationAsk(activity: MainActivity, vm: FerbViewModel): () -> Unit {
     val app = activity.application as FerbApplication
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted) vm.note(com.ferb.app.Note(R.string.notify_denied))
+        // refused: the sheet that says what that means, with its fix and Not now (phonemore.sheet.notifications · Notifications are off)
+        if (!granted) vm.show(Sheet.CantNotify(com.ferb.app.NotifyBlocker.NOTIFICATIONS_OFF))
         app.prefs.stayConnected = true
         StayConnectedService.set(activity, true)
         vm.refreshProfile()

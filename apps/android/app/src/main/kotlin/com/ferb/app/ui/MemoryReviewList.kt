@@ -17,6 +17,7 @@ import androidx.compose.foundation.border
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -66,6 +67,12 @@ fun MemoryReviewList(
      * white pill filling the row, as every question's first answer is; Decline all after it on the quiet wash).
      */
     inQuestion: Boolean = false,
+    /**
+     * The To check sheet's own look (phonemore.sheet.review · List, Approving): Approve all and Decline all first as 40
+     * pills, Approve all becoming "Approving" with Decline all gone and the list dimmed under it; 22 tick circles that
+     * fill with motion; the lab's type.
+     */
+    sheet: Boolean = false,
     onToggle: (String) -> Unit,
     /** Approve all (true: the ticked lines approved, the unticked declined) or Decline all (false). */
     onAll: (approve: Boolean) -> Unit,
@@ -87,6 +94,7 @@ fun MemoryReviewList(
         }
         return
     }
+    if (sheet) { SheetReview(review, unticked, sending, onToggle, onAll); return }
     Column(Modifier.fillMaxWidth().padding(top = 4.dp).testTag("review"), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (review.parts.isNotEmpty()) {
             if (showHint && review.hint.isNotEmpty()) PhoneText(review.hint, 13.5f, color = ink.secondary)
@@ -198,5 +206,57 @@ private fun SmallButton(label: String, ink: CardInk, primary: Boolean, tag: Stri
         contentAlignment = Alignment.Center,
     ) {
         PhoneText(label, 13.5f, FerbType.Medium, if (onClick == null) fg.copy(alpha = 0.5f) else fg)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SheetReview(review: MemoryReview, unticked: Set<String>, sending: Boolean, onToggle: (String) -> Unit, onAll: (approve: Boolean) -> Unit) {
+    Column(Modifier.fillMaxWidth().testTag("review"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (review.parts.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Review.approveLabel(review, unticked)?.let { label ->
+                    com.ferb.design.components.Pill(label, Modifier.testTag("review:approve"), height = 40.dp, fill = false,
+                        phase = if (sending) com.ferb.design.components.ActionPhase.Working(
+                            androidx.compose.ui.res.stringResource(com.ferb.app.R.string.sheet_approving)) else com.ferb.design.components.ActionPhase.Idle,
+                        onClick = if (sending) null else ({ onAll(true) }))
+                }
+                if (!sending) review.all.getOrNull(1)?.let { b ->
+                    com.ferb.design.components.Pill(b.label, Modifier.testTag("review:decline"), com.ferb.design.components.PillKind.GREY, height = 40.dp,
+                        fill = false, onClick = { onAll(false) })
+                }
+            }
+        }
+        Column(Modifier.fillMaxWidth().alpha(if (sending) 0.45f else 1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            review.parts.forEachIndexed { i, part ->
+                PhoneText(part.title, com.ferb.design.PhoneInk.STRONG, com.ferb.design.PhoneTone.onPaper, if (i > 0) Modifier.padding(top = 8.dp) else Modifier)
+                if (part.hint.isNotEmpty()) PhoneText(part.hint, com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onPaperDim)
+                for (group in part.groups) {
+                    if (group.title.isNotEmpty()) PhoneText(group.title, com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onPaperDim)
+                    for (item in group.items) SheetItem(item, item.id !in unticked, sending, onToggle)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetItem(item: ReviewItem, ticked: Boolean, sending: Boolean, onToggle: (String) -> Unit) {
+    val shape = RoundedCornerShape(com.ferb.design.PhoneRadius.chip)
+    Row(
+        Modifier.fillMaxWidth().background(if (ticked) com.ferb.design.PhoneTone.paperFill else Color.Transparent, shape)
+            .border(1.dp, if (ticked) Color.Transparent else com.ferb.design.PhoneTone.paperLine, shape)
+            .pressable(if (sending) null else ({ onToggle(item.id) }), label = item.text)
+            .semantics { role = Role.Checkbox; selected = ticked; stateDescription = if (ticked) "Ticked" else "Not ticked" }
+            .padding(horizontal = 12.dp, vertical = 11.dp)
+            .testTag("review-item:${item.id}"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        com.ferb.design.components.ChoiceMark(ticked, size = 22.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            PhoneText(item.text, com.ferb.design.PhoneInk.BODY, com.ferb.design.PhoneTone.onPaper)
+            if (item.note.isNotEmpty()) PhoneText(item.note, com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onPaperDim)
+        }
     }
 }

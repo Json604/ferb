@@ -91,44 +91,57 @@ internal fun AccountRow(vm: FerbViewModel, ui: UiState) {
         onClick = { vm.show(Sheet.Account) }, trailing = { Opens() })
 }
 
-/** The account page: who is signed in and how, Sign out, Delete account…, and what the last try said. */
+/**
+ * The account page (phonemore.sheet.account · Your account, Couldn't check): what the last check said in a grey chip on
+ * top, then who is signed in and how, Sign out (its question on a tap) and Delete account…, the rows inside the
+ * sheet's own margins.
+ */
 @Composable
 internal fun AccountSheet(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, close: () -> Unit) {
     val a = ui.account.account ?: return
-    val title = stringResource(R.string.account_title)
     val busy = "account" in ui.busy
-    SheetFrame(title = title, bottomInset = insets.bottom, onDismiss = close) {
-        SheetTitle(title, close)
-        Column(Modifier.padding(top = 8.dp).outset(14.dp)) {
-            CardRow(stringResource(R.string.account_signed_in_as, a.email), providerWords(a.providers), leading = { RowIcon(FerbIcons.person) })
-            Divide()
-            CardRow(stringResource(R.string.account_sign_out), onClick = if (busy) null else ({ vm.show(Sheet.SignOut) }),
-                leading = { RowIcon(Icons.AutoMirrored.Outlined.Logout) })
-            Divide()
-            CardRow(stringResource(R.string.account_delete), danger = true, onClick = if (busy) null else ({ vm.show(Sheet.DeleteAccount) }),
-                leading = { RowIcon(Icons.Outlined.Delete, danger = true) })
-        }
+    com.ferb.design.components.PaperSheet(stringResource(R.string.account_title), insets.bottom, close) {
         val line = ui.accountNote?.let { noteText(it) } ?: if (ui.account.checkFailed) stringResource(R.string.account_check_failed) else null
-        if (line != null) {
-            PhoneText(line, 14f, color = Ink.detail, lineSpacing = 2f,
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite })
-        }
+        if (line != null) com.ferb.design.components.PaperChip(line)
+        com.ferb.design.components.RowStack(listOf(
+            { com.ferb.design.components.WrapRow(stringResource(R.string.account_signed_in_as, a.email), detail = providerWords(a.providers),
+                icon = FerbIcons.personCircle, trailing = null) },
+            { com.ferb.design.components.WrapRow(stringResource(R.string.account_sign_out), icon = FerbIcons.signOut,
+                onClick = if (busy) null else ({ vm.show(Sheet.SignOut) })) },
+            { com.ferb.design.components.WrapRow(stringResource(R.string.account_delete), icon = FerbIcons.trash, danger = true,
+                onClick = if (busy) null else ({ vm.show(Sheet.DeleteAccount) }), trailing = null) },
+        ))
     }
 }
 
-/** Sign out's question (the spec's words, as the sheet's title and text). */
+/** Sign out's question (phonemore.sheet.account · Sign out?, Signing out): its pill becomes "Signing out". */
 @Composable
 internal fun SignOutSheet(vm: FerbViewModel, ui: UiState, insets: PhoneInsets) {
     val back = { vm.show(Sheet.Account) }
-    Confirm(stringResource(R.string.signout_title), stringResource(R.string.signout_text), stringResource(R.string.signout_yes), insets, back,
-        busy = "account" in ui.busy, working = stringResource(R.string.account_signing_out)) { vm.signOut() }
+    val busy = "account" in ui.busy
+    com.ferb.design.components.ConfirmSheet(stringResource(R.string.signout_title), stringResource(R.string.signout_text), stringResource(R.string.signout_yes),
+        insets.bottom, back, icon = FerbIcons.signOut, cancel = stringResource(R.string.cancel),
+        phase = if (busy) com.ferb.design.components.ActionPhase.Working(stringResource(R.string.sheet_signing_out)) else com.ferb.design.components.ActionPhase.Idle) {
+        vm.signOut()
+    }
 }
 
-/** Delete account's question: the server must delete it before anything here goes. */
+/**
+ * Delete account's question (phonemore.sheet.account · Delete account?, Deleting, Couldn't delete): the server must
+ * delete it before anything here goes; a failure is said in red in this sheet, above Delete account to try again.
+ */
 @Composable
 internal fun DeleteAccountSheet(vm: FerbViewModel, ui: UiState, insets: PhoneInsets) {
     val email = ui.account.account?.email ?: return
     val back = { vm.show(Sheet.Account) }
-    Confirm(stringResource(R.string.delete_title), stringResource(R.string.delete_text, email), stringResource(R.string.delete_yes), insets, back,
-        busy = "account" in ui.busy) { vm.deleteAccount() }
+    val busy = "account" in ui.busy
+    val haptics = com.ferb.design.components.rememberHaptics()
+    val problem = ui.said?.takeIf { it.at == com.ferb.app.SheetSaid.DELETE }?.note
+    // an error tap if it fails (the lab's haptic)
+    androidx.compose.runtime.LaunchedEffect(problem) { if (problem != null) haptics.error() }
+    com.ferb.design.components.ConfirmSheet(stringResource(R.string.delete_title), stringResource(R.string.delete_text, email), stringResource(R.string.delete_yes),
+        insets.bottom, back, icon = FerbIcons.trash, cancel = stringResource(R.string.cancel), problem = problem?.let { noteText(it) },
+        phase = if (busy) com.ferb.design.components.ActionPhase.Working(stringResource(R.string.sheet_deleting_account)) else com.ferb.design.components.ActionPhase.Idle) {
+        vm.deleteAccount()
+    }
 }

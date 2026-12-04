@@ -33,6 +33,7 @@ import com.ferb.design.components.pressable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -66,7 +67,12 @@ import com.ferb.design.components.SecretKeypad
 import com.ferb.design.components.Sheet as SheetFrame
 import com.ferb.design.components.SheetIcon
 import com.ferb.design.components.SheetTitle
-import com.ferb.design.preview.labRelay
+import com.ferb.design.components.WrapRow
+import com.ferb.design.components.SwitchRow
+import com.ferb.design.components.RowStack
+import com.ferb.design.components.LongSheet
+import com.ferb.design.components.PaperSaved
+import com.ferb.design.components.PaperChip
 import com.ferb.design.screens.PhoneInsets
 import com.ferb.design.screens.ProfileSheet
 import com.ferb.design.screens.QuestionSheet
@@ -119,12 +125,17 @@ fun Sheets(vm: FerbViewModel, ui: UiState, sheet: Sheet?, insets: PhoneInsets, h
     val close = { vm.show(null) }
     when (sheet) {
         null -> Unit
-        Sheet.Relay -> RelaySheet(labRelay, insets, onClose = close)
+        // phonemore.sheet.relay: the link's real state; "Trying for a direct connection" only while on the shared relay
+        // and the link keeps looking (PHN-425); when it goes direct while open, "Connected directly" with a done mark
+        Sheet.Relay -> {
+            val path = ui.link?.takeIf { it.phase == com.ferb.mobile.LinkPhase.ONLINE }?.path
+            val direct = path == com.ferb.mobile.LinkPath.DIRECT
+            RelaySheet(relayCopy(ui), insets, onClose = close, trying = path == com.ferb.mobile.LinkPath.PUBLIC_RELAY, direct = direct)
+        }
         Sheet.Connection -> ConnectionSheetFor(vm, ui, insets, close)
         Sheet.Profile -> Profile(vm, ui, insets, host, close)
         // the redesign's confirm (phonemore.sheet.stop)
-        Sheet.StopAll -> Confirm(stringResource(R.string.stop_all_title), stringResource(R.string.stop_all_text), stringResource(R.string.stop_all_yes),
-            insets, close, busy = "stop-all" in ui.busy, icon = FerbIcons.stop) { vm.stopEverything() }
+        Sheet.StopAll -> StopAllSheet(vm, ui, insets, close)
         Sheet.Settings -> SettingsSheet(vm, ui, insets, close)
         is Sheet.Days -> DaysSheet(vm, ui, sheet.key, insets)
         is Sheet.Live -> LiveScreen(vm, insets)
@@ -158,65 +169,60 @@ fun Sheets(vm: FerbViewModel, ui: UiState, sheet: Sheet?, insets: PhoneInsets, h
             }
         }
         Sheet.Review -> ReviewSheet(vm, ui, insets, close)
+        // phonemore.sheet.sites: one row per site straight on the sheet, each opening in the browser with the arrow that
+        // says it leaves FERB; a long list scrolls under a soft fade with the title kept. The site's own icon comes with
+        // the phone's sites.icon call (PS-G30, contract request); until then the globe in its place.
         is Sheet.Sites -> {
             val sites = ui.rows.firstNotNullOfOrNull { (it as? com.ferb.app.model.ChatRow.Answer)?.takeIf { a -> a.key == sheet.row }?.ui?.sites }.orEmpty()
             val uri = androidx.compose.ui.platform.LocalUriHandler.current
-            SheetFrame(title = stringResource(R.string.sites_visited), bottomInset = insets.bottom, onDismiss = close) {
-                SheetTitle(stringResource(R.string.sites_visited), close)
-                com.ferb.design.components.Card {
-                    sites.forEachIndexed { i, h ->
-                        if (i > 0) com.ferb.design.components.Divide()
-                        com.ferb.design.components.CardRow(h, onClick = { com.ferb.app.model.Present.siteLink(h)?.let { runCatching { uri.openUri(it) } } },
-                            leading = { com.ferb.design.FerbIcon(com.ferb.design.components.CardIcons.globe, 20f, Ink.black) },
-                            trailing = { com.ferb.design.components.Opens() })
+            LongSheet(stringResource(R.string.sites_visited), insets.bottom, insets.top + 72.dp, close) {
+                RowStack(sites.map { h ->
+                    @Composable {
+                        WrapRow(h, onClick = { com.ferb.app.model.Present.siteLink(h)?.let { runCatching { uri.openUri(it) } } },
+                            leading = { com.ferb.design.FerbIcon(com.ferb.design.components.CardIcons.globe, 22f / com.ferb.design.FerbIcons.SF_TO_MATERIAL, Ink.black) },
+                            trailing = { com.ferb.design.components.PaperLeaves() })
                     }
-                }
+                })
             }
         }
-        Sheet.Forget -> Confirm(stringResource(R.string.forget_title), stringResource(R.string.forget_text), stringResource(R.string.forget_yes),
-            insets, close, busy = "forget" in ui.busy) { vm.forget() }
+        Sheet.Forget -> ForgetSheet(vm, ui, insets, close)
         is Sheet.Confirming -> AskSheet(vm, sheet.ask, insets, close)
-        Sheet.TypeCode -> TypeCodeSheet(vm, ui.gate == com.ferb.app.Gate.MAIN, insets, close)
+        Sheet.TypeCode -> TypeCodeSheet(vm, ui, ui.gate == com.ferb.app.Gate.MAIN, insets, close)
         Sheet.Scan -> Unit // a page of its own (Root's Pair), not a sheet
+        // phonemore.sheet.relay · Your own relay, No relay of your own: the words and Done
         Sheet.OwnRelay -> {
             val url = ui.link?.ownRelayUrl
             Plain(stringResource(R.string.mac_own_relay_title),
-                if (url != null) stringResource(R.string.mac_own_relay_set, host(url)) else stringResource(R.string.mac_own_relay_none), insets, close)
+                if (url != null) stringResource(R.string.mac_own_relay_set, host(url)) else stringResource(R.string.mac_own_relay_none), insets, close) {
+                Pill(stringResource(R.string.sheet_done), kind = PillKind.GREY, height = 48.dp, onClick = close)
+            }
         }
-        is Sheet.CantNotify -> Plain(stringResource(R.string.cant_notify_title), stringResource(sheet.blocker.words), insets, close) {
-            Pill(stringResource(sheet.blocker.fix), Modifier.padding(top = 18.dp), onClick = { close(); host.fixNotifications(sheet.blocker) })
-            Pill(stringResource(R.string.first_run_not_now), Modifier.padding(top = 8.dp), PillKind.GREY, onClick = close)
-        }
+        is Sheet.CantNotify -> CantNotifySheet(vm, sheet.blocker, insets, host, close)
         Sheet.Notifications -> {
             Plain(stringResource(R.string.notify_title), stringResource(R.string.notify_text), insets, close) {
-                Pill(stringResource(R.string.notify_allow), Modifier.padding(top = 18.dp), onClick = host::askNotifications)
-                Pill(stringResource(R.string.cancel), Modifier.padding(top = 8.dp), PillKind.GREY, onClick = close)
+                Pill(stringResource(R.string.notify_allow), onClick = host::askNotifications)
+                Pill(stringResource(R.string.cancel), kind = PillKind.GREY, height = 48.dp, onClick = close)
             }
         }
         is Sheet.Voice -> {
             val text = stringResource(if (sheet.kind == SpeechKind.ON_DEVICE) R.string.voice_text_device else R.string.voice_text_service)
-            // what Android asks next is the sheet's small print, under the words (the redesign's phonemore.android.voice)
+            // what Android asks next sits apart, faint, as the next step (phonemore.android.voice)
             val ask = if (host.microphoneAllowed()) null else stringResource(R.string.voice_ask_next)
             Plain(stringResource(R.string.voice_title), text, insets, close) {
-                ask?.let { PhoneText(it, 13f, color = Ink.faint, modifier = Modifier.padding(top = 12.dp)) }
-                Pill(stringResource(R.string.voice_continue), Modifier.padding(top = 18.dp), icon = FerbIcons.mic, onClick = { host.allowMicrophone(sheet.kind) })
-                Pill(stringResource(R.string.cancel), Modifier.padding(top = 8.dp), PillKind.GREY, onClick = close)
+                ask?.let { PhoneText(it, com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onPaperFaint) }
+                Pill(stringResource(R.string.voice_continue), icon = FerbIcons.mic, onClick = { host.allowMicrophone(sheet.kind) })
+                Pill(stringResource(R.string.cancel), kind = PillKind.GREY, height = 48.dp, onClick = close)
             }
         }
-        is Sheet.Location -> {
-            val busy = "location" in ui.busy
-            Plain(stringResource(R.string.exact_title), stringResource(if (busy) R.string.exact_reading else R.string.exact_text), insets,
-                onClose = { vm.declineLocation(sheet.requestId) }) {
-                Pill(stringResource(R.string.exact_share), Modifier.padding(top = 18.dp), onClick = if (busy) null else ({ host.shareExact(sheet.requestId) }))
-                Pill(stringResource(R.string.exact_no), Modifier.padding(top = 8.dp), PillKind.GREY,
-                    onClick = if (busy) null else ({ vm.declineLocation(sheet.requestId) }))
-            }
-        }
+        is Sheet.Location -> LocationSheet(vm, ui, sheet.requestId, insets, host, close)
         Sheet.City -> Plain(stringResource(R.string.city_title), stringResource(R.string.city_text), insets, close) {
-            Pill(stringResource(R.string.city_continue), Modifier.padding(top = 18.dp), onClick = { host.shareCity(true) })
-            Pill(stringResource(R.string.cancel), Modifier.padding(top = 8.dp), PillKind.GREY, onClick = { vm.show(Sheet.Profile) })
+            Pill(stringResource(R.string.city_continue), onClick = { host.shareCity(true) })
+            Pill(stringResource(R.string.cancel), kind = PillKind.GREY, height = 48.dp, onClick = { vm.show(Sheet.Profile) })
         }
-        Sheet.Help -> Plain(stringResource(R.string.help_title), stringResource(R.string.help_text), insets, close)
+        // phonemore.sheet.pairing · Pairing help: the words and Done
+        Sheet.Help -> Plain(stringResource(R.string.help_title), stringResource(R.string.help_text), insets, close) {
+            Pill(stringResource(R.string.sheet_done), kind = PillKind.GREY, height = 48.dp, onClick = close)
+        }
         Sheet.Account -> AccountSheet(vm, ui, insets, close)
         Sheet.SignOut -> SignOutSheet(vm, ui, insets)
         Sheet.DeleteAccount -> DeleteAccountSheet(vm, ui, insets)
@@ -225,12 +231,63 @@ fun Sheets(vm: FerbViewModel, ui: UiState, sheet: Sheet?, insets: PhoneInsets, h
     }
 }
 
+/**
+ * What keeps FERB's questions from reaching this phone (phonemore.android.cantnotify): its sentence, its fix and Not
+ * now. Turning Stay connected on is the app's own switch: the pill says "Turning on" with Not now gone, then the sheet
+ * closes; the others go to Android's page at once.
+ */
+@Composable
+private fun CantNotifySheet(vm: FerbViewModel, b: com.ferb.app.NotifyBlocker, insets: PhoneInsets, host: Host, close: () -> Unit) {
+    val s by vm.settings.collectAsState()
+    var turning by remember(b) { mutableStateOf(false) }
+    if (turning) androidx.compose.runtime.LaunchedEffect(s.stayConnected) { if (s.stayConnected) close() }
+    Plain(stringResource(R.string.cant_notify_title), stringResource(b.words), insets, if (turning) null else close) {
+        Pill(stringResource(b.fix), phase = if (turning) com.ferb.design.components.ActionPhase.Working(stringResource(R.string.cant_notify_turning_on))
+            else com.ferb.design.components.ActionPhase.Idle, onClick = {
+            if (b == com.ferb.app.NotifyBlocker.STAY_CONNECTED_OFF) { turning = true; host.fixNotifications(b) } else { close(); host.fixNotifications(b) }
+        })
+        androidx.compose.animation.AnimatedVisibility(!turning) {
+            Pill(stringResource(R.string.first_run_not_now), kind = PillKind.GREY, height = 48.dp, onClick = close)
+        }
+    }
+}
+
+/**
+ * The Mac asks for this phone's exact location (phonemore.sheet.location): the words stay; Share once becomes "Finding
+ * where this phone is" (Don't share gone), then "Sent to your Mac" with its tick and a success tap; a fix not found in
+ * time is said in red, with Close. Closing the sheet before he answers is a no.
+ */
+@Composable
+private fun LocationSheet(vm: FerbViewModel, ui: UiState, requestId: String, insets: PhoneInsets, host: Host, close: () -> Unit) {
+    val busy = "location" in ui.busy
+    val said = ui.said?.at
+    val sent = said == com.ferb.app.SheetSaid.LOCATION_SENT
+    val none = said == com.ferb.app.SheetSaid.LOCATION_NONE
+    val answered = sent || none
+    val haptics = com.ferb.design.components.rememberHaptics()
+    androidx.compose.runtime.LaunchedEffect(sent) { if (sent) haptics.success() }
+    val decline: () -> Unit = { vm.declineLocation(requestId) }
+    Plain(stringResource(R.string.exact_title), stringResource(R.string.exact_text), insets,
+        onClose = when { answered -> close; busy -> null; else -> decline }) {
+        if (none) PhoneText(noteText(ui.said!!.note), com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.red)
+        Pill(stringResource(R.string.exact_share), icon = FerbIcons.nearMeFill, phase = when {
+            sent -> com.ferb.design.components.ActionPhase.Done(stringResource(R.string.sheet_exact_sent))
+            busy -> com.ferb.design.components.ActionPhase.Working(stringResource(R.string.sheet_exact_finding))
+            else -> com.ferb.design.components.ActionPhase.Idle
+        }, onClick = if (busy || answered) null else ({ host.shareExact(requestId) }))
+        if (!busy && !sent) {
+            Pill(stringResource(if (none) R.string.sheet_close else R.string.exact_no), kind = PillKind.GREY, height = 48.dp,
+                onClick = if (none) close else decline)
+        }
+    }
+}
+
 /** A sheet with a title, a close button, its words and what else it holds (the relay and profile sheets' frame). */
 @Composable
-internal fun Plain(title: String, text: String, insets: PhoneInsets, onClose: () -> Unit, more: @Composable () -> Unit = {}) {
-    SheetFrame(title = title, bottomInset = insets.bottom, onDismiss = onClose) {
-        SheetTitle(title, onClose)
-        PhoneText(text, 15.5f, color = Ink.detail, lineSpacing = 2f, modifier = Modifier.padding(top = 6.dp))
+internal fun Plain(title: String, text: String, insets: PhoneInsets, onClose: (() -> Unit)?, more: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {}) {
+    // Kit+PhoneMore.swift PaperSheet with SheetWords: the title, the words and what follows, 16 apart
+    com.ferb.design.components.PaperSheet(title, insets.bottom, onClose) {
+        com.ferb.design.components.SheetWords(text)
         more()
     }
 }
@@ -256,11 +313,46 @@ internal fun Confirm(
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     onAct: () -> Unit,
 ) {
-    Plain(title, text, insets, onCancel) {
-        Pill(act, Modifier.padding(top = 18.dp).testTag("confirm-act"), PillKind.RED, icon,
-            phase = if (busy) com.ferb.design.components.ActionPhase.Working(working) else com.ferb.design.components.ActionPhase.Idle,
-            onClick = if (busy) null else onAct)
-        if (!busy) Pill(keep, Modifier.padding(top = 8.dp).testTag("confirm-keep"), PillKind.GREY, height = 48.dp, onClick = onCancel)
+    com.ferb.design.components.ConfirmSheet(title, text, act, insets.bottom, onCancel, icon = icon, cancel = keep,
+        phase = if (busy) com.ferb.design.components.ActionPhase.Working(working) else com.ferb.design.components.ActionPhase.Idle, onAct = onAct)
+}
+
+/**
+ * Stop everything (phonemore.sheet.stop): the red pill becomes "Stopping everything" with Cancel gone, then "Stopped"
+ * with its tick and a heavy tap; the sheet folds and the Mac tab's row says everything is stopped.
+ */
+@Composable
+private fun StopAllSheet(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, close: () -> Unit) {
+    val stopped = ui.said?.at == com.ferb.app.SheetSaid.STOPPED
+    val haptics = com.ferb.design.components.rememberHaptics()
+    androidx.compose.runtime.LaunchedEffect(stopped) { if (stopped) haptics.heavy() }
+    val phase = when {
+        stopped -> com.ferb.design.components.ActionPhase.Done(stringResource(R.string.sheet_stopped))
+        "stop-all" in ui.busy -> com.ferb.design.components.ActionPhase.Working(stringResource(R.string.sheet_stopping_all))
+        else -> com.ferb.design.components.ActionPhase.Idle
+    }
+    com.ferb.design.components.ConfirmSheet(stringResource(R.string.stop_all_title), stringResource(R.string.stop_all_text), stringResource(R.string.stop_all_yes),
+        insets.bottom, close, icon = FerbIcons.stop, phase = phase, cancel = stringResource(R.string.cancel)) { vm.stopEverything() }
+}
+
+/**
+ * Forget this Mac (phonemore.sheet.forget): "Forgetting" while it works; if the Mac couldn't be told, the sheet says so
+ * in red and its pill "Forgotten on this phone" with a tick, before it closes. A firm success tap when the pairing is
+ * removed; an error tap if the Mac couldn't be told.
+ */
+@Composable
+private fun ForgetSheet(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, close: () -> Unit) {
+    val kept = ui.said?.takeIf { it.at == com.ferb.app.SheetSaid.FORGOT }?.note
+    val haptics = com.ferb.design.components.rememberHaptics()
+    androidx.compose.runtime.LaunchedEffect(kept) { if (kept != null) haptics.error() }
+    val phase = when {
+        kept != null -> com.ferb.design.components.ActionPhase.Done(stringResource(R.string.sheet_forgotten))
+        "forget" in ui.busy -> com.ferb.design.components.ActionPhase.Working(stringResource(R.string.sheet_forgetting))
+        else -> com.ferb.design.components.ActionPhase.Idle
+    }
+    com.ferb.design.components.ConfirmSheet(stringResource(R.string.forget_title), stringResource(R.string.forget_text), stringResource(R.string.forget_yes),
+        insets.bottom, close, icon = FerbIcons.link, phase = phase, problem = kept?.let { noteText(it) }, cancel = stringResource(R.string.cancel)) {
+        vm.forget()
     }
 }
 
@@ -291,19 +383,38 @@ fun Field(value: String, onChange: (String) -> Unit, hint: String, modifier: Mod
     }
 }
 
-/** The code typed in: a pairing's, or on the paired app ([update]) Update fingerprint's (FerbViewModel.codeRead). */
+/**
+ * The code typed in (phonemore.sheet.pairing · Type the code, Typed, Pairing, Wrong code): a pairing's, or on the paired
+ * app ([update]) Update fingerprint's (FerbViewModel.codeRead). The code in a fixed-width face once typed; Pair dimmed
+ * until then, "Pairing" with the spinner once pressed; a wrong code in red under the field, the text kept, with an
+ * error tap. The pairing's six digits close it.
+ */
 @Composable
-private fun TypeCodeSheet(vm: FerbViewModel, update: Boolean, insets: PhoneInsets, close: () -> Unit) {
+private fun TypeCodeSheet(vm: FerbViewModel, ui: UiState, update: Boolean, insets: PhoneInsets, close: () -> Unit) {
     var code by remember { mutableStateOf("") }
-    Plain(stringResource(R.string.type_code_title), stringResource(R.string.type_code_text), insets, close) {
-        Field(code, { code = it }, stringResource(R.string.type_code_hint), Modifier.padding(top = 16.dp),
-            KeyboardOptions(KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done))
-        Pill(stringResource(if (update) R.string.type_code_update else R.string.type_code_pair), Modifier.padding(top = 14.dp),
+    val working = "pair" in ui.busy
+    val problem = ui.said?.takeIf { it.at == com.ferb.app.SheetSaid.CODE }?.note
+    val haptics = com.ferb.design.components.rememberHaptics()
+    androidx.compose.runtime.LaunchedEffect(problem) { if (problem != null) haptics.error() }
+    androidx.compose.runtime.LaunchedEffect(ui.gate) { if (ui.gate == com.ferb.app.Gate.CODES) vm.show(null) }
+    Plain(stringResource(R.string.type_code_title), stringResource(R.string.type_code_text), insets, if (working) null else close) {
+        com.ferb.design.components.PaperField(code, { code = it }, stringResource(R.string.type_code_hint), mono = code.isNotEmpty(),
+            problem = problem?.let { noteText(it) }, enabled = !working,
+            keyboard = KeyboardOptions(KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done))
+        Pill(stringResource(if (update) R.string.type_code_update else R.string.type_code_pair),
+            Modifier.then(if (code.isBlank()) Modifier.alpha(0.35f) else Modifier),
+            phase = if (working) com.ferb.design.components.ActionPhase.Working(stringResource(R.string.sheet_pairing)) else com.ferb.design.components.ActionPhase.Idle,
             onClick = if (code.isBlank()) null else ({ vm.codeRead(code) }))
     }
 }
 
-/** MobileScreens.swift ProfileSheet with this phone's switches (PHN-835, PHN-420, PHN-421, PHN-422) working. */
+/**
+ * This phone (phonemore.android.stay · This phone, phonemore.android.cantnotify · In This phone; the switches of
+ * PHN-835, PHN-420, PHN-421, PHN-422): what keeps FERB's questions from reaching this phone first, then the
+ * connection, the keys row while the Mac doesn't know this fingerprint, the lock, Stay connected, the account, the two
+ * privacy switches, the city, the pairing and Forget. Its title stays; the rows scroll under a soft fade. What a switch
+ * did is said under it ([UiState.said]).
+ */
 @Composable
 private fun Profile(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, host: Host, close: () -> Unit) {
     val s: PhoneSettings by vm.settings.collectAsState()
@@ -314,53 +425,66 @@ private fun Profile(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, host: H
     val pairedAt = ui.mac?.pairedAt?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
         ?: s.pairedSince.takeIf { it > 0 }
     val since = pairedAt?.let { DateFormat.getDateInstance(DateFormat.LONG).format(Date(it)) } ?: "—"
-    ProfileSheet(
-        ui.mac?.name ?: stringResource(R.string.profile_mac_name), since, insets,
-        // kb PHN-835, PHN-845: Fingerprint to open, on by default; turning it off takes the prompt
-        lockOn = s.lockOn,
-        onLock = if ("app-lock" in ui.busy) null else ({ on -> vm.setAppLock(on) }),
-        // kb PHN-847: locks at once, whatever the switch says; the sheet closes into the lock page
-        lockNow = {
-            CardRow(stringResource(R.string.profile_lock_now), stringResource(R.string.profile_lock_now_detail),
-                onClick = vm::lockNow, leading = { RowIcon(FerbIcons.lockFill) })
-        },
-        stayConnected = s.stayConnected,
-        onClose = close,
-        onStayConnected = host::stayConnected,
-        onForget = { vm.show(Sheet.Forget) },
+    val said = ui.said
+    val mark = linkMark(ui.link, ui.linkLost)
+    val keysDone = said?.at == com.ferb.app.SheetSaid.KEYS
+    val rows = buildList<@Composable () -> Unit> {
+        // kb PHN-765: what keeps FERB's questions from reaching this phone, first, its sentence whole, with its fix
+        blocker?.let { b ->
+            add { WrapRow(stringResource(R.string.cant_notify_title), detail = stringResource(b.words), icon = FerbIcons.bellSlash,
+                onClick = { host.fixNotifications(b) }) }
+        }
         // PHN-801: the connection's row (the top bar's badge); its sheet keeps Try again, the relay and the Mac tab
-        connection = {
-            val mark = linkMark(ui.link, ui.linkLost)
-            com.ferb.design.screens.ConnectionRow(mark, linkStateWords(mark), linkPathWords(mark)) { vm.show(Sheet.Connection) }
-        },
-        more = {
-            // kb PHN-827: FERB's account, its page on a tap (Sign out, Delete account)
-            if (ui.account.account != null) {
-                Divide()
-                AccountRow(vm, ui)
+        add {
+            WrapRow(linkStateWords(mark), Modifier.heightIn(min = 60.dp), detail = linkPathWords(mark), onClick = { vm.show(Sheet.Connection) },
+                leading = { com.ferb.design.screens.LinkDisc(mark) })
+        }
+        // PHN-133: a fingerprint the Mac doesn't know yet, right under the connection; once registered the row stays with
+        // "Done." under it while the sheet is open (phonemore.sheet.phone · Face ID changed)
+        if (ui.newKeys || keysDone) add {
+            Column {
+                WrapRow(stringResource(R.string.keys_row), detail = stringResource(R.string.keys_row_detail), icon = FerbIcons.fingerprint,
+                    onClick = if (keysDone || "keys" in ui.busy) null else ({ vm.registerKeys() }),
+                    trailing = if (keysDone) null else ({ com.ferb.design.components.PaperOpens() }))
+                if (keysDone) PaperSaved(noteText(said!!.note), Modifier.padding(start = 40.dp, bottom = 12.dp))
             }
-            // kb PHN-765: what keeps FERB's questions from reaching this phone, said where he looks, with its fix
-            blocker?.let { b ->
-                Divide()
-                CardRow(stringResource(R.string.cant_notify_title), stringResource(b.words), leading = { RowIcon(FerbIcons.bell) },
-                    onClick = { host.fixNotifications(b) }, trailing = { com.ferb.design.components.Opens() })
+        }
+        // kb PHN-835, PHN-845: Fingerprint to open, on by default; turning it off takes the prompt, and what it did is said
+        // under it in a grey chip
+        add {
+            Column {
+                SwitchRow("Fingerprint to open", "Every time FERB opens", FerbIcons.fingerprint, s.lockOn,
+                    if ("app-lock" in ui.busy) null else ({ on -> vm.setAppLock(on) }))
+                if (said?.at == com.ferb.app.SheetSaid.LOCK_OFF) PaperChip(noteText(said.note), Modifier.padding(start = 40.dp, bottom = 12.dp))
             }
-            Divide()
-            CardRow(stringResource(R.string.profile_screenshots), stringResource(R.string.profile_screenshots_detail), leading = { RowIcon(FerbIcons.eye) },
-                trailing = { PhoneSwitch(s.blockScreenshots, { host.blockScreenshots(it); vm.refreshProfile() }, stringResource(R.string.profile_screenshots)) })
-            Divide()
-            CardRow(stringResource(R.string.profile_lock_screen), stringResource(R.string.profile_lock_screen_detail), leading = { RowIcon(FerbIcons.bell) },
-                trailing = { PhoneSwitch(s.hideChecks, vm::hideChecks, stringResource(R.string.profile_lock_screen)) })
-            Divide()
-            CardRow(stringResource(R.string.profile_city), stringResource(R.string.profile_city_detail), leading = { RowIcon(Icons.Rounded.LocationOn) },
-                trailing = { PhoneSwitch(s.shareCity, host::shareCity, stringResource(R.string.profile_city)) })
-            if (ui.newKeys) {
-                Divide()
-                CardRow(stringResource(R.string.keys_row), stringResource(R.string.keys_row_detail), leading = { RowIcon(FerbIcons.fingerprint) },
-                    onClick = if ("keys" in ui.busy) null else ({ vm.registerKeys() }), trailing = { com.ferb.design.components.Opens() })
+        }
+        // kb PHN-847: locks at once, whatever the switch says; the sheet closes into the lock page
+        add { WrapRow(stringResource(R.string.profile_lock_now), detail = stringResource(R.string.profile_lock_now_detail), icon = FerbIcons.lockFill,
+            onClick = vm::lockNow, trailing = null) }
+        add { SwitchRow("Stay connected", "Questions arrive while the app is closed", FerbIcons.antenna, s.stayConnected, host::stayConnected) }
+        // kb PHN-827: FERB's account, its page on a tap (Sign out, Delete account)
+        ui.account.account?.let { a ->
+            add { WrapRow(stringResource(R.string.account_signed_in_as, a.email), detail = providerWords(a.providers), icon = FerbIcons.personCircle,
+                onClick = { vm.show(Sheet.Account) }) }
+        }
+        add { SwitchRow(stringResource(R.string.profile_screenshots), stringResource(R.string.profile_screenshots_detail), FerbIcons.eyeSlash,
+            s.blockScreenshots, { host.blockScreenshots(it); vm.refreshProfile() }) }
+        add { SwitchRow(stringResource(R.string.profile_lock_screen), stringResource(R.string.profile_lock_screen_detail), FerbIcons.bellBadge,
+            s.hideChecks, vm::hideChecks) }
+        add {
+            Column {
+                SwitchRow(stringResource(R.string.profile_city), stringResource(R.string.profile_city_detail), FerbIcons.nearMe, s.shareCity, host::shareCity)
+                if (said?.at == com.ferb.app.SheetSaid.CITY) {
+                    PhoneText(noteText(said.note), com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.red, Modifier.padding(start = 40.dp, bottom = 12.dp))
+                }
             }
-        },
-    )
+        }
+        add { WrapRow("Paired with ${ui.mac?.name ?: stringResource(R.string.profile_mac_name)}", detail = "Since $since", icon = FerbIcons.laptop, trailing = null) }
+        add { WrapRow("Forget this Mac", icon = FerbIcons.link, danger = true, onClick = { vm.show(Sheet.Forget) }, trailing = null) }
+    }
+    LongSheet("This phone", insets.bottom, insets.top + 72.dp, close) {
+        RowStack(rows)
+    }
 }
 
 /**
@@ -373,17 +497,20 @@ private fun ReviewSheet(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, clo
     val review by vm.review.collectAsState()
     val unticked by vm.unticked.collectAsState()
     val title = stringResource(R.string.review_sheet_title)
-    SheetFrame(title = title, bottomInset = insets.bottom, onDismiss = close) {
-        SheetTitle(title, close)
-        val r = review
-        Column(Modifier.weight(1f, fill = false).padding(top = 12.dp)
-            .verticalScrollWithBar()) {
-            when {
-                r == null -> PhoneText(stringResource(R.string.review_sheet_reading), 15f, color = Ink.detail)
-                r.parts.isEmpty() -> PhoneText(stringResource(R.string.review_sheet_empty), 15f, color = Ink.detail)
-                else -> MemoryReviewList(r, unticked, ui.busy, com.ferb.design.components.CardInk.white, showHint = true,
-                    onToggle = vm::toggleReview, onAll = { vm.answerReviewAll(it) })
-            }
+    val r = review
+    when {
+        // phonemore.sheet.review · Reading: the words with the spinner, and rows in the list's shape
+        r == null -> com.ferb.design.components.PaperSheet(title, insets.bottom, close) {
+            com.ferb.design.components.PaperLoader(stringResource(R.string.review_sheet_reading))
+            com.ferb.design.components.PaperSkeletonRows(listOf(220, 180, 240, 160), circle = 22.dp, gap = 12.dp, rowGap = 14.dp)
+        }
+        // Nothing to check, with Done
+        r.parts.isEmpty() -> Plain(title, stringResource(R.string.review_sheet_empty), insets, close) {
+            Pill(stringResource(R.string.sheet_done), kind = PillKind.GREY, height = 48.dp, onClick = close)
+        }
+        else -> LongSheet(title, insets.bottom, insets.top + 72.dp, close) {
+            MemoryReviewList(r, unticked, ui.busy, com.ferb.design.components.CardInk.white, sheet = true,
+                onToggle = vm::toggleReview, onAll = { vm.answerReviewAll(it) })
         }
     }
 }

@@ -224,8 +224,9 @@ class MainActivity : ComponentActivity() {
             val title = when {
                 why == Why.KEYS -> R.string.prompt_keys_title
                 why == Why.LOCK_OFF -> R.string.prompt_lock_off_title
-                kind == KeyKind.STRONG -> R.string.prompt_yes_title
-                else -> R.string.prompt_unlock_title
+                // only opening FERB is "Unlock FERB"; the rest don't open the app (phonemore.android.fingerprint)
+                why == Why.OPEN -> R.string.prompt_unlock_title
+                else -> R.string.prompt_yes_title
             }
             val subtitle = when (why) {
                 Why.OPEN -> R.string.prompt_unlock_subtitle
