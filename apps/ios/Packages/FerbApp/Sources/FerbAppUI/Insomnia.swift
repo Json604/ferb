@@ -46,6 +46,7 @@ struct InsomniaCard: View {
                 .background { ZStack { SurfaceFill(radius: PhoneRadius.card); PhoneRadius.shape(PhoneRadius.card).fill(CardTint.asking.phoneWash) } }
                 .animation(KitMotion.quick, value: locking)
             } else {
+                let helperFix = MacAsleep.helperProblem(i) == nil ? nil : FixShown.of(i.helper?.fix, resend: nil)
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .top, spacing: 12) {
                         VStack(alignment: .leading, spacing: 3) {
@@ -78,11 +79,17 @@ struct InsomniaCard: View {
                                           phase: busy.contains("lock-mac") ? .working(L.s("insomnia_locking")) : .idle, height: 44) { model.lockMac() }
                                     .accessibilityIdentifier("insomnia-lock")
                             }
+                            // the lid closed on battery without FERB's helper: the same place, unless the helper's line offers it
+                            if w.kind == "lid_closed_battery", helperFix == nil, let lidFix = FixShown.of(i.lidFix, resend: nil) {
+                                InsomniaFix(model: model, fix: lidFix)
+                            }
                         }
                     }
                     // why the mode isn't on yet, or why its helper is off: red, in the Mac's own words (APP-1162)
+                    // with what fixes it, opened on the Mac (APP-1165): FERB in Login Items
                     if let problem = MacAsleep.helperProblem(i) {
                         Text(problem).phone(.note, PhoneTone.red).fixedSize(horizontal: false, vertical: true)
+                        if let helperFix { InsomniaFix(model: model, fix: helperFix) }
                     }
                     if i.on {
                         PhonePill(L.s("insomnia_end"), look: .grey, phase: ending ? .working(L.s("insomnia_ending")) : .idle, height: 44) {
@@ -104,7 +111,7 @@ struct InsomniaFix: View {
     @Bindable var model: AppModel
     let fix: FixShown
     var body: some View {
-        FixButtons(model: model, place: "insomnia", fix: fix, look: .black, second: .grey, onPaper: true).padding(.top, 10)
+        FixButtons(model: model, place: "insomnia", fix: fix, look: .black, second: .grey, onPaper: true)
     }
 }
 
