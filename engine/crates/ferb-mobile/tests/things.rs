@@ -426,3 +426,270 @@ fn the_review_says_its_assistant_and_each_line_s_chats() {
     assert_eq!(r.approve_label(2).as_deref(), Some("Keep 1"));
     assert_eq!(MemoryReview::read(&json!({"source": ""})).source, None);
 }
+
+/// One of FERB's own checks says what it is (GATE-640): its topic, whether its Yes is hard to undo, the answer that
+/// deletes for good, the exact thing as facts, what each answer is doing once pressed, and the pictures on it
+/// (ORCH-821); a model's own question and a Mac from before have none, and held words carry none.
+// decision: PHN-879
+#[test]
+fn a_check_says_its_topic_thing_pictures_and_what_each_answer_does() {
+    let routine =
+        json!({"can_answer": true, "needs_unlock": true, "hidden": false, "fingerprint": false});
+    let mut delete = question_row("a-1", "ferb.confirm", "owner_question", routine.clone());
+    for (k, v) in [
+        ("topic", json!("deletion")),
+        ("hard", json!(true)),
+        ("destructive", json!(0)),
+        ("progress_labels", json!(["Deleting", ""])),
+        (
+            "thing",
+            json!({"kind": "delete", "count": "3 items", "files": "2 files", "folders": "1 folder",
+                   "size": "4.1 MB", "place": "Desktop", "paths": ["~/Desktop/old-draft.txt", ""]}),
+        ),
+        (
+            "pictures",
+            json!([{"id": "pic-a-1", "from": "window", "app": "Finder", "w": 1280, "h": 800},
+                   {"id": "pic-2", "from": "file", "name": "plan.png", "path": "~/Desktop/plan.png",
+                    "caption": "The plan"},
+                   {"from": "web"}]),
+        ),
+    ] {
+        delete[k] = v;
+    }
+    let mut pay = question_row("a-2", "ferb.confirm", "owner_question", routine.clone());
+    pay["topic"] = json!("money");
+    pay["thing"] = json!({"kind": "payment", "amount": "$18.40", "payee": "Lantern Kitchen", "card": "Everyday"});
+    let mut screen = question_row("a-3", "ferb.confirm", "owner_question", routine.clone());
+    screen["topic"] = json!("screen");
+    screen["hard"] = json!(false);
+    let plain = question_row("a-4", "browser.submit", "owner_question", routine);
+    let s = status(json!([delete, pay, screen, plain]), json!([]));
+    let q = &s.questions;
+    assert_eq!(
+        (q[0].topic.as_deref(), q[0].hard, q[0].destructive),
+        (Some("deletion"), Some(true), Some(0))
+    );
+    assert_eq!(q[0].progress_labels, ["Deleting", ""]);
+    let thing = q[0].thing.as_ref().unwrap();
+    assert_eq!(
+        (
+            thing.kind.as_str(),
+            thing.place.as_deref(),
+            thing.size.as_deref()
+        ),
+        ("delete", Some("Desktop"), Some("4.1 MB"))
+    );
+    assert_eq!(thing.paths, ["~/Desktop/old-draft.txt"]);
+    // a picture with no id can't be fetched: left out
+    let pics = &q[0].pictures;
+    assert_eq!(pics.len(), 2);
+    assert_eq!(
+        (
+            pics[0].source.as_str(),
+            pics[0].app.as_deref(),
+            pics[0].width,
+            pics[0].height
+        ),
+        ("window", Some("Finder"), Some(1280), Some(800))
+    );
+    assert_eq!(pics[1].caption.as_deref(), Some("The plan"));
+    let money = q[1].thing.as_ref().unwrap();
+    assert_eq!(
+        (
+            money.amount.as_deref(),
+            money.card.as_deref(),
+            money.bank.as_deref()
+        ),
+        (Some("$18.40"), Some("Everyday"), None)
+    );
+    assert_eq!(
+        (q[2].topic.as_deref(), q[2].hard),
+        (Some("screen"), Some(false))
+    );
+    let none = &q[3];
+    assert!(
+        none.topic.is_none()
+            && none.hard.is_none()
+            && none.thing.is_none()
+            && none.pictures.is_empty()
+            && none.progress_labels.is_empty()
+    );
+    // the lock screen: FERB's own checks stay wordless with the switch on, and nothing carries a picture
+    for ask in activity::shown(&s, None, true).asks.iter().take(3) {
+        assert!(ask.words.is_none() && ask.answers.is_empty(), "{ask:?}");
+    }
+    // held words: the gate sends only the kind, so nothing of the thing or its pictures
+    let held = PhoneStatus::read(&json!({"locked": true, "words": false, "running": [],
+        "approvals": [{"approval_id": "a-1", "kind": "approve", "options": [], "reason": "FERB has a question",
+                       "held": true, "phone": {}}]}));
+    let h = &held.questions[0];
+    assert!(h.thing.is_none() && h.pictures.is_empty() && h.topic.is_none());
+}
+
+/// A question answered from a paired phone says which; one code closed because its task was stopped says so; an answer
+/// at the Mac says neither (GATE-641).
+// decision: PHN-880
+#[test]
+fn an_answered_question_says_which_phone_answered_it_and_why_it_closed() {
+    let body = |answer: Value| {
+        json!({"kind": "owner_question", "capability": "ferb.confirm", "reason": "Send it?",
+               "options": ["Yes", "No"], "labels": [], "secret": false, "answer": answer})
+    };
+    let mut set = EntrySet::new();
+    for (id, pos, answer) in [
+        (
+            "q1",
+            11,
+            json!({"answer": "option", "choice": "Yes", "state": "granted",
+                   "from": {"device": "phone", "name": "Sam's phone", "app": "android"}}),
+        ),
+        (
+            "q2",
+            12,
+            json!({"answer": "none", "state": "superseded", "why": "stopped"}),
+        ),
+        (
+            "q3",
+            13,
+            json!({"answer": "option", "choice": "No", "state": "denied"}),
+        ),
+    ] {
+        let mut e = entry(id, pos, "question", "r-1", "t-1", body(answer));
+        e.state = "answered".into();
+        e.open = false;
+        set.apply(e);
+    }
+    let t = set.transcript(0);
+    let by = |id: &str| t.questions.iter().find(|q| q.entry == id).unwrap().clone();
+    let phone = by("q1").answered_from.unwrap();
+    assert_eq!(
+        (
+            phone.device.as_str(),
+            phone.name.as_deref(),
+            phone.app.as_deref()
+        ),
+        ("phone", Some("Sam's phone"), Some("android"))
+    );
+    assert_eq!(by("q1").closed_why, None);
+    assert_eq!(by("q2").closed_why.as_deref(), Some("stopped"));
+    assert!(by("q2").answered_from.is_none());
+    assert!(by("q3").answered_from.is_none() && by("q3").closed_why.is_none());
+}
+
+/// A reply's picture cards (ORCH-821) are drawn under its words, in order, as one gallery; one with no id has nothing
+/// to fetch and is not drawn.
+// decision: PHN-881
+#[test]
+fn a_reply_s_pictures_are_its_gallery() {
+    let cards: Vec<ResultCard> = [
+        json!({"type": "picture", "id": "pic-1", "from": "page", "site": "lanternkitchen.example",
+               "url": "https://lanternkitchen.example/menus", "caption": "Tonight's menu", "w": 1024, "h": 1536,
+               "line": "Tonight's menu"}),
+        json!({"type": "picture", "id": "pic-2", "from": "file", "path": "~/Pictures/table.jpg", "line": ""}),
+        json!({"type": "picture", "from": "web", "line": "x"}),
+    ]
+    .iter()
+    .filter_map(ResultCard::read)
+    .collect();
+    assert_eq!(cards.len(), 2);
+    assert_eq!(
+        (
+            cards[0].source.as_deref(),
+            cards[0].caption.as_deref(),
+            cards[0].width,
+            cards[0].height
+        ),
+        (Some("page"), Some("Tonight's menu"), Some(1024), Some(1536))
+    );
+    let a = ferb_mobile::fold::AnswerView {
+        text: "Here is tonight's menu and the table.".into(),
+        display_text: None,
+        status: None,
+        verified: true,
+        artifacts: Vec::new(),
+        note: None,
+        lines: None,
+        cards: Some(cards),
+        runtime_switch: None,
+        fix: None,
+    };
+    let shown = ferb_mobile::shown::answer(&a, false, &[]);
+    let ids: Vec<_> = shown
+        .pictures
+        .iter()
+        .map(|c| c.id.clone().unwrap())
+        .collect();
+    assert_eq!(ids, ["pic-1", "pic-2"]);
+    assert!(shown.below.is_empty());
+}
+
+/// What each thing he gave is comes with his words: files first, then each paste and address as UTF-16 offsets into
+/// the words the phone shows; offsets out of bounds, or into words the phone changed, are left out (APP-1197).
+// decision: PHN-882
+#[test]
+fn his_message_says_what_each_thing_he_gave_is() {
+    let text = "Look 🍂 at this: https://lanternkitchen.example/menus/autumn";
+    let start = text[..text.find("https").unwrap()].encode_utf16().count() as u64;
+    let end = text.encode_utf16().count() as u64;
+    let given = json!([
+        {"kind": "file", "path": "/Users/sam/Desktop/lease.pdf", "name": "lease.pdf", "is": "document",
+         "ext": "pdf", "size": 2202009},
+        {"kind": "file", "path": "/Users/sam/Desktop/Invoices", "name": "Invoices", "is": "folder", "ext": "",
+         "children": 24},
+        {"kind": "file", "path": "/Users/sam/Desktop/gone.mov", "name": "gone.mov", "is": "video", "ext": "mov",
+         "gone": true},
+        {"kind": "paste", "start": 0, "end": 4, "lines": 1},
+        {"kind": "link", "start": start, "end": end, "site": "lanternkitchen.example",
+         "url": "https://lanternkitchen.example/menus/autumn"},
+        {"kind": "paste", "start": 3, "end": 400, "lines": 2},
+        {"kind": "place"}
+    ]);
+    let words_of = |text: &str| {
+        let mut set = EntrySet::new();
+        set.apply(entry(
+            "m",
+            10,
+            "message",
+            "r-1",
+            "t-1",
+            json!({"text": text, "attachments": [], "hidden": [], "given": given}),
+        ));
+        set.transcript(0)
+            .items
+            .iter()
+            .find_map(|i| match i {
+                ferb_mobile::fold::Item::Turn(x) => x.words.clone(),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let w = words_of(text);
+    let kinds: Vec<_> = w.given.iter().map(|g| g.kind.as_str()).collect();
+    assert_eq!(kinds, ["file", "file", "file", "paste", "link"]);
+    assert_eq!(
+        (
+            w.given[0].file_kind.as_deref(),
+            w.given[0].size,
+            w.given[0].ext.as_deref()
+        ),
+        (Some("document"), Some(2202009), Some("pdf"))
+    );
+    assert_eq!(
+        (w.given[1].children, w.given[1].ext.as_deref()),
+        (Some(24), None)
+    );
+    assert!(w.given[2].gone);
+    let link = &w.given[4];
+    let units: Vec<u16> = w.text.encode_utf16().collect();
+    let cut = String::from_utf16(&units[link.start.unwrap() as usize..link.end.unwrap() as usize])
+        .unwrap();
+    assert_eq!(Some(cut), link.url.clone());
+    // words the phone shows changed (a terminal's paste markers taken out): only the files stay
+    let marked = format!("\u{1b}[200~{text}\u{1b}[201~");
+    let kinds: Vec<_> = words_of(&marked)
+        .given
+        .iter()
+        .map(|g| g.kind.clone())
+        .collect();
+    assert_eq!(kinds, ["file", "file", "file"]);
+}

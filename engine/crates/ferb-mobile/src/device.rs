@@ -194,6 +194,58 @@ pub struct GivenThing {
     pub gone: bool,
 }
 
+/// PHN-881: a picture FERB showed the owner (`pictures.get`): `image/jpeg` or `image/png`, and its bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Picture {
+    pub mime: String,
+    #[serde(skip_serializing)]
+    pub bytes: Vec<u8>,
+}
+
+/// PHN-883 (APP-1198): the page at an address the owner pasted, as the Mac read it (`given.link`). `read` true: its
+/// own `title` and `summary` (either may be none); false: `why`, one of not_an_address, not_https, private_address,
+/// one_time, sign_in, not_found, not_a_page, too_slow, offline or failed. `picture`: the page's own picture (JPEG
+/// bytes) when the path carries pictures; none on the shared relay (the link takes it out, ORCH-807), for a page
+/// without one, or bytes the phone can't read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LinkPage {
+    pub url: String,
+    pub site: Option<String>,
+    pub read: bool,
+    pub title: Option<String>,
+    pub summary: Option<String>,
+    pub why: Option<String>,
+    #[serde(skip_serializing)]
+    pub picture: Option<Vec<u8>>,
+}
+
+impl LinkPage {
+    /// From `given.link`'s answer; an answer with neither `read` nor `why` reads as not read, `failed`.
+    pub fn read(v: &Value, asked: &str) -> LinkPage {
+        let w = |k: &str| {
+            v[k].as_str()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(str::to_owned)
+        };
+        use base64::Engine as _;
+        let read = v["read"].as_bool().unwrap_or(false);
+        let picture = w("picture")
+            .filter(|_| read)
+            .and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok())
+            .filter(|b| !b.is_empty());
+        LinkPage {
+            picture,
+            url: w("url").unwrap_or_else(|| asked.to_string()),
+            site: w("site"),
+            read,
+            title: w("title").filter(|_| read),
+            summary: w("summary").filter(|_| read),
+            why: (!read).then(|| w("why").unwrap_or_else(|| "failed".into())),
+        }
+    }
+}
+
 /// A search of file names on the Mac (`phone.search`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FoundFiles {
@@ -404,6 +456,43 @@ impl Mobile {
                     )
                 }),
         }
+    }
+
+    /// PHN-881 (ORCH-821): a picture FERB showed the owner, on a question or as a reply's picture card, by its id
+    /// (`pictures.get`): its type (`image/jpeg` or `image/png`) and bytes, longest edge at most 2048 px. None once the
+    /// Mac no longer holds it (the question was answered, or its daemon stopped). Needs the unlock; a picture, so
+    /// refused on the public relays (ORCH-807): the view says to connect directly or through his own relay. Network.
+    pub fn picture(&self, id: &str) -> MobileResult<Option<Picture>> {
+        use base64::Engine as _;
+        let id = id.trim();
+        if id.is_empty() {
+            return Ok(None);
+        }
+        let t = self.shared.transport_online()?;
+        let v = Shared::call(&t, "pictures.get", json!({"id": id}))?;
+        let Some(b64) = v["image"].as_str().filter(|s| !s.is_empty()) else {
+            return Ok(None);
+        };
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(b64)
+            .map_err(|_| {
+                crate::api::MobileError::new(
+                    crate::api::ErrorCode::BadReply,
+                    "The Mac sent a picture the phone couldn’t read.",
+                )
+            })?;
+        Ok(Some(Picture {
+            mime: v["mime"].as_str().unwrap_or("image/jpeg").to_string(),
+            bytes,
+        }))
+    }
+
+    /// PHN-883 (APP-1198): what the page at an address he pasted says of itself, as the Mac read it (`given.link`;
+    /// no login, no model): its title and summary, or why it wasn't read. Needs the unlock. Network.
+    pub fn link_page(&self, url: &str) -> MobileResult<LinkPage> {
+        let t = self.shared.transport_online()?;
+        let v = Shared::call(&t, "given.link", json!({"url": url.trim()}))?;
+        Ok(LinkPage::read(&v, url.trim()))
     }
 
     /// Finds files and folders whose names hold `query` under `path` on the Mac (`~` when none), never by their

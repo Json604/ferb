@@ -343,3 +343,165 @@ pub fn lines(s: &QuestionShown, context: Option<&str>) -> Vec<QuestionLine> {
     }
     out
 }
+
+// ---- e2's facts on a question and the pictures FERB shows (PHN-879, GATE-640, ORCH-821) ---------------------------
+
+/// A fact the Mac sends as a string; a number reads as its digits; empty is none.
+fn fact(v: &Value, k: &str) -> Option<String> {
+    match v.get(k)? {
+        Value::String(t) => Some(t.trim().to_owned()).filter(|t| !t.is_empty()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+/// A picture FERB shows the owner, on a question or as a reply's picture card (ORCH-821): its facts only. The bytes are
+/// `Mobile::picture(id)` (`pictures.get`), refused on the shared relay (ORCH-807), and gone once the question is
+/// answered or the Mac's daemon stops.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+pub struct ShownPicture {
+    pub id: String,
+    /// Where it came from: `file`, `page`, `window` or `web` (the Mac's `from`).
+    pub source: String,
+    pub name: Option<String>,
+    pub path: Option<String>,
+    pub site: Option<String>,
+    pub url: Option<String>,
+    pub app: Option<String>,
+    pub caption: Option<String>,
+    /// Its size in pixels (`w`, `h`), when the Mac knows it.
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+impl ShownPicture {
+    pub fn read(v: &Value) -> Option<ShownPicture> {
+        let size = |k: &str| {
+            v.get(k)
+                .and_then(Value::as_u64)
+                .and_then(|n| u32::try_from(n).ok())
+        };
+        Some(ShownPicture {
+            id: fact(v, "id")?,
+            source: fact(v, "from").unwrap_or_default(),
+            name: fact(v, "name"),
+            path: fact(v, "path"),
+            site: fact(v, "site"),
+            url: fact(v, "url"),
+            app: fact(v, "app"),
+            caption: fact(v, "caption"),
+            width: size("w"),
+            height: size("h"),
+        })
+    }
+
+    pub fn list(v: Option<&Value>) -> Vec<ShownPicture> {
+        v.and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(ShownPicture::read).collect())
+            .unwrap_or_default()
+    }
+}
+
+/// The exact thing one of FERB's own checks is about (GATE-640), every value as the card's words say it (redacted the
+/// same; a card is its saved name, never digits). A field is none when FERB has no such fact or the kind has none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+pub struct QuestionThing {
+    /// `payment`, `send`, `delete` or `command`.
+    pub kind: String,
+    // a payment
+    pub amount: Option<String>,
+    pub was: Option<String>,
+    pub payee: Option<String>,
+    pub site: Option<String>,
+    pub card: Option<String>,
+    pub bank: Option<String>,
+    // a send: `verb` is `send` or `call`
+    pub verb: Option<String>,
+    pub to: Option<String>,
+    /// A send's or a deletion's place.
+    pub place: Option<String>,
+    pub from: Option<String>,
+    /// A send's or a deletion's count.
+    pub count: Option<String>,
+    // a deletion
+    pub items: Option<String>,
+    pub files: Option<String>,
+    pub folders: Option<String>,
+    pub size: Option<String>,
+    pub paths: Vec<String>,
+    // a command: `run_as` is the Mac's `as`, `you` or `administrator`
+    pub command: Option<String>,
+    pub app: Option<String>,
+    pub window: Option<String>,
+    pub tab: Option<String>,
+    pub run_as: Option<String>,
+}
+
+impl QuestionThing {
+    pub fn read(v: Option<&Value>) -> Option<QuestionThing> {
+        let v = v.filter(|v| v.is_object())?;
+        let f = |k: &str| fact(v, k);
+        Some(QuestionThing {
+            kind: f("kind")?,
+            amount: f("amount"),
+            was: f("was"),
+            payee: f("payee"),
+            site: f("site"),
+            card: f("card"),
+            bank: f("bank"),
+            verb: f("verb"),
+            to: f("to"),
+            place: f("place"),
+            from: f("from"),
+            count: f("count"),
+            items: f("items"),
+            files: f("files"),
+            folders: f("folders"),
+            size: f("size"),
+            paths: v
+                .get("paths")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .filter(|p| !p.is_empty())
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            command: f("command"),
+            app: f("app"),
+            window: f("window"),
+            tab: f("tab"),
+            run_as: f("as"),
+        })
+    }
+}
+
+/// Who answered a question, when it was a paired phone (GATE-641; none for an answer at the Mac).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+pub struct AnsweredFrom {
+    /// `phone`.
+    pub device: String,
+    /// The phone's name as it was paired.
+    pub name: Option<String>,
+    pub app: Option<String>,
+}
+
+impl AnsweredFrom {
+    /// From a question entry's body (`answer.from`).
+    pub fn read(body: &Value) -> Option<AnsweredFrom> {
+        let from = body.get("answer")?.get("from")?;
+        Some(AnsweredFrom {
+            device: fact(from, "device")?,
+            name: fact(from, "name"),
+            app: fact(from, "app"),
+        })
+    }
+}
+
+/// Code's reason a question was closed unanswered (`stopped`: its task was stopped; GATE-641), from a question entry's
+/// body (`answer.why`).
+pub fn closed_why(body: &Value) -> Option<String> {
+    fact(body.get("answer")?, "why")
+}
