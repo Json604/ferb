@@ -36,6 +36,10 @@ final class UpdateCoordinator: ObservableObject {
         case waiting(version: String, work: [String])
         case installing(String)
         case failed(String)
+        /// Sparkle is downloading the update the owner chose: bytes so far and the whole (0 until Sparkle knows it).
+        case downloading(version: String, received: UInt64, total: UInt64)
+        /// Downloaded and checked, waiting for the owner's Install and Restart (Sparkle's own window offers it too).
+        case downloaded(String)
 
         var line: String? {
             switch self {
@@ -48,6 +52,8 @@ final class UpdateCoordinator: ObservableObject {
             case .waiting(let version, let work): return UpdatePlan.waitingLine(version: version, work: work)
             case .installing(let version): return "Installing FERB \(version)…"
             case .failed: return UpdatePlan.installFailedLine        // the reason is in the last result beneath
+            case .downloading(let version, _, _): return "Downloading FERB \(version)"
+            case .downloaded(let version): return "FERB \(version) is downloaded and checked"
             }
         }
     }
@@ -76,6 +82,10 @@ final class UpdateCoordinator: ObservableObject {
     }
 
     private(set) var pendingVersion: String?
+    /// The version Sparkle last found: what a download is of.
+    private(set) var foundVersion: String?
+    /// Sparkle's answer for a downloaded update, used once: Install and Restart in Settings, or Sparkle's own window.
+    private var readyReply: ((Bool) -> Void)?
     private var pendingInstall: (() -> Void)?
     /// FERB's daemon stopped for this update (or wasn't running).
     private(set) var prepared = false
@@ -111,11 +121,23 @@ final class UpdateCoordinator: ObservableObject {
     /// Developer ID, after which macOS asks for every permission again, so FERB asks before it even with automatic
     /// updates on (APP-903); Sparkle never installs a major upgrade in the background either.
     /// The owner's own check always offers what it found, even with automatic updates on (APP-946).
-    func found(version: String, asksFirst: Bool = false) {
+    func found(version: String, asksFirst: Bool = false, changes: [String] = []) {
         record("Found FERB \(version).", failed: false)
+        lastVersion = version
+        keep(changes: changes, for: version)
+        foundVersion = version
         guard pendingInstall == nil, !prepared else { return }
         let asked = status == .checking
         status = asksFirst ? .asking(version) : automatic && !asked ? .quiet : .available(version)
+    }
+
+    /// The release's "what changed" lines, kept until FERB runs that version (cards.update, What changed).
+    private func keep(changes: [String], for version: String) {
+        guard let defaults, !changes.isEmpty else { return }
+        var kept = defaults.dictionary(forKey: UpdatePlan.changesKey) as? [String: [String]] ?? [:]
+        kept = kept.filter { $0.key == version }        // only the newest found version's lines are kept
+        kept[version] = changes
+        defaults.set(kept, forKey: UpdatePlan.changesKey)
     }
 
     /// The version FERB offers for the owner's click (the menu's entry, Settings' button), and whether it asks first.
@@ -168,16 +190,85 @@ final class UpdateCoordinator: ObservableObject {
         }
     }
 
-    /// Settings' Install or Update Now, or the menu's entry, for the offered update: Sparkle's window (APP-906).
+    /// The version the last update session was about (found, downloaded, failed), for the menu's install entry.
+    private(set) var lastVersion: String?
+
+    /// The menu's "Install FERB <v>" (setup.updates.states): an offer, an update waiting for a task, or one that
+    /// couldn't install.
+    var menuInstall: (version: String, asks: Bool)? {
+        if let offer { return offer }
+        switch status {
+        case .waiting(let version, _): return (version, false)
+        case .failed: return lastVersion.map { ($0, false) }
+        default: return nil
+        }
+    }
+
+    /// Settings' Install or Update Now, or the menu's entry: for the offered update, Sparkle's window (APP-906); for one
+    /// waiting for a task, installed now (the owner's choice cuts the task, as Quit and Install does); for one that
+    /// couldn't install, offered once more.
     func install() {
-        guard offer != nil, let driver else { return }
+        if case .waiting = status {
+            installNow()
+            return
+        }
+        guard offer != nil || menuInstall != nil, let driver else { return }
         ownerInstalling = true
         driver.installOffered()
+    }
+
+    /// An update waiting for a running task, installed now: FERB's daemon stops even with work running.
+    func installNow() {
+        guard case .waiting(let version, _) = status, pendingInstall != nil else { return }
+        installTask?.cancel()
+        installTask = Task { [weak self] in
+            guard let self, await self.prepare(evenIfBusy: true) == .ready, let install = self.pendingInstall else { return }
+            self.status = .installing(version)
+            self.pendingInstall = nil
+            install()
+        }
+    }
+
+    // MARK: The download the owner chose, in Settings' row (settings.general: Downloading, Ready to install)
+
+    /// Sparkle started downloading the update the owner chose to install.
+    func downloadStarted() {
+        status = .downloading(version: foundVersion ?? offer?.version ?? "", received: 0, total: 0)
+    }
+
+    /// How big the download is, once Sparkle knows.
+    func downloadExpected(_ total: UInt64) {
+        guard case .downloading(let version, let received, _) = status else { return }
+        status = .downloading(version: version, received: received, total: total)
+    }
+
+    func downloadReceived(_ length: UInt64) {
+        guard case .downloading(let version, let received, let total) = status else { return }
+        status = .downloading(version: version, received: received + length, total: total)
+    }
+
+    /// Downloaded and checked: `reply(true)` installs and restarts, `reply(false)` leaves it for later. Sparkle's own
+    /// window holds the same choice; whichever answers first is the answer.
+    func downloaded(reply: @escaping (Bool) -> Void) {
+        let version: String
+        if case .downloading(let shown, _, _) = status { version = shown } else { version = foundVersion ?? "" }
+        readyReply = reply
+        status = .downloaded(version)
+    }
+
+    /// Settings' Install and Restart for a downloaded update.
+    func installDownloaded() {
+        guard let reply = readyReply else { return }
+        readyReply = nil
+        if case .downloaded(let version) = status { status = .installing(version) }
+        reply(true)
     }
 
     /// The end of every Sparkle update session: a check that gave no other answer stops saying "Checking".
     func checkFinished() {
         if status == .checking { status = .quiet }
+        if case .downloading = status { status = .quiet }
+        if case .downloaded = status, readyReply == nil { status = .quiet }
         if pendingInstall == nil, !prepared { ownerInstalling = false }
     }
 
@@ -185,7 +276,9 @@ final class UpdateCoordinator: ObservableObject {
     @discardableResult
     func readyToInstall(version: String, install: @escaping () -> Void) -> Task<Void, Never> {
         record("FERB \(version) is downloaded and checked.", failed: false)
+        readyReply = nil
         ownerInstalling = false
+        lastVersion = version
         pendingVersion = version
         pendingInstall = install
         installTask?.cancel()
@@ -206,7 +299,9 @@ final class UpdateCoordinator: ObservableObject {
                 install()
                 return
             case .waiting(let work):
-                status = .waiting(version: version, work: work)
+                // said again only when the work changes (the notch's line is said once per list)
+                let waiting = Status.waiting(version: version, work: work)
+                if status != waiting { status = waiting }
                 try? await Task.sleep(for: retryInterval)
             }
         }
@@ -259,6 +354,7 @@ final class UpdateCoordinator: ObservableObject {
         ownerInstalling = false
         prepared = false
         pendingInstall = nil
+        readyReply = nil
         installTask?.cancel()
     }
 

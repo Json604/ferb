@@ -4,8 +4,12 @@ import NotchCore
 
 @MainActor
 extension NotchModel {
+    /// The profile menu's connection line when FERB doesn't answer (notch.shell, "Can't reach FERB").
+    static let cantReach = "Can’t reach FERB right now"
+
     func connectDaemon() {
         guard eventsTask == nil else { return }
+        watchesConnection = true
         eventsTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -36,7 +40,7 @@ extension NotchModel {
                     }
                     self.connectionStatus = "Reconnecting to FERB…"
                 } catch {
-                    self.connectionStatus = error.localizedDescription
+                    self.connectionStatus = Self.cantReach      // the raw error goes to no screen (notch.shell)
                     self.daemonLink.failed(unreachable: Self.unreachable(error))
                     // DMN-624: the service FERB.app reached over XPC isn't FERB's own; nothing was sent to it
                     if case DaemonRPCError.notFERBService = error {
@@ -272,7 +276,7 @@ extension NotchModel {
             }
             if let approval = approvals.first(where: { $0.taskID == session.backendTaskID && $0.taskID != nil }) { session.waitForOwner(approval.reason) }
         } catch {
-            connectionStatus = error.localizedDescription
+            connectionStatus = Self.cantReach
             daemonLink.failed(unreachable: Self.unreachable(error))
         }
     }
@@ -322,7 +326,7 @@ extension NotchModel {
                 }
             }
             reconciledMissingTasks.insert(taskID)
-        } catch { connectionStatus = error.localizedDescription }
+        } catch { connectionStatus = Self.cantReach }
     }
 
     /// At each (re)connect, which tasks the owner had paused while this app wasn't listening (APP-901): tasks.list's
@@ -706,6 +710,8 @@ extension NotchModel {
         switch event["topic"] as? String {
         case "runtimes.changed":                         // APP-882: Settings → AI follows a change made anywhere
             NotificationCenter.default.post(name: .ferbRuntimesChanged, object: nil)
+        case "runtimes.check.progress":                  // ST-G27 (contract e2): the test's running count
+            NotificationCenter.default.post(name: .ferbCheckProgress, object: nil, userInfo: data)
         // T-1205: Settings → Phone, and the notch for a pairing; GATE-615: "until I'm back at my Mac" started or ended
         case "phone.pair_requested", "phone.unused", "phone.removed", "screen.until_back":
             receivePhoneEvent(topic: event["topic"] as? String ?? "", data: data)
@@ -775,7 +781,7 @@ extension NotchModel {
                let r = (data["rect"] as? [Any])?.compactMap({ ($0 as? NSNumber)?.doubleValue }), r.count == 4 {
                 let display = (data["display"] as? NSNumber)?.uint32Value ?? CGMainDisplayID()
                 cursor?.point(taskID: taskID, kind: kind, rect: CGRect(x: r[0], y: r[1], width: r[2], height: r[3]),
-                              display: display)
+                              display: display, label: runningTasks[taskID])
             }
         case "task.progress":
             // APP-893: the task's plain live line (code's words, ORCH-531/532), the one source its card row, its short
@@ -1363,6 +1369,8 @@ extension NotchModel {
 extension Notification.Name {
     /// The daemon's `runtimes.changed`: a role's connection, model or effort, or a runtime's refusal, changed (APP-882).
     static let ferbRuntimesChanged = Notification.Name("FERBRuntimesChanged")
+    /// The daemon's `runtimes.check.progress` (`runtime`, `done`, `total`): calls of the test finished so far.
+    static let ferbCheckProgress = Notification.Name("FERBCheckProgress")
     /// A timer or reminder changed or fired, or a task ended: Week ahead reads again (APP-884).
     static let ferbSchedulesChanged = Notification.Name("FERBSchedulesChanged")
 }

@@ -46,7 +46,8 @@ struct ListeningSilk: View {
     }
 }
 
-/// What FERB has heard so far: the newest word white, the rest in ivory at 78% (VOICE.md); "Listening…" before a word.
+/// What FERB has heard so far: the newest word white, the rest in ivory at 78% (VOICE.md); "Listening" before a word
+/// (cards.voice).
 struct HeardText: View {
     let words: String
     var lines = 3
@@ -54,7 +55,7 @@ struct HeardText: View {
     var body: some View {
         Group {
             if words.isEmpty {
-                Text("Listening…").ink(.body, .dim)
+                Text("Listening").ink(.body, .dim)
             } else {
                 lit.lineLimit(lines).truncationMode(.head).fixedSize(horizontal: false, vertical: true)
             }

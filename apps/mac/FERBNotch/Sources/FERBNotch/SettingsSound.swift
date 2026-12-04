@@ -17,7 +17,8 @@ struct SoundTab: View {
     @State private var asked = false
     @State private var said: (row: String, note: RowNote)?
 
-    private var macOff: Bool { models.notifications == .denied }
+    /// Not allowed in macOS (off, or never asked): none of the banners reach him.
+    private var macOff: Bool { models.notifications == .denied || models.notifications == .notDetermined }
 
     var body: some View {
         Group { cards }
@@ -30,10 +31,9 @@ struct SoundTab: View {
                 FerbSwitch(AppSettings.soundsOn.name, isOn: Binding(get: { feedback.enabled }, set: { feedback.enabled = $0; saved("on") }))
             }
             ListRow(AppSettings.volume.name, note: line("volume"), dimmed: !feedback.enabled) {
-                SettingsVolume(value: $feedback.volume, enabled: feedback.enabled) {
-                    feedback.preview(.notification)          // the owner hears the level they chose, once
-                    saved("volume")
-                }
+                SettingsVolume(value: $feedback.volume, enabled: feedback.enabled,
+                               onCommit: { saved("volume") },
+                               onMove: { feedback.preview(.notification) })   // he hears the level as he moves it
             }
             ListRow(AppSettings.intensity.name, note: line("intensity") ?? .plain("Subtle is softer and shorter"),
                     dimmed: !feedback.enabled) {
@@ -51,13 +51,8 @@ struct SoundTab: View {
         }
         ListCard(tint: macOff ? .asks : .none) {
             ListRow("Notifications from FERB", note: notificationsNote) {
-                if models.notifications == .notDetermined {
-                    // MAC-13 (APP-1165): never asked yet: macOS's own question, then what it says now
-                    Button("Turn On…") { Task { models.notifications = await models.requestNotifications() } }
-                        .buttonStyle(.ferb(.regular, compact: true))
-                } else {
-                    Button("Open Settings…", action: openSettings).buttonStyle(.ferb(.regular, compact: true))
-                }
+                // always the one button, as the lab draws it (settings.sounds; APP-1192)
+                Button("Open Settings…", action: openSettings).buttonStyle(.ferb(.regular, compact: true))
             }
         }
         if store.bannersKnown {
@@ -82,8 +77,7 @@ struct SoundTab: View {
     private var notificationsNote: RowNote? {
         switch models.notifications {
         case .granted?: return .plain("Allowed in macOS")
-        case .denied?: return .asks("Off in macOS, so none of the ones below reach you")
-        case .notDetermined?: return .plain("macOS hasn’t asked about them yet")
+        case .denied?, .notDetermined?: return .asks("Off in macOS, so none of the ones below reach you")
         default: return nil
         }
     }
@@ -96,7 +90,7 @@ struct SoundTab: View {
             if await store.setBannerSaying(category, on) {
                 said = (category.rawValue, RowSaid.saved)
             } else {
-                said = (category.rawValue, .failed("FERB couldn’t save this, so it’s back as it was. Try again in a moment."))
+                said = (category.rawValue, .failed("FERB couldn’t save this, so it’s back \(on ? "off" : "on"). Try again in a moment."))
             }
         }
     }

@@ -68,8 +68,8 @@ final class OwnerAlertsModelTests: XCTestCase {
         XCTAssertEqual(OwnerAlerts.toast(model.alerts)?.id, "update-ask-0.29.0")
     }
 
-    /// The service FERB.app reached isn't FERB's own (DMN-624): the alert's Download FERB… waits for him, and it goes
-    /// once FERB's own service answers, what it was about having ended.
+    /// The service FERB.app reached isn't FERB's own (DMN-624): the alert shows, and it goes once FERB's own service
+    /// answers, what it was about having ended.
     // decision: APP-1171
     func testTheAlertAboutAServiceThatIsntFERBsGoesWhenFERBsOwnAnswers() async throws {
         let rpc = ScriptedRPC()
@@ -77,8 +77,6 @@ final class OwnerAlertsModelTests: XCTestCase {
         let model = NotchModel(rpc: rpc, preferences: scratchDefaults("ferb-not-ferb-alert"))
         model.connectDaemon()
         await eventually { model.alerts.contains { $0.id == XPCCutover.notFERBAlertID } }
-        model.alertToastLapsed(XPCCutover.notFERBAlertID)
-        XCTAssertTrue(model.alerts.contains { $0.id == XPCCutover.notFERBAlertID }, "its button waits for him")
         model.disconnectDaemon()
         rpc.failures["chat.attach"] = nil
         rpc.replies["chat.attach"] = ["session_id": "c1"]

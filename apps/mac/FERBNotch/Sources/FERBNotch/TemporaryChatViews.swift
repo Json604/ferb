@@ -80,15 +80,16 @@ struct TemporaryChatButton: View {
 /// The line at the top of the chat while the temporary chat is on, in the days' row's place and height.
 struct TemporaryChatBanner: View {
     var body: some View {
-        HStack(spacing: 6) {
-            DashedBubbleGlyph(on: true, size: 11)
-            Text(NotchModel.temporaryChatBanner)
-                .ink(.label)
-                .lineLimit(1).minimumScaleFactor(0.75)
+        // the label in the ink, the note in the dim ink, wrapping rather than shrinking (notch.chat.greeting)
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            DashedBubbleGlyph(on: true, size: 11).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+            (Text(NotchModel.temporaryChatBanner).font(Ink.label.font).foregroundColor(Tone.text)
+             + Text("  " + NotchModel.temporaryChatBannerNote).font(Ink.caption.font).foregroundColor(Tone.textDim))
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .frame(minHeight: Metric.controlCompact)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(NotchModel.temporaryChatBanner)
+        .accessibilityLabel(NotchModel.temporaryChatBanner + ". " + NotchModel.temporaryChatBannerNote)
     }
 }

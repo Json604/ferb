@@ -10,9 +10,11 @@ import SwiftUI
 
 /// What pressing one of a fix's buttons has done so far, under one answer or line (live state only).
 struct FixPress: Equatable {
-    enum Phase: Equatable { case working, sent, failed(String) }
+    /// `switched`: another service took the role; the line said in the buttons' place (re.notch.trouble, "Switched").
+    enum Phase: Equatable { case working, sent, failed(String), switched(String) }
     let button: String
     var phase: Phase
+    var isSwitched: Bool { if case .switched = phase { return true } else { return false } }
 }
 
 /// The fix beside the amber line above the composer, shown only while that line says `words`.
@@ -46,6 +48,13 @@ enum FixWords {
     static let notPaired = "Didn’t pair"
     static let notOpened = "Couldn’t open"
     static let stillStopped = "Still stopped"
+
+    /// The service a Use button names ("Use Codex": Codex).
+    static func service(_ button: FixButton) -> String {
+        button.label.hasPrefix("Use ") ? String(button.label.dropFirst(4)) : button.label
+    }
+    static func switching(to service: String) -> String { "Switching to \(service)…" }
+    static func switched(to service: String) -> String { "FERB uses \(service) now. Send your request again to retry it." }
 
     static func working(_ act: FixButton.Act) -> String {
         switch act {
@@ -81,7 +90,12 @@ struct FixButtons: View {
 
     var body: some View {
         let shown = model.shownFix(buttons, key: key)
-        if !shown.isEmpty {
+        if case .switched(let words)? = model.fixPresses[key]?.phase {
+            HStack(spacing: Space.s) {
+                Text(words).ink(.note, .dim).fixedSize(horizontal: false, vertical: true).transition(.opacity)
+                if fills { Spacer(minLength: 0) }
+            }
+        } else if !shown.isEmpty {
             HStack(spacing: Space.s) {
                 ForEach(shown) { button in
                     ActionButton(button.label, phase: model.fixPhase(button, key: key), compact: true) {
@@ -133,16 +147,19 @@ extension NotchModel {
         let doable = buttons.filter {
             ($0.act != .restart || fixActions.restart != nil) && ($0.act != .installUpdate || fixActions.installUpdate != nil)
         }
-        guard let press = fixPresses[key], press.phase == .sent else { return doable }
+        guard let press = fixPresses[key], press.phase == .sent || press.isSwitched else { return doable }
         return doable.filter { $0.id == press.button }
     }
 
     func fixPhase(_ button: FixButton, key: String) -> ActionPhase {
         guard let press = fixPresses[key], press.button == button.id else { return .idle }
         switch press.phase {
-        case .working: return .working(FixWords.working(button.act))
+        case .working:
+            if case .useRuntime = button.act { return .working(FixWords.switching(to: FixWords.service(button))) }
+            return .working(FixWords.working(button.act))
         case .sent: return .done(FixWords.sent)
         case .failed(let words): return .failed(words)
+        case .switched(let words): return .done(words)
         }
     }
 
@@ -152,7 +169,7 @@ extension NotchModel {
     /// Every fix's one performer. The press shows at once; a press while one is under way, or after the message went
     /// again, does nothing. A fix never answers a question, and lifts a stop only on this press.
     func perform(_ button: FixButton, key: String, message: FixMessage?) {
-        if let press = fixPresses[key], press.phase == .working || press.phase == .sent { return }
+        if let press = fixPresses[key], press.phase == .working || press.phase == .sent || press.isSwitched { return }
         let pressed = FixPress(button: button.id, phase: .working)
         fixPresses[key] = pressed
         Task { @MainActor [weak self] in
@@ -160,6 +177,8 @@ extension NotchModel {
             switch await self.act(button.act, message: message) {
             case .sent:
                 self.fixPresses[key] = FixPress(button: button.id, phase: .sent)
+            case .switched:
+                self.fixPresses[key] = FixPress(button: button.id, phase: .switched(FixWords.switched(to: FixWords.service(button))))
             case .done:
                 try? await Task.sleep(for: .seconds(1))
                 if self.fixPresses[key] == pressed { self.fixPresses[key] = nil }
@@ -172,7 +191,7 @@ extension NotchModel {
         }
     }
 
-    enum FixResult: Equatable { case sent, done, failed(String) }
+    enum FixResult: Equatable { case sent, done, failed(String), switched }
 
     /// What one button does; the reason for a failure goes to the log, never on screen.
     func act(_ act: FixButton.Act, message: FixMessage?) async -> FixResult {
@@ -194,8 +213,12 @@ extension NotchModel {
                 Self.fixLog.error("runtimes.use \(runtime, privacy: .public): \(String(describing: error), privacy: .public)")
                 return .failed(FixWords.notSwitched)
             }
-            guard let message else { return .done }
-            return await sendAgainNow(message) ? .sent : .failed(FixWords.notSent)
+            // the request comes back to the composer for the owner to send again; nothing goes by itself
+            // (re.notch.trouble, "Switched"; ORCH-315: it never switches, or sends, by itself)
+            if let message, session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                session.draft = message.text
+            }
+            return .switched
         case .send(let words):
             return await sendAgainNow(FixMessage(text: words)) ? .sent : .failed(FixWords.notSent)
         case .openPane(let url, let pane):
@@ -427,4 +450,31 @@ extension FixActions {
 /// Settings → General → Updates: a check or install that failed, in FERB's words (Sparkle's are in the log).
 enum UpdateWords {
     static let didntFinish = "it didn’t finish"
+}
+
+/// Why listening in the panel couldn't go on (cards.voice): dictation's own sentence, or plain words for anything else
+/// (the raw error to the log only), and the macOS pane that fixes it when there is one.
+struct VoiceProblem: Equatable {
+    let text: String
+    let pane: String?
+
+    init(_ error: Error) {
+        let ns = error as NSError
+        if ns.domain == "FERBVoice" {
+            text = ns.localizedDescription
+            pane = ns.userInfo[FixPanes.paneInfo] as? String
+        } else {
+            NSLog("FERB voice: dictation: %@", String(describing: error))
+            text = FixWords.dictationStopped
+            pane = nil
+        }
+    }
+
+    /// A permission macOS holds is fixed in System Settings; anything else by listening again.
+    var opensSettings: Bool { pane == "microphone" || pane == "speech_recognition" }
+
+    var settingsAddress: URL? {
+        guard let pane, let (_, address) = FixPanes.all[pane] else { return nil }
+        return Fix.settingsAddress(address)
+    }
 }

@@ -98,22 +98,24 @@ final class WindowPlacesTests: XCTestCase {
 
     /// The sidebar's foot says what FERB is doing from the menu bar's own state: the mark's mood follows it, and the
     /// counts are the notch's (what runs, what waits for the owner).
-    // decision: APP-1161, APP-564
+    // decision: APP-1161, APP-564, APP-1192
     func testTheSidebarFootFollowsTheMenuBarsState() {
         XCTAssertEqual(WindowFoot(state: .ready, running: 0, questions: 0).mood, .ready)
         XCTAssertEqual(WindowFoot(state: .working(2), running: 2, questions: 0).mood, .working)
+        // re.window.sidebar: a question waiting keeps the working mood while tasks run
         let asks = WindowFoot(state: .needsYou(1), running: 2, questions: 1)
-        XCTAssertEqual(asks.mood, .asks)
+        XCTAssertEqual(asks.mood, .working)
+        XCTAssertEqual(WindowFoot(state: .needsYou(1), running: 0, questions: 1).mood, .asks)
         XCTAssertTrue(asks.line.contains("2") && asks.detail.contains("1"), "\(asks.line) / \(asks.detail)")
         for quiet in [MenuBarState.paused, .stopped, .notRunning, .connecting, .settingUp] {
             XCTAssertEqual(WindowFoot(state: quiet, running: 0, questions: 0).mood, .paused, "\(quiet)")
         }
+        let stopped = WindowFoot(state: .stopped, running: 0, questions: 0)
+        XCTAssertEqual([stopped.line, stopped.detail], ["FERB is stopped", "Resume it on Today"])
+        XCTAssertEqual(WindowFoot(state: .ready, running: 0, questions: 0, settingsNeedsYou: true).detail, "Settings needs you")
         // the menu bar's own words, split into the foot's two lines so neither is cut off
-        for state in [MenuBarState.paused, .stopped] {
-            let foot = WindowFoot(state: state, running: 0, questions: 0)
-            XCTAssertTrue(state.statusLine.hasPrefix(foot.line + ": "), foot.line)
-            XCTAssertTrue(state.statusLine.lowercased().hasSuffix(foot.detail.lowercased()), foot.detail)
-            XCTAssertFalse(foot.detail.isEmpty)
-        }
+        let paused = WindowFoot(state: .paused, running: 0, questions: 0)
+        XCTAssertTrue(MenuBarState.paused.statusLine.hasPrefix(paused.line + ": "), paused.line)
+        XCTAssertFalse(paused.detail.isEmpty)
     }
 }

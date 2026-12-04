@@ -1,5 +1,6 @@
 import SwiftUI
 import NotchCore
+import FerbKit
 
 extension NotchModel {
     static let lastBuildKey = "FERBLastLaunchedBuild"
@@ -21,6 +22,13 @@ extension NotchModel {
         } || alerts.contains { $0.id == id }
         guard let note = UpdatePlan.updatedNote(previousVersion: previousVersion, previousBuild: previousBuild,
                                                 build: build, version: version, alreadySaid: said) else { return }
+        // what the release says changed, when its notes said (cards.update, What changed); else the toast alone
+        let kept = preferences.dictionary(forKey: UpdatePlan.changesKey) as? [String: [String]] ?? [:]
+        preferences.removeObject(forKey: UpdatePlan.changesKey)
+        if let changes = kept[version], !changes.isEmpty {
+            updateNote = UpdateNoteContent(version: version, changes: changes)
+            return
+        }
         showOwnAlert(id: id, text: note)      // an alert above the composer, never kept in the chat (APP-1107)
     }
 
@@ -35,6 +43,15 @@ extension NotchModel {
     func noteUpdateAsk(version: String) {
         showOwnAlert(id: "update-ask-" + version, text: UpdatePlan.askLine(version: version) +
                      " Install it from FERB's menu or Settings → General → Updates.")
+    }
+}
+
+extension NotchModel {
+    /// An update waits for running work (cards.update, Waits for a task): the notch says why, in FERB's blue of news
+    /// about itself, once for each version and list of work.
+    func noteUpdateWaiting(version: String, work: [String]) {
+        let line = UpdatePlan.waitingLine(version: version, work: work)
+        showOwnAlert(id: "update-waiting-" + version, text: line.hasSuffix(".") ? line : line + ".")
     }
 }
 
@@ -62,5 +79,60 @@ struct UpdatesSection: View {
         Text("FERB asks its own update site, and GitHub’s public releases if that doesn’t answer; nothing about you is " +
              "sent. An update installs when no task is running, then FERB’s background service restarts.")
             .font(.caption).foregroundStyle(.secondary)
+    }
+}
+
+/// What a release says changed, shown once after FERB updated to it.
+struct UpdateNoteContent: Equatable {
+    let version: String
+    let changes: [String]
+}
+
+/// "FERB updated to <version>" with what changed (cards.update, What changed): a quiet blue card in the chat's foot,
+/// its lines and Dismiss; temporary like FERB's alerts, never kept in the chat.
+struct UpdateNoteView: View {
+    let note: UpdateNoteContent
+    let dismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            HStack {
+                KindLine("sparkles", "FERB updated to \(note.version)", color: Lamp.blue)
+                Spacer()
+                Button("Dismiss", action: dismiss).buttonStyle(.ferb(.quiet, compact: true))
+            }
+            VStack(alignment: .leading, spacing: Space.xs) {
+                ForEach(Array(note.changes.enumerated()), id: \.offset) { _, words in
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                        Circle().fill(Tone.textDim).frame(width: 4, height: 4)
+                            .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 3 }
+                        Text(words).ink(.note).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+        .card(.paused)
+    }
+}
+
+/// What kind of thing a card is, in its colour: a glyph and a word (the lab's KindLine).
+struct KindLine: View {
+    let symbol: String
+    let word: String
+    var color: Color = Tone.textFaint
+
+    init(_ symbol: String, _ word: String, color: Color = Tone.textFaint) {
+        self.symbol = symbol
+        self.word = word
+        self.color = color
+    }
+
+    var body: some View {
+        HStack(spacing: Space.xs) {
+            Image(systemName: symbol).font(.system(size: Ink.micro.size, weight: .semibold))
+            Text(word).font(.system(size: Ink.caption.size, weight: .medium))
+        }
+        .foregroundStyle(color)
+        .accessibilityElement(children: .combine)
     }
 }

@@ -58,7 +58,9 @@ object Phone {
      * button, the lab's 46 at most and never under 36. The connection's state is a badge on the profile button (no second
      * round button). The same on iPhone.
      */
-    val tabHeight = 40.dp
+    // FerbKit's PhoneTopBar, the bar every re.phone screen draws (the lab against itself: APP-1192 chose it for both
+    // phones): 44 high, tabs 36 inside a 4 margin, 44 round buttons, a 16 link badge
+    val tabHeight = 36.dp
     val tabMinWidth = 46.dp
     val tabNarrowest = 36.dp
     val tabPadding = 14.dp
@@ -66,8 +68,8 @@ object Phone {
     val tabSpacing = 0.dp
     val tabBarPadding = 4.dp
     val barButtonGap = 8.dp
-    val linkBadge = 20.dp
-    val profileButton = 48.dp
+    val linkBadge = 16.dp
+    val profileButton = 44.dp
 
     /**
      * Bubbles (the redesign's PhoneOwnerBubble and PhoneFerbBubble): 20 corners with a 6 tail corner, 16 by 11 inside;

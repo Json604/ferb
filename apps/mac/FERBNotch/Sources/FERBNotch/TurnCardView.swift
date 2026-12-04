@@ -57,7 +57,7 @@ struct FirstReplyView: View {
     private func folding<Content: View>(@ViewBuilder _ content: @escaping () -> Content) -> some View {
         CollapsibleText(key: ExpansionState.key(turn: turn.id, item: "plan"),
                         kind: .answer(viewport: model.preferredTranscriptHeight),
-                        target: TranscriptTarget.entry(turn.id), more: "Show all", model: model, content: content)
+                        target: TranscriptTarget.entry(turn.id), more: "Show more", model: model, content: content)
     }
 }
 

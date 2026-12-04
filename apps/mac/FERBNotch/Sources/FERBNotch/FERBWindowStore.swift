@@ -117,6 +117,9 @@ final class FERBWindowStore: ObservableObject {
     @Published private(set) var bannersKnown = false
     @Published var health: [HealthLine] = []
     @Published var stopped = false
+    /// When the owner stopped everything and what that stopped (`ping`'s `stopped_at`, `stopped_tasks`,
+    /// `stopped_questions`; WN-G9), when FERB says.
+    @Published var stopFacts: StopFacts?
     @Published var recordingPaused = false
     @Published var watchers: [String] = []
     /// The places that need the owner now: an amber lamp on their sidebar row (the redesign's sidebar), set by the page
@@ -188,6 +191,7 @@ final class FERBWindowStore: ObservableObject {
     func loadStopState() async {
         guard let reply = await ask("ping") else { return }
         stopped = reply["stopped"] as? Bool ?? false
+        stopFacts = stopped ? StopFacts(reply) : nil
     }
 
     func setVerdict(_ row: TaskHistoryRow, _ verdict: String) async {
@@ -205,11 +209,13 @@ final class FERBWindowStore: ObservableObject {
     func stopEverything() async {
         guard await ask("stop.engage") != nil else { return }
         stopped = true
+        await loadStopState()
     }
 
     func resumeEverything() async {
         guard await ask("stop.lift") != nil else { return }
         stopped = false
+        stopFacts = nil
     }
 
     static let recordNotOpened = "FERB couldn’t open this task’s record. Try again in a moment."
@@ -310,6 +316,8 @@ final class FERBWindowStore: ObservableObject {
 
     /// What FERB said about the last switch the owner turned (MEM-459).
     @Published var importSwitchSaid: String?
+    /// The switch he turned last (its answer shows beside it when off, window.memory.import).
+    @Published var importSwitchTurned: MemoryImportSwitch?
 
     /// The owner's switch for bringing in what his coding assistants know (`local`) or what ChatGPT and Claude know
     /// (`sites`) (MEM-459): on starts it, off stops it; the daemon changes the setting with what it does.
@@ -325,6 +333,7 @@ final class FERBWindowStore: ObservableObject {
             return
         }
         importSwitchSaid = reply["said"] as? String
+        importSwitchTurned = which
         await loadImportStatus()
     }
 
@@ -346,6 +355,24 @@ final class FERBWindowStore: ObservableObject {
     func setInProfile(_ item: MemoryRow, _ on: Bool) async {
         guard await ask("memory.profile", ["op": on ? "add" : "remove", "id": item.id]) != nil else { return }
         await loadMemory()
+    }
+
+    /// A memory to open with its Change panel when Memory shows next (a request page's "From memory" Change).
+    @Published var memoryOpened: String?
+
+    /// The kept part of a message put back (a request page's Undo, WN-G4): FERB stops using that memory, as Not right.
+    func retractMemory(_ id: String) async -> Bool {
+        guard !id.isEmpty, await ask("memory.retract", ["id": id, "reason": "the owner, in FERB's window"]) != nil else {
+            return false
+        }
+        return true
+    }
+
+    /// A stopped request carried on from where it was (WN-G7; e1 §6 `task.carry_on`: the same task goes on, its done
+    /// steps not run again). FERB's refusal ("This request has nothing left to do.") shows as the page's problem.
+    func carryOn(_ row: TaskHistoryRow) async {
+        guard await ask("task.carry_on", ["task_id": row.id]) != nil else { return }
+        await loadTasks()
     }
 
     func retract(_ item: MemoryRow) async {

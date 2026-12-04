@@ -45,7 +45,12 @@ import com.ferb.design.PhoneRadius
 import com.ferb.design.PhoneTone
 import com.ferb.design.components.CloseButton
 import com.ferb.design.components.LocalOnFerb
-import com.ferb.design.components.RunningArc
+import com.ferb.design.components.DarkHead
+import com.ferb.design.components.DarkPill
+import com.ferb.design.components.DarkWell
+import com.ferb.design.components.MarkKind
+import com.ferb.design.components.WellWords
+import com.ferb.design.screens.TaskMark
 import com.ferb.design.components.Spinner
 import com.ferb.design.components.StopControls
 import com.ferb.design.components.StopStage
@@ -85,51 +90,59 @@ fun LivePage(
     stage: StopStage = StopStage.IDLE, onAsk: ((Boolean) -> Unit)? = null, words: StopWords = StopWords(),
 ) {
     // opened over the page, it rises and fades in, and fades out (kb PHN-623)
-    Column(Modifier.presenceFade().fillMaxSize().background(Color.Black).paddingOverBottom(insets, 12.dp, top = insets.top + 8.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            PhoneText(stringResource(R.string.live_title), PhoneInk.HEADING, Ink.white, Modifier.weight(1f).semantics { heading() })
-            CloseButton(onClose)
-        }
+    val ended = v.ended
+    Column(Modifier.presenceFade().fillMaxSize().background(Color.Black).paddingOverBottom(insets, 12.dp, top = insets.top)) {
+        DarkHead(stringResource(R.string.live_title), onClose, closeLabel = stringResource(R.string.live_close))
         Spacer(Modifier.weight(1f))
+        // the picture's well, 16:10 in the middle of the page; ended or locked, a calm symbol over its words in the same well
         Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).aspectRatio(16f / 10f).clip(RoundedCornerShape(PhoneRadius.inner))
-            .background(PhoneTone.ferbFill), contentAlignment = Alignment.Center) {
+            .background(DarkWell), contentAlignment = Alignment.Center) {
             val frame = v.frame
-            if (frame != null) {
-                val image = remember(frame) { frame.asImageBitmap() }
-                Image(image, v.line ?: stringResource(R.string.live_title), Modifier.fillMaxSize().padding(6.dp).clip(RoundedCornerShape(PhoneRadius.inner - 6.dp)),
-                    contentScale = ContentScale.Fit)
-            } else {
-                val ended = v.ended?.let { noteText(it) } ?: v.empty
-                val text = ended ?: stringResource(R.string.live_waiting)
-                Column(Modifier.padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (ended != null) FerbIcon(FerbIcons.desktop, 26f, PhoneTone.onFerbDim)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        PhoneText(text, PhoneInk.BODY, PhoneTone.onFerbDim, Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite },
-                            align = androidx.compose.ui.text.style.TextAlign.Center)
-                        if (ended == null) Spinner(13.dp, PhoneTone.onFerbDim)
-                    }
+            when {
+                ended != null -> WellWords(noteText(ended), symbol = endedSymbol(ended, v.needsUnlock))
+                frame != null -> {
+                    val image = remember(frame) { frame.asImageBitmap() }
+                    Image(image, v.line ?: stringResource(R.string.live_title), Modifier.fillMaxSize().clip(RoundedCornerShape(PhoneRadius.inner)),
+                        contentScale = ContentScale.Fit)
                 }
+                v.empty != null -> WellWords(v.empty)
+                else -> WellWords(stringResource(R.string.live_waiting), spinner = true)
             }
         }
-        val line = if (v.frame != null) v.ended?.let { noteText(it) } ?: v.line else v.line.takeIf { v.ended == null }
+        // FERB's line under the picture with the running mark, on as many lines as it needs (none once it ended)
+        val line = v.line.takeIf { ended == null && !it.isNullOrBlank() }
         if (line != null) {
             Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (v.ended == null) RunningArc(22.dp, PhoneTone.amber, Modifier.padding(top = 1.dp))
-                PhoneText(line, PhoneInk.BODY, Ink.white.copy(alpha = 0.8f), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, maxLines = 2)
+                TaskMark(MarkKind.RUNNING, Modifier.padding(top = 1.dp), size = 22.dp)
+                PhoneText(line, PhoneInk.BODY, Ink.white.copy(alpha = 0.8f), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
         }
         Spacer(Modifier.weight(1f))
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (onAgain != null) {
-                Pill(stringResource(R.string.live_again), kind = PillKind.WHITE, icon = FerbIcons.eye, height = 48.dp, onClick = onAgain)
-                androidx.compose.runtime.CompositionLocalProvider(LocalOnFerb provides true) {
-                    Pill(stringResource(R.string.live_close), kind = PillKind.GREY, height = 48.dp, onClick = onClose)
-                }
-            } else {
-                StopControls(words, stage, onAsk, onStop, onDark = true) {
-                    Pill(stringResource(R.string.live_close), Modifier.weight(1f), PillKind.GREY, height = 48.dp, onClick = onClose)
+            androidx.compose.runtime.CompositionLocalProvider(LocalOnFerb provides true) {
+                when {
+                    // locked: the way on is Unlock with the phone's own mark, then Close (the redesign's "Unlock to watch")
+                    ended != null && v.needsUnlock -> {
+                        Pill(stringResource(R.string.mac_needs_unlock), kind = PillKind.WHITE, icon = FerbIcons.fingerprint, height = 48.dp, onClick = onAgain)
+                        DarkPill(stringResource(R.string.live_close), onClick = onClose)
+                    }
+                    ended != null -> {
+                        Pill(stringResource(R.string.live_again), kind = PillKind.WHITE, icon = FerbIcons.eye, height = 48.dp, onClick = onAgain)
+                        DarkPill(stringResource(R.string.live_close), onClick = onClose)
+                    }
+                    else -> StopControls(words, stage, onAsk, onStop, onDark = true) {
+                        DarkPill(stringResource(R.string.live_close), Modifier.weight(1f), onClick = onClose)
+                    }
                 }
             }
         }
     }
+}
+
+/** Each way Watch live ends has its own calm symbol (phonemore.live): stopped, locked, the shared relay, out of reach. */
+internal fun endedSymbol(note: com.ferb.app.Note, locked: Boolean): androidx.compose.ui.graphics.vector.ImageVector = when {
+    locked || note.res == R.string.live_needs_unlock || note.res == R.string.err_needs_unlock -> FerbIcons.fingerprint
+    note.res == R.string.not_on_shared_relay || note.res == R.string.err_needs_better_path -> FerbIcons.cloud
+    note.res == R.string.err_offline -> FerbIcons.wifiOff
+    else -> FerbIcons.pauseCircle
 }

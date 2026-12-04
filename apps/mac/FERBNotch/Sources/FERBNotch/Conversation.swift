@@ -138,6 +138,8 @@ extension NotchModel {
         resetWindow(day)                    // opened again: its newest page (APP-806)
         selectedDay = Calendar.current.startOfDay(for: day)
         showingHistory = false
+        dayConversationShown = false
+        if !followsToday { refreshDayOutcomes(day) }
         showingSources = false
         showingActivity = false
         if focus {
