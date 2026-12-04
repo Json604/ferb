@@ -586,6 +586,7 @@ struct ContactCard: View {
 /// The sites a task contacted, one card each from the daemon: shown as the sites row (APP-700), the first site and
 /// "+N" opening the list of all, in chat and in the notch. Nothing is fetched.
 struct LinkCardsRow: View {
+    @Environment(\.inSlip) private var inSlip
     let cards: [ResultCard]
     @ObservedObject var model: NotchModel
 
@@ -593,7 +594,8 @@ struct LinkCardsRow: View {
 
     var body: some View {
         let sites = Self.sites(cards)
-        if !sites.all.isEmpty { VisitedSitesView(sites: sites, model: model, leading: 0) }
+        // in a slip the sites sit at its foot (re.sites, SlipSites)
+        if !sites.all.isEmpty && !inSlip { VisitedSitesView(sites: sites, model: model, leading: 0) }
     }
 }
 

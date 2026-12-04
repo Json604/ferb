@@ -75,11 +75,14 @@ public struct RowDisplay: Equatable {
     /// The state's words; nil when the row's own text says it (done, updated, failed, a question).
     public let words: String?
     public let spinner: Bool
+    /// A wait for a time or an event (its plan's `until`, `event`): drawn with the clock glyph (re.notch.partlines).
+    public let clock: Bool
 
-    public init(kind: Kind, words: String? = nil, spinner: Bool = false) {
+    public init(kind: Kind, words: String? = nil, spinner: Bool = false, clock: Bool = false) {
         self.kind = kind
         self.words = words
         self.spinner = spinner
+        self.clock = clock
     }
 
     /// Counted as running in the card's status line.
@@ -104,7 +107,7 @@ public struct RowDisplay: Equatable {
         let step = row.step.flatMap { steps[$0] }
         if row.state == "failed" {
             return step?.status == "wont_run"
-                ? RowDisplay(kind: .wontRun, words: "Won't run: an earlier step couldn't be done") : RowDisplay(kind: .failed)
+                ? RowDisplay(kind: .wontRun, words: "Won’t run: an earlier step couldn’t be done") : RowDisplay(kind: .failed)
         }
         guard live else { return RowDisplay(kind: .notFinished, words: "Not finished") }
         guard let step else {
@@ -130,6 +133,11 @@ public struct RowDisplay: Equatable {
         }
         switch step.status {
         case "waiting":
+            // a wait for a time or an event says it with the clock glyph (re.notch.partlines: "Waiting until 9:41",
+            // "Waiting for its event"); else what it waits on
+            if let until = step.until { return RowDisplay(kind: .waiting, words: "Waiting until " + Self.clock(until), clock: true) }
+            if step.event != nil { return RowDisplay(kind: .waiting, words: "Waiting for its event", clock: true) }
+            if names.isEmpty, let line = step.line { return RowDisplay(kind: .waiting, words: line) }
             return RowDisplay(kind: .waiting, words: names.isEmpty ? "Waiting for an earlier step"
                               : "Waiting for " + Self.list(names))
         case "starting": return RowDisplay(kind: .starting, words: "Starting…", spinner: true)
@@ -141,7 +149,7 @@ public struct RowDisplay: Equatable {
                               spinner: true)
         case "needs_you": return RowDisplay(kind: .needsYou, words: "Needs you")
         case "not_finished": return RowDisplay(kind: .notFinished, words: "Not finished")
-        case "wont_run": return RowDisplay(kind: .wontRun, words: "Won't run: an earlier step couldn't be done")
+        case "wont_run": return RowDisplay(kind: .wontRun, words: "Won’t run: an earlier step couldn’t be done")
         case "done_with_gaps": return RowDisplay(kind: .gaps, words: "Delivered, with parts not done")
         default:
             // checking; or done / failed a moment before the row posts its answer
@@ -177,8 +185,10 @@ public enum CardStatusLine {
         if stopped > 0 { pieces.append("\(stopped) stopped by you") }
         let running = displays.filter(\.isRunning).count
         let waiting = displays.filter { $0.kind == .waiting }.count
-        let asking = displays.filter { $0.kind == .needsYou || $0.kind == .paused }.count
+        let paused = displays.filter { $0.kind == .paused }.count
+        let asking = displays.filter { $0.kind == .needsYou }.count
         if running > 0 { pieces.append("\(running) running") }
+        if paused > 0 { pieces.append("\(paused) paused") }            // re.notch.partlines, "Paused and updated"
         if waiting > 0 { pieces.append("\(waiting) waiting") }
         if asking > 0 { pieces.append("\(asking) need\(asking == 1 ? "s" : "") you") }
         return pieces.joined(separator: " · ")
