@@ -166,6 +166,10 @@ public protocol PhoneApi: AnyObject {
     func cancelReminder(id: String) async -> Outcome<Void>
     func cancelSchedule(id: String, signer: Signer) async -> Outcome<String>
     func retractMemory(id: String, signer: Signer) async -> Outcome<Void>
+    /// A memory FERB used, changed in his words or forgotten (e3 §9f; both sensitive, signed): `forgetMemory` with
+    /// `confirm` false says what would go, with true it goes.
+    func editMemory(id: String, content: String, signer: Signer) async -> Outcome<Void>
+    func forgetMemory(id: String, confirm: Bool, signer: Signer) async -> Outcome<MemoryForget>
 }
 
 /// Listings and searches a page at a time (kb PHN-606): `after` is the page before's `next` ("Load more").
@@ -359,4 +363,10 @@ public final class LibraryPhone: PhoneApi {
     public func cancelReminder(id: String) async -> Outcome<Void> { await phone.call { try $0.cancelReminder(id: id) } }
     public func cancelSchedule(id: String, signer: Signer) async -> Outcome<String> { await phone.call { try $0.cancelSchedule(id: id, signer: signer) } }
     public func retractMemory(id: String, signer: Signer) async -> Outcome<Void> { await phone.call { try $0.retractMemory(id: id, signer: signer) } }
+    public func editMemory(id: String, content: String, signer: Signer) async -> Outcome<Void> {
+        await phone.call { try $0.editMemory(id: id, content: content, signer: signer) }
+    }
+    public func forgetMemory(id: String, confirm: Bool, signer: Signer) async -> Outcome<MemoryForget> {
+        await phone.call { try $0.forgetMemory(id: id, confirm: confirm, signer: signer) }
+    }
 }

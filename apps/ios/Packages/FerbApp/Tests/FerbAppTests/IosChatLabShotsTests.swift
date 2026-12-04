@@ -48,6 +48,75 @@ final class IosChatLabShotsTests: XCTestCase {
         }
     }
 
+    /// A page with one of the app's sheets over it, as the lab draws its sheet states.
+    private func writeSheet<P: View, S: View>(_ name: String, hour: Double = 12.5, @ViewBuilder page: () -> P, @ViewBuilder sheet: () -> S) {
+        guard let folder else { return }
+        let content = PhoneScreen(moment: .lab(hour), glide: false, sheet: sheet, page: page)
+            .frame(width: PhoneInsets.labSize.width, height: PhoneInsets.labSize.height).stillMotion()
+            .environment(\.colorScheme, .light)
+        let renderer = ImageRenderer(content: AnyView(content))
+        renderer.proposedSize = ProposedViewSize(PhoneInsets.labSize)
+        renderer.scale = 2
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if let data = renderer.uiImage?.pngData() { try? data.write(to: folder.appendingPathComponent(name + ".png")) }
+    }
+
+    /// Memory on the phone (re.phone.memory, IC-G35, IC-G36): his kept words marked with the capsule and its Undo, the
+    /// memory named under the answer that used it, its sheet and Forget's question; and a request that picks one up.
+    func testMemory() async throws {
+        try XCTSkipIf(folder == nil, "lab pictures only when FERB_LAB_SHOTS is set")
+        let m = rig.model()
+        func row(_ r: ChatRow) -> some View { ChatRowView(model: m, row: r, today: 0, olderLoading: false) }
+        let brief = "Here\u{2019}s this morning\u{2019}s brief: the supplier call moved to 11, two decisions are waiting on you, and Sam\u{2019}s venue answer is in."
+        let said = "Good, but keep morning briefs short, with decisions first."
+        let kept = KeptMark(words: "keep morning briefs short, with decisions first.", note: nil, undo: .memory("m-1"))
+        func marked() -> some View {
+            chat {
+                FerbBubble(brief)
+                row(.owner(key: "m1", text: said, files: [], note: nil, kept: kept))
+                FerbBubble("Will do.")
+            }
+        }
+        write("re.phone.memory--marked") { marked() }
+        write("re.phone.memory--in-ferb\u{2019}s-words") {
+            chat {
+                FerbBubble(brief)
+                row(.owner(key: "m2", text: "That was too long. Three lines at most, and start with what I have to decide.", files: [], note: nil,
+                           kept: KeptMark(words: "Three lines at most, and start with what I have to decide.", note: "briefs short, decisions first",
+                                          undo: .memory("m-2"))))
+                FerbBubble("Will do.")
+            }
+        }
+        await m.undo(.memory("m-1")).value
+        write("re.phone.memory--undone") { marked() }
+        let used = UsedShown(id: "m-office", words: "keep morning briefs short, with decisions first", keptAt: Date().addingTimeInterval(-86400 * 4))
+        var ui = AnswerUi(bubble: true, blocks: Present.richNow("Decide today: sign the lease by 5, and pick Tuesday or Wednesday for the supplier.\n\nNothing else needs you."),
+                          copy: "", note: nil, lines: [], details: [], sites: [], above: [], below: [], pages: [], files: [], statusWords: nil)
+        ui.used = [used]
+        func usedPage() -> some View {
+            chat {
+                row(.owner(key: "u1", text: "Morning brief", files: [], note: nil))
+                row(.answer(key: "u1:answer", ui: ui))
+            }
+        }
+        write("re.phone.memory--used") { usedPage() }
+        writeSheet("re.phone.memory--changing-it", page: { usedPage() }) {
+            MemorySheet(model: m, memory: used, insets: .lab, close: {})
+        }
+        await m.forgetMemory("m-office").value
+        writeSheet("re.phone.memory--forget-asks-first", page: { usedPage() }) {
+            MemorySheet(model: m, memory: used, insets: .lab, close: {})
+        }
+        // a request that carries an ended one on: the plan's sentence, grey, before its slip (e3 §9g)
+        write("re.phone.request--picking-up") {
+            chat {
+                OwnerBubble("Finish the venue notes")
+                row(.line(key: "p1:picking", text: "Picking up \u{201C}Venue notes\u{201D} from 27 Nov.", quotes: []))
+                RequestSamples.slip("Venue notes", .working(done: 1, total: 3, line: "Reading the three replies"), outcome: AnyView(EmptyView()))
+            }
+        }
+    }
+
     private func chat<Rows: View>(@ViewBuilder _ rows: () -> Rows) -> some View {
         RequestSamples.chat { rows() } foot: { PhoneComposer(placeholder: L.s("chat_placeholder")) }
     }
@@ -334,7 +403,8 @@ final class IosChatLabShotsTests: XCTestCase {
             ]))
         }
         write("re.phone.results--a-payment") {
-            result("Pay the electricity bill.", "Electricity bill", .payment(title: "Northgrid Energy", site: "northgrid.example", savedCard: "Everyday card", amount: "$84.20"))
+            result("Pay the electricity bill.", "Electricity bill", .payment(title: "Northgrid Energy", site: "northgrid.example", savedCard: "Everyday card", amount: "$84.20",
+                                                                             receipt: "https://northgrid.example/receipt"))
         }
         write("re.phone.results--forgotten") {
             result("Forget my gym address.", "Forgotten", .note(meta: "Forgotten", text: "Gym: 14 Market Street", forgotten: true))
