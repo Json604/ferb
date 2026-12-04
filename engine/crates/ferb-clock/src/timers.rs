@@ -321,7 +321,7 @@ impl<'a> Timers<'a> {
         Ok(n > 0)
     }
 
-    /// decision: DMN-626 — the owner's "Put it back" of a reminder or timer his Undo cancelled: pending again with the
+    /// decision: DMN-627 — the owner's "Put it back" of a reminder or timer his Undo cancelled: pending again with the
     /// time it had, only while that time is still ahead (one whose time has passed stays cancelled: it would fire
     /// late, at once). Told as every change is.
     pub fn put_back(&self, tid: &str) -> Result<bool, TimerError> {

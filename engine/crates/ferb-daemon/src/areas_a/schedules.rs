@@ -72,7 +72,7 @@ pub fn timer_changed(st: &State, t: &Timer, state: &str) {
         data["repeat_of"] = json!(of);
     }
     st.publish("timer.changed", data);
-    // decision: DMN-626 — a card's Undo for this reminder or timer follows it (gone off, cancelled another way)
+    // decision: DMN-627 — a card's Undo for this reminder or timer follows it (gone off, cancelled another way)
     if state != "running" && (t.kind == "reminder" || t.kind == "timer") {
         super::undo::timer_changed(st, &t.id);
     }
@@ -983,7 +983,7 @@ pub fn schedule_change(
     }
     st.journal(&format!("schedule.{action}"), data, None)?;
     if action == "cancel" {
-        // decision: DMN-626 — a card's Undo for this schedule follows it
+        // decision: DMN-627 — a card's Undo for this schedule follows it
         let _ = super::undo::tell(
             st,
             &ferb_orchestrator::undo::What::Schedule(sid.to_string()).id(),
@@ -1007,7 +1007,7 @@ pub(super) fn next_for(st: &State, s: &Schedule) -> Result<Option<Time>, Handler
     .map_err(sched_err)
 }
 
-/// decision: DMN-626 — the owner's "Put it back" of a schedule his Undo cancelled: active again, its next run booked
+/// decision: DMN-627 — the owner's "Put it back" of a schedule his Undo cancelled: active again, its next run booked
 /// from now as a resume books it. A run that was under way when it was cancelled is not given its standing
 /// permission back (as after a pause): the next run starts with the schedule's recorded scope, as every run does.
 pub fn schedule_put_back(st: &State, sid: &str) -> Result<bool, HandlerError> {

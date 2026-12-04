@@ -1292,7 +1292,7 @@ rule = "For DMN-624, REL-404. The secrets helper is rebuilt and pinned again now
 paths = ["engine/runtime/identity/secret_helper.swift"]
 live = ["LIVE-1231"]
 
-[DMN-626]
+[DMN-627]
 title = "results.undos, results.undo, results.put_back and the result.undo event: one state per undo id"
 by = "agent"
 date = 2026-12-05

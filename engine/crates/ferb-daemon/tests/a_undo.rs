@@ -1,4 +1,4 @@
-//! A result's Undo and Put it back (DMN-626, APP-1192): `results.undos`, `results.undo`, `results.put_back` and the
+//! A result's Undo and Put it back (DMN-627, APP-1192): `results.undos`, `results.undo`, `results.put_back` and the
 //! `result.undo` event, on a reminder, a schedule, a memory, the files a request moved and a file it made. Each call
 //! changes something only from the state that allows it; a press on a card that is out of date answers the state now.
 //! Temporary folders only; the Bin is a stand-in.
@@ -112,7 +112,7 @@ async fn memory_status(d: &Daemon, mid: &str) -> String {
         .await
 }
 
-// decision: DMN-626
+// decision: DMN-627
 #[tokio::test]
 async fn a_reminder_is_taken_back_and_put_back_until_its_time_has_passed() {
     let tmp = tempfile::tempdir().unwrap();
@@ -191,7 +191,7 @@ async fn a_reminder_is_taken_back_and_put_back_until_its_time_has_passed() {
     d.close().await;
 }
 
-// decision: DMN-626
+// decision: DMN-627
 #[tokio::test]
 async fn a_schedule_is_taken_back_and_put_back_with_its_next_run_booked() {
     let tmp = tempfile::tempdir().unwrap();
@@ -261,7 +261,7 @@ async fn a_schedule_is_taken_back_and_put_back_with_its_next_run_booked() {
     d.close().await;
 }
 
-// decision: DMN-626, MEM-495
+// decision: DMN-627, MEM-495
 #[tokio::test]
 async fn a_memory_is_taken_back_and_put_back_and_one_retracted_elsewhere_is_gone() {
     let tmp = tempfile::tempdir().unwrap();
@@ -349,7 +349,7 @@ fn span(id: &str, tool: &str, output: Value) -> (String, Vec<Value>) {
     )
 }
 
-// decision: DMN-626, HAND-735, ORCH-825
+// decision: DMN-627, HAND-735, ORCH-825
 #[tokio::test]
 async fn moved_files_and_a_made_file_are_taken_back_whole_or_not_at_all() {
     let tmp = tempfile::tempdir().unwrap();
@@ -461,7 +461,7 @@ async fn moved_files_and_a_made_file_are_taken_back_whole_or_not_at_all() {
     d.close().await;
 }
 
-// decision: DMN-626
+// decision: DMN-627
 #[tokio::test]
 async fn without_the_file_side_a_moved_file_has_no_undo() {
     let tmp = tempfile::tempdir().unwrap();

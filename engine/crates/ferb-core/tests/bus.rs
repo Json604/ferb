@@ -62,7 +62,7 @@ fn the_topic_lists_are_pythons() {
     // APP-983, APP-984); alerts seen or put away on one device (decision: APP-1106); a security change the owner
     // didn't make (decision: DMN-623); a phone's fix that opens a settings window on the Mac (decision: APP-1165)
     // and a call's use of the screen in front, with its end (decision: GATE-643); a result's Undo taken or put back
-    // (decision: DMN-626)
+    // (decision: DMN-627)
     const ADDED: [&str; 16] = [
         "result.undo",
         "device.location_wanted",

@@ -20872,7 +20872,7 @@ gateway's scenario harness keeps `screen.use` apart from the compared events. No
 **Unverified.** FERB.app's band against it (it reads `active` and `task_id` today); a real foreground input; nothing
 live. Phones do not get it (they read `chat.status` and the streams, which carry no bus topic).
 
-## 2026-12-05 · 384 · A result's Undo and Put it back: one state per undo, three calls, one event (APP-1192; ORCH-825, ORCH-826, ORCH-827, DMN-626, HAND-735, MEM-495)
+## 2026-12-05 · 385 · A result's Undo and Put it back: one state per undo, three calls, one event (APP-1192; ORCH-825, ORCH-826, ORCH-827, DMN-627, HAND-735, MEM-495)
 
 **Why.** The lab's Undo (RS-G36; `Undo.swift`: "FERB never offers an Undo that would only half work") and the Mac's
 result views, which landed built to `results.undos`, `results.undo {id}`, `results.put_back {id}`, the event
@@ -20891,7 +20891,7 @@ with no way back, and nothing for files. Not Python's; the fifth piece of the le
   words and the readers of a tree's finished `fs.move` and `fs.write` calls (the tools' own results; a chain of
   moves is one move; a write that kept a copy, wrote in place or was followed by another write of the path is never
   "made new").
-- **The calls (DMN-626; ferb-daemon `areas_a/undo.rs`).** One function, `state`, says where an undo stands from the
+- **The calls (DMN-627; ferb-daemon `areas_a/undo.rs`).** One function, `state`, says where an undo stands from the
   stores and the disk: `can`, `undone` with words ("Removed", "Not kept", "Moved back"), or `gone` with a reason
   ("Nothing to take back: it has gone off.", "You’ve changed N of these files since, …") or without one (the view
   drops the verb). `results.undo` acts only from `can` and `results.put_back` only from `undone`; a press on a card

@@ -354,7 +354,7 @@ impl Daemon {
         Daemon::start_full(root, nn, prefix, clock, ids, make_runtime, None).await
     }
 
-    /// The same, with the file side of a result's Undo (DMN-626).
+    /// The same, with the file side of a result's Undo (DMN-627).
     #[allow(clippy::too_many_arguments)]
     pub async fn start_full(
         root: &Path,

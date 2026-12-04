@@ -10,7 +10,7 @@
 //! Never offered (no id is ever made for them): a send, a reply, a post, a call, a payment, a booking, a calendar
 //! event, a changed schedule's change, an overwritten or edited file (its copy is in Settings → Data).
 //!
-//! decision: DMN-626
+//! decision: DMN-627
 
 use std::rc::Rc;
 

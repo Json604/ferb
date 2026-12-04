@@ -255,7 +255,7 @@ pub const METHODS: &[Method] = &[
     m("reports.diagnostic", &[Role::Cli], false),
     m("reports.send", &[Role::Cli], false),
     m("results.ack", &[Role::Cli], false),
-    // DMN-626: a result's Undo and Put it back, and where each stands. Not Python's: UNDO_ADDITIONS.
+    // DMN-627: a result's Undo and Put it back, and where each stands. Not Python's: UNDO_ADDITIONS.
     m("results.put_back", &[Role::Cli], true),
     m("results.undo", &[Role::Cli], true),
     m("results.undos", &[Role::Cli], true),
@@ -350,7 +350,7 @@ pub const RUNTIME_ADDITIONS: [&str; 1] = ["runtimes.prepare"];
 /// reaches them by class (private). Not Python's.
 pub const HISTORY_ADDITIONS: [&str; 2] = ["sites.icon", "tasks.search"];
 
-/// DMN-626: the owner's Undo of what a result's card shows FERB did, its Put it back, and where each stands. FERB.app's
+/// DMN-627: the owner's Undo of what a result's card shows FERB did, its Put it back, and where each stands. FERB.app's
 /// own (`app_only`); a phone reaches them by class (the read plain, the two changes sensitive). Not Python's.
 pub const UNDO_ADDITIONS: [&str; 3] = ["results.put_back", "results.undo", "results.undos"];
 

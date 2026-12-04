@@ -1367,7 +1367,7 @@ async fn memory_retract(st: Rc<State>, params: Params) -> HandlerResult {
     let reason = crate::shared::text_or(&params, "reason", "the owner");
     le(st.memory.retract(&id, &reason, false))?;
     clear_login_names(&st, std::slice::from_ref(&id)).await;
-    // decision: DMN-626 — a card's Undo for this memory follows it (retracted here: nothing left to take back)
+    // decision: DMN-627 — a card's Undo for this memory follows it (retracted here: nothing left to take back)
     let _ = super::undo::tell(&st, &ferb_orchestrator::undo::What::Memory(id).id());
     ok(json!({"retracted": params["id"]}))
 }

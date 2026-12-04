@@ -58,7 +58,7 @@ fn reads() -> Vec<(&'static str, Value)> {
         ("pictures.get", json!({"id": "pic-none"})),
         // APP-1198: a pasted address's page (plain http is never fetched)
         ("given.link", json!({"url": "http://example.com/"})),
-        // DMN-626: where a result's Undo stands (an id FERB doesn't know: gone)
+        // DMN-627: where a result's Undo stands (an id FERB doesn't know: gone)
         ("results.undos", json!({"ids": ["u-timer-none"]})),
         ("phone.list", json!({})),
         ("phone.upload_folder", json!({})),

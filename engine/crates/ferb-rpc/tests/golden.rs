@@ -205,7 +205,7 @@ fn the_method_table_is_python_s_plus_the_stage_2_additions() {
             METHODS.iter().filter(|m| m.app_only).count()
         ),
         (
-            // and 3: a result's Undo, Put it back and their state (DMN-626)
+            // and 3: a result's Undo, Put it back and their state (DMN-627)
             106 + 6 + 2 + 7 + 1 + 2 + 1 + 5 + 7 + 1 + 2 + 8 + 8 + 2 + 3 + 1 + 1 + 1 + 2 + 2 + 3,
             3,
             0,
