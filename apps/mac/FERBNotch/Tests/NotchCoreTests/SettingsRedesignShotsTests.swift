@@ -174,7 +174,7 @@ final class SettingsRedesignShotsTests: XCTestCase {
         func packaged() {
             actions.setup = setup
             actions.replayIntro = {}
-            actions.turnOff = {}
+            actions.turnOff = { true }
             actions.runFerb = { arguments, line, done in
                 if arguments.contains("terminal-sessions") { line(#"{"installed": false, "zshrc": "~/.zshrc"}"#) }
                 done(0)
@@ -254,15 +254,16 @@ final class SettingsRedesignShotsTests: XCTestCase {
         w = await world()
         try await draw(w, .settings(.general), "settings.general", "Resting")
         try await draw(w, .settings(.general, inside: .account), "settings.account", "Signed in")
-        let (title, message) = AccountPage.split(AccountWords.signOutQuestion)
         try await draw(w, .settings(.general, inside: .account), "settings.account", "Sign out asks",
-                       ask: SettingsAsk(id: "a", title: title, message: message, confirm: "Sign Out", onCancel: {}, act: {}))
+                       ask: SettingsAsk(id: "a", title: AccountLines.signOutTitle, message: AccountLines.signOutMessage,
+                                        confirm: "Sign Out", onCancel: {}, act: {}))
         w = await world(packaged: false)
         try await draw(w, .settings(.general), "settings.general", "Test copy of FERB")
         w = await world()
         try await draw(w, .settings(.general), "settings.general", "Turn off asks",
-                       ask: SettingsAsk(id: "t", title: TurnOffPlan.question(running: 2) ?? "", message: TurnOffPlan.detail,
-                                        confirm: TurnOffPlan.confirm, onCancel: {}, act: {}))
+                       ask: SettingsAsk(id: "t", title: TurnOffPlan.question(running: 2) ?? "",
+                                        message: TurnOffPlan.message(["Book a table for four", "Send the weekly report"]),
+                                        confirm: TurnOffPlan.stopAndConfirm, onCancel: {}, act: {}))
     }
 
     // decision: APP-1161
@@ -340,6 +341,16 @@ final class SettingsRedesignShotsTests: XCTestCase {
         w = await world { $0.silent() }
         try await draw(w, .settings(.permissions), "re.window.permissions", "FERB not answering")
         try await draw(w, .settings(.browsers), "settings.browsers", "FERB not answering")
+        w = await world(packaged: false)
+        try await draw(w, .settings(.permissions), "re.window.permissions", "Test copy of FERB")
+        try await draw(w, .settings(.browsers), "settings.browsers", "Test copy of FERB")
+        w = await world {
+            var browsers = World.browsers
+            browsers["browsers"] = [["browser": "arc", "label": "Arc",
+                                     "profiles": [World.profile("Default", "Default", state: "on", tooOld: true)]]]
+            $0.rpc.replies["setup.browsers"] = browsers
+        }
+        try await draw(w, .settings(.browsers), "settings.browsers", "Extension too old")
     }
 
     // decision: APP-1161, APP-1142

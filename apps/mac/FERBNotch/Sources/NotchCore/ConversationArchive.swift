@@ -1154,14 +1154,14 @@ public struct ConversationArchive: Codable, Equatable {
 
     /// The owner corrected (`text`) or forgot (`forgotten`) a remembered item from its note card: every card of that
     /// item says so, in History too.
-    public mutating func settleNote(itemID: String, text: String? = nil, forgotten: Bool = false) {
+    public mutating func settleNote(itemID: String, text: String? = nil, forgotten: Bool = false, retracted: Bool = false) {
         for index in turns.indices {
             for list in [\ConversationTurn.cards, \ConversationTurn.receiptCards] {
                 guard var cards = turns[index][keyPath: list] else { continue }
                 var changed = false
                 for i in cards.indices where cards[i].type == "note" && cards[i].itemID == itemID {
                     if let text { cards[i].text = text }
-                    cards[i].state = forgotten ? "forgotten" : "corrected"
+                    cards[i].state = forgotten ? "forgotten" : retracted ? "retracted" : "corrected"
                     changed = true
                 }
                 if changed { turns[index][keyPath: list] = cards }

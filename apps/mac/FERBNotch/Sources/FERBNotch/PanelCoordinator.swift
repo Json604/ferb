@@ -435,6 +435,11 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
         shortcuts.onDoubleTap = { [weak self] in self?.modifierDoubleTapped() }
         shortcuts.doubleTapEnabled = { [defaults] in AppSettings.doubleTap.read(defaults) == "on" }
         KeyCombo.layoutCharacter = KeyboardLayout.character
+        // Settings → Notch → Where FERB rests names the display the pill is on (settings.notch)
+        AppSettings.displayName = { id in
+            NSScreen.screens.first { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.intValue == id }?
+                .localizedName
+        }
         hotKeys.start()
         shortcuts.onHoldBegan = { [weak self] in
             self?.hoverTask?.cancel()

@@ -103,13 +103,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             // Settings → Phone: the link's helper is reached only through the daemon (S4, T-1204; kb PHN-441)
             actions.phoneLink = coordinator.model.rpc
             // APP-1110: Settings' Turn FERB off; the next launch starts everything as usual (turnBackOn, then setup)
-            actions.runningTasks = { [weak model = coordinator.model] in model?.runningTasks.count ?? 0 }
+            actions.runningTasks = { [weak model = coordinator.model] in
+                guard let model else { return [] }
+                return model.runningTasks.keys.sorted().map { model.runningTasks[$0] ?? "" }
+            }
             if appSetup.isPackaged {
+                // a failure is said on the row's own line (settings.general, Couldn’t turn off)
                 actions.turnOff = {
-                    if await DaemonService().turnOff() { NSApp.terminate(nil); return }
-                    let alert = NSAlert()
-                    alert.messageText = TurnOffPlan.failed
-                    _ = AppWindowPresentation.runModal(alert)
+                    if await DaemonService().turnOff() { NSApp.terminate(nil); return true }
+                    return false
                 }
             }
             let loginItems = LoginItemController.installed(available: appSetup.isPackaged)

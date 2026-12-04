@@ -315,6 +315,8 @@ final class NotchModel: ObservableObject {
     /// The sites each running task has reached so far, in order (task.progress's `site`, RQ-G2): they gather at its
     /// slip's foot while it works. None from a daemon that doesn't send them.
     @Published var liveSites: [String: [String]] = [:]
+    /// The page's own name for each of those sites, when `task.site` had one (RQ-G3), by task then host.
+    @Published var liveSiteTitles: [String: [String: String]] = [:]
     /// Keyed by task, and by step for a card row's watch button (its step task id).
     private var taskPreviews: [String: TaskPreview] = [:]
     let previewAccess = PreviewAccess()
