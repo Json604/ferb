@@ -5396,3 +5396,33 @@ words = "ok, BUT dont jsut say or show me snippets. another temporary lab would 
 words_source = "Owner 2026-12-04, as the lab gaps and the image tool (APP-1189) were about to start."
 rule = "Refines Show before landing (AGENTS.md). For any UI work an agent builds a temporary lab he runs, outside the repo: per item the redesign lab's screen, what FERB draws now on the Mac, Android and iPhone or that it is missing, what differs and any older decision it touches, and his choice per item saved there and read back. Never code snippets or loose pictures in chat."
 untestable = "How work is presented to the owner, not app behaviour."
+
+[APP-1192]
+title = "Every lab gap is built as the redesign lab draws it, older decisions and fix buttons included"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "lets go everyhgin with teh lab, i checked it in the lab you made now / yk what DO eveyrhign in it. then when all of that UI is made adn replicated in eveyr device then you just give me a playable lab where i play with the ACTUAL made ferb UI for phones and mac."
+words_source = "Owner 2026-12-04, after the now-lab, answering whether older decisions and APP-1165's fix buttons follow the lab too."
+rule = "Refines APP-1189. Every item of the lab audit of 2026-12-04 is built on the Mac, Android and iPhone as the redesign lab draws it, including where it departs from an older owner decision (each superseded by this when its change lands) and where FERB shows a fix button the lab doesn't (APP-1165 there). Then a playable lab of the real FERB UI on every device, replays covering every screen."
+
+
+[APP-1193]
+title = "Things waiting in the composer are all the same size box; the scroll bar never covers them"
+by = "owner"
+date = 2026-12-04
+status = "superseded"
+superseded_by = "APP-1194"
+words = "the scroll bar is overshadowing hte file icon, idts it should. also they all should be the same box size - NOT different - its better UX while removing."
+words_source = "Owner 2026-12-04, with a recording of the Mac composer holding several files."
+rule = "Refines APP-1175 and re.given. Every thing waiting to go (a picture, video, document, folder, long paste, an arriving file, a gone one) is one 176 x 52 box: its picture or glyph in a 52-point square, its name and one line. When the row scrolls, the native scroller sits under the boxes, never over one."
+
+[APP-1194]
+title = "Things in the composer keep the lab's own sizes; only the scroll bar sits under them, never over"
+by = "owner"
+date = 2026-12-04
+status = "active"
+supersedes = ["APP-1193"]
+words = "no i dont like N1, lets go with the orgianl lab only"
+words_source = "Owner 2026-12-04, after seeing N1 (one 176 x 52 box for every thing) in the now-lab."
+rule = "Supersedes APP-1193. Things waiting in the composer are drawn at the redesign lab's sizes (re.given, re.given.many). APP-1193's other half stands with APP-1175: when the row scrolls, the native scroller sits under the things, never over one."

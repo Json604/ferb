@@ -846,9 +846,18 @@ why = "Owner 2026-12-04 (ORCH-806). Today only a payment question carries a pict
 decisions = ["ORCH-806", "ORCH-807"]
 
 [T-1373]
-title = "Build APP-1189: every lab gap he hasn't said no to, on the Mac and both phones"
+title = "Build APP-1192: every lab gap as the lab, on the Mac and both phones"
 area = "app"
 kind = "build"
 status = "open"
-why = "The lab audit of 2026-12-04 lists 569 places the apps don't draw what the lab draws; given files on the Mac landed in 8d4dd958. The lab's departures from older decisions go to him as one list."
-decisions = ["APP-1189", "APP-1161"]
+why = "The lab audit of 2026-12-04 lists 569 places the apps don't draw what the lab draws; given files landed in 8d4dd958 (Mac) and 2324cd20 (phones). He chose all of it, older decisions and fix buttons too (APP-1192)."
+decisions = ["APP-1189", "APP-1161", "APP-1192"]
+
+[T-1374]
+title = "After T-1373: a playable lab of the real FERB UI on the Mac and phones, replays for every screen"
+area = "app"
+kind = "build"
+status = "open"
+why = "Owner 2026-12-04 (APP-1192): once every lab gap is built on every device, he plays with the actual UI; some screens may need real actions."
+decisions = ["APP-1192", "APP-1191"]
+after = ["T-1373"]

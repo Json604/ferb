@@ -421,6 +421,10 @@ struct ComposerThingRow: View {
         return frames.values.filter { $0.maxX > visibleWidth - 2 }.count
     }
 
+    /// The row is wider than its place, so the native scroller shows (APP-1175): room under the things for it, so it
+    /// never lies over one (owner, 2026-12-04, APP-1194).
+    var scrolls: Bool { more > 0 || (frames.values.map(\.minX).min() ?? 0) < -1 }
+
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
@@ -441,6 +445,7 @@ struct ComposerThingRow: View {
                 }
             }
             .padding(.top, 6)
+            .padding(.bottom, scrolls ? 14 : 0)
             .padding(.trailing, more > 0 ? 40 : 6)
             .padding(.leading, 2)
         }
@@ -472,6 +477,7 @@ struct ComposerThingRow: View {
         }
         .animation(Motion.move, value: count)
         .animation(Motion.quick, value: more)
+        .animation(Motion.quick, value: scrolls)
     }
 }
 

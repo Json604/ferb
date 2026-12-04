@@ -96,6 +96,35 @@ final class FileCardTests: XCTestCase {
         XCTAssertEqual(revealed, [])
     }
 
+    // decision: APP-1194
+    /// When the things don't fit, the row makes room under them for the scroll bar, so it never lies over one; while
+    /// they all fit there is no extra room.
+    func testTheScrollBarGetsRoomUnderTheThingsOnlyWhenTheRowScrolls() throws {
+        let file = try scratchFile()
+        let folder = file.deletingLastPathComponent()
+        let files = try (0..<6).map { n -> URL in
+            let url = folder.appendingPathComponent("Notes \(n).pdf")
+            try Data(repeating: 1, count: 10).write(to: url)
+            return url
+        }
+        func height(holding urls: [URL]) -> CGFloat {
+            let model = makeModel()
+            model.session.attach(urls)
+            let hosting = NSHostingView(rootView: ComposerThingRow(model: model).frame(width: 320))
+            hosting.frame = NSRect(x: 0, y: 0, width: 320, height: 200)
+            let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: true)
+            window.contentView = hosting
+            for _ in 0..<5 {
+                hosting.layoutSubtreeIfNeeded()
+                RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
+            }
+            return hosting.fittingSize.height
+        }
+        let one = height(holding: [files[0]])
+        let many = height(holding: files)
+        XCTAssertEqual(many - one, 14, accuracy: 0.5, "one: \(one), many: \(many)")
+    }
+
     // decision: APP-716
     /// Selecting the name (a drag, a double-click) never reveals; the menu copies the selection and the path.
     func testSelectingTheNameDoesNotActAndTheMenuCopiesThePath() throws {
