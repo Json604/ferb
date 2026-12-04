@@ -264,7 +264,10 @@ internal fun Composer(vm: FerbViewModel, draft: String, placeholder: String, mod
     val ready by vm.transfers.ready.collectAsState()
     val ink = LocalSkyInk.current
     val context = LocalContext.current
-    val hasFiles = chips.isNotEmpty() || ready.isNotEmpty()
+    // what he pasted that is held as a tile: a whole address, a long paste (the lab's re.phone.given)
+    val pastes by vm.held.collectAsState()
+    val links by vm.linkPages.collectAsState()
+    val hasFiles = chips.isNotEmpty() || ready.isNotEmpty() || pastes.isNotEmpty()
     // the message he replies to (kb APP-1146): it shows only in the chat it was taken in (one of the kept chat waits
     // while the temporary chat is on)
     val held by vm.replyQuote.collectAsState()
@@ -356,11 +359,22 @@ internal fun Composer(vm: FerbViewModel, draft: String, placeholder: String, mod
         }
         PhoneComposer(
             // with things: "Say what to do with this…" / "…these…" (the lab's re.phone.given)
-            Modifier, placeholder = if (hasFiles) pluralStringResource(R.plurals.chat_placeholder_things, chips.size + ready.size) else placeholder,
-            typed = draft, onValueChange = vm::typed, onSend = { view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); vm.send() },
+            Modifier, placeholder = if (hasFiles) pluralStringResource(R.plurals.chat_placeholder_things, chips.size + ready.size + pastes.size) else placeholder,
+            typed = draft, onValueChange = vm::typedInBox, onSend = { view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); vm.send() },
             attachments = if (!hasFiles) null else {
                 {
                     AttachmentRow(Modifier.testTag("attachments")) {
+                        // what he pasted first, then his files, as the lab draws the row (re.given.phone, re.phone.given) and the
+                        // iPhone does
+                        for (h in pastes) {
+                            val t = if (h.link != null) linkThing(h.link, null, links[h.link]) else {
+                                val n = com.ferb.app.model.HeldPastes.lines(h.text)
+                                com.ferb.design.components.SentThing(h.text.trim(),
+                                    if (n == 1) stringResource(R.string.given_pasted_line) else stringResource(R.string.given_pasted_lines, n), pasted = n)
+                            }
+                            AttachmentChip(t.name, t.detail, link = t.link, reading = t.reading, pasted = t.pasted,
+                                removeLabel = stringResource(R.string.attach_remove, t.link ?: h.text.trim().take(40)), onRemove = { vm.unhold(h.id) })
+                        }
                         for (c in chips) {
                             // the lab's PhoneGivenTile from the phone's own copy: a picture, a video's poster and length, a
                             // document's page count with its size
@@ -947,19 +961,28 @@ private fun SentMessage(vm: FerbViewModel, row: ChatRow.Owner, bubble: Modifier)
         else {
             val url = g.url ?: words.trim()
             LaunchedEffect(url) { vm.askLinkPage(url) }
-            val host = g.site ?: runCatching { java.net.URI(url).host }.getOrNull()?.removePrefix("www.") ?: url
-            val tile = links[url]
-            val page = tile?.page
-            when {
-                tile == null -> com.ferb.design.components.SentThing("", host, link = host, reading = true)
-                page == null -> com.ferb.design.components.SentThing(url.substringAfter("://"), host, link = host)
-                !page.read -> com.ferb.design.components.SentThing(page.site ?: host, stringResource(R.string.given_link_unread), link = page.site ?: host)
-                else -> com.ferb.design.components.SentThing(page.title ?: page.site ?: host, page.site ?: host, link = page.site ?: host)
-            }
+            linkThing(url, g.site, links[url])
         }
     }
     val text = remember(row.text, row.given) { com.ferb.app.model.GivenWords.rest(row.text, row.given) }
     com.ferb.design.components.SentThingsBubble(text, files + pasted, bubble = bubble)
+}
+
+/**
+ * A pasted address as its tile shows it, in the box and in his message: reading while the Mac is asked; the page's
+ * title over its site once read; the site over "Couldn’t read the page" when it couldn't be; the address without its
+ * scheme over the site when the Mac couldn't be asked (locked, offline).
+ */
+@Composable
+internal fun linkThing(url: String, site: String?, tile: FerbViewModel.LinkTile?): com.ferb.design.components.SentThing {
+    val host = site ?: runCatching { java.net.URI(url).host }.getOrNull()?.lowercase()?.removePrefix("www.") ?: url
+    val page = tile?.page
+    return when {
+        tile == null -> com.ferb.design.components.SentThing("", host, link = host, reading = true)
+        page == null -> com.ferb.design.components.SentThing(url.substringAfter("://"), host, link = host)
+        !page.read -> com.ferb.design.components.SentThing(page.site ?: host, stringResource(R.string.given_link_unread), link = page.site ?: host)
+        else -> com.ferb.design.components.SentThing(page.title ?: page.site ?: host, page.site ?: host, link = page.site ?: host)
+    }
 }
 
 /** A thing's second line from what the Mac sent with the message (e3 §10d): its size, "Folder", or that it is gone. */
@@ -1274,7 +1297,8 @@ private fun OutboxRow(vm: FerbViewModel, row: ChatRow.Outbox) {
 private fun WithFilesRow(vm: FerbViewModel, m: Sending) {
     val ink = LocalSkyInk.current
     val context = LocalContext.current
-    val bad = m.phase == SendPhase.FAILED || m.phase == SendPhase.CLOSED
+    // not sent: amber with its lamp, the bubble at 0.75 (the lab's PhoneSendingBubble; "you stopped it" too)
+    val bad = m.phase == SendPhase.FAILED || m.phase == SendPhase.CLOSED || m.phase == SendPhase.STOPPED
     val ui by vm.ui.collectAsState()
     val status = when (m.phase) {
         SendPhase.UPLOADING -> stringResource(R.string.send_progress, (m.fraction * 100).toInt())
@@ -1318,7 +1342,10 @@ private fun WithFilesRow(vm: FerbViewModel, m: Sending) {
                 val shown = m.chips
                 val pictures = shown.filter { isPicture(it.name) }
                 for (c in shown - pictures.toSet()) {
-                    AttachmentChip(c.name, android.text.format.Formatter.formatShortFileSize(context, c.size), onPaper = true)
+                    // what the box said of it: a document's pages with its size (the phone's own copy)
+                    val look = rememberGivenLook(c.path, c.name)
+                    val size = android.text.format.Formatter.formatShortFileSize(context, c.size)
+                    AttachmentChip(c.name, look.pages?.let { n -> pluralStringResource(R.plurals.given_pages_size, n, n, size) } ?: size, onPaper = true)
                 }
                 if (pictures.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (c in pictures) AttachmentChip(c.name, android.text.format.Formatter.formatShortFileSize(context, c.size), thumbnail = rememberThumbnail(c.path, c.name),
@@ -1331,7 +1358,7 @@ private fun WithFilesRow(vm: FerbViewModel, m: Sending) {
         // a measured thing gets a bar that glides (the redesign's phonechat.files), its words on the status capsule, and
         // what he can do under it, the one way on in white
         if (m.phase == SendPhase.UPLOADING) com.ferb.design.components.MeasuredBar(m.fraction, Modifier.size(150.dp, 4.dp))
-        com.ferb.design.components.PhoneStatus(status, Modifier.widthIn(max = 300.dp),
+        com.ferb.design.components.PhoneStatus(status, Modifier.padding(start = 40.dp),
             mark = when {
                 m.phase == SendPhase.UPLOADING || m.phase == SendPhase.SENDING -> com.ferb.design.components.StatusMark.WORKING
                 bad -> com.ferb.design.components.StatusMark.ATTENTION

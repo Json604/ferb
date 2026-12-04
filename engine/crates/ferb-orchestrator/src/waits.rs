@@ -70,6 +70,7 @@ pub const NOT_WAITED: &[&str] = &[
     "setup.open_place",
     // ORCH-809: a site a running request reached, for its slip: what clients show, not a plan's to wait on
     "task.site",
+    "runtimes.check.progress",
     "tool.called",
     "tool.finished",
     "trail.event",
