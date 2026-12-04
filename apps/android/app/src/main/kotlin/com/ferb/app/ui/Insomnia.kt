@@ -6,6 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -73,60 +76,78 @@ const val LOCKED = "locked"
 @Composable
 fun InsomniaCard(vm: FerbViewModel, ui: UiState, i: Insomnia) {
     val ending = "insomnia-end" in ui.busy
-    Card(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), padding = 16.dp) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                PhoneText(stringResource(R.string.insomnia_row), 16.5f, FerbType.Semibold, Ink.black)
-                if (i.on && i.line.isNotEmpty()) {
-                    PhoneText(i.line, 14f, color = Ink.detail, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    val starting = "insomnia" in ui.busy
+    val locking = "lock-mac" in ui.busy
+    val notice = i.notice?.takeIf { i.on }
+    val pad = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+    if (notice != null) {
+        // someone at the Mac, or an app that came to the front: FERB's card under the deep amber tint, its title in amber,
+        // the Mac's words in dim white, Show me the one white button, Lock my Mac and It's fine on colour side by side
+        val shape = RoundedCornerShape(com.ferb.design.PhoneRadius.card)
+        androidx.compose.runtime.CompositionLocalProvider(com.ferb.design.components.LocalOnFerb provides true) {
+            Column(pad.fillMaxWidth().background(com.ferb.design.LocalFerb.current, shape).background(com.ferb.design.Tint.ASKS.wash, shape).padding(18.dp)
+                .semantics(mergeDescendants = false) { liveRegion = LiveRegionMode.Assertive }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PhoneText(stringResource(noticeTitle(notice.kind)), com.ferb.design.PhoneInk.HEADING, com.ferb.design.Tint.ASKS.accent)
+                PhoneText(notice.text, com.ferb.design.PhoneInk.NOTE, com.ferb.design.Tint.ASKS.inkDim)
+                Pill(stringResource(R.string.insomnia_show_me), kind = PillKind.WHITE, icon = FerbIcons.camera, height = 46.dp, onClick = { vm.showCamera() })
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill(stringResource(R.string.insomnia_lock_mac), Modifier.weight(1f), PillKind.ON_COLOUR, height = 44.dp,
+                        phase = if (locking) ActionPhase.Working(stringResource(R.string.insomnia_locking)) else ActionPhase.Idle,
+                        onClick = if (locking) null else ({ vm.lockMac() }))
+                    androidx.compose.animation.AnimatedVisibility(!locking, Modifier.weight(1f), enter = androidx.compose.animation.fadeIn(),
+                        exit = androidx.compose.animation.fadeOut()) {
+                        Pill(stringResource(R.string.insomnia_fine), kind = PillKind.ON_COLOUR, height = 44.dp,
+                            onClick = if ("insomnia-fine" in ui.busy) null else ({ vm.insomniaFine(notice.id) }))
+                    }
                 }
             }
-            Spacer(Modifier.width(8.dp))
-            PhoneSwitch(i.on, onChange = if (ending || "insomnia" in ui.busy) null else ({ on -> if (on) vm.askInsomnia() else vm.ask(com.ferb.app.Ask.EndInsomnia) }),
-                label = stringResource(R.string.insomnia_row))
         }
-        val notice = i.notice?.takeIf { i.on }
-        if (notice != null) {
-            PhoneText(notice.text, 15.5f, FerbType.Medium, Ink.black,
-                Modifier.fillMaxWidth().padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Assertive })
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(stringResource(R.string.insomnia_show_me), Modifier.weight(1f), PillKind.BLACK, FerbIcons.camera, height = 44.dp,
-                    onClick = { vm.showCamera() })
-                Pill(stringResource(R.string.insomnia_lock_mac), Modifier.weight(1f), PillKind.GREY, FerbIcons.lock, height = 44.dp,
-                    onClick = if ("lock-mac" in ui.busy) null else ({ vm.lockMac() }))
-            }
-            Pill(stringResource(R.string.insomnia_fine), Modifier.padding(top = 4.dp), PillKind.PLAIN, height = 40.dp,
-                onClick = if ("insomnia-fine" in ui.busy) null else ({ vm.insomniaFine(notice.id) }))
-        }
-        // why the mode isn't on yet, or why its helper is off (the Mac's own words, APP-1162): shown on and off
-        val helperProblem = com.ferb.app.model.MacAsleep.helperProblem(i)
-        val helperFix = remember(i.helper?.fix) { com.ferb.app.model.Fixes.of(i.helper?.fix, resend = false) }
-        helperProblem?.let {
-            PhoneText(it, 14.5f, color = Ink.detail, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
-            // what fixes it, opened on the Mac (APP-1165): FERB in Login Items
-            helperFix?.let { f -> InsomniaFix(vm, f) }
-        }
-        if (i.on) {
-            // the lid closed on battery without FERB's helper: the same place, unless the helper's line above offers it
-            val lidFix = remember(i.lidFix) { com.ferb.app.model.Fixes.of(i.lidFix, resend = false) }
-                .takeIf { helperProblem == null || helperFix == null }
-            for (w in i.warnings) {
-                PhoneText(w.text, 14.5f, color = Ink.detail, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
-                // the cover is down and its words say he can lock his Mac from here: Lock my Mac (APP-1165); a notice
-                // above offers it already
-                if (w.kind == com.ferb.app.Notifier.SHIELD_DOWN && notice == null) {
-                    val lock = stringResource(R.string.insomnia_lock_mac)
-                    Pill(lock, Modifier.padding(top = 10.dp).testTag("insomnia-lock"), PillKind.GREY, FerbIcons.lock, height = 44.dp,
-                        phase = if ("lock-mac" in ui.busy) ActionPhase.Working(lock) else ActionPhase.Idle,
-                        onClick = if ("lock-mac" in ui.busy) null else ({ vm.lockMac() }))
+        return
+    }
+    Card(pad, padding = 18.dp) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // the switch's head: its name and the Mac's own line (while off, what off means; while it starts, Starting…)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    PhoneText(stringResource(R.string.insomnia_row), com.ferb.design.PhoneInk.STRONG, Ink.black)
+                    val line = when {
+                        starting && !i.on -> stringResource(R.string.insomnia_starting)
+                        i.on -> i.line
+                        else -> stringResource(R.string.insomnia_off_line)
+                    }
+                    if (line.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        PhoneText(line, com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onPaperDim,
+                            Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite })
+                        if (starting && !i.on) com.ferb.design.components.Spinner(12.dp, com.ferb.design.PhoneTone.onPaperDim)
+                    }
                 }
-                if (w.kind == LID_WARNING && lidFix != null) InsomniaFix(vm, lidFix)
+                Box(Modifier.alpha(if (starting && !i.on) 0.5f else 1f)) {
+                    PhoneSwitch(i.on || starting, onChange = if (ending || starting) null else ({ on -> if (on) vm.askInsomnia() else vm.ask(com.ferb.app.Ask.EndInsomnia) }),
+                        label = stringResource(R.string.insomnia_row))
+                }
             }
-            Pill(stringResource(R.string.insomnia_end), Modifier.padding(top = 12.dp), PillKind.GREY, height = 44.dp,
-                onClick = if (ending) null else ({ vm.ask(com.ferb.app.Ask.EndInsomnia) }))
+            if (i.on) {
+                // the Mac's warnings: an amber dot and amber words
+                for (w in i.warnings) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.ferb.design.components.LampDot(com.ferb.design.PhoneTone.amber, 7.dp, Modifier.padding(top = 6.dp))
+                    PhoneText(w.text, com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.amberOnPaper, Modifier.weight(1f))
+                }
+            }
+            // why the mode isn't on yet, or why its helper is off: red, in the Mac's own words (shown on and off)
+            com.ferb.app.model.MacAsleep.helperProblem(i)?.let {
+                PhoneText(it, com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.red, Modifier.fillMaxWidth())
+            }
+            if (i.on) {
+                Pill(stringResource(R.string.insomnia_end), kind = PillKind.GREY, height = 44.dp,
+                    phase = if (ending) ActionPhase.Working(stringResource(R.string.insomnia_ending)) else ActionPhase.Idle,
+                    onClick = if (ending) null else ({ vm.ask(com.ferb.app.Ask.EndInsomnia) }))
+            }
         }
     }
 }
+
+/** The heading of someone at the Mac: a person's input, or an app FERB didn't open (the notice's `kind`). */
+private fun noticeTitle(kind: String): Int = if (kind == "activation") R.string.n_insomnia_activation else R.string.n_insomnia_touched
 
 /**
  * The warning before the phone turns it on (APP-980): the same words as the Mac's dialog, the two ways (Cover the
@@ -221,37 +242,88 @@ fun CameraScreen(vm: FerbViewModel, ui: UiState, insets: PhoneInsets) {
     val v = view ?: return
     BackHandler { vm.closeCamera() }
     val notice = ui.status?.insomnia?.notice
+    val locking = "lock-mac" in ui.busy
     CameraPage(v, insets, onClose = vm::closeCamera,
-        onLock = if ("lock-mac" in ui.busy) null else ({ vm.lockMac() }),
+        onLock = if (locking) null else ({ vm.lockMac() }),
         onFine = notice?.let { n -> { vm.insomniaFine(n.id); vm.closeCamera() } },
-        onAgain = if (v.ended != null) ({ vm.cameraAgain() }) else null)
+        onAgain = { vm.cameraAgain() },
+        notice = notice?.let { stringResource(noticeTitle(it.kind)) to it.text }, locking = locking)
 }
 
-/** The page itself (drawn from a [CameraView]). */
+/** How the camera's page stands (the redesign's phonemore.camera): what its well and buttons show. */
+private enum class CameraStage { STARTING, LIVE, ENDED, NOT_ALLOWED, UNLOCK }
+
+/**
+ * The page itself (drawn from a [CameraView]), the redesign's phonemore.camera: the title and ×; opened from someone at
+ * the Mac, the reason on FERB's amber-tinted card; the picture in its 4:3 well (or "Starting…" with the spinner, or why
+ * there is none under a calm symbol); then the buttons for that state, the way on white.
+ */
 @Composable
-fun CameraPage(v: CameraView, insets: PhoneInsets, onClose: () -> Unit, onLock: (() -> Unit)?, onFine: (() -> Unit)?, onAgain: (() -> Unit)?) {
-    Column(Modifier.presenceFade().fillMaxSize().background(Color.Black).paddingOverBottom(insets, 8.dp, top = insets.top + 8.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            PhoneText(stringResource(R.string.camera_title), 22f, FerbType.Semibold, Ink.white, Modifier.weight(1f).semantics { heading() })
-            CloseButton(onClose)
+fun CameraPage(v: CameraView, insets: PhoneInsets, onClose: () -> Unit, onLock: (() -> Unit)?, onFine: (() -> Unit)?, onAgain: (() -> Unit)?,
+               notice: Pair<String, String>? = null, locking: Boolean = false) {
+    val stage = when {
+        v.ended != null && v.needsUnlock -> CameraStage.UNLOCK
+        v.ended != null -> CameraStage.ENDED
+        v.frame != null -> CameraStage.LIVE
+        v.state == "denied" -> CameraStage.NOT_ALLOWED
+        v.state == "failed" || v.state == "off" -> CameraStage.ENDED
+        else -> CameraStage.STARTING
+    }
+    Column(Modifier.presenceFade().fillMaxSize().background(Color.Black).paddingOverBottom(insets, 12.dp, top = insets.top)) {
+        com.ferb.design.components.DarkHead(stringResource(R.string.camera_title), onClose, closeLabel = stringResource(R.string.live_close))
+        if (notice != null) {
+            val shape = RoundedCornerShape(com.ferb.design.PhoneRadius.card)
+            Column(Modifier.padding(horizontal = 12.dp).padding(top = 14.dp).fillMaxWidth().background(com.ferb.design.LocalFerb.current, shape)
+                .background(com.ferb.design.Tint.ASKS.wash, shape).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PhoneText(notice.first, com.ferb.design.PhoneInk.STRONG, com.ferb.design.Tint.ASKS.accent)
+                PhoneText(notice.second, com.ferb.design.PhoneInk.NOTE, com.ferb.design.Tint.ASKS.inkDim)
+            }
         }
-        Box(Modifier.weight(1f).fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+        Spacer(Modifier.weight(1f))
+        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).aspectRatio(4f / 3f).clip(RoundedCornerShape(com.ferb.design.PhoneRadius.inner))
+            .background(com.ferb.design.components.DarkWell), contentAlignment = Alignment.Center) {
             val frame = v.frame
-            if (frame != null) {
-                val image = remember(frame) { frame.asImageBitmap() }
-                Image(image, stringResource(R.string.camera_title), Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-            } else {
-                val text = v.ended?.let { noteText(it) } ?: v.text ?: stringResource(R.string.camera_starting)
-                PhoneText(text, 16f, color = Ink.onDark, modifier = Modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite })
+            val ended = v.ended
+            when {
+                ended != null -> com.ferb.design.components.WellWords(noteText(ended), symbol = when {
+                    v.needsUnlock -> FerbIcons.fingerprint
+                    ended.res == R.string.not_on_shared_relay || ended.res == R.string.err_needs_better_path || ended.res == R.string.camera_needs_better_path -> FerbIcons.cloud
+                    else -> FerbIcons.videoOff
+                })
+                frame != null -> {
+                    val image = remember(frame) { frame.asImageBitmap() }
+                    Image(image, stringResource(R.string.camera_title), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
+                stage == CameraStage.STARTING -> com.ferb.design.components.WellWords(v.text ?: stringResource(R.string.camera_starting), spinner = true)
+                else -> com.ferb.design.components.WellWords(v.text ?: stringResource(R.string.camera_ended), symbol = FerbIcons.videoOff)
             }
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(stringResource(R.string.insomnia_lock_mac), Modifier.weight(1f), PillKind.GREY, FerbIcons.lock, height = 46.dp, onClick = onLock)
-                if (onFine != null) Pill(stringResource(R.string.insomnia_fine), Modifier.weight(1f), PillKind.GREY, height = 46.dp, onClick = onFine)
+        Spacer(Modifier.weight(1f))
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            androidx.compose.runtime.CompositionLocalProvider(com.ferb.design.components.LocalOnFerb provides true) {
+                val lock = stringResource(R.string.insomnia_lock_mac)
+                val lockPhase = if (locking) ActionPhase.Working(stringResource(R.string.insomnia_locking)) else ActionPhase.Idle
+                val close = stringResource(R.string.live_close)
+                when {
+                    // someone at the Mac: Lock my Mac the white way on (then "Locking your Mac"), It's fine beside it
+                    notice != null && onFine != null && stage != CameraStage.UNLOCK -> {
+                        Pill(lock, kind = PillKind.WHITE, icon = if (locking) null else FerbIcons.lock, height = 48.dp, phase = lockPhase, onClick = onLock)
+                        if (!locking) com.ferb.design.components.DarkPill(stringResource(R.string.insomnia_fine), onClick = onFine)
+                    }
+                    stage == CameraStage.UNLOCK -> {
+                        Pill(stringResource(R.string.mac_needs_unlock), kind = PillKind.WHITE, icon = FerbIcons.fingerprint, height = 48.dp, onClick = onAgain)
+                        com.ferb.design.components.DarkPill(close, onClick = onClose)
+                    }
+                    stage == CameraStage.ENDED -> {
+                        Pill(stringResource(R.string.live_again), kind = PillKind.WHITE, icon = FerbIcons.eye, height = 48.dp, onClick = onAgain)
+                        com.ferb.design.components.DarkPill(close, onClick = onClose)
+                    }
+                    else -> {
+                        com.ferb.design.components.DarkPill(lock, icon = if (locking) null else FerbIcons.lock, phase = lockPhase, onClick = onLock)
+                        com.ferb.design.components.DarkPill(close, onClick = onClose)
+                    }
+                }
             }
-            if (onAgain != null) Pill(stringResource(R.string.live_again), kind = PillKind.GREY, icon = FerbIcons.eye, height = 46.dp, onClick = onAgain)
-            else Pill(stringResource(R.string.live_close), kind = PillKind.GREY, height = 46.dp, onClick = onClose)
         }
     }
 }

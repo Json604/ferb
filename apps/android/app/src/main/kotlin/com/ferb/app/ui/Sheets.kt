@@ -135,10 +135,14 @@ fun Sheets(vm: FerbViewModel, ui: UiState, sheet: Sheet?, insets: PhoneInsets, h
             val r = ui.running?.tasks?.firstOrNull { it.taskId == sheet.taskId }
             val shown by vm.live.view.collectAsState()
             val picture = shown?.frame?.let { androidx.compose.runtime.remember(it) { it.asImageBitmap() } }
-            SheetFrame(title = r?.title ?: "", bottomInset = insets.bottom, onDismiss = close) {
-                SheetTitle(r?.title ?: stringResource(R.string.question_default_title), close)
+            // a task that waits on his answer: the sheet says FERB has a question, and the question itself (phonemore.sheet.task)
+            val open = ui.questions.firstOrNull { it.taskId == sheet.taskId && !it.held }
+            val title = if (open != null) stringResource(R.string.task_short_question_title) else r?.title ?: stringResource(R.string.question_default_title)
+            SheetFrame(title = title, bottomInset = insets.bottom, onDismiss = close) {
+                SheetTitle(title, close)
                 val asking = androidx.compose.runtime.remember(sheet.taskId) { androidx.compose.runtime.mutableStateOf(false) }
-                val progress = ui.work.running.firstOrNull { it.taskId == sheet.taskId }?.progress
+                val progress = (ui.work.running + ui.work.waiting).firstOrNull { it.taskId == sheet.taskId }?.progress
+                val res = androidx.compose.ui.platform.LocalContext.current.resources
                 com.ferb.design.components.TaskShortView(
                     com.ferb.design.components.WorkTask(sheet.taskId, r?.title ?: "", shown?.line ?: r?.line ?: "", r?.waiting == true, r?.paused == true, picture),
                     empty = shown?.ended?.let { noteText(it) } ?: shown?.empty,
@@ -146,6 +150,10 @@ fun Sheets(vm: FerbViewModel, ui: UiState, sheet: Sheet?, insets: PhoneInsets, h
                     watchLive = stringResource(R.string.live_title), words = stopWords(),
                     stage = stopStage(vm, ui, sheet.taskId, asking.value), onAsk = { asking.value = it },
                     progress = progress, count = progressCount(),
+                    countDone = { a, b -> res.getString(R.string.task_short_done_count, a, b) },
+                    question = open?.let { it.title ?: it.reason.takeIf(String::isNotBlank) },
+                    short = com.ferb.design.components.ShortWords(stringResource(R.string.live_waiting), stringResource(R.string.task_short_stopping),
+                        stringResource(R.string.stopped), stringResource(R.string.task_short_stopped_kept), stringResource(R.string.task_short_waiting_answer)),
                 )
             }
         }

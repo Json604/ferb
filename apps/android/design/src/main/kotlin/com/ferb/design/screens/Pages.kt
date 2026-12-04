@@ -1,8 +1,11 @@
 package com.ferb.design.screens
 
+import com.ferb.design.liveShimmer
 import com.ferb.design.verticalScrollWithBar
 
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.width
@@ -69,6 +72,8 @@ import com.ferb.design.components.TaskCard
 import com.ferb.design.components.TopBar
 import com.ferb.design.components.TypingDots
 import com.ferb.design.components.pressable
+import com.ferb.design.components.PaperStepTrack
+import com.ferb.design.components.BreathingDot
 
 // The pages (MobileScreens.swift "Pages"). Stateless: the app passes what to show; the lab's own wording stays as
 // the defaults where it is the design's and not data.
@@ -76,7 +81,10 @@ import com.ferb.design.components.pressable
 /** A row of work: its mark, title and detail. */
 data class WorkRow(val kind: MarkKind, val title: String, val detail: String, val value: String? = null,
                    /** Steps done and how many (the redesign's track under a running row); null: no count. */
-                   val progress: Pair<Int, Int>? = null)
+                   val progress: Pair<Int, Int>? = null,
+                   /** Paused (phonemore.tasks Long work): a still, hollow mark, a grey title, [pausedWord] leading the line. */
+                   val paused: Boolean = false,
+                   val pausedWord: String = "Paused")
 
 /** The home screen's words (Words.swift HomeTexts); the app chooses them. */
 data class HomeTexts(
@@ -246,30 +254,35 @@ fun TasksPage(
 /** One task in the list (the lab's TaskRow): its mark, title, line, count and track, and the chevron. */
 @Composable
 fun TaskRow(row: WorkRow, onAmber: Boolean = false, onClick: (() -> Unit)? = null) {
-    val ink = if (onAmber) Color.White else Ink.black
+    val ink = if (onAmber) Color.White else if (row.paused) com.ferb.design.PhoneTone.onPaperDim else Ink.black
     val dim = if (onAmber) com.ferb.design.Tint.ASKS.inkDim else com.ferb.design.PhoneTone.onPaperDim
     Row(Modifier.fillMaxWidth().pressable(onClick, label = row.title).semantics(mergeDescendants = true) {}.padding(vertical = 13.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (!onAmber) TaskMark(row.kind, Modifier.padding(top = 1.dp))
+        if (!onAmber) TaskMark(row.kind, Modifier.padding(top = 1.dp), paused = row.paused)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             PhoneText(row.title, com.ferb.design.PhoneInk.STRONG, ink)
-            if (row.detail.isNotEmpty()) when {
-                row.kind == MarkKind.RUNNING -> Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PhoneText(row.detail, com.ferb.design.PhoneInk.NOTE, dim, Modifier.weight(1f, fill = false), maxLines = 2)
-                    com.ferb.design.components.Spinner(11.dp, dim)
-                }
+            when {
+                // paused on white: dim and still, the word "Paused" doing the work
+                row.paused && !onAmber -> androidx.compose.foundation.text.BasicText(androidx.compose.ui.text.buildAnnotatedString {
+                    pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = com.ferb.design.PhoneTone.onPaperDim))
+                    append(row.pausedWord)
+                    pop()
+                    if (row.detail.isNotEmpty()) append(". " + row.detail)
+                }, style = FerbType.role(com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onPaperFaint))
+                row.detail.isEmpty() -> {}
+                // the live line sweeps, with no spinner after its words (the owner, APP-1186: "in Tasks" too)
+                row.kind == MarkKind.RUNNING -> PhoneText(row.detail, com.ferb.design.PhoneInk.NOTE, dim,
+                    Modifier.liveShimmer(true, dim, com.ferb.design.PhoneInk.NOTE.size), maxLines = 2)
                 onAmber -> PhoneText(row.detail, com.ferb.design.PhoneInk.NOTE, com.ferb.design.Tint.ASKS.accent)
                 row.kind == MarkKind.FAILED -> PhoneText(row.detail, com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.red)
                 else -> PhoneText(row.detail, com.ferb.design.PhoneInk.NOTE, dim)
             }
             val p = row.progress
             if (p != null && p.second >= 2) Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.width((p.second * 18).coerceAtMost(150).dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    for (i in 0 until p.second) Box(Modifier.weight(1f).height(4.dp).background(
-                        when { i < p.first -> com.ferb.design.PhoneTone.onPaper; i == p.first && row.kind == MarkKind.RUNNING -> com.ferb.design.PhoneTone.amber; else -> com.ferb.design.PhoneTone.switchOff },
-                        CircleShape))
-                }
-                PhoneText(row.value ?: "${p.first} of ${p.second}", com.ferb.design.PhoneInk.CAPTION, com.ferb.design.PhoneTone.onPaperDim, maxLines = 1)
+                PaperStepTrack(p.first, p.second, working = row.kind == MarkKind.RUNNING && !row.paused,
+                    modifier = Modifier.width((p.second * 18).coerceAtMost(150).dp))
+                // the step under way, not the steps done: "2 of 3" with one step done (the lab's TaskRow)
+                PhoneText(row.value ?: "${minOf(p.first + 1, p.second)} of ${p.second}", com.ferb.design.PhoneInk.CAPTION, com.ferb.design.PhoneTone.onPaperDim, maxLines = 1)
             } else if (row.value != null) PhoneText(row.value, com.ferb.design.PhoneInk.CAPTION, dim, maxLines = 1)
         }
         FerbIcon(FerbIcons.chevronRight, 13f, if (onAmber) Color.White.copy(alpha = 0.45f) else com.ferb.design.PhoneTone.chevron, Modifier.padding(top = 4.dp))
@@ -278,8 +291,16 @@ fun TaskRow(row: WorkRow, onAmber: Boolean = false, onClick: (() -> Unit)? = nul
 
 /** A task's state as a small shape on white (the lab's TaskMark): the shape carries the state as well as the colour. */
 @Composable
-fun TaskMark(kind: MarkKind, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 24.dp) {
-    Box(modifier.size(size).semantics { contentDescription = kind.spoken }, contentAlignment = Alignment.Center) {
+fun TaskMark(kind: MarkKind, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 24.dp, paused: Boolean = false) {
+    Box(modifier.size(size).semantics { contentDescription = if (paused) "Paused" else kind.spoken }, contentAlignment = Alignment.Center) {
+        if (paused) {
+            // a hollow grey ring with the pause glyph, still
+            Box(Modifier.size(size).border(2.dp, com.ferb.design.PhoneTone.chevron, CircleShape))
+            Row(horizontalArrangement = Arrangement.spacedBy(size * 0.07f)) {
+                repeat(2) { Box(Modifier.width(size * 0.09f).height(size * 0.3f).background(com.ferb.design.PhoneTone.onPaperFaint, RoundedCornerShape(1.dp))) }
+            }
+            return@Box
+        }
         when (kind) {
             MarkKind.ASKING -> {
                 Box(Modifier.size(size).background(com.ferb.design.PhoneTone.amber.copy(alpha = 0.22f), CircleShape))
@@ -287,7 +308,7 @@ fun TaskMark(kind: MarkKind, modifier: Modifier = Modifier, size: androidx.compo
             }
             MarkKind.RUNNING -> {
                 Box(Modifier.size(size).border(2.2.dp, com.ferb.design.PhoneTone.amber, CircleShape))
-                com.ferb.design.components.LampDot(com.ferb.design.PhoneTone.amber, size * 0.34f)
+                BreathingDot(com.ferb.design.PhoneTone.amber, size * 0.34f)
             }
             MarkKind.DONE -> {
                 Box(Modifier.size(size).background(com.ferb.design.PhoneTone.onPaper, CircleShape))
@@ -396,56 +417,39 @@ fun MacPage(
     unreachable: String? = null,
     working: Boolean = false,
     settingsDetail: String = "Each change asks for your fingerprint",
-    /** Not from the lab: the note's fix under it (APP-1165: Try again while the Mac can't be reached); its words. */
-    noteAction: String? = null,
-    onNoteAction: (() -> Unit)? = null,
-    /** Not from the lab: the stopped row's fix (APP-1165: lifting the stop, signed); its words and its working state. */
-    liftStop: String? = null,
-    onLiftStop: (() -> Unit)? = null,
-    lifting: Boolean = false,
 ) {
     Column(Modifier.fillMaxSize()) {
         TopBar(PhoneTab.MAC, waiting = waiting, onTab = onTab, onProfile = onProfile)
-        // the phone and the Mac at the top under the bar (the redesign's phonemore.mac), the rows at the foot
-        Spacer(Modifier.height(64.dp))
-        LinkPicture(link, macName, Modifier.pressable(onLink), status = status, name = name, working = working)
-        if (note != null) {
-            Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), contentAlignment = Alignment.Center) {
-                com.ferb.design.components.PhoneStatus(note, mark = if (noteAttention) com.ferb.design.components.StatusMark.ATTENTION else com.ferb.design.components.StatusMark.NONE)
-            }
-        }
-        if (noteAction != null && onNoteAction != null) {
-            Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp), contentAlignment = Alignment.Center) {
-                com.ferb.design.components.VerbPill(noteAction, Modifier.testTag("mac-note-action"), look = com.ferb.design.components.VerbLook.MAIN,
-                    onClick = onNoteAction)
-            }
-        }
+        // the phone and the Mac at the top under the bar (the redesign's phonemore.mac: 90 under the bar, 6 while a card
+        // sits above the rows), the rows at the foot
+        Spacer(Modifier.height(if (notice != null) 6.dp else 90.dp))
+        LinkPicture(link, macName, Modifier.pressable(onLink), status = status, name = name, working = working, compact = notice != null)
+        // a note under the picture on FERB's surface (the lab's SkyNote), the amber dot leading it when it is to act on
+        if (note != null) com.ferb.design.components.FerbNote(note, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), attention = noteAttention)
         Spacer(Modifier.weight(1f))
         notice?.invoke()
-        Card(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+        // the lab's PaperList of WrapRows: 16 in, 56-high rows, the line 40 in
+        com.ferb.design.components.PaperList(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+            val line: @Composable () -> Unit = { com.ferb.design.components.PaperLine() }
             if (relayRow != null) {
-                CardRow(relayRow.first, relayRow.second, onClick = onLink, leading = { RowIcon(FerbIcons.cloud) }, trailing = { Opens() })
-                Divide()
+                com.ferb.design.components.WrapRow(relayRow.first, detail = relayRow.second, icon = FerbIcons.cloud, onClick = onLink)
+                line()
             }
-            more?.invoke()
-            CardRow("Your own relay", ownRelay ?: "Not set", onClick = onOwnRelay, leading = { RowIcon(FerbIcons.server) }, trailing = { Opens() })
-            Divide()
-            CardRow("FERB's settings", settingsDetail, onClick = onSettings, leading = { RowIcon(FerbIcons.sliders) }, trailing = { Opens() })
-            Divide()
+            if (more != null) {
+                more()
+                line()
+            }
+            com.ferb.design.components.WrapRow("Your own relay", detail = ownRelay ?: "Not set", icon = FerbIcons.server, onClick = onOwnRelay)
+            line()
+            com.ferb.design.components.WrapRow("FERB’s settings", detail = settingsDetail, icon = FerbIcons.sliders, onClick = onSettings)
+            line()
             when {
-                // FERB stopped: the row says so; with the Mac in reach it offers to lift the stop, on his own press (APP-1165)
-                stopped != null && liftStop != null && onLiftStop != null -> Column {
-                    CardRow(stopped.first, stopped.second, leading = { RowIcon(FerbIcons.stopCircle) })
-                    com.ferb.design.components.VerbPill(liftStop, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp).testTag("lift-stop"),
-                        look = com.ferb.design.components.VerbLook.BLACK, grows = true,
-                        phase = if (lifting) com.ferb.design.components.ActionPhase.Working(liftStop) else com.ferb.design.components.ActionPhase.Idle,
-                        onClick = onLiftStop)
-                }
-                stopped != null -> Box(Modifier.alpha(0.55f)) { CardRow(stopped.first, stopped.second, leading = { RowIcon(FerbIcons.stopCircle) }) }
-                unreachable != null -> Box(Modifier.alpha(0.4f)) {
-                    CardRow("Stop everything on the Mac", unreachable, danger = true, leading = { RowIcon(FerbIcons.stopCircle, danger = true) })
-                }
-                else -> CardRow("Stop everything on the Mac", danger = true, onClick = onStopAll, leading = { RowIcon(FerbIcons.stopCircle, danger = true) })
+                stopped != null -> com.ferb.design.components.WrapRow(stopped.first, Modifier.alpha(0.55f), detail = stopped.second,
+                    icon = FerbIcons.stopCircle, trailing = null)
+                unreachable != null -> com.ferb.design.components.WrapRow("Stop everything on the Mac", Modifier.alpha(0.4f), detail = unreachable,
+                    icon = FerbIcons.stopCircle, danger = true, trailing = null)
+                else -> com.ferb.design.components.WrapRow("Stop everything on the Mac", icon = FerbIcons.stopCircle, danger = true,
+                    onClick = onStopAll, trailing = null)
             }
         }
     }

@@ -43,7 +43,7 @@ import com.ferb.design.Phone
  * MobileScreens.swift LinkPicture.Kind, with the redesign's two (phonemore.mac): [CONNECTING] travels a light along the
  * way; [OFFLINE] keeps the Mac he paired, dimmed, with an amber mark (never [SEARCH]'s dashed "not paired yet").
  */
-enum class LinkKind { DIRECT, RELAY, SEARCH, CONNECTING, OFFLINE }
+enum class LinkKind { DIRECT, RELAY, OWN_RELAY, SEARCH, CONNECTING, OFFLINE }
 
 /**
  * MobileScreens.swift LinkPicture: the phone and the Mac side by side, joined by a still line of dots (through the
@@ -51,13 +51,17 @@ enum class LinkKind { DIRECT, RELAY, SEARCH, CONNECTING, OFFLINE }
  */
 @Composable
 fun LinkPicture(kind: LinkKind, macName: String = "MacBook Pro", modifier: Modifier = Modifier, status: String? = null, name: String? = null,
-                working: Boolean = false) {
+                working: Boolean = false, compact: Boolean = false) {
     val sky = LocalSkyInk.current
+    // compact (the lab's, while a card sits on the Mac tab): smaller discs, four dots, the name as a strong line
+    val dots = if (compact) 4 else 6
+    val macSize = if (compact) 52.dp else 76.dp
     val ink = sky.low
     // [status] and [name] let the app say what the lab's three pictures don't (your own relay, a Mac that can't be reached)
     val status = status ?: when (kind) {
         LinkKind.SEARCH -> "Not paired yet"
         LinkKind.RELAY -> "Through the shared relay"
+        LinkKind.OWN_RELAY -> "Through your own relay"
         LinkKind.DIRECT -> "Connected directly"
         LinkKind.CONNECTING -> "Connecting to your Mac…"
         LinkKind.OFFLINE -> "Can’t reach your Mac"
@@ -66,21 +70,22 @@ fun LinkPicture(kind: LinkKind, macName: String = "MacBook Pro", modifier: Modif
     Column(
         modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "$name, $status" },
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 18.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Disc(FerbIcons.phone, 58.dp, white = false)
+        Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Disc(FerbIcons.phone, if (compact) 40.dp else 58.dp, white = false)
             // while it connects one dot travels along the way (a loader, never an error, PHN-750; the iPhone's the same)
             when {
-                kind == LinkKind.CONNECTING || (working && kind != LinkKind.RELAY) -> TravellingDots(6, ink)
-                kind == LinkKind.OFFLINE -> Dots(6, ink.copy(alpha = 0.25f))
-                else -> Dots(if (kind == LinkKind.RELAY) 3 else 6, ink)
+                kind == LinkKind.CONNECTING || (working && kind != LinkKind.RELAY && kind != LinkKind.OWN_RELAY) -> TravellingDots(dots, ink)
+                kind == LinkKind.OFFLINE -> Dots(dots, ink.copy(alpha = 0.25f))
+                else -> Dots(if (kind == LinkKind.RELAY || kind == LinkKind.OWN_RELAY) dots / 2 else dots, ink)
             }
-            if (kind == LinkKind.RELAY) {
-                Box(Modifier.size(38.dp).background(Ink.black, CircleShape), contentAlignment = Alignment.Center) {
-                    FerbIcon(FerbIcons.cloud, 15f, Ink.white)
+            // the relay in the way: the shared relay's cloud, or the server of his own (the redesign's phonemore.mac)
+            if (kind == LinkKind.RELAY || kind == LinkKind.OWN_RELAY) {
+                Box(Modifier.size(if (compact) 30.dp else 38.dp).background(Ink.black, CircleShape), contentAlignment = Alignment.Center) {
+                    FerbIcon(if (kind == LinkKind.OWN_RELAY) FerbIcons.server else FerbIcons.cloud, if (compact) 13f else 15f, Ink.white)
                 }
-                Dots(3, ink)
+                Dots(dots / 2, ink)
             }
             if (kind == LinkKind.SEARCH) {
                 Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
@@ -92,9 +97,9 @@ fun LinkPicture(kind: LinkKind, macName: String = "MacBook Pro", modifier: Modif
                     FerbIcon(FerbIcons.laptop, 26f, ink)
                 }
             } else if (kind == LinkKind.OFFLINE) {
-                Box(Modifier.size(76.dp)) {
-                    Box(Modifier.size(76.dp).background(Ink.white.copy(alpha = 0.55f), CircleShape), contentAlignment = Alignment.Center) {
-                        FerbIcon(FerbIcons.laptop, 30f, Ink.black.copy(alpha = 0.45f))
+                Box(Modifier.size(macSize)) {
+                    Box(Modifier.size(macSize).background(Ink.white.copy(alpha = 0.55f), CircleShape), contentAlignment = Alignment.Center) {
+                        FerbIcon(FerbIcons.laptop, if (compact) 21f else 30f, Ink.black.copy(alpha = 0.45f))
                     }
                     Box(Modifier.align(Alignment.TopEnd).size(27.dp).background(com.ferb.design.LocalFerb.current, CircleShape).padding(2.5.dp)
                         .background(com.ferb.design.PhoneTone.amber, CircleShape), contentAlignment = Alignment.Center) {
@@ -102,12 +107,12 @@ fun LinkPicture(kind: LinkKind, macName: String = "MacBook Pro", modifier: Modif
                     }
                 }
             } else {
-                Disc(FerbIcons.laptop, 76.dp, white = true)
+                Disc(FerbIcons.laptop, macSize, white = true)
             }
         }
         // the Mac's name as a card's headline, how it is reached in the sky's quieter ink, the spinner while it connects
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            PhoneText(name, com.ferb.design.PhoneInk.HEADING, ink)
+            PhoneText(name, if (compact) com.ferb.design.PhoneInk.STRONG else com.ferb.design.PhoneInk.HEADING, ink)
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                 PhoneText(status, com.ferb.design.PhoneInk.NOTE, sky.dim, align = TextAlign.Center)
                 if (working) Spinner(12.dp, sky.dim)
