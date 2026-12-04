@@ -177,7 +177,12 @@ public enum ShieldWords {
     /// "FERB is working · Locked to <first name>".
     public static func lockedTo(_ firstName: String) -> String { "FERB is working · Locked to \(firstName)" }
     public static let unlock = "Touch ID to unlock"
-    public static let waiting = "Waiting for Touch ID…"
+    public static let waiting = "Waiting for Touch ID"
+    /// A failed or cancelled Touch ID (cards.shield, Touch ID failed).
+    public static let didNotMatch = "Touch ID didn’t match."
+    public static let tryAgain = "Touch the sensor again, or press any key to use your password."
+    /// The other displays' second line (cards.shield, Other display).
+    public static let unlockElsewhere = "Unlock on your main display."
 
     /// The first word of the macOS account's full name, else the account's short name.
     public static func firstName(fullName: String, account: String) -> String {

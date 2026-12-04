@@ -2,36 +2,16 @@ import SwiftUI
 import NotchCore
 import FerbKit
 
-// Timers that flow like Apple's (owner, 2026-11-06, APP-762): set (in chat) → running (the closed notch's live
-// activity) → done (the arrival's alert). Apple's Clock app and Live Activities are the model: the timer's name, a
-// large countdown in monospaced digits with a numeric transition, a ring that drains linearly from full to empty over
-// the timer's duration, "Ends 10:41" with a bell, and at the end the name large, "Done" in the timer's orange with the
-// ring complete and one gentle pulse, and Stop and Repeat. FERB's rules win where they differ: one notification sound,
-// never a looping alarm (APP-521, APP-532); no Pause (FERB's timers can't pause). Reduce Motion: no pulse, no
-// draining animation, cross-fades only.
+// Timers that flow like Apple's (owner, 2026-11-06, APP-762), as the redesign lab draws them (cards.timer,
+// cards.timer.closed, APP-1192): set (in chat) → running (the closed notch's live activity) → done (the arrival). One
+// box per timer in the chat whose face changes in place: a ring that drains around steady digits, "Ends at 10:41 AM"
+// (no bell: the lab's), Cancel; at the end Done in the full orange ring, Stop first and Repeat beside it. FERB's rules
+// win where they differ: one notification sound, never a looping alarm (APP-521, APP-532); no Pause (FERB's timers
+// can't pause). Reduce Motion: cross-fades only.
 
 extension Palette {
     /// The timer's one accent (APP-763): the kit's orange, for timers only (Lamp.orange).
     static let timer = Lamp.orange
-}
-
-/// The ring: a faint track and the timer's orange from the top, clockwise, as long as `fraction` (1 full, 0 empty).
-struct TimerRing: View {
-    let fraction: Double
-    var lineWidth: CGFloat = 5
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ZStack {
-            Circle().stroke(Palette.timer.opacity(0.2), lineWidth: lineWidth)
-            Circle()
-                .trim(from: 0, to: max(0, min(1, fraction)))
-                .stroke(Palette.timer, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                // one tick a second, drawn as a steady linear drain (Apple's ring)
-                .animation(reduceMotion ? nil : .linear(duration: 1), value: fraction)
-        }
-    }
 }
 
 /// A countdown in monospaced digits that changes with a numeric transition.
@@ -43,31 +23,117 @@ struct TimerDigits: View {
 
     var body: some View {
         Text(verbatim: text)
-            .font(.system(size: size, weight: .semibold, design: .rounded)).monospacedDigit()
+            .font(.system(size: size, weight: .semibold)).monospacedDigit()
             .foregroundStyle(tint)
             .contentTransition(reduceMotion ? .opacity : .numericText(countsDown: true))
-            .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: text)
+            .animation(reduceMotion ? nil : Motion.quick, value: text)
     }
 }
 
-/// The timer's own small label, tinted.
-private struct TimerMeta: View {
-    let text: String
+/// A timer's one box in the chat, as the lab's TimerBox draws it (cards.timer, APP-762, APP-769): the ring at the left
+/// (draining around steady digits while it runs, full with Done in orange when it ended, empty grey with × when
+/// cancelled, empty grey with the timer glyph in another day's chat), then "Timer", its name and when it ends or ended,
+/// and at the trailing end Cancel while it runs, Stop and Repeat when it ended. The same box changes face in place.
+struct TimerBox: View {
+    enum Face: Equatable {
+        case running(left: String, fraction: Double, ends: Date)
+        /// Ended: Stop and Repeat while its alert is open (`TimerAlertButtons`).
+        case done(due: Date?)
+        case cancelled(at: Date?)
+        /// Another day's chat: what it was, with no live parts.
+        case record(ended: Date?)
+    }
+
+    let name: String
+    let face: Face
+    var timerID: String?
+    var repeatable = false
+    var model: NotchModel?
+
     var body: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "timer").font(.system(size: 10, weight: .semibold))
-            Text(text).font(.system(size: Ink.caption.size, weight: .medium))
+        CardSurface {
+            HStack(spacing: Space.m) {
+                ring
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    KindLine("timer", "Timer", color: isLive ? Palette.timer : Tone.textFaint)
+                    Text(verbatim: name).ink(.strong).fixedSize(horizontal: false, vertical: true)
+                    if let line { Text(line).ink(.caption, .faint) }
+                    if let id = timerID, let model, model.timerCancelFailed.contains(id), case .running = face {
+                        Text("FERB couldn’t cancel this timer. Try again.").ink(.caption, color: Lamp.redSoft)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: Space.s)
+                actions
+            }
         }
-        .foregroundStyle(Palette.timer)
-        .accessibilityElement(children: .combine)
+        .animation(Motion.move, value: face)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var isLive: Bool {
+        switch face {
+        case .running, .done: return true
+        case .cancelled, .record: return false
+        }
+    }
+
+    private var line: String? {
+        switch face {
+        case .running(_, _, let ends): return "Ends at " + CardTime.time(ends)
+        case .done(let due): return due.map { "Ended at " + CardTime.time($0) }
+        case .cancelled(let at): return at.map { "Cancelled at " + CardTime.time($0) }
+        case .record(let ended): return ended.map { "Ended at " + CardTime.time($0) }
+        }
+    }
+
+    private var ring: some View {
+        ZStack {
+            switch face {
+            case .running(let left, let fraction, _):
+                ProgressRing(fraction, tint: Palette.timer, line: 4)
+                TimerDigits(text: left, size: Ink.heading.size, tint: Tone.text)
+            case .done:
+                ProgressRing(1, tint: Palette.timer, line: 4)
+                Text("Done").font(.system(size: Ink.label.size, weight: .semibold)).foregroundStyle(Palette.timer)
+                    .transition(.swap)
+            case .cancelled:
+                ProgressRing(0, tint: Tone.textFaint, line: 4)
+                Image(systemName: "xmark").font(.system(size: Ink.label.size, weight: .semibold))
+                    .foregroundStyle(Tone.textFaint)
+            case .record:
+                ProgressRing(0, tint: Tone.textFaint, line: 4)
+                Image(systemName: "timer").font(.system(size: Ink.body.size, weight: .semibold))
+                    .foregroundStyle(Tone.textFaint)
+            }
+        }
+        .frame(width: 64, height: 64)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var actions: some View {
+        switch face {
+        case .running:
+            if let id = timerID, let model {
+                Button("Cancel") { model.cancelTimer(id) }
+                    .buttonStyle(.ferb(.quiet, compact: true))
+                    .accessibilityLabel("Cancel the timer")
+            }
+        case .done:
+            if let id = timerID, let model {
+                TimerAlertButtons(id: id, repeatable: repeatable, model: model)
+                    .transition(.arrive)
+            }
+        case .cancelled, .record:
+            EmptyView()
+        }
     }
 }
 
-/// "Timer set" in chat: the name, a large live countdown inside its draining ring, "Ends 10:41" with a bell, Cancel.
-/// What it says after comes from FERB's row (DMN-548, `NotchModel.timerRecords`), whoever changed it: Cancelled for one
-/// cancelled anywhere (its card, chat, Settings); a timer that fired shows the one done look (TimerDoneView, APP-769),
-/// though its box normally moves to the bottom with its arrival. Another day's chat draws it as a record (APP-769):
-/// the name and its end, no countdown, ring, state or Cancel.
+/// "Timer set" in chat (APP-762): one TimerBox whose face follows FERB's row (DMN-548, `NotchModel.timerRecords`),
+/// whoever changed it: Cancelled for one cancelled anywhere (its card, chat, Settings); ended once it fired, with Stop
+/// and Repeat while its alert is open (APP-769: its box moves to the bottom with its arrival). Another day's chat draws
+/// it as a record (APP-769): its name and its end, no countdown or Cancel.
 struct TimerSetCard: View {
     let card: ResultCard
     @ObservedObject var model: NotchModel
@@ -75,80 +141,41 @@ struct TimerSetCard: View {
 
     var body: some View {
         if !live {
-            CardSurface { recordContent }
-        } else if record?.state == .fired {
-            TimerDoneView(set: card, model: model)
+            TimerBox(name: name, face: .record(ended: card.timerEnds))
         } else {
-            CardSurface {
+            Group {
                 if let ends = card.timerEnds, ends > Date(), record?.state ?? .running == .running {
-                    TimelineView(.periodic(from: Date(), by: 1)) { context in content(now: context.date, ends: ends) }
+                    TimelineView(.periodic(from: Date(), by: 1)) { context in box(now: context.date) }
                 } else {
-                    content(now: Date(), ends: card.timerEnds)
+                    box(now: Date())
                 }
             }
             .onAppear { model.needTimerState(card.timerID) }
         }
     }
 
+    private var name: String { card.what ?? card.title ?? "Timer" }
     private var record: TimerRecord? { card.timerID.flatMap { model.timerRecords[$0] } }
 
-    /// As stored: the timer's name and when it ends or ended.
-    private var recordContent: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            TimerMeta(text: "Timer")
-            Text(verbatim: card.what ?? card.title ?? "Timer")
-                .font(Ink.strong.font).foregroundStyle(Tone.text)
-                .fixedSize(horizontal: false, vertical: true)
-            if let ends = card.timerEnds {
-                Label((ends > Date() ? "Ends " : "Ended ") + CardTime.time(ends), systemImage: "bell.fill")
-                    .font(Ink.caption.font).foregroundStyle(Tone.textDim)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    private func box(now: Date) -> some View {
+        TimerBox(name: name, face: face(now: now), timerID: card.timerID, repeatable: card.started != nil, model: model)
     }
 
-    private func content(now: Date, ends: Date?) -> some View {
-        let cancelled = record?.state == .cancelled
-        let running = !cancelled && (ends.map { $0 > now } ?? false)
-        let left = ends.map { $0.timeIntervalSince(now) } ?? 0
-        let fraction: Double? = cancelled ? 0
-            : running ? ends.flatMap { TimerClock.remaining(started: card.startedDate, ends: $0, now: now) } : 0
-        // ended, but FERB's row doesn't say fired yet (its firing in flight, or an older daemon): neither Done nor a count
-        let digits = cancelled ? "–" : running ? TimerClock.countdown(left) : "0:00"
-        return HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                TimerMeta(text: cancelled ? "Timer cancelled" : "Timer")
-                Text(verbatim: card.what ?? card.title ?? "Timer")
-                    .font(Ink.strong.font).foregroundStyle(Tone.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let ends, !cancelled {
-                    Label(running ? "Ends " + CardTime.time(ends) : "Ended " + CardTime.time(ends),
-                          systemImage: "bell.fill")
-                        .font(Ink.caption.font).foregroundStyle(Tone.textDim)
-                }
-                if running, let id = card.timerID {
-                    Button("Cancel") { model.cancelTimer(id) }
-                        .buttonStyle(.ferb(.quiet, compact: true))
-                        .accessibilityLabel("Cancel the timer")
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            ZStack {
-                if let fraction { TimerRing(fraction: fraction) }
-                TimerDigits(text: digits, size: running ? 19 : 15)
-            }
-            .frame(width: 78, height: 78)
+    private func face(now: Date) -> TimerBox.Face {
+        if record?.state == .cancelled { return .cancelled(at: record?.cancelledAt) }
+        if record?.state != .fired, let ends = card.timerEnds, ends > now {
+            let fraction = TimerClock.remaining(started: card.startedDate, ends: ends, now: now) ?? 1
+            return .running(left: TimerClock.countdown(ends.timeIntervalSince(now)), fraction: fraction, ends: ends)
         }
-        .accessibilityElement(children: .contain)
+        return .done(due: card.timerEnds ?? card.whenDate)
     }
 }
 
-/// The timer's end, as the arrival's alert (the closed notch's compact arrival grows into it, APP-622) and as its one
-/// box in chat (APP-769: the same look whether the set card or the arrival draws it): the name large, "Done" in orange
-/// inside the completed ring with one gentle pulse, when it was due, and Stop and Repeat. It stays until handled or the
-/// owner hovers, clicks or opens the chat (APP-624). Stop and Repeat show while FERB's row says the timer fired and
-/// wasn't repeated and the owner hasn't stopped it (DMN-548, `NotchModel.timerAlertOpen`): the arrival and the card
-/// agree, and a relaunch reads the row again. Without a model (another day's chat) it is a record: no buttons.
+/// The timer's end out of the notch (cards.timer.closed, Ended; the lab's TimerEnded): the ring full and orange with
+/// Done at the left, "Timer" in orange, the name large, when it ended, Stop then Repeat. It comes out of the notch like a
+/// reminder and stays until handled or the owner hovers, clicks or opens the chat (APP-624). Stop and Repeat show while
+/// FERB's row says the timer fired and wasn't repeated and the owner hasn't stopped it (DMN-548,
+/// `NotchModel.timerAlertOpen`). Without a model (another day's chat) it is a record: no buttons.
 struct TimerDoneView: View {
     let name: String
     let due: Date?
@@ -157,8 +184,6 @@ struct TimerDoneView: View {
     let repeatable: Bool
     var model: NotchModel?
     var framed = false
-    @State private var pulse = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// A timer's arrival (its reminder card).
     init(card: ResultCard, model: NotchModel?, framed: Bool = false) {
@@ -170,81 +195,60 @@ struct TimerDoneView: View {
         self.framed = framed
     }
 
-    /// A timer's set card once it fired: the same box.
-    init(set card: ResultCard, model: NotchModel?) {
-        name = card.what ?? card.title ?? "Timer"
-        due = card.whenDate
-        timerID = card.timerID
-        repeatable = card.started != nil
-        self.model = model
-        framed = true
-    }
-
     var body: some View {
-        if framed { CardSurface { content } } else { content }
+        if framed {
+            // its one box in the chat (APP-769): the same TimerBox as its set card, ended
+            TimerBox(name: name, face: model == nil ? .record(ended: due) : .done(due: due), timerID: timerID,
+                     repeatable: repeatable, model: model)
+                .onAppear { model?.needTimerState(timerID) }
+        } else {
+            ended
+        }
     }
 
-    private var content: some View {
-        HStack(alignment: .center, spacing: framed ? 14 : 22) {
-            VStack(alignment: .leading, spacing: framed ? 6 : 10) {
-                TimerMeta(text: "Timer")
-                Text(verbatim: name)
-                    .ink(framed ? .heading : .display).fixedSize(horizontal: false, vertical: true)
-                if let due {
-                    Label("Due " + CardTime.time(due), systemImage: "bell.fill")
-                        .font(framed ? Ink.caption.font : Ink.label.font).foregroundStyle(Tone.textDim)
-                }
-                if let model, let id = timerID {
-                    TimerAlertButtons(id: id, repeatable: repeatable, framed: framed, model: model)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+    private var ended: some View {
+        HStack(alignment: .center, spacing: Space.xl) {
             ZStack {
-                TimerRing(fraction: 1, lineWidth: framed ? 5 : 7)
-                VStack(spacing: 2) {
-                    TimerDigits(text: "0:00", size: framed ? 17 : 26, tint: Palette.timer)
-                    Text("Done").font(.system(size: framed ? Ink.micro.size : Ink.caption.size, weight: .semibold))
-                        .foregroundStyle(Palette.timer)
+                ProgressRing(1, tint: Palette.timer, line: 7)
+                Text("Done").font(.system(size: Ink.heading.size, weight: .semibold)).foregroundStyle(Palette.timer)
+            }
+            .frame(width: 104, height: 104)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Space.s) {
+                KindLine("timer", "Timer", color: Palette.timer)
+                Text(verbatim: name).ink(.display).fixedSize(horizontal: false, vertical: true)
+                if let due { Text("Ended at " + CardTime.time(due) + ".").ink(.body, .dim) }
+                if let model, let id = timerID {
+                    TimerAlertButtons(id: id, repeatable: repeatable, model: model).padding(.top, Space.xs)
                 }
             }
-            .frame(width: framed ? 78 : 118, height: framed ? 78 : 118)
-            .scaleEffect(pulse ? 1.06 : 1)
+            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, minHeight: framed ? 0 : 118, alignment: .topLeading)
-        .onAppear {
-            guard let model else { return }                       // a record: no state, no pulse
-            model.needTimerState(timerID)
-            guard !reduceMotion else { return }                   // Reduce Motion: no pulse
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.6)) { pulse = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) { pulse = false }
-            }
-        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .onAppear { model?.needTimerState(timerID) }
     }
 }
 
-/// A fired timer's Stop and Repeat, shown from the model's answer (`timerAlertOpen`), never per-view state.
+/// A fired timer's Stop and Repeat, shown from the model's answer (`timerAlertOpen`), never per-view state: Stop is the
+/// solid button and comes first, Repeat beside it (cards.timer).
 private struct TimerAlertButtons: View {
     let id: String
     /// The card has the timer's start: a duration to repeat.
     let repeatable: Bool
-    let framed: Bool
     @ObservedObject var model: NotchModel
 
     var body: some View {
         if model.timerAlertOpen(id) {
-            // the kit's TimerCard: Repeat, then Stop as the one ivory answer
             HStack(spacing: 6) {
+                Button("Stop") { model.stopTimerAlert(id) }
+                    .buttonStyle(.ferb(.primary))
+                    .accessibilityLabel("Stop the timer alert")
                 if repeatable {
                     Button("Repeat") { model.repeatTimer(id) }
                         .buttonStyle(.ferb(.regular))
                         .accessibilityLabel("Repeat the timer")
                 }
-                Button("Stop") { model.stopTimerAlert(id) }
-                    .buttonStyle(.ferb(.primary))
-                    .accessibilityLabel("Stop the timer alert")
             }
-            .padding(.top, framed ? 2 : 4)
         }
     }
 }
@@ -279,14 +283,22 @@ struct TimerActivityView: View {
             // no ears while FERB works or a question waits with the notch closed (the owner, 2026-12-04, APP-1184)
             if let timer = model.soonestTimer(now: context.date) {
                 let left = TimerClock.countdown(timer.ends.timeIntervalSince(context.date))
+                let running = model.runningTimers.filter { $0.ends > context.date }.count
                 HStack(spacing: 0) {
-                    Image(systemName: "timer")
-                        .font(.system(size: min(15, height * 0.5), weight: .semibold)).foregroundStyle(Palette.timer)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // with two or more running, a small count beside the glyph (cards.timer.closed, Two timers)
+                    HStack(spacing: 3) {
+                        Image(systemName: "timer").font(.system(size: min(Ink.body.size, height * 0.5), weight: .semibold))
+                        if running > 1 {
+                            Text(verbatim: "\(running)").font(.system(size: Ink.micro.size, weight: .bold)).monospacedDigit()
+                        }
+                    }
+                    .foregroundStyle(Palette.timer)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(pill ? AnyView(ear(leading: true)) : AnyView(Color.clear))
                     Color.clear.frame(width: gap)
-                    TimerDigits(text: left, size: min(14, height * 0.48), tint: Palette.timer)
-                        .lineLimit(1).minimumScaleFactor(0.7)
+                    // a long countdown widens the ear (PanelCoordinator.timerEar), never shrinks its digits
+                    TimerDigits(text: left, size: min(Ink.body.size, height * 0.48), tint: Palette.timer)
+                        .lineLimit(1).fixedSize()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(pill ? AnyView(ear(leading: false)) : AnyView(Color.clear))
                 }

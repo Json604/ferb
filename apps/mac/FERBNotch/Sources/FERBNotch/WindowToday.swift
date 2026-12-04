@@ -9,6 +9,42 @@ import FerbKit
 
 // MARK: - What Today shows
 
+/// When the owner stopped everything and what it stopped (`ping`: `stopped_at`, `stopped_tasks`, `stopped_questions`),
+/// for the stopped card's sentence (re.window.today, FERB is stopped).
+struct StopFacts: Equatable {
+    var at: Date?
+    var tasks: Int?
+    var questions: Int?
+
+    init(at: Date? = nil, tasks: Int? = nil, questions: Int? = nil) {
+        self.at = at
+        self.tasks = tasks
+        self.questions = questions
+    }
+
+    init?(_ reply: [String: Any]) {
+        at = WindowTime.parse(reply["stopped_at"])
+        tasks = (reply["stopped_tasks"] as? NSNumber)?.intValue
+        questions = (reply["stopped_questions"] as? NSNumber)?.intValue
+        if at == nil && tasks == nil && questions == nil { return nil }
+    }
+
+    /// "You stopped everything at 11:20: two tasks and the question waiting for you. Nothing new starts until you
+    /// resume." Without FERB's facts, only the last sentence.
+    static func sentence(_ facts: StopFacts?, now: Date = Date()) -> String {
+        let rest = "Nothing new starts until you resume."
+        guard let facts, let at = facts.at else { return rest }
+        let when = Calendar.current.isDate(at, inSameDayAs: now) ? "at " + PlaceTime.clock(at) : PlaceTime.spoken(at)
+        var what: [String] = []
+        if let tasks = facts.tasks, tasks > 0 { what.append(PlaceCount.words(tasks) + (tasks == 1 ? " task" : " tasks")) }
+        if let questions = facts.questions, questions > 0 {
+            what.append(questions == 1 ? "the question waiting for you" : "the \(PlaceCount.words(questions)) questions waiting for you")
+        }
+        let stopped = what.isEmpty ? "" : ": " + what.joined(separator: " and ")
+        return "You stopped everything \(when)\(stopped). " + rest
+    }
+}
+
 /// One request at work, as the Running shelf shows it.
 struct RunningRequest: Identifiable, Equatable {
     struct Steps: Equatable {
@@ -51,6 +87,8 @@ struct TodayFacts {
     var cameBack: [TaskHistoryRow] = []
     var next: PlannedNext?
     var stopped = false
+    /// When he stopped everything and what that stopped, when FERB says (WN-G9).
+    var stopFacts: StopFacts?
     var stopping = false
     /// When FERB last answered the list, said while it isn't answering.
     var asOf: Date?
@@ -76,9 +114,9 @@ struct TodayFacts {
     /// the reminders and schedules, and whether FERB is stopped.
     static func make(tasks: [TaskHistoryRow], live: [String: (status: String, line: String)] = [:],
                      questions: [DaemonApproval] = [], reminders: [ReminderRow] = [], schedules: [ScheduleRow] = [],
-                     stopped: Bool = false, phase: Phase = .live, asOf: Date? = nil, now: Date = Date(),
+                     stopped: Bool = false, stopFacts: StopFacts? = nil, phase: Phase = .live, asOf: Date? = nil, now: Date = Date(),
                      calendar: Calendar = .current) -> TodayFacts {
-        var facts = TodayFacts(phase: phase, now: now, questions: questions, stopped: stopped, asOf: asOf)
+        var facts = TodayFacts(phase: phase, now: now, questions: questions, stopped: stopped, stopFacts: stopFacts, asOf: asOf)
         // a request waiting for the owner's answer is on the Needs you shelf, not again under Running
         let asking = Set(questions.compactMap(\.taskID))
         facts.running = tasks.filter { PlaceRequest.isOngoing($0) && !asking.contains($0.id) }.map { row in
@@ -181,7 +219,7 @@ struct TodayBoard: View {
         if shown.stopped {
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text("FERB is stopped").ink(.strong)
-                Text("Tasks are blocked until you resume FERB.").ink(.note, .dim).fixedSize(horizontal: false, vertical: true)
+                Text(StopFacts.sentence(shown.stopFacts)).ink(.note, .dim).fixedSize(horizontal: false, vertical: true)
             }
             .card(.paused, padding: Space.m + 2)
             .transition(.arrive)
@@ -299,7 +337,7 @@ struct TodayBoard: View {
             VStack(alignment: .leading, spacing: Space.s) {
                 ghost("Needs you", "A question FERB has for you, answered right here with the same buttons the notch would show.")
                 ghost("Running", "What FERB is doing now: its name, how far it is, and the page it’s looking at.")
-                ghost("Came back today", "What FERB finished today, and what came of it.")
+                ghost("Came back today", "What FERB finished: a booking as a booking, a sent email as a letter, a payment as its amount.")
             }
             if let next = shown.next { laterLine(next) }
         }
@@ -351,6 +389,7 @@ struct TodayBoard: View {
                 HStack(spacing: Space.s) {
                     ForEach(0..<2, id: \.self) { _ in
                         HStack(spacing: Space.m) {
+                            Skeleton(width: 40, height: 40, radius: Radius.inner)
                             SkeletonRow(title: 130, line: 180)
                             Spacer(minLength: 0)
                         }
@@ -437,8 +476,6 @@ struct TodayQuestion: View {
     /// One line above the answers, as its role says.
     @ViewBuilder private func draw(_ line: QuestionLine) -> some View {
         switch line.role {
-        case .context:
-            Text(line.text).ink(.caption, .dim).lineLimit(2).help("Task " + (approval.taskID ?? ""))
         case .fromTask:
             Tag("from the task")
         case .question:
@@ -466,8 +503,10 @@ struct TodayQuestion: View {
                 EvidenceFold(approval.evidence, open: evidenceOpen)
             }
             .buttonStyle(.plain)
-        case .header, .basis, .option, .note, .field, .decline, .send:
-            EmptyView()                                  // the head, the info icon, the answers and the box
+        case .header, .basis, .option, .note, .field, .decline, .send, .context:
+            // the head, the info icon, the answers and the box; the lab's composer on Today draws no task line
+            // (re.window.today's AskComposer, APP-1192)
+            EmptyView()
         }
     }
 
@@ -550,9 +589,14 @@ struct TodayQuestion: View {
                 Button(sending ? "Sending…" : sendWords, action: send)
                     .buttonStyle(.ferb(.primary, compact: true))
                     .disabled(typed.isEmpty || sending)
+            } else if typed.isEmpty {
+                // re.window.today (AskComposer): an empty box offers the microphone, the notch's own dictation into
+                // the composer this question is docked on; the arrow comes once something is typed
+                IconButton("mic", label: "Hold right Command and Option to talk", action: notch.startDictation)
+                    .disabled(sending)
             } else {
-                IconButton("arrow.up", label: sendWords, filled: true, tint: typed.isEmpty ? nil : Tone.text, action: send)
-                    .disabled(typed.isEmpty || sending)
+                IconButton("arrow.up", label: sendWords, filled: true, tint: Tone.text, action: send)
+                    .disabled(sending)
             }
         }
         .padding(.leading, Space.m)
@@ -601,10 +645,10 @@ struct RunningRequestRow: View {
             .buttonStyle(SinkOnly())
             .pointingHand()
             .accessibilityLabel(request.title + ", " + request.line)
-            if let steps = request.steps, steps.total > 1 {
+            if let steps = request.steps, steps.total > 0 {
                 HStack(spacing: Space.s) {
                     StepTrack(track(steps)).frame(width: CGFloat(min(steps.total, 8)) * 14)
-                    Text(ChecklistSummary.count(done: steps.done, total: steps.total)).ink(.caption, .dim).monospacedDigit()
+                    Text(PlaceRequest.onStep(done: steps.done, total: steps.total)).ink(.caption, .dim).monospacedDigit()
                 }
             }
             Button("Stop") {

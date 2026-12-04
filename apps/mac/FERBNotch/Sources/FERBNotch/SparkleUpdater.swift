@@ -82,7 +82,8 @@ final class SparkleUpdater: NSObject, UpdaterDriving, SPUUpdaterDelegate, SPUSta
     nonisolated func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
         let version = item.displayVersionString
         let major = item.isMajorUpgrade
-        MainActor.assumeIsolated { coordinator?.found(version: version, asksFirst: major) }
+        let changes = UpdatePlan.changes(item.itemDescription)       // what changed, for after the update (AV-G7)
+        MainActor.assumeIsolated { coordinator?.found(version: version, asksFirst: major, changes: changes) }
     }
 
     nonisolated func updaterDidNotFindUpdate(_ updater: SPUUpdater) {

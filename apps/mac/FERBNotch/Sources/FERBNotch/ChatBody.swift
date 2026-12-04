@@ -170,13 +170,24 @@ struct ChatBodyView: View {
                 VStack(spacing: 0) {
                     if model.showsTranscript { TranscriptFootControl(foot: foot) }
                     // the toast keeps its place laid out while hidden (it fades and slides); only a shown one lifts
-                    // the control and takes room
-                    AlertToastView(model: model)
-                        .frame(height: model.alerts.isEmpty ? 0 : nil, alignment: .bottom)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { toastHeight = $0 }
+                    // the control and takes room, as does what changed after an update (cards.update)
+                    VStack(spacing: 0) {
+                        if let note = model.updateNote {
+                            UpdateNoteView(note: note) { model.updateNote = nil }
+                                .padding(.horizontal, 2).padding(.bottom, 6)
+                                .transition(.asymmetric(
+                                    insertion: .modifier(active: Arrives(shown: false, rise: 14),
+                                                         identity: Arrives(shown: true)),
+                                    removal: .opacity.combined(with: .offset(y: 8))))
+                        }
+                        AlertToastView(model: model)
+                            .frame(height: model.alerts.isEmpty ? 0 : nil, alignment: .bottom)
+                    }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { toastHeight = $0 }
                 }
-                .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.4, bounce: 0.15),
-                           value: model.alerts.isEmpty)
+                // the chat makes room for it with the list's own spring (cards.toast)
+                .animation(Motion.move, value: model.alerts.isEmpty)
+                .animation(model.updateNote == nil ? Motion.exit : Motion.move, value: model.updateNote)
             }
             if model.promptError == NotchModel.receiveFailed {
                 // a dropped file FERB couldn't get: said in red where it happened, with the way out (notch.chat.composer
@@ -293,9 +304,14 @@ struct ChatBodyView: View {
     /// in it; the microphone is filled ivory and finishes the dictation. A click on the words goes back to typing.
     private var dictatingField: some View {
         HStack(alignment: .center, spacing: Space.s) {
-            // finishing: the words, then a spinner after them (notch.chat.composer, "Finishing")
+            // finishing: the words, then a spinner after them (notch.chat.composer, "Finishing"); until the
+            // microphone's first sound, that it is getting ready (notch.chat.composer, Mic getting ready)
             HStack(spacing: Space.s) {
-                HeardText(words: model.heardWords, lines: 1)
+                if !model.voiceReady && model.heardWords.isEmpty {
+                    LiveLine("Getting the microphone ready", tone: .faint)
+                } else {
+                    HeardText(words: model.heardWords, lines: 1)
+                }
                 if model.voiceFinishing { Spinner(size: 9, color: Tone.textDim).transition(.opacity) }
             }
             .padding(.leading, Space.s)
@@ -375,29 +391,61 @@ struct ChatBodyView: View {
     }
 
     /// The listening panel (cards.voice, voice.notch; VOICE.md): the voice as Silk across the panel, drawn from the
-    /// microphone and still in silence; the words so far under it, the newest white (a long dictation drops its start,
-    /// never its end); Type instead, and Done, which becomes its own progress while the last words are written.
+    /// microphone and still in silence; "Getting the microphone ready" until its first sound; the words so far under it,
+    /// the newest white (a long dictation drops its start, never its end); the held keys as keys; Type instead, and Done,
+    /// which becomes its own progress while the last words are written. If listening couldn't go on, the panel says why
+    /// in red with the way on.
     private var listening: some View {
         VStack(alignment: .leading, spacing: Space.m) {
-            ListeningSilk(listening: model.voiceSignal, height: 46)
-                .padding(.horizontal, 34)
-                .opacity(model.voiceFinishing ? 0.5 : 1)
-                .animation(Motion.quick, value: model.voiceFinishing)
-            HeardText(words: model.heardWords)
-            HStack(spacing: Space.s) {
-                if model.voiceIsHeld {
-                    Text("Release ⌘⌥ to finish").ink(.caption, .dim)
+            if let problem = model.voiceProblem {
+                VStack(alignment: .leading, spacing: Space.s) {
+                    Text(problem.text).ink(.body, color: Lamp.redSoft).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: Space.s) {
+                        if problem.opensSettings {
+                            Button("Open Settings") {
+                                if let url = problem.settingsAddress { NSWorkspace.shared.open(url) }
+                            }
+                            .buttonStyle(.ferb(.primary, compact: true))
+                        } else {
+                            Button("Try again") { model.retryVoice() }.buttonStyle(.ferb(.primary, compact: true))
+                        }
+                        Button { model.edit() } label: { Label("Type instead", systemImage: "keyboard") }
+                            .buttonStyle(.ferb(.quiet, compact: true))
+                    }
                 }
-                Spacer(minLength: 0)
-                Button { model.edit() } label: { Label("Type instead", systemImage: "keyboard") }
-                    .buttonStyle(.ferb(.quiet, compact: true))
-                    .opacity(model.voiceFinishing ? 0.4 : 1)
-                ActionButton("Done", phase: model.voiceFinishing ? .working("Finishing") : .idle, rank: .primary,
-                             compact: true, action: model.finishVoice)
-                    .accessibilityLabel("Finish dictation")
+                .transition(.arrive)
+            } else {
+                ListeningSilk(listening: model.voiceSignal, height: 46)
+                    .padding(.horizontal, 34)
+                    .opacity(!model.voiceReady ? 0.4 : model.voiceFinishing ? 0.5 : 1)
+                    .animation(Motion.quick, value: model.voiceFinishing)
+                    .animation(Motion.quick, value: model.voiceReady)
+                if model.voiceReady {
+                    HeardText(words: model.heardWords)
+                } else {
+                    LiveLine("Getting the microphone ready", tone: .dim)
+                        .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
+                }
+                HStack(spacing: Space.s) {
+                    if model.voiceIsHeld {
+                        HStack(spacing: Space.xs) {
+                            Text("Release").ink(.caption, .faint)
+                            Keycap("⌘"); Keycap("⌥")
+                            Text("to finish").ink(.caption, .faint)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Button { model.edit() } label: { Label("Type instead", systemImage: "keyboard") }
+                        .buttonStyle(.ferb(.quiet, compact: true))
+                        .opacity(model.voiceFinishing ? 0.4 : 1)
+                    ActionButton("Done", phase: model.voiceFinishing ? .working("Finishing") : .idle, rank: .primary,
+                                 compact: true, action: model.finishVoice)
+                        .accessibilityLabel("Finish dictation")
+                }
             }
         }
         .padding(.vertical, Space.xs)
+        .animation(Motion.move, value: model.voiceProblem)
     }
 
     private var sources: some View {
@@ -454,36 +502,31 @@ struct WorkRowView: View {
     }
 }
 
-/// FERB's alerts as a toast over the chat's foot (APP-1105, APP-1109; the kit's AlertToast): the newest one rises in,
-/// the amber lamp, its words, "N alerts" and × on its first line; it leaves by itself after six seconds in front of the
-/// owner (put away on every device) unless it needs him, and waits while the pointer is on it or the stack is open.
-/// "N alerts" opens the stack: every waiting alert, each with its own ×; clicking it again closes it.
+/// FERB's alerts as a toast over the chat's foot (APP-1105, APP-1152; cards.toast): the newest one rises in with the
+/// kit's arrival and leaves faster than it came; its lamp says the kind (cards.toast.kinds), then its words, "N alerts"
+/// and × on its first line. It leaves by itself after six seconds in front of the owner (put away on every device)
+/// unless it needs him, and waits while the pointer is on it or the stack is open. "N alerts" opens the stack: the
+/// newest on top, the older ones under it between hairlines, the count reading "Fewer" (APP-1192).
 struct AlertToastView: View {
     @ObservedObject var model: NotchModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
     var body: some View {
         let alerts = model.alerts
-        VStack(alignment: .leading, spacing: Space.s) {
-            if model.alertsExpanded {
-                ForEach(alerts.dropLast()) { alert in row(alert, count: nil) }
-            }
-            if let newest = OwnerAlerts.toast(alerts) {
-                row(newest, count: alerts.count > 1 ? alerts.count : nil)
+        ZStack(alignment: .bottom) {
+            if !alerts.isEmpty {
+                stack(alerts)
+                    .transition(.asymmetric(
+                        insertion: .modifier(active: Arrives(shown: false, rise: 14), identity: Arrives(shown: true)),
+                        removal: .opacity.combined(with: .offset(y: 8))))
             }
         }
-        .padding(.leading, Space.m).padding(.trailing, 6).padding(.vertical, Space.s)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Tone.floating, in: Radius.shape(Radius.surface))
-        .shadow(color: .black.opacity(0.4), radius: 14, y: 6)
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, 2).padding(.bottom, 6)
         .ferbHover(label: "toast") { hovering = $0 }
-        .opacity(alerts.isEmpty ? 0 : 1)
-        .offset(y: alerts.isEmpty ? (reduceMotion ? 0 : 14) : 0)
         .allowsHitTesting(!alerts.isEmpty)
-        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.4, bounce: 0.15), value: alerts)
-        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.35, bounce: 0), value: model.alertsExpanded)
+        // it rises with the kit's move and leaves faster than it came
+        .animation(alerts.isEmpty ? Motion.exit : Motion.move, value: alerts.isEmpty)
         .task(id: lapseKey) {
             guard let id = OwnerAlerts.toast(alerts)?.id, model.bodyVisible, !model.alertsExpanded, !hovering else { return }
             do { try await Task.sleep(for: .seconds(OwnerAlerts.toastSeconds)) } catch { return }
@@ -495,57 +538,103 @@ struct AlertToastView: View {
         "\(OwnerAlerts.toast(model.alerts)?.id ?? "")|\(model.bodyVisible)|\(model.alertsExpanded)|\(hovering)"
     }
 
-    /// One alert: the lamp, its words, then (on the newest, with more waiting) the count, and ×, on its first line.
-    private func row(_ alert: OwnerAlert, count: Int?) -> some View {
-        HStack(alignment: .center, spacing: Space.s) {
-            // amber for a warning; FERB's own news about itself (an update, FERB.app's "update-" family by its id)
-            // carries the owner's blue (cards.update)
-            LampDot(alert.id.hasPrefix("update-") && !alert.id.hasPrefix("update-ask-") ? Lamp.blue : Lamp.amber,
-                    size: 7, glow: true)
-            VStack(alignment: .leading, spacing: 3) {
+    private func stack(_ alerts: [OwnerAlert]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if model.alertsExpanded {
+                let newestFirst = Array(alerts.reversed())
+                ForEach(Array(newestFirst.enumerated()), id: \.element.id) { index, alert in
+                    if index > 0 { Hairline().padding(.leading, Space.xl) }
+                    row(alert, lines: 4, top: index == 0, count: alerts.count)
+                        .transition(.arrive)
+                }
+            } else if let newest = OwnerAlerts.toast(alerts) {
+                row(newest, lines: 3, top: true, count: alerts.count)
+            }
+        }
+        .padding(.vertical, Space.xxs)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Tone.floating, in: Radius.shape(Radius.surface))
+        .shadow(color: .black.opacity(0.4), radius: 14, y: 6)
+        .animation(Motion.move, value: model.alertsExpanded)
+        .animation(Motion.move, value: alerts)
+    }
+
+    private static func lamp(_ alert: OwnerAlert) -> Color {
+        switch OwnerAlerts.kind(alert) {
+        case .warning: return Lamp.amber
+        case .news: return Lamp.blue
+        case .couldnt: return Lamp.red
+        }
+    }
+
+    private func hasButton(_ alert: OwnerAlert) -> Bool {
+        alert.card?.page == "phone" || model.alertFixes[alert.id] != nil
+    }
+
+    /// One alert: the lamp, its words (a button under them when it has one), then on the top row the count (with more
+    /// waiting) and the one ×.
+    private func row(_ alert: OwnerAlert, lines: Int, top: Bool, count: Int) -> some View {
+        let button = hasButton(alert)
+        return HStack(alignment: button ? .top : .center, spacing: Space.s) {
+            LampDot(Self.lamp(alert), size: 7, glow: true)
+                .padding(.top, button ? 6 : 0)
+            VStack(alignment: .leading, spacing: Space.s) {
                 Text(alert.text)
                     .ink(.note)
-                    .lineLimit(model.alertsExpanded ? 4 : 2).truncationMode(.tail)
+                    .lineLimit(lines).truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
                     .help(alert.text).textSelection(.enabled)
+                // the way on sits under the words, so a long alert keeps all of them
                 if alert.card?.page == "phone" {
                     Button(alert.card?.line ?? PhoneWords.openPhoneSettings) { model.onOpenPhone?() }
                         .buttonStyle(.ferb(.regular, compact: true))
                 }
-                if alert.id == XPCCutover.notFERBAlertID, let site = URL(string: AccountSite.base.absoluteString + "/#download") {
-                    // MAC-25 (APP-1165): installing FERB again fixes it: its download, one click away
-                    Button("Download FERB…") { NSWorkspace.shared.open(site) }.buttonStyle(.ferb(.regular, compact: true))
-                }
                 if let fix = model.alertFixes[alert.id] {
-                    // a problem In place found, with In place's own button (owner, 2026-12-04)
+                    // a problem In place found, with In place's own button (APP-1173)
                     Button(fix.label) { fix.run() }.buttonStyle(.ferb(.regular, compact: true))
                 }
-                if alert.id.hasPrefix(UpdatePlan.installFailedID) {
-                    // MAC-12 (APP-1165): the update FERB couldn't install, offered once more
-                    FixButtons(buttons: [FixButton(id: "update", label: FixWords.tryAgain, act: .installUpdate)],
-                               key: "alert|" + alert.id, model: model, fills: false)
-                }
             }
-            Spacer(minLength: Space.xs)
-            if let count {
-                Button { model.alertsExpanded.toggle() } label: {
-                    // the checklist's chevron: right, turning down as the stack opens (cards.toast)
-                    HStack(spacing: 3) {
-                        Text("\(count) alerts")
-                        Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold))
-                            .rotationEffect(.degrees(model.alertsExpanded ? 90 : 0))
-                    }
-                    .font(.system(size: 10, weight: .medium)).monospacedDigit()
-                    .foregroundStyle(Tone.textDim)
-                    .padding(.horizontal, 6).frame(minHeight: 16)
-                    .background(Tone.fill1, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .pointingHand("button")
-                .accessibilityLabel(model.alertsExpanded ? "Show fewer alerts" : "Show all \(count) alerts")
+            .padding(.vertical, button ? 2 : 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if top && count > 1 {
+                AlertCountChip(open: model.alertsExpanded, count: count) { model.alertsExpanded.toggle() }
             }
-            IconButton("xmark", label: "Dismiss", size: 20) { model.dismissAlert(alert.id) }
+            if top {
+                IconButton("xmark", label: "Dismiss", size: 20) { model.dismissAlert(alert.id) }
+            }
         }
-        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        .padding(.leading, Space.m)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
+    }
+}
+
+/// The toast's count: "N alerts" with the checklist's chevron (right, turning down as the stack opens), "Fewer" while
+/// open; it brightens under the pointer with the hand, as every button does (cards.toast).
+private struct AlertCountChip: View {
+    let open: Bool
+    let count: Int
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Space.xs) {
+                Text(open ? "Fewer" : "\(count) alerts").monospacedDigit()
+                Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold))
+                    .rotationEffect(.degrees(open ? 90 : 0))
+            }
+            .font(.system(size: Ink.micro.size, weight: .medium))
+            .foregroundStyle(hovered ? Tone.text : Tone.textDim)
+            .padding(.horizontal, Space.s)
+            .frame(minHeight: 20)
+            .background(hovered ? Tone.fill2 : Tone.fill1, in: Capsule())
+            .contentShape(Capsule())
+            .animation(Motion.hover, value: hovered)
+        }
+        .buttonStyle(.plain)
+        .ferbHover(pointing: true, label: "button") { hovered = $0 }
+        .accessibilityLabel(open ? "Show fewer alerts" : "Show all \(count) alerts")
     }
 }
 
@@ -566,7 +655,8 @@ struct InsomniaLineView: View {
     private var line: some View {
         HStack(spacing: Space.s) {
             // the mode named by its glyph (cards.insomnia, "Line in the notch")
-            Image(systemName: "lock.display").font(.system(size: 10, weight: .medium)).foregroundStyle(Tone.textDim)
+            Image(systemName: "lock.display").font(.system(size: Ink.caption.size, weight: .semibold))
+                .foregroundStyle(Tone.textDim)
             Text(model.insomniaLine).ink(.caption, .dim)
                 .lineLimit(1).truncationMode(.tail)
             Spacer(minLength: Space.xs)
@@ -574,8 +664,10 @@ struct InsomniaLineView: View {
                 Button(InsomniaWords.openLoginItems, action: model.openLoginItemsForInsomnia)
                     .buttonStyle(.ferb(.quiet, compact: true))
             }
-            Button(InsomniaWords.end, action: model.askEndInsomnia).buttonStyle(.ferb(.quiet, compact: true))
+            ActionButton(InsomniaWords.end, phase: model.insomniaEnding ? .working("Ending") : .idle, rank: .quiet,
+                         compact: true, action: model.askEndInsomnia)
         }
+        .padding(.leading, Space.xs)
     }
 }
 
