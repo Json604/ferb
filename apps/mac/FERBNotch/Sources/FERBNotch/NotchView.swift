@@ -99,7 +99,7 @@ struct NotchView: View {
                                     ? "FERB is working. Open activity." : "Open FERB")
             }
         }
-        .animation(reduceMotion ? .easeOut(duration: 0.15) : Motion.panel, value: model.showsDropWellOverChat)
+        .animation(reduceMotion ? Motion.quick : Motion.panel, value: model.showsDropWellOverChat)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .environment(\.selectableTextGeneration, model.textRenderGeneration)
         .foregroundStyle(Palette.ink)

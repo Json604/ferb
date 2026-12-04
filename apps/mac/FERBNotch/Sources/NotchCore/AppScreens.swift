@@ -412,6 +412,35 @@ public enum FerbJSON {
     }
 }
 
+/// ST-G45 (e2 piece 4b): one count line `ferb setup --cleanup --ok` prints while it runs,
+/// `{"step": 2, "table": "decisions", "done": 5000, "total": 48210}`: `step` indexes the preview's `steps`, `total` is
+/// that step's rows counted at the run's start, `done` its rows removed so far. Never shown as words; never the result.
+public struct CleanupProgress: Equatable {
+    public let step: Int
+    public let table: String
+    public let done: Int
+    public let total: Int
+
+    public init(step: Int, table: String = "", done: Int, total: Int) {
+        self.step = step; self.table = table; self.done = done; self.total = total
+    }
+
+    public init?(line: String) {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard trimmed.hasPrefix("{"), let data = trimmed.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let step = (object["step"] as? NSNumber)?.intValue else { return nil }
+        self.init(step: step, table: text(object["table"]), done: number(object["done"]), total: number(object["total"]))
+    }
+
+    /// How far through its steps the run is (a finished step counts whole), for the bar; 0...1.
+    public func fraction(of steps: Int) -> Double {
+        guard steps > 0 else { return 0 }
+        let within = total > 0 ? min(1, Double(done) / Double(total)) : 0
+        return min(1, (Double(step) + within) / Double(steps))
+    }
+}
+
 /// `ferb setup --cleanup`'s preview: what the clean-up removes, and the `ok` digest the owner's OK sends back.
 public struct CleanupPlan: Equatable {
     public struct Step: Equatable, Identifiable {

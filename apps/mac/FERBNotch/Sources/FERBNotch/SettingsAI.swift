@@ -464,7 +464,10 @@ struct ModelEffortRows: View {
     private var modelChoices: [SettingsChoice<String>] {
         var choices: [SettingsChoice<String>] = []
         if role != nil { choices.append(SettingsChoice("", "The provider’s (\(list?.current ?? ""))")) }
-        choices += (list?.options(for: role) ?? (currentModel.isEmpty ? [] : [currentModel])).map { SettingsChoice($0, $0) }
+        // ST-G29: the model FERB runs when none is chosen is marked "Default", as the lab's open menu draws it
+        choices += (list?.options(for: role) ?? (currentModel.isEmpty ? [] : [currentModel])).map {
+            SettingsChoice($0, $0, note: $0 == list?.defaultModel ? "Default" : nil)
+        }
         return choices
     }
 

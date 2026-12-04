@@ -363,18 +363,39 @@ struct RequestSlip: View {
                 SlipLiveLine(turn: turn, live: live, model: model)
             }
         } foot: {
-            if let trail {
+            if let trail, !trail.isEmpty {
                 // re.sites "The trail, opened": each site, what FERB took from it, the one it chose; then Hide the trail
                 VStack(alignment: .leading, spacing: Space.s) {
                     Hairline().padding(.vertical, 2)
+                    // re.thing.trail "Many sites": the first five, then the rest behind one quiet click
+                    let moreKey = ExpansionState.key(turn: turn.id, item: "trail-more")
+                    let shown = trail.count > 5 && !model.expandedText.isOpen(moreKey) ? Array(trail.prefix(5)) : trail
                     VStack(spacing: 0) {
-                        ForEach(Array(trail.enumerated()), id: \.offset) { _, site in
-                            TrailRow(site.site, took: site.line, chosen: site.chosen)
+                        ForEach(Array(shown.enumerated()), id: \.offset) { _, site in
+                            let key = ExpansionState.key(turn: turn.id, item: "trail-site-" + site.site)
+                            // RS-G47: the site where a call failed starts open; a click turns any site's steps
+                            TrailSiteView(site: site, open: site.stoppedHere != model.expandedText.isOpen(key)) {
+                                model.toggleExpanded(key, target: TranscriptTarget.answer(turn: turn.id))
+                            }
                         }
                     }
-                    HStack {
-                        Spacer()
-                        Button("Hide the trail") { model.toggleTrail(turn) }.buttonStyle(.ferb(.quiet, compact: true))
+                    if shown.count < trail.count {
+                        HStack {
+                            let more = trail.count - shown.count
+                            Button(more == 1 ? "1 more site" : "\(more) more sites") {
+                                model.toggleExpanded(moreKey, target: TranscriptTarget.answer(turn: turn.id))
+                            }
+                            .buttonStyle(.ferb(.quiet, compact: true)).padding(.leading, -Space.s)
+                            Spacer()
+                        }
+                    }
+                    // the foot stays: the trail's sites by their icons and count, "Hide the trail ⌄" at the right
+                    let footSites = trail.map(\.site)
+                    SlipFoot(steps: ("Hide the trail", true, { model.toggleTrail(turn) })) {
+                        SlipSites(sites: footSites, title: model.slipSiteTitle(turn, footSites[0]), model: model,
+                                  openTrail: { model.toggleTrail(turn) })
+                    } trailing: {
+                        EmptyView()
                     }
                 }
             } else {
@@ -578,5 +599,52 @@ struct SlipSaid: View {
         (Text(saidAs.map { $0 + " " } ?? "").foregroundColor(Tone.textFaint) + Text("“\(said)”").foregroundColor(Lamp.blue))
             .font(Ink.note.font).fixedSize(horizontal: false, vertical: true)
             .transition(.arrive)
+    }
+}
+
+/// One site of the opened trail (the lab's TrailSite, re.thing.trail): its row (icon, name, what FERB took, Chosen)
+/// and, when it opens, the steps FERB's record of its calls there gives (RS-G46), a failed one in the site's own words
+/// in red (RS-G47). A site with no recorded steps is the row alone.
+struct TrailSiteView: View {
+    let site: TrailSite
+    let open: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: Space.s) {
+                TrailRow(site.site, took: site.line, chosen: site.chosen)
+                if !site.steps.isEmpty {
+                    Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(Tone.textFaint)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                        .frame(width: 10)
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { if !site.steps.isEmpty { toggle() } }
+            if open && !site.steps.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(site.steps.enumerated()), id: \.offset) { _, step in
+                        let state = RequestPlacePage.mark(step.state)
+                        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                            StepGlyph(state, size: 10).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1.5 }
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(step.title).ink(.caption, state == .failed ? .primary : .dim)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if let line = step.line {
+                                    Text(line).ink(.caption, color: state == .failed ? Lamp.redSoft : Tone.textFaint)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.leading, 22)
+                .padding(.top, 2)
+                .padding(.bottom, Space.s)
+                .transition(.arrive)
+            }
+        }
+        .animation(Motion.move, value: open)
     }
 }

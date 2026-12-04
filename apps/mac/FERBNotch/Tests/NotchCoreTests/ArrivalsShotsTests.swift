@@ -172,7 +172,11 @@ final class ArrivalsShotsTests: XCTestCase {
         let model = model("timer")
         try piece(ResultCardView(card: timerCard("Tea", endsIn: 41, id: "t1"), turnID: UUID(), model: model), "cards.timer--running")
         try piece(ResultCardView(card: timerCard("Tea", endsIn: 600, id: "t2"), turnID: UUID(), model: model), "cards.timer--set")
-        model.timerRecords["t3"] = TimerRecord(state: .cancelled, cancelledAt: Date().addingTimeInterval(-120))
+        // AV-G13: the time comes from FERB's `timer.changed` (DMN-626), in the engine's own shape
+        let cancelled = Date().addingTimeInterval(-120)
+        model.receiveTimerChange(["timer_id": "t3", "kind": "timer", "state": "cancelled",
+                                  "cancelled_at": ISO8601DateFormatter().string(from: cancelled)])
+        XCTAssertEqual(model.timerRecords["t3"]?.cancelledAt?.timeIntervalSince1970 ?? 0, cancelled.timeIntervalSince1970, accuracy: 1)
         try piece(ResultCardView(card: timerCard("Tea", endsIn: 300, id: "t3"), turnID: UUID(), model: model), "cards.timer--cancelled")
         model.timerRecords["t4"] = TimerRecord(state: .fired)
         try piece(ResultCardView(card: timerCard("Tea", endsIn: -2, id: "t4"), turnID: UUID(), model: model), "cards.timer--done")

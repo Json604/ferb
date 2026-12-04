@@ -228,7 +228,11 @@ final class RequestLabShotsTests: XCTestCase {
             ["site": "cityeats.example", "took": "Three had a table for four at 8"],
             ["site": "reviews.example", "took": "Lantern Kitchen was rated best for groups"],
             ["site": "lanternkitchen.example", "title": "Book a table · Lantern Kitchen", "took": "Booked here, under your name",
-             "chosen": true]]]]]
+             "chosen": true, "steps": [
+                ["title": "Opened a page", "state": "done", "line": "Book a table · Lantern Kitchen"],
+                ["title": "Filled in a form", "state": "done"],
+                ["title": "Submitted it", "state": "done", "line": "You approved this", "approved": true],
+                ["title": "Read the page", "state": "done"]]]]]]]
         let trail = model("trail", rpc: rpc)
         var archive = ConversationArchive()
         let turn = task(&archive, Self.table, task: "T1", name: "A table for Thursday", checklist: Self.tableSteps)
@@ -239,6 +243,50 @@ final class RequestLabShotsTests: XCTestCase {
         trail.toggleTrail(archive.turns[index(archive, turn)])
         settle()
         try open(trail, "re.sites--the-trail,-opened")
+        try open(trail, "re.thing.trail--opened")
+        // RS-G46: one site opened to the steps FERB's record of its calls there gives
+        trail.toggleExpanded(ExpansionState.key(turn: turn, item: "trail-site-lanternkitchen.example"), target: "")
+        settle()
+        try open(trail, "re.thing.trail--one-site-opened")
+
+        // RS-G47: a failed request's trail ends on the call that failed, in the site's own words, opened by itself
+        let stoppedRPC = ScriptedRPC()
+        stoppedRPC.replies["tasks.list"] = ["tasks": [["task_id": "T4", "trail_sites": [
+            ["site": "tablemap.example", "took": "Lantern Kitchen was closest, six minutes’ walk"],
+            ["site": "lanternkitchen.example", "title": "Book a table · Lantern Kitchen", "steps": [
+                ["title": "Opened a page", "state": "done", "line": "Book a table · Lantern Kitchen"],
+                ["title": "Filled in a form", "state": "done"],
+                ["title": "Read the page", "state": "failed", "line": "No tables available at this time. Try 9:15 PM."]]]]]]]
+        let stopped = model("stopped", rpc: stoppedRPC)
+        var failed = ConversationArchive()
+        let lost = task(&failed, "Book Lantern Kitchen for Thursday at 8.", task: "T4", name: "A table for Thursday",
+                        checklist: ["Find the place", "Book the table"])
+        failed.finish(id: lost, answer: "Lantern Kitchen is full at 8 on Thursday. It has a table at 9:15, or at 8 on Friday.",
+                      status: "failed", artifacts: [])
+        stopped.savedConversation = failed
+        stopped.toggleTrail(failed.turns[index(failed, lost)])
+        settle()
+        try open(stopped, "re.thing.trail--where-it-stopped")
+
+        // re.thing.trail "Many sites": the first five, then "4 more sites"
+        let manyRPC = ScriptedRPC()
+        manyRPC.replies["tasks.list"] = ["tasks": [["task_id": "T5", "trail_sites": [
+            ["site": "arcdesk.example", "took": "Price, height range, two motors, 10-year cover", "chosen": true],
+            ["site": "risertwo.example", "took": "Price, height range, one motor, 5-year cover"],
+            ["site": "oakline.example", "took": "Price, height range, two motors, 15-year cover"],
+            ["site": "reviews.example", "took": "Noise: the Riser Two hums at full height"],
+            ["site": "deskforum.example", "took": "Owners of the Arc Desk report no wobble at standing height"],
+            ["site": "shopcompare.example"], ["site": "maps.example"], ["site": "videos.example"],
+            ["site": "officelife.example"]]]]]
+        let many = model("many", rpc: manyRPC)
+        var desks = ConversationArchive()
+        let compared = task(&desks, "Compare three standing desks under $650 for me.", task: "T5",
+                            name: "Three standing desks", checklist: ["Find desks", "Compare them"])
+        desks.finish(id: compared, answer: "Arc Desk is the pick of the three.", status: "done", artifacts: [])
+        many.savedConversation = desks
+        many.toggleTrail(desks.turns[index(desks, compared)])
+        settle()
+        try open(many, "re.thing.trail--many-sites")
 
         let answer = model("in-an-answer")
         var asked = ConversationArchive()

@@ -81,10 +81,9 @@ extension NotchModel {
         timerRecords[id] = TimerRecord(state: .cancelled, repeatedBy: before?.repeatedBy, cancelledAt: Date())
         Task {
             do {
-                let reply = try await rpc.call("reminders.cancel", params: ["id": id])
-                var change: [String: Any] = ["timer_id": id, "kind": "timer", "state": TimerRecord.State.cancelled.rawValue]
-                if let at = reply["cancelled_at"] { change["cancelled_at"] = at }
-                receiveTimerChange(change)
+                _ = try await rpc.call("reminders.cancel", params: ["id": id])
+                // the reply carries no time: the app's own until `timer.changed` brings FERB's `cancelled_at` (DMN-626)
+                receiveTimerChange(["timer_id": id, "kind": "timer", "state": TimerRecord.State.cancelled.rawValue])
             } catch {
                 NSLog("FERB timer: reminders.cancel failed: %@", String(describing: error))   // the reason to the log only
                 if timerRecords[id]?.state == .cancelled { timerRecords[id] = before }
