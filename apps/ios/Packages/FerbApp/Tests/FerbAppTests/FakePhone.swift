@@ -437,6 +437,19 @@ final class FakePhone: PhoneApi {
         signed.append(sig)
         return undoRefused ? .failed(.Refused(detail: "gone", linkCode: nil)) : .ok(())
     }
+    func editMemory(id: String, content: String, signer: Signer) async -> Outcome<Void> {
+        calls.append("editMemory:\(id):\(content)")
+        guard let sig = signer.sign(payload: "memory.edit") else { return .failed(.NotSigned(detail: "Nothing was sent.", linkCode: nil)) }
+        signed.append(sig)
+        return .ok(())
+    }
+    func forgetMemory(id: String, confirm: Bool, signer: Signer) async -> Outcome<MemoryForget> {
+        calls.append("forgetMemory:\(id):\(confirm)")
+        guard let sig = signer.sign(payload: "memory.forget") else { return .failed(.NotSigned(detail: "Nothing was sent.", linkCode: nil)) }
+        signed.append(sig)
+        return .ok(MemoryForget(confirmed: confirm, willDelete: ["Keep morning briefs short, with decisions first.", "Where FERB learned it"],
+                                keeps: "the chat it came from"))
+    }
     var requests: [String: RequestPage] = [:]
     func request(taskId: String, trail: Bool) async -> Outcome<RequestPage> {
         calls.append("request")

@@ -1060,6 +1060,8 @@ pub struct TreeState {
     pub input_notes: Vec<Value>,
     pub conversation_proposals: Vec<Value>,
     pub part_updates: Vec<Value>,
+    /// ORCH-822: the `things` of this member's last done report.
+    pub things: Vec<Value>,
     pub answer_settled: bool,
     pub answer_unmarked: String,
     pub watch: bool,

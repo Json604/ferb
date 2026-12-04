@@ -101,7 +101,7 @@ final class ChatModelTests: XCTestCase {
             rows.enumerated().compactMap { i, r in if case .asking(_, let id, _, _, _) = r { return (id, i) } else { return nil } }
         }
         func tidy(_ rows: [ChatRow]) -> Int {
-            rows.firstIndex { if case .owner(_, let t, _, _) = $0 { return t == "tidy my desktop" } else { return false } }!
+            rows.firstIndex { if case .owner(_, let t, _, _, _) = $0 { return t == "tidy my desktop" } else { return false } }!
         }
         let c = try XCTUnwrap(try Fixtures.conversations().first { $0.scenario == "question_left_open" })
         let card = ChatModel.rows(try FixtureMac.transcript(FixtureMac(c)))

@@ -20725,7 +20725,74 @@ page's picture there, none on the public relay with its words kept).
 
 **Unverified.** No phone app reads these yet; not against a real Mac.
 
-## 2026-12-05 · 380 · A question's hint, a code's length, and the page's refusal as facts (GATE-642)
+## 2026-12-05 · 380 · What only the worker can say becomes cards marked the worker's; a steer's event names its message (APP-1192; ORCH-822, ORCH-823, PRM-406, PRM-407)
+
+Agent `e1`, piece 4 of the redesign lab's engine side (T-1373).
+
+**Why.** The lab's booking, calendar-event, call, refund, comparison and list cards and a picture's caption show
+facts no tool result of FERB's holds: a table booked on a page, an event made in an app, what a call achieved, a
+refund agreed, which option is recommended. Only the worker saw them.
+
+**What.**
+- **The report's `things` (ORCH-822, PRM-406).** `ferb_context::schemas::worker_schema` puts `things` after `gaps` on
+  every worker report: an array of `{kind, title, detail, foot, when, end, who, amount, url, path, items, pick}`
+  (strings, `items` strings; `kind` one of booking, event, call, refund, pick, list, caption). Its description
+  (`THINGS_DESCRIPTION`) is the only instruction: done reports only, only what FERB's records can't show, what the
+  page or app showed and never a guess, times as shown. No runtime Markdown changes. `WorkerReport.things` is in a
+  dump only when there are some (`with_things`), so a Python-recorded report dumps the same.
+- **Kept with the step.** A done report's things are the member's (`TreeState.things`, cleared when an attempt
+  starts) and go into the step's stored output (`plan_steps.output`, the `plan.step` row) only when there are some.
+- **Cards made by code.** `ferb_orchestrator::things::cards` (pure) turns the things of each step that ended done
+  into cards in `card_facts`, after FERB's own: `booking` (`place`, `when`, `detail`, `foot`, `address`, `url`,
+  `site`), `event` of kind `calendar` (`what`, `when`, `end`, `calendar`, `detail`; no id, no undo), `call`
+  (`recipient`, `outcome`, `said`; when FERB's own `send` card of kind call names the same person, that card gains
+  `outcome` and `said` instead), `refund` (`merchant`, `amount`, `detail`, `reason`, `url`), `comparison` (`title`,
+  `pick`, `reason`), `list` (`title`, `items`); a `caption` adds `title` and `detail` to the file card with that
+  path. Each is marked `"by": "worker"`, redacted, on one line and cut (a title 120 characters, a detail 300, a list
+  12 items, 6 things a step), and carries `part` when its step is one part's. A `url` is kept only for a web page on
+  a site the task's recorded browser calls reached; `when` and `end` only when they parse as a date and time (the
+  Mac's zone when the worker wrote none; `card_facts::local_time`). A thing never makes a send or a payment card.
+- **The saved chat** keeps the new card types (`entries.rs` `CARD_TYPES`: booking, call, refund, comparison, list).
+- **`task.steered` (ORCH-823).** The bus event adds `request_id` (the steering turn's) and `said` (the owner's words
+  of that turn FERB took the change from, redacted). The journal row is unchanged.
+
+**A bug of mine fixed (journal 370, ORCH-809).** `task.site` was journaled and published by name but never
+declared on the bus (`ferb_core::bus`): `Bus::publish` refuses an undeclared topic, so in the composed program the
+event reached no client (the per-id row's `sites_so_far` and the trail did work: they read the journal). It is now a
+telemetry topic (a lost one is covered by `sites_so_far`) and named in `waits::NOT_WAITED`. ferb-orchestrator's
+`waits.rs` `every_topic_the_engine_publishes_is_on_the_bus` fails without it; I had not run that test for batch 1.
+
+**Named difference from Python (ENG-17).** The worker's answer schema has one more member. Every comparison with a
+recorded schema goes through `schemas::as_recorded`, which now also takes `things` out (`before_things`); the
+recorded schemas, calls and frames are unchanged. Cost, as a rate, on every worker call of every user: the member
+is 1,620 bytes of schema as the worker receives it (927 of them its description; measured from the code, and held
+to that size by the parity test), about 400 input tokens at four bytes a token, in the cached prefix. No tokenizer
+of a provider was run (no model call in a test), so the token figure is worked out from the bytes, not counted. On
+the answer: `"things": []` on a report with none (about 5 output tokens, estimated), 40 to 150 with one
+(estimated); no new model call. For a light user (10 worker calls a day) about 4,000 cached input tokens a day, for
+a heavy one (300) about 120,000.
+
+**The owner agreed to that cost (PRM-407).** The lead asked him: "Result cards for bookings, events, calls, refunds
+and lists need the worker to declare them. That adds about 400 cached input tokens to every worker call and no new
+model call. Is that all right?" He answered on 2026-12-05: "yeah its ok" (I read both in the lead's session
+record). My first description was 1,178 characters (1,873 bytes for the member, about 470 tokens): more than the
+"about 400" I had told the lead, so I shortened it to fit what he was asked before landing. The question named
+five kinds; `pick` and `caption` ride the same member inside the same bytes (PRM-406, an agent's ruling).
+
+**Tests.** ferb-context `parity.rs` `reports_carry_what_only_the_worker_can_say` (all 64 worker schemas: after
+`gaps`, required, inside Anthropic's and Gemini's limits, absent as recorded); ferb-supervisor `request_trail.rs`
+(each kind's card, the cap, a page on a site never reached, a day alone, a call joining FERB's own card, a caption)
+and `carry_on.rs` (a stand-in worker's done report naming a booking through the real supervisor: the outcome's
+card and the step's stored output; a recorded steer's event). ferb-daemon `b_runtimes.rs` `checks`: the runtime check's recorded worker reply is
+answered as a model given today's schema answers it, with `"things": []` (the named difference beside `gaps` and
+`owner_line`); without it the check's worker line failed on the missing member.
+
+**Unverified.** No real model has been given the schema: what a worker writes in `things`, and how often, shows
+only in a real run or the owner's live check. The phones' card types (ferb-mobile `CARD_TYPES`) don't have the new
+types yet (e3). Not built: a message's subject and first lines, a payment's purpose, a hold's deadline (they would
+be the worker's words on a card that says what FERB did).
+
+## 2026-12-05 · 381 · A question's hint, a code's length, and the page's refusal as facts (GATE-642)
 
 Three more facts on a question for the redesign's cards (APP-1192), all an agent's ruling, all additive and absent
 when FERB has no such fact. They ride `Approval.check`, so `card_parts` sends them on `approval.requested` and on

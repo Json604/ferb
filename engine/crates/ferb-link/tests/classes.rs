@@ -55,9 +55,9 @@ fn the_link_s_classes_are_the_engine_s_table() {
     );
 }
 
-/// ORCH-807, ORCH-822: on the public relays the one thing taken out of an answer is a picture's bytes (`given.link`'s
+/// ORCH-807, ORCH-824: on the public relays the one thing taken out of an answer is a picture's bytes (`given.link`'s
 /// `picture`, null there); a shown picture's file path and web address are text and cross with the question.
-// decision: ORCH-822
+// decision: ORCH-824
 // decision: ORCH-807
 #[test]
 fn a_shown_picture_s_path_and_address_cross_as_text_and_only_bytes_are_taken_out() {

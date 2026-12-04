@@ -660,6 +660,7 @@ pub fn worker_schema(flags: WorkerFlags) -> Value {
         ("artifacts", strings(None)),
         ("how", string()),
         ("gaps", report_gaps_schema()),
+        ("things", things_schema()),
     ];
     let [inputs, proposals, conversation, watch, loop_, parts] = flags.on();
     if inputs {
@@ -705,6 +706,43 @@ pub fn worker_schema(flags: WorkerFlags) -> Value {
 /// why. `schema_changes::now` adds it to a Python-recorded report schema.
 pub fn report_gaps_schema() -> Value {
     array_of(obj(vec![("condition", string()), ("reason", string())]))
+}
+
+/// ORCH-822 (not Python's): the kinds of thing a worker's report may name (`things`).
+pub const THING_KINDS: [&str; 7] = [
+    "booking", "event", "call", "refund", "pick", "list", "caption",
+];
+
+/// ORCH-822 (not Python's): a report's `things`: its description is the only instruction the worker gets about it;
+/// code turns each into a card for the owner (ferb-orchestrator things.rs).
+pub const THINGS_DESCRIPTION: &str = "Done reports only, and only for what FERB's own records can't show; [] \
+otherwise (most reports). Each once, as the page or app showed it, never a guess. booking (booked or held: title the \
+place, when, detail like \"table for four\", foot the name it is under, who the address); event (a calendar event \
+you made: title, when, end, who the calendar, detail); call (who you called, title the outcome, detail what was \
+said); refund (agreed: title the merchant, amount as shown, detail where and when it arrives, foot the reason); pick \
+(your recommendation from a comparison in your answer: title what was compared, pick its name as your table has it, \
+detail why); list (one the owner asked for: title, items); caption (a picture among artifacts: path, title, detail \
+what it shows). when, end: exactly as shown, written 2026-12-10T20:00, never worked out; url: the confirming page, \
+one you were on. Nothing for a field: \"\" (items []).";
+
+/// ORCH-822 (not Python's): a report's `things`, each every field a string ("" for none) and `items` strings.
+pub fn things_schema() -> Value {
+    let mut schema = array_of(obj(vec![
+        ("kind", s_enum(&THING_KINDS)),
+        ("title", string()),
+        ("detail", string()),
+        ("foot", string()),
+        ("when", string()),
+        ("end", string()),
+        ("who", string()),
+        ("amount", string()),
+        ("url", string()),
+        ("path", string()),
+        ("items", strings(None)),
+        ("pick", string()),
+    ]));
+    schema["description"] = json!(THINGS_DESCRIPTION);
+    schema
 }
 
 /// ORCH-652 (not Python's): a check's `gaps`: each unmet condition's index and why, with `next` accept_with_gaps.
@@ -1399,11 +1437,32 @@ pub fn new_task(answer: &Value) -> Option<&Value> {
 /// HAND-580's task `profiles` ([`before_profiles`]), MEM-454's verify `reading` ([`before_reading`]) and ORCH-761's
 /// wait `event` enum ([`before_wait_events`]). For the tests that compare FERB's schemas with the recorded ones.
 pub fn as_recorded(schema: &Value) -> Value {
-    before_wait_events(&before_reading(&before_uploaded(&before_profiles(
-        &before_gaps(&before_left(&before_unconfirmed_short(&before_owner_line(
-            schema,
+    before_things(&before_wait_events(&before_reading(&before_uploaded(
+        &before_profiles(&before_gaps(&before_left(&before_unconfirmed_short(
+            &before_owner_line(schema),
         )))),
     ))))
+}
+
+/// ORCH-822's deliberate change (ENG-17): a worker report's `things` taken out, as Python built it; any other schema
+/// comes back as it is.
+pub fn before_things(schema: &Value) -> Value {
+    let Some(props) = schema.get("properties").and_then(Value::as_object) else {
+        return schema.clone();
+    };
+    if !(props.contains_key("how") && props.contains_key("status")) || !props.contains_key("things")
+    {
+        return schema.clone();
+    }
+    let mut out = schema.clone();
+    let o = out.as_object_mut().expect("an object");
+    if let Some(Value::Object(p)) = o.get_mut("properties") {
+        p.shift_remove("things");
+    }
+    if let Some(Value::Array(r)) = o.get_mut("required") {
+        r.retain(|v| v != "things");
+    }
+    out
 }
 
 /// ORCH-769's deliberate change (ENG-6): a worker report's and a check's `owner_line` taken out, as Python built them;

@@ -997,3 +997,40 @@ fn the_check_names_what_it_couldnt_confirm() {
     assert!(shape::for_anthropic(&c).is_ok());
     assert!(shape::for_gemini(&c).is_ok());
 }
+
+/// ORCH-822's named difference: every worker report has `things` right after `gaps` (an array whose description is
+/// its only instruction, required as every field is, each thing's fields all required); the recorded schemas
+/// (answer_schemas.json) are FERB's without it.
+///
+/// PRM-407 (the owner's): what it adds to every worker call stays at the cost he agreed to, about 400 input tokens:
+/// 1,620 bytes as the worker receives it (Python's spacing), held here to 1,650 of the compact form.
+// decision: ORCH-822, PRM-406, PRM-407
+#[test]
+fn reports_carry_what_only_the_worker_can_say() {
+    assert!(schemas::things_schema().to_string().len() <= 1650);
+    for bits in 0..64u8 {
+        let w = schemas::worker_schema(WorkerFlags::from_bits(bits));
+        let keys: Vec<&String> = w["properties"].as_object().unwrap().keys().collect();
+        let at = keys.iter().position(|k| *k == "gaps").unwrap();
+        assert_eq!(keys[at + 1], "things");
+        assert!(w["required"].as_array().unwrap().contains(&json!("things")));
+        let things = &w["properties"]["things"];
+        assert_eq!(things["description"], schemas::THINGS_DESCRIPTION);
+        assert_eq!(
+            things["items"]["properties"]["kind"]["enum"],
+            json!(schemas::THING_KINDS)
+        );
+        assert_eq!(
+            things["items"]["required"].as_array().unwrap().len(),
+            things["items"]["properties"].as_object().unwrap().len()
+        );
+        let recorded = schemas::as_recorded(&w);
+        assert!(recorded["properties"].get("things").is_none());
+        assert!(!recorded["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("things")));
+        assert!(shape::for_anthropic(&w).is_ok(), "fits Anthropic's limits");
+        assert!(shape::for_gemini(&w).is_ok());
+    }
+}

@@ -78,7 +78,7 @@ const NO_ANSWER: &str = "No answer was recorded.";
 /// The error frame's default (DaemonConnection.swift:442).
 const NOT_STARTED: &str = "FERB could not start this request.";
 /// ResultCard.types: the typed cards FERB.app draws.
-const CARD_TYPES: [&str; 12] = [
+const CARD_TYPES: [&str; 17] = [
     // ORCH-821: a picture FERB showed (its bytes by `pictures.get`)
     "picture",
     "reminder",
@@ -94,6 +94,12 @@ const CARD_TYPES: [&str; 12] = [
     "moves",
     // ORCH-814: the memories the request had in hand
     "used_memory",
+    // ORCH-822: what only the worker can say (an event it made rides `event`)
+    "booking",
+    "call",
+    "refund",
+    "comparison",
+    "list",
 ];
 /// A checklist step's ends kept once its task ended (StepChecklist.end).
 const ENDS: [&str; 6] = [

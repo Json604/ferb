@@ -144,7 +144,7 @@ public enum WorkModel {
         "done", "failed", "stopped", "cancelled", "interrupted", "done_with_gaps", "done_unverified", "merged",
     ]
 
-    private static func progress(_ t: TurnItem) -> WorkProgress? {
+    static func progress(_ t: TurnItem) -> WorkProgress? {
         if let c = t.card { return WorkProgress(done: Int(c.done), total: Int(c.total)) }
         if let c = t.checklist { return WorkProgress(done: c.ended.count, total: c.steps.count) }
         return nil

@@ -1868,8 +1868,10 @@ impl Inner {
         self.settle_questions(&prior.request_id, &clean_words, supersedes, Some(&tree.id));
         self.deps.daemon.publish(
             "task.steered",
+            // decision: ORCH-823 — and which message steered it, with the owner's words FERB took the change from
             json!({"task_id": tree.id, "revision": revision, "goal": tree_spec.goal,
-                   "name": ferb_orchestrator::names::shown_name(Some(&tree_spec.name), &tree_spec.goal)}),
+                   "name": ferb_orchestrator::names::shown_name(Some(&tree_spec.name), &tree_spec.goal),
+                   "request_id": request_id, "said": self.redact_text(&clean_words)}),
         );
         drop(state);
         if self.live().loop_wakes.contains_key(&tree.id) {
