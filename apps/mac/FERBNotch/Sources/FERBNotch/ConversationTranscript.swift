@@ -851,8 +851,19 @@ struct AnswerView: View {
                 // Nothing left once the cards say their lines (a timer's "Timer set"): no empty bubble
                 let details = turn.displayText != nil && turn.visibleAnswer != turn.answer
                 // what didn't happen (ORCH-789) is under the bubble in the dim ink, not inside it (notch.chat.ferb)
-                let shown = CardLayout.bubble(visibleParts.answer, cards, note: split.note, lines: [])
-                if let shown {
+                // a comparison card draws the answer's table as the comparison; the words keep the rest (APP-1192)
+                let compares = drawn.contains { $0.type == "comparison" }
+                let table = compares ? AnswerTable.first(in: visibleParts.answer) : nil
+                let shown = CardLayout.bubble(table != nil ? AnswerTable.removingFirst(from: visibleParts.answer)
+                                              : visibleParts.answer, cards, note: split.note, lines: [])
+                // a long answer in a request's slip is a document with Read (APP-1192, re.thing.answers, way A)
+                let long = inSlip && !details && turn.status != "failed" && shown.map {
+                    LongAnswer.isLong($0, width: model.bodyWidth - 72, viewport: model.preferredTranscriptHeight)
+                } == true
+                if long, let shown {
+                    LongAnswerThing(answer: LongAnswer(title: turn.taskName ?? turn.taskGoal ?? "FERB’s answer", words: shown,
+                                                       from: turn.sources.count == 1 ? turn.sources[0].lastPathComponent : nil))
+                } else if let shown {
                     FerbBubble(reply: model.bubbleReply(entryID: answerEntry, kind: "answer", owner: false,
                                                         text: turn.visibleAnswer)) {
                         if inSlip && turn.status == "failed" {
@@ -886,8 +897,14 @@ struct AnswerView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                ResultCardsView(cards: drawn, turnID: turn.id, model: model,
-                                keptAtBubble: turn.taskGoal == nil)
+                let cardsView = ResultCardsView(cards: drawn, turnID: turn.id, model: model, keptAtBubble: turn.taskGoal == nil)
+                    .environment(\.answerTable, table).environment(\.requestName, turn.taskName)
+                if inSlip && turn.status == "failed" && (CardLayout.below(drawn).count + CardLayout.files(drawn).count) > 0 {
+                    // what was already done when it couldn't finish stays as things, under a hairline (re.thing.failed)
+                    AlreadyDone { cardsView }
+                } else {
+                    cardsView
+                }
                 if !displayedSites.isEmpty && CardLayout.links(cards).isEmpty && !inSlip {  // a turn from before link cards
                     VisitedSitesView(sites: VisitedSites(displayedSites), model: model)
                 }
@@ -921,8 +938,14 @@ struct AnswerView: View {
         // APP-1165: the fix beside the answer, whatever its status; an answer saved before fixes keeps its offer of
         // another service (ORCH-315), drawn by the same row
         if let fix = turn.shownFix { FixRow(fix: fix, turn: turn, model: model) }
-        ForEach(turn.artifacts.filter { !cardFiles.contains($0.path) }, id: \.self) { url in   // not drawn as a chip
-            ArtifactRow(url: url, model: model)
+        // files without a card (APP-1192, re.thing.files): one look for a file, in a slip the thing, else the answer's file
+        let files = turn.artifacts.filter { !cardFiles.contains($0.path) }
+        if inSlip && files.count > 1 {
+            FilesThing(urls: files, model: model)
+        } else {
+            ForEach(files, id: \.self) { url in
+                if inSlip { FileThing(url: url, model: model) } else { AnswerFile(url: url, model: model) }
+            }
         }
     }
 }
