@@ -86,15 +86,17 @@ pub struct LiveTurn {
     /// What the task is doing now (FERB.app's `TaskItem.currentLine`, APP-890, APP-893): the newest step line of any
     /// of its steps, a step's summary, or "Checking the result".
     pub current: Option<LiveLine>,
-    /// PHN-873: the sites the request reached so far, in the order the Mac said them (`task.site`, ORCH-809).
-    #[serde(skip_serializing)]
-    pub sites: Vec<String>,
 }
 
 /// The live frames' state for one conversation.
 #[derive(Debug, Clone, Default)]
 pub struct LiveState {
     turns: BTreeMap<String, LiveTurn>,
+    /// PHN-884: the sites each task reached (`task.site`, by the root task's id): the Mac's watch sends that event
+    /// from the bus with no request id (chat_log.rs `feed`: `request_id` is a stream frame's only), so it is kept by
+    /// its task and drawn on the turn that runs it. Kept across a watch's restart: a site reached stays reached, and
+    /// the Mac does not tell it again.
+    task_sites: BTreeMap<String, Vec<String>>,
 }
 
 fn frame_time(f: &serde_json::Map<String, Value>) -> Option<String> {
@@ -131,6 +133,23 @@ impl LiveState {
         let Some(f) = frame.as_object() else {
             return false;
         };
+        // decision: PHN-884 — a site the task reached, by its task (the bus's event names no request)
+        if s(f, "type").as_deref() == Some("event") && s(f, "topic").as_deref() == Some("task.site")
+        {
+            let data = f.get("data").and_then(Value::as_object);
+            let (Some(task), Some(host)) = (
+                data.and_then(|d| words(d, "task_id")),
+                data.and_then(|d| words(d, "host")),
+            ) else {
+                return false;
+            };
+            let sites = self.task_sites.entry(task).or_default();
+            if sites.contains(&host) {
+                return false;
+            }
+            sites.push(host);
+            return true;
+        }
         let Some(request) = request_id
             .map(str::to_string)
             .or_else(|| words(f, "request_id"))
@@ -233,16 +252,6 @@ impl LiveState {
                     },
                 );
             }
-            // PHN-873: a site the request reached (ORCH-809), each once
-            Some("event") if s(f, "topic").as_deref() == Some("task.site") => {
-                let host = f
-                    .get("data")
-                    .and_then(Value::as_object)
-                    .and_then(|d| words(d, "host"));
-                if let Some(host) = host.filter(|h| !t.sites.contains(h)) {
-                    t.sites.push(host);
-                }
-            }
             Some("memory") | Some("timer") => {
                 t.activity = Some(s(f, "text").unwrap_or_else(|| "Task updated".into()))
             }
@@ -291,7 +300,8 @@ impl LiveState {
         }
     }
 
-    /// The watch restarted (a reconnect, `behind`, `reset_required`): nothing live is known until the next frame.
+    /// The watch restarted (a reconnect, `behind`, `reset_required`): nothing live is known until the next frame (but
+    /// the sites a task reached, PHN-884).
     pub fn reset(&mut self) -> bool {
         let had = !self.turns.is_empty();
         self.turns.clear();
@@ -470,7 +480,11 @@ impl LiveState {
             current,
             card_line,
             feeders,
-            sites: live.sites.clone(),
+            sites: task
+                .as_ref()
+                .and_then(|task| self.task_sites.get(task))
+                .cloned()
+                .unwrap_or_default(),
         }
     }
 }

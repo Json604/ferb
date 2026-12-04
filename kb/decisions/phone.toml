@@ -4823,3 +4823,19 @@ date = 2026-12-05
 status = "active"
 rule = "For APP-1192 (IC-G2), APP-1198. Mobile.link_page(url) is given.link: url, site, read, and title and summary when read, else why (the Mac's reason word; failed when it gives none). picture: the page's JPEG bytes where the path carries pictures; none on the shared relay (the link takes it out, ORCH-807), for a page without one or bytes that don't decode."
 paths = ["engine/crates/ferb-mobile/src/device.rs", "engine/crates/ferb-mobile-ffi/src/records.rs", "engine/crates/ferb-mobile-ffi/src/mobile.rs"]
+
+[PHN-884]
+title = "The phones keep the sites a task reached by its task: the Mac's task.site comes with no request"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192, ORCH-809. A chat watch sends the bus's task.site as a live frame with request_id null (ferb-supervisor chat_log.rs feed), so LiveState keeps each task's sites by its root task id, each once in order, and LiveView.sites is the turn's task's. A watch's restart keeps them: a site reached stays reached and the Mac does not tell it again."
+paths = ["engine/crates/ferb-mobile/src/live.rs"]
+
+[PHN-885]
+title = "The phones draw what only the worker can say as cards marked its own word"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192, ORCH-822. booking, call, refund, comparison and list are drawn card types (below the words); ResultCard gains by (worker), detail, foot, address, end_time (the Mac's end), calendar, outcome, said, reason, pick and list_items (a list's items). A card with nothing to show is not drawn. thing::of stays the Mac's rule. Not in FERB.app's transcript bytes."
+paths = ["engine/crates/ferb-mobile/src/fold/model.rs", "engine/crates/ferb-mobile/src/shown.rs", "engine/crates/ferb-mobile-ffi/src/records.rs"]

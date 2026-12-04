@@ -20792,7 +20792,31 @@ only in a real run or the owner's live check. The phones' card types (ferb-mobil
 types yet (e3). Not built: a message's subject and first lines, a payment's purpose, a hold's deadline (they would
 be the worker's words on a card that says what FERB did).
 
-## 2026-12-05 · 381 · A question's hint, a code's length, and the page's refusal as facts (GATE-642)
+## 2026-12-05 · 381 · The phones' data for the redesign, sixth part: the worker's own cards, and the sites a task reached as the Mac really sends them (APP-1192, PHN-884, PHN-885)
+
+**Why.** e1's 0c7259cd (ORCH-822, ORCH-823) adds cards from the worker's own report and fixes `task.site`, which had
+never been delivered on the bus; this part hands them to the phone apps (contract: `~/Desktop/ferb-play-lab/contract/e3.md`).
+
+- **The worker's cards (PHN-885, ORCH-822).** `booking`, `call`, `refund`, `comparison` and `list` join the drawn
+  card types (18), drawn below the words; until now the phones dropped them. `ResultCard` gains `by` ("worker"),
+  `detail`, `foot`, `address`, `end_time` (the Mac's `end`), `calendar`, `outcome`, `said`, `reason`, `pick` and
+  `list_items` (a list's `items`; the field `items` stays the `used_memory` card's). A card with nothing to show is
+  not drawn (a booking with no place and no time, a call with no one, a refund with no merchant or amount, a
+  comparison with no pick, an empty list). `thing::of` is left as the Mac's rule (history.rs `thing`), which does not
+  read a `booking` card as a booking: that is e1's to change, then both.
+- **`task.site` as it really arrives (PHN-884).** Read on rust: the chat log feeds the bus's `task.site` to the
+  projector as `Input::Bus`, and `feed` sends a bus input's live frame with `request_id` null (only a stream frame has
+  one); the frame's data names the root task, not the request. Journal 372's reader keyed the sites by request, so
+  the real event was dropped (offline tests passed a request id the Mac never sends). `LiveState` now keeps each
+  task's sites by its task id and draws them on the turn running that task; a watch's restart keeps them.
+- **`task.steered` (ORCH-823) not carried:** no phone ledger reads it (checked the and-* and ios-* ledgers).
+
+**Tests.** ferb-mobile `things.rs`: the sites test now sends `task.site` with no request id, as the Mac does, across a
+restart, with another task's site kept apart; the worker's cards read, drawn below, and left out when empty.
+
+**Unverified.** No phone app reads these yet; not against a real Mac.
+
+## 2026-12-05 · 382 · A question's hint, a code's length, and the page's refusal as facts (GATE-642)
 
 Three more facts on a question for the redesign's cards (APP-1192), all an agent's ruling, all additive and absent
 when FERB has no such fact. They ride `Approval.check`, so `card_parts` sends them on `approval.requested` and on
