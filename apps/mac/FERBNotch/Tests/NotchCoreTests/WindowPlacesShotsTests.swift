@@ -327,6 +327,33 @@ final class WindowPlacesShotsTests: XCTestCase {
         try await request("one-step", status: "done", answer: booked)
     }
 
+    // decision: APP-1190
+    /// A request done in parts, read by its id: his own words under You asked, and each part's whole answer under What
+    /// came back, never the saved index of first lines.
+    func testARequestInPartsShowsEachPartInFull() async throws {
+        var row = tile(task("t-parts", "done_unverified", "Lease and the movers", goal: "Compare the two lease drafts the owner may mean and find movers", answer: "Lease: Draft two adds a clause.\nMovers: Two firms are free.\n2 of 2 done\nSites contacted: 3 sites",
+                            asked: at(9, 2), ended: at(9, 9)),
+                       ["kind": "brief"], ["leases.example", "movers.example", "reviews.example"])
+        row["asked"] = "can you compare the two lease drafts and find movers for the 12th??"
+        row["parts"] = [
+            ["label": "Lease drafts", "state": "done", "verified": true,
+             "text": "**Draft two adds a clause on signs outside** and raises the deposit to two months.\n\n- Draft one: one month's deposit, no rule on signs.\n- Draft two: two months' deposit; signs need the landlord's written OK.\n\nEverything else, the rent, the term and the break clause, is the same in both."],
+            ["label": "Movers for the 12th", "state": "done", "verified": false, "note": "Carry & Co's price on their site",
+             "text": "Two firms are free on the 12th:\n\n1. **Carry & Co**: $480 for a one-bedroom, 4.8 stars from 210 reviews.\n2. **Northside Moving**: $560, 4.6 stars, and they bring boxes."]]
+        let world = await self.world("request-parts", tasks: [row])
+        world.selection.opened = OpenedRequest(taskID: "t-parts", from: .history)
+        await world.store.readRequest("t-parts")       // what the page's own read gives (the drawing holds the main actor)
+        try draw("re.window.request--in-parts", world) {
+            RequestPlacePage(store: world.store, selection: world.selection, opened: OpenedRequest(taskID: "t-parts", from: .history),
+                             notch: world.notch)
+        }
+        let full = try XCTUnwrap(world.store.opened["t-parts"])
+        XCTAssertEqual(full.asked, "can you compare the two lease drafts and find movers for the 12th??")
+        XCTAssertEqual(full.parts.map(\.label), ["Lease drafts", "Movers for the 12th"])
+        XCTAssertNil(full.parts[0].unconfirmed)
+        XCTAssertEqual(full.parts[1].unconfirmed, "Carry & Co's price on their site")
+    }
+
     // MARK: History
 
     private var earlier: [[String: Any]] {

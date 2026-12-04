@@ -5368,3 +5368,21 @@ words = "[asked where the top row's words should sit] what was it like befire?? 
 words_source = "Owner 2026-12-04, after APP-1187 left a request card's state words alone at the right of an empty top row on the Mac and phones."
 rule = "Refines APP-1187 and APP-1161. A request's card has no top row at all: no name, no state words. While it waits for the owner the card is amber and the question sits on the composer; failed is red, paused or updated blue; while it works in steps or parts a grey line at its bottom says how far it got (1 of 4 done, 2 running, 1 waiting; one ask's steps 1 of 4). On the Mac and both phones."
 paths = ["apps/mac/FERBNotch/Sources/FERBNotch/NotchKit.swift::SlipCard", "apps/mac/FERBNotch/Sources/FERBNotch/RequestSlip.swift"]
+
+[APP-1189]
+title = "Everything in the lab he hasn't said no to is in FERB.app and both phones; lab gaps, image tool next"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "[shown the order: front-door dashboard, image tool, rest of the lab audit] lets reverse this order. lets do 3 and 2 together after thsi to make sure nithign ive not said no to in lab is not in the mac app and phone designs and the image tool"
+words_source = "Owner 2026-12-04, after the lab audit (569 gaps) and the ORCH-806 design, while the phones' given files were next."
+rule = "Refines APP-1161. Every view, state and word in ~/Desktop/ferb-ui-redesign is built in FERB.app and both phones unless he said no to it (APP-1174..APP-1187 and the like). Order: the phones' given files, then the lab's gaps together with the image tool (ORCH-806, ORCH-807), then the front-door dashboard. Where the lab departs from an older decision of his, he is asked once in one list."
+
+[APP-1190]
+title = "History's request page shows his own message and each part's whole answer, never the saved index"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "[a History page whose What came back was the saved index of a request in parts] why isnt it in full??? whats this half ass reposnes confusing peolpe even more??? who decided this summary in hostory page???"
+words_source = "Owner 2026-12-04, on the Norway request's History page (30 November): its parts cut to a first line, and You asked showing FERB's restated goal."
+rule = "Refines APP-1161 (re.window.request). You asked is his own message as the chat keeps it (the goal FERB restated only when the chat has none); What came back is, for a request in parts, each part's label and whole answer with what wasn't confirmed, as the chat shows them. ORCH-535's index stays the saved answer the planner reads; tasks.list {task_id} carries asked and parts."

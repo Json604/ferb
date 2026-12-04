@@ -2,7 +2,7 @@
 //! a chat has shown. A port of `ferb/store/task_results.py`. A result is marked shown only when
 //! a client says it showed it (`mark_shown`). Task results stay forever (decision: STORE-401).
 
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use serde_json::{Map, Value};
 
 use crate::{
@@ -138,6 +138,25 @@ impl<'a> TaskResults<'a> {
             )?);
         }
         Ok(out)
+    }
+
+    /// The owner's own message that started this request, as the chat keeps it (its first message entry bound to the
+    /// task): the words History's "You asked" shows, rather than the goal FERB restated. None when the chat has none.
+    pub fn asked_of(&self, task_id: &str) -> Result<Option<String>> {
+        let body: Option<String> = self
+            .db
+            .conn()
+            .query_row(
+                "SELECT body_json FROM chat_entries WHERE task_id = ? AND kind = 'message' AND deleted = 0 \
+                 ORDER BY pos LIMIT 1",
+                [task_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(body
+            .and_then(|b| serde_json::from_str::<Value>(&b).ok())
+            .and_then(|b| b.get("text").and_then(|t| t.as_str()).map(str::to_string))
+            .filter(|t| !t.trim().is_empty()))
     }
 
     /// APP-1183: the result cards of these tasks, as stored (`cards_json`), by task id; a task without any is absent.

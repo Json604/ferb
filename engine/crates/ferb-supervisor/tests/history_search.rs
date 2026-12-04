@@ -263,6 +263,58 @@ fn tasks_list_adds_tiles_only_when_asked_and_opens_one_request_however_old() {
     assert_eq!(none["tasks"], json!([]));
 }
 
+// decision: APP-1190, ORCH-535
+#[test]
+fn one_request_read_by_its_id_carries_his_words_and_each_part_in_full() {
+    let w = support_control::world("plain_reply");
+    let whole = "The movie is Mrs. Chatterjee vs Norway (2023).\n\nIt is inspired by a real case from 2011, and the long answer goes on.";
+    {
+        let db = w.db.lock().unwrap();
+        ended(&db, "parts", "2026-11-30T07:15:00+00:00", "Research the system and identify the movie the owner may mean",
+              "Research: The movie is Mrs. Chatterjee vs Norway (2023).\nMovie: It is the 2023 film.\n2 of 2 done", json!([]));
+        let outcome = json!({"card": {"rows": [
+            {"label": "Research", "state": "done", "text": whole, "verified": false, "note": "the 2011 dates"},
+            {"label": "Movie", "state": "done", "text": "It is the 2023 film.", "verified": true}]}});
+        let c = db.conn();
+        c.execute(
+            "UPDATE tasks SET outcome_json = ? WHERE id = 'parts'",
+            [outcome.to_string()],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO chat_entries (id, conversation_id, pos, seq, rev, kind, state, open, request_id, task_id, \
+             created_at, updated_at, day, body_json) VALUES ('e1', 'c', 1, 1, 1, 'message', 'sent', 0, 'r-parts', 'parts', \
+             '2026-11-30T07:15:00+00:00', '2026-11-30T07:15:00+00:00', '2026-11-30', ?)",
+            [json!({"text": "is norwegian cps that harsh??? i think there's a movie"}).to_string()],
+        )
+        .unwrap();
+    }
+    let rpc = rpc(&w);
+    let one = rpc
+        .tasks_list(json!({"task_id": "parts"}).as_object().unwrap())
+        .unwrap();
+    let row = &one["tasks"][0];
+    assert_eq!(
+        row["asked"], "is norwegian cps that harsh??? i think there's a movie",
+        "his words, not the goal"
+    );
+    assert_eq!(
+        row["parts"][0]["text"], whole,
+        "the whole part, not its first line"
+    );
+    assert_eq!(row["parts"][0]["note"], "the 2011 dates");
+    assert_eq!(row["parts"][1]["label"], "Movie");
+    assert!(
+        row["answer"].as_str().unwrap().contains("2 of 2 done"),
+        "the saved index stays the planner's"
+    );
+    let page = rpc.tasks_list(&Map::new()).unwrap();
+    assert!(
+        !page["tasks"][0].as_object().unwrap().contains_key("parts"),
+        "a page of the list stays light"
+    );
+}
+
 // decision: APP-1183
 #[test]
 fn a_result_s_cards_come_to_one_thing() {

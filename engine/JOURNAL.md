@@ -20258,3 +20258,25 @@ his words"). A redaction rule added later isn't applied to rows already indexed 
 everything leaves `site_icons` (hosts only); `task_search_docs`, `task_search_dirty` and `site_icons` show under
 "Everything else" in Stored data. "booking" never shows today: FERB's event cards are only timers, reminders and
 schedules. **New wording waiting on the owner:** the shelf head "Best matches" (a placeholder, `HistorySearch.bestHeading`).
+
+## 2026-12-04 · 367 · History's request page: his own words and each part in full (APP-1190)
+
+The owner opened a request done in parts on History ("Norway CPS and movie") and saw the saved index: each part's first
+line cut short, "(not all of it confirmed)", "2 of 2 done" and "Sites contacted: 11 sites", under "You asked" the goal
+FERB restated. The index is ORCH-535's saved answer (`ferb-orchestrator` `parts.rs::composed`, read by the planner); the
+page had drawn it since the redesign's port (ad3204c8), an agent's wiring that no decision asked for.
+
+`tasks.list {task_id}` (one request, the page's own read) now adds `asked`, his message as the chat keeps it (the first
+undeleted `message` entry bound to the task, `TaskResults::asked_of`), and for a request in parts `parts`: each card
+row's label, state, whole text, note, verified and direct, all through the same redaction as the answer
+(`ChatRpc::request_in_full`). A page of the list is unchanged (no extra read per row). FERB.app's request page reads the
+request by its id each time it opens; "You asked" shows `asked` (the goal only when the chat kept none) and "What came
+back" each part's label and whole answer with its "Couldn’t confirm:" line and the sites row, else the answer as before.
+ORCH-535's index stays the saved answer. The phones were not changed: their chat draws a part's whole text from the
+card, and the Tasks tab's earlier row is a one-line preview that opens the chat.
+
+**Tests.** `history_search.rs::one_request_read_by_its_id_carries_his_words_and_each_part_in_full`; the Mac's
+`WindowPlacesShotsTests.testARequestInPartsShowsEachPartInFull` (shot `re.window.request--in-parts`, shown to the owner
+and approved). **Unverified.** Not live: the installed build doesn't have it. A request from before the chat's entries
+(ENG-12's import) has no `message` entry bound to its task and keeps showing the goal. New wording: "Not finished" and
+"Couldn’t finish" for a part with no text (shown to the owner with the picture).

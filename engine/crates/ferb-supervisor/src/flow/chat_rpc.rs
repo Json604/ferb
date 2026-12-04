@@ -421,10 +421,66 @@ impl ChatRpc {
             {
                 r.insert("cards_json".into(), Value::String(c.clone()));
             }
-            out.push(Value::Object(self.task_row(&r, cards)));
+            let mut row = self.task_row(&r, cards);
+            if one.is_some() {
+                self.request_in_full(&mut row, &r)?;
+            }
+            out.push(Value::Object(row));
         }
         let more = one.is_none() && rows.len() as i64 > limit;
         Ok(obj(json!({"tasks": out, "more": more})))
+    }
+
+    /// One request read by its id (`tasks.list {task_id}`, History's request page) also carries what the page shows in
+    /// full: `asked`, his own message as the chat keeps it, and for a request in parts `parts`, each part's label, state,
+    /// whole answer and what wasn't confirmed, from its card (ORCH-535 keeps the saved answer an index for the planner;
+    /// the full rows stay in the card). Everything through the same redaction as the answer.
+    fn request_in_full(
+        &self,
+        row: &mut Map<String, Value>,
+        r: &Map<String, Value>,
+    ) -> Result<(), HandlerError> {
+        let inner = self.sup().inner();
+        let id = r
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let asked = {
+            let db = inner.db();
+            ferb_store::task_results::TaskResults::new(&db)
+                .asked_of(&id)
+                .map_err(|e| HandlerError::fault("OperationalError", e.to_string()))?
+        };
+        if let Some(asked) = asked {
+            row.insert("asked".into(), Value::String(inner.redact_text(&asked)));
+        }
+        let outcome = super::history::outcome(r);
+        let rows = outcome
+            .get("card")
+            .and_then(|c| c.get("rows"))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let text = |v: Option<&Value>| {
+            v.and_then(Value::as_str)
+                .map(|t| inner.redact_text(t))
+                .unwrap_or_default()
+        };
+        let parts: Vec<Value> = rows
+            .iter()
+            .filter_map(Value::as_object)
+            .map(|p| {
+                json!({"label": text(p.get("label")), "state": p.get("state").cloned().unwrap_or(Value::Null),
+                       "text": text(p.get("text")), "note": text(p.get("note")),
+                       "verified": p.get("verified").cloned().unwrap_or(Value::Null),
+                       "direct": p.get("direct").cloned().unwrap_or(Value::Null)})
+            })
+            .collect();
+        if parts.len() > 1 {
+            row.insert("parts".into(), Value::Array(parts));
+        }
+        Ok(())
     }
 
     /// One `tasks.list` row of a `TaskResults::page` row; with `tile`, its sites and thing (APP-1183).

@@ -844,3 +844,11 @@ kind = "build"
 status = "open"
 why = "Owner 2026-12-04 (ORCH-806). Today only a payment question carries a picture (GATE-579) and a task's files show as files to open; nothing draws an image in chat."
 decisions = ["ORCH-806", "ORCH-807"]
+
+[T-1373]
+title = "Build APP-1189: every lab gap he hasn't said no to, on the Mac and both phones"
+area = "app"
+kind = "build"
+status = "open"
+why = "The lab audit of 2026-12-04 lists 569 places the apps don't draw what the lab draws; given files on the Mac landed in 8d4dd958. The lab's departures from older decisions go to him as one list."
+decisions = ["APP-1189", "APP-1161"]

@@ -23,6 +23,8 @@ struct RequestPlacePage: View {
     /// The request in the list, in History's search, or read by its id (APP-1182: one found older than the loaded
     /// pages).
     private var row: TaskHistoryRow? { store.request(opened.taskID) }
+    /// The same request read by its id, with his own message and its parts in full (APP-1190).
+    private var full: TaskHistoryRow? { store.opened[opened.taskID] }
 
     var body: some View {
         PlacePage(row.map { $0.name.isEmpty ? $0.id : $0.name } ?? " ", subtitle,
@@ -36,9 +38,9 @@ struct RequestPlacePage: View {
             }
         }
         .task(id: opened.taskID) {
-            guard row == nil else { return }
-            await store.loadTasks()
-            if row == nil { await store.readRequest(opened.taskID) }
+            // always read by its id: his words and the parts in full come only that way (APP-1190)
+            await store.readRequest(opened.taskID)
+            if row == nil { await store.loadTasks() }
             missing = row == nil && store.problem == nil
         }
     }
@@ -90,8 +92,9 @@ struct RequestPlacePage: View {
     private func asked(_ row: TaskHistoryRow) -> some View {
         VStack(alignment: .leading, spacing: Space.s) {
             PlaceShelfHead("You asked")
-            // his message as the chat shows it (APP-576, APP-816: a message is at most the chat's width less its sides)
-            Text(row.goal.isEmpty ? row.name : row.goal).ink(.body, color: .white)
+            // his own message as the chat shows it (APP-576, APP-816: a message is at most the chat's width less its
+            // sides); the goal FERB restated only when the chat kept none (APP-1190)
+            Text(full?.asked ?? (row.goal.isEmpty ? row.name : row.goal)).ink(.body, color: .white)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, Space.m)
@@ -139,10 +142,21 @@ struct RequestPlacePage: View {
                     } else if row.status == "interrupted" {
                         Text("Not finished").ink(.caption, weight: .medium, .faint)
                     }
-                    if row.answer.isEmpty {
+                    if let parts = full?.parts, parts.count > 1 {
+                        // a request in parts: each part's whole answer, as the chat shows it, never the saved index
+                        // (APP-1190, ORCH-535)
+                        ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                            if index > 0 { Hairline().padding(.vertical, 2) }
+                            RequestPartView(part: part)
+                        }
+                    } else if row.answer.isEmpty {
                         Text(Mood.done.word).ink(.note, .dim)
                     } else {
                         MarkdownContent(row.answer, size: Ink.body.size).equatable()
+                    }
+                    if let full, full.parts.count > 1, !full.sites.isEmpty, let notch {
+                        // where it went, as the chat's sites row (re.sites), in place of the index's sites line
+                        VisitedSitesView(sites: VisitedSites(hosts: full.sites), model: notch)
                     }
                     if !stepsShown, let steps = row.steps, steps.total > 1 {
                         Text(ChecklistSummary.collapsed(done: steps.done, total: steps.total)).ink(.caption, .faint)
@@ -317,5 +331,24 @@ struct RequestPlacePage: View {
                 Skeleton(height: 90, radius: Radius.surface)
             }
         }
+    }
+}
+
+/// One part of a request on its History page (APP-1190): its label, then its whole answer as the chat's part row shows
+/// it, then what wasn't confirmed.
+private struct RequestPartView: View {
+    let part: RequestPart
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(part.label).ink(.caption, .faint)
+            if part.answer.isEmpty {
+                Text(part.state == "failed" ? "Couldn’t finish" : "Not finished").ink(.note, .dim)
+            } else {
+                MarkdownContent(part.answer, size: Ink.body.size).equatable()
+            }
+            if let note = part.unconfirmed { Caveat("Couldn’t confirm:", note) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

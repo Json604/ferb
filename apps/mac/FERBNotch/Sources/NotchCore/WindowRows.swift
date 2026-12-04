@@ -47,6 +47,26 @@ public enum TaskThing: Equatable {
     }
 }
 
+/// One part of a request in parts as History's page shows it (APP-1190): its label, how it ended, its whole answer and
+/// what wasn't confirmed.
+public struct RequestPart: Equatable {
+    public let label: String
+    public let state: String
+    public let answer: String
+    /// What wasn't confirmed; nil when all of it was.
+    public let unconfirmed: String?
+
+    init?(_ value: Any) {
+        guard let part = value as? [String: Any] else { return nil }
+        label = text(part["label"])
+        state = text(part["state"])
+        answer = text(part["text"])
+        let note = text(part["note"])
+        let checked = (part["verified"] as? Bool) == true || (part["direct"] as? Bool) == true
+        unconfirmed = state == "done" && !checked ? (note.isEmpty ? nil : note) : nil
+    }
+}
+
 /// A root task (`tasks.list`).
 public struct TaskHistoryRow: Identifiable, Equatable {
     public let id: String
@@ -68,12 +88,15 @@ public struct TaskHistoryRow: Identifiable, Equatable {
     /// daemon sent none.
     public let sites: [String]
     public let thing: TaskThing?
+    /// APP-1190, read with one request by its id: his own message, and a request in parts' parts in full.
+    public let asked: String?
+    public let parts: [RequestPart]
 
     public static func == (a: TaskHistoryRow, b: TaskHistoryRow) -> Bool {
         a.id == b.id && a.goal == b.goal && a.name == b.name && a.status == b.status && a.createdAt == b.createdAt
             && a.createdAtText == b.createdAtText && a.updatedAt == b.updatedAt && a.answer == b.answer
             && a.verdict == b.verdict && a.steps?.done == b.steps?.done && a.steps?.total == b.steps?.total
-            && a.sites == b.sites && a.thing == b.thing
+            && a.sites == b.sites && a.thing == b.thing && a.asked == b.asked && a.parts == b.parts
     }
 
     /// The status as the row says it: "working · 2 of 4", "done · 4 of 4".
@@ -102,6 +125,8 @@ public struct TaskHistoryRow: Identifiable, Equatable {
         }
         sites = (row["sites"] as? [Any] ?? []).compactMap { $0 as? String }.filter { !$0.isEmpty }
         thing = TaskThing(row["thing"])
+        asked = (row["asked"] as? String).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        parts = (row["parts"] as? [Any] ?? []).compactMap(RequestPart.init)
     }
 
     /// Still running: the owner can stop it; a verdict is for a task that ended.
