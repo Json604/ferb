@@ -187,6 +187,29 @@ impl ScheduleRow {
     }
 }
 
+/// PHN-874: one memory FERB had in hand for a request (a `used_memory` card's item, ORCH-814): its id, the words FERB
+/// keeps, where it came from (`owner_stated` is his own words: "Because you said"; `inferred`, `observed`,
+/// `third_party` are not) and when it was kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+pub struct UsedMemory {
+    pub id: String,
+    pub words: String,
+    pub origin: Option<String>,
+    pub kept_at: Option<String>,
+}
+
+impl UsedMemory {
+    pub fn read(v: &Value) -> Option<UsedMemory> {
+        let m = v.as_object()?;
+        Some(UsedMemory {
+            id: words(m, "id")?,
+            words: words(m, "words")?,
+            origin: words(m, "origin"),
+            kept_at: words(m, "kept_at"),
+        })
+    }
+}
+
 /// PHN-873: one folder files went to, on a `moves` card (ORCH-812): its name, path, how many went there and the first
 /// three names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
@@ -310,10 +333,13 @@ pub struct ResultCard {
     pub folders: Vec<MovedFolder>,
     #[serde(skip_serializing)]
     pub kept: Option<String>,
+    /// PHN-874: a `used_memory` card's memories, at most 5.
+    #[serde(skip_serializing)]
+    pub items: Vec<UsedMemory>,
 }
 
 /// The card types FERB.app draws (`ResultCard.types`).
-pub const CARD_TYPES: [&str; 11] = [
+pub const CARD_TYPES: [&str; 12] = [
     "reminder",
     "event",
     "note",
@@ -326,6 +352,8 @@ pub const CARD_TYPES: [&str; 11] = [
     "secret",
     // PHN-873: files FERB moved (ORCH-812); the Mac's saved chat keeps it (entries.rs CARD_TYPES)
     "moves",
+    // PHN-874: the memories FERB had in hand for the request (ORCH-814)
+    "used_memory",
 ];
 
 impl ResultCard {
@@ -393,6 +421,11 @@ impl ResultCard {
                 .map(|a| a.iter().filter_map(MovedFolder::read).collect())
                 .unwrap_or_default(),
             kept: w("kept"),
+            items: m
+                .get("items")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(UsedMemory::read).collect())
+                .unwrap_or_default(),
         };
         let has_nothing = match c.kind_of.as_str() {
             "note" => c.item_id.is_none() || c.text.is_none(),
@@ -405,6 +438,7 @@ impl ResultCard {
             "schedules" => c.schedules.is_none(),
             "secret" => c.place.is_none() || c.name.is_none(),
             "moves" => c.folders.is_empty(),
+            "used_memory" => c.items.is_empty(),
             _ => false,
         };
         (!has_nothing).then_some(c)
@@ -470,6 +504,7 @@ impl ResultCard {
             from_path: None,
             folders: Vec::new(),
             kept: None,
+            items: Vec::new(),
         })
     }
 

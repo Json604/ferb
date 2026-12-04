@@ -112,6 +112,17 @@ mirror! {
 }
 
 mirror! {
+    /// PHN-874: one memory FERB had in hand for a request: `origin` `owner_stated` is his own words ("Because you
+    /// said"); `inferred`, `observed`, `third_party` are not.
+    UsedMemory from fm::UsedMemory {
+        id: String,
+        words: String,
+        origin: Option<String>,
+        kept_at: Option<String>,
+    }
+}
+
+mirror! {
     /// PHN-873: one folder files went to, on a `moves` card: its name, path, how many and the first three names.
     MovedFolder from fm::MovedFolder {
         name: String,
@@ -229,6 +240,10 @@ mirror! {
         #[serde(skip_serializing)]
         #[uniffi(default = None)]
         kept: Option<String>,
+        /// PHN-874: a `used_memory` card's memories.
+        #[serde(skip_serializing)]
+        #[uniffi(default = [])]
+        items: Vec<UsedMemory>,
     }
 }
 
