@@ -4867,3 +4867,19 @@ words = "yeah B is better"
 words_source = "Owner 2026-12-05: the lead showed him the lab's two sent bubbles, A re.phone.given--sent and B re.given.phone--sent-with-things, and asked A or B."
 rule = "For APP-1192, APP-1189 (confirmed; supersedes nothing). Where the lab's two screens disagree, on both phones his sent bubble with things is re.given.phone's: 256 wide, pictures first as a block, then tiles, then his words."
 paths = ["apps/ios/Packages/FerbDesign/Sources/FerbDesign/Lab/MobilePieces.swift", "apps/android/design/src/main/kotlin/com/ferb/design/components/ChatList.kt"]
+
+[PHN-889]
+title = "A phone's thing counts a worker's booking card as a booking, as the Mac's list does"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192, ORCH-827. thing::of reads a booking card as the request's booking (at its when, or empty), before a send, as history.rs thing does; a booking card is always kept (the Mac counts every one)."
+paths = ["engine/crates/ferb-mobile/src/thing.rs", "engine/crates/ferb-mobile/src/fold/model.rs"]
+
+[PHN-890]
+title = "A phone's Undo and Put it back are the Mac's results.undo and results.put_back, by the card's undo"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192 (AC-G9, IC-G10), ORCH-825. ResultCard.undo {id, state} names a card's Undo (none: no verb). Mobile.undos(ids) is results.undos (plain), the state now per id; undo(id) and put_back(id) are results.undo and results.put_back, signed, answering UndoState {id, state, words, why}. The apps' Undo moves off cancel_reminder, cancel_schedule and retract_memory, which stay (retract_memory is the Memory page's Forget)."
+paths = ["engine/crates/ferb-mobile/src/fold/model.rs", "engine/crates/ferb-mobile/src/request.rs", "engine/crates/ferb-mobile/src/remote.rs", "engine/crates/ferb-mobile-ffi/src/records.rs", "engine/crates/ferb-mobile-ffi/src/mobile.rs"]

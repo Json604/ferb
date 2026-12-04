@@ -17,7 +17,7 @@ use crate::records::{
     InsomniaStarted, LinkPage, LinkState, LocationFix, MacInfo, MacLocked, MemoryForget,
     MemoryReview, OlderState, OutboxItem, PhoneStatus, Picture, PreviewFrame, RecentFiles,
     ReplyQuote, RequestPage, ScreenUse, ScreenUseEnd, SettingValue, TaskPage, TemporaryChat,
-    TranscriptView, Tree, Uploaded,
+    TranscriptView, Tree, UndoState, Uploaded,
 };
 
 fn signer_of(s: Arc<dyn Signer>) -> Arc<dyn ferb_mobile::Signer> {
@@ -1203,12 +1203,30 @@ impl Mobile {
         guard(|| Ok(self.core()?.carry_on(&task_id, &text)?.conv()))
     }
 
-    /// PHN-873: Undo on a reminder or timer card (`reminders.cancel`). A refusal: draw no Undo. Network.
+    /// PHN-873: Undo on a reminder or timer card (`reminders.cancel`). A refusal: draw no Undo. Network. Since PHN-890
+    /// a card's Undo is `undo` (it can be put back).
     pub fn cancel_reminder(&self, id: String) -> Result<(), FerbError> {
         guard(|| Ok(self.core()?.cancel_reminder(&id)?))
     }
 
+    /// PHN-890: where each card's Undo stands now (`results.undos`, plain), one per id in order; ask when the card is
+    /// drawn. Network.
+    pub fn undos(&self, ids: Vec<String>) -> Result<Vec<UndoState>, FerbError> {
+        guard(|| Ok(self.core()?.undos(&ids)?.conv()))
+    }
+
+    /// PHN-890: a card's Undo (`results.undo`, signed): `undone` with its words, or `gone`. Network.
+    pub fn undo(&self, id: String, signer: Arc<dyn Signer>) -> Result<UndoState, FerbError> {
+        guard(|| Ok(self.core()?.undo(&id, signer_of(signer))?.conv()))
+    }
+
+    /// PHN-890: Put it back after an Undo (`results.put_back`, signed): `can` again, or the state now. Network.
+    pub fn put_back(&self, id: String, signer: Arc<dyn Signer>) -> Result<UndoState, FerbError> {
+        guard(|| Ok(self.core()?.put_back(&id, signer_of(signer))?.conv()))
+    }
+
     /// PHN-873: Undo on a schedule card (`schedules.change` cancel; signed). Returns the Mac's words. Network.
+    /// Since PHN-890 a card's Undo is `undo` (it can be put back).
     pub fn cancel_schedule(
         &self,
         id: String,
@@ -1218,6 +1236,7 @@ impl Mobile {
     }
 
     /// PHN-873: Undo on a note card ("Not kept"; `memory.retract` with the card's `item_id`; signed). No way back.
+    /// Since PHN-890 a card's Undo is `undo`; this stays the Memory page's Forget.
     /// Network.
     pub fn retract_memory(&self, id: String, signer: Arc<dyn Signer>) -> Result<(), FerbError> {
         guard(|| Ok(self.core()?.retract_memory(&id, signer_of(signer))?))

@@ -41,7 +41,7 @@ fn thing(kind: &str) -> Thing {
     }
 }
 
-/// history.rs `thing` over the phone's cards: a payment is its receipt, a booked event its day, a send a letter, a
+/// history.rs `thing` over the phone's cards: a payment is its receipt, a booking or a booked event its day, a send a letter, a
 /// picture file the picture itself, another file its document, a reminder, timer or schedule its hour, anything else (a
 /// note, a page, links, nothing) a brief.
 // decision: APP-1183, PHN-869
@@ -53,10 +53,11 @@ pub fn of(cards: &[ResultCard]) -> Thing {
             ..thing("receipt")
         };
     }
-    let booked = cards.iter().find(|c| {
-        c.kind_of == "event"
-            && field(&c.when).is_some()
-            && !REMINDING.contains(&field(&c.kind).unwrap_or(""))
+    // decision: PHN-889, ORCH-827 — a booking the worker declared counts as a booked event does
+    let booked = cards.iter().find(|c| match c.kind_of.as_str() {
+        "booking" => true,
+        "event" => field(&c.when).is_some() && !REMINDING.contains(&field(&c.kind).unwrap_or("")),
+        _ => false,
     });
     if let Some(c) = booked {
         return Thing {

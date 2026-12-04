@@ -175,6 +175,35 @@ impl RequestPage {
     }
 }
 
+/// PHN-890 (ORCH-825): where a card's Undo stands now (`results.undos`, `results.undo`, `results.put_back`): `state`
+/// `can` (offer Undo), `undone` (draw `words`, "Removed" / "Not kept" / "Moved back", and offer Put it back) or `gone`
+/// (draw `why` with no verb; no `why`: hide the verb).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+pub struct UndoState {
+    pub id: String,
+    pub state: String,
+    pub words: Option<String>,
+    pub why: Option<String>,
+}
+
+impl UndoState {
+    pub fn read(v: &Value, asked: &str) -> UndoState {
+        let w = |k: &str| {
+            v[k].as_str()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(str::to_owned)
+        };
+        let state = w("state").unwrap_or_else(|| "gone".into());
+        UndoState {
+            id: w("id").unwrap_or_else(|| asked.to_string()),
+            words: w("words").filter(|_| state == "undone"),
+            why: w("why").filter(|_| state == "gone"),
+            state,
+        }
+    }
+}
+
 /// What forgetting a memory deletes (`memory.forget`): first asked without `confirm` (what would go), then with it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
 pub struct MemoryForget {

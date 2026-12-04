@@ -721,7 +721,8 @@ impl Transport for FakeMac {
                                  "kept": "back up my lease every week"},
                                 {"type": "event", "kind": "schedule", "id": "sch-1", "what": "Lease backup",
                                  "repeat": "Every Monday at 9:00 AM",
-                                 "days": [true, false, false, false, false, false, false], "at": "09:00"},
+                                 "days": [true, false, false, false, false, false, false], "at": "09:00",
+                                 "undo": {"id": "u-schedule-sch-1", "state": "can"}},
                                 {"type": "payment", "amount": "$4", "merchant": "Backup Co", "url": "https://backup.example/receipt"},
                                 {"type": "link", "host": "backup.example", "title": "Backup", "url": "https://backup.example/", "part": "p1"},
                                 {"type": "used_memory", "items": [
@@ -758,6 +759,22 @@ impl Transport for FakeMac {
             },
             "schedules.change" => json!({"text": "Cancelled Lease backup."}),
             "memory.retract" => json!({"retracted": p["id"]}),
+            // PHN-890 (ORCH-825): one Undo the Mac can take back and put back, one it can't any more
+            "results.undos" => {
+                json!({"undos": p["ids"].as_array().unwrap().iter().map(|id| match id.as_str() {
+                Some("u-schedule-sch-1") => json!({"id": id, "state": "can"}),
+                Some("u-files-t1") => json!({"id": id, "state": "gone",
+                    "why": "You’ve changed 1 of these files since, so they can’t all go back. The list shows where each one is."}),
+                _ => json!({"id": id, "state": "gone"}),
+            }).collect::<Vec<_>>()})
+            }
+            "results.undo" => match p["id"].as_str() {
+                Some("u-schedule-sch-1") => {
+                    json!({"id": p["id"], "state": "undone", "words": "Removed"})
+                }
+                _ => json!({"id": p["id"], "state": "gone"}),
+            },
+            "results.put_back" => json!({"id": p["id"], "state": "can"}),
             "memory.edit" => json!({"id": p["id"], "content": p["content"]}),
             "memory.forget" => {
                 if p["confirm"] == json!(true) {
