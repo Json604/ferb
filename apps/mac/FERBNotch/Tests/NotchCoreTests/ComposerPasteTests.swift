@@ -202,7 +202,7 @@ final class ComposerPasteTests: XCTestCase {
         let first = try XCTUnwrap(model.heldPastes.first)
         model.toggleShownPaste(first.id)
         XCTAssertEqual(model.shownHeldPaste?.text, log)
-        XCTAssertEqual(model.attachmentStripHeight, 100 + NotchModel.shownPasteHeight)
+        XCTAssertEqual(model.attachmentStripHeight, NotchModel.thingRowHeight + NotchModel.shownPasteHeight)
 
         model.startWork()
         let params = try await sentText(rpc, model)
@@ -322,7 +322,7 @@ final class ComposerPasteTests: XCTestCase {
         model.closeShownPaste()                                  // Done
         XCTAssertNil(model.shownPaste)
         XCTAssertEqual(model.heldPastes.first?.size, "100 lines")
-        XCTAssertEqual(model.attachmentStripHeight, 100, "the strip is back to the chips alone")
+        XCTAssertEqual(model.attachmentStripHeight, NotchModel.thingRowHeight, "the strip is back to the chips alone")
         // Opened again, the editor has the edited text
         model.toggleShownPaste(try XCTUnwrap(model.heldPastes.first?.id))
         let again = PasteEditorTextView()

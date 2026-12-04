@@ -63,6 +63,9 @@ extension NotchModel {
     /// (APP-555: "Ask anything…").
     var composerPlaceholder: String {
         if dockState.mode == .open, let question = dockedQuestion, let hint = QuestionDock.hint(question) { return hint }
+        // with things on it, what to do with them (the lab's ThingComposer)
+        let things = session.attachments.count + receivingFiles.count + heldPastes.count
+        if things > 0 { return "Say what to do with \(things == 1 ? "this" : "these")…" }
         return "Ask anything…"
     }
 }

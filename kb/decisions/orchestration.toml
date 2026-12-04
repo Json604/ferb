@@ -3447,3 +3447,12 @@ status = "active"
 words = "lets add that tool - i think it'll be helpful. [which images] anythign ferb wanna show or i just ask to show - this can be usefull while senidn somethign, jsut like the payment question. [where] anywhere it suits"
 words_source = "Owner 2026-12-04 after asking whether FERB can show an image on a question or in chat; answers to which images, where and which parts of FERB."
 rule = "Any part of FERB that talks to the owner (the front door and a task's worker) can show him an image when it helps or when he asks: an image file on this Mac, a picture FERB takes of a window or page, or an image from the web. It shows in a chat reply, on a question (as a payment question's picture does, e.g. what is about to be sent) and on the phones."
+
+[ORCH-807]
+title = "Shown pictures: on questions or when asked or confirming; memory only; none on the shared relay"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "[asked: caps of 4 per reply or question, 12 per task] ok bty wgy limit x per reply/task . [kept how long] they're one time ig liek teh paymetn question?? [which of FERB's own questions] they all should get [shared relay] yeah no pic on shared relay at all [web images: only his links, or also ones on pages FERB read] everythign that can be done [with the result or as made; wording] lets stick to questiosn and when i ask or when ferb wants to show for confimration."
+words_source = "Owner 2026-12-04, answering the ORCH-806 design's questions (sizes and counts, retention, own questions, shared relay, web images, when shown)."
+rule = "Refines ORCH-806. No count limit on pictures shown. A shown picture is held in memory only, like the payment picture (GATE-579), and dropped once its question is answered. Every question FERB asks itself gets the picture (payment, new recipient, private-data send, bulk send). None travel on the shared relay. Web images: his links and links found on pages FERB read, with the private-data check. Pictures go on questions, and in a reply only when he asks or FERB shows something for confirmation; never posted with a task's result by themselves."

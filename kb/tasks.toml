@@ -843,4 +843,4 @@ area = "orchestration"
 kind = "build"
 status = "open"
 why = "Owner 2026-12-04 (ORCH-806). Today only a payment question carries a picture (GATE-579) and a task's files show as files to open; nothing draws an image in chat."
-decisions = ["ORCH-806"]
+decisions = ["ORCH-806", "ORCH-807"]

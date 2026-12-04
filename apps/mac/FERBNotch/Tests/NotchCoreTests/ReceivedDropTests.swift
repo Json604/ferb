@@ -71,7 +71,7 @@ final class ReceivedDropTests: XCTestCase {
         XCTAssertTrue(model.bodyVisible, "the drop opens the chat as a file drop does")
         XCTAssertTrue(model.staysOpenOnHoverOut)
         XCTAssertEqual(model.receivingFiles.map(\.name), ["Screenshot 2026-11-17 at 10.02.15.png"])
-        XCTAssertEqual(model.attachmentStripHeight, 100, "the arriving card shows in the strip")
+        XCTAssertEqual(model.attachmentStripHeight, NotchModel.thingRowHeight, "the arriving card shows in the strip")
         XCTAssertTrue(model.receivedFiles.owns(try XCTUnwrap(shot.folder)))
 
         // Sending before it is there would leave it behind: FERB says so and sends nothing

@@ -347,17 +347,10 @@ struct ChatBodyView: View {
     private var attachedContext: some View {
         VStack(spacing: 0) {
             if let shown = model.shownHeldPaste { ShownPasteView(paste: shown, model: model) }
-            ScrollView(.horizontal) {
-                HStack(spacing: 6) {
-                    ForEach(model.session.attachments, id: \.self) { url in
-                        ComposerAttachmentCard(url: url, model: model)
-                    }
-                    ForEach(model.receivingFiles) { file in ReceivingFileCard(file: file, model: model) }
-                    ForEach(model.heldPastes) { paste in HeldPasteCard(paste: paste, model: model) }
-                }.padding(Space.s)
-            }
-            .scrollIndicators(.automatic)   // the native scroller, like every list (owner, 2026-12-04, APP-1175)
-            .frame(height: 100)
+            // what he gave, as the things they are: one row of 52-point things (re.given, re.given.many)
+            ComposerThingRow(model: model)
+                .padding(.horizontal, Space.s)
+                .frame(height: NotchModel.thingRowHeight)
         }
         .frame(height: model.attachmentStripHeight)
     }

@@ -497,21 +497,24 @@ private struct RequestView: View {
                 Spacer(minLength: 0)
                 // the free space on its left is the message's too, for its reply arrow (QuotableBubble); the owner's
                 // blue, the kit's corner (APP-576, notch.chat.owner)
-                quotable(VStack(alignment: .leading, spacing: 6) {
-                    // the message it quotes (a reply), above his words
-                    if let quote = turn.replyTo { SentQuoteLine(quote: quote, model: model) }
-                    if !turn.request.isEmpty {                                       // files sent without words
+                if turn.sources.isEmpty {
+                    quotable(VStack(alignment: .leading, spacing: 6) {
+                        // the message it quotes (a reply), above his words
+                        if let quote = turn.replyTo { SentQuoteLine(quote: quote, model: model) }
                         NativeMessageText(turn.request, size: Ink.body.size, color: .white)
                     }
-                    ForEach(turn.sources, id: \.self) { url in
-                        Label(url.lastPathComponent, systemImage: "paperclip")
-                            .font(Ink.caption.font).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
-                    }
+                    .padding(.horizontal, Space.m).padding(.vertical, Space.s)
+                    .background(Lamp.blue, in: Radius.shape(Radius.surface))
+                    .help(turn.createdAt.formatted(date: .omitted, time: .shortened)))
+                    .frame(maxWidth: ChatSide.width, alignment: .trailing)     // as wide as at the standard width
+                } else {
+                    // what he gave as the things they are, his words under them (re.given.sent, the lab's ThingBubble)
+                    quotable(SentThingsBubble(words: turn.request, files: turn.sources, model: model, quote: {
+                        if let quote = turn.replyTo { SentQuoteLine(quote: quote, model: model) }
+                    }, hasQuote: turn.replyTo != nil, width: min(336, ChatSide.width - QuotableBubble.gutter - 2 * Space.s))
+                    .help(turn.createdAt.formatted(date: .omitted, time: .shortened)))
+                    .frame(maxWidth: ChatSide.width, alignment: .trailing)
                 }
-                .padding(.horizontal, Space.m).padding(.vertical, Space.s)
-                .background(Lamp.blue, in: Radius.shape(Radius.surface))
-                .help(turn.createdAt.formatted(date: .omitted, time: .shortened)))
-                .frame(maxWidth: ChatSide.width, alignment: .trailing)     // as wide as at the standard width
             }
             // A secret FERB hid in the message (task 11): code's reminder under it (notch.chat.owner, "A secret in
             // your message")

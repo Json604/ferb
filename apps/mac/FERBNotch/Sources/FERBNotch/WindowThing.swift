@@ -110,39 +110,12 @@ struct ThingGlyph: View {
                 Text(half).font(.system(size: size * 0.18, weight: .semibold)).foregroundStyle(Tone.textDim)
             }
         case .picture(let seed):
-            StandInPicture(seed).frame(width: size, height: size).clipShape(Radius.shape(size >= 40 ? Radius.inner : Radius.chip + 1))
+            // a picture with no file: a soft shape in its place, never an invented picture (re.thing.pictures)
+            let _ = seed
+            Tone.fill2.frame(width: size, height: size).clipShape(Radius.shape(size >= 40 ? Radius.inner : Radius.chip + 1))
         case .photo(let path):
             FileThumbnail(path: path, size: size)
                 .frame(width: size, height: size).clipShape(Radius.shape(size >= 40 ? Radius.inner : Radius.chip + 1))
-        }
-    }
-}
-
-/// A picture file as itself: Quick Look's thumbnail, made once per path and size while the app runs; the lab's
-/// stand-in picture until it comes or when the file is gone.
-private struct FileThumbnail: View {
-    let path: String
-    let size: CGFloat
-    @State private var image: NSImage?
-
-    @MainActor private static var made: [String: NSImage] = [:]
-
-    var body: some View {
-        Group {
-            if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fill) }
-            else { StandInPicture(abs(path.hashValue) % 5) }
-        }
-        .task(id: path) {
-            let key = "\(path)#\(Int(size))"
-            if let kept = Self.made[key] { image = kept; return }
-            let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
-            guard FileManager.default.fileExists(atPath: url.path) else { return }
-            let scale = NSScreen.main?.backingScaleFactor ?? 2
-            let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: size, height: size),
-                                                       scale: scale, representationTypes: .thumbnail)
-            guard let made = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) else { return }
-            Self.made[key] = made.nsImage
-            image = made.nsImage
         }
     }
 }

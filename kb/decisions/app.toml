@@ -3892,7 +3892,7 @@ words = "if im pasting text adn if it longer than a certain limit, ot is hoein l
 words_source = "Owner 2026-11-17, relayed by the coordinator with the approval \"i agrew with the paste fixes/featires in notch and window. make them\"; the limit is the owner's to confirm"
 rule = "In both chat surfaces, text pasted past a limit (LongPaste.limit: 2,000 characters or 30 lines, whichever comes first, until the owner confirms it) is held as a \"Pasted text\" chip with its size; clicking shows the whole text, the cross removes it. On send its full text goes with the message where it was pasted. Several chips are allowed."
 why = "A long paste floods the box and hides what the owner typed around it."
-paths = ["apps/mac/FERBNotch/Sources/NotchCore/PastedRequest.swift::LongPaste", "apps/mac/FERBNotch/Sources/FERBNotch/ComposerPaste.swift::HeldPasteCard"]
+paths = ["apps/mac/FERBNotch/Sources/NotchCore/PastedRequest.swift::LongPaste", "apps/mac/FERBNotch/Sources/FERBNotch/GivenThings.swift::HeldPasteTile"]
 
 [APP-935]
 title = "A held paste keeps its place through edits and goes out marked as a paste"
@@ -3933,7 +3933,7 @@ date = 2026-11-17
 status = "active"
 rule = "For APP-930, APP-932. ReceivedFiles: one 0700 folder per arrival in TMPDIR/FERB attachments. A picture is written as a PNG; a promise is asked into its folder and shows as Arriving until written, a failure says so, the cross drops it, Send waits. Removed unsent: deleted. Sent: kept; each start removes folders older than 7 days."
 why = "The daemon gets paths (input_paths) and reads them while its task runs, across an app restart too. Its fs rules refuse reads only of FERB's state and never-read entries (protection.rs:766-777) and its shell sandbox allows reads but for those (sandbox.rs:320-355): the temp folder is neither."
-paths = ["apps/mac/FERBNotch/Sources/NotchCore/ComposerIntake.swift::ReceivedFiles", "apps/mac/FERBNotch/Sources/FERBNotch/NotchModel.swift::NotchModel.receive", "apps/mac/FERBNotch/Sources/FERBNotch/ComposerPaste.swift::ReceivingFileCard", "apps/mac/FERBNotch/Sources/FERBNotch/Application.swift"]
+paths = ["apps/mac/FERBNotch/Sources/NotchCore/ComposerIntake.swift::ReceivedFiles", "apps/mac/FERBNotch/Sources/FERBNotch/NotchModel.swift::NotchModel.receive", "apps/mac/FERBNotch/Sources/FERBNotch/GivenThings.swift::ArrivingFileTile", "apps/mac/FERBNotch/Sources/FERBNotch/Application.swift"]
 
 # ---- 2026-11-17: Jev removed from the owner's view; FERB's own words (journal 120)
 

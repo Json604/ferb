@@ -41,45 +41,6 @@ enum ComposerPaste {
     }
 }
 
-/// A long paste held in the composer (APP-935), beside the attached files and the same size as their cards: click to
-/// see and edit the whole text (APP-1143), the cross to take it out.
-struct HeldPasteCard: View {
-    let paste: HeldPaste
-    @ObservedObject var model: NotchModel
-    @State private var hovered = false
-
-    var body: some View {
-        Button { model.toggleShownPaste(paste.id) } label: {
-            // a long paste is a slab with its size (re.given: "a long paste a slab with its first words")
-            VStack(alignment: .leading, spacing: 5) {
-                Image(systemName: "text.alignleft")
-                    .font(.system(size: 20)).foregroundStyle(Tone.textDim)
-                    .frame(maxWidth: .infinity, minHeight: 30)
-                Text("Pasted text").ink(.label).lineLimit(1)
-                Text(paste.size).ink(.micro, .faint).lineLimit(1)
-            }
-            .padding(Space.m - 2).frame(width: 116, height: 84)
-            .background(model.shownPaste == paste.id || hovered ? Tone.fill3 : Tone.fill2, in: Radius.shape(Radius.inner))
-            .cardHover($hovered, link: true, cornerRadius: Radius.inner, drawsFill: false, label: "pasted text")
-            .contentShape(Radius.shape(Radius.inner))
-        }
-        .buttonStyle(.plain)
-        .help("Click to see and edit the text")
-        .accessibilityLabel("Pasted text, \(paste.size). Show and edit the text")
-        .overlay(alignment: .topTrailing) {
-            Button { model.removeHeldPaste(paste.id) } label: {
-                // the kit's way to take a given thing away again: a small ivory disc with its ✕
-                Image(systemName: "xmark").font(.system(size: 7, weight: .heavy)).foregroundStyle(.black)
-                    .frame(width: 15, height: 15).background(Tone.text, in: Circle())
-                    .frame(width: 24, height: 24)
-            }
-            .buttonStyle(.plain)
-            .help("Remove pasted text")
-            .accessibilityLabel("Remove pasted text")
-        }
-    }
-}
-
 /// The whole text of the chip the owner clicked, in the composer above the field, to read and edit (owner, 2026-11-25,
 /// APP-1143): what is in the editor is what is sent. Done and Escape close it with the edits kept; emptied, the chip
 /// goes as its cross would (APP-1144).
@@ -211,38 +172,5 @@ final class PasteEditorTextView: KeyFocusTextView, HandlesOwnReturn {
         let text = PasteMarkers.removed(from: copied)
         guard !text.isEmpty else { return }
         insertText(text, replacementRange: selectedRange())
-    }
-}
-
-/// A promised file still on its way (APP-936), the same size as the file cards: its name when the source gave one and
-/// "Arriving…", the cross to stop waiting for it.
-struct ReceivingFileCard: View {
-    let file: ReceivingFile
-    @ObservedObject var model: NotchModel
-
-    private var title: String { file.name ?? "Dropped file" }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Spinner(size: 14, color: Tone.textDim).frame(maxWidth: .infinity, minHeight: 30)
-            Text(title).ink(.label).lineLimit(1).truncationMode(.middle)
-            Text("Arriving…").ink(.micro, .faint).lineLimit(1)
-        }
-        .padding(Space.m - 2).frame(width: 116, height: 84)
-        .background(Tone.fill2, in: Radius.shape(Radius.inner))
-        .opacity(0.7)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title), arriving")
-        .overlay(alignment: .topTrailing) {
-            Button { model.cancelReceiving(file.id) } label: {
-                // the kit's way to take a given thing away again: a small ivory disc with its ✕
-                Image(systemName: "xmark").font(.system(size: 7, weight: .heavy)).foregroundStyle(.black)
-                    .frame(width: 15, height: 15).background(Tone.text, in: Circle())
-                    .frame(width: 24, height: 24)
-            }
-            .buttonStyle(.plain)
-            .help("Don't attach this file")
-            .accessibilityLabel("Don't attach \(title)")
-        }
     }
 }

@@ -628,12 +628,14 @@ final class NotchModel: ObservableObject {
         return height
     }
     private var composerMeasure: (draft: String, width: CGFloat, height: CGFloat)?
-    /// One horizontal card strip, independent of the number of attachments and held pastes, and the shown paste's text.
+    /// One row of things, independent of how many there are (the lab's 52-point things with room for their ✕ above and
+    /// the scroller below), and the shown paste's text.
     var attachmentStripHeight: CGFloat {
-        (session.attachments.isEmpty && heldPastes.isEmpty && receivingFiles.isEmpty ? 0 : 100)
+        (session.attachments.isEmpty && heldPastes.isEmpty && receivingFiles.isEmpty ? 0 : Self.thingRowHeight)
             + (shownHeldPaste == nil ? 0 : Self.shownPasteHeight)
     }
     static let shownPasteHeight: CGFloat = 190
+    static let thingRowHeight: CGFloat = 70
     var shownHeldPaste: HeldPaste? { shownPaste.flatMap { id in heldPastes.first { $0.id == id } } }
     /// The chat's rows other than the transcript: the days row (the kit's compact controls, 22 points), the composer and
     /// the question docked on it (APP-1161), the work and keep-awake rows, the history strip, the error line.

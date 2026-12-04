@@ -213,48 +213,6 @@ struct ArtifactRow: View {
     }
 }
 
-/// A file attached to the composer: the same click, menu and drag as a reply's file.
-struct ComposerAttachmentCard: View {
-    let url: URL
-    @ObservedObject var model: NotchModel
-    @StateObject private var card = FileCardState()
-    @State private var hovered = false
-    func reveal() { card.reveal(url, with: model) }
-    var body: some View {
-        Button(action: reveal) {
-            VStack(alignment: .leading, spacing: 7) {
-                if card.unavailable {
-                    FileUnavailableLine().frame(maxWidth: .infinity, maxHeight: 32, alignment: .leading)
-                } else {
-                    Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-                        .resizable().scaledToFit().frame(width: 30, height: 32)
-                        .frame(maxWidth: .infinity)
-                }
-                SelectableName(text: url.lastPathComponent, size: 11, click: reveal,
-                               actions: CardAction.file(url, model: model, card: card))
-            }
-            .padding(Space.m - 2).frame(width: 116, height: 84)
-            .background(hovered ? Tone.fill3 : Tone.fill2, in: Radius.shape(Radius.inner))
-            .cardHover($hovered, link: true, cornerRadius: Radius.inner, drawsFill: false, label: "attachment")
-            .contentShape(Radius.shape(Radius.inner))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Show \(url.lastPathComponent) in Finder")
-        .modifier(FileCardMenu(url: url, model: model, card: card))
-        .overlay(alignment: .topTrailing) {
-            // the kit's way to take a given thing away again: a small ivory disc with its ✕
-            Button { model.removeAttachment(url) } label: {
-                Image(systemName: "xmark").font(.system(size: 7, weight: .heavy)).foregroundStyle(.black)
-                    .frame(width: 15, height: 15).background(Tone.text, in: Circle())
-                    .frame(width: 24, height: 24)
-            }
-            .buttonStyle(.plain)
-            .pointingHand("button")
-            .accessibilityLabel("Remove \(url.lastPathComponent)")
-        }
-    }
-}
-
 /// The sites row (APP-700, owner 2026-11-04: "we decided on one site plus rest under +x"): the first site, then
 /// "+N" opening the list of all of them. Link cards and the older "Sites contacted" text both show this way.
 struct VisitedSites {
@@ -324,16 +282,19 @@ struct VisitedSitesView: View {
     @State private var listOpen = false
     @State private var hovered = false
     var body: some View {
-        // The kit's SitesChip (re.sites, in Bundle 1 without the sites' own icons): one site, then "+N" (APP-700)
+        // re.sites (APP-1161: "several site icons"): the sites' own icons laid over one another, then the one site's
+        // name or how many there were; a click opens the one site, or the list of all
         HStack(spacing: 6) {
-            Image(systemName: "globe").font(.system(size: 11, weight: .medium))
-                .foregroundStyle(hovered ? Tone.text : Tone.textDim)
-            SiteLink(host: sites.inline, model: model, size: Ink.label.size, color: Palette.inkText, hovered: hovered)
+            FaviconStack(sites.all, size: 14).fixedSize()
             if sites.remainingCount > 0 {
-                Button { listOpen = true } label: { OverflowBadge(count: sites.remainingCount) }
+                Button { listOpen = true } label: {
+                    Text("\(sites.all.count) sites").ink(.caption, color: hovered ? Tone.text : Tone.textFaint)
+                }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Show all \(sites.all.count) visited sites")
                 .popover(isPresented: $listOpen) { list }
+            } else {
+                SiteLink(host: sites.inline, model: model, size: Ink.caption.size, color: Palette.inkText, hovered: hovered)
             }
         }
         .padding(.horizontal, Space.s).frame(minHeight: Metric.control)
@@ -363,7 +324,7 @@ struct VisitedSitesView: View {
                 ForEach(Array(sites.all.enumerated()), id: \.offset) { index, host in
                     if index > 0 { Hairline().padding(.vertical, Space.s) }
                     HStack(spacing: 6) {
-                        Image(systemName: "globe").foregroundStyle(Tone.textDim)
+                        Favicon(host, size: 16)
                         SiteLink(host: host, model: model, size: Ink.body.size, color: Palette.inkText)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

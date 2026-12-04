@@ -62,13 +62,16 @@ final class FileCardTests: XCTestCase {
     func testAFileCardsClickRevealsItInFinderAndNoCardHoldsAQuickLookView() throws {
         let url = try scratchFile()
         let model = makeModel()
-        let cards: [AnyView] = [AnyView(ArtifactRow(url: url, model: model)), AnyView(FileChip(url: url, model: model)),
-                                AnyView(ComposerAttachmentCard(url: url, model: model))]
+        let cards: [AnyView] = [AnyView(ArtifactRow(url: url, model: model)), AnyView(FileChip(url: url, model: model))]
         for card in cards {
             let hosting = host(card)
             try name(in: hosting, "report final.md").finishPress(clickCount: 1)
             XCTAssertFalse(views(in: hosting).contains { $0 is QLPreviewView })
         }
+        // a thing in the composer or in his sent message (re.given): its click is the same reveal
+        let tile = GivenFileTile(url: url, model: model, onRemove: {})
+        XCTAssertFalse(views(in: host(AnyView(tile))).contains { $0 is QLPreviewView })
+        tile.reveal()
         XCTAssertEqual(revealed, [[url], [url], [url]])
         XCTAssertEqual(model.previewPopoverCount, 0)
     }
@@ -122,7 +125,10 @@ final class FileCardTests: XCTestCase {
     /// opens nothing.
     func testASiteOpensOnClickAndOnlyAPlainHostBecomesALink() throws {
         let model = makeModel()
-        let hosting = host(VisitedSitesView(sites: VisitedSites(hosts: ["example.com", "github.com"]), model: model))
+        // several sites are their icons and how many (re.sites, APP-1161); the one site is its name, a link
+        let several = host(VisitedSitesView(sites: VisitedSites(hosts: ["example.com", "github.com"]), model: model))
+        XCTAssertNil(views(in: several).compactMap { $0 as? SelectableNameView }.first { $0.string == "example.com" })
+        let hosting = host(VisitedSitesView(sites: VisitedSites(hosts: ["example.com"]), model: model))
         let site = try name(in: hosting, "example.com")
         site.finishPress(clickCount: 1)
         XCTAssertEqual(opened, [URL(string: "https://example.com")!])

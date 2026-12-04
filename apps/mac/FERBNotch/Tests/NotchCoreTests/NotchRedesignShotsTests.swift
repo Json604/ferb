@@ -184,6 +184,80 @@ final class NotchRedesignShotsTests: XCTestCase {
         try open(caveats, "notch.chat.ferb--status-and-caveats")
     }
 
+    // MARK: Mac · What he gives FERB (re.given, re.given.sent, re.given.many)
+
+    /// Invented files in a temporary folder: two pictures, a three-page PDF, a document and a folder.
+    private func givenFiles() throws -> [URL] {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ferb-given-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        func picture(_ name: String, _ top: NSColor, _ bottom: NSColor) throws -> URL {
+            let image = NSImage(size: CGSize(width: 600, height: 420), flipped: false) { rect in
+                NSGradient(starting: top, ending: bottom)?.draw(in: rect, angle: -90)
+                NSColor.white.withAlphaComponent(0.85).setFill()
+                NSBezierPath(ovalIn: CGRect(x: 380, y: 260, width: 90, height: 90)).fill()
+                return true
+            }
+            let rep = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
+            let url = dir.appendingPathComponent(name)
+            try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: url)
+            return url
+        }
+        let beach = try picture("Beach.png", .systemTeal, .systemYellow)
+        let dusk = try picture("Dusk.png", .systemPurple, .systemOrange)
+        let pdf = dir.appendingPathComponent("Lease 2026.pdf")
+        let data = NSMutableData()
+        var box = CGRect(x: 0, y: 0, width: 595, height: 842)
+        let consumer = try XCTUnwrap(CGDataConsumer(data: data as CFMutableData))
+        let context = try XCTUnwrap(CGContext(consumer: consumer, mediaBox: &box, nil))
+        for _ in 0..<3 { context.beginPDFPage(nil); context.endPDFPage() }
+        context.closePDF()
+        try (data as Data).write(to: pdf)
+        let notes = dir.appendingPathComponent("Venue notes.docx")
+        try Data(repeating: 65, count: 48_000).write(to: notes)
+        let folder = dir.appendingPathComponent("Receipts", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for n in 0..<8 { try Data(repeating: 66, count: 120_000).write(to: folder.appendingPathComponent("r\(n).pdf")) }
+        return [beach, dusk, pdf, notes, folder]
+    }
+
+    func testWhatHeGivesFerb() throws {
+        let files = try givenFiles()
+        var archive = ConversationArchive()
+        func sent(_ words: String, _ sources: [URL], minutes: Double) {
+            let id = UUID()
+            archive.begin(id: id, request: words, sources: sources, date: Date().addingTimeInterval(-minutes * 60))
+            archive.finish(id: id, answer: "Got it.", status: "done", artifacts: [])
+        }
+        sent("", [files[0]], minutes: 9)
+        sent("Which of these is the lease?", [files[2]], minutes: 8)
+        sent("Sort these for the trip and tell me what's missing.", files, minutes: 7)
+        let chat = model("given-sent")
+        chat.savedConversation = archive
+        try open(chat, "re.given.sent--alone,-one,-many")
+
+        try piece(VStack(alignment: .trailing, spacing: 12) {
+            SentThingsBubble(words: "", files: [files[0]], model: chat, quote: { EmptyView() })
+            SentThingsBubble(words: "Which of these is the lease?", files: [files[2]], model: chat, quote: { EmptyView() })
+            SentThingsBubble(words: "", files: [files[0], files[3]], model: chat, quote: { EmptyView() }, width: 300)
+        }.frame(maxWidth: .infinity, alignment: .trailing), "re.given.sent--each-alone")
+
+        try piece(VStack(alignment: .leading, spacing: 12) {
+            VisitedSitesView(sites: VisitedSites(hosts: ["lanternkitchen.example"]), model: chat)
+            VisitedSitesView(sites: VisitedSites(hosts: ["tablemap.example", "cityeats.example", "reviews.example",
+                                                         "lanternkitchen.example", "oldmill.example"]), model: chat)
+        }.frame(maxWidth: .infinity, alignment: .leading), "re.sites--one-and-several")
+
+        let composer = model("given-composer")
+        composer.session.attach([files[0], files[2]])
+        try open(composer, "re.given--two-things")
+
+        let many = model("given-many")
+        many.session.attach(files)
+        many.holdPaste(String(repeating: "Line of the pasted brief about the venue and the budget.\n", count: 48), at: 0)
+        many.session.draft = "Pack these for Thursday"
+        try open(many, "re.given.many--more-than-fit")
+    }
+
     // MARK: Mac · A request
 
     func testOneRequestAsOneSlip() throws {
