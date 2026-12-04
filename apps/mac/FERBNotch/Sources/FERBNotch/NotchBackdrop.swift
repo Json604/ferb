@@ -92,19 +92,8 @@ final class NotchBackdropView: FerbGlassView {
             updateBackground()
         }
     }
-    /// Something FERB shows lies outside the surface: the listening drop below the housing (VOICE.md "The drop",
-    /// APP-1172). The mask image is also the window's shape, and the drop outside it was never seen (owner 2026-12-04:
-    /// "on keypress of dictation the notch isnt coming for the listen"); so the outline is the vector mask on the
-    /// material, as while held, and the window keeps its whole rectangle.
-    var drawsOutsideSurface = false {
-        didSet {
-            guard oldValue != drawsOutsideSurface else { return }
-            renderedBackground = nil
-            updateBackground()
-        }
-    }
     /// The outline is a vector mask on the material rather than the window's shape.
-    private var vectorOutline: Bool { moving || drawsOutsideSurface }
+    private var vectorOutline: Bool { moving }
     private let movingMask = CALayer()
     private let movingParts = [CAShapeLayer(), CAShapeLayer(), CAShapeLayer()]
 

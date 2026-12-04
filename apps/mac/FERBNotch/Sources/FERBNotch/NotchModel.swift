@@ -574,7 +574,7 @@ final class NotchModel: ObservableObject {
     /// pasted for one line can never show in, or be sent from, the next line's field.
     @Published var introTyped = ""
     var surfaceVisible: Bool {
-        expanded || compactPlanText != nil || introLine != nil || introPulsing || voiceDropShows
+        expanded || compactPlanText != nil || introLine != nil || introPulsing
     }
     var compactPlanHeight: CGFloat {
         guard let compactPlanText else { return 0 }
@@ -717,15 +717,12 @@ final class NotchModel: ObservableObject {
     /// The drawn surface: header, plus the body when it shows. The panel adds a transparent margin around it.
     var surfaceSize: CGSize {
         if !expanded, let height = introSurfaceHeight(introLine) { return CGSize(width: bodyWidth, height: height) }
-        // the drop draws its own glass around the camera; the notch's backdrop stays the housing under it
-        if voiceDropShows { return CGSize(width: handleWidth, height: cutoutHeight) }
         if compactPlanText != nil && !bodyVisible { return CGSize(width: bodyWidth, height: compactPlanHeight) }
         if introPulsing && !expanded { return introPulseSize }
         return CGSize(width: expanded ? bodyWidth : handleWidth, height: cutoutHeight + (bodyVisible ? bodyHeight : 0))
     }
     var panelSize: CGSize {
         if !expanded, let height = introSurfaceHeight(introLine) { return CGSize(width: bodyWidth + 16, height: height + 12) }
-        if voiceDropShows { return Self.dropPanelSize }
         if compactPlanText != nil && !bodyVisible { return CGSize(width: bodyWidth + 16, height: compactPlanHeight + 12) }
         if introPulsing && !expanded { return CGSize(width: introPulseSize.width + 16, height: introPulseSize.height + 12) }
         if expanded { return CGSize(width: bodyWidth + 16, height: cutoutHeight + (bodyVisible ? bodyHeight : 0) + 12) }
@@ -922,7 +919,6 @@ final class NotchModel: ObservableObject {
     private func beginVoice(held: Bool) {
         guard canCompose else { expand(keyboard: held); return }
         listeningPlace = ListeningPlace.choose(held: held, open: session.isExpanded, inWindow: chatInWindow,
-                                               inHardwareNotch: isNotchDocked && hasHardwareNotch,
                                                tour: tourRunning || introLine != nil)
         showingSources = false
         showingHistory = false
@@ -939,8 +935,6 @@ final class NotchModel: ObservableObject {
             session = composer
         }
         session.beginVoicePreview()
-        // The drop alone, at the camera: the panel opens with the words when the keys are let go (VOICE.md).
-        if listeningPlace == .drop { session.collapse() }
         voiceSignal.reset()
         feedback.play(.listeningStart)
         if !held { onInteraction?() }
@@ -968,8 +962,6 @@ final class NotchModel: ObservableObject {
                 }
             case .failure(let error): self.showVoiceProblem(error)       // with the pane that fixes it (APP-1165)
             }
-            // From the drop, the panel opens now, with the words in the composer (or the request they sent).
-            if self.listeningPlace == .drop { self.session.expand() }
             self.onPresentationChange?(true)
             self.focusRequest = UUID()
             if send { self.startWork() }

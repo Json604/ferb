@@ -1489,8 +1489,6 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
             Self.spacesLog.debug("\(line, privacy: .public)")
         }
         presentation.compactSize = isDocked ? cutoutFrame.size : CGSize(width: 58, height: 30)
-        // the listening drop hangs below the housing, outside the surface: the window's shape must take it in
-        presentation.backdrop.drawsOutsideSurface = notchSurfaceVisible && model.voiceDropShows
         model.noteTextPresentation(expanded: model.surfaceVisible)
         let wasExpanded = presentedExpanded
         presentedExpanded = notchSurfaceVisible
@@ -1916,7 +1914,7 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
 
     /// The notch is in front of the owner: open, not stepped back, and the displays awake.
     private var notchShowing: Bool {
-        (model.bodyVisible || model.compactPlanText != nil || model.voiceDropShows) && !model.isYielded
+        (model.bodyVisible || model.compactPlanText != nil) && !model.isYielded
             && !screensAsleep
     }
 
@@ -1954,7 +1952,7 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
         // A timer's countdown, or (docked only) the ears that say FERB works or a question waits (re.notch.closed)
         let timer = model.soonestTimer() != nil
         guard timer || (isDocked && model.closedEars != nil), !model.expanded, model.compactContent == nil,
-              !model.voiceDropShows, !model.isYielded,
+              !model.isYielded,
               !screensAsleep, !pillHidden, indicatorDragPointer == nil, dockingRevision == nil, geometry != nil
         else { return nil }
         let ear = Self.timerEarWidth

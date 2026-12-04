@@ -135,15 +135,14 @@ final class VoiceSilkTests: XCTestCase {
         XCTAssertFalse(playout.moving(at: time + 1))
     }
 
-    /// Where the voice is drawn (VOICE.md "Where Silk goes"): the keys held with the notch closed in the hardware notch
-    /// show the drop alone; dictating while the chat shows goes into the composer's field; otherwise the panel.
-    // decision: APP-1161, APP-1172
+    /// Where the voice is drawn: dictating while the chat shows goes into the composer's field; otherwise the listening
+    /// panel, a closed notch included (APP-1179: the drop at the camera is gone).
+    // decision: APP-1161, APP-1172, APP-1179
     func testWhereTheVoiceIsDrawn() {
-        func place(held: Bool, open: Bool, window: Bool = false, notch: Bool = true, tour: Bool = false) -> ListeningPlace {
-            ListeningPlace.choose(held: held, open: open, inWindow: window, inHardwareNotch: notch, tour: tour)
+        func place(held: Bool, open: Bool, window: Bool = false, tour: Bool = false) -> ListeningPlace {
+            ListeningPlace.choose(held: held, open: open, inWindow: window, tour: tour)
         }
         XCTAssertEqual(place(held: true, open: false), .panel, "a closed notch opens on the listening panel (APP-1179)")
-        XCTAssertEqual(place(held: true, open: false, notch: false), .panel, "a pill has no housing to grow from")
         XCTAssertEqual(place(held: true, open: false, window: true), .panel)
         XCTAssertEqual(place(held: true, open: true), .composer)
         XCTAssertEqual(place(held: false, open: true), .composer, "the composer's own microphone")
@@ -204,7 +203,6 @@ final class VoiceSilkTests: XCTestCase {
         XCTAssertFalse(model.expanded)
         model.beginHeldVoice()
         XCTAssertEqual(model.listeningPlace, .panel)
-        XCTAssertFalse(model.voiceDropShows, "no drop at the camera")
         XCTAssertTrue(model.surfaceVisible, "the notch comes for the listening")
         microphone.frames?(SpokenSample.signal(at: SpokenSample.Moment.phrase).frames.reversed())
         XCTAssertGreaterThan(model.voiceSignal.signal.now.level, 0)

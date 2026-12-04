@@ -63,18 +63,6 @@ struct NotchView: View {
             .offset(x: presentation.surfaceOffset.x, y: presentation.surfaceOffset.y)
             .allowsHitTesting(presentation.expansion > 0.001 && model.surfaceVisible)
             .accessibilityHidden(!model.surfaceVisible)
-            // VOICE.md: the keys held with the notch closed: the drop alone, grown from the housing's black, the silk
-            // inside it, outside the surface's mask (the surface stays the housing); the panel opens with the words
-            // when the keys are let go. It takes no clicks.
-            ZStack(alignment: .top) {
-                if model.voiceDropShows {
-                    VoiceDropSurface(listening: model.voiceSignal)
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.7, anchor: .top)))
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .top)
-            .animation(reduceMotion ? .easeOut(duration: 0.15) : Motion.panel, value: model.voiceDropShows)
-            .allowsHitTesting(false)
             if presentation.expansion < 0.001 {
                 Button { model.toggle() } label: {
                     Color.clear.frame(width: model.handleWidth, height: model.cutoutHeight)

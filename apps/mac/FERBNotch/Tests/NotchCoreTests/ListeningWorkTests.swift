@@ -217,7 +217,6 @@ final class ListeningWorkTests: XCTestCase {
         let window = try XCTUnwrap(backdrop.window)
         settle(window, 0.6)
         XCTAssertEqual(model.listeningPlace, .panel)
-        XCTAssertFalse(model.voiceDropShows)
         XCTAssertTrue(window.isVisible, "the notch comes for the listening")
         XCTAssertGreaterThan(window.frame.height, model.cutoutHeight + 20, "the panel shows below the housing")
         XCTAssertFalse(window.isKeyWindow, "the previous app keeps the keyboard")
