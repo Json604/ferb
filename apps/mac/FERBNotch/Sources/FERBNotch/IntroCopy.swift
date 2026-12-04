@@ -12,6 +12,11 @@ enum IntroCopy {
         static let claudePage = "claudePage", claudeCode = "claudeCode", retry = "retry"
         static func key(_ provider: APIProvider) -> String { "key." + provider.rawValue }
         static let permissionsNext = "permissions.next"
+        /// Only blocked rows are left (a switch the Mac's administrator manages): the beat goes on (setup.permissions).
+        static let permissionsContinue = "permissions.continue"
+        /// The recap's way on, and its "Finish <step>" (setup.recap).
+        static let recapDone = "recap.done"
+        static func finish(_ id: String) -> String { "recap.finish." + id }
         static func permission(_ id: String) -> String { "permission." + id }
         static let openLoginItems = "openLoginItems"
         static let accountGoogle = "account.google", accountApple = "account.apple", copyLink = "account.copyLink"
@@ -27,6 +32,22 @@ enum IntroCopy {
         static func addedRow(_ pick: String) -> String? { pick.hasPrefix("add.") ? String(pick.dropFirst(4)) : nil }
     }
 
+    // MARK: The beats' names (setup.track: a dot names its beat on hover)
+
+    static func beatName(_ beat: IntroBeat) -> String {
+        switch beat {
+        case .meet: return "Meet"
+        case .account: return "Your FERB account"
+        case .signIn: return "Connecting an AI"
+        case .permissions: return "Permissions"
+        case .browsers: return "Browsers"
+        case .identity: return "FERB’s own email"
+        case .tryIt: return "Try"
+        case .control: return "Control"
+        case .home: return "Home"
+        }
+    }
+
     // MARK: 1. Meet
 
     static let hello = IntroLine(text: "Hi, I’m FERB.",
@@ -35,6 +56,8 @@ enum IntroCopy {
     static let loginItems = IntroLine(text: "macOS wants your OK before I can run in the background.",
                                       detail: "In Login Items, switch FERB on under Allow in the Background.",
                                       choices: [.primary(Pick.openLoginItems, "Open Login Items", leaves: true)])
+    /// After Open Login Items: the same words, waiting, with nothing left to press (setup.meet, In Login Items).
+    static let loginItemsWaiting = IntroLine(text: loginItems.text, detail: loginItems.detail)
     static let loginItemsOrb = IntroLine(text: "Switch FERB on here", detail: "Login Items · Allow in the Background")
     /// The guide beside Login Items once FERB is switched on there, before it flies home.
     static let switchedOn = IntroLine(text: "Switched on", done: true)
@@ -180,6 +203,8 @@ enum IntroCopy {
             choices = [.primary(IntroCopy.Pick.permissionsNext, "Set up quick permissions")]
         } else if let next = pending.first {
             choices = [.primary(IntroCopy.Pick.permissionsNext, "Set up \(PermissionCopy.label(next))")]
+        } else if rows.contains(where: { $0.status != .granted && !$0.blocked.isEmpty }) {
+            choices = [.primary(IntroCopy.Pick.permissionsContinue, "Continue")]   // only blocked ones are left
         } else { choices = [] }
         let count = "\(rows.filter { $0.status == .granted }.count) of \(rows.count) allowed."
         let waited = wait.flatMap { wait in rows.first { $0.id == wait.id && $0.status != .granted } }
@@ -197,13 +222,15 @@ enum IntroCopy {
             line.since = bannerSince                                     // macOS's banner is up: alive while it is
         }
         line.checklistHint = permissionsHint
-        // the quick ones first, then the ones taken one at a time, each in the beat's own order
-        let ordered = rows.filter { !$0.restartToCheck } + rows.filter(\.restartToCheck)
+        // the quick ones (answered in macOS's own question) first, then the ones taken one at a time in System Settings,
+        // each in the checklist's order (setup.permissions)
+        let ordered = rows.filter(SetupModel.isQuick).sorted(by: checklistOrder)
+            + rows.filter { !SetupModel.isQuick($0) }.sorted(by: checklistOrder)
         line.checklist = ordered.map { row in
             let active = selected == row.id
             let why = PermissionCopy.reason(row.id)
             var detail = why
-            var status = row.restartToCheck ? "Not allowed yet" : "Set up"
+            var status = SetupModel.isQuick(row) ? "Set up" : "Not allowed yet"
             var mark = IntroRowMark.off
             if active {
                 mark = .asks
@@ -233,9 +260,17 @@ enum IntroCopy {
                                       actionID: !requesting && row.status != .granted && row.blocked.isEmpty
                                         ? IntroCopy.Pick.permission(row.id) : nil,
                                       active: active, status: row.status == .granted ? "Allowed" : status, mark: mark,
-                                      group: row.restartToCheck ? oneByOneGroup : quickGroup)
+                                      group: SetupModel.isQuick(row) ? quickGroup : oneByOneGroup)
         }
         return line
+    }
+
+    /// The checklist's order: microphone, location, paste, notifications; then input monitoring, accessibility, full
+    /// disk access, screen recording; anything else after, as the daemon listed it.
+    static let checklistSequence = ["microphone", "location", "clipboard", "notifications", "input_monitoring",
+                                    "accessibility", "full_disk_access", "screen_recording"]
+    private static func checklistOrder(_ a: PermissionRow, _ b: PermissionRow) -> Bool {
+        (checklistSequence.firstIndex(of: a.id) ?? Int.max) < (checklistSequence.firstIndex(of: b.id) ?? Int.max)
     }
 
     /// A permission's wait as it happens (APP-679): the headline says what FERB is doing now; while the owner's switch
@@ -296,6 +331,12 @@ enum IntroCopy {
     static let lookingAtBrowsers = IntroLine(text: "Looking at your browsers…")
     static let pairingOrb = IntroLine(text: "Turn FERB on here")
     static let paired = IntroLine(text: "Paired.", done: true)
+    /// "Paired." with every profile's row ticked under it (setup.browsers, Paired).
+    static func paired(_ progress: PairProgress) -> IntroLine {
+        var line = paired
+        line.checklist = pairChecklist(progress)
+        return line
+    }
     /// `line` with each installed Chrome-family browser FERB doesn't support yet named under it (HAND-415).
     static func noting(_ unsupported: [UnsupportedBrowser], on line: IntroLine) -> IntroLine {
         guard !unsupported.isEmpty else { return line }
@@ -307,7 +348,7 @@ enum IntroCopy {
     /// Pair all while it runs (HAND-412): which profiles are pairing, each result as it lands, the skipped ones.
     static func pairing(_ progress: PairProgress) -> IntroLine {
         let open = progress.pairing
-        let text = open.count == 1 ? "Pairing \(progress.landed + 1) of \(progress.tried): \(open[0].text)…"
+        let text = open.count == 1 ? "Pairing \(progress.landed + 1) of \(progress.tried): \(open[0].name)…"
             : open.count > 1 ? "Pairing \(progress.tried) profiles…" : "Pairing your browsers…"
         var line = IntroLine(text: text, detail: progress.tried == 0 ? nil
                              : "\(progress.landed) of \(progress.tried) done. If a browser asks, turn FERB on there.")
@@ -320,15 +361,13 @@ enum IntroCopy {
     /// FERB's store page fixes offer Add to <browser> (HAND-413), and the first of them is the line's next step.
     static func notPaired(_ progress: PairProgress, message: String) -> IntroLine {
         let paired = progress.rows.filter { $0.state == .paired }.count
-        let browsers = Set(progress.rows.map(\.label))
-        let profiles = browsers.count == 1 ? " \(browsers.first!) profiles" : ""
         let addable = progress.rows.first { $0.canAdd && $0.state != .paired }
         let choices: [IntroChoice] = addable.map { row in
             [.primary(Pick.add(row.id), "Add to \(row.label)", leaves: true), IntroChoice(Pick.pairAll, "Try again"),
              .quiet(Pick.next, "Continue")]
         } ?? [.primary(Pick.pairAll, "Try again"), .quiet(Pick.next, "Continue")]
         var line = IntroLine(text: progress.rows.isEmpty ? "Not all of them paired."
-                             : "\(paired) of \(progress.rows.count)\(profiles) paired.",
+                             : "\(paired) of \(progress.rows.count) profiles paired.",
                              detail: progress.rows.isEmpty ? message : notPairedDetail(progress),
                              choices: choices)
         line.checklist = pairChecklist(progress)
@@ -352,10 +391,10 @@ enum IntroCopy {
         return parts.joined(separator: " ")
     }
 
+    /// One row per profile: its name, and under it in quieter type its browser and the account it is signed in to
+    /// (HAND-424), shortened in the middle and whole on hover (setup.browsers).
     private static func pairChecklist(_ progress: PairProgress) -> [IntroChecklistItem] {
-        // Profiles all in one browser: the rows name the profile alone (the browser said once is room for the name)
-        let oneBrowser = Set(progress.rows.map(\.label)).count == 1
-        return progress.rows.map { row in
+        progress.rows.map { row in
             let status: String
             let mark: IntroRowMark
             switch row.state {
@@ -367,8 +406,7 @@ enum IntroCopy {
                 mark = row.needsOwner ? .asks : .off
             case .skipped: (status, mark) = (row.canAdd ? "Add" : skippedStatus(row.reason), .asks)
             }
-            return IntroChecklistItem(id: row.id, title: oneBrowser ? ProfileName(name: row.name).title : row.title,
-                                      secondary: row.email,
+            return IntroChecklistItem(id: row.id, title: row.name, secondary: ProfileName.join(row.label, row.email),
                                       detail: row.why.isEmpty ? status : row.why, complete: row.state == .paired,
                                       actionID: row.canAdd && row.state != .paired ? Pick.add(row.id) : nil,
                                       active: row.state == .pairing, status: status, mark: mark)
@@ -390,21 +428,21 @@ enum IntroCopy {
                   choices: [.primary(Pick.pairAll, "Try again"), .quiet(Pick.next, "Continue")])
     }
     static func openingStore(_ row: PairProgress.Row) -> IntroLine {
-        IntroLine(text: "Opening FERB’s store page in \(row.text)…")
+        IntroLine(text: "Opening FERB’s store page in \(row.name)…")
     }
     /// Waiting for the extension to appear in that profile after Add to (HAND-413).
     static func waitingForAdd(_ row: PairProgress.Row, added: Bool) -> IntroLine {
-        IntroLine(text: added ? "FERB is in \(row.text). Turn it on there."
-                              : "Waiting for FERB to be added in \(row.text)…",
+        IntroLine(text: added ? "FERB is in \(row.name). Turn it on there."
+                              : "Waiting for FERB to be added in \(row.name)…",
                   detail: added ? "\(row.label) may show “Action required”, or a switch on its extensions page."
                                 : "Click Add to \(row.label) on the page that opened.",
                   choices: [.quiet(Pick.stopWaiting, "Stop waiting")])
     }
     static func readyToPair(_ row: PairProgress.Row) -> IntroLine {
-        IntroLine(text: "FERB is on in \(row.text).", detail: "Pair it now?",
+        IntroLine(text: "FERB is on in \(row.name).", detail: "Pair it now?",
                   choices: [.primary(Pick.pairOne, "Pair"), .quiet(Pick.notNow, "Not now")])
     }
-    static func pairingOne(_ row: PairProgress.Row) -> IntroLine { IntroLine(text: "Pairing \(row.text)…") }
+    static func pairingOne(_ row: PairProgress.Row) -> IntroLine { IntroLine(text: "Pairing \(row.name)…") }
 
     // MARK: 5. FERB's own email
 
@@ -475,7 +513,8 @@ enum IntroCopy {
 
     /// How the tour's task ended (APP-666).
     enum Outcome: Equatable { case done, failed, stopped, stillRunning, notStarted }
-    /// Continue is the way on; the other suggestion beside it while one is left.
+    /// Continue is the way on; the other suggestion beside it while one is left, once this one has ended (a task that
+    /// keeps running or couldn't start offers Continue alone, setup.try).
     static func ran(_ outcome: Outcome, otherLeft: Bool) -> IntroLine {
         let text: String, detail: String
         switch outcome {
@@ -485,11 +524,10 @@ enum IntroCopy {
         case .stillRunning: (text, detail) = ("It keeps running.", "Its result will arrive in the chat.")
         case .notStarted: (text, detail) = ("I couldn’t start it.", "Check that I’m connected, then ask me in the chat.")
         }
-        // MAC-23 (APP-1165): one that couldn't start is offered again
+        let ended = outcome == .done || outcome == .failed || outcome == .stopped
         return IntroLine(text: text, detail: detail,
                          choices: [.primary(Pick.next, "Continue")]
-                            + (outcome == .notStarted ? [IntroChoice(Pick.retry, "Try Again")] : [])
-                            + (otherLeft ? [IntroChoice(Pick.otherSuggestion, "Try the other one")] : []),
+                            + (otherLeft && ended ? [IntroChoice(Pick.otherSuggestion, "Try the other one")] : []),
                          done: outcome == .done)
     }
 
@@ -556,6 +594,98 @@ enum IntroCopy {
         let how = open.doubleTap ? "Double-tap right ⌥" : open.combo.map { "Press \($0)" } ?? "Click the notch"
         return IntroLine(text: "That’s it. I’ll be up here in the notch.",
                          detail: "\(how) whenever you need me. You can replay this tour in Settings.")
+    }
+
+    // MARK: 8b. The recap before the last line (setup.recap, T-1310)
+
+    /// What the tour set up, as the recap's rows read it: nil for a step this tour didn't cover.
+    struct Recap: Equatable {
+        var email: String?
+        /// The AI service FERB uses, by name ("Claude").
+        var ai: String?
+        /// Allowed of the permissions setup asks for, and the ones still off by name.
+        var permissions: (allowed: Int, of: Int, off: [String])?
+        /// Paired of the owner's browser profiles, the first one left ("Brave’s Default profile"), and whether it
+        /// still needs FERB's extension added.
+        var browsers: (paired: Int, of: Int, left: String?, needsAdding: Bool)?
+        /// FERB's own email is set up (false: Later).
+        var ownEmail: Bool?
+        /// The first task the tour ran and where it stands.
+        var firstTask: (request: String, outcome: Outcome)?
+
+        static func == (a: Recap, b: Recap) -> Bool {
+            a.email == b.email && a.ai == b.ai && a.ownEmail == b.ownEmail
+                && a.permissions?.allowed == b.permissions?.allowed && a.permissions?.of == b.permissions?.of
+                && a.permissions?.off == b.permissions?.off && a.browsers?.paired == b.browsers?.paired
+                && a.browsers?.of == b.browsers?.of && a.browsers?.left == b.browsers?.left
+                && a.browsers?.needsAdding == b.browsers?.needsAdding
+                && a.firstTask?.request == b.firstTask?.request && a.firstTask?.outcome == b.firstTask?.outcome
+        }
+
+        var permissionsLeft: Bool { permissions.map { $0.allowed < $0.of } ?? false }
+        var browsersLeft: Bool { browsers.map { $0.paired < $0.of } ?? false }
+    }
+
+    /// One checklist in the tour's own look: what was set up ticks, what is left is amber and says where to finish it;
+    /// Done goes on to "That’s it.", Finish opens the Settings tab where the first thing left is finished.
+    static func recap(_ r: Recap) -> IntroLine {
+        var rows: [IntroChecklistItem] = []
+        func row(_ id: String, _ title: String, _ secondary: String = "", status: String, mark: IntroRowMark,
+                 why: String) {
+            rows.append(IntroChecklistItem(id: id, title: title, secondary: secondary, detail: why,
+                                           complete: mark == .done, status: status, mark: mark))
+        }
+        if let email = r.email {
+            row("account", "Signed in", email, status: "Done", mark: .done, why: "Your FERB account, the same on your phone.")
+        }
+        if let ai = r.ai {
+            row("ai", "Uses \(ai)", status: "Done", mark: .done, why: "Change it any time in Settings → AI.")
+        }
+        if let p = r.permissions, p.of > 0 {
+            let all = p.allowed >= p.of
+            let off = p.off.count == 1 ? "\(p.off[0]) is still off" : "\(listed(p.off)) are still off"
+            row("permissions", "Permissions", status: "\(p.allowed) of \(p.of)", mark: all ? .done : .asks,
+                why: all ? "Everything FERB needs is allowed."
+                    : "\(off). FERB asks for \(p.off.count == 1 ? "it" : "them") again the first time a task needs \(p.off.count == 1 ? "it" : "them").")
+        }
+        if let b = r.browsers, b.of > 0 {
+            let all = b.paired >= b.of
+            row("browsers", "Browsers", status: "\(b.paired) of \(b.of) paired", mark: all ? .done : .asks,
+                why: all ? "FERB can work in every profile."
+                    : "\(b.left.map { b.needsAdding ? "\($0) needs FERB added." : "\($0) isn’t paired yet." } ?? "Not every profile is paired yet.") Settings → Browsers.")
+        }
+        if let own = r.ownEmail {
+            row("email", "FERB’s own email", status: own ? "Done" : "Later", mark: own ? .done : .off,
+                why: own ? "FERB signs up and receives codes with its own address."
+                    : "Set it up in Settings → Browsers whenever you like.")
+        }
+        if let task = r.firstTask {
+            let (status, mark, after): (String, IntroRowMark, String) = {
+                switch task.outcome {
+                case .done: return ("Done", .done, "The result is in the chat.")
+                case .failed: return ("Didn’t work out", .off, "What happened is in the chat.")
+                case .stopped: return ("Stopped", .off, "What it did before stopping is in the chat.")
+                case .stillRunning: return ("Running", .working, "Its result will arrive in the chat.")
+                case .notStarted: return ("Didn’t start", .off, "Ask me in the chat.")
+                }
+            }()
+            row("task", "Your first task", status: status, mark: mark, why: "“\(task.request)”. \(after)")
+        }
+        let left = r.permissionsLeft || r.browsersLeft
+        var choices: [IntroChoice] = [.primary(Pick.recapDone, "Done")]
+        if r.browsersLeft { choices.append(IntroChoice(Pick.finish("browsers"), "Finish Browsers")) }
+        else if r.permissionsLeft { choices.append(IntroChoice(Pick.finish("permissions"), "Finish Permissions")) }
+        var line = IntroLine(text: left ? "Here’s what we set up, and what’s left." : "Here’s what we set up.",
+                             choices: choices)
+        line.checklist = rows
+        line.checklistHint = "Point at a line to see more."
+        return line
+    }
+
+    /// "a, b and c".
+    private static func listed(_ items: [String]) -> String {
+        guard items.count > 1 else { return items.first ?? "" }
+        return items.dropLast().joined(separator: ", ") + " and " + items[items.count - 1]
     }
 
     // MARK: Helpers

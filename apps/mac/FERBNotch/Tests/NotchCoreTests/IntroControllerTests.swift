@@ -123,6 +123,10 @@ final class IntroControllerTests: XCTestCase {
                                          arrival: arrival)
         let log = LineLog()
         notch.$introLine.compactMap { $0 }.sink { log.all.append($0) }.store(in: &subscriptions)
+        // the recap before Home's last line (setup.recap) waits for Done: the owner reads it and goes on
+        notch.$introLine.compactMap { $0 }.filter { $0.choices.contains { $0.id == IntroCopy.Pick.recapDone } }
+            .sink { _ in DispatchQueue.main.async { notch.introAction(.choose(IntroCopy.Pick.recapDone)) } }
+            .store(in: &subscriptions)
         addTeardownBlock { @MainActor in controller.skip() }
         return Tour(rig: rig, setup: setup, notch: notch, orb: orb, sound: sound, sleeper: sleeper, controls: controls,
                     defaults: defaults, controller: controller, lines: log)

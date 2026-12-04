@@ -42,7 +42,6 @@ extension IntroController {
             if outcome == .notStarted { ran.remove(suggestions[index].request) }   // not run: still the other one's
             let other = suggestions.indices.first { $0 != index && !ran.contains(suggestions[$0].request) }
             switch await ask(IntroCopy.ran(outcome, otherLeft: other != nil)) {
-            case .choice(Pick.retry)?: continue                     // MAC-23: the same one again
             case .choice(Pick.otherSuggestion)?: guard let other else { return leaveChat() }; index = other
             default: return leaveChat()
             }
@@ -76,7 +75,9 @@ extension IntroController {
         openChat()
         let since = Date()
         say(IntroCopy.starting.waiting(since: since))
+        firstTask = (suggestion.request, nil)
         guard let id = await startTask(suggestion.request) else { return .notStarted }
+        firstTask = (suggestion.request, id)
         tryTasks.append(id)
         let answer = await whileRunning(id) { [weak self] in
             IntroCopy.running(self?.taskState(id) ?? .starting).waiting(since: since)
@@ -234,7 +235,7 @@ extension IntroController {
         let request = turn(id)?.request ?? ""
         let answer = await whileRunning(id) {
             if let pressed { return IntroCopy.stopping.waiting(since: pressed) }
-            return IntroCopy.stopOffer(request).waiting(since: since)
+            return IntroCopy.stopOffer(request)          // a plain line: the owner's choice, not a wait (setup.control)
         }
         guard live else { return }
         if pressed != nil { say(IntroCopy.stopped) }
