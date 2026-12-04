@@ -10,6 +10,8 @@ enum TranscriptRow: Equatable {
     case loader
     case entry(TranscriptEntry, hidden: Set<String>)
     case question(DaemonApproval)
+    /// The owner's words for a question, quoting it (re.ask.typed, re.ask.instead, re.ask.code): live state.
+    case answer(DockAnswered)
     case memoryImport(MemoryImportCard)
     case bottom
 
@@ -19,6 +21,7 @@ enum TranscriptRow: Equatable {
         case .loader: return "transcript-earlier"
         case let .entry(entry, _): return TranscriptTarget.entry(entry.id)
         case let .question(question): return TranscriptTarget.question(question.id)
+        case let .answer(answer): return "dock-answer-" + answer.id
         case .memoryImport: return MemoryImportCardView.anchor
         case .bottom: return "transcript-bottom"
         }
@@ -276,6 +279,7 @@ final class TranscriptList: NSObject, NSTableViewDataSource, NSTableViewDelegate
         case .bottom: return Self.endSpace + endRoom
         case .loader: return 24 + Self.spacing
         case .question: return 150 + Self.spacing
+        case .answer: return 64 + Self.spacing
         case let .memoryImport(card): return MemoryImportCardView.estimate(card) + Self.spacing
         case let .entry(entry, _):
             switch entry {

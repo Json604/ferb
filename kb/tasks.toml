@@ -861,3 +861,11 @@ status = "open"
 why = "Owner 2026-12-04 (APP-1192): once every lab gap is built on every device, he plays with the actual UI; some screens may need real actions."
 decisions = ["APP-1192", "APP-1191"]
 after = ["T-1373"]
+
+[T-1375]
+title = "Test task.paused's why and the paused row through a driven pause"
+area = "orchestration"
+kind = "chore"
+status = "open"
+why = "ORCH-810 (agent e1, 2026-12-04) added `why` to the task.paused event and `paused {why}` to tasks.list {task_id}; no supervisor test drives a pause yet, so the field is only compiled."
+decisions = ["ORCH-810"]

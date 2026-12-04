@@ -216,6 +216,11 @@ pub async fn remember(
         let mut card = ferb_orchestrator::cards::note(&m.id, &text, "saved", &line);
         card["label"] = json!(label);
         card["origin"] = json!(m.origin);
+        // decision: MEM-491 — the owner's own words this was kept from (the quote checked against his message above)
+        let kept = st.redact_text(s(&it["quote"]).trim());
+        if !kept.is_empty() {
+            card["kept"] = json!(kept);
+        }
         card["replaces"] = json!(replaced_ids);
         let full = if told.is_empty() {
             line

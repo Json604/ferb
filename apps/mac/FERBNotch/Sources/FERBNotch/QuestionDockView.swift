@@ -33,8 +33,7 @@ struct QuestionDockBand: View {
             .padding(Space.m)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(CardTint.asks.fill)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { model.dockBandHeight = $0 }
-            .onDisappear { model.dockBandHeight = 0 }
+            .modifier(DockBandMeasure(model: model))
             .accessibilityElement(children: .contain)
     }
 
@@ -62,6 +61,7 @@ extension NotchModel {
     /// The composer's hint: what typing does under the question on it (QuestionDock.hint), else the field's own
     /// (APP-555: "Ask anything…").
     var composerPlaceholder: String {
+        if dockVoiceMissed, dockedQuestion != nil { return "FERB didn’t catch that. Hold the keys and say it again." }
         if dockState.mode == .open, let question = dockedQuestion, let hint = QuestionDock.hint(question) { return hint }
         // with things on it, what to do with them (the lab's ThingComposer)
         let things = session.attachments.count + receivingFiles.count + heldPastes.count
@@ -69,5 +69,101 @@ extension NotchModel {
         // a request set down until he says how to go on (re.notch.slip, "Paused")
         if pausedTaskCount > 0 { return "Say how to go on…" }
         return "Ask anything…"
+    }
+}
+
+/// A question no longer needed (re.ask.yes-no "No longer needed"): the band without its amber, a grey head, the
+/// question dimmed and one line why, for a moment, then it folds by itself (NotchModel.letDockGo).
+struct QuestionLetGoBand: View {
+    let model: NotchModel
+    let letGo: DockLetGo
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            Text("No longer needed").ink(.caption, weight: .medium, color: Tone.textFaint).frame(minHeight: 16)
+            Text(letGo.question.visibleReason).ink(.strong, .dim).fixedSize(horizontal: false, vertical: true)
+            if let why = letGo.why {
+                Text(why).ink(.note, .dim).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(Space.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Tone.fill1)
+        .modifier(DockBandMeasure(model: model))
+        .transition(.arrive)
+    }
+}
+
+
+/// The owner's words for a question as his message, quoting the question (re.ask.typed "Answered"), dim until FERB has
+/// them (re.ask.instead "Sending"); a hidden value only as dots (re.ask.code "Entered"); from his phone, said under it
+/// (re.ask.screen "Answered on your phone").
+struct DockAnswerBubble: View {
+    let answer: DockAnswered
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: Space.xs) {
+            OwnerBubble(answer.words, state: answer.sending ? .sending : .sent, quote: answer.quote)
+            if let from = answer.from { Text(from).ink(.caption, .faint) }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
+/// FERB holds the screen for a task (`foreground.changed`).
+struct ScreenInUse: Equatable {
+    let taskID: String
+}
+
+/// "FERB is using your screen" in the question's place (re.ask.screen "Using your screen"): no amber, the live line, how
+/// to take it back, and Stop (that task's own stop).
+struct ScreenInUseBand: View {
+    @ObservedObject var model: NotchModel
+    let screen: ScreenInUse
+    @State private var stopping = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            HStack(spacing: Space.s) {
+                Text("FERB is using your screen").ink(.caption, weight: .medium, color: Lamp.amber)
+                Spacer(minLength: 0)
+                ActionButton("Stop", phase: stopping ? .working("Stopping") : .idle, rank: .regular, compact: true) {
+                    stopping = true
+                    let task = screen.taskID
+                    Task {
+                        _ = try? await model.rpc.call("task.stop", params: ["task_ids": [task]])
+                        stopping = false
+                    }
+                }
+            }
+            .frame(minHeight: 16)
+            if let line = model.screenLine(screen.taskID) { LiveLine(line, tone: .dim) }
+            Text("Move the pointer or press a key to take it back.").ink(.caption, .faint)
+        }
+        .padding(Space.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Tone.fill1)
+        .modifier(DockBandMeasure(model: model))
+        .transition(.arrive)
+    }
+}
+
+/// The band in the question's place, measured so the chat's rows make room for it; nothing shown there, no room.
+struct DockBandMeasure: ViewModifier {
+    let model: NotchModel
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { model.dockBandHeight = $0 }
+            .onDisappear { if !model.dockShowsBand { model.dockBandHeight = 0 } }
+    }
+}
+
+@MainActor
+extension NotchModel {
+    /// The task's own live line while it holds the screen (e2 §3.7: the existing progress line).
+    func screenLine(_ task: String) -> String? {
+        if let step = stepLive[task] { return step.text }
+        return shownArchive.turns.last { $0.backendTaskID == task }?.liveLine?.text
     }
 }

@@ -57,7 +57,7 @@ extension DaemonApproval {
             } else if let detail {
                 out.append(.init(.detail, detail))
             }
-            if let exact { out.append(.init(.exact, exact)) }
+            if let exact { out.append(.init(.exact, exact)) } else if thing != nil { out.append(.init(.exact, "")) }
         } else if let detail {
             out.append(.init(.detail, detail))
         }

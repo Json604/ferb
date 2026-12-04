@@ -3177,7 +3177,20 @@ pub fn run_scenario(
 
 /// The deliberate differences from Python (ENG-6), applied to what the recording expects before it is compared:
 /// (scenario, recorded text, what the port says instead).
-pub const FIXES: [(&str, &str, &str); 11] = [
+pub const FIXES: [(&str, &str, &str); 13] = [
+    // ORCH-812 (a deliberate difference, not Python's): a file card also says what the file is and how big it is
+    // (the 17 bytes the scenario's worker wrote; it sits in the home folder itself, so it has no `folder`), in the
+    // outcome frame and task.result, and escaped once where a row keeps the cards as text
+    (
+        "confirm_yes",
+        "\"name\": \".zshrc\"}]",
+        "\"name\": \".zshrc\", \"kind\": \"document\", \"size\": 17}]",
+    ),
+    (
+        "confirm_yes",
+        "\\\"name\\\": \\\".zshrc\\\"}]",
+        "\\\"name\\\": \\\".zshrc\\\", \\\"kind\\\": \\\"document\\\", \\\"size\\\": 17}]",
+    ),
     // GATE-581: Python ends a task the global stop cut with "(from the task) FERB was stopped", marking FERB's own words
     // as the task's; the port says "FERB was stopped" (the outcome frame, the task row, the span, the journal)
     (

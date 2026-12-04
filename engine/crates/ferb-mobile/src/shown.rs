@@ -48,7 +48,7 @@ pub struct AnswerShown {
     pub sites: Vec<String>,
     /// Cards above the words (a reminder that came due).
     pub above: Vec<ResultCard>,
-    /// Cards under the words, one surface each: event, note, payment, send, schedules.
+    /// Cards under the words, one surface each: event, note, payment, send, schedules, secret, moves (PHN-873).
     pub below: Vec<ResultCard>,
     /// Buttons that open a page (`page` cards).
     pub pages: Vec<ResultCard>,
@@ -297,8 +297,16 @@ pub fn answer(a: &AnswerView, card: bool, hidden: &[String]) -> AnswerShown {
     let below = drawn
         .iter()
         .filter(|c| {
-            ["event", "note", "payment", "send", "schedules", "secret"]
-                .contains(&c.kind_of.as_str())
+            [
+                "event",
+                "note",
+                "payment",
+                "send",
+                "schedules",
+                "secret",
+                "moves",
+            ]
+            .contains(&c.kind_of.as_str())
         })
         .cloned()
         .collect();

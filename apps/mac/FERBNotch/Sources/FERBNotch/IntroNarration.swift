@@ -21,10 +21,8 @@ extension NotchModel {
     /// rendered line exactly with no empty footer (APP-616), wrapped choices and the strip's own insets included.
     func introContentHeight(_ line: IntroLine, width: CGFloat? = nil, inset: EdgeInsets? = nil) -> CGFloat {
         let inset = inset ?? IntroNarrationView.surfaceInset
-        // in the strip Skip tour shares the line's row, so it takes room from the words
         return IntroNarrationView.height(line, width: width ?? bodyWidth, inset: inset, interactive: onIntroAction != nil,
-                                         cameraSpace: 0,
-                                         canSkip: introSkippable && inset == IntroNarrationView.chatInset)
+                                         cameraSpace: 0)
     }
 
     /// The owner did something on the intro line (the intro controller acts on it).
@@ -125,8 +123,13 @@ struct IntroNarrationView: View {
     var inset = Self.surfaceInset
     /// The field's text (NotchModel.introTyped): emptied when the line changes, when the field goes and on submit.
     var typed: Binding<String> = .constant("")
-    /// From the permissions beat to the end, the header offers Skip tour (APP-685).
+    /// From the permissions beat to the end, the header offers Skip tour (APP-685); the strip in the open chat never
+    /// does (setup.try, APP-1192).
     var canSkip = false
+    /// Where the tour is: the dots in the header's left ear (setup.track); nil or a one-beat tour draws none.
+    var track: IntroTrack? = nil
+    /// What FERB hears while the talk keys are held: the level beside "Listening" (setup.control).
+    var voice: ListeningSignal? = nil
     @State private var hoveredRow: String?
 
     /// The strip in the open chat: the same line at the chat's sizes.
@@ -135,7 +138,10 @@ struct IntroNarrationView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !strip {
-                HStack(spacing: 0) {
+                HStack(spacing: Space.s) {
+                    if let track, track.shown {
+                        TrackDots(track: track).padding(.leading, Space.xl + Space.xs)
+                    }
                     Spacer(minLength: 0)
                     skip.padding(.trailing, Space.l)
                 }
@@ -144,16 +150,8 @@ struct IntroNarrationView: View {
             // a new line rises in while the old one fades (setup.play); a line whose rows or marks change updates in place
             ZStack(alignment: .topLeading) {
                 TourColumn(spacing: strip ? Space.s : Space.m) {
-                    if strip {
-                        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                            words
-                            Spacer(minLength: 0)
-                            skip
-                        }
-                    } else {
-                        words
-                    }
-                    if let keys = line.keys { TourKeys(keys: keys) }
+                    words
+                    if let keys = line.keys { TourKeys(keys: keys, voice: voice) }
                     if !line.checklist.isEmpty {
                         TourChecklistRows(rows: line.checklist, hovered: $hoveredRow, act: act)
                             .layoutValue(key: TourFlexible.self, value: true)
@@ -291,10 +289,31 @@ struct TourHeadline: View {
     }
 }
 
+/// The tour's beats as a short track of dots in the notch's left ear (setup.track): behind you dim, where you are a
+/// small ivory bar, ahead faint. No numbers, nothing to press; a dot names its beat on hover.
+struct TrackDots: View {
+    let track: IntroTrack
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(track.plan, id: \.self) { beat in
+                Capsule()
+                    .fill(beat == track.at ? Tone.text : (beat < track.at ? Tone.textFaint : Tone.fill3))
+                    .frame(width: beat == track.at ? 12 : 4, height: 4)
+                    .help(IntroCopy.beatName(beat))
+            }
+        }
+        .animation(Motion.move, value: track.at)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Tour: \(IntroCopy.beatName(track.at))")
+    }
+}
+
 /// The keys a control is taught with, as the keyboard shows them; lit in the owner's blue once FERB saw them used,
-/// with "Listening" while FERB hears the held talk keys.
+/// with the level FERB hears and "Listening" while the talk keys are held.
 struct TourKeys: View {
     let keys: IntroKeys
+    var voice: ListeningSignal? = nil
 
     var body: some View {
         HStack(spacing: Space.s) {
@@ -308,9 +327,36 @@ struct TourKeys: View {
                 }
             }
             if let note = keys.note, !keys.listening { Text(note).ink(.note, .faint) }
-            if keys.listening { Text("Listening").ink(.note, color: Lamp.amber).transition(.swap) }
+            if keys.listening {
+                Group {
+                    if let voice { TourVoiceLevel(signal: voice) } else { TourVoiceBars(level: 0) }
+                }
+                .transition(.swap)
+                Text("Listening").ink(.note, color: Lamp.amber).transition(.swap)
+            }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The owner's voice as FERB hears it while the talk keys are held: five amber bars that follow the level.
+struct TourVoiceLevel: View {
+    @ObservedObject var signal: ListeningSignal
+    var body: some View { TourVoiceBars(level: min(1, max(0, signal.signal.now.level))) }
+}
+
+struct TourVoiceBars: View {
+    let level: Double
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(0..<5, id: \.self) { index in
+                let shape = [0.45, 0.8, 1, 0.7, 0.4][index]
+                Capsule().fill(Lamp.amber).frame(width: 2.5, height: 4 + 12 * level * shape)
+            }
+        }
+        .frame(height: 16)
+        .animation(Motion.quick, value: level)
+        .accessibilityHidden(true)
     }
 }
 
