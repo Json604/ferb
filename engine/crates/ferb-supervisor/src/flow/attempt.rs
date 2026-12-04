@@ -423,6 +423,7 @@ impl Inner {
         st.input_notes.clear();
         st.conversation_proposals.clear();
         st.part_updates.clear();
+        st.things.clear();
         st.watch_met = None;
         st.answer_settled = false;
         st.unchecked.clear();
@@ -1073,6 +1074,16 @@ impl Inner {
             .filter(|u| matches!(u, Py::Dict(_)))
             .map(Py::to_value)
             .collect();
+        // decision: ORCH-822 — what only the worker can say, kept from a done report only
+        st.things = if w.status == "done" {
+            w.things
+                .iter()
+                .filter(|u| matches!(u, Py::Dict(_)))
+                .map(Py::to_value)
+                .collect()
+        } else {
+            Vec::new()
+        };
         st.reason = if w.status == "not_done" {
             w.reason.clone()
         } else {

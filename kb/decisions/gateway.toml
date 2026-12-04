@@ -1717,3 +1717,25 @@ why = "The redesign's answered question says \"from your phone\"; the gate is th
 rejected = ["Guessing the device from the RPC session in the gateway: the gateway has no session; the gate does.", "Writing from on every row: every recorded journal and entry would change for no new fact."]
 paths = ["engine/crates/ferb-gateway/src/questions.rs", "engine/crates/ferb-gateway/src/gateway.rs", "engine/crates/ferb-daemon/src/phone/gate.rs", "engine/crates/ferb-daemon/src/phone/mod.rs", "engine/crates/ferbd/src/compose/phone.rs", "engine/crates/ferbd/src/compose/supervisor.rs", "engine/crates/ferb-core/src/chat_entry.rs", "engine/crates/ferb-supervisor/src/flow/entries.rs"]
 evidence = "ferb-gateway scenarios.rs an_answer_says_whether_it_was_given_at_the_mac_or_from_a_named_phone. Not verified by a test: the phone gate's call into the gateway, the stopped reason through a real daemon."
+
+[GATE-642]
+title = "A question's hint, a code's length and a refused value are facts on the question"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192. owner.ask takes an optional hint (the task's words on what a good typed answer covers): kept only for a question with no options that is not a retry, cleaned and marked as its options are, never routed, never in the question's key. A hidden question says code_length when the call named the code's boxes one by one (browser.secret split_elements) and again {what, refused} when the page asked for the same field again after his value (GATE-562; the page's own new words, never the value). Display only: no answer, grant or key reads them."
+why = "The redesign draws the hint under a typed question, one box per digit of a code and the page's refusal on the question asked again; the gateway already holds each fact (the task's call, the boxes the browser checked, the refusal it counted)."
+rejected = ["A code's length from the page's own maxlength or its split boxes on login_code: only the extension sees them, at fill time, after the question; it needs an extension protocol change.", "A refused code kept on the open question (an approval.updated event): FERB's question is answered before the fill, so the refusal is known only at the next ask.", "A code's expiry: FERB has no such fact (only words on a page)."]
+paths = ["engine/crates/ferb-gateway/src/gateway.rs", "engine/crates/ferb-gateway/src/gateway/hidden.rs", "engine/crates/ferb-gateway/src/questions.rs", "engine/crates/ferb-browser/src/driver.rs", "engine/crates/ferbd/src/compose/tools/browser.rs", "engine/crates/ferb-policy/src/check_facts.rs", "engine/fixtures/catalog/tool_changes.json"]
+evidence = "ferb-gateway scenarios.rs a_question_says_its_hint_how_long_a_code_is_and_that_the_page_refused_the_last_one; catalog.rs names the owner.ask change row (207 bytes more in a listing). Not verified: the box count through a real browser.secret call; nothing live."
+
+[GATE-643]
+title = "screen.use: a call whose input goes to the screen in front says so while it runs and when it ends"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192 (QU-G25). A call that has the foreground need (floor:foreground: a fact of the tool, its arguments and the app) publishes screen.use {task_id, active: true, app, tool, why} when its tool starts, after its question was answered Yes or covered, and {task_id, active: false} when the run ends, a cancel or an error too. A bus topic that is never dropped; not a plan's to wait on. Display only: no question, grant or stop reads it, and a No or a refusal tells nothing."
+why = "The redesign shows that FERB is using the screen in the question's place; the gateway is the one place every screen input passes after its Yes."
+rejected = ["A state that lasts from the Yes to the task's end: FERB does not hold the screen between calls, so the band would say what is not true.", "The lab's line that moving the pointer takes the screen back: true only of the until-back answer (GATE-615); the event carries no such promise.", "A field on chat.status: a use is one call long."]
+paths = ["engine/crates/ferb-gateway/src/gateway.rs", "engine/crates/ferb-core/src/bus.rs", "engine/crates/ferb-orchestrator/src/waits.rs"]
+evidence = "ferb-gateway scenarios.rs a_call_on_the_screen_in_front_says_so_while_it_runs_and_when_it_lets_go (the recorded foreground scenario); ferb-core tests/bus.rs. Not verified: FERB.app drawing it; a real foreground input; nothing live."

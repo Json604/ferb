@@ -271,6 +271,11 @@ sealed interface ResultShown {
     data class Send(val initials: String, val title: String, val verb: String, val icon: ImageVector, val account: String?) : ResultShown
     /** The owner's schedules: "N schedules" and each one's name, timing, state and next run. */
     data class Schedules(val meta: String, val rows: List<ScheduleShown>) : ResultShown
+    /**
+     * A booking (contract e3 §11a, the redesign's BookingThing): its day as a calendar page ([day] "THU", [date] "10"),
+     * the place as its headline, then its time and what it is, then whose name and where.
+     */
+    data class Booking(val place: String, val day: String?, val date: String?, val lines: List<String>) : ResultShown
     /** A saved secret the owner asked to see (kb GATE-634): its name, where it is kept, and for a login its place. */
     data class Secret(val name: String, val place: String, val shownPlace: String?) : ResultShown
 }
@@ -283,9 +288,12 @@ data class ScheduleShown(val name: String, val rule: String, val state: String?,
 fun ResultCard(card: ResultShown, modifier: Modifier = Modifier) {
     // the live card (its Show) is the app's; drawn alone here, kept back
     if (card is ResultShown.Secret) return SecretCard(card.name, card.shownPlace, SecretPhase.Kept, 0L, modifier = modifier)
+    // a booking sits straight on its request's slip, as the redesign's BookingThing does; on the sky its card
+    if (card is ResultShown.Booking && LocalInSlip.current) return BookingThing(card, modifier.semantics(mergeDescendants = true) {})
     val ink = CardInk.current()
     ResultSurface(modifier.semantics(mergeDescendants = true) {}) {
         when (card) {
+            is ResultShown.Booking -> BookingThing(card)
             is ResultShown.Reminder -> {
                 // a reminder or timer going off, as its one box (the redesign's ArrivalBox, APP-769): the bell or the timer
                 // in its tile (the timer's orange), what kind, the title as a headline, when
@@ -361,6 +369,19 @@ fun ResultCard(card: ResultShown, modifier: Modifier = Modifier) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** Kit+RPhone.swift `BookingThing`: the day tile, the place as a heading, its lines under it (no verb: none has a call). */
+@Composable
+private fun BookingThing(card: ResultShown.Booking, modifier: Modifier = Modifier) {
+    val ink = CardInk.current()
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (card.day != null && card.date != null) DayTile(card.day, card.date)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            PhoneText(card.place, com.ferb.design.PhoneInk.HEADING, ink.primary, maxLines = 2)
+            for (line in card.lines) PhoneText(line, com.ferb.design.PhoneInk.NOTE, ink.secondary)
         }
     }
 }

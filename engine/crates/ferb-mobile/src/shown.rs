@@ -49,10 +49,12 @@ pub struct AnswerShown {
     /// Cards above the words (a reminder that came due).
     pub above: Vec<ResultCard>,
     /// Cards under the words, one surface each: event, note, payment, send, schedules, secret, moves (PHN-873),
-    /// used_memory (PHN-874).
+    /// used_memory (PHN-874), and the worker's booking, call, refund, comparison and list (PHN-885).
     pub below: Vec<ResultCard>,
     /// Buttons that open a page (`page` cards).
     pub pages: Vec<ResultCard>,
+    /// PHN-881: the pictures FERB showed (`picture` cards, ORCH-821) under the words, in order: several are one gallery.
+    pub pictures: Vec<ResultCard>,
     /// The files: file cards first, then the task's other files.
     pub files: Vec<FileShown>,
     /// A later answer's own ending in words ("Delivered, with parts not done", "Failed"…), none when done.
@@ -307,6 +309,12 @@ pub fn answer(a: &AnswerView, card: bool, hidden: &[String]) -> AnswerShown {
                 "secret",
                 "moves",
                 "used_memory",
+                // PHN-885: the worker's own things (a comparison's pick lights the answer's table)
+                "booking",
+                "call",
+                "refund",
+                "comparison",
+                "list",
             ]
             .contains(&c.kind_of.as_str())
         })
@@ -315,6 +323,7 @@ pub fn answer(a: &AnswerView, card: bool, hidden: &[String]) -> AnswerShown {
     let mut shown = AnswerShown {
         below,
         pages: of("page"),
+        pictures: of("picture"),
         files,
         status_words: a.status.as_deref().and_then(status_words),
         ..AnswerShown::default()

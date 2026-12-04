@@ -68,9 +68,12 @@ class DeviceTest {
     private lateinit var session: Session
     private val prefs = Prefs(context)
 
+    /** The view model's clock: a sheet that says "Stopped" or "Sent" folds after FerbViewModel.STOPPED_SHOWN_MS. */
+    private val scheduler = kotlinx.coroutines.test.TestCoroutineScheduler()
+
     @Before
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Dispatchers.setMain(UnconfinedTestDispatcher(scheduler))
         session = Session { 0L }
         prefs.shareCity = false
     }
@@ -226,8 +229,10 @@ class DeviceTest {
         assertEquals(Sheet.Location("loc-1"), vm.sheet.value)
         vm.shareLocation("loc-1", granted = true); idle()
         assertEquals(Triple("loc-1", LocationFix(18.5204, 73.8567, 8.0), null), phone.located.single())
+        // the sheet says "Sent" in place, then folds (phonemore.sheet.location · Sent)
+        assertEquals(R.string.exact_sent, vm.ui.value.said?.takeIf { it.at == SheetSaid.LOCATION_SENT }?.note?.res)
+        scheduler.advanceTimeBy(FerbViewModel.STOPPED_SHOWN_MS + 100); scheduler.runCurrent()
         assertNull(vm.sheet.value)
-        assertEquals(R.string.exact_sent, vm.ui.value.note?.res)
         assertEquals("its notification goes", 1, answered)
         // Android's permission refused: the Mac is told why, nothing read
         locator.asked = 0

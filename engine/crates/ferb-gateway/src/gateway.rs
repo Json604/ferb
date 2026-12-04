@@ -207,6 +207,42 @@ impl Cancel {
     }
 }
 
+/// GATE-643: one call's use of the screen in front, told to the owner's apps as `screen.use`: `active: true` with
+/// the task, the app and the worker's own reason when the call's tool starts, `active: false` when this is dropped.
+/// Only a call that had the foreground need (`confirm::foreground_need`: a fact of the tool, its arguments and the
+/// app), after its question was answered Yes or covered. Display only.
+struct ScreenUse<'a> {
+    gw: &'a Gateway,
+    task: String,
+}
+
+/// The bus topic of [`ScreenUse`].
+pub const SCREEN_USE: &str = "screen.use";
+
+impl<'a> ScreenUse<'a> {
+    fn start(gw: &'a Gateway, c: &Call, app: &str) -> Self {
+        let mut data =
+            obj(json!({"task_id": c.grant.task_id, "active": true, "app": app, "tool": c.name}));
+        if !c.why.is_empty() {
+            data.insert("why".into(), Value::String(c.why.clone()));
+        }
+        gw.publish(SCREEN_USE, data);
+        ScreenUse {
+            gw,
+            task: c.grant.task_id.clone(),
+        }
+    }
+}
+
+impl Drop for ScreenUse<'_> {
+    fn drop(&mut self) {
+        self.gw.publish(
+            SCREEN_USE,
+            obj(json!({"task_id": self.task, "active": false})),
+        );
+    }
+}
+
 /// A tool's run with its call-facts record open on every poll (`call_facts.recording()`); the record stays with
 /// the caller, so what was noted survives the run being dropped by a cancel (`_measured`'s `finally`).
 struct Recorded<F> {
@@ -587,6 +623,9 @@ struct Call {
     pay_values: Values,
     /// GATE-593: (file as shown, site) this call sends under a "Send to every site in this task" answer.
     file_sent: Vec<(String, String)>,
+    /// GATE-643: the app this call's input goes to on the screen in front (its foreground need's app), when it has
+    /// that need; told as `screen.use` around the tool's run.
+    screen: Option<String>,
     cancel: Cancel,
     left: Left,
 }
@@ -1911,6 +1950,7 @@ impl Gateway {
             pay_key: None,
             pay_values: Values::new(),
             file_sent: Vec::new(),
+            screen: None,
             cancel,
             left,
         };
@@ -2496,6 +2536,7 @@ impl Gateway {
             }
         }
         if let Some(mut f) = foreground {
+            c.screen = Some(f.values.get("app").unwrap_or("an app").to_string());
             // HAND-586: a browser's card says why it needs the window, when the tool knows
             if !f.values.has("script") {
                 if let Some(why) = c.cancel.guard(c.tool.window_reason(&c.args)).await? {
@@ -5757,6 +5798,14 @@ impl Gateway {
                 .unwrap_or_default(),
         )
         .to_string();
+        // GATE-642: the task's own words on what a good typed answer covers; shown under the question, never routed,
+        // never part of the question's key
+        let hint = args
+            .get("hint")
+            .filter(|v| ferb_py::value::truthy(v))
+            .map(ferb_py::value::py_str)
+            .map(|h| confirm::from_task(&py_split_join(&printable(&h))))
+            .filter(|h| options.is_empty() && retry.is_empty() && !h.is_empty());
         let mut key = ferb_py::json::dumps_utf8(&json!({"question": question, "options": options}));
         let worker_options = options.clone();
         let reused = if retry.is_empty() {
@@ -5833,6 +5882,9 @@ impl Gateway {
                 .collect();
         }
         let mut args_in = obj(json!({"question": question, "options": options}));
+        if let Some(h) = &hint {
+            args_in.insert("hint".into(), Value::String(h.clone()));
+        }
         if !retry.is_empty() {
             args_in.insert("retry_action".into(), Value::String(retry.clone()));
         }
@@ -5930,6 +5982,9 @@ impl Gateway {
                 lock(&self.inner)
                     .shown
                     .onto_question(&grant.task_id, &rec.request_id, &ap.id);
+            if let Some(h) = &hint {
+                ap.check.insert("hint".into(), Value::String(h.clone()));
+            }
             if !retry.is_empty() {
                 ap.detail = self.built(&retry_detail(&attempts), false);
                 ap.why = if ferb_py::value::strip(&asked).is_empty() {
@@ -7007,6 +7062,9 @@ impl Gateway {
             }
         }
         covered.started = true;
+        // decision: GATE-643 — FERB's input goes to the screen in front from here until the tool's run ends, however
+        // it ends (a cancel and an error too: the guard tells the end when it is dropped)
+        let _screen = c.screen.clone().map(|app| ScreenUse::start(self, c, &app));
         // `_measured`: what the tool's code measured meanwhile goes on its span whatever the outcome, a cancel's too
         let record = ferb_core::call_facts::Record::default();
         // ORCH-756: tools.find answers from this run's own listing, which only the gateway holds

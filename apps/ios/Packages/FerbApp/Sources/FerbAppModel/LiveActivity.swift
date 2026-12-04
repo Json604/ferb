@@ -32,8 +32,9 @@ public enum LiveActivityShown {
             return State(look: .inApp, taskId: q.taskId, name: words, approvalId: q.approvalId, question: words)
         }
         guard let r = running, r.running, let t = r.tasks.first(where: { !$0.paused }) ?? r.tasks.first else { return nil }
-        // the step count and the sites wait on the Mac's running rows (e3 contract §5, waiting on e1): none drawn till then
-        return State(look: .running, taskId: t.taskId, name: t.title, line: t.line.isEmpty ? nil : t.line)
+        // the count says the step under way ("2 of 4"), and the sites reached so far (e3 §5, §6): none when not known
+        return State(look: .running, taskId: t.taskId, name: t.title, step: t.total.map { min((t.done ?? 0) + 1, $0) }, steps: t.total,
+                     line: t.line.isEmpty ? nil : t.line, sites: Array(t.sites.prefix(12)))
     }
 }
 

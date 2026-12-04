@@ -555,6 +555,9 @@ pub struct WorkerReport {
     /// ORCH-769: with not_done, one short line for the owner ("Couldn't <what>: <why>"); "" (and absent from a dump)
     /// otherwise. Not Python's.
     pub owner_line: String,
+    /// ORCH-822: what only the worker can say (a booking, an event it made, a call, a refund, its pick, a list, a
+    /// picture's caption), each a `Py::Dict`; [] (and absent from a dump) otherwise. Not Python's.
+    pub things: Vec<Py>,
 }
 
 /// ORCH-652: one stated success condition the worker couldn't meet: the condition's text as it was given, and why.

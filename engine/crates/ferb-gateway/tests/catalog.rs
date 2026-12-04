@@ -375,6 +375,7 @@ fn descriptions_that_read_live_facts_are_composed_as_python_does() {
 // decision: HAND-724
 // decision: ORCH-753
 // decision: HAND-734
+// decision: GATE-642
 #[test]
 fn the_deliberate_changes_are_the_only_ones() {
     let raw = catalog::catalog().raw();
@@ -406,6 +407,7 @@ fn the_deliberate_changes_are_the_only_ones() {
             ("ORCH-753", "mac.snapshot", "description"),
             ("HAND-734", "mac.apps", "description"),
             ("HAND-734", "mac.apps", "input_schema"),
+            ("GATE-642", "owner.ask", "input_schema"),
         ]
     );
     for c in c.iter().filter(|c| c.part != "validation") {

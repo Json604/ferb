@@ -39,7 +39,9 @@ sealed interface ChatRow {
     data class Owner(override val key: String, val text: String, val files: List<String>, val note: String?,
                      val replyTo: ReplyQuote? = null, val quote: ReplyQuote? = null,
                      /** The files' whole paths on the Mac, in [files]' order: what the Mac is asked about them (APP-1189). */
-                     val paths: List<String> = emptyList()) : ChatRow
+                     val paths: List<String> = emptyList(),
+                     /** What each thing he gave is (contract e3 §10d): files first, then each paste and address in [text]. */
+                     val given: List<com.ferb.mobile.GivenItem> = emptyList()) : ChatRow
 
     /** FERB's words in a black bubble. */
     data class Ferb(override val key: String, val text: String) : ChatRow
@@ -371,7 +373,7 @@ object ChatModel {
         val e = t.entry
         val words = t.words
         if (t.from == "owner" && words != null) {
-            out.add(ChatRow.Owner(e, words.text, words.files.map(::fileName), words.hiddenNotice, t.replyTo, t.messageQuote, words.files))
+            out.add(ChatRow.Owner(e, words.text, words.files.map(::fileName), words.hiddenNotice, t.replyTo, t.messageQuote, words.files, words.given))
         } else if (t.goal != null) {
             out.add(ChatRow.Line("$e:goal", t.goal!!.ifEmpty { "A task from earlier" }))
         }
@@ -435,7 +437,7 @@ object ChatModel {
         val ui = Present.answer(a, card, hidden, taskId)
         // a fix (APP-1165) is drawn under the answer whatever its status, even with no words of its own
         val fix = Fixes.of(ui.fix, again != null) != null
-        if (ui.bubble || ui.above.isNotEmpty() || ui.below.isNotEmpty() || ui.sites.isNotEmpty() || ui.files.isNotEmpty() || ui.pages.isNotEmpty() || fix) {
+        if (ui.bubble || ui.above.isNotEmpty() || ui.below.isNotEmpty() || ui.sites.isNotEmpty() || ui.files.isNotEmpty() || ui.pages.isNotEmpty() || ui.pictures.isNotEmpty() || fix) {
             // only words in a bubble can be replied to (FERB.app's AnswerView quotes its bubble)
             out.add(ChatRow.Answer("$key:answer", ui, quote.takeIf { ui.bubble }, again))
         }

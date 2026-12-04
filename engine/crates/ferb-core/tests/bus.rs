@@ -61,7 +61,8 @@ fn the_topic_lists_are_pythons() {
     // (decision: GATE-615); insomnia mode's state, steps under the cover, expected apps and the camera (decision: APP-980,
     // APP-983, APP-984); alerts seen or put away on one device (decision: APP-1106); a security change the owner
     // didn't make (decision: DMN-623); a phone's fix that opens a settings window on the Mac (decision: APP-1165)
-    const ADDED: [&str; 14] = [
+    // and a call's use of the screen in front, with its end (decision: GATE-643)
+    const ADDED: [&str; 15] = [
         "device.location_wanted",
         "phone.pair_requested",
         "phone.pair_ended",
@@ -76,6 +77,7 @@ fn the_topic_lists_are_pythons() {
         "attention.acked",
         "security.alert",
         "setup.open_place",
+        "screen.use",
     ];
     let python: Vec<&str> = CRITICAL
         .iter()
@@ -86,7 +88,8 @@ fn the_topic_lists_are_pythons() {
     assert_eq!(sorted(&python), strs(&fx["critical"]));
     // Python's telemetry topics, and the ones added after it: a browser window that came up during a task, for the
     // owner's line (decision: HAND-546); the memory import's live card (decision: MEM-456)
-    const ADDED_TELEMETRY: [&str; 2] = ["browser.window_shown", "memory.import.live"];
+    // a site a running request just reached (decision: ORCH-809)
+    const ADDED_TELEMETRY: [&str; 3] = ["browser.window_shown", "memory.import.live", "task.site"];
     let python: Vec<&str> = TELEMETRY
         .iter()
         .copied()

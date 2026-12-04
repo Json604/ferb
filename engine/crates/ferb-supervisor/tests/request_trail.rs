@@ -580,3 +580,149 @@ fn the_memories_a_request_had_in_hand_are_the_ones_ferb_showed_it_and_the_ones_i
     );
     assert!(used_memory(&db, "t-none").is_empty());
 }
+
+// decision: ORCH-822
+#[test]
+fn what_only_the_worker_can_say_becomes_cards_marked_the_worker_s() {
+    let zone = ferb_clock::zone::Zone::utc();
+    let when = |t: &str| ferb_supervisor::flow::card_facts::local_time(&zone, t);
+    let thing = |kind: &str, more: Value| {
+        let mut t = json!({"kind": kind, "title": "", "detail": "", "foot": "", "when": "", "end": "", "who": "",
+                           "amount": "", "url": "", "path": "", "items": [], "pick": ""});
+        for (k, v) in more.as_object().unwrap() {
+            t[k] = v.clone();
+        }
+        t
+    };
+    let mut cards = vec![
+        json!({"type": "file", "path": "/FX/home/Pictures/lantern.png", "name": "lantern.png"}),
+    ];
+    let reached = vec!["lanternkitchen.example".to_string()];
+    let made = ferb_orchestrator::things::cards(
+        &[
+            thing(
+                "booking",
+                json!({"title": "Lantern Kitchen", "when": "2026-12-10T20:00", "detail": "table for four",
+                "foot": "Under Sam", "who": "14 Mill Lane", "url": "https://lanternkitchen.example/booking/41"}),
+            ),
+            // a page on a site the task never reached is not kept; a day alone is no time
+            thing(
+                "booking",
+                json!({"title": "Harbour Rooms", "when": "2026-12-11",
+                "url": "https://elsewhere.example/confirm"}),
+            ),
+            thing(
+                "event",
+                json!({"title": "Supplier call", "when": "2026-12-12T11:00:00+05:30",
+                "end": "2026-12-12T11:30:00+05:30", "who": "Work"}),
+            ),
+            thing(
+                "call",
+                json!({"who": "Lantern Kitchen", "title": "Table moved to 8:30", "detail": "They had it free."}),
+            ),
+            thing(
+                "refund",
+                json!({"title": "Northwind Air", "amount": "£84.00", "detail": "To your card in 3 to 5 days",
+                "foot": "The flight was cancelled"}),
+            ),
+            thing(
+                "pick",
+                json!({"title": "Standing desks", "pick": "Arc Desk", "detail": "The only one under budget."}),
+            ),
+            thing(
+                "list",
+                json!({"title": "To pack", "items": ["Passport", "", "Charger"]}),
+            ),
+            thing(
+                "caption",
+                json!({"path": "/FX/home/Pictures/lantern.png", "title": "The menu board",
+                "detail": "Tonight's set menu on the wall."}),
+            ),
+            // nothing the card could show, and a kind FERB keeps to its own records: no card
+            thing("booking", json!({})),
+            thing(
+                "paid",
+                json!({"title": "Northwind Air", "amount": "£84.00"}),
+            ),
+        ],
+        &mut cards,
+        &reached,
+        &when,
+    );
+    // the first six things only (MOST), each marked the worker's
+    assert_eq!(made.len(), 6, "{made:?}");
+    assert!(made.iter().all(|c| c["by"] == "worker"));
+    assert_eq!(
+        made[0],
+        json!({"type": "booking", "place": "Lantern Kitchen", "when": "2026-12-10T20:00:00+00:00",
+               "detail": "table for four", "foot": "Under Sam", "address": "14 Mill Lane",
+               "url": "https://lanternkitchen.example/booking/41", "site": "lanternkitchen.example", "by": "worker"})
+    );
+    assert_eq!(
+        made[1],
+        json!({"type": "booking", "place": "Harbour Rooms", "by": "worker"})
+    );
+    assert_eq!(made[2]["kind"], "calendar");
+    assert_eq!(made[2]["when"], "2026-12-12T11:00:00+05:30");
+    assert_eq!(made[2]["calendar"], "Work");
+    assert!(made[2].get("id").is_none() && made[2].get("undo").is_none());
+    assert_eq!(
+        made[3],
+        json!({"type": "call", "recipient": "Lantern Kitchen", "outcome": "Table moved to 8:30",
+                               "said": "They had it free.", "by": "worker"})
+    );
+    assert_eq!(made[4]["type"], "refund");
+    assert_eq!(made[4]["reason"], "The flight was cancelled");
+    assert_eq!(
+        made[5],
+        json!({"type": "comparison", "title": "Standing desks", "pick": "Arc Desk",
+                               "reason": "The only one under budget.", "by": "worker"})
+    );
+    // past the six: the list and the caption were not read
+    assert!(cards[0].get("title").is_none());
+    let mut cards = vec![
+        json!({"type": "file", "path": "/FX/home/Pictures/lantern.png", "name": "lantern.png"}),
+        json!({"type": "send", "kind": "call", "recipient": "Lantern Kitchen", "app": "FaceTime"}),
+    ];
+    let made = ferb_orchestrator::things::cards(
+        &[
+            thing(
+                "list",
+                json!({"title": "To pack", "items": ["Passport", "", "Charger"]}),
+            ),
+            thing(
+                "caption",
+                json!({"path": "/FX/home/Pictures/lantern.png", "title": "The menu board",
+                "detail": "Tonight's set menu on the wall."}),
+            ),
+            thing(
+                "caption",
+                json!({"path": "/FX/home/Pictures/other.png", "title": "Not a file of this result"}),
+            ),
+            // a call FERB's own records show: what was said joins that card
+            thing(
+                "call",
+                json!({"who": "lantern kitchen", "title": "Table moved to 8:30"}),
+            ),
+            // a call with no one named is no card
+            thing("call", json!({"title": "No answer"})),
+        ],
+        &mut cards,
+        &reached,
+        &when,
+    );
+    assert_eq!(
+        made,
+        vec![
+            json!({"type": "list", "title": "To pack", "items": ["Passport", "Charger"], "by": "worker"})
+        ]
+    );
+    assert_eq!(cards[0]["title"], "The menu board");
+    assert_eq!(cards[0]["detail"], "Tonight's set menu on the wall.");
+    assert_eq!(
+        cards[1],
+        json!({"type": "send", "kind": "call", "recipient": "Lantern Kitchen", "app": "FaceTime",
+                               "outcome": "Table moved to 8:30"})
+    );
+    assert_eq!(cards.len(), 2);
+}

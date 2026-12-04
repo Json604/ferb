@@ -111,7 +111,7 @@ public enum Requests {
                 mine.append(x)
                 i += 1
             }
-            let aboveKeys: Set<String> = [e, e + ":goal", e + ":merged"]
+            let aboveKeys: Set<String> = [e, e + ":goal", e + ":merged", e + ":picking"]
             out.append(contentsOf: mine.filter { aboveKeys.contains($0.key) })
             out.append(slip(req, mine.filter { !aboveKeys.contains($0.key) }))
         }

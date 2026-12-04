@@ -19,13 +19,23 @@ public struct OwnerBubble: View {
     var quote: QuoteShown? = nil
     /// Still on its way: the bubble and words dim, the quote keeps its colour (owner, 2026-11-28).
     var dim = false
-    public init(_ text: String, quote: QuoteShown? = nil, dim: Bool = false) { self.text = text; self.quote = quote; self.dim = dim }
+    /// The words FERB kept from this message, marked in soft grey where he said them, as a reader marks a line (the
+    /// redesign's PhoneKeptBubble, re.phone.memory "Marked"); only their first place.
+    var mark: String? = nil
+    public init(_ text: String, quote: QuoteShown? = nil, dim: Bool = false, mark: String? = nil) {
+        self.text = text; self.quote = quote; self.dim = dim; self.mark = mark
+    }
+    private var words: AttributedString {
+        var all = AttributedString(text)
+        if let mark, !mark.isEmpty, let r = all.range(of: mark) { all[r].backgroundColor = Color(hex: 0xE2E2E2) }
+        return all
+    }
     public var body: some View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: PhoneRadius.inner, bottomLeadingRadius: PhoneRadius.inner,
                                            bottomTrailingRadius: PhoneRadius.tail, topTrailingRadius: PhoneRadius.inner, style: .continuous)
         VStack(alignment: .leading, spacing: 8) {
             if let quote { SentQuote(quote) }
-            Text(text).phone(.body, .black).lineSpacing(2).opacity(dim ? 0.7 : 1)
+            Text(words).phone(.body, .black).lineSpacing(2).opacity(dim ? 0.7 : 1)
         }
         .padding(.horizontal, 16).padding(.vertical, 11)
         .background(Ink.white.opacity(dim ? 0.7 : 1), in: shape)
@@ -58,10 +68,12 @@ public struct SentThing: Equatable {
 public struct SentThingsBubble: View {
     let text: String
     let things: [SentThing]
+    var pieces: [GivenPiece] = []
     var quote: QuoteShown? = nil
-    public init(_ text: String, things: [SentThing], quote: QuoteShown? = nil) {
+    public init(_ text: String, things: [SentThing], pieces: [GivenPiece] = [], quote: QuoteShown? = nil) {
         self.text = text
         self.things = things
+        self.pieces = pieces
         self.quote = quote
     }
 
@@ -83,6 +95,8 @@ public struct SentThingsBubble: View {
                         }
                     }
                 }
+                // an address or a paste before the documents, as the lab's "Several things" lists them
+                ForEach(Array(pieces.enumerated()), id: \.offset) { _, p in GivenPieceTile(piece: p) }
                 ForEach(Array(others.enumerated()), id: \.offset) { _, o in AttachmentChip(o.name, detail: o.detail, owner: true) }
                 if !text.isEmpty {
                     Text(text).phone(.body, .black).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
@@ -95,6 +109,74 @@ public struct SentThingsBubble: View {
             .modifier(Quotable(shape: shape))
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
+/// A paste or an address he gave inside his words (e3 §10d `OwnerWords.given`, the redesign's re.given.phone and
+/// re.phone.given): drawn as a tile in his message, its words taken out of the text under it.
+public enum GivenPiece: Equatable, Sendable {
+    /// A pasted address: its site's icon, the page's name and its site. `reading`: the page is still being read (the
+    /// lab's grey square and bar); `first` nil shows the site alone, `second` "" nothing under it.
+    case link(site: String, first: String?, second: String, reading: Bool)
+    /// A long paste: its first words and "Pasted text · N lines".
+    case paste(first: String, detail: String)
+}
+
+/// One paste or address as its tile (the redesign's PhoneThing on the paper's grey, 64 high, the bubble's width).
+public struct GivenPieceTile: View {
+    let piece: GivenPiece
+    public init(piece: GivenPiece) { self.piece = piece }
+    public var body: some View {
+        Group {
+            switch piece {
+            case .link(let site, let first, let second, let reading):
+                HStack(spacing: 10) {
+                    if reading {
+                        PhoneRadius.shape(9).fill(Color(hex: 0xE6E6E6)).frame(width: 34, height: 34)
+                    } else {
+                        Favicon(site, size: 34)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        if reading { Capsule().fill(Color(hex: 0xE6E6E6)).frame(width: 130, height: 11).padding(.vertical, 3) }
+                        if let first { Text(first).phone(.label, .black).lineLimit(1) }
+                        if !second.isEmpty { Text(second).phone(.caption, PhoneTone.onPaperDim).lineLimit(1) }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel([first, second.isEmpty ? site : second].compactMap { $0 }.joined(separator: ", "))
+            case .paste(let first, let detail):
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(first).phone(.caption, .black).lineLimit(2)
+                    Text(detail).phone(.caption, PhoneTone.onPaperDim)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, minHeight: 64, maxHeight: 64, alignment: .leading)
+        .background(PhoneTone.paperFill, in: PhoneRadius.shape(PhoneRadius.chip))
+    }
+}
+
+/// The pictures FERB shows in its answer, under its words inside its bubble (e3 §10c `AnswerShown.pictures`, the
+/// redesign's re.given.phone "In FERB’s answer"): each the bubble's width, 170 high, on a chip's corners. Only pictures
+/// whose bytes are in hand; one that can't come is not drawn.
+public struct AnswerPictures: View {
+    let pictures: [(id: String, image: UIImage, name: String)]
+    public init(_ pictures: [(id: String, data: Data, name: String)]) {
+        self.pictures = pictures.compactMap { p in UIImage(data: p.data).map { (p.id, $0, p.name) } }
+    }
+    public var body: some View {
+        ForEach(pictures, id: \.id) { p in
+            Color.clear.frame(maxWidth: .infinity).frame(height: 170)
+                .overlay { Image(uiImage: p.image).resizable().scaledToFill() }
+                .clipShape(PhoneRadius.shape(PhoneRadius.chip))
+                .accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isImage)
+                .accessibilityLabel(p.name)
+        }
     }
 }
 

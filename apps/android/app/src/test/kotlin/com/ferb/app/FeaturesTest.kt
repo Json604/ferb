@@ -68,9 +68,12 @@ class FeaturesTest {
     private val picked = HashMap<String, ByteArray>()
     private val local = LocalFiles(root) { uri -> picked[uri]?.let { b -> Picked(uri.substringAfterLast('/'), b.size.toLong()) { b.inputStream() } } }
 
+    /** The view model's clock: a sheet that says "Stopped" or "Sent" folds after FerbViewModel.STOPPED_SHOWN_MS. */
+    private val scheduler = kotlinx.coroutines.test.TestCoroutineScheduler()
+
     @Before
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Dispatchers.setMain(UnconfinedTestDispatcher(scheduler))
         session = Session { 0L }
     }
 
@@ -238,10 +241,11 @@ class FeaturesTest {
         vm.stopEverything()
         assertTrue("stop-everything" in phone.calls)
         assertTrue("no prompt", signers.isEmpty())
+        // the Mac in reach: the sheet says "Stopped" with its tick, then folds; the Mac tab's row says it is stopped with
+        // Let FERB work again, never pressed by itself (phonemore.sheet.stop · Stopped, APP-1165)
+        assertEquals(SheetSaid.STOPPED, vm.ui.value.said?.at)
+        scheduler.advanceTimeBy(FerbViewModel.STOPPED_SHOWN_MS + 100); scheduler.runCurrent()
         assertNull(vm.sheet.value)
-        // the Mac in reach: "FERB is stopped." with Let FERB work again, never pressed by itself (APP-1165)
-        assertEquals(R.string.stop_all_stopped, vm.ui.value.note?.res)
-        assertEquals(NoteAction.LiftStop, vm.ui.value.note?.action)
         assertFalse("never lifted by itself", "lift-stop" in phone.calls)
         assertTrue(vm.ui.value.status!!.stopped)
     }
@@ -512,7 +516,8 @@ class FeaturesTest {
         phone.settingsRefusal = Outcome.Failed(com.ferb.mobile.FerbException.Refused("settings.get is not known here", "mac_link_older"))
         vm.openSettings()
         idle()
-        assertEquals(R.string.err_mac_older, vm.ui.value.note?.res)
+        // said in place on the sheet, with Try again (phonemore.sheet.settings · Couldn't read)
+        assertEquals(R.string.err_mac_older, vm.ui.value.said?.takeIf { it.at == SheetSaid.SETTINGS }?.note?.res)
         assertEquals(R.string.err_mac_older, FerbViewModel.errorNote(com.ferb.mobile.FerbException.Refused("x", "method_not_allowed")).res)
     }
 
@@ -539,7 +544,8 @@ class FeaturesTest {
         assertFalse(vm.ui.value.settings!!.first().on)
         vm.show(Sheet.Days("retention.trace_days"))
         vm.setDays("retention.trace_days", "0")
-        assertEquals(R.string.set_days_invalid, vm.ui.value.note?.res)
+        // said in red under the field (phonemore.sheet.settings · Days: not a number)
+        assertEquals(R.string.set_days_invalid, vm.ui.value.said?.takeIf { it.at == SheetSaid.DAYS }?.note?.res)
         vm.setDays("retention.trace_days", "14")
         assertEquals("set:retention.trace_days=14", phone.calls.last())
         assertEquals(14, vm.ui.value.settings!!.single { it.spec.key == "retention.trace_days" }.days)

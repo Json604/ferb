@@ -776,6 +776,31 @@ impl Transport for FakeMac {
                     _ => json!({"host": p["host"], "icon": null}),
                 }
             }
+            "pictures.get" => {
+                // PHN-881: a picture FERB showed; the link refuses it on the public relay (ORCH-807)
+                FakeMac::refuse_bulk(&st)?;
+                match p["id"].as_str() {
+                    Some("pic-a1") => {
+                        json!({"id": "pic-a1", "mime": "image/png", "image": "iVBORw0KGgo="})
+                    }
+                    _ => json!({}),
+                }
+            }
+            "given.link" => {
+                // PHN-883: the page at an address he pasted, as the Mac read it (invented pages); the link takes
+                // the picture out on the shared relay (ORCH-807)
+                match p["url"].as_str() {
+                    Some("https://lanternkitchen.example/menus/autumn") => json!({
+                        "url": "https://lanternkitchen.example/menus/autumn", "site": "lanternkitchen.example",
+                        "read": true, "title": "Autumn menu", "summary": "Squash, pears and slow bread.",
+                        "picture": if st.public_relay { Value::Null } else { json!("/9j/4AAQ") }
+                    }),
+                    Some(u) => {
+                        json!({"url": u, "site": "account.example", "read": false, "why": "sign_in"})
+                    }
+                    None => json!({"url": "", "read": false, "why": "not_an_address"}),
+                }
+            }
             "phone.device_report" => {
                 if st.device_locked && p.get("request_id").is_none() {
                     return Err(LinkFailure::new("locked", "Unlock first."));

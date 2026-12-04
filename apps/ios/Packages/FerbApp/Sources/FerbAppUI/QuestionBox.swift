@@ -52,6 +52,8 @@ struct QuestionCard: View {
     @Environment(\.answeredTold) private var told
     @Environment(\.sendingWords) private var sendingWords
     @State private var secret = ""
+    /// The answer he pressed: its words while it goes are the Mac's progress label for it (e3 §10a), when it names one.
+    @State private var pressed: AnswerInput?
     @State private var digits: [UInt16] = []
     @State private var evidenceOpen = false
     /// T-1346: whether code's line on whose value it is shows under the question (a tap on the info icon toggles it).
@@ -259,10 +261,14 @@ struct QuestionCard: View {
         let labels = choices.map { ($0.input, $0.label) }
         let act: (AnswerInput) -> (() -> Void)? = { input in
             busy ? nil : {
+                pressed = input
                 told?(q.approvalId, labels.first { $0.0 == input }?.1 ?? "")
                 _ = model.answer(q.approvalId, input)
             }
         }
+        // the pressed answer's words while it goes: the Mac's for it ("Paying"), else the place's ("Holding it"), else
+        // the app's
+        let going = pressed.flatMap(q.progress) ?? sendingWords ?? L.s("question_sending")
         if q.yesNo {
             let no = choices[0], yes = choices[1]
             let strong = q.needsProof && q.needs?.fingerprint == true
@@ -271,7 +277,7 @@ struct QuestionCard: View {
                 // while the answer goes Yes says so in full, taking the room first; the others dim (the lab's AskBody,
                 // Android's the same)
                 VerbPill(yes.label, symbol: strong ? Words.bioSymbol : nil, look: .main,
-                         phase: busy ? .working(sendingWords ?? L.s("question_sending")) : .idle, grows: true, action: act(yes.input))
+                         phase: busy ? .working(going) : .idle, grows: true, action: act(yes.input))
                     .layoutPriority(busy ? 1 : 0)
                 VerbPill(no.label, look: .wash, grows: busy, action: act(no.input)).opacity(busy ? 0.45 : 1)
             }
@@ -297,7 +303,7 @@ struct QuestionCard: View {
                 VStack(spacing: 8) { pills }
             }
             .padding(.top, 4)
-            if busy { StatusChip(sendingWords ?? L.s("question_sending"), mark: .working) }
+            if busy { StatusChip(going, mark: .working) }
         }
     }
 

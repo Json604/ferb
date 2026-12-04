@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.performTouchInput
@@ -60,7 +61,9 @@ class LabCompareShotsTest {
     private val phone = FakePhone()
     private val vm by lazy {
         FerbViewModel(phone, Session { 0L }, Prefs(ApplicationProvider.getApplicationContext()), { true }, null, SavedStateHandle(),
-            LocalFiles(java.nio.file.Files.createTempDirectory("ferb-lab").toFile()) { null }, account = testAccount(), terminals = FakeTerminals())
+            LocalFiles(java.nio.file.Files.createTempDirectory("ferb-lab").toFile()) { null }, account = testAccount(), terminals = FakeTerminals(),
+            // the fake Mac answers at once: on the main thread, so a busy suite can't starve the pictures' answers
+            io = kotlinx.coroutines.Dispatchers.Main)
     }
     private val host = object : Host {
         override fun stayConnected(on: Boolean) {}
@@ -381,9 +384,110 @@ class LabCompareShotsTest {
             null, paths = paths))
         compose.setContent { Frame(noon, base.copy(rows = rows)) }
         // the row asks the Mac as it is drawn
-        compose.waitUntil(10_000) { vm.givenPictures.value.size == 2 }
+        compose.waitUntil(5_000) { vm.givenPictures.value.size == 2 }
         shoot("given-things-sent-noon")
         org.junit.Assert.assertEquals(listOf("things:4", "picture", "picture"), phone.calls.filter { it.startsWith("things") || it == "picture" })
+    }
+
+    // ---- e3 §10-11: what he gave, pictures in FERB's answer, a booking --------------------------------------------
+
+    private fun given(kind: String, path: String? = null, name: String? = null, fileKind: String? = null, size: Long? = null,
+                      start: Int? = null, end: Int? = null, lines: Int? = null, site: String? = null, url: String? = null) =
+        com.ferb.mobile.GivenItem(kind, path, name, fileKind, name?.substringAfterLast('.'), size, null, false,
+            start?.toUInt(), end?.toUInt(), lines?.toUInt(), site, url)
+
+    private val brief = ChatRow.Ferb("f0", "Decide today: sign the lease by 5, and pick Tuesday or Wednesday for the supplier.")
+    private val menu = "https://lanternkitchen.example/menus/autumn"
+
+    // decision: APP-1197, APP-1198
+    @Test
+    fun given_a_link_sent() {
+        val text = "$menu\nWhat time do they close on Thursdays?"
+        phone.linkPages = mapOf(menu to com.ferb.mobile.LinkPage(menu, "lanternkitchen.example", true, "Lantern Kitchen · Menu",
+            "Squash, pears and slow bread.", null, null))
+        val rows = listOf(brief, ChatRow.Owner("o1", text, emptyList(), null,
+            given = listOf(given("link", start = 0, end = menu.length, site = "lanternkitchen.example", url = menu))))
+        compose.setContent { Frame(night, base.copy(rows = rows)) }
+        compose.waitUntil(5_000) { vm.linkPages.value[menu]?.page != null }
+        compose.onNodeWithText("What time do they close on Thursdays?").assertExists()
+        shoot("given-a-link-night")
+        ParityPictures.save(compose, "re.phone.given--a-link")
+    }
+
+    // decision: APP-1197
+    @Test
+    fun given_a_long_paste_sent() {
+        val paste = "Hi all, a few notes before Thursday: the venue changed and we still need a projector.\n" +
+            (2..48).joinToString("\n") { "Line $it of the notes" }
+        val text = "$paste\n\nTurn this into three lines for Sam."
+        val rows = listOf(brief, ChatRow.Owner("o1", text, emptyList(), null,
+            given = listOf(given("paste", start = 0, end = paste.length, lines = 48))))
+        compose.setContent { Frame(night, base.copy(rows = rows)) }
+        compose.onNodeWithText("Turn this into three lines for Sam.").assertExists()
+        shoot("given-a-long-paste-night")
+        ParityPictures.save(compose, "re.phone.given--a-long-paste")
+    }
+
+    // decision: APP-1189, APP-1197, APP-1198
+    @Test
+    fun given_several_things_sent() {
+        val paths = listOf("/Users/o/Desktop/Lease agreement.pdf", "/Users/o/Desktop/front.jpg")
+        phone.things = mapOf(paths[1] to com.ferb.mobile.GivenThing(paths[1], "front.jpg", "picture", 812_000uL, null, false, false))
+        phone.pictures = mapOf(paths[1] to picture(0xFF8FA9C4.toInt()))
+        phone.linkPages = mapOf(menu to com.ferb.mobile.LinkPage(menu, "lanternkitchen.example", true, "Lantern Kitchen · Menu", null, null, null))
+        val words = "Book this place for Thursday at 8 and check the lease allows a sign outside."
+        val text = "$menu $words"
+        val rows = listOf(brief, ChatRow.Owner("o1", text, paths.map { it.substringAfterLast('/') }, null, paths = paths, given = listOf(
+            given("file", path = paths[0], name = "Lease agreement.pdf", fileKind = "document", size = 2_100_000),
+            given("file", path = paths[1], name = "front.jpg", fileKind = "picture", size = 812_000),
+            given("link", start = 0, end = menu.length, site = "lanternkitchen.example", url = menu))))
+        compose.setContent { Frame(night, base.copy(rows = rows)) }
+        compose.waitUntil(5_000) { vm.linkPages.value[menu]?.page != null && vm.givenPictures.value.size == 1 }
+        compose.onNodeWithText(words).assertExists()
+        shoot("given-several-things-night")
+        ParityPictures.save(compose, "re.phone.given--sent")
+    }
+
+    // decision: ORCH-821
+    @Test
+    fun pictures_in_ferbs_answer() {
+        phone.shown = mapOf("pic-a1" to picture(0xFF8C6B4F.toInt()))
+        val answer = AnswerUi(true, plainBlocks("This is the back room. It seats twelve and has its own door to the street."),
+            "This is the back room.", null, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), null,
+            pictures = listOf(com.ferb.app.model.PictureShown("pic-a1", "The back room"), com.ferb.app.model.PictureShown("pic-gone", "")))
+        val rows = listOf(ChatRow.Owner("o1", "What does the back room look like?", emptyList(), null), ChatRow.Answer("o1:answer", answer))
+        compose.setContent { Frame(noon, base.copy(rows = rows)) }
+        compose.waitUntil(5_000) { vm.shownPictures.value.containsKey("pic-a1") }
+        // the one the Mac no longer holds is not drawn, and no words stand in for it
+        org.junit.Assert.assertFalse(vm.shownPictures.value.containsKey("pic-gone"))
+        shoot("answer-pictures-noon")
+        ParityPictures.save(compose, "re.given.phone--in-ferb’s-answer")
+    }
+
+    // decision: ORCH-822
+    @Test
+    fun a_booking_in_its_slip() {
+        val c = com.ferb.mobile.ResultCard(kindOf = "booking", line = null, title = null, due = null, repeatRule = null, nextRun = null,
+            scheduleId = null, until = null, kind = null, id = null, what = null, `when` = "2026-12-10T20:00:00+00:00", watch = null,
+            started = null, timerId = null, repeatOf = null, itemId = null, text = null, state = null, amount = null, merchant = null,
+            site = "lanternkitchen.example", savedCard = null, recipient = null, app = null, account = null, host = null, path = null,
+            name = null, page = null, importedFrom = null, changed = false, wasRepeat = null, wasRequest = null, request = null,
+            count = null, schedules = null, place = "Lantern Kitchen", shownPlace = null, by = "worker", detail = "table for four",
+            foot = "Under your name", address = "4 Mill Lane")
+        val booking = com.ferb.app.model.Present.card(c, java.time.ZoneOffset.UTC, null)!!
+        val answer = AnswerUi(false, emptyList(), "", null, emptyList(), emptyList(),
+            listOf("tablemap.example", "cityeats.example", "reviews.example", "lanternkitchen.example"), emptyList(), listOf(booking),
+            emptyList(), emptyList(), null)
+        val rows = listOf(
+            ChatRow.Owner("o1", ask, emptyList(), null),
+            ChatRow.Task("o1:checklist", "t-1", "A table for Thursday", 4, 4, emptyList()),
+            ChatRow.Answer("o1:answer", answer),
+        )
+        compose.setContent { Frame(noon, base.copy(rows = rows, requests = mapOf("o1" to table.copy(status = "done", live = null)))) }
+        compose.onNodeWithText("Lantern Kitchen").assertExists()
+        compose.onNodeWithText(" · table for four", substring = true).assertExists()
+        shoot("result-booking-noon")
+        ParityPictures.save(compose, "re.phone.results--a-booking")
     }
 
     // ---- phonechat: the chat's parts ---------------------------------------------------------------------------

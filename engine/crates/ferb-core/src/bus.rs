@@ -41,6 +41,7 @@ pub const CRITICAL: &[&str] = &[
     "timer.fired",
     "memory.committed",
     "timer.changed", // DMN-548: a timer set, cancelled (by any path) or fired: every client shows it
+    "screen.use", // GATE-643: a call's input goes to the screen in front, and when it lets go (a lost end would stay)
     "runtimes.changed", // DMN-580: a role's connection, model or effort, or a runtime's refusal, changed
     "memory.retired",
     "memory.expires",
@@ -115,6 +116,8 @@ pub const TELEMETRY: &[&str] = &[
     "perception.batch",
     "security.alignment",
     "memory.import.progress",
+    // ORCH-809: a site a running request just reached, for its slip (a late reader has `sites_so_far`)
+    "task.site",
     "task.step",     // ORCH-531: a lost one is re-read: bus.dropped -> chat.status
     "task.progress", // APP-893: a lost one is replaced by the next
     "cursor.point",

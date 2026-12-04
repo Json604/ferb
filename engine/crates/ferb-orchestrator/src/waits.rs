@@ -24,6 +24,7 @@ pub const NOT_WAITED: &[&str] = &[
     "browser.profile_paired",
     "memory.committed",
     "timer.changed",
+    "screen.use",
     "runtimes.changed",
     "memory.retired",
     "memory.expires",
@@ -67,6 +68,8 @@ pub const NOT_WAITED: &[&str] = &[
     "security.alert",
     // APP-1165: a phone's fix opening a settings window on the Mac: FERB.app's to act on, never a plan's to wait on
     "setup.open_place",
+    // ORCH-809: a site a running request reached, for its slip: what clients show, not a plan's to wait on
+    "task.site",
     "tool.called",
     "tool.finished",
     "trail.event",

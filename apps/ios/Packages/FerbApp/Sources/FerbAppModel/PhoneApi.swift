@@ -113,6 +113,10 @@ public protocol PhoneApi: AnyObject {
     /// A site's own icon (`sites.icon`, e3 contract §1, PHN-870): PNG bytes, nil when the Mac has none; refused on the
     /// public relay (a picture), locked or offline.
     func siteIcon(host: String) async -> Outcome<Data?>
+    /// A pasted address's page (`given.link`, e3 §10e): its site, whether it was read, its title; needs the unlock.
+    func linkPage(url: String) async -> Outcome<LinkPage>
+    /// A picture FERB shows (e3 §10c): nil once the Mac no longer holds it; NeedsBetterPath on the shared relay.
+    func picture(id: String) async -> Outcome<Picture?>
     /// One request whole with its trail (e3 §9b): the slip's "How it went".
     func request(taskId: String, trail: Bool) async -> Outcome<RequestPage>
     /// Puts one of FERB's alerts away on every device (`attention.ack`, kb APP-1106, PHN-791).
@@ -166,6 +170,10 @@ public protocol PhoneApi: AnyObject {
     func cancelReminder(id: String) async -> Outcome<Void>
     func cancelSchedule(id: String, signer: Signer) async -> Outcome<String>
     func retractMemory(id: String, signer: Signer) async -> Outcome<Void>
+    /// A memory FERB used, changed in his words or forgotten (e3 §9f; both sensitive, signed): `forgetMemory` with
+    /// `confirm` false says what would go, with true it goes.
+    func editMemory(id: String, content: String, signer: Signer) async -> Outcome<Void>
+    func forgetMemory(id: String, confirm: Bool, signer: Signer) async -> Outcome<MemoryForget>
 }
 
 /// Listings and searches a page at a time (kb PHN-606): `after` is the page before's `next` ("Load more").
@@ -301,6 +309,8 @@ public final class LibraryPhone: PhoneApi {
     }
     public func tasks(limit: Int, before: String?) async -> Outcome<TaskPage> { await phone.call { try $0.tasks(limit: UInt32(limit), before: before) } }
     public func siteIcon(host: String) async -> Outcome<Data?> { await phone.call { try $0.siteIcon(host: host) } }
+    public func linkPage(url: String) async -> Outcome<LinkPage> { await phone.call { try $0.linkPage(url: url) } }
+    public func picture(id: String) async -> Outcome<Picture?> { await phone.call { try $0.picture(id: id) } }
     public func request(taskId: String, trail: Bool) async -> Outcome<RequestPage> { await phone.call { try $0.request(taskId: taskId, trail: trail) } }
     public func dismissAlert(id: String) async -> Outcome<Void> { await phone.call { try $0.dismissAlert(id: id) } }
     public func macInfo() async -> Outcome<MacInfo> { await phone.call { try $0.macInfo() } }
@@ -359,4 +369,10 @@ public final class LibraryPhone: PhoneApi {
     public func cancelReminder(id: String) async -> Outcome<Void> { await phone.call { try $0.cancelReminder(id: id) } }
     public func cancelSchedule(id: String, signer: Signer) async -> Outcome<String> { await phone.call { try $0.cancelSchedule(id: id, signer: signer) } }
     public func retractMemory(id: String, signer: Signer) async -> Outcome<Void> { await phone.call { try $0.retractMemory(id: id, signer: signer) } }
+    public func editMemory(id: String, content: String, signer: Signer) async -> Outcome<Void> {
+        await phone.call { try $0.editMemory(id: id, content: content, signer: signer) }
+    }
+    public func forgetMemory(id: String, confirm: Bool, signer: Signer) async -> Outcome<MemoryForget> {
+        await phone.call { try $0.forgetMemory(id: id, confirm: confirm, signer: signer) }
+    }
 }
