@@ -301,8 +301,11 @@ class FakePhone : PhoneApi {
     /** Pasted addresses' pages (e3 §10e) and the pictures FERB shows (§10c), by address and id; missing: none. */
     var linkPages: Map<String, com.ferb.mobile.LinkPage> = emptyMap()
     var shown: Map<String, ByteArray> = emptyMap()
+    /** While set, a page is still being read: the answer waits for it. */
+    var linkWait: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     override suspend fun linkPage(url: String): Outcome<com.ferb.mobile.LinkPage> {
         calls += "link"
+        linkWait?.await()
         return linkPages[url]?.let { Outcome.Ok(it) } ?: Outcome.Failed(FerbException.Offline("No link.", null))
     }
     override suspend fun picture(id: String): Outcome<com.ferb.mobile.Picture?> {

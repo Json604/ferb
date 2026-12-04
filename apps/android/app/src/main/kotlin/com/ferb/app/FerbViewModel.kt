@@ -1123,7 +1123,7 @@ class FerbViewModel(
                                       fromBox: Boolean = true) {
         if (text.isEmpty() && files.isEmpty()) return
         // words a fix sends again (APP-1165) never touch what he is typing or quoting
-        if (fromBox) saved["draft"] = ""
+        if (fromBox) clearBox()
         // the quote goes with the words (a quote of the normal chat waits there)
         if (fromBox && quote != null) setReplyQuote(null)
         temporarySends += 1
@@ -1754,6 +1754,37 @@ class FerbViewModel(
         saved["draft"] = text
     }
 
+    private val _held = MutableStateFlow<List<com.ferb.app.model.HeldPaste>>(emptyList())
+    private var heldIds = 0L
+
+    /**
+     * What he pasted that is held out of the message box as a tile (the lab's re.phone.given): a whole address, a long
+     * paste. Memory only, like the files in the box; it goes back into the words, at its place, when he sends.
+     */
+    val held: StateFlow<List<com.ferb.app.model.HeldPaste>> = _held.asStateFlow()
+
+    /**
+     * The message box's own field: as [typed], and a paste that is wholly an address or past the long-paste limit
+     * becomes a tile (an address's page is asked of the Mac at once, `given.link`, APP-1198).
+     */
+    fun typedInBox(text: String) {
+        dictation?.cancel()
+        val before = _held.value
+        val (words, held) = com.ferb.app.model.HeldPastes.follow(draft.value, text, before) { ++heldIds }
+        _held.value = held
+        saved["draft"] = words
+        held.drop(before.size).forEach { h -> h.link?.let(::askLinkPage) }
+    }
+
+    /** A held paste's cross: it goes, as a file's does; nothing was sent. */
+    fun unhold(id: Long) = _held.update { held -> held.filterNot { it.id == id } }
+
+    /** The box emptied by a send: its words and what was held with them. */
+    private fun clearBox() {
+        saved["draft"] = ""
+        _held.value = emptyList()
+    }
+
     // ---- speaking to FERB (kb PHN-603..PHN-605) ---------------------------------------------------------------------
 
     private var dictation: Dictation? = null
@@ -1907,7 +1938,8 @@ class FerbViewModel(
 
     /** Sends through the outbox (PHN-401): with the Mac off it waits there, visible and cancellable. Files go with it. */
     fun send() = busy("send") {
-        val text = draft.value.trim()
+        // what he pasted goes back at its place, so the Mac gets the words as pasting into the field would have sent them
+        val text = com.ferb.app.model.HeldPastes.expanded(draft.value, _held.value).trim()
         val files = transfers.ready.value
         // the message he replies to goes with it, as his words do (kb APP-1146; FERB.app's takeComposerQuote): the
         // quote shown in the chat on now
@@ -1916,7 +1948,7 @@ class FerbViewModel(
             // the temporary chat sends as the chat does (the owner, 2026-11-24, ORCH-715): the box's files go to the
             // Mac first, then the message with them, `fresh`; files already on the Mac go with it now
             if (outgoing.chips.value.isNotEmpty()) {
-                saved["draft"] = ""
+                clearBox()
                 if (quote != null) setReplyQuote(null)
                 outgoing.send(text, files, temporary = true, replyTo = quote)
                 if (files.isNotEmpty()) transfers.sent()
@@ -1927,7 +1959,7 @@ class FerbViewModel(
         }
         // files in the box: the message shows at once and goes when its files are on the Mac (kb PHN-690, PHN-691)
         if (outgoing.chips.value.isNotEmpty()) {
-            saved["draft"] = ""
+            clearBox()
             if (quote != null) setReplyQuote(null)
             // a send from the earlier days goes to today, where his message is (kb PHN-698)
             saved["earlier"] = false
@@ -1936,7 +1968,7 @@ class FerbViewModel(
             return@busy
         }
         if (text.isEmpty() && files.isEmpty()) return@busy
-        saved["draft"] = ""
+        clearBox()
         if (quote != null) setReplyQuote(null)
         saved["earlier"] = false
         val r = if (files.isEmpty() && quote == null) api.send(text) else api.sendWith(text, files, quote)

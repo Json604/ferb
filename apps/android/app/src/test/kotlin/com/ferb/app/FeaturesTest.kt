@@ -419,7 +419,8 @@ class FeaturesTest {
         val vm = vm()
         vm.sendFiles(listOf("content://picker/IMG_1.jpg", "content://picker/IMG_2.jpg", "content://picker/gone"), forChat = true)
         // kb PHN-690: they wait in the message box; nothing goes before Send
-        until("both in the box") { vm.outgoing.chips.value.size == 2 }
+        // the third is found unreadable after the two are in: wait for its line too (a race under a busy machine)
+        until("both in the box") { vm.outgoing.chips.value.size == 2 && vm.ui.value.note != null }
         assertEquals("the unreadable one is said", R.string.files_unreadable, vm.ui.value.note?.res)
         assertTrue(phone.calls.none { it.startsWith("upload") })
         vm.typed("Here are the scans")

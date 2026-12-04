@@ -621,6 +621,8 @@ public struct ResultCardView: View {
                     Text(done ? "Done" : end.map { Self.left($0, now: now) } ?? "")
                         .font(.system(size: done ? 15 : 17, weight: .semibold, design: .rounded)).monospacedDigit()
                         .foregroundStyle(done ? Lamps.orange : ink.primary)
+                        // an hour or more ("1:00:00") stays one line inside the ring
+                        .lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 7)
                 }
                 .frame(width: 64, height: 64)
                 VStack(alignment: .leading, spacing: 2) {
