@@ -34,6 +34,18 @@ public struct AnswerUi: Equatable, Sendable {
     public var used: [UsedShown] = []
     /// A link card's exact page by its site, so a site opens the page FERB read (e3 §9a `url`), not only the site.
     public var pageOf: [String: String] = [:]
+    /// The pictures FERB shows with its words (e3 §10c `AnswerShown.pictures`), in order: their bytes come from the Mac
+    /// by id (`picture(id)`) while it still holds them.
+    public var pictures: [PictureShown] = []
+}
+
+/// One picture FERB shows (e3 §10c): its id for the bytes, what to call it, and whether it is a picture of a window on
+/// the Mac (kept out of screenshots on this phone).
+public struct PictureShown: Equatable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    public let window: Bool
+    public init(id: String, name: String, window: Bool) { self.id = id; self.name = name; self.window = window }
 }
 
 /// A memory FERB used, in his own words (e3 §9a `UsedMemory`): what the "Because you said" capsule and the "What FERB
@@ -339,7 +351,10 @@ public enum Present {
                     .map { UsedShown(id: $0.id, words: $0.words, keptAt: time($0.keptAt)) },
                 pageOf: Dictionary((a.cards ?? []).filter { $0.kindOf == "link" }.compactMap { c in
                     c.host.flatMap { h in c.url.flatMap { u in webPage(u).map { _ in (h, u) } } }
-                }, uniquingKeysWith: { first, _ in first }))
+                }, uniquingKeysWith: { first, _ in first }),
+                pictures: s.pictures.compactMap { c in
+                    c.id.flatMap { $0.isEmpty ? nil : PictureShown(id: $0, name: c.caption ?? c.name ?? "", window: c.source == "window") }
+                })
         }
     }
 

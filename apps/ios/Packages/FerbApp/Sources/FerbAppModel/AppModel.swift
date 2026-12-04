@@ -2609,6 +2609,60 @@ public final class AppModel {
         }
     }
 
+    // MARK: A pasted address's page, the pictures FERB shows (e3 §10c, §10e)
+
+    /// A pasted address's page by its address, once read (`given.link`); an address whose ask failed (locked, offline)
+    /// is asked again the next time it is drawn.
+    public private(set) var linkPages: [String: LinkPage] = [:]
+    @ObservationIgnored private var linkAsked = Set<String>()
+    /// The addresses being asked now: their tiles show the grey square and bar.
+    private var linkReading = Set<String>()
+    public func linkAsking(_ url: String) -> Bool { linkReading.contains(url) }
+
+    /// Asks the Mac for these addresses' pages (when a message with them is drawn): each once while the app runs.
+    @discardableResult
+    public func askLinkPages(_ urls: [String]) -> Task<Void, Never>? {
+        let new = urls.filter { linkAsked.insert($0).inserted }
+        guard !new.isEmpty else { return nil }
+        linkReading.formUnion(new)
+        return Task { @MainActor [self] in
+            for url in new {
+                defer { linkReading.remove(url) }
+                switch await api.linkPage(url: url) {
+                case .ok(let page): linkPages[url] = page
+                case .failed: linkAsked.remove(url)
+                }
+            }
+        }
+    }
+
+    /// The pictures FERB shows in its answers, by id, newest kept; an id the Mac no longer holds, or that can't come on
+    /// this path, is simply not drawn.
+    public private(set) var answerPictures: [String: Data] = [:]
+    @ObservationIgnored private var pictureAsked = Set<String>()
+    @ObservationIgnored private var pictureOrder: [String] = []
+
+    /// Asks the Mac for these pictures' bytes (when an answer with them is drawn): each id once; one not answered
+    /// (locked, offline, the shared relay) is asked again the next time it is drawn.
+    @discardableResult
+    public func askPictures(_ ids: [String]) -> Task<Void, Never>? {
+        let new = ids.filter { pictureAsked.insert($0).inserted }
+        guard !new.isEmpty else { return nil }
+        return Task { @MainActor [self] in
+            for id in new {
+                switch await api.picture(id: id) {
+                case .ok(let p?):
+                    answerPictures[id] = p.bytes
+                    pictureOrder.removeAll { $0 == id }
+                    pictureOrder.append(id)
+                    while pictureOrder.count > Self.givenPicturesKept { answerPictures[pictureOrder.removeFirst()] = nil }
+                case .ok(nil): break
+                case .failed: pictureAsked.remove(id)
+                }
+            }
+        }
+    }
+
     /// The Mac's recent files: made by FERB, fetched or sent by this phone (T-1211).
     @discardableResult
     public func loadRecent() -> Task<Void, Never> {

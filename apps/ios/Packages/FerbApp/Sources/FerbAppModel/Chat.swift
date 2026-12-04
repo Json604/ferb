@@ -60,7 +60,8 @@ public struct CardLine: Equatable, Sendable {
 public enum ChatRow: Equatable, Identifiable {
     /// The owner's words (from this phone, the Mac or another device: drawn alike, as the Mac does, APP-916). `files`:
     /// their whole paths on the Mac, what the Mac is asked about them (APP-1189); drawn by their names.
-    case owner(key: String, text: String, files: [String], note: String?, kept: KeptMark? = nil)
+    /// `given`: the pastes and addresses in `text` (e3 §10d), drawn as tiles with their words taken out.
+    case owner(key: String, text: String, files: [String], note: String?, kept: KeptMark? = nil, given: [GivenPart] = [])
     /// FERB's words in a black bubble.
     case ferb(key: String, text: String)
     /// A short line on the sky: a notice, the Mac's note under a message, a live activity line (`live`: the turn's live
@@ -105,7 +106,7 @@ public enum ChatRow: Equatable, Identifiable {
 
     public var key: String {
         switch self {
-        case .owner(let k, _, _, _, _), .ferb(let k, _), .line(let k, _, _, _), .small(let k, _, _), .cards(let k, _), .typing(let k),
+        case .owner(let k, _, _, _, _, _), .ferb(let k, _), .line(let k, _, _, _), .small(let k, _, _), .cards(let k, _), .typing(let k),
              .asking(let k, _, _, _, _), .outbox(let k, _), .older(let k, _), .day(let k, _), .withFiles(let k, _), .earlierLink(let k),
              .rich(let k, _, _, _, _), .answer(let k, _), .notice(let k, _, _, _), .results(let k, _), .importProgress(let k, _),
              .slip(let k, _):
@@ -383,7 +384,8 @@ public enum ChatModel {
         let kept = t.from == "owner" ? t.words.flatMap { w in KeptMark.of((t.answer?.cards ?? []) + (t.firstReply?.receiptCards ?? []), message: w.text) } : nil
         let marked: Set<String> = kept.map { [$0.undo.id] } ?? []
         if t.from == "owner", let words = t.words {
-            out.append(.owner(key: e, text: words.text, files: words.files, note: words.hiddenNotice, kept: kept))
+            out.append(.owner(key: e, text: words.text, files: words.files, note: words.hiddenNotice, kept: kept,
+                              given: GivenPart.of(words.given, in: words.text)))
         } else if let goal = t.goal {
             out.append(.line(key: "\(e):goal", text: goal.isEmpty ? "A task from earlier" : goal, quotes: []))
         }
@@ -464,7 +466,7 @@ public enum ChatModel {
         }
         // FERB's way out of what stopped it, under the words whatever the answer's status (APP-1165)
         ui.fix = FixShown.of(a.fix, resend: resend)
-        if ui.bubble || !ui.above.isEmpty || !ui.below.isEmpty || !ui.used.isEmpty || !ui.sites.isEmpty || !ui.files.isEmpty || !ui.pages.isEmpty || ui.fix != nil {
+        if ui.bubble || !ui.pictures.isEmpty || !ui.above.isEmpty || !ui.below.isEmpty || !ui.used.isEmpty || !ui.sites.isEmpty || !ui.files.isEmpty || !ui.pages.isEmpty || ui.fix != nil {
             out.append(.answer(key: "\(key):answer", ui: ui))
         }
         if let w = status ?? ui.statusWords { out.append(.small(key: "\(key):status", text: w, amber: status != nil ? gapped : a.status == gaps)) }
@@ -473,7 +475,7 @@ public enum ChatModel {
     /// A row's words without their look (tests, and what reading the chat aloud would say).
     public static func words(_ row: ChatRow) -> String {
         switch row {
-        case .owner(_, let t, _, _, _), .ferb(_, let t), .line(_, let t, _, _), .small(_, let t, _): return t
+        case .owner(_, let t, _, _, _, _), .ferb(_, let t), .line(_, let t, _, _), .small(_, let t, _): return t
         case .rich(_, _, let copy, let tail, _): return ([copy] + tail).joined(separator: "\n")
         case .answer(_, let ui):
             return ([ui.copy] + ui.gaps.map { GapLines.label + " " + $0 } + [ui.note].compactMap { $0 } + ui.lines)
@@ -622,5 +624,54 @@ public enum ChatModel {
             return sub(mdLink, l, "$1")
         }.joined(separator: "\n")
         return out.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// A paste or an address inside his words (e3 §10d `GivenItem`, kind paste or link): where it sits in the text in
+/// UTF-16 offsets, and what its tile shows. Only those whose offsets fit the words are kept (the Mac leaves out one
+/// whose words the phone changed).
+public struct GivenPart: Equatable, Hashable, Sendable {
+    public enum Kind: Equatable, Hashable, Sendable {
+        /// The address and its site (the Mac's, else the address's host).
+        case link(url: String, site: String)
+        /// Its first words on one line and its line count.
+        case paste(first: String, lines: Int)
+    }
+    public let kind: Kind
+    public let at: Range<Int>
+
+    public static func of(_ items: [GivenItem], in text: String) -> [GivenPart] {
+        let u = Array(text.utf16)
+        var out: [GivenPart] = []
+        for g in items where g.kind == "paste" || g.kind == "link" {
+            guard let s = g.start.map(Int.init), let e = g.end.map(Int.init), s < e, e <= u.count,
+                  !out.contains(where: { $0.at.overlaps(s..<e) }) else { continue }
+            let words = String(decoding: u[s..<e], as: UTF16.self)
+            if g.kind == "link" {
+                let url = (g.url ?? words).trimmingCharacters(in: .whitespacesAndNewlines)
+                let site = g.site ?? URL(string: url)?.host ?? url
+                out.append(GivenPart(kind: .link(url: url, site: site), at: s..<e))
+            } else {
+                let first = words.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+                    .filter { !$0.isEmpty }.prefix(3).joined(separator: " ")
+                let lines = g.lines.map(Int.init) ?? words.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).count
+                out.append(GivenPart(kind: .paste(first: String(first.prefix(200)), lines: lines), at: s..<e))
+            }
+        }
+        return out
+    }
+
+    /// His words without these parts: what stays under their tiles.
+    public static func words(_ text: String, without parts: [GivenPart]) -> String {
+        guard !parts.isEmpty else { return text }
+        let u = Array(text.utf16)
+        var pieces: [String] = []
+        var at = 0
+        for p in parts.sorted(by: { $0.at.lowerBound < $1.at.lowerBound }) where p.at.lowerBound >= at && p.at.upperBound <= u.count {
+            pieces.append(String(decoding: u[at..<p.at.lowerBound], as: UTF16.self))
+            at = p.at.upperBound
+        }
+        pieces.append(String(decoding: u[at...], as: UTF16.self))
+        return pieces.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: " ")
     }
 }

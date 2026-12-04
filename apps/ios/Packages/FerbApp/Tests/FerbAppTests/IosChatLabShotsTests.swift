@@ -117,6 +117,77 @@ final class IosChatLabShotsTests: XCTestCase {
         }
     }
 
+    /// What he gave in his sent message and the pictures in FERB's answer (re.phone.given, re.given.phone; e3 §10c..e,
+    /// IC-G1..3): a pasted address as its page's tile, a long paste as its slab, a document and a photo; a picture
+    /// under FERB's words.
+    func testGiven() async throws {
+        try XCTSkipIf(folder == nil, "lab pictures only when FERB_LAB_SHOTS is set")
+        let m = rig.model()
+        func row(_ r: ChatRow) -> some View { ChatRowView(model: m, row: r, today: 0, olderLoading: false) }
+        func picture(_ top: UInt32, _ bottom: UInt32) -> Data {
+            UIGraphicsImageRenderer(size: CGSize(width: 480, height: 320)).image { c in
+                UIColor(Color(hex: top)).setFill(); c.fill(CGRect(x: 0, y: 0, width: 480, height: 200))
+                UIColor(Color(hex: bottom)).setFill(); c.fill(CGRect(x: 0, y: 200, width: 480, height: 120))
+                UIColor.white.withAlphaComponent(0.8).setFill(); c.cgContext.fillEllipse(in: CGRect(x: 70, y: 60, width: 60, height: 60))
+            }.pngData()!
+        }
+        let decide = "Decide today: sign the lease by 5, and pick Tuesday or Wednesday for the supplier."
+        let url = "https://lanternkitchen.example/menus/autumn"
+        let pdf = "/Users/invented/Documents/Lease agreement.pdf", photo = "/Users/invented/Pictures/Shopfront.jpg"
+        rig.phone.things = [pdf: GivenThing(path: pdf, name: "Lease agreement.pdf", kind: "document", size: 2_100_000, pages: 12, closed: false, gone: false),
+                            photo: GivenThing(path: photo, name: "Shopfront.jpg", kind: "picture", size: 900_000, pages: nil, closed: false, gone: false)]
+        rig.phone.pictures = [photo: picture(0xE9B97F, 0x6F4E6E)]
+        rig.phone.linkPages = [url: LinkPage(url: url, site: "lanternkitchen.example", read: true, title: "Lantern Kitchen \u{00B7} Menu",
+                                             summary: "Squash, pears and slow bread.", why: nil, picture: nil)]
+        await m.askGiven([pdf, photo])?.value
+        await m.askLinkPages([url])?.value
+        func link(_ words: String) -> (String, [GivenPart]) {
+            let text = url + " " + words
+            return (text, GivenPart.of([GivenItem(kind: "link", path: nil, name: nil, fileKind: nil, ext: nil, size: nil, children: nil, gone: false,
+                                                  start: 0, end: UInt32(url.utf16.count), lines: nil, site: "lanternkitchen.example", url: url)], in: text))
+        }
+        func sent<R: View>(@ViewBuilder _ owner: () -> R) -> some View {
+            chat { FerbBubble(decide); owner(); TypingDots() }
+        }
+        let several = link("Book this place for Thursday at 8 and check the lease allows a sign outside.")
+        write("re.phone.given--sent", hour: 22.5) {
+            sent { row(.owner(key: "g1", text: several.0, files: [pdf, photo], note: nil, given: several.1)) }
+        }
+        let one = link("What time do they close on Thursdays?")
+        write("re.phone.given--a-link", hour: 22.5) {
+            sent { row(.owner(key: "g2", text: one.0, files: [], note: nil, given: one.1)) }
+        }
+        let pasted = "The supplier confirmed the Tuesday slot, but only if we take the full pallet.\nThey can hold the price until Friday.\nAfter that it goes up by about eight percent.\nSam wants a yes or no by Thursday noon.\nThe Wednesday slot is still open but costs more."
+        let pasteText = pasted + "\n\nTurn this into three lines for Sam."
+        let paste = GivenPart.of([GivenItem(kind: "paste", path: nil, name: nil, fileKind: nil, ext: nil, size: nil, children: nil, gone: false,
+                                            start: 0, end: UInt32(pasted.utf16.count), lines: 5, site: nil, url: nil)], in: pasteText)
+        write("re.phone.given--a-long-paste", hour: 22.5) {
+            sent { row(.owner(key: "g3", text: pasteText, files: [], note: nil, given: paste)) }
+        }
+        // an address whose page the Mac couldn't read, and one still being read (ours: the lab draws them in the composer)
+        rig.phone.linkPages[url] = LinkPage(url: url, site: "lanternkitchen.example", read: false, title: nil, summary: nil, why: "sign_in", picture: nil)
+        let m2 = rig.model()
+        await m2.askLinkPages([url])?.value
+        write("ours.given--couldn’t-read-the-page", hour: 22.5) {
+            chat { FerbBubble(decide); ChatRowView(model: m2, row: .owner(key: "g4", text: one.0, files: [], note: nil, given: one.1), today: 0, olderLoading: false) }
+        }
+        // a picture in FERB's answer (e3 §10c)
+        rig.phone.shownPictures = ["pic-a1": picture(0xC9A27E, 0x5B4636)]
+        await m.askPictures(["pic-a1"])?.value
+        var ui = AnswerUi(bubble: true, blocks: Present.richNow("This is the back room. It seats twelve and has its own door to the street."),
+                          copy: "", note: nil, lines: [], details: [], sites: [], above: [], below: [], pages: [], files: [], statusWords: nil)
+        ui.pictures = [PictureShown(id: "pic-a1", name: "The back room", window: false)]
+        let shown = ui
+        func answer() -> some View {
+            chat {
+                OwnerBubble("What does the back room look like?")
+                row(.answer(key: "a1:answer", ui: shown))
+            }
+        }
+        write("re.given.phone--in-ferb’s-answer") { answer() }
+        write("re.given.phone--in-ferb’s-answer-night", hour: 22.5) { answer() }
+    }
+
     private func chat<Rows: View>(@ViewBuilder _ rows: () -> Rows) -> some View {
         RequestSamples.chat { rows() } foot: { PhoneComposer(placeholder: L.s("chat_placeholder")) }
     }
