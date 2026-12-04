@@ -977,6 +977,10 @@ pub struct QuestionItem {
     /// What FERB.app's card shows for it (kb PHN-739; not in FERB.app's transcript bytes).
     #[serde(skip_serializing)]
     pub words: Option<crate::question::QuestionShown>,
+    /// PHN-871: what the owner answered it, in its own button words or his typed words (`question::answered`); none
+    /// while open. Not in FERB.app's transcript bytes.
+    #[serde(skip_serializing)]
+    pub answered: Option<String>,
 }
 
 /// A conversation as a phone draws it.
@@ -1303,6 +1307,7 @@ pub fn transcript_of(newest: &[&ChatEntry], utc_offset_s: i32) -> Transcript {
                 open: e.open,
                 body: Value::Object(e.body.clone()),
                 words: Some(crate::question::shown(&Value::Object(e.body.clone()))),
+                answered: crate::question::answered(&e.state, &Value::Object(e.body.clone())),
                 shown: e.open.then(|| {
                     if placed.is_some() {
                         "card_row"
