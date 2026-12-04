@@ -233,6 +233,7 @@ final class ShimmerTests: XCTestCase {
         var marked = 0
         for i in archive.turns.indices where i % 5 == 3 && marked < Self.runningLines {
             archive.turns[i].liveLine = LiveProgress(text: "Reading the opening hours on site \(i)", startedAt: Date(), task: true)
+            archive.turns[i].status = "working"                      // a live line is a running request's
             marked += 1
         }
         model.conversation = archive
@@ -257,7 +258,10 @@ final class ShimmerTests: XCTestCase {
         let selector = #selector(NSView.layout)
         var restore: [(Method, IMP)] = []
         for cls in [NSHostingView<AnyView>.self, NSHostingView<ShimmerWords>.self] as [AnyClass] {
-            guard let method = class_getInstanceMethod(cls, selector) else { continue }
+            // both classes may answer with the one `layout` they inherit: it is wrapped once, or every layout would be
+            // counted twice and the second wrapper, restored over the first, left in place
+            guard let method = class_getInstanceMethod(cls, selector), !restore.contains(where: { $0.0 == method })
+            else { continue }
             let original = method_getImplementation(method)
             let call = unsafeBitCast(original, to: Layout.self)
             let counting: @convention(block) (AnyObject) -> Void = { view in
@@ -267,7 +271,7 @@ final class ShimmerTests: XCTestCase {
             method_setImplementation(method, imp_implementationWithBlock(counting))
             restore.append((method, original))
         }
-        defer { restore.forEach { method_setImplementation($0.0, $0.1) } }
+        defer { restore.reversed().forEach { method_setImplementation($0.0, $0.1) } }
         try await body()
         return (count.rows, count.words)
     }

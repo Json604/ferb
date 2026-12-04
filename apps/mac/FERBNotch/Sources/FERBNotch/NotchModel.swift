@@ -362,6 +362,8 @@ final class NotchModel: ObservableObject {
     /// The sites each running task has reached so far, in order (task.progress's `site`, RQ-G2): they gather at its
     /// slip's foot while it works. None from a daemon that doesn't send them.
     @Published var liveSites: [String: [String]] = [:]
+    /// The running tasks whose sites so far were asked for since FERB.app connected (catchUpSites).
+    var sitesAsked: Set<String> = []
     /// The page's own name for each of those sites, when `task.site` had one (RQ-G3), by task then host.
     @Published var liveSiteTitles: [String: [String: String]] = [:]
     /// RQ-G4: each request's trail by site, read when the owner opens it (`tasks.list {task_id, trail: true}`).
