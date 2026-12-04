@@ -67,6 +67,90 @@ public struct RequestPart: Equatable {
     }
 }
 
+/// One step of a request's trail as FERB sends it with the request read by its id (WN-G1, WN-G2: "How FERB got
+/// there"): what it did, its state, the site it was on, what it took from there, and its live or failed line.
+public struct TrailStepRow: Equatable {
+    public let title: String
+    /// done, running, waiting, failed, skipped or asks.
+    public let state: String
+    public let site: String?
+    public let took: String?
+    public let line: String?
+    /// A handle for the picture of the page FERB saw at this step, when FERB kept one.
+    public let seen: String?
+
+    public init(title: String, state: String, site: String? = nil, took: String? = nil, line: String? = nil,
+                seen: String? = nil) {
+        self.title = title
+        self.state = state
+        self.site = site
+        self.took = took
+        self.line = line
+        self.seen = seen
+    }
+
+    init?(_ value: Any) {
+        guard let step = value as? [String: Any], let title = step["title"] as? String, !title.isEmpty else { return nil }
+        self.title = title
+        state = text(step["state"])
+        site = nonEmpty(step["site"])
+        took = nonEmpty(step["took"])
+        line = nonEmpty(step["line"])
+        seen = nonEmpty(step["seen"])
+    }
+}
+
+/// A memory a request used (WN-G3, "From memory"): its words and when it was kept.
+public struct UsedMemory: Equatable {
+    public let id: String
+    public let words: String
+    public let keptAt: Date?
+
+    init?(_ value: Any) {
+        guard let used = value as? [String: Any], let words = used["words"] as? String, !words.isEmpty else { return nil }
+        id = text(used["id"])
+        self.words = words
+        keptAt = WindowTime.parse(used["kept_at"])
+    }
+}
+
+/// The part of his own message FERB kept, and the memory it became (WN-G4): the `note` card's `kept` (contract e1 §8).
+public struct KeptSpan: Equatable {
+    public let memoryID: String
+    public let span: String
+
+    public init(memoryID: String, span: String) {
+        self.memoryID = memoryID
+        self.span = span
+    }
+
+    /// The first note card in an outcome's cards that says which of his words it kept.
+    init?(cards: Any?) {
+        guard let card = (cards as? [Any] ?? []).compactMap({ $0 as? [String: Any] })
+            .first(where: { $0["type"] as? String == "note" && nonEmpty($0["kept"]) != nil }),
+            let span = nonEmpty(card["kept"]) else { return nil }
+        memoryID = text(card["item_id"])
+        self.span = span
+    }
+}
+
+/// Who stopped a request and when (WN-G7, contract e1 §7): `by` is you or ferb.
+public struct StoppedBy: Equatable {
+    public let byOwner: Bool
+    public let at: Date?
+
+    init?(_ value: Any?) {
+        guard let stopped = value as? [String: Any] else { return nil }
+        byOwner = text(stopped["by"]) != "ferb"
+        at = WindowTime.parse(stopped["at"])
+    }
+}
+
+private func nonEmpty(_ value: Any?) -> String? {
+    guard let words = value as? String, !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+    return words
+}
+
 /// A root task (`tasks.list`).
 public struct TaskHistoryRow: Identifiable, Equatable {
     public let id: String
@@ -91,12 +175,26 @@ public struct TaskHistoryRow: Identifiable, Equatable {
     /// APP-1190, read with one request by its id: his own message, and a request in parts' parts in full.
     public let asked: String?
     public let parts: [RequestPart]
+    /// Read with one request by its id (WN-G1..WN-G7, contract e1 §3, §7, §8): its trail, what it used from memory,
+    /// the part of his words it kept, a failed one's ways out (APP-1165's fix), who stopped it and when, whether it can
+    /// carry on, when it ended, and the verb its outcome's cards give ("Paid").
+    public let trail: [TrailStepRow]
+    public let usedMemory: [UsedMemory]
+    public let kept: KeptSpan?
+    public let fix: [FixButton]
+    public let stopped: StoppedBy?
+    public let canCarryOn: Bool
+    public let endedAt: Date?
+    public let doneWords: String?
 
     public static func == (a: TaskHistoryRow, b: TaskHistoryRow) -> Bool {
         a.id == b.id && a.goal == b.goal && a.name == b.name && a.status == b.status && a.createdAt == b.createdAt
             && a.createdAtText == b.createdAtText && a.updatedAt == b.updatedAt && a.answer == b.answer
             && a.verdict == b.verdict && a.steps?.done == b.steps?.done && a.steps?.total == b.steps?.total
             && a.sites == b.sites && a.thing == b.thing && a.asked == b.asked && a.parts == b.parts
+            && a.trail == b.trail && a.usedMemory == b.usedMemory && a.kept == b.kept && a.fix == b.fix
+            && a.stopped == b.stopped && a.canCarryOn == b.canCarryOn && a.endedAt == b.endedAt
+            && a.doneWords == b.doneWords
     }
 
     /// The status as the row says it: "working · 2 of 4", "done · 4 of 4".
@@ -127,6 +225,25 @@ public struct TaskHistoryRow: Identifiable, Equatable {
         thing = TaskThing(row["thing"])
         asked = (row["asked"] as? String).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         parts = (row["parts"] as? [Any] ?? []).compactMap(RequestPart.init)
+        trail = (row["trail"] as? [Any] ?? []).compactMap(TrailStepRow.init)
+        usedMemory = (row["used_memory"] as? [Any] ?? []).compactMap(UsedMemory.init)
+        kept = KeptSpan(cards: row["cards"])
+        // a failed request's ways out: the chat's fix; Try again sends his message again (e1 §6)
+        fix = Fix(row["fix"])?.buttons(resends: true) ?? []
+        stopped = StoppedBy(row["stopped"])
+        canCarryOn = flag(row["can_carry_on"])
+        endedAt = WindowTime.parse(row["ended_at"])
+        doneWords = Self.verb(row["cards"])
+    }
+
+    /// The past-tense verb an outcome's cards give (e1 §7: FERB has no verb of its own without a model call): a payment
+    /// "Paid", a send "Sent", a reminder, timer or schedule "Set"; nil for anything else ("Done").
+    static func verb(_ cards: Any?) -> String? {
+        let types = (cards as? [Any] ?? []).compactMap { ($0 as? [String: Any])?["type"] as? String }
+        if types.contains("payment") { return "Paid" }
+        if types.contains("send") { return "Sent" }
+        if types.contains("event") { return "Set" }
+        return nil
     }
 
     /// Still running: the owner can stop it; a verdict is for a task that ended.
@@ -153,6 +270,8 @@ public struct ScheduleRow: Identifiable, Equatable {
     public let until: Date?
     public let failures: Int
     public let lastResult: LastResult?
+    /// What the owner can do about a schedule that keeps failing (WN-G23: APP-1165's fix, as FERB sends it).
+    public let fix: FixButton?
 
     public init?(_ row: [String: Any]) {
         guard let id = row["id"] as? String, !id.isEmpty else { return nil }
@@ -170,6 +289,7 @@ public struct ScheduleRow: Identifiable, Equatable {
         } else {
             lastResult = nil
         }
+        fix = Fix(row["fix"])?.buttons(resends: false).first
     }
 
     /// What the owner may do now (`schedules.change` actions).
@@ -250,6 +370,11 @@ public struct MemoryRow: Identifiable, Equatable {
     public let about: String
     public let inProfile: Bool
     public let canAlwaysOn: Bool
+    /// The owner's own message it came from, the part FERB kept, and when he said it (WN-G26); nil for what FERB
+    /// understood or brought in rather than was told.
+    public let said: SaidSentence?
+    /// The last request that had it in hand, when FERB records it.
+    public let used: MemoryUse?
 
     public init?(_ row: [String: Any]) {
         guard let id = row["id"] as? String, !id.isEmpty else { return nil }
@@ -264,10 +389,54 @@ public struct MemoryRow: Identifiable, Equatable {
         about = text(row["about"])
         inProfile = flag(row["in_profile"])
         canAlwaysOn = (row["can_always_on"] as? NSNumber)?.boolValue ?? true
+        said = SaidSentence(row["said"])
+        used = MemoryUse(row["used"])
     }
 
     /// Whether the row offers Always on / Not always on: an imported line offers neither unless it is somehow on.
     public var offersAlwaysOn: Bool { canAlwaysOn || inProfile }
+}
+
+/// The owner's message a memory came from, with the part FERB kept marked when it kept his own words, and when he
+/// said it (WN-G26, contract e1 §8: `said {text, kept, at}`).
+public struct SaidSentence: Equatable {
+    public let before: String
+    public let kept: String
+    public let after: String
+    public let at: Date?
+
+    public init?(_ value: Any?) {
+        guard let said = value as? [String: Any], let whole = nonEmpty(said["text"]) else { return nil }
+        if let kept = nonEmpty(said["kept"]), let range = whole.range(of: kept) {
+            before = String(whole[..<range.lowerBound])
+            self.kept = String(whole[range])
+            after = String(whole[range.upperBound...])
+        } else {
+            // kept in FERB's own words: the sentence, no mark
+            before = whole
+            kept = ""
+            after = ""
+        }
+        at = WindowTime.parse(said["at"])
+    }
+
+    /// The whole message.
+    public var sentence: String { before + kept + after }
+}
+
+/// The last request that had a memory in hand (e1 §8: `used {at, task_id, name}`).
+public struct MemoryUse: Equatable {
+    public let at: Date?
+    public let taskID: String
+    public let name: String
+
+    init?(_ value: Any?) {
+        guard let used = value as? [String: Any] else { return nil }
+        at = WindowTime.parse(used["at"])
+        taskID = text(used["task_id"])
+        name = text(used["name"])
+        if at == nil && name.isEmpty { return nil }
+    }
 }
 
 /// What FERB brought in from another assistant about one memory (`memory.import.lines`, MEM-442..444): where it
@@ -278,6 +447,9 @@ public struct ImportedLine: Equatable {
     public let scopeByOwner: Bool
     public let offer: String
     public let offerAnswer: String
+    /// When it was brought in, and when it was said in the other assistant (WN-G29, e1 §8), when FERB knows.
+    public let broughtAt: Date?
+    public let saidAt: Date?
 
     public init?(_ row: [String: Any]) {
         guard let id = row["item_id"] as? String, !id.isEmpty else { return nil }
@@ -286,11 +458,13 @@ public struct ImportedLine: Equatable {
         scopeByOwner = text(row["scope_by"]) == "owner"
         offer = text(row["offer"])
         offerAnswer = text(row["offer_answer"])
+        broughtAt = WindowTime.parse(row["brought_at"])
+        saidAt = WindowTime.parse(row["said_at"])
     }
 
     /// Where it applies, in plain words.
     public var whereLine: String {
-        scope.isEmpty ? "Applies everywhere" : "Only in the \(scope) project"
+        scope.isEmpty ? "Applies everywhere" : "Only in the project “\(scope)”"
     }
 
     /// The offer and what the owner said about it, in plain words ("" when it carries none).

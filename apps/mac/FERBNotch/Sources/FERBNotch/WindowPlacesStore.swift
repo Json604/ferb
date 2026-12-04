@@ -111,7 +111,8 @@ extension FERBWindowStore {
     }
 
     func readRequest(_ id: String) async {
-        guard let reply = await ask("tasks.list", ["task_id": id, "cards": true]),
+        // the per-id row with its trail (WN-G1, WN-G2; contract e1 §3) and its outcome's cards (e1 §7)
+        guard let reply = await ask("tasks.list", ["task_id": id, "cards": true, "trail": true]),
               let row = (reply["tasks"] as? [[String: Any]] ?? []).compactMap(TaskHistoryRow.init).first(where: { $0.id == id })
         else { return }
         opened[id] = row
