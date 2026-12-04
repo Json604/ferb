@@ -148,7 +148,7 @@ final class FeaturesTests: XCTestCase {
         }
     }
 
-    // decision: PHN-125, DMN-1
+    // decision: PHN-125, DMN-1, APP-1192
     func testStopEverythingAfterAPlainConfirmationWithNoPrompt() async {
         session.unlocked()
         phone.status = phoneStatus(stopped: true)
@@ -157,10 +157,11 @@ final class FeaturesTests: XCTestCase {
         await vm.stopEverything().value
         XCTAssertTrue(phone.calls.contains("stop-everything"))
         XCTAssertTrue(prompts.signers.isEmpty, "no prompt")
-        XCTAssertNil(vm.sheet)
-        // the Mac in reach: "FERB is stopped." with Let FERB work again, never pressed by itself (APP-1165)
-        XCTAssertEqual(vm.ui.note?.key, "stop_all_stopped")
-        XCTAssertEqual(vm.ui.note?.action, .liftStop)
+        // "Stopped" on the sheet's own button, then it folds and the Mac tab's row says it (phonemore.sheet.stop,
+        // APP-1192); Let FERB work again is that row's, never pressed by itself (APP-1165)
+        XCTAssertEqual(vm.sheet, .stopAll)
+        XCTAssertEqual(vm.ui.said["stop-all"]?.key, "sheet_stopped")
+        XCTAssertNil(vm.ui.note, "no toast")
         XCTAssertFalse(phone.calls.contains("lift-stop"), "never lifted by itself")
         XCTAssertEqual(vm.ui.status?.stopped, true)
     }
@@ -502,7 +503,8 @@ final class FeaturesTests: XCTestCase {
         XCTAssertEqual(vm.ui.settings?.first?.on, false)
         vm.show(.days(key: "retention.trace_days"))
         XCTAssertNil(vm.setDays("retention.trace_days", text: "0"))
-        XCTAssertEqual(vm.ui.note?.key, "set_days_invalid")
+        // said in red under the field, in the sheet (phonemore.sheet.settings "Days: not a number", APP-1192)
+        XCTAssertEqual(vm.ui.said["days:retention.trace_days"]?.key, "set_days_invalid")
         await vm.setDays("retention.trace_days", text: "14")?.value
         XCTAssertEqual(phone.calls.last, "set:retention.trace_days=14")
         XCTAssertEqual(vm.ui.settings?.first { $0.spec.key == "retention.trace_days" }?.days, 14)

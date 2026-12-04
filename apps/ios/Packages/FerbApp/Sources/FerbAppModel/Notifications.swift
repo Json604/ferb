@@ -40,6 +40,8 @@ public enum NotificationTap: Equatable, Sendable {
     case chat
     /// The Mac's camera (insomnia's Show me, APP-983) once the app is unlocked.
     case camera
+    /// The Mac's request for this phone's exact location (GATE-613): its sheet once the app is unlocked.
+    case location(String)
 }
 
 /// One answer button. `choice` is the index in [Question.choices]; nil: a typed answer (the shell shows a text field
@@ -427,6 +429,15 @@ public final class NotificationPlanner {
         return .remove(id: "q:\(approvalId)")
     }
 
+    /// The one notification of the Mac's request for this phone's exact location (Android's KEY_LOCATION).
+    public static let locationId = "loc"
+
+    /// The Mac's request for this phone's exact location: its words and a tap that opens the app's sheet; no buttons.
+    public func location(_ requestId: String) -> PlannedNotification {
+        PlannedNotification(id: Self.locationId, kind: .question, title: L.s("n_exact_title"), body: L.s("n_exact_text"),
+                            publicText: L.s("n_public_question"), wordless: false, buttons: [], tap: .location(requestId), quietly: false)
+    }
+
     private func done(_ id: String, title: String, body: String, tap: NotificationTap, wordless: Bool) -> PlannedNotification {
         PlannedNotification(id: id, kind: .done, title: title, body: body, publicText: L.s("n_public_done"), wordless: wordless,
                             buttons: [], tap: tap, quietly: false)
@@ -510,6 +521,10 @@ public final class Notifier {
                 guard let self else { return }
                 switch c {
                 case .transcript, .live, .status: look { await $0.lookNow() }
+                // the Mac asks for the exact location (GATE-613) with the app away or locked: a notification whose tap
+                // opens the sheet (phonemore.notifications "Exact location"); no button here shares anything (kb PHN-537)
+                case .locationWanted(let id):
+                    if !session.front || session.locked { deliver([.post(planner.location(id))]) }
                 default: break
                 }
             }
@@ -532,6 +547,9 @@ public final class Notifier {
             if l?.phase != lastPhase { lastPhase = l?.phase; linkChanged(l?.phase) }
         }
     }
+
+    /// The location request was answered in the app: its notification goes.
+    public func locationAnswered() { deliver([.remove(id: NotificationPlanner.locationId)]) }
 
     public func stop() {
         asleepWait?.cancel()

@@ -24,6 +24,8 @@ public final class AppShell: ObservableObject {
     public let account: AccountModel
     let signals: PhoneSignals
     let notifier: Notifier
+    /// The notifier for the model's closures made before it (a location request answered in the app).
+    private let notifierBox: NotifierBox
     let poster = NotificationPoster()
     let sensors: Sensors
     private let lockTeller: LockTeller
@@ -44,12 +46,14 @@ public final class AppShell: ObservableObject {
         phone = FerbPhone.create()
         local = LocalFiles.forPhone()
         let api = LibraryPhone(phone)
+        let box = NotifierBox()
+        notifierBox = box
         account = Self.account(prefs: prefs)
         let sensors = Sensors(prefs: prefs)
         self.sensors = sensors
         firstRun = FirstRunAsker(prefs: prefs, sensors: sensors)
         model = AppModel(api: api, account: account, session: session, prefs: prefs, local: local, saved: Self.loadSaved(),
-                         locator: sensors, coarse: { sensors.places.coarse }, locationAnswered: {},
+                         locator: sensors, coarse: { sensors.places.coarse }, locationAnswered: { box.notifier?.locationAnswered() },
                          voice: AppleSpeech(), micAllowed: { AppleSpeech.allowed },
                          // Terminal (T-1367): the library's terminal calls (TerminalLibrary.swift)
                          terminalApi: api)
@@ -60,6 +64,7 @@ public final class AppShell: ObservableObject {
         notifier = Notifier(api: api, prefs: prefs, session: session,
                             lockedNow: { !UIApplication.shared.isProtectedDataAvailable },
                             deliver: { poster.apply($0) })
+        box.notifier = notifier
         signals = PhoneSignals(phone: phone)
         lockTeller = LockTeller(session: session, api: api, local: local)
         sensors.start(api: api)
@@ -151,6 +156,8 @@ public final class AppShell: ObservableObject {
         case .chat: model.openChat(focus: true)
         // insomnia's Show me (APP-983): the camera, after the app's unlock
         case .camera: model.openCamera()
+        // the Mac's request for the exact location: its sheet, after the app's unlock
+        case .location(let id): model.openLocation(id)
         }
     }
 
@@ -409,4 +416,10 @@ final class Sensors: NSObject, Locator, CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         MainActor.assumeIsolated { if !exactWaiters.isEmpty { finishExact(nil) } }
     }
+}
+
+/// Holds the notifier for closures made before it exists.
+@MainActor
+final class NotifierBox {
+    weak var notifier: Notifier?
 }

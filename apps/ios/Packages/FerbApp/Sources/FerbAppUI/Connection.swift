@@ -45,21 +45,45 @@ func connection(_ model: AppModel) -> Connection {
     return Connection(mark: mark, label: L.s("conn_a11y", words)) { model.show(.connection) }
 }
 
-/// The connection sheet: the Mac's name, the state, the path and (on the shared relay) what works there, the link's
-/// own words for what would bring it back, Try again while not connected, and the Mac tab for the rest.
+/// The connection sheet (the redesign's phonemore.sheet.connection): the Mac's name, the link's mark beside its state and
+/// path (or, when the Mac can't be reached, what would bring it back), on the shared relay what works there, Try again
+/// only when the Mac can't be reached (it becomes "Trying" the moment it is pressed), and the Mac tab for the rest.
+/// Connecting is a loader, never an error (PHN-750, PHN-755).
 struct ConnectionSheetFor: View {
     @Bindable var model: AppModel
     let insets: PhoneInsets
     let close: () -> Void
+    @State private var trying = false
 
     var body: some View {
         let mark = linkMark(model.ui.link, lost: model.ui.linkLost)
-        let online = model.ui.link?.phase == .online
-        ConnectionSheet(mac: model.ui.mac?.name ?? L.s("mac_name"), mark: mark, state: linkStateWords(mark), path: linkPathWords(mark),
-                        // what would bring it back ("Open FERB on the Mac"), never the link's raw reason (ORCH-789)
-                        reason: mark == .unreachable ? model.ui.link?.problem?.allow.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } : nil,
-                        relay: mark == .sharedRelay ? LabSample.relay : nil,
-                        tryAgain: online ? nil : L.s("try_again"), onTryAgain: { model.retryLink() },
-                        more: L.s("conn_more"), onMore: { close(); model.choose(.mac) }, insets: insets, onClose: close)
+        // what would bring it back ("Open FERB on the Mac"), never the link's raw reason (ORCH-789); else the lab's line
+        let allow = model.ui.link?.problem?.allow.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
+        let path = mark == .unreachable ? (allow ?? L.s("conn_no_answer")) : linkPathWords(mark)
+        PaperSheet(model.ui.mac?.name ?? L.s("mac_name"), insets: insets, onDismiss: close) {
+            HStack(alignment: .top, spacing: 12) {
+                LinkMarkView(mark, size: 28).background(Ink.black, in: Circle())
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(linkStateWords(mark)).phone(.heading, .black)
+                    if let path { Text(path).phone(.body, PhoneTone.onPaperDim).fixedSize(horizontal: false, vertical: true) }
+                }
+            }
+            .accessibilityElement(children: .combine)
+            if mark == .sharedRelay { RelayTable() }
+            VStack(spacing: 8) {
+                if mark == .unreachable {
+                    Pill(title: L.s("try_again"), kind: .black, phase: trying ? .working(L.s("sheet_trying")) : .idle,
+                         onClick: trying ? nil : { trying = true; model.retryLink() })
+                }
+                Pill(title: L.s("conn_more"), kind: .grey, height: 48) { close(); model.choose(.mac) }
+            }
+        }
+        // the press is answered by the link: trying ends when its state moves (or after a while with no word)
+        .onChange(of: model.ui.link?.phase) { _, p in if p != .connecting { trying = false } }
+        .task(id: trying) {
+            guard trying else { return }
+            try? await Task.sleep(for: .seconds(10))
+            trying = false
+        }
     }
 }
