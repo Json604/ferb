@@ -20406,3 +20406,11 @@ compile). `task.paused`'s `why` and the row's `paused` are compiled only: no tes
 button, any way back after an Undo, Undo for files, the memory an answer used, the stop's counts on `ping`, a
 schedule's fix, a PDF's pages on a card, which part a card belongs to, and everything only the worker can say (a
 booking, a calendar event, a call's outcome, a refund, a pick).
+
+**Named differences in the replays (ENG-17).** Two of this entry's card members reach recorded scenarios, so the
+replays name them instead of regenerating anything: a file card's `kind` and `size` in `confirm_yes` (the 17 bytes its
+worker wrote to `~/.zshrc`), and a note card's `kept` in `remember_then_forget`, `displaced_question` and
+`login_sites`. They are rows of `FIXES` (ferb-supervisor `tests/replay/harness.rs`, ferbd `tests/chat_replay.rs`) and
+`named_diffs::app_1192_cards`, which adds exactly those members to exactly those cards of the goldens
+(`chat-entries/scenarios.json`, `engine_*.json`) before they are compared. The golden files are unchanged: FERB.app's
+and the phones' tests read them, and a card without the new members is what an older build sent.
