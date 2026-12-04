@@ -86,9 +86,10 @@ struct InsomniaFix: View {
     }
 }
 
-/// The warning before the phone turns it on (APP-980; Android's InsomniaSheet): the same words as the Mac's dialog,
-/// the two ways (Cover the screen by default), the one Yes under the first (on by default, APP-984), when it ends, Keep
-/// it working (Face ID / Touch ID signs it) and Not now.
+/// The warning before the phone turns it on (APP-980; the redesign's phonemore.sheet.insomnia; Android's InsomniaSheet):
+/// the same words as the Mac's dialog, the two ways in a grey well (Cover the screen by default) each with its round
+/// mark, the one Yes under the first (on by default, APP-984), when it ends, Keep it working (Face ID / Touch ID signs
+/// it) becoming "Starting" with Not now gone, and Not now. Already on: said in place, with Close.
 struct InsomniaSheet: View {
     @Bindable var model: AppModel
     let insets: PhoneInsets
@@ -98,65 +99,74 @@ struct InsomniaSheet: View {
     var body: some View {
         let close = { model.show(nil) }
         let minutes = Int(model.ui.status?.insomnia?.graceMinutes ?? 10)
-        Sheet(bottomInset: insets.bottom, onDismiss: close) {
-            SheetTitle(L.s("insomnia_title"), onClose: close)
-            // the closed-lid sentence is the Mac's own, true to its helper's state (an older Mac: the app's words)
-            Text(MacAsleep.body(open: L.s("insomnia_body_open"), fallback: L.s("insomnia_body_closed"), model.ui.status?.insomnia))
-                .phone(.body, Ink.detail).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 6)
-            // why the helper that keeps a closed Mac running isn't on (the Mac's words), under the lid line, and the way
-            // to its OK: Login Items, opened on the Mac (APP-1165)
-            if let problem = MacAsleep.helperProblem(model.ui.status?.insomnia) {
-                Text(problem).phone(.note, Ink.black).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
-            }
-            // what fixes either, opened on the Mac (APP-1165): FERB in Login Items, offered once
-            if let fix = MacAsleep.helperFix(model.ui.status?.insomnia) { InsomniaFix(model: model, fix: fix) }
-            VStack(spacing: 0) {
+        let starting = model.ui.busy.contains("insomnia")
+        let already = model.ui.said["insomnia"]
+        PaperSheet(L.s("insomnia_title"), insets: insets, onDismiss: starting ? nil : close) {
+            // the open-lid sentence; with the lid closed, the closed-lid one in its place (phonemore.sheet.insomnia "Lid
+            // closed"): the Mac's own, true to its helper's state (an older Mac: the app's words)
+            let i = model.ui.status?.insomnia
+            SheetWords(i?.power.lidClosed == true
+                       ? (i?.lidLine.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? L.s("insomnia_body_closed"))
+                       : L.s("insomnia_body_open"))
+            PaperWell {
                 choice(L.s("insomnia_shield"), L.s("insomnia_shield_text"), shieldWay)
                 if way == shieldWay {
                     Button { screenYes.toggle() } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: screenYes ? "checkmark.square.fill" : "square").font(.system(size: 20)).foregroundStyle(Ink.black)
-                            Text(L.s("insomnia_screen_yes")).phone(.note, Ink.black).fixedSize(horizontal: false, vertical: true)
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: screenYes ? "checkmark.square.fill" : "square").font(.system(size: 20)).foregroundStyle(.black)
+                            Text(L.s("insomnia_screen_yes")).phone(.note, .black).fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 0)
                         }
-                        .padding(.horizontal, 14).padding(.bottom, 12)
+                        .padding(.bottom, 12)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityValue(Text(screenYes ? "On" : "Off"))
                 }
-                Divide()
+                PaperHairline()
                 choice(L.s("insomnia_locked"), L.s("insomnia_locked_text"), lockedWay)
             }
-            .background(Ink.fill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .padding(.top, 14)
-            Text(L.s("insomnia_ends", minutes)).phone(.note, Ink.detail).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
-            Pill(title: L.s("insomnia_go"), kind: .black, symbol: "faceid",
-                 onClick: model.ui.busy.contains("insomnia") ? nil : { model.startInsomnia(variant: way, screenYes: way == shieldWay && screenYes) })
-                .padding(.top, 16)
-            // the second answer is a grey pill, as every sheet's (phonemore.sheet.insomnia; Android's the same)
-            Pill(title: L.s("insomnia_not_now"), kind: .grey, height: 48, onClick: close).padding(.top, 8)
+            if let already {
+                Text(already.text).phone(.note, .black).fixedSize(horizontal: false, vertical: true).transition(.motionItem)
+            } else {
+                Text(L.s("insomnia_ends", minutes)).phone(.note, PhoneTone.onPaperDim).fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(spacing: 8) {
+                if already == nil {
+                    Pill(title: L.s("insomnia_go"), kind: .black, symbol: Words.bioSymbol,
+                         phase: starting ? .working(L.s("sheet_starting")) : .idle,
+                         onClick: starting ? nil : { model.startInsomnia(variant: way, screenYes: way == shieldWay && screenYes) })
+                }
+                // the second answer is a grey pill, as every sheet's; Close once it is already on
+                if !starting { Pill(title: L.s(already != nil ? "sheet_close" : "insomnia_not_now"), kind: .grey, height: 48, onClick: close) }
+            }
         }
+        .sensoryFeedback(.success, trigger: model.ui.status?.insomnia?.on == true) { old, new in !old && new }
     }
 
-    /// One of the two ways: its name, what it means, a check when chosen.
+    /// One of the two ways: its name, what it means, a round mark at its end, black with a white tick when chosen and a
+    /// grey ring when not, moving as it changes.
     private func choice(_ title: String, _ text: String, _ value: String) -> some View {
-        Button { way = value } label: {
-            HStack(alignment: .center, spacing: 10) {
+        let chosen = way == value
+        return Button { way = value } label: {
+            HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).phone(.strong, Ink.black)
-                    Text(text).phone(.note, Ink.detail).fixedSize(horizontal: false, vertical: true)
+                    Text(title).phone(.strong, .black)
+                    Text(text).phone(.note, PhoneTone.onPaperDim).fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "checkmark").font(.system(size: 17, weight: .semibold)).foregroundStyle(Ink.black)
-                    .opacity(way == value ? 1 : 0)
+                Spacer(minLength: 6)
+                ZStack {
+                    Circle().strokeBorder(chosen ? Color.clear : PhoneTone.chevron, lineWidth: 1.5)
+                    if chosen { Circle().fill(.black).transition(.scale.combined(with: .opacity)); Tick(size: 11, color: .white) }
+                }
+                .frame(width: 24, height: 24)
             }
-            .padding(.horizontal, 14).padding(.vertical, 12)
+            .padding(.vertical, 12)
             .contentShape(Rectangle())
+            .animation(KitMotion.quick, value: chosen)
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(way == value ? .isSelected : [])
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
 

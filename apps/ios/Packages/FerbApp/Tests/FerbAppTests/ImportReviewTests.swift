@@ -185,7 +185,7 @@ final class ImportReviewTests: XCTestCase {
         rig.session.unlocked()
         await m.loadMemoryReview().value
         m.review.toggle("s1")
-        let page = ReviewSheet(model: m, insets: PhoneInsets(top: 0, bottom: 20, left: 0, right: 0), close: {}, scrolls: false)
+        let page = ReviewSheet(model: m, insets: PhoneInsets(top: 0, bottom: 20, left: 0, right: 0), close: {})
             .frame(width: 402, height: 874)
             .stillMotion()
         AppSnapshot.assert(page, size: CGSize(width: 402, height: 874), path: "app/parity/review-sheet.png")
