@@ -138,6 +138,14 @@ public enum FoldRule {
 private struct ChatViewportKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
 /// Whether cards draw live state (today's chat); the earlier days are a record (APP-769).
 private struct CardsLiveKey: EnvironmentKey { static let defaultValue = true }
+/// The words of a result's verbs: the app passes the catalog's (result_their_email, result_copy, result_directions).
+public struct CardWords: Sendable, Equatable {
+    public var theirEmail: String, copy: String, directions: String
+    public init(theirEmail: String = "Their email", copy: String = "Copy", directions: String = "Directions") {
+        self.theirEmail = theirEmail; self.copy = copy; self.directions = directions
+    }
+}
+private struct CardWordsKey: EnvironmentKey { static let defaultValue = CardWords() }
 /// A fixed clock for countdowns and the work row's time (snapshots); nil: the phone's.
 private struct CardClockKey: EnvironmentKey { static let defaultValue: Date? = nil }
 /// Snapshots: every folded text drawn opened, as after "Show all".
@@ -145,6 +153,7 @@ private struct FoldsOpenKey: EnvironmentKey { static let defaultValue = false }
 public extension EnvironmentValues {
     var chatViewport: CGFloat { get { self[ChatViewportKey.self] } set { self[ChatViewportKey.self] = newValue } }
     var cardsLive: Bool { get { self[CardsLiveKey.self] } set { self[CardsLiveKey.self] = newValue } }
+    var cardWords: CardWords { get { self[CardWordsKey.self] } set { self[CardWordsKey.self] = newValue } }
     var cardClock: Date? { get { self[CardClockKey.self] } set { self[CardClockKey.self] = newValue } }
     var foldsOpen: Bool { get { self[FoldsOpenKey.self] } set { self[FoldsOpenKey.self] = newValue } }
 }
@@ -341,6 +350,7 @@ public enum ResultShown: Equatable, Sendable {
 public struct ResultCardView: View {
     let card: ResultShown
     @Environment(\.cardsLive) private var live
+    @Environment(\.cardWords) private var words
     @Environment(\.cardClock) private var clock
     @Environment(\.onFerb) private var onFerb
     @Environment(\.inSlip) private var inSlip
@@ -361,7 +371,7 @@ public struct ResultCardView: View {
     /// The redesign's re.phone.results (APP-1192, IC-G9): each result drawn as the thing it is, in its slip: a reminder by
     /// its hour, a timer by the Clock app's orange ring, an event by its calendar day with "Was:" struck through and
     /// "Now:", the schedules with when each runs next, a payment as a receipt (the card by its saved name only,
-    /// ORCH-321), a forgotten memory struck through. Verbs and Undo wait on the Mac's calls (IC-G10).
+    /// ORCH-321), a forgotten memory struck through. Undo and Put it back are the app's UndoableCard (IC-G10).
     private var regular: some View {
         VStack(alignment: .leading, spacing: 12) {
             switch card {
@@ -476,7 +486,7 @@ public struct ResultCardView: View {
                     }
                 }
                 if let email {
-                    HStack { VerbPill("Their email", look: .main) { openURL(email) }; Spacer(minLength: 0) }
+                    HStack { VerbPill(words.theirEmail, look: .main) { openURL(email) }; Spacer(minLength: 0) }
                 }
             case let .comparison(header, rows, pickColumn, pickRow, reason):
                 if !header.isEmpty { comparison(header, rows, pickColumn, pickRow) }
@@ -484,7 +494,7 @@ public struct ResultCardView: View {
                 if live, !header.isEmpty {
                     HStack {
                         Spacer(minLength: 0)
-                        VerbPill("Copy", look: .quiet) {
+                        VerbPill(words.copy, look: .quiet) {
                             UIPasteboard.general.string = ([header] + rows).map { $0.joined(separator: "\t") }.joined(separator: "\n")
                         }
                     }
@@ -504,7 +514,7 @@ public struct ResultCardView: View {
                 if live {
                     HStack {
                         Spacer(minLength: 0)
-                        VerbPill("Copy", look: .quiet) {
+                        VerbPill(words.copy, look: .quiet) {
                             UIPasteboard.general.string = items.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
                         }
                     }
@@ -518,7 +528,7 @@ public struct ResultCardView: View {
                     }
                 }
                 if let directions {
-                    HStack { VerbPill("Directions", look: .main) { openURL(directions) }; Spacer(minLength: 0) }
+                    HStack { VerbPill(words.directions, look: .main) { openURL(directions) }; Spacer(minLength: 0) }
                 }
             case let .schedules(m, rows):
                 Text(m).phone(.caption, ink.secondary)

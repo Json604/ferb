@@ -2397,38 +2397,39 @@ public final class AppModel {
         }
     }
 
-    /// Results undone on this phone (e3 §9f): the card then says "Removed" or "Not kept", with no way back.
-    public private(set) var undone: Set<String> = []
-    /// Results whose Undo the Mac refused: the verb goes and nothing more is said (e3 §9f).
-    public private(set) var undoGone: Set<String> = []
+    /// Where each result's Undo stands now (e3 §12a, PHN-890): the Mac's last answer to `undos`, `undo` or `putBack`, by
+    /// the card's undo id. Until it answers, the card's own state (`can` when the outcome was made).
+    public private(set) var undoNow: [String: UndoState] = [:]
+    private var undoAsking: Set<String> = []
 
-    /// Undo on a result: a reminder or timer is cancelled plainly; a schedule or a kept memory asks for Face ID /
-    /// Touch ID first (sensitive, PHN-112).
+    public func undoState(_ t: UndoTarget) -> UndoState { undoNow[t.id] ?? UndoState(id: t.id, state: t.state, words: nil, why: nil) }
+
+    /// Asks the Mac where these cards' Undo stands now, as they are drawn (FERB does not watch the disk, and no event
+    /// reaches the phone, e3 §12a). Plain; a failure leaves the card as it was.
     @discardableResult
-    public func undo(_ t: UndoTarget) -> Task<Void, Never> {
-        busy("undo:" + t.id, tap: true) { [self] in
-            let r: Outcome<Void>
-            switch t {
-            case .reminder(let id, _):
-                r = await unlocker.run { await api.cancelReminder(id: id) }
-            case .schedule(let id):
-                guard let signer = await freshSigner(.yes) else { return }
-                switch await unlocker.run({ await api.cancelSchedule(id: id, signer: signer) }) {
-                case .ok: r = .ok(())
-                case .failed(let e): r = .failed(e)
-                }
-            case .memory(let id):
-                guard let signer = await freshSigner(.yes) else { return }
-                r = await unlocker.run { await api.retractMemory(id: id, signer: signer) }
+    public func askUndos(_ ids: [String]) -> Task<Void, Never>? {
+        let new = ids.filter { !$0.isEmpty && undoAsking.insert($0).inserted }
+        guard !new.isEmpty else { return nil }
+        return Task { @MainActor [self] in
+            defer { new.forEach { undoAsking.remove($0) } }
+            if case .ok(let states) = await api.undos(ids: new) {
+                for st in states where new.contains(st.id) { undoNow[st.id] = st }
             }
+        }
+    }
+
+    /// Undo on a result, or Put it back after one (e3 §12a; sensitive, signed: Face ID / Touch ID first, PHN-112). The
+    /// Mac answers the state now, also for a stale card; a real failure shows the Mac's own sentence and the card keeps
+    /// the state it had.
+    @discardableResult
+    public func undo(_ t: UndoTarget, back: Bool = false) -> Task<Void, Never> {
+        busy("undo:" + t.id, tap: true) { [self] in
+            guard let signer = await freshSigner(.yes) else { return }
+            let r = await unlocker.run { back ? await api.putBack(id: t.id, signer: signer) : await api.undo(id: t.id, signer: signer) }
             switch r {
-            case .ok: undone.insert(t.id)
-            case .failed(let e):
-                switch e {
-                case .NotSigned: break
-                case .Refused: undoGone.insert(t.id)
-                default: failed(e)
-                }
+            case .ok(let st): undoNow[t.id] = UndoState(id: t.id, state: st.state, words: st.words, why: st.why)
+            case .failed(.NotSigned): break
+            case .failed(let e): failed(e)
             }
         }
     }
