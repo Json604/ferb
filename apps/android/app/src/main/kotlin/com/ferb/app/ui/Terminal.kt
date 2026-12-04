@@ -50,6 +50,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -125,10 +127,14 @@ import com.ferb.design.screens.paddingOverBottom
 
 /** The Mac tab's Terminal row: the page, then the phone's prompt (kb PHN-857). */
 @Composable
-internal fun TerminalRow(onClick: () -> Unit) {
-    CardRow(stringResource(R.string.terminal_title), stringResource(R.string.terminal_row_detail), onClick = onClick,
-        leading = { RowIcon(FerbIcons.terminal) }, trailing = { Opens() })
-    Divide()
+internal fun TerminalRow(opening: Boolean = false, onClick: () -> Unit) {
+    // the redesign's phonemore.terminal.way: the spinner in place of the chevron while the fingerprint and the Mac answer
+    com.ferb.design.components.WrapRow(stringResource(R.string.terminal_title), detail = stringResource(R.string.terminal_row_detail),
+        icon = FerbIcons.terminal, onClick = if (opening) null else onClick,
+        trailing = {
+            if (opening) com.ferb.design.components.Spinner(14.dp, com.ferb.design.PhoneTone.onPaperDim)
+            else FerbIcon(FerbIcons.chevronRight, 13f, com.ferb.design.PhoneTone.chevron)
+        })
 }
 
 /** Terminal over everything: the list or one session, New terminal's sheet, the unlock asked again, its notes. */
@@ -137,6 +143,8 @@ fun TerminalScreen(vm: FerbViewModel, insets: PhoneInsets) {
     val state by vm.terminal.view.collectAsState()
     val v = heldWhileLeaving(state) ?: return
     val t = vm.terminal
+    // first opening: the page waits under the Mac tab's row (its spinner) until the fingerprint and the Mac answer
+    if (TerminalModel.opening(v)) return
     BackHandler { t.back() }
     Box(Modifier.presenceFade().fillMaxSize().background(Ink.black).testTag("terminal")) {
         FerbSurface {
@@ -174,7 +182,7 @@ private const val CLOSE_SHEET = "close"
 @Composable
 private fun CloseQuestion(closing: Boolean, t: TerminalModel, insets: PhoneInsets) {
     Confirm(stringResource(R.string.terminal_close_title), stringResource(R.string.terminal_close_text), stringResource(R.string.terminal_close), insets,
-        { t.cancelClose() }, busy = closing, icon = FerbIcons.close) { t.closeSession() }
+        { t.cancelClose() }, busy = closing, working = stringResource(R.string.terminal_closing), icon = FerbIcons.close) { t.closeSession() }
 }
 
 // ---- the list --------------------------------------------------------------------------------------------------------
@@ -182,16 +190,13 @@ private fun CloseQuestion(closing: Boolean, t: TerminalModel, insets: PhoneInset
 @Composable
 private fun TerminalListPage(v: TerminalView, t: TerminalModel, insets: PhoneInsets) {
     val list = v.list
-    Column(Modifier.fillMaxSize().paddingOverBottom(insets, 8.dp, top = insets.top + 8.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            PhoneText(stringResource(R.string.terminal_title), 22f, FerbType.Semibold, Ink.white, Modifier.weight(1f).semantics { heading() })
-            CloseButton({ t.close() })
-        }
+    Column(Modifier.fillMaxSize().paddingOverBottom(insets, 12.dp, top = insets.top)) {
+        com.ferb.design.components.DarkHead(stringResource(R.string.terminal_title), { t.close() }, closeLabel = stringResource(R.string.live_close))
         val sessions = androidx.compose.foundation.lazy.rememberLazyListState()
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth().scrollbar(sessions),
             state = sessions,
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (list == null || v.reconnecting) {
@@ -204,9 +209,11 @@ private fun TerminalListPage(v: TerminalView, t: TerminalModel, insets: PhoneIns
                     item(key = "empty") { EmptyList() }
                 } else {
                     item(key = "sessions") {
-                        Column(Modifier.fillMaxWidth().background(Ink.darkFill, RoundedCornerShape(Phone.cardCorner)).padding(Phone.cardPadding).testTag("terminal-sessions")) {
+                        // under "Reconnecting…" the rows stay, at 55%
+                        Column(Modifier.fillMaxWidth().alpha(if (v.reconnecting) 0.55f else 1f).background(TERMINAL_SURFACE, RoundedCornerShape(Phone.cardCorner))
+                            .padding(6.dp).testTag("terminal-sessions")) {
                             list.sessions.forEachIndexed { i, s ->
-                                if (i > 0) Divide()
+                                if (i > 0) Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(1.dp).background(TERMINAL_LINE))
                                 SessionRow(s, onClick = { t.openSession(s.id) }, onMore = { t.askClose(s.id) })
                             }
                         }
@@ -214,7 +221,7 @@ private fun TerminalListPage(v: TerminalView, t: TerminalModel, insets: PhoneIns
                 }
                 if (!list.hookInstalled) {
                     item(key = "hook") {
-                        PhoneText(stringResource(R.string.terminal_hook_off), 14f, color = Ink.onDark,
+                        PhoneText(stringResource(R.string.terminal_hook_off), com.ferb.design.PhoneInk.NOTE, Ink.white.copy(alpha = 0.55f),
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp))
                     }
                 }
@@ -222,8 +229,8 @@ private fun TerminalListPage(v: TerminalView, t: TerminalModel, insets: PhoneIns
         }
         // the lab's grey pill, as Watch live's (off FERB's surface: the light grey, as the iPhone draws it)
         CompositionLocalProvider(LocalOnFerb provides false) {
-            Pill(stringResource(R.string.terminal_new), Modifier.padding(horizontal = 16.dp).testTag("terminal-new"), PillKind.GREY, FerbIcons.plus,
-                onClick = if (list == null || v.needsUnlock) null else ({ t.newTerminal() }))
+            Pill(stringResource(R.string.terminal_new), Modifier.padding(horizontal = 20.dp).alpha(if (list == null) 0.45f else 1f).testTag("terminal-new"),
+                PillKind.GREY, FerbIcons.plus, height = 50.dp, onClick = if (list == null || v.needsUnlock) null else ({ t.newTerminal() }))
         }
     }
 }
@@ -234,24 +241,24 @@ private fun TerminalListPage(v: TerminalView, t: TerminalModel, insets: PhoneIns
  */
 @Composable
 private fun SessionRow(s: TerminalSession, onClick: () -> Unit, onMore: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.weight(1f).pressable(onClick).semantics(mergeDescendants = true) {}
-                .padding(start = Phone.rowPaddingH, top = Phone.rowPaddingV, bottom = Phone.rowPaddingV),
+            Modifier.weight(1f).pressable(onClick).semantics(mergeDescendants = true) {}.padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.width(Phone.rowLeading), contentAlignment = Alignment.Center) { FerbIcon(FerbIcons.terminal, 20f, Ink.white) }
-            Spacer(Modifier.width(Phone.rowGap))
+            Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) { FerbIcon(FerbIcons.terminal, 19f, Ink.white) }
+            Spacer(Modifier.width(14.dp))
+            // the whole title and folder, wrapping (the redesign's phonemore.terminal.list)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                PhoneText(s.title, 16.5f, FerbType.Semibold, Ink.white, maxLines = 1)
-                PhoneText(sessionDetail(s), 14f, color = Ink.onDark, maxLines = 1)
+                PhoneText(s.title, com.ferb.design.PhoneInk.STRONG, Ink.white)
+                PhoneText(sessionDetail(s), com.ferb.design.PhoneInk.NOTE, Ink.white.copy(alpha = 0.6f))
             }
-            Spacer(Modifier.width(8.dp))
-            Mono("${s.cols}×${s.rows}", 13f, CardInk.ferb.faint, weight = FerbType.Medium)
+            Spacer(Modifier.width(6.dp))
+            Mono("${s.cols}×${s.rows}", 13f, Ink.white.copy(alpha = 0.4f), weight = FerbType.Medium)
         }
         val more = stringResource(R.string.terminal_more)
-        Box(Modifier.pressable(onMore, label = more).semantics { contentDescription = more }.size(44.dp), contentAlignment = Alignment.Center) {
-            FerbIcon(Icons.Rounded.MoreHoriz, 16f, Ink.onDark)
+        Box(Modifier.pressable(onMore, label = more).semantics { contentDescription = more }.width(36.dp).height(44.dp), contentAlignment = Alignment.Center) {
+            FerbIcon(Icons.Rounded.MoreHoriz, 16f, Ink.white.copy(alpha = 0.65f))
         }
     }
 }
@@ -264,16 +271,16 @@ private fun sessionDetail(s: TerminalSession): String =
 @Composable
 private fun Waiting(text: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        RunningArc(16.dp, Ink.onDark)
-        PhoneText(text, 15f, FerbType.Medium, Ink.onDark, Modifier.padding(start = 10.dp).semantics { liveRegion = LiveRegionMode.Polite })
+        com.ferb.design.components.Spinner(15.dp, Ink.white.copy(alpha = 0.6f))
+        PhoneText(text, com.ferb.design.PhoneInk.LABEL, Ink.white.copy(alpha = 0.6f), Modifier.padding(start = 10.dp).semantics { liveRegion = LiveRegionMode.Polite })
     }
 }
 
 /** No session: start one here, or open a terminal on the Mac; one line, as the iPhone draws it (PHN-416). */
 @Composable
 private fun EmptyList() {
-    PhoneText(stringResource(R.string.terminal_empty), 15.5f, FerbType.Medium, Ink.onDark,
-        Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 10.dp))
+    PhoneText(stringResource(R.string.terminal_empty), com.ferb.design.PhoneInk.BODY, Ink.white.copy(alpha = 0.7f),
+        Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp))
 }
 
 /**
@@ -284,7 +291,7 @@ private fun EmptyList() {
 private fun UnwrappedBanner(items: List<UnwrappedTerminal>, onDismiss: () -> Unit) {
     val px = with(LocalDensity.current) { 1.dp.roundToPx() }
     Column(
-        Modifier.fillMaxWidth().background(Ink.darkFill, RoundedCornerShape(Phone.cardCorner)).padding(16.dp).testTag("terminal-banner"),
+        Modifier.fillMaxWidth().background(TERMINAL_SURFACE, RoundedCornerShape(Phone.cardCorner)).padding(16.dp).testTag("terminal-banner"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -351,7 +358,8 @@ private fun TerminalSessionPage(id: String, v: TerminalView, t: TerminalModel, i
                     },
                 )
             }
-            XtermView(surface, Modifier.fillMaxSize())
+            // attaching or coming back: the screen at 45% under the bar's turning mark (the redesign's phonemore.terminal.session)
+            XtermView(surface, Modifier.fillMaxSize().alpha(if (!v.attached || v.reconnecting) 0.45f else 1f))
             if (v.menu) SessionMenu(t, Modifier.align(Alignment.TopEnd))
         }
         // keys that may not have reached the Mac: said above the keys with an amber dot until the next one goes
@@ -485,10 +493,12 @@ private fun QuickKeyStrip(
     onPaste: () -> Unit,
     onDraft: () -> Unit,
 ) {
+    val scroll = rememberScrollState()
     Row(
         Modifier.fillMaxWidth().drawBehind {
             drawLine(TERMINAL_LINE, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
-        }.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 7.dp).testTag("terminal-keys"),
+        }.fadeEdges(start = scroll.value > 0, end = scroll.canScrollForward)
+            .horizontalScroll(scroll).padding(horizontal = 8.dp, vertical = 7.dp).testTag("terminal-keys"),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         // on while the keyboard is up for the terminal (the iPhone's keyboard key, PHN-416)
@@ -501,6 +511,19 @@ private fun QuickKeyStrip(
         KeyChip(stringResource(R.string.terminal_draft), highlighted = v.draft, onClick = onDraft)
     }
 }
+
+/** The strip fades out where more keys wait (the redesign: 6% in from the start once scrolled, the last 12% at the end). */
+private fun Modifier.fadeEdges(start: Boolean, end: Boolean): Modifier =
+    graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        val stops = arrayOf(
+            0f to if (start) Color.Transparent else Color.Black,
+            (if (start) 0.06f else 0f) to Color.Black,
+            (if (end) 0.88f else 1f) to Color.Black,
+            1f to if (end) Color.Transparent else Color.Black,
+        )
+        drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(*stops), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+    }
 
 @Composable
 private fun KeyChip(
@@ -587,24 +610,23 @@ private fun Mono(text: String, size: Float, color: Color, modifier: Modifier = M
 @Composable
 private fun UnlockAgain(unlocking: Boolean, insets: PhoneInsets, onUnlock: () -> Unit, onClose: () -> Unit) {
     // over the page, which takes no touch while it shows
-    // the redesign's phonemore.terminal.way · Locked again: one dark page on both phones, the lock, what happened, and
-    // the unlock as the one white pill with Close Terminal under it
-    Box(Modifier.fillMaxSize().coversPage().background(Color.Black).testTag("terminal-locked")) {
-        Column(Modifier.align(Alignment.Center).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally,
+    // the redesign's phonemore.terminal.way · Locked again: the terminal's dark page with its title and ×, the lock, what
+    // happened, the unlock as the one white pill ("Unlocking" while the prompt is up) and Close Terminal on colour
+    Box(Modifier.fillMaxSize().coversPage().background(Color.Black).padding(top = insets.top).testTag("terminal-locked")) {
+        com.ferb.design.components.DarkHead(stringResource(R.string.terminal_title), onClose, closeLabel = stringResource(R.string.live_close))
+        Column(Modifier.align(Alignment.Center).padding(horizontal = 36.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            FerbIcon(FerbIcons.lockFill, 22f, Ink.white.copy(alpha = 0.8f))
+            FerbIcon(FerbIcons.lockFill, 26f, Ink.white.copy(alpha = 0.7f), Modifier.padding(bottom = 6.dp))
             PhoneText(stringResource(R.string.terminal_locked_title), com.ferb.design.PhoneInk.HEADING, Ink.white, Modifier.semantics { heading() },
                 align = androidx.compose.ui.text.style.TextAlign.Center)
-            PhoneText(stringResource(R.string.terminal_locked_text), com.ferb.design.PhoneInk.BODY, com.ferb.design.PhoneTone.onFerbDim,
+            PhoneText(stringResource(R.string.terminal_locked_text), com.ferb.design.PhoneInk.BODY, Ink.white.copy(alpha = 0.65f),
                 align = androidx.compose.ui.text.style.TextAlign.Center)
         }
-        Column(Modifier.align(Alignment.BottomCenter).paddingOverBottom(insets, 8.dp, start = 16.dp, end = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill(stringResource(R.string.terminal_unlock), kind = PillKind.WHITE, icon = FerbIcons.fingerprint,
-                phase = if (unlocking) com.ferb.design.components.ActionPhase.Working(stringResource(R.string.terminal_unlock)) else com.ferb.design.components.ActionPhase.Idle,
+        Column(Modifier.align(Alignment.BottomCenter).paddingOverBottom(insets, 12.dp, start = 20.dp, end = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill(stringResource(R.string.terminal_unlock), kind = PillKind.WHITE, icon = FerbIcons.fingerprint, height = 50.dp,
+                phase = if (unlocking) com.ferb.design.components.ActionPhase.Working(stringResource(R.string.terminal_unlocking)) else com.ferb.design.components.ActionPhase.Idle,
                 onClick = if (unlocking) null else onUnlock)
-            androidx.compose.runtime.CompositionLocalProvider(com.ferb.design.components.LocalOnFerb provides true) {
-                Pill(stringResource(R.string.terminal_leave), kind = PillKind.GREY, onClick = onClose)
-            }
+            Pill(stringResource(R.string.terminal_leave), kind = PillKind.ON_COLOUR, height = 48.dp, onClick = onClose)
         }
     }
 }
@@ -639,16 +661,22 @@ private fun NewTerminalSheet(nt: NewTerminal, t: TerminalModel, insets: PhoneIns
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (c in TerminalModel.COMMANDS) TermChip(c, on = nt.command == c, mono = true) { t.chooseCommand(c) }
         }
-        Pill(stringResource(if (nt.starting) R.string.terminal_starting else R.string.terminal_start),
-            Modifier.padding(top = 16.dp).testTag("terminal-start").then(if (nt.starting) Modifier.alpha(0.6f) else Modifier),
-            icon = FerbIcons.terminal, onClick = if (nt.starting) null else ({ t.start(estimate) }))
+        // a start that failed: one red line just above Start terminal, where the finger was
+        nt.problem?.let {
+            PhoneText(noteText(it), com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.red,
+                Modifier.fillMaxWidth().padding(top = 14.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("terminal-start-problem"))
+        }
+        Pill(stringResource(R.string.terminal_start), Modifier.padding(top = if (nt.problem != null) 10.dp else 16.dp).testTag("terminal-start"),
+            icon = FerbIcons.terminal,
+            phase = if (nt.starting) com.ferb.design.components.ActionPhase.Working(stringResource(R.string.terminal_starting_now)) else com.ferb.design.components.ActionPhase.Idle,
+            onClick = if (nt.starting) null else ({ t.start(estimate) }))
     }
 }
 
 /** A label over a part of the sheet ("Folder on your Mac", "Command (optional)"). */
 @Composable
 private fun Label(text: String, modifier: Modifier) {
-    PhoneText(text, 15f, FerbType.Semibold, Ink.detail, modifier.semantics { heading() })
+    PhoneText(text, com.ferb.design.PhoneInk.LABEL, com.ferb.design.PhoneTone.onPaperDim, modifier.semantics { heading() })
 }
 
 /** A small choice: a place, a command (black while it is the one chosen). */
@@ -667,7 +695,7 @@ private fun TermChip(title: String, on: Boolean, mono: Boolean = false, onClick:
 /** The command typed into the new shell; Done starts it. */
 @Composable
 private fun CommandField(value: String, onChange: (String) -> Unit, hint: String, onDone: () -> Unit) {
-    Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(48.dp).background(Ink.fill, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp),
+    Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(54.dp).background(Ink.fill, RoundedCornerShape(com.ferb.design.PhoneRadius.chip + 2.dp)).padding(horizontal = 16.dp),
         contentAlignment = Alignment.CenterStart) {
         BasicTextField(
             value, onChange, Modifier.fillMaxWidth().testTag("terminal-command").semantics { contentDescription = hint },
@@ -676,17 +704,20 @@ private fun CommandField(value: String, onChange: (String) -> Unit, hint: String
             keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onGo = { onDone() }),
         )
-        if (value.isEmpty()) PhoneText(hint, 15f, color = Ink.faint, maxLines = 1)
+        if (value.isEmpty()) Mono(hint, 15f, Ink.faint)
     }
 }
 
 @Composable
 private fun FolderBox(f: FolderPick, t: TerminalModel) {
     Column(Modifier.padding(top = 10.dp).fillMaxWidth().background(Ink.fill, RoundedCornerShape(18.dp)).testTag("terminal-folder")) {
-        Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             FerbIcon(FerbIcons.folderFill, 16f, Ink.black)
-            Mono(f.shown, 14f, Ink.black, Modifier.weight(1f).padding(start = 8.dp, end = 8.dp), weight = FerbType.Medium)
-            if (f.parent != null) {
+            // the whole path, wrapping
+            BasicText(f.shown, Modifier.weight(1f).padding(start = 8.dp, end = 8.dp),
+                FerbType.style(14f, FerbType.Medium, Ink.black).copy(fontFamily = FontFamily.Monospace, letterSpacing = 0.sp))
+            // no Up at the Mac's home (the redesign's phonemore.terminal.new)
+            if (f.parent != null && f.shown != "~") {
                 val up = stringResource(R.string.terminal_up)
                 Row(Modifier.pressable({ t.up() }, label = up).height(30.dp).background(Ink.white, CircleShape).padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -703,15 +734,15 @@ private fun FolderBox(f: FolderPick, t: TerminalModel) {
             if (f.next != null && !f.loading) {
                 FolderRow(stringResource(R.string.terminal_more_folders), FerbIcons.chevronDown, chevron = false) { t.moreFolders() }
             }
-            val status = when {
-                f.loading -> stringResource(R.string.terminal_folders_loading)
-                f.problem != null -> noteText(f.problem)
-                f.folders.isEmpty() -> stringResource(R.string.terminal_no_folders)
-                else -> null
-            }
-            if (status != null) {
-                PhoneText(status, 14.5f, color = Ink.detail, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)
-                    .semantics { liveRegion = LiveRegionMode.Polite })
+            when {
+                // the spinner after the words (the redesign's phonemore.terminal.new "Reading the folders")
+                f.loading -> com.ferb.design.components.PaperLoader(stringResource(R.string.terminal_folders_loading),
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = if (f.folders.isEmpty()) 12.dp else 10.dp))
+                // a folder that couldn't be read: red, with Try again
+                f.problem != null -> com.ferb.design.components.PaperProblem(noteText(f.problem), Modifier.padding(8.dp),
+                    action = if (f.retry != null) stringResource(R.string.try_again) else null, onAction = { t.retryFolder() })
+                f.folders.isEmpty() -> PhoneText(stringResource(R.string.terminal_no_folders), com.ferb.design.PhoneInk.BODY, com.ferb.design.PhoneTone.onPaperDim,
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite })
             }
         }
     }
@@ -721,8 +752,8 @@ private fun FolderBox(f: FolderPick, t: TerminalModel) {
 @Composable
 private fun FolderRow(name: String, icon: ImageVector, chevron: Boolean = true, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().pressable(onClick, label = name).height(42.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) { FerbIcon(icon, 16f, Ink.detail) }
-        PhoneText(name, 15.5f, color = Ink.black, modifier = Modifier.weight(1f).padding(start = 10.dp, end = 8.dp), maxLines = 1)
+        Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) { FerbIcon(icon, 16f, com.ferb.design.PhoneTone.onPaperDim) }
+        PhoneText(name, com.ferb.design.PhoneInk.BODY, Ink.black, Modifier.weight(1f).padding(start = 10.dp, end = 8.dp), maxLines = 1)
         if (chevron) FerbIcon(FerbIcons.chevronRight, 12f, Ink.faint)
     }
 }

@@ -230,6 +230,11 @@
         <item quantity="other">%1$d places that need your fingerprint weren\'t searched.</item>
     </plurals>
     <string name="files_get_folder">Get this whole folder</string>
+    <string name="files_getting_list">Getting the list…</string>
+    <string name="files_folder_row">Folder</string>
+    <string name="found_folder">%1$s, folder</string>
+    <string name="file_today">today</string>
+    <string name="file_yesterday">yesterday</string>
     <string name="files_send_folder">Folder</string>
     <string name="files_tree_empty">There are no files in this folder to get.</string>
     <string name="files_tree_cut">FERB fetched the first %1$d files of this folder.</string>
@@ -259,8 +264,9 @@
     <!-- "until I'm back at my Mac" (kb PHN-610, PHN-611): the screen-use question's further Yes, and while it holds -->
     <string name="until_back_yes">Yes, until I\'m back at my Mac</string>
     <string name="until_back_note">FERB may then use your Mac\'s screen without asking again until you use your Mac or send a message from it. Payments, deleting, new recipients and the like still ask.</string>
-    <string name="screen_use_active">FERB may use your Mac\'s screen until you\'re back</string>
+    <string name="screen_use_active">FERB may use your Mac’s screen until you’re back</string>
     <string name="screen_use_end">Ask me again</string>
+    <string name="screen_use_saving">Saving</string>
     <string name="screen_use_ended">FERB will ask again before it uses your Mac\'s screen.</string>
     <string name="n_until_back_open">Open FERB to allow this until you\'re back at your Mac.</string>
     <string name="files_load_more">Load more</string>
@@ -276,6 +282,12 @@
     <string name="tr_sending_files">Sending %1$d files to your Mac</string>
     <string name="tr_sending_photos">Sending %1$d photos to your Mac</string>
     <string name="tr_paused">Paused</string>
+    <string name="tr_waiting">Waiting</string>
+    <string name="tr_stopped">Stopped</string>
+    <string name="tr_waiting_path">This waits until your phone reaches your Mac directly or through your own relay.</string>
+    <string name="tr_count_bytes">%1$s of %2$s</string>
+    <string name="tr_count_files">%1$d of %2$d files, %3$s</string>
+    <string name="tr_count_photos">%1$d of %2$d photos, %3$s</string>
     <string name="tr_pause">Pause</string>
     <string name="tr_resume">Go on</string>
     <string name="tr_cancel">Cancel</string>
@@ -298,6 +310,11 @@
     <!-- Watch live (PHN-454) -->
     <string name="live_title">Watch live</string>
     <string name="live_waiting">Waiting for the first picture…</string>
+    <string name="task_short_question_title">FERB has a question</string>
+    <string name="task_short_waiting_answer">Waiting for your answer in the chat</string>
+    <string name="task_short_stopping">Stopping on your Mac</string>
+    <string name="task_short_stopped_kept">What FERB found so far stays in the chat.</string>
+    <string name="task_short_done_count">%1$d of %2$d done</string>
     <string name="live_needs_unlock">Unlock to watch live.</string>
     <string name="live_ended">The preview stopped.</string>
     <string name="live_again">Watch again</string>
@@ -340,7 +357,8 @@
     <string name="mac_name">Your Mac</string>
     <string name="profile_mac_name">your Mac</string>
     <string name="mac_own_relay">Through your own relay</string>
-    <string name="mac_offline">Can\'t be reached right now</string>
+    <string name="mac_offline">Can’t be reached right now</string>
+    <string name="mac_no_answer">Your Mac didn’t answer. It may be asleep or off the network.</string>
     <string name="mac_connecting">Connecting…</string>
     <string name="conn_connecting">Connecting to your Mac…</string>
     <string name="conn_connected">Connected</string>
@@ -502,18 +520,23 @@
     <string name="insomnia_already">FERB is already keeping your Mac working.</string>
     <string name="insomnia_show_me">Show me</string>
     <string name="insomnia_lock_mac">Lock my Mac</string>
-    <string name="insomnia_fine">It\'s fine</string>
-    <string name="n_insomnia_touched">Someone\'s at your Mac</string>
+    <string name="insomnia_fine">It’s fine</string>
+    <string name="insomnia_off_line">Your Mac may sleep while you’re away, and FERB’s work waits until it wakes.</string>
+    <string name="insomnia_starting">Starting…</string>
+    <string name="insomnia_locking">Locking your Mac</string>
+    <string name="insomnia_ending">Ending</string>
+    <string name="n_insomnia_touched">Someone’s at your Mac</string>
     <string name="n_insomnia_activation">An app opened on your Mac</string>
     <string name="n_insomnia_warning">Your Mac</string>
     <string name="n_public_mac">FERB has news about your Mac</string>
     <string name="ch_insomnia">Your Mac while you\'re away</string>
     <string name="ch_insomnia_desc">When someone is at your Mac, or its battery or heat needs you, while FERB keeps it working</string>
     <string name="prompt_insomnia_subtitle">Keeps your Mac working while you\'re away</string>
-    <string name="camera_title">Your Mac\'s camera</string>
-    <string name="camera_starting">Starting your Mac\'s camera…</string>
-    <string name="camera_needs_unlock">Unlock to see your Mac\'s camera.</string>
+    <string name="camera_title">Your Mac’s camera</string>
+    <string name="camera_starting">Starting your Mac’s camera…</string>
+    <string name="camera_needs_unlock">Unlock to see your Mac’s camera.</string>
     <string name="camera_ended">The camera stopped.</string>
+    <string name="camera_needs_better_path">Your Mac’s camera crosses only a direct connection or your own relay, not the shared relay.</string>
     <!-- the temporary chat (owner 2026-11-23): the same small icon turns it on and off -->
     <string name="temporary_chat">Temporary chat</string>
     <string name="temporary_chat_end">End temporary chat</string>
@@ -601,6 +624,9 @@
     <string name="terminal_command_hint">Empty for a plain terminal</string>
     <string name="terminal_start">Start terminal</string>
     <string name="terminal_starting">Starting…</string>
+    <string name="terminal_starting_now">Starting</string>
+    <string name="terminal_closing">Closing</string>
+    <string name="terminal_unlocking">Unlocking</string>
     <string name="terminal_back">Back</string>
     <string name="terminal_more">More</string>
     <string name="terminal_smaller">Smaller text</string>
@@ -645,7 +671,7 @@
     <string name="home_on_mac">%1$d on your Mac</string>
     <string name="home_more">%1$d more in Tasks</string>
     <string name="tasks_last_heard">Your Mac can\'t be reached. This is what the phone last heard.</string>
-    <string name="mac_retry_soon">Can\'t be reached right now. Trying again in a moment.</string>
+    <string name="mac_retry_soon">Can’t be reached right now. Trying again in a moment.</string>
     <string name="mac_relay_row">What works here, and why</string>
     <string name="mac_stopped_title">Everything is stopped</string>
     <string name="mac_stopped_line">Lift the stop in FERB on your Mac when you want it to go on.</string>

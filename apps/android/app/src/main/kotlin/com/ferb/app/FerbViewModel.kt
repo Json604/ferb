@@ -290,6 +290,8 @@ data class FilesUi(
     val folder: Folder? = null,
     val loading: String? = null,
     val problem: Note? = null,
+    /** The folder whose opening failed ([problem]): its Try again opens it again (the redesign's phonemore.files). */
+    val failedPath: String? = null,
     val counts: Map<String, Long> = emptyMap(),
     /** The Mac's recent files for this phone (`recentFiles`), or null before (or when they couldn't be read: [recentNote]). */
     val recent: RecentFiles? = null,
@@ -991,7 +993,8 @@ class FerbViewModel(
         val chatWork = made.chatWork
         if (prefs.lastOpen == 0L && prefs.seen.isEmpty()) prefs.seen = chatWork.earlier.mapNotNull { it.entry }.toSet()
         val seen = prefs.seen
-        val away = chatWork.earlier.filter { it.entry !in seen }
+        // the home list keeps a failure's first line; the Tasks tab says it whole (PT-G1)
+        val away = chatWork.earlier.filter { it.entry !in seen }.map { it.copy(detail = com.ferb.app.model.WorkModel.oneLine(it.detail)) }
         _ui.update {
             it.copy(conversation = view?.conversation, rows = made.rows, requests = made.requests, running = made.running, chatWork = chatWork, away = away,
                 questions = questions, older = view?.older ?: OlderState.Unknown, status = status, days = made.days, temporary = temporary)
@@ -1126,7 +1129,7 @@ class FerbViewModel(
     private fun rebuildWork() {
         val u = _ui.value
         val waiting = waitingOf(u.questions, u.chatWork)
-        val work = u.macTasks?.let { WorkModel.fromMac(it, waiting, u.chatWork) } ?: u.chatWork.copy(waiting = waiting)
+        val work = u.macTasks?.let { WorkModel.fromMac(it, waiting, u.chatWork, u.running?.tasks.orEmpty()) } ?: u.chatWork.copy(waiting = waiting)
         _ui.update { it.copy(work = work) }
     }
 
@@ -2382,12 +2385,12 @@ class FerbViewModel(
 
     /** Opens a folder of the Mac; a key place asks for the fingerprint for that very path first (PHN-121). */
     fun openFolder(path: String, keyPlace: Boolean = false) = busy("folder") {
-        _ui.update { it.copy(files = it.files.copy(loading = path, problem = null)) }
+        _ui.update { it.copy(files = it.files.copy(loading = path, problem = null, failedPath = null)) }
         val r = unlocker.withProof(keyPlace, Why.FILE) { signer -> api.files(path, signer) }
         _ui.update {
             when (r) {
                 is Outcome.Ok -> it.copy(files = it.files.copy(folder = r.value, loading = null))
-                is Outcome.Failed -> it.copy(files = it.files.copy(loading = null, problem = filesNote(r.error)))
+                is Outcome.Failed -> it.copy(files = it.files.copy(loading = null, problem = filesNote(r.error), failedPath = path))
             }
         }
     }

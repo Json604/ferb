@@ -221,7 +221,7 @@ class InsomniaTest {
         assertEquals(touched.text, n.text())
         assertEquals(Notifier.CH_INSOMNIA, n.channelId)
         assertFalse("a new notice alerts", n.quiet)
-        assertEquals(listOf("Show me", "Lock my Mac", "It's fine"), n.actions.map { it.title.toString() })
+        assertEquals(listOf("Show me", "Lock my Mac", "It’s fine"), n.actions.map { it.title.toString() })
         // Show me opens the app on the camera view; the other two are answered from the notification
         assertTrue(shadowOf(n.actions[0].actionIntent).isActivityIntent)
         assertTrue(shadowOf(n.actions[0].actionIntent).savedIntent.getBooleanExtra(MainActivity.EXTRA_CAMERA, false))
@@ -363,14 +363,15 @@ class InsomniaTest {
         assertNull("off: the last frame goes", watch.view.value!!.frame)
         val words = "Your Mac's camera is available when connected directly or through your relay."
         phone.camera!!.ended("needs_better_path", words)
-        assertEquals(Note(R.string.err_mac_said, words), watch.view.value!!.ended)
+        // the camera's own words for the shared relay (the redesign's phonemore.camera)
+        assertEquals(Note(R.string.camera_needs_better_path), watch.view.value!!.ended)
         watch.stop()
         assertNull(watch.view.value)
         // refused before the stream starts: its note
         phone.cameraRefusal = Outcome.Failed(FerbException.NeedsBetterPath(words, "needs_better_path"))
         watch.start()
         idle()
-        assertEquals(Note(R.string.err_needs_better_path), watch.view.value!!.ended)
+        assertEquals(Note(R.string.camera_needs_better_path), watch.view.value!!.ended)
     }
 
     // ---- the lid line, the Mac asleep, the waiting messages (round 2) ------------------------------------------------
