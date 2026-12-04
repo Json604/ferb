@@ -118,7 +118,7 @@ final class MemoryImportCardTests: XCTestCase {
         XCTAssertEqual(lines.map(\.line), [
             "Bringing it in now",
             "Last read yesterday at 23:58: 40 new things learned",
-            "Didn't finish on 3 Nov. I'll go on from where I stopped next time.",
+            "Didn’t finish on 3 Nov. FERB goes on from where it stopped next time.",
         ])
         let quiet = MemoryImportLastRun.lines([["source": "codex", "name": "Codex CLI", "status": "done",
                                                 "finished_at": "2026-11-23T09:00:00+05:30",

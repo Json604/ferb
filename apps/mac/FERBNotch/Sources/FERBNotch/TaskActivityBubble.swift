@@ -40,14 +40,15 @@ struct TaskActivityBubble: View {
                 ForEach(featured) { item in taskButton(item) }
             }
             if !remaining.isEmpty {
-                Hoverable(radius: 8, rest: listOpen ? Tone.fill3 : Tone.fill1,
-                          action: { withAnimation(Motion.quick) { listOpen.toggle() } }) { _ in
-                    Text("+\(remaining.count)")
-                        .font(.system(size: Ink.micro.size, weight: .semibold)).monospacedDigit()
-                        .foregroundStyle(Tone.textDim)
-                        .padding(.horizontal, 6)
-                        .frame(minHeight: 18)
+                // re.notch.watch: "+N" on a capsule, lit while its panel is open
+                Button { withAnimation(Motion.quick) { listOpen.toggle() } } label: {
+                    Text("+\(remaining.count)").ink(.caption, weight: .medium, listOpen ? .primary : .dim).monospacedDigit()
+                        .padding(.horizontal, 6).frame(height: 20)
+                        .background(listOpen ? Tone.fill3 : Tone.fill1, in: Capsule())
+                        .contentShape(Capsule())
                 }
+                .buttonStyle(.plain)
+                .pointingHand()
                 .help("Show the other running tasks")
                 .accessibilityLabel("\(remaining.count) more running \(remaining.count == 1 ? "task" : "tasks")")
                 .popover(isPresented: $listOpen, arrowEdge: .bottom) {
@@ -75,17 +76,8 @@ struct TaskActivityBubble: View {
     private func taskButton(_ item: TaskItem) -> some View {
         Button { hoveredTaskID = item.id } label: {
             // Live while visible (APP-403): not while the notch is closed or stepped aside for another window.
-            TaskVideoView(preview: model.preview(for: item), compact: true, active: live)
-                .frame(width: Self.size, height: Self.size)
-                .background(.black)
-                .clipShape(Circle())
-                // the kit's round picture (APP-900); a paused task's keeps the amber, as today (its colour is an open
-                // question in the redesign)
-                .overlay(Circle().strokeBorder(Lamp.amber, lineWidth: 1.5))
-                .overlay(alignment: .bottomTrailing) {
-                    Circle().fill(Lamp.amber).frame(width: 6, height: 6)
-                        .overlay(Circle().stroke(.black, lineWidth: 1.5))
-                }
+            RoundTaskPicture(preview: model.preview(for: item), active: live)
+                .scaleEffect(hoveredTaskID == item.id ? 1.08 : 1)      // lit while its short view is open
         }
         .buttonStyle(.plain)
         .popover(isPresented: Binding(get: { hoveredTaskID == item.id },
@@ -97,40 +89,41 @@ struct TaskActivityBubble: View {
         .accessibilityLabel(Self.label(item))
     }
 
-    /// The tasks past the first two, one plain row each: its picture, its name, what it does now (amber while it waits
-    /// for the owner) and its own window.
+    /// The tasks past the first two (re.notch.watch, "The others"): a solid panel of rows divided by hairlines, each its
+    /// round picture, its name, what it does now as a live line (amber while it waits for the owner) and its own window.
     var otherTasks: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        Divided {
             ForEach(remaining) { item in
                 let waiting = Self.waits(item)
-                HStack(spacing: 10) {
+                HStack(spacing: Space.s) {
                     // APP-890: a click shows it larger, closed as every enlarged picture is (APP-889)
                     EnlargeablePicture(model: model, label: "Live preview of " + item.title) {
-                        TaskVideoView(preview: model.preview(for: item), compact: true, active: live)
-                            .frame(width: 64, height: 40)
-                            .clipShape(RoundedRectangle(cornerRadius: 7))
+                        RoundTaskPicture(preview: model.preview(for: item), active: live)
                     } large: {
                         TaskVideoView(preview: model.preview(for: item))
                             .frame(width: EnlargedPreview.size.width, height: EnlargedPreview.size.height)
                             .clipShape(RoundedRectangle(cornerRadius: 9))
                     }
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(item.title).ink(.strong).lineLimit(1)
-                        Text(item.currentLine).ink(.caption, color: waiting ? Lamp.amber : Tone.textDim).lineLimit(1)
+                        Text(item.title).ink(.label).lineLimit(1)
+                        if waiting {
+                            Text(item.currentLine).ink(.caption, color: Lamp.amber).lineLimit(1)
+                        } else {
+                            LiveLine(item.currentLine)
+                        }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Spacer(minLength: 0)
                     DetachActivityButton(model: model, subject: PreviewSubject(taskID: item.id), title: item.title) {
                         hoveredTaskID = nil
                         listOpen = false
                     }
                 }
-                .padding(6)
+                .padding(.vertical, 6)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel(Self.label(item))
             }
         }
-        .padding(6)
-        .frame(width: 320, alignment: .leading)
+        .risingPanel(width: 300)
     }
 }
 
@@ -195,7 +188,9 @@ struct TaskShortView: View {
     var body: some View {
         if let task = subject.task(in: model) {
             let title = subject.title(task), preview = subject.preview(in: model, task: task)
-            VStack(spacing: 8) {
+            // re.notch.watch, "A task’s short view": a solid panel, the picture at 300 by 170, the spinner, its name and
+            // line, and the window glyph
+            VStack(alignment: .leading, spacing: Space.s) {
                 // APP-890: a click shows it larger, closed as every enlarged picture is (APP-889)
                 EnlargeablePicture(model: model, label: "Live preview of " + title) {
                     TaskVideoView(preview: preview)
@@ -206,9 +201,12 @@ struct TaskShortView: View {
                         .frame(width: EnlargedPreview.size.width, height: EnlargedPreview.size.height)
                         .clipShape(Radius.shape(Radius.inner))
                 }
-                HStack(alignment: .center, spacing: Space.s) {
-                    if task.isPaused { PausedGlyph(size: 14) } else { Spinner(size: 11, color: Tone.textDim) }
-                    VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .top, spacing: Space.s) {
+                    Group {
+                        if task.isPaused { PausedGlyph(size: 11) } else { Spinner(size: 10, color: Tone.textDim) }
+                    }
+                    .padding(.top, 2)
+                    VStack(alignment: .leading, spacing: 1) {
                         Text(title).ink(.label).lineLimit(1)
                         Text(subject.currentLine(in: model, task: task))
                             .ink(.caption, color: TaskActivityBubble.waits(task) ? Lamp.amber : Tone.textDim).lineLimit(1)
@@ -216,12 +214,9 @@ struct TaskShortView: View {
                     Spacer(minLength: 0)
                     DetachActivityButton(model: model, subject: subject, title: title, then: dismiss)
                 }
+                .padding(.horizontal, Space.xxs)
             }
-            .padding(.horizontal, Space.m).padding(.vertical, Space.s)
-            .frame(width: 322, alignment: .leading)
-            .ferbGlass(in: Radius.shape(Radius.surface))
-            .background(Tone.floating.opacity(0.6), in: Radius.shape(Radius.surface))
-            .shadow(color: .black.opacity(0.3), radius: 14, y: 6)
+            .risingPanel(width: 316)
         }
     }
 }
@@ -234,7 +229,7 @@ struct DetachActivityButton: View {
     var then: () -> Void = {}
 
     var body: some View {
-        IconButton("arrow.up.forward.square", label: "Open in its own window", size: 24) {
+        IconButton("macwindow.on.rectangle", label: "Open in its own window", size: 20) {
             then()
             model.onDetachTaskActivity?(subject.key)
         }
@@ -334,47 +329,77 @@ struct DetachedTaskActivityView: View {
         Group {
             if let task {
                 let title = subject.title(task), preview = subject.preview(in: model, task: task)
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(task.isPaused ? "Paused" : "FERB is working").font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(task.isPaused ? Palette.chatBlue : Palette.amber)
-                            Text(title).font(.system(size: 13, weight: .medium)).lineLimit(2)
-                        }
+                // re.notch.watch, "Its own window": ✕ at the left and what it is doing centred, the picture edge to edge,
+                // its line at the foot; frosted, the window's corners, no outline
+                VStack(spacing: 0) {
+                    HStack {
+                        IconButton("xmark", label: "Close", size: 18, action: onClose)
                         Spacer()
-                        Button(action: onClose) {
-                            Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
-                                .frame(width: 23, height: 23)
-                        }.buttonStyle(.plain).help("Close activity")
+                        Text(task.isPaused ? "Paused" : "FERB is working").ink(.label, .dim)
+                        Spacer()
+                        Color.clear.frame(width: 18, height: 18)
                     }
+                    .padding(.horizontal, Space.s)
+                    .frame(height: 30)
                     // APP-890: a click shows it larger, closed as every enlarged picture is (APP-889)
                     EnlargeablePicture(model: model, label: "Live preview of " + title) {
                         TaskVideoView(preview: preview)
-                            .frame(width: Self.width - 30, height: 170)
-                            .clipShape(RoundedRectangle(cornerRadius: 9))
+                            .frame(width: Self.width, height: 228)
+                            .clipped()
                     } large: {
                         TaskVideoView(preview: preview)
                             .frame(width: EnlargedPreview.size.width, height: EnlargedPreview.size.height)
                             .clipShape(RoundedRectangle(cornerRadius: 9))
                     }
-                    // APP-890 (owner 2026-11-11: "lets keep it like normla only showing what command currently ran"):
-                    // the one line of what FERB is doing now, as the short view says it; the whole list stays in Show
-                    // activity and the Tasks page
-                    HStack(alignment: .center, spacing: 9) {
-                        if task.isPaused { PausedGlyph(size: 16) } else { ProgressView().controlSize(.small) }
-                        Text(subject.currentLine(in: model, task: task)).font(.system(size: 11))
-                            .foregroundStyle(Palette.secondary).lineLimit(2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                    // APP-890: the one line of what FERB is doing now, as the short view says it
+                    HStack(spacing: Space.s) {
+                        if task.isPaused { PausedGlyph(size: 11) } else { Spinner(size: 10, color: Tone.textDim) }
+                        Text(subject.currentLine(in: model, task: task)).ink(.caption, .dim).lineLimit(1)
+                        Spacer(minLength: 0)
                     }
+                    .padding(.horizontal, Space.m)
+                    .frame(height: 42)
                 }
-                .padding(15)
+                .frame(width: Self.width, height: Self.height)
                 .background(WindowDragArea())                    // APP-782: any empty part of the card moves it
-                .ferbGlass(in: RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.14), lineWidth: 1))
+                .background { Frost() }
+                .clipShape(Radius.shape(Radius.window))
             }
         }
         .onChange(of: model.taskItems) { _, _ in
             if !(task?.isUnderway ?? false) { onClose() }
         }
+    }
+}
+
+/// A running task's round picture by the work row (APP-900, re.notch.watch): 27 points, the amber outline and dot,
+/// and the kit's spinner before its first frame (the kit's PreviewCircle).
+struct RoundTaskPicture: View {
+    @ObservedObject var preview: TaskPreview
+    var active = true
+
+    var body: some View {
+        // one picture view the whole time (its reads start and stop with it); before its first frame it draws the
+        // kit's spinner on the black disc
+        TaskVideoView(preview: preview, compact: true, active: active)
+            .frame(width: Metric.previewCircle, height: Metric.previewCircle)
+            .background(.black)
+            .clipShape(Circle())
+            .overlay(Circle().strokeBorder(Lamp.amber, lineWidth: 1.5))
+            .overlay(alignment: .bottomTrailing) {
+                Circle().fill(Lamp.amber).frame(width: 6, height: 6)
+                    .overlay(Circle().stroke(.black, lineWidth: 1.5))
+            }
+    }
+}
+
+extension View {
+    /// A small panel that rises from the work row (re.notch.watch's RisingPanel): solid, so nothing under it shows
+    /// through, shadowed.
+    func risingPanel(width: CGFloat) -> some View {
+        padding(Space.s)
+            .frame(width: width, alignment: .leading)
+            .background(Tone.floating, in: Radius.shape(Radius.surface))
+            .shadow(color: .black.opacity(0.4), radius: 14, y: 6)
     }
 }

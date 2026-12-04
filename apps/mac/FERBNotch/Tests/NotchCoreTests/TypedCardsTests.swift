@@ -67,7 +67,7 @@ final class TypedCardsTests: XCTestCase {
         XCTAssertEqual(CardLayout.strip("Here they are.\n🗓 You have no schedules.", [cards[1]]), "Here they are.")
     }
 
-    // decision: APP-700
+    // decision: APP-1192
     /// Live 2026-11-04: three link chips ("example.com", "github.com", "history") under one answer. Link cards
     /// show as the sites row: the first site, "+2", and the list of all of them behind it.
     func testLinkCardsCollapseToOneSiteAndACountOfTheRest() throws {

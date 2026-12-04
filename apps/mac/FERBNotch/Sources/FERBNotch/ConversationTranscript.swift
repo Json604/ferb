@@ -753,7 +753,10 @@ struct LiveLineView: View {
                 // a planning or task line sweeps while it shows (the kit's Shimmer); a connection line stays plain
                 ShimmerText(progress.text, .caption, color: Tone.textDim, live: progress.planning || progress.task)
                     .id(progress.text)
-                    .transition(change == nil ? .identity : .opacity)
+                    // the kit's LiveLine change (re.notch): the old words lift away and the new ones rise in, blurred
+                    .transition(change == nil ? .identity
+                                : .asymmetric(insertion: .modifier(active: Arrives(shown: false, rise: 5, blur: 3), identity: Arrives(shown: true)),
+                                              removal: .modifier(active: Arrives(shown: false, rise: -5, blur: 3), identity: Arrives(shown: true))))
             }
             // the sweep alone shows the work is at it: no spinner after the words (the owner, 2026-12-04, APP-1186)
         }
@@ -765,7 +768,7 @@ struct LiveLineView: View {
     /// How one line's words give way to the next: a short fade for a planning line's; none under Reduce Motion, nor
     /// for a connection line (drawn as before).
     static func wordChange(planning: Bool, reduceMotion: Bool) -> Animation? {
-        planning && !reduceMotion ? .easeInOut(duration: 0.25) : nil
+        planning && !reduceMotion ? Motion.enter : nil
     }
 }
 
@@ -832,14 +835,19 @@ struct AnswerView: View {
                 if let shown {
                     FerbBubble(reply: model.bubbleReply(entryID: answerEntry, kind: "answer", owner: false,
                                                         text: turn.visibleAnswer)) {
-                        // An answer taller than the chat area shows about half of it, the rest on Show more: the
-                        // same text (APP-719, APP-725). The threshold follows the height the owner set (APP-587).
-                        // One pair of words for every fold (notch.chat.ferb, APP-1192).
-                        CollapsibleText(key: ExpansionState.key(turn: turn.id, item: "answer"),
-                                        kind: .answer(viewport: model.preferredTranscriptHeight),
-                                        target: TranscriptTarget.answer(turn: turn.id),
-                                        more: "Show more", model: model, whenCollapsed: collapsedLines) {
-                            MarkdownContent(shown, note: split.note).equatable()
+                        if inSlip && turn.status == "failed" {
+                            // a request that failed as a whole: the reason in the failure's red (re.notch.trouble)
+                            NativeMessageText(shown, size: Ink.note.size, markdown: true, color: Palette.redSoftText)
+                        } else {
+                            // An answer taller than the chat area shows about half of it, the rest on Show more: the
+                            // same text (APP-719, APP-725). The threshold follows the height the owner set (APP-587).
+                            // One pair of words for every fold (notch.chat.ferb, APP-1192).
+                            CollapsibleText(key: ExpansionState.key(turn: turn.id, item: "answer"),
+                                            kind: .answer(viewport: model.preferredTranscriptHeight),
+                                            target: TranscriptTarget.answer(turn: turn.id),
+                                            more: "Show more", model: model, whenCollapsed: collapsedLines) {
+                                MarkdownContent(shown, note: split.note).equatable()
+                            }
                         }
                     }
                 }
@@ -859,7 +867,7 @@ struct AnswerView: View {
                     }
                 }
                 ResultCardsView(cards: drawn, turnID: turn.id, model: model)
-                if !displayedSites.isEmpty && CardLayout.links(cards).isEmpty {     // a turn from before link cards
+                if !displayedSites.isEmpty && CardLayout.links(cards).isEmpty && !inSlip {  // a turn from before link cards
                     VisitedSitesView(sites: VisitedSites(displayedSites), model: model)
                 }
             }

@@ -19,6 +19,7 @@ enum Palette {
     /// The same colours for chat text drawn by FERB's own text view (NativeMessageText, APP-788).
     static let inkText = NSColor(Tone.text)
     static let secondaryText = NSColor(Tone.textDim)
+    static let faintText = NSColor(Tone.textFaint)
     static let redSoftText = NSColor(redSoft)
     static let amberText = NSColor(amber)
     static let greenText = NSColor(green)

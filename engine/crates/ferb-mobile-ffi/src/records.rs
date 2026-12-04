@@ -577,6 +577,11 @@ pub struct QuestionItem {
     #[serde(skip_serializing)]
     #[uniffi(default = None)]
     pub words: Option<QuestionShown>,
+    /// PHN-871: what the owner answered it, in its own button words or his typed words; none while open, expired,
+    /// for a hidden input and a review. Not in the transcript bytes.
+    #[serde(skip_serializing)]
+    #[uniffi(default = None)]
+    pub answered: Option<String>,
 }
 
 fn as_json_value<S: serde::Serializer>(text: &str, s: S) -> Result<S::Ok, S::Error> {
@@ -598,6 +603,7 @@ impl Conv<QuestionItem> for ff::QuestionItem {
             shown,
             row,
             words,
+            answered,
         } = self;
         QuestionItem {
             entry,
@@ -610,6 +616,7 @@ impl Conv<QuestionItem> for ff::QuestionItem {
             shown,
             row: row.conv(),
             words: words.conv(),
+            answered,
         }
     }
 }
@@ -1212,6 +1219,63 @@ mirror! {
         answer: String,
         steps_done: Option<u32>,
         steps_total: Option<u32>,
+        /// PHN-869: the sites its result's cards name, in order, each once; empty from an older Mac.
+        #[uniffi(default = [])]
+        sites: Vec<String>,
+        /// PHN-869: the thing it came to (the Mac's rule, APP-1183); none from an older Mac.
+        #[uniffi(default = None)]
+        thing: Option<Thing>,
+    }
+}
+
+mirror! {
+    /// PHN-869: what a finished request came to, as the redesign's `ThingFace` draws it: `kind` receipt (`amount`),
+    /// booking (`at`, ISO 8601), letter, picture (`path` on the Mac), document (`doc_type`, its extension in capitals),
+    /// reminder (`at`) or brief.
+    Thing from ferb_mobile::thing::Thing {
+        kind: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        at: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        amount: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+        #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+        doc_type: Option<String>,
+    }
+}
+
+mirror! {
+    /// PHN-872: a task running now, for the Live Activity / Live Update: its count and live line when the chat follows
+    /// it, the sites so far (none until the Mac sends them).
+    ActivityTask from ferb_mobile::activity::ActivityTask {
+        task_id: String,
+        name: String,
+        done: Option<u32>,
+        total: Option<u32>,
+        line: Option<String>,
+        sites: Vec<String>,
+    }
+}
+
+mirror! {
+    /// PHN-872: a waiting question as the lock screen may show it: `words` none where it must not (a hidden input, held
+    /// words, FERB's own checks with the switch on, PHN-422); `answers` only for a routine question with words.
+    ActivityAsk from ferb_mobile::activity::ActivityAsk {
+        approval_id: String,
+        task_id: Option<String>,
+        routine: bool,
+        words: Option<String>,
+        answers: Vec<String>,
+        needs_fingerprint: bool,
+    }
+}
+
+mirror! {
+    /// PHN-872: what runs and what waits, for the surfaces outside the app.
+    ActivityShown from ferb_mobile::activity::ActivityShown {
+        running: Vec<ActivityTask>,
+        asks: Vec<ActivityAsk>,
     }
 }
 
