@@ -334,10 +334,14 @@ public enum Present {
                 words.displayText = a.displayText.map { GapLines($0).body }
             }
             let s = FerbMobile.answerShown(answer: words, card: card, hidden: hidden)
+            // a comparison card draws the answer's first table as the comparison; the words keep the rest (FERB.app's
+            // ConversationTranscript, APP-1192)
+            let (blocks, below) = comparing(s.blocks.map(block), s.below.compactMap { shown($0, words: nil) },
+                                            picks: s.below.filter { $0.kindOf == "comparison" }.map(\.pick))
             return AnswerUi(
-                bubble: s.bubble || !gaps.isEmpty, blocks: s.blocks.map(block), copy: s.copy, note: s.note, lines: s.lines,
+                bubble: s.bubble || !gaps.isEmpty, blocks: blocks, copy: s.copy, note: s.note, lines: s.lines,
                 details: s.details.map(block), sites: s.sites,
-                above: s.above.compactMap { shown($0, words: nil) }, below: s.below.compactMap { shown($0, words: nil) },
+                above: s.above.compactMap { shown($0, words: nil) }, below: below,
                 pages: s.pages.map(page),
                 files: s.files.map { f in
                     CardLine(title: ChatModel.fileName(f.path), detail: fileDetail(f.path, a.cards ?? []), file: true,
@@ -468,6 +472,26 @@ public enum Present {
         return nil
     }
 
+    /// The first comparison card takes the answer's first table (its header across the top, its rows), with the column
+    /// whose name is the card's pick lit, else the row; the table leaves the words. Without a table the card keeps its
+    /// reason alone.
+    public static func comparing(_ blocks: [FerbDesign.RichBlock], _ below: [ResultShown], picks: [String?]) -> ([FerbDesign.RichBlock], [ResultShown]) {
+        guard let at = below.firstIndex(where: { if case .comparison = $0 { return true } else { return false } }),
+              case let .comparison(_, _, _, _, reason) = below[at],
+              let t = blocks.firstIndex(where: { if case .table = $0 { return true } else { return false } }),
+              case let .table(head, body) = blocks[t] else { return (blocks, below) }
+        let text: ([FerbDesign.RichRun]) -> String = { $0.map(\.text).joined().trimmingCharacters(in: .whitespaces) }
+        let header = head.map(text), rows = body.map { $0.map(text) }
+        let pick = (picks.first ?? nil)?.lowercased().trimmingCharacters(in: .whitespaces)
+        let column = pick.flatMap { p in header.indices.dropFirst().first { header[$0].lowercased() == p } }
+        let row = column == nil ? pick.flatMap { p in rows.firstIndex { $0.first?.lowercased() == p } } : nil
+        var out = below
+        out[at] = .comparison(header: header, rows: rows, pickColumn: column, pickRow: row, reason: reason)
+        var words = blocks
+        words.remove(at: t)
+        return (words, out)
+    }
+
     public static func shown(_ c: ResultCard, words: String?) -> ResultShown? {
         switch c.kindOf {
         case "reminder":
@@ -516,6 +540,22 @@ public enum Present {
             let lines = [nonEmpty([at.map(clock), c.detail]), nonEmpty([c.foot, c.address])].compactMap { $0 }
             guard let place = c.place ?? c.title ?? c.site, !place.isBlank else { return nil }
             return .booking(place: place, at: at, lines: lines, directions: c.address.flatMap(directions))
+        case "call":
+            // the worker's call (e3 §11a; FERB.app's SentThing for a call): what came of it, whom it was to, what they said
+            let who = c.recipient ?? c.app ?? c.site ?? ""
+            guard c.outcome != nil || !who.isBlank else { return nil }
+            let line = ([who.isBlank ? nil : "Called " + who, c.said] as [String?]).compactMap { $0 }.joined(separator: " · ")
+            return .call(initials: String((who.isBlank ? (c.outcome ?? "?") : who).first ?? "?").uppercased(), title: c.outcome ?? who, line: line.isEmpty ? nil : line)
+        case "refund":
+            // FERB.app's ReceiptThing for a refund: the line is the Mac's detail, else where the money goes
+            guard c.amount != nil || c.merchant != nil else { return nil }
+            return .refund(title: c.merchant ?? c.site ?? "", amount: c.amount, line: c.detail ?? "To your " + (c.savedCard ?? "card"),
+                           reason: c.reason, email: c.url.flatMap(webPage))
+        case "list":
+            return c.listItems.isEmpty ? nil : .list(items: c.listItems)
+        case "comparison":
+            // its table is the answer's (`comparing` fills it in); here its pick and its reason
+            return .comparison(header: [], rows: [], pickColumn: nil, pickRow: nil, reason: c.reason)
         case "secret":
             // kb GATE-634: a saved secret the owner asked to see, drawn by its own live card (place and name, no value)
             return c.place.map { .secret(name: c.name ?? "Secret", place: $0, shownPlace: c.shownPlace) }

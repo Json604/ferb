@@ -324,6 +324,17 @@ public enum ResultShown: Equatable, Sendable {
     case booking(place: String, at: Date?, lines: [String], directions: URL?)
     /// A saved secret the owner asked to see (kb GATE-634): its name, where it is kept, and for a login its place.
     case secret(name: String, place: String, shownPlace: String?)
+    /// A call the worker made (e3 §11a, FERB.app's SentThing for a call, re.thing.sent "A call"): who it was to as their
+    /// initial, what came of it, "Called <who> · what they said".
+    case call(initials: String, title: String, line: String?)
+    /// A refund the worker asked for (FERB.app's ReceiptThing for a refund, re.thing.paid "A refund"): the amount (or
+    /// that it wasn't read), the merchant, where it goes, why; "Their email" opens the page the Mac named.
+    case refund(title: String, amount: String?, line: String?, reason: String?, email: URL?)
+    /// A comparison (FERB.app's ComparisonThing, re.thing.answers "A comparison"): the answer's table with what was
+    /// compared across the top, FERB's pick lit (a column, else a row), the reason under it, and Copy.
+    case comparison(header: [String], rows: [[String]], pickColumn: Int?, pickRow: Int?, reason: String?)
+    /// A list FERB wrote (FERB.app's ListThing, re.thing.answers "A list"): numbered rows with hairlines, and Copy.
+    case list(items: [String])
 }
 
 /// One card by its kind, on the phone's white card.
@@ -442,6 +453,62 @@ public struct ResultCardView: View {
                         if let account { Text("From " + account).phone(.note, ink.faint) }
                     }
                 }
+            case let .call(initials, title, line):
+                HStack(spacing: 14) {
+                    Text(initials).font(.system(size: 20, weight: .semibold, design: .rounded)).foregroundStyle(ink.primary)
+                        .frame(width: 52, height: 52).background(tile, in: Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).phone(.heading, ink.primary).fixedSize(horizontal: false, vertical: true)
+                        if let line { Text(line).phone(.note, ink.secondary).fixedSize(horizontal: false, vertical: true) }
+                    }
+                }
+            case let .refund(title, amount, line, reason, email):
+                HStack(spacing: 14) {
+                    Text(amount ?? "Amount not read").font(.system(size: amount == nil ? 12 : 20, weight: .semibold, design: .rounded))
+                        .monospacedDigit().foregroundStyle(amount == nil ? ink.secondary : ink.primary)
+                        .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6).padding(.horizontal, 6)
+                        .frame(width: 84, height: 52).background(tile, in: PhoneRadius.shape(PhoneRadius.chip))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).phone(.heading, ink.primary).fixedSize(horizontal: false, vertical: true)
+                        ForEach([line, reason].compactMap { $0 }, id: \.self) {
+                            Text($0).phone(.note, ink.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                if let email {
+                    HStack { VerbPill("Their email", look: .main) { openURL(email) }; Spacer(minLength: 0) }
+                }
+            case let .comparison(header, rows, pickColumn, pickRow, reason):
+                if !header.isEmpty { comparison(header, rows, pickColumn, pickRow) }
+                if let reason { Text(reason).phone(.note, ink.secondary).fixedSize(horizontal: false, vertical: true) }
+                if live, !header.isEmpty {
+                    HStack {
+                        Spacer(minLength: 0)
+                        VerbPill("Copy", look: .quiet) {
+                            UIPasteboard.general.string = ([header] + rows).map { $0.joined(separator: "\t") }.joined(separator: "\n")
+                        }
+                    }
+                }
+            case let .list(items):
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                        if index > 0 { Rectangle().fill(ink.primary.opacity(0.1)).frame(height: 1) }
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text("\(index + 1)").phone(.caption, ink.faint).monospacedDigit().frame(width: 14, alignment: .trailing)
+                            Text(item).phone(.body, ink.primary).fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, 8)
+                    }
+                }
+                if live {
+                    HStack {
+                        Spacer(minLength: 0)
+                        VerbPill("Copy", look: .quiet) {
+                            UIPasteboard.general.string = items.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
+                        }
+                    }
+                }
             case let .booking(place, at, lines, directions):
                 HStack(spacing: 14) {
                     if let at { DayTile(day: Self.weekday(at), date: Self.date(at)) }
@@ -485,8 +552,57 @@ public struct ResultCardView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// A thing the lab draws straight on its slip, with no box of its own (BookingThing).
-    private var bare: Bool { if case .booking = card { return true } else { return false } }
+    /// A thing the lab draws straight on its slip, with no box of its own (BookingThing, and the worker's other things
+    /// drawn the same way: a call, a refund, a comparison, a list).
+    private var bare: Bool {
+        switch card {
+        case .booking, .call, .refund, .comparison, .list: return true
+        default: return false
+        }
+    }
+
+    /// The lab's `Comparison` at the phone's width: the row names down the side (64 wide), what was compared across the
+    /// top, FERB's pick lit on a soft fill, hairlines between the rows; a cell too long for its column shrinks a little,
+    /// then ends in "…".
+    private func comparison(_ header: [String], _ rows: [[String]], _ pickColumn: Int?, _ pickRow: Int?) -> some View {
+        let height: CGFloat = 30
+        let columns = max(header.count - 1, 0)
+        return HStack(alignment: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(header.first ?? "").phone(.caption, ink.faint).lineLimit(1).frame(height: height, alignment: .leading)
+                ForEach(Array(rows.enumerated()), id: \.offset) { r, row in
+                    Text(row.first ?? "").phone(.caption, r == pickRow ? ink.primary : ink.faint).lineLimit(1).minimumScaleFactor(0.8)
+                        .frame(height: height, alignment: .leading)
+                }
+            }
+            .frame(width: 64, alignment: .leading)
+            ForEach(0..<columns, id: \.self) { c in
+                let picked = c + 1 == pickColumn
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(header[c + 1]).phone(.label, picked ? ink.primary : ink.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                        .frame(height: height, alignment: .leading)
+                    ForEach(Array(rows.enumerated()), id: \.offset) { r, row in
+                        Text(c + 1 < row.count ? row[c + 1] : "").phone(.note, picked || r == pickRow ? ink.primary : ink.secondary)
+                            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+                            .frame(height: height, alignment: .leading)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(picked ? tile : AnyShapeStyle(Color.clear), in: PhoneRadius.shape(10))
+            }
+        }
+        .background(alignment: .top) {
+            VStack(spacing: 0) {
+                Color.clear.frame(height: height)
+                ForEach(rows.indices, id: \.self) { r in
+                    Rectangle().fill(ink.primary.opacity(0.1)).frame(height: 1)
+                    Color.clear.frame(height: height - 1)
+                        .background(r == pickRow ? tile : AnyShapeStyle(Color.clear), in: PhoneRadius.shape(6))
+                }
+            }
+        }
+    }
 
     /// The tile a thing's face sits on: FERB's fill on its dark surface, the card's fill on the white card.
     private var tile: AnyShapeStyle { onFerb || inSlip ? AnyShapeStyle(PhoneTone.ferbFill) : AnyShapeStyle(ink.fill) }

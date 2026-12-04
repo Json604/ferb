@@ -4847,3 +4847,23 @@ date = 2026-12-05
 status = "active"
 rule = "For APP-1192 (IC-G2, IC-G3). One edit of the chat's box that puts in over one character at once is held when it is wholly one http(s) address with a dotted host (as FERB.app's GivenLink) or over 2,000 characters or 30 lines (APP-934): its tile above the words (the page via given.link, PHN-883), its × drops it and its words. It keeps its UTF-16 place through edits and on Send goes back there exactly as pasted (an address gets a space where it would touch a word), unmarked. An answer under a question stays words. No pasteboard is read."
 paths = ["apps/ios/Packages/FerbApp/Sources/FerbAppModel/Held.swift", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/AppModel.swift", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Tabs.swift"]
+
+[PHN-887]
+title = "The phones draw the worker's call, refund, comparison and list cards unless one can't suit a phone"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "left off if cant be done in phone or not suitble. else do it"
+words_source = "Owner 2026-12-05, relayed by the lead, who asked whether the phones should draw the worker's call / refund / comparison / list cards (the phone lab draws no state for them; the Mac draws them)."
+rule = "For APP-1192, PHN-885. The phones draw the worker's call, refund, comparison and list cards in the phone's look (the Mac lab's thing for each, straight on the slip as the phone's booking) unless a card can't be drawn or doesn't suit a phone."
+paths = ["apps/ios/Packages/FerbDesign/Sources/FerbDesign/Parity.swift", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/Shown.swift"]
+
+[PHN-888]
+title = "His sent bubble with things is re.given.phone's on both phones"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "yeah B is better"
+words_source = "Owner 2026-12-05: the lead showed him the lab's two sent bubbles, A re.phone.given--sent and B re.given.phone--sent-with-things, and asked A or B."
+rule = "For APP-1192, APP-1189 (confirmed; supersedes nothing). Where the lab's two screens disagree, on both phones his sent bubble with things is re.given.phone's: 256 wide, pictures first as a block, then tiles, then his words."
+paths = ["apps/ios/Packages/FerbDesign/Sources/FerbDesign/Lab/MobilePieces.swift", "apps/android/design/src/main/kotlin/com/ferb/design/components/ChatList.kt"]

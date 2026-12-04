@@ -641,6 +641,32 @@ final class IosChatLabShotsTests: XCTestCase {
         write("re.phone.results--a-booking-night", hour: 22.5) {
             result("Find a table for four on Thursday at 8, near the office, and book it.", "A table for Thursday", booking)
         }
+        // the worker's call, refund, comparison and list (e3 §11a) as the Mac lab's things, at the phone's width
+        write("re.thing.sent--a-call") {
+            result("Call Lantern Kitchen and move Thursday to 8:30.", "Call Lantern Kitchen",
+                   .call(initials: "L", title: "Moved to 8:30 PM", line: "Called Lantern Kitchen \u{00B7} they said yes"))
+        }
+        write("re.thing.paid--a-refund") {
+            result("Ask Northgrid to refund the double charge.", "Refund from Northgrid",
+                   .refund(title: "Northgrid Energy", amount: "$84.20", line: "To your Everyday card \u{00B7} in 3 to 5 days",
+                           reason: "The November bill was charged twice", email: URL(string: "https://northgrid.example/refund")))
+        }
+        func runs(_ t: String) -> [FerbDesign.RichRun] { [FerbDesign.RichRun(t)] }
+        let deskTable = FerbDesign.RichBlock.table(header: ["", "Arc Desk", "Riser Two", "Oakline"].map(runs), rows: [
+            ["Price", "$519", "$389", "$629"], ["Height", "64\u{2013}129 cm", "71\u{2013}121 cm", "62\u{2013}127 cm"], ["Motors", "Two", "One", "Two"],
+            ["Noise", "Quiet", "Hums", "Quiet"], ["Warranty", "10 years", "5 years", "15 years"]].map { $0.map(runs) })
+        let compared = Present.comparing([deskTable], [.comparison(header: [], rows: [], pickColumn: nil, pickRow: nil,
+            reason: "I\u{2019}d pick the Arc Desk: two quiet motors and ten years\u{2019} cover for $110 less than the Oakline. The Riser Two is cheapest but hums, and you take calls at your desk.")],
+                                         picks: ["Arc Desk"])
+        XCTAssertTrue(compared.0.isEmpty, "the table leaves the words")
+        write("re.thing.answers--a-comparison") {
+            result("Compare three standing desks under $650 for me.", "Three standing desks", compared.1[0])
+        }
+        write("re.thing.answers--a-list") {
+            result("What do I need to bring to the lease signing?", "For the lease signing",
+                   .list(items: ["The signed lease, both copies", "Sam\u{2019}s deposit cheque", "Your ID for the landlord", "The sign drawings from Maya",
+                                 "Keys to the old office"]))
+        }
         write("re.phone.results--forgotten") {
             result("Forget my gym address.", "Forgotten", .note(meta: "Forgotten", text: "Gym: 14 Market Street", forgotten: true))
         }
