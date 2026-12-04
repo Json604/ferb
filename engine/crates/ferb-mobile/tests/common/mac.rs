@@ -701,7 +701,63 @@ impl Transport for FakeMac {
                     r
                 })
                 .collect();
-                json!({"tasks": rows, "more": true})
+                match p["task_id"].as_str() {
+                    // ORCH-811, ORCH-808: one request read whole, its trail when asked
+                    Some(id) => {
+                        let Some(mut r) = rows.into_iter().find(|r| r["task_id"] == id) else {
+                            return Ok(json!({"tasks": [], "more": false}).to_string());
+                        };
+                        if id == "t1" {
+                            r["asked"] = json!("Back up the lease and tidy Downloads");
+                            r["cards"] = json!([
+                                {"type": "file", "path": "/Users/sam/Documents/Lease/lease.zip", "kind": "document",
+                                 "size": 48213, "folder": "Documents › Lease", "from": "backup.example"},
+                                {"type": "moves", "count": 3, "from": "Downloads", "from_path": "/Users/sam/Downloads",
+                                 "folders": [{"name": "Pictures", "path": "/Users/sam/Pictures", "count": 3,
+                                              "names": ["a.png", "b.png", "c.png"]}]},
+                                {"type": "note", "item_id": "m-4", "text": "Back up leases weekly", "state": "saved",
+                                 "kept": "back up my lease every week"},
+                                {"type": "event", "kind": "schedule", "id": "sch-1", "what": "Lease backup",
+                                 "repeat": "Every Monday at 9:00 AM",
+                                 "days": [true, false, false, false, false, false, false], "at": "09:00"},
+                                {"type": "payment", "amount": "$4", "merchant": "Backup Co", "url": "https://backup.example/receipt"},
+                            ]);
+                        }
+                        if p["trail"] == json!(true) {
+                            let running = id == "t2";
+                            r["trail"] = json!([{"id": "s1", "title": if running { "Compare desks" } else { "Back up" },
+                                "state": if running { "running" } else { "done" }, "site": "backup.example",
+                                "sites": ["backup.example"], "line": if running { json!("Comparing price and delivery") } else { Value::Null },
+                                "took": if running { Value::Null } else { json!("Copied the lease") }, "seen": "ev-9"}]);
+                            r["trail_sites"] = json!([{"site": "backup.example", "title": "Backup", "chosen": true,
+                                "took": "Copied the lease", "steps": [{"title": "Opened a page", "state": "done", "line": "Backup"},
+                                {"title": "Filled in a form", "state": "done", "line": "You approved this", "approved": true}]}]);
+                            r["sites_so_far"] = json!(["backup.example"]);
+                        }
+                        json!({"tasks": [r], "more": false})
+                    }
+                    None => json!({"tasks": rows, "more": p["day"].is_null()}),
+                }
+            }
+            // e1's contract section 5: the existing calls a card's Undo makes
+            "reminders.cancel" => match p["id"].as_str() {
+                Some("r-1") => json!({"cancelled": "r-1"}),
+                _ => {
+                    return Err(LinkFailure::new(
+                        "not_found",
+                        "That reminder already went off.",
+                    ))
+                }
+            },
+            "schedules.change" => json!({"text": "Cancelled Lease backup."}),
+            "memory.retract" => json!({"retracted": p["id"]}),
+            "memory.edit" => json!({"id": p["id"], "content": p["content"]}),
+            "memory.forget" => {
+                if p["confirm"] == json!(true) {
+                    json!({"confirmed": true, "deleted": ["the memory"], "keeps": "the chat it came from"})
+                } else {
+                    json!({"confirmed": false, "will_delete": ["the memory"], "keeps": "the chat it came from"})
+                }
             }
             "sites.icon" => {
                 // a picture: the link refuses it on the public relay (PHN-444, ORCH-807)
