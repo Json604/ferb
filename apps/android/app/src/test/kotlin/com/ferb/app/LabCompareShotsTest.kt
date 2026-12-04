@@ -60,7 +60,9 @@ class LabCompareShotsTest {
     private val phone = FakePhone()
     private val vm by lazy {
         FerbViewModel(phone, Session { 0L }, Prefs(ApplicationProvider.getApplicationContext()), { true }, null, SavedStateHandle(),
-            LocalFiles(java.nio.file.Files.createTempDirectory("ferb-lab").toFile()) { null }, account = testAccount(), terminals = FakeTerminals())
+            LocalFiles(java.nio.file.Files.createTempDirectory("ferb-lab").toFile()) { null }, account = testAccount(), terminals = FakeTerminals(),
+            // the fake Mac answers at once: on the main thread, so a busy suite can't starve the pictures' answers
+            io = kotlinx.coroutines.Dispatchers.Main)
     }
     private val host = object : Host {
         override fun stayConnected(on: Boolean) {}
@@ -381,7 +383,7 @@ class LabCompareShotsTest {
             null, paths = paths))
         compose.setContent { Frame(noon, base.copy(rows = rows)) }
         // the row asks the Mac as it is drawn
-        compose.waitUntil(10_000) { vm.givenPictures.value.size == 2 }
+        compose.waitUntil(5_000) { vm.givenPictures.value.size == 2 }
         shoot("given-things-sent-noon")
         org.junit.Assert.assertEquals(listOf("things:4", "picture", "picture"), phone.calls.filter { it.startsWith("things") || it == "picture" })
     }

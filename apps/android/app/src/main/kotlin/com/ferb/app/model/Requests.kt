@@ -29,6 +29,9 @@ data class Request(
     /** The sites FERB reached while it works, each once in order (e3 §9e, `LiveView.sites`): the slip's foot while it
      *  runs; empty once it ended (the answer's own sites then). */
     val sites: List<String> = emptyList(),
+    /** A request that carries an ended one on says so once, before its slip, in code's words (e3 §9g, APP-1158):
+     *  "Picking up “Venue notes” from 27 Nov."; null from an older Mac or for any other request. */
+    val pickingUp: String? = null,
 )
 
 /** One request's slip in the chat: its request, its rows (in the fold's order) and where it stands. */
@@ -65,7 +68,8 @@ object Requests {
             val first = t.firstReply
             val planOnly = first == null || (first.direct.isEmpty() && first.receiptsShown.isEmpty())
             val title = WorkModel.title(t).ifEmpty { t.card?.headline.orEmpty() }
-            out[t.entry] = Request(t.entry, taskId, title, t.status, live[t.entry]?.state, planOnly, live[t.entry]?.sites.orEmpty())
+            out[t.entry] = Request(t.entry, taskId, title, t.status, live[t.entry]?.state, planOnly, live[t.entry]?.sites.orEmpty(),
+                t.pickingUp?.takeIf { it.isNotBlank() })
         }
         return out
     }
@@ -96,6 +100,8 @@ object Requests {
             }
             val above = mine.filter { it.key == entry || it.key == "$entry:goal" || it.key == "$entry:merged" }
             out.addAll(above)
+            // the plan's own "Picking up …" sentence, a grey line before the slip (FERB.app's ChatLine)
+            req.pickingUp?.let { out.add(ChatRow.Line("$entry:picking-up", it)) }
             out.add(slip(req, mine - above.toSet()))
         }
         return out

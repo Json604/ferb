@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.getBoundsInRoot
@@ -175,14 +176,14 @@ class ChatStateShotsTest {
             }
         }
         repeat(60) { compose.mainClock.advanceTimeByFrame() }
-        val line = compose.onNodeWithText("FERB is thinking", substring = true).getBoundsInRoot()
+        val line = compose.onNodeWithContentDescription("FERB is writing").getBoundsInRoot()
         val toast = compose.onNodeWithTag("alert-toast").getBoundsInRoot()
         org.junit.Assert.assertTrue("the line ($line) above the toast ($toast)", line.bottom <= toast.top)
         // the toast gone: the line comes back down to the chat's foot
         ui = ui.copy(alerts = emptyList())
         androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         repeat(90) { compose.mainClock.advanceTimeByFrame() }
-        val after = compose.onNodeWithText("FERB is thinking", substring = true).getBoundsInRoot()
+        val after = compose.onNodeWithContentDescription("FERB is writing").getBoundsInRoot()
         org.junit.Assert.assertTrue("back down by the room ($line, then $after)", after.top - line.top >= (toast.bottom - toast.top) - 1.dp)
     }
 

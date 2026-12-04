@@ -165,7 +165,8 @@ class ReviewTest {
         compose.waitForIdle()
         assertTrue("memory-review" in phone.calls)
         compose.onNodeWithText("To check").assertExists()
-        compose.onNodeWithText(ReviewData.UNTICK).assertExists()
+        // the sheet's own look (phonemore.sheet.review · List): its buttons first, no line above the items
+        compose.onNodeWithText(ReviewData.UNTICK).assertDoesNotExist()
         compose.onNodeWithText("Decline all").performClick()
         compose.waitForIdle()
         assertEquals(emptyList<String>() to listOf("a1", "a2", "a3", "a4", "s1", "o1"), phone.reviewAll.last())
