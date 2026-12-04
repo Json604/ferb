@@ -741,6 +741,11 @@ extension NotchModel {
         // GATE-618: the quiet "Are you back?" line, turned into the welcome in place; no sound, no notch opening
         // APP-1107: shown above the composer, never kept in the chat
         if topic == "screen.until_back" {
+            switch data["state"] as? String {
+            case "started", "checking", "resumed": untilBackHolds = true
+            case "ended": untilBackHolds = false
+            default: break
+            }
             var next = alerts
             if ScreenBackLine.apply(data, to: &next) { changeAlerts { $0 = next } }
             return

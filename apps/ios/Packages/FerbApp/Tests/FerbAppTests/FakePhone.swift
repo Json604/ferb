@@ -423,8 +423,11 @@ final class FakePhone: PhoneApi {
     /// A pasted address's page and FERB's shown pictures (e3 §10c, §10e): unknown ones fail as on the shared relay.
     @ObservationIgnored var linkPages: [String: LinkPage] = [:]
     @ObservationIgnored var shownPictures: [String: Data] = [:]
+    /// Holds `linkPage` (a page still being read) until released.
+    @ObservationIgnored var linkGate: Latch?
     func linkPage(url: String) async -> Outcome<LinkPage> {
         calls.append("linkPage")
+        if let g = linkGate { await g.wait() }
         return linkPages[url].map { .ok($0) } ?? .failed(.NeedsBetterPath(detail: "the shared relay", linkCode: nil))
     }
     func picture(id: String) async -> Outcome<Picture?> {

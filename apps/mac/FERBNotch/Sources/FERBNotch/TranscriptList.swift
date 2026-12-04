@@ -17,6 +17,9 @@ enum TranscriptRow: Equatable {
     case earlierToday(Int)
     case bottom
 
+    /// In an entry row's `hidden`: the request ended before the newest and is drawn folded to its outcome (RQ-G21).
+    static let outcomeFold = "fold:outcome"
+
     var key: String {
         switch self {
         case .top: return "transcript-top"
@@ -25,7 +28,7 @@ enum TranscriptRow: Equatable {
         case let .question(question): return TranscriptTarget.question(question.id)
         case let .answer(answer): return "dock-answer-" + answer.id
         case .memoryImport: return MemoryImportCardView.anchor
-        case .earlierToday: return NotchModel.earlierTodayKey
+        case .earlierToday: return NotchModel.earlierTodayFold
         case .bottom: return "transcript-bottom"
         }
     }
@@ -71,7 +74,7 @@ final class TranscriptList: NSObject, NSTableViewDataSource, NSTableViewDelegate
 
     private var environment = EnvironmentValues()
     private var environmentMark: [AnyHashable] = []
-    private var hosts: [String: RowHost] = [:]
+    private(set) var hosts: [String: RowHost] = [:]
     /// Measured row heights (content and the spacing under it) at `width`.
     private var measured: [String: CGFloat] = [:]
     /// Rows whose content changed while not built: their height stands until they are measured again.
@@ -226,10 +229,11 @@ final class TranscriptList: NSObject, NSTableViewDataSource, NSTableViewDelegate
     private var learned: [Int: (estimated: CGFloat, real: CGFloat, count: Int)] = [:]
 
     private static func kind(_ row: TranscriptRow) -> Int {
-        guard case let .entry(entry, _) = row else { return 0 }
+        guard case let .entry(entry, hidden) = row else { return 0 }
         switch entry {
         case let .turn(turn, _):
             if turn.card != nil { return 1 }
+            if hidden.contains(TranscriptRow.outcomeFold), turn.status != "failed" { return 8 }
             if let cards = turn.cards, !cards.isEmpty { return cards.contains { $0.type == "link" } ? 2 : 3 }
             return turn.answer.count > 2000 ? 4 : 5
         case .reply: return 6
@@ -285,9 +289,13 @@ final class TranscriptList: NSObject, NSTableViewDataSource, NSTableViewDelegate
         case .answer: return 64 + Self.spacing
         case let .memoryImport(card): return MemoryImportCardView.estimate(card) + Self.spacing
         case .earlierToday: return 18 + Self.spacing
-        case let .entry(entry, _):
+        case let .entry(entry, hidden):
             switch entry {
             case let .turn(turn, _):
+                // folded to its outcome (RQ-G21, RequestSlip's foldedSlip): its outcome's first line in a slip
+                if hidden.contains(TranscriptRow.outcomeFold), turn.card == nil, turn.status != "failed" {
+                    return 46 + Self.spacing
+                }
                 let request = turn.taskGoal != nil ? 16 : 16 + lines(turn.request) * 15
                 return request + 7 + answer(turn) + Self.spacing
             case let .reply(_, turn):

@@ -159,6 +159,7 @@ public struct ResultCard: Codable, Equatable {
         case "moves": if facts.folders == nil { return nil }
         case "list": if (facts.items ?? []).isEmpty { return nil }
         case "call", "draft": if recipient == nil && what == nil { return nil }
+        case "picture": if id == nil { return nil }               // its bytes are asked for by id (e2 §1)
         default: break
         }
     }

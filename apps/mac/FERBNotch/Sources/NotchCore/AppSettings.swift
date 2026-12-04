@@ -148,6 +148,7 @@ public enum AppSettings {
         "FERBConversationArchive": "the saved chat and its copies kept aside (APP-801; data, not a choice; left as it was once FERB's database holds it, APP-808)",
         "FERBConversationID": "the daemon conversation this chat continues (state)",
         "FERBChatHistoryImport": "when FERB's database took over the saved chat, and the archive's bytes then (APP-808, bookkeeping)",
+        "FERBUpdateChanges": "each found update's what-changed lines, kept until FERB runs that version (AV-G7; data, not a choice)",
         "FERBChatHistoryOutbox": "chat entries waiting to be written to FERB's database (APP-805; data, not a choice)",
         "FERBClientID": "this install's id among the shared conversation's clients (ENG-14; made once, not a choice)",
         "FERBEntriesCursor": "where the shared conversation's watch reads from next (ENG-10, bookkeeping)",

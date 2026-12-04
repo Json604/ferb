@@ -151,7 +151,38 @@ extension NotchModel {
         return EarlierToday.newestTurn(visibleEntries) != turn.id
     }
 
-    static let earlierTodayKey = "earlier-today"
+    /// The earlier-today fold's place in `expandedText` (not a preference).
+    static let earlierTodayFold = "earlier-today"
+
+    /// RQ-G2 (e1 §2): `task.site` comes once per host and only while FERB.app listens, so after a (re)connect or lost
+    /// events each running task's sites so far are read from its row (`tasks.list {task_id, trail: true}`'s
+    /// `sites_so_far`, in the order reached), filed by task as the event is (the event names only the task).
+    func catchUpSites() {
+        for task in runningTasks.keys where !sitesAsked.contains(task) {
+            sitesAsked.insert(task)
+            Task { [weak self] in
+                guard let self else { return }
+                let reply = try? await self.rpc.call("tasks.list", params: ["task_id": task, "trail": true])
+                guard let reply else { self.sitesAsked.remove(task); return }
+                self.mergeSites(Self.sitesSoFar(reply, taskID: task), into: task)
+            }
+        }
+        sitesAsked.formIntersection(runningTasks.keys)
+    }
+
+    /// `sites_so_far` of the row for `taskID` in a `tasks.list` reply (`{tasks: [rows]}`, as TrailSite.list reads it).
+    nonisolated static func sitesSoFar(_ reply: [String: Any], taskID: String) -> [String] {
+        let row = (reply["tasks"] as? [[String: Any]] ?? []).first { $0["task_id"] as? String == taskID }
+        return (row?["sites_so_far"] as? [String] ?? []).filter { VisitedSites.link($0) != nil }
+    }
+
+    /// The sites read so far, before any the events brought since, each once.
+    func mergeSites(_ sites: [String], into task: String) {
+        guard !sites.isEmpty else { return }
+        var seen = Set<String>()
+        let merged = (sites + (liveSites[task] ?? [])).filter { seen.insert($0).inserted }
+        if merged != liveSites[task] { liveSites[task] = merged }
+    }
 
     func slipSites(_ turn: ConversationTurn) -> [String] {
         var seen = Set<String>()

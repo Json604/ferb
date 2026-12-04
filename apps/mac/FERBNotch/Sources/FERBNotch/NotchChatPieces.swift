@@ -242,7 +242,7 @@ struct HistoryList: View {
                     .frame(maxWidth: .infinity).frame(height: 88)
                     .background(Tone.fill1, in: Radius.shape(Radius.surface))
             } else {
-                ScrollView(.vertical, showsIndicators: false) {
+                ScrollView(.vertical) {
                     Divided {
                         ForEach(model.listedDays, id: \.self) { day in row(day) }
                     }
@@ -297,7 +297,7 @@ struct DayOutcomesView: View {
 
     var body: some View {
         let ordered = outcomes.filter(\.unfinished) + outcomes.filter { !$0.unfinished }
-        ScrollView(.vertical, showsIndicators: false) {
+        ScrollView(.vertical) {
             Divided {
                 ForEach(ordered) { outcome in
                     HStack(alignment: .center, spacing: Space.m) {

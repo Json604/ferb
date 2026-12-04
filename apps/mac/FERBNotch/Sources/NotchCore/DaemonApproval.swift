@@ -85,6 +85,14 @@ public struct DaemonApproval: Identifiable, Equatable {
     public let untilBack: Bool
     /// The page's own words refusing the code he gave the last time (QU-G21; e2 §3.5 `again.refused`). Never the code.
     public let refused: String?
+    /// The field the page asked for again (e2 §3.3 `again.what`: "password", "login code", "card detail" or "secret").
+    public let againWhat: String?
+
+    /// QU-G21: what the band says when the page asked again: its own new words, else that it asked for the field again.
+    public var askedAgainLine: String? {
+        if let refused { return refused }
+        return againWhat.map { "The page asked for your \($0) again." }
+    }
 
     /// What a waiting slip says it waits for (re.ask.*, e2 §3.10): the asking AI's reason, else the question's summary.
     public var slipLine: String? { why ?? summary.flatMap { $0.isEmpty ? nil : $0 } }
@@ -142,7 +150,9 @@ public struct DaemonApproval: Identifiable, Equatable {
         thing = ExactThing(value["thing"])
         codeLength = (value["code_length"] as? NSNumber).map(\.intValue).flatMap { (1...12).contains($0) ? $0 : nil }
         untilBack = value["until_back"] as? Bool ?? false
-        refused = ((value["again"] as? [String: Any])?["refused"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let again = value["again"] as? [String: Any]
+        refused = (again?["refused"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        againWhat = (again?["what"] as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 
@@ -170,7 +180,8 @@ public enum ExactThing: Equatable {
             self = .payment(amount: amount, was: s("was"), payee: s("payee") ?? s("site") ?? "", site: s("site") ?? "",
                             card: s("card"), purpose: s("purpose"))
         case "send":
-            let to = list("to")
+            // e2 §3.3: `to` is one string (as the card says it); a list from an older engine is read too
+            let to = s("to").map { [$0] } ?? list("to")
             guard s("verb") != "call", !to.isEmpty, s("subject") != nil || s("preview") != nil else { return nil }
             let (name, address) = to.count == 1 ? Self.recipient(to[0]) : (nil, to.joined(separator: ", "))
             self = .email(toName: name, toAddress: address, from: s("from"), subject: s("subject"), preview: s("preview"),
