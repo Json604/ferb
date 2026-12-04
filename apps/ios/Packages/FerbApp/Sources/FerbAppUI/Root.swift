@@ -27,6 +27,7 @@ public struct FerbRoot: View {
 
     private var root: some View {
         RootView(model: app.model, shell: app)
+            .environment(\.cardWords, CardWords(theirEmail: L.s("result_their_email"), copy: L.s("result_copy"), directions: L.s("result_directions")))
             .onChange(of: phase, initial: true) { _, p in app.scene(p) }
     }
 }

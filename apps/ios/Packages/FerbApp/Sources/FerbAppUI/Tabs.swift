@@ -812,7 +812,7 @@ struct ChatRowView: View {
             VStack(alignment: .trailing, spacing: 6) {
                 let quote = reply?.quoting.map { quoteShown($0, model: model) }
                 if files.isEmpty && given.isEmpty {
-                    OwnerBubble(text, quote: quote, mark: kept.flatMap { model.undone.contains($0.undo.id) ? nil : $0.words })
+                    OwnerBubble(text, quote: quote, mark: kept.flatMap { k in k.undo.map { model.undoState($0).state == "undone" } == true ? nil : k.words })
                 } else {
                     // what he gave, as the things they are (APP-1189, the redesign's PhoneThingBubble): what each file
                     // is comes from the Mac, asked as the row is drawn; till then each shows its name (Android's
@@ -866,8 +866,10 @@ struct ChatRowView: View {
             AnswerRow(model: model, key: key, a: ui)
         case .notice(let key, let text, let quotes, let ui):
             NoticeRow(key: key, text: text, quotes: quotes, ui: ui, onReview: { model.openReview() })
-        case .results(_, let cards):
-            VStack(spacing: 8) { ForEach(Array(cards.enumerated()), id: \.offset) { _, c in ResultCardView(c) } }.padding(.trailing, inSlip ? 0 : 28)
+        case .results(_, let cards, let undo):
+            VStack(spacing: 8) {
+                ForEach(Array(cards.enumerated()), id: \.offset) { i, c in UndoableCard(model: model, card: c, target: i < undo.count ? undo[i] : nil) }
+            }.padding(.trailing, inSlip ? 0 : 28)
         case .cards(_, let cards):
             Card {
                 ForEach(Array(cards.enumerated()), id: \.offset) { i, c in
@@ -1497,46 +1499,72 @@ struct WorkRowFor: View {
     }
 }
 
-/// Undo under a result (the lab's `Verbs` with Undo, re.phone.results; e3 §9f): the quiet pill (Face ID's mark when it
-/// asks for it), then "Removed" or "Not kept" with no way back; gone when the Mac refused it.
-struct UndoLine: View {
+/// A result with the Mac's Undo (re.phone.results, e3 §12a, ORCH-825): the thing with Undo under it while it can go
+/// back (the lab's `Verbs`, quiet; Face ID's mark: Undo is signed); once undone, the Mac's words in its place with Put it
+/// back (the lab's slip `undone`: the sentence, then the verb); when it can no longer go back, the Mac's line under the
+/// thing and no verb (the Mac lab's re.thing.undo "No longer possible"), or nothing. Where it stands is asked as it is
+/// drawn. No `target`: the thing alone, as before.
+struct UndoableCard: View {
     @Bindable var model: AppModel
+    let card: ResultShown
     let target: UndoTarget?
     var body: some View {
-        if let t = target, !model.undoGone.contains(t.id) {
-            if model.undone.contains(t.id) {
-                Text(L.s(t.isMemory ? "undo_not_kept" : t.isTimer ? "undo_stopped" : "undo_removed")).phone(.note, PhoneTone.onFerbDim)
-                    .transition(.opacity)
-            } else {
-                HStack(spacing: 8) {
-                    let verb = L.s(t.isTimer ? "undo_stop" : "undo")
-                    VerbPill(verb, symbol: t.signed ? Words.bioSymbol : nil, look: .quiet,
-                             phase: model.ui.busy.contains("undo:" + t.id) ? .working(verb) : .idle,
-                             action: { model.undo(t) })
-                        .accessibilityIdentifier("undo:" + t.id)
-                    Spacer(minLength: 0)
+        if let t = target {
+            let st = model.undoState(t)
+            let working = model.ui.busy.contains("undo:" + t.id)
+            Group {
+                if st.state == "undone" {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if let words = st.words { Text(words).phone(.body, .white).fixedSize(horizontal: false, vertical: true) }
+                        verb(L.s("undo_put_back"), look: .main, working: working) { model.undo(t, back: true) }
+                    }
+                    .transition(.arrive)
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ResultCardView(card)
+                        if st.state == "can" {
+                            verb(L.s("undo"), look: .quiet, working: working) { model.undo(t) }
+                        } else if let why = st.why {
+                            Text(why).phone(.note, PhoneTone.onFerbDim).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                 }
             }
+            .animation(KitMotion.move, value: st.state)
+            .accessibilityIdentifier("undo:" + t.id)
+            .task(id: t.id) { model.askUndos([t.id]) }
+        } else {
+            ResultCardView(card)
+        }
+    }
+
+    private func verb(_ words: String, look: VerbLook, working: Bool, _ action: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            VerbPill(words, symbol: Words.bioSymbol, look: look, phase: working ? .working(words) : .idle, action: action)
+            Spacer(minLength: 0)
         }
     }
 }
 
 /// Under his bubble, what FERB kept from it (the redesign's re.phone.memory "Marked", "In FERB's words", "Undone"):
-/// "Kept for next time" or "Kept: …" with Undo (Face ID first: `retractMemory`), then "Not kept"; when the Mac refused
-/// the Undo the words stay and the verb goes (e3 §9f).
+/// "Kept for next time" or "Kept: …" with Undo when the note card has the Mac's (Face ID first, e3 §12a), then the
+/// Mac's words ("Not kept") as the lab draws them, with no verb; when it can no longer go back, the words stay and the
+/// verb goes.
 struct KeptCapsule: View {
     @Bindable var model: AppModel
     let kept: KeptMark
     var body: some View {
-        let t = kept.undo
-        if model.undone.contains(t.id) {
-            StatusCapsule(L.s("undo_not_kept")).transition(.opacity)
-        } else {
-            let gone = model.undoGone.contains(t.id) || model.ui.busy.contains("undo:" + t.id)
-            StatusCapsule(kept.note.map { L.s("kept_words", $0) } ?? L.s("kept_next_time"),
-                          action: gone ? nil : L.s("undo"), actionSymbol: gone ? nil : Words.bioSymbol,
-                          onAction: gone ? nil : { model.undo(t) })
+        let st = kept.undo.map { model.undoState($0) }
+        if let t = kept.undo, let st, st.state == "undone" {
+            StatusCapsule(st.words ?? L.s("undo_not_kept")).transition(.opacity)
                 .accessibilityIdentifier("undo:" + t.id)
+        } else {
+            let can = st?.state == "can" && !(kept.undo.map { model.ui.busy.contains("undo:" + $0.id) } ?? false)
+            StatusCapsule(kept.note.map { L.s("kept_words", $0) } ?? L.s("kept_next_time"),
+                          action: can ? L.s("undo") : nil, actionSymbol: can ? Words.bioSymbol : nil,
+                          onAction: can ? { if let t = kept.undo { model.undo(t) } } : nil)
+                .accessibilityIdentifier("undo:" + (kept.undo?.id ?? ""))
+                .task(id: kept.undo?.id) { if let t = kept.undo { model.askUndos([t.id]) } }
         }
     }
 }
@@ -1570,10 +1598,7 @@ struct AnswerRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(a.above.enumerated()), id: \.offset) { i, c in
-                VStack(alignment: .leading, spacing: 8) {
-                    ResultCardView(c)
-                    UndoLine(model: model, target: i < a.aboveUndo.count ? a.aboveUndo[i] : nil)
-                }.padding(.trailing, inSlip ? 0 : 28)
+                UndoableCard(model: model, card: c, target: i < a.aboveUndo.count ? a.aboveUndo[i] : nil).padding(.trailing, inSlip ? 0 : 28)
             }
             if a.bubble || !a.pictures.isEmpty {
                 FerbRichBubble(copy: a.copy) {
@@ -1613,10 +1638,7 @@ struct AnswerRow: View {
                         if case let .secret(name, place, shownPlace) = c {
                             SecretRow(model: model, name: name, place: place, shownPlace: shownPlace)
                         } else {
-                            VStack(alignment: .leading, spacing: 8) {
-                                ResultCardView(c)
-                                UndoLine(model: model, target: i < a.belowUndo.count ? a.belowUndo[i] : nil)
-                            }
+                            UndoableCard(model: model, card: c, target: i < a.belowUndo.count ? a.belowUndo[i] : nil)
                         }
                     }
                 }.padding(.trailing, inSlip ? 0 : 28)

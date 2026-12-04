@@ -434,22 +434,27 @@ final class FakePhone: PhoneApi {
         calls.append("picture:\(id)")
         return .ok(shownPictures[id].map { Picture(mime: "image/png", bytes: $0) })
     }
-    var undoRefused = false
-    func cancelReminder(id: String) async -> Outcome<Void> {
-        calls.append("cancelReminder:\(id)")
-        return undoRefused ? .failed(.Refused(detail: "gone", linkCode: nil)) : .ok(())
+    /// Where each result's Undo stands on the fake Mac (e3 §12a); `undoFails`: the Mac's sentence for a real failure.
+    var undoNow: [String: UndoState] = [:]
+    var undoFails: String?
+    var undoWords = "Removed"
+    func undos(ids: [String]) async -> Outcome<[UndoState]> {
+        calls.append("undos:" + ids.joined(separator: ","))
+        return .ok(ids.map { undoNow[$0] ?? UndoState(id: $0, state: "can", words: nil, why: nil) })
     }
-    func cancelSchedule(id: String, signer: Signer) async -> Outcome<String> {
-        calls.append("cancelSchedule:\(id)")
-        guard let sig = signer.sign(payload: "schedules.change") else { return .failed(.NotSigned(detail: "Nothing was sent.", linkCode: nil)) }
+    func undo(id: String, signer: Signer) async -> Outcome<UndoState> { await undoing(id, signer, back: false) }
+    func putBack(id: String, signer: Signer) async -> Outcome<UndoState> { await undoing(id, signer, back: true) }
+    private func undoing(_ id: String, _ signer: Signer, back: Bool) async -> Outcome<UndoState> {
+        calls.append((back ? "putBack:" : "undo:") + id)
+        guard let sig = signer.sign(payload: back ? "results.put_back" : "results.undo") else {
+            return .failed(.NotSigned(detail: "Nothing was sent.", linkCode: nil))
+        }
         signed.append(sig)
-        return undoRefused ? .failed(.Refused(detail: "gone", linkCode: nil)) : .ok("Cancelled.")
-    }
-    func retractMemory(id: String, signer: Signer) async -> Outcome<Void> {
-        calls.append("retractMemory:\(id)")
-        guard let sig = signer.sign(payload: "memory.retract") else { return .failed(.NotSigned(detail: "Nothing was sent.", linkCode: nil)) }
-        signed.append(sig)
-        return undoRefused ? .failed(.Refused(detail: "gone", linkCode: nil)) : .ok(())
+        if let f = undoFails { return .failed(.Refused(detail: f, linkCode: nil)) }
+        if let now = undoNow[id], now.state == "gone" { return .ok(now) }
+        let st = back ? UndoState(id: id, state: "can", words: nil, why: nil) : UndoState(id: id, state: "undone", words: undoWords, why: nil)
+        undoNow[id] = st
+        return .ok(st)
     }
     func editMemory(id: String, content: String, signer: Signer) async -> Outcome<Void> {
         calls.append("editMemory:\(id):\(content)")
