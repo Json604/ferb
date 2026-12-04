@@ -796,6 +796,9 @@ extension NotchModel {
             else { pausedTasks.remove(taskID) }
         case "task.part":
             receivePart(data)
+        case "result.undo":
+            // what a result's Undo can do now (a press on another device, a reminder going off: e1 5)
+            ResultUndo.shared.receive(data)
         case "task.step":
             receiveStep(data)
         case "task.resumed_event":

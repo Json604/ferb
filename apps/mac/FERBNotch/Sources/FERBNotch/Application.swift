@@ -200,6 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             coordinator.onOpenSettings = { [window] in window.show(.settings) }
             coordinator.model.onOpenMemory = { [window] source in window.showMemory(importedFrom: source) }
             coordinator.model.onOpenPhone = { [window] in window.show(.phone) }
+            coordinator.model.onOpenWeek = { [window] in window.show(FERBSection.week) }
             // APP-1165: a fix's buttons open Settings at a tab, and sign in or take a key as Settings → AI does
             coordinator.model.fixActions.wire(window: window, setup: appSetup.isPackaged ? appSetup.model : nil)
             ferbWindow = window

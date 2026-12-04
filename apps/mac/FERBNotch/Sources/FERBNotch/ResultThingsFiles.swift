@@ -1,0 +1,571 @@
+import AppKit
+import FerbKit
+import NotchCore
+import SwiftUI
+
+// Files FERB made or moved, answers shown whole (a table, a list), and pictures (APP-1192, the redesign's
+// re.thing.files, .answers, .pictures and re.given.answers). A file's first verb is Open and Show in Finder its second
+// (the lab over APP-715); a file moved since says so at once with Find it. The context menu and the drag-out stay
+// every file's own (APP-573, FileCardMenu).
+
+// MARK: - Files
+
+/// What a file on this Mac says under its name: its pages for a document ("2 pages"), else its size.
+@MainActor
+private func fileLength(_ url: URL, facts: GivenFileFacts) -> String? {
+    facts.facts(url)?.detail?.components(separatedBy: " · ").first
+}
+
+/// Finds a file FERB made by its name after it was moved (Spotlight's index, on this Mac only) and shows it in Finder.
+@MainActor
+final class FileFinder: ObservableObject {
+    @Published private(set) var notFound = false
+    @Published private(set) var looking = false
+
+    func find(_ name: String, model: NotchModel) {
+        looking = true
+        Task.detached(priority: .userInitiated) {
+            let found = Self.search(name)
+            await MainActor.run {
+                self.looking = false
+                if let found { self.notFound = !model.revealFile(found) } else { self.notFound = true }
+            }
+        }
+    }
+
+    nonisolated static func search(_ name: String) -> URL? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind")
+        process.arguments = ["-onlyin", FileManager.default.homeDirectoryForCurrentUser.path, "-name", name]
+        let out = Pipe()
+        process.standardOutput = out
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return nil }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return String(decoding: data, as: UTF8.self).split(separator: "\n").map { URL(fileURLWithPath: String($0)) }
+            .first { $0.lastPathComponent == name && FileManager.default.fileExists(atPath: $0.path) }
+    }
+}
+
+/// A file FERB made, in a request's slip: its first page, its name, the folder it is in and how long it is, with Open
+/// and Show in Finder. A picture is the picture across the slip; a video its poster with its length and Play.
+struct FileThing: View {
+    let url: URL
+    @ObservedObject var model: NotchModel
+    /// A file FERB made in this request can be taken back whole (e1 5: to the Trash, and back).
+    var undo: ResultThingFacts.Undo? = nil
+    @ObservedObject private var undos = ResultUndo.shared
+    @ObservedObject private var facts = GivenFileFacts.shared
+    @StateObject private var card = FileCardState()
+    @StateObject private var finder = FileFinder()
+    @Environment(\.cardsLive) private var live
+
+    /// Moved or deleted since FERB made it (never when his own Undo took it to the Trash).
+    private var gone: Bool { (card.unavailable || facts.facts(url)?.missing == true) && !takenBack }
+    private var takenBack: Bool {
+        if case .undone = undos.phase(undo) { return true }
+        return false
+    }
+    private var kind: GivenFileKind { GivenFileKind(url) }
+
+    var body: some View {
+        Group {
+            if !gone, kind.isPicture {
+                VStack(alignment: .leading, spacing: Space.m) {
+                    BigPicture(path: url.path, height: kind == .video ? 186 : 196,
+                               length: kind == .video ? facts.facts(url)?.length : nil, video: kind == .video)
+                        .onTapGesture { model.onOpenDocument?(url) }
+                    ThingRow(url.lastPathComponent, line: pictureLine) { EmptyView() } verbs: {
+                        if kind == .video {
+                            Verb("Play") { model.onOpenDocument?(url) }
+                        } else {
+                            Verb("Show in Finder", .quiet) { card.reveal(url, with: model) }
+                            Verb("Open") { model.onOpenDocument?(url) }
+                        }
+                    }
+                }
+            } else {
+                ThingRow(url.lastPathComponent, line: (gone ? "No longer i" : "I") + ThingWords.folder(of: url).dropFirst(),
+                         foot: gone ? (finder.notFound ? "FERB couldn’t find it on this Mac." : "It was moved or renamed after FERB made it")
+                            : fileLength(url, facts: facts),
+                         undo: gone || !live ? nil : undos.phase(undo),
+                         onUndo: { if let id = undo?.id { undos.undo(id, model: model) } },
+                         onPutBack: { if let id = undo?.id { undos.putBack(id, model: model) } }, oneLine: true) {
+                    visual.opacity(gone ? 0.5 : 1)
+                } verbs: {
+                    if gone {
+                        if live && !finder.notFound {
+                            ActionButton("Find it", phase: finder.looking ? .working("Finding it") : .idle, compact: true) {
+                                finder.find(url.lastPathComponent, model: model)
+                            }
+                        }
+                    } else {
+                        Verb("Open") { open() }
+                        Verb("Show in Finder", .quiet) { card.reveal(url, with: model) }
+                    }
+                }
+            }
+        }
+        .contentShape(Rectangle())
+        .modifier(FileCardMenu(url: url, model: model, card: card))
+        .onAppear { GivenFileFacts.shared.load(url) }
+    }
+
+    @ViewBuilder private var visual: some View {
+        switch kind {
+        case .folder: FolderGlyph().frame(width: 34, height: 28).frame(width: ThingSlot.side, height: ThingSlot.side)
+        case .document(let short): PageBlock(label: short == "File" ? nil : short, path: gone ? nil : url.path)
+        default: PageBlock(path: nil)
+        }
+    }
+
+    private var pictureLine: String {
+        let place = String(ThingWords.folder(of: url).dropFirst(3))
+        if kind == .video, let length = facts.facts(url)?.length { return length + " · " + place }
+        return place
+    }
+
+    private func open() {
+        if FileManager.default.fileExists(atPath: url.path) { model.onOpenDocument?(url) } else { card.reveal(url, with: model) }
+    }
+}
+
+/// Several files FERB made: one thing, their pages fanned, how many and the folder, then each file by name and length,
+/// each a row that opens.
+struct FilesThing: View {
+    let urls: [URL]
+    @ObservedObject var model: NotchModel
+    @ObservedObject private var facts = GivenFileFacts.shared
+
+    private var folder: URL? {
+        let folders = Set(urls.map { $0.deletingLastPathComponent().standardizedFileURL })
+        return folders.count == 1 ? folders.first : nil
+    }
+
+    private var label: String? {
+        let kinds = Set(urls.map { $0.pathExtension.uppercased() })
+        return kinds.count == 1 ? kinds.first.flatMap { $0.isEmpty ? nil : $0 } : nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            ThingRow("\(urls.count) files", line: folder.map { "In " + ThingWords.place($0) }, oneLine: true) {
+                PagesBlock(label: label, paths: urls.prefix(3).map(\.path))
+            } verbs: {
+                if let folder { Verb("Open folder") { model.onOpenDocument?(folder) } }
+            }
+            VStack(spacing: 0) {
+                ForEach(urls, id: \.self) { url in FileLine(url: url, model: model) }
+            }
+            .padding(.horizontal, -Space.s)
+        }
+        .onAppear { urls.forEach { GivenFileFacts.shared.load($0) } }
+    }
+}
+
+/// One file in a list of several: a small page, its name cut in the middle, its length; a click opens it.
+private struct FileLine: View {
+    let url: URL
+    @ObservedObject var model: NotchModel
+    @ObservedObject private var facts = GivenFileFacts.shared
+    @StateObject private var card = FileCardState()
+
+    var body: some View {
+        Hoverable(radius: Radius.chip, rest: .clear) { _ in
+            HStack(spacing: Space.s) {
+                Paper(label: nil, width: 13)
+                Text(url.lastPathComponent).ink(.note).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: Space.s)
+                if facts.facts(url)?.missing == true || card.unavailable {
+                    Text(FileCardState.unavailableLine).ink(.caption, .faint).lineLimit(1)
+                } else if let length = fileLength(url, facts: facts) {
+                    Text(length).ink(.caption, .faint)
+                }
+            }
+            .padding(.horizontal, Space.s)
+            .padding(.vertical, 5)
+        }
+        .onTapGesture {
+            if FileManager.default.fileExists(atPath: url.path) { model.onOpenDocument?(url) } else { card.reveal(url, with: model) }
+        }
+        .modifier(FileCardMenu(url: url, model: model, card: card))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("Open \(url.lastPathComponent)")
+    }
+}
+
+/// A file inside FERB's answer (out of a slip, re.given.answers "A file"): its first page, its name, its length and
+/// size, Open and Show in Finder.
+struct AnswerFile: View {
+    let url: URL
+    @ObservedObject var model: NotchModel
+    @ObservedObject private var facts = GivenFileFacts.shared
+    @StateObject private var card = FileCardState()
+
+    var body: some View {
+        let gone = card.unavailable || facts.facts(url)?.missing == true
+        HStack(alignment: .top, spacing: Space.m) {
+            ZStack {
+                Color.white
+                if !gone { FileThumbnail(path: url.path, size: CGSize(width: 66, height: 88)) }
+            }
+            .frame(width: 66, height: 88)
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
+            .opacity(gone ? 0.5 : 1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(url.lastPathComponent).ink(.strong).lineLimit(1).truncationMode(.middle)
+                Text(gone ? FileCardState.unavailableLine : facts.facts(url)?.detail ?? "").ink(.caption, .faint)
+                Spacer(minLength: Space.s)
+                if !gone {
+                    HStack(spacing: 6) {
+                        Button("Open") { model.onOpenDocument?(url) }.buttonStyle(.ferb(.regular, compact: true))
+                        Button("Show in Finder") { card.reveal(url, with: model) }.buttonStyle(.ferb(.quiet, compact: true))
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(height: 88)
+        .padding(Space.s)
+        .background(Tone.fill1, in: Radius.shape(Radius.inner))
+        .modifier(FileCardMenu(url: url, model: model, card: card))
+        .onAppear { GivenFileFacts.shared.load(url) }
+    }
+}
+
+/// Files moved or tidied: how many and where they went, See the list, the list folder by folder, and Undo (FERB keeps
+/// where everything was).
+struct MovesThing: View {
+    let card: ResultCard
+    var model: NotchModel?
+    @State private var open = false
+    @Environment(\.cardsLive) private var live
+    @ObservedObject private var undos = ResultUndo.shared
+
+    var body: some View {
+        let facts = card.facts, folders = facts.folders ?? []
+        let count = card.count ?? folders.reduce(0) { $0 + $1.count }
+        let moved = facts.moved ?? count
+        let partly = moved < count
+        let into = folders.count == 1 ? "1 folder" : "\(folders.count) folders"
+        let from = facts.from ?? "Files"
+        let undo = live && model != nil ? undos.phase(facts.undo) : nil
+        VStack(alignment: .leading, spacing: Space.s) {
+            ThingRow(from + (partly ? ", partly tidied" : ", tidied"),
+                     line: partly ? "\(moved) of \(count) files into \(into)" : "\(count) files into \(into)",
+                     foot: open ? nil : partly ? "The other \(count - moved) are where they were" : summary(folders),
+                     undo: undo,
+                     onUndo: { if let model, let id = facts.undo?.id { undos.undo(id, model: model) } },
+                     onPutBack: { if let model, let id = facts.undo?.id { undos.putBack(id, model: model) } }) {
+                CountBlock(String(moved), "FILES")
+            } verbs: {
+                if !folders.isEmpty {
+                    Verb(open ? "Hide the list" : "See the list", open ? .quiet : .regular) {
+                        withAnimation(Motion.move) { open.toggle() }
+                    }
+                }
+            }
+            if open {
+                Divided {
+                    ForEach(Array(folders.enumerated()), id: \.offset) { _, folder in
+                        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(folder.name).ink(.strong)
+                                Text(some(folder)).ink(.caption, .faint).lineLimit(1)
+                            }
+                            Spacer(minLength: Space.s)
+                            Text("\(folder.count)").ink(.note, .dim).monospacedDigit()
+                        }
+                        .padding(.vertical, Space.s)
+                        .contentShape(Rectangle())
+                        .onTapGesture { if let path = folder.path { model?.onOpenDocument?(URL(fileURLWithPath: path)) } }
+                    }
+                }
+                .padding(.horizontal, Space.m)
+                .background(Tone.fill1, in: Radius.shape(Radius.inner))
+                .transition(.arrive)
+            }
+        }
+    }
+
+    /// "Pictures 14 · Documents 11 · 3 more folders".
+    private func summary(_ folders: [ResultThingFacts.Folder]) -> String? {
+        guard !folders.isEmpty else { return nil }
+        let shown = folders.prefix(2).map { "\($0.name) \($0.count)" }
+        let rest = folders.count - shown.count
+        return (shown + (rest > 0 ? [rest == 1 ? "1 more folder" : "\(rest) more folders"] : [])).joined(separator: " · ")
+    }
+
+    /// "IMG_2041.jpeg, Lantern menu.png and 12 more", or all of them when there are few.
+    private func some(_ folder: ResultThingFacts.Folder) -> String {
+        let names = folder.names.prefix(2)
+        let rest = folder.count - names.count
+        if rest <= 0 || folder.names.count >= folder.count { return folder.names.joined(separator: ", ") }
+        return names.joined(separator: ", ") + " and \(rest) more"
+    }
+}
+
+// MARK: - Answers shown whole
+
+/// The answer's own table, for a comparison card to draw as the lab's Comparison (e1 10: the table stays the answer's
+/// Markdown; the card says which column FERB picked and why).
+struct AnswerTable: Equatable {
+    var columns: [String]
+    var rows: [(label: String, values: [String])]
+
+    static func == (a: AnswerTable, b: AnswerTable) -> Bool {
+        a.columns == b.columns && a.rows.map(\.label) == b.rows.map(\.label) && a.rows.map(\.values) == b.rows.map(\.values)
+    }
+
+    /// The first table in the words: its first column the rows' names, the others the things compared.
+    static func first(in text: String) -> AnswerTable? {
+        for block in MarkdownDocument(text).blocks {
+            if case .table(let headers, let rows, _) = block, headers.count >= 2 {
+                return AnswerTable(columns: Array(headers.dropFirst()),
+                                   rows: rows.map { ($0.first ?? "", Array($0.dropFirst())) })
+            }
+        }
+        return nil
+    }
+
+    /// The words without their first table (it is drawn as the comparison instead).
+    static func removingFirst(from text: String) -> String {
+        var lines = text.components(separatedBy: "\n")
+        let isRow: (String) -> Bool = { $0.trimmingCharacters(in: .whitespaces).hasPrefix("|") }
+        guard let start = lines.indices.first(where: { index in
+            isRow(lines[index]) && index + 1 < lines.count && isRow(lines[index + 1])
+                && lines[index + 1].contains("-")
+        }) else { return text }
+        var end = start
+        while end < lines.count && isRow(lines[end]) { end += 1 }
+        lines.removeSubrange(start..<end)
+        return lines.joined(separator: "\n").replacingOccurrences(of: "\n\n\n", with: "\n\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+private struct RequestNameKey: EnvironmentKey { static let defaultValue: String? = nil }
+extension EnvironmentValues {
+    /// The name of the request a result belongs to (a gallery's title).
+    var requestName: String? {
+        get { self[RequestNameKey.self] }
+        set { self[RequestNameKey.self] = newValue }
+    }
+}
+
+private struct AnswerTableKey: EnvironmentKey { static let defaultValue: AnswerTable? = nil }
+extension EnvironmentValues {
+    /// The turn's answer's table, for its comparison card.
+    var answerTable: AnswerTable? {
+        get { self[AnswerTableKey.self] }
+        set { self[AnswerTableKey.self] = newValue }
+    }
+}
+
+/// A comparison as a table with FERB's pick lit, the reason in a sentence under it, Copy and Open as a sheet.
+struct ComparisonThing: View {
+    let card: ResultCard
+    var model: NotchModel?
+    @Environment(\.cardsLive) private var live
+    @Environment(\.answerTable) private var answerTable
+
+    /// The card's own table when it has one, else the answer's.
+    private var table: AnswerTable? {
+        if let columns = card.facts.columns, let rows = card.facts.rows {
+            return AnswerTable(columns: columns, rows: rows.map { ($0.label, $0.values) })
+        }
+        return answerTable
+    }
+
+    private var pick: Int? {
+        if let pick = card.facts.pick { return pick }
+        guard let name = card.facts.pickName?.lowercased() else { return nil }
+        return table?.columns.firstIndex { $0.lowercased() == name }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.m) {
+            if let table { Comparison(columns: table.columns, rows: table.rows.map { ($0.label, $0.values) }, pick: pick) }
+            if let reason = card.facts.reason {
+                Text(reason).ink(.note, .dim).fixedSize(horizontal: false, vertical: true)
+            }
+            if live, let model, table != nil {
+                HStack(spacing: 6) {
+                    Spacer(minLength: 0)
+                    Verb("Copy", .quiet) { model.copyText(text(separator: "\t")) }
+                    Verb("Open as a sheet") { openSheet(model) }
+                }
+            }
+        }
+    }
+
+    private func text(separator: String) -> String {
+        guard let table else { return "" }
+        func cell(_ text: String) -> String {
+            separator == "," && (text.contains(",") || text.contains("\"")) ? "\"" + text.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : text
+        }
+        let head = ([""] + table.columns).map(cell).joined(separator: separator)
+        let rows = table.rows.map { ([$0.label] + $0.values).map(cell).joined(separator: separator) }
+        return ([head] + rows).joined(separator: "\n")
+    }
+
+    /// The table as a .csv in a folder of FERB's own under the temporary folder, opened in the Mac's app for sheets.
+    private func openSheet(_ model: NotchModel) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("FERB sheets", isDirectory: true)
+        let name = (card.title ?? "Comparison").replacingOccurrences(of: "/", with: "-")
+        let file = folder.appendingPathComponent(name + ".csv")
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try text(separator: ",").write(to: file, atomically: true, encoding: .utf8)
+            model.onOpenDocument?(file)
+        } catch {
+            model.showProblem(error, otherwise: "FERB couldn’t make the sheet.")
+        }
+    }
+}
+
+/// A list FERB wrote: numbered rows with hairlines and Copy. The lab's Add to Reminders waits on the owner (e1 10:
+/// writing into Apple's Reminders is a new permission and a new path out of FERB).
+struct ListThing: View {
+    let card: ResultCard
+    var model: NotchModel?
+    @Environment(\.cardsLive) private var live
+
+    var body: some View {
+        let items = card.facts.items ?? []
+        VStack(alignment: .leading, spacing: Space.s) {
+            ThingList(items: items)
+            if live, let model {
+                HStack(spacing: 6) {
+                    Spacer(minLength: 0)
+                    Verb("Copy", .quiet) {
+                        model.copyText(items.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n"))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Pictures
+
+/// When the answer is pictures FERB brought in (file cards of kind picture or video, e1 4b), the pictures: one across
+/// the slip with what it is and where it came from and Save and Open; several a gallery with Open all; a video its
+/// picture with the play mark and Play (re.thing.pictures). Outside a slip, inside FERB's answer, the lab's answer
+/// forms (re.given.answers). FERB sends these only for what it saved for him (ORCH-807).
+struct PicturesThing: View {
+    let cards: [ResultCard]
+    @ObservedObject var model: NotchModel
+    @Environment(\.requestName) private var requestName
+    @Environment(\.inSlip) private var inSlip
+    @Environment(\.cardsLive) private var live
+
+    var body: some View {
+        if cards.count == 1, let card = cards.first {
+            one(card)
+        } else {
+            several
+        }
+    }
+
+    private func isVideo(_ card: ResultCard) -> Bool {
+        card.kind == "video" || GivenFileKind(URL(fileURLWithPath: card.path ?? "")) == .video
+    }
+
+    @ViewBuilder private func one(_ card: ResultCard) -> some View {
+        let path = card.path ?? "", video = isVideo(card)
+        let name = card.title ?? card.name ?? URL(fileURLWithPath: path).lastPathComponent
+        let line = card.facts.detail ?? card.facts.from
+        if inSlip {
+            VStack(alignment: .leading, spacing: Space.m) {
+                BigPicture(path: path, height: video ? 186 : 196, video: video).onTapGesture { open(path) }
+                ThingRow(name, line: line, oneLine: card.title == nil) { EmptyView() } verbs: {
+                    if live {
+                        if video {
+                            Verb("Play") { open(path) }
+                        } else {
+                            Verb("Save", .quiet) { save(path) }
+                            Verb("Open") { open(path) }
+                        }
+                    }
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: Space.s) {
+                FileThumbnailFill(path: path, height: 168)
+                    .overlay { if video { Color.black.opacity(0.2) } }
+                    .overlay {
+                        if video {
+                            Image(systemName: "play.fill").font(.system(size: 15)).foregroundStyle(.white)
+                                .frame(width: 40, height: 40).background(.black.opacity(0.45), in: Circle())
+                        }
+                    }
+                    .clipShape(Radius.shape(Radius.inner))
+                    .onTapGesture { open(path) }
+                if let site = card.facts.from {
+                    HStack { SiteChip(site, title: card.title); Spacer(minLength: 0) }
+                } else if live, !video {
+                    HStack(spacing: 6) { Button("Save") { save(path) }.buttonStyle(.ferb(.quiet, compact: true)) }
+                }
+            }
+        }
+    }
+
+    private var several: some View {
+        let paths = cards.compactMap(\.path)
+        let places = Set(cards.compactMap(\.facts.from)).count
+        let from = places == 1 ? "1 place" : "\(places) places"
+        let kind = cards.allSatisfy(isVideo) ? "videos" : cards.contains(where: isVideo) ? "pictures and videos" : "pictures"
+        return VStack(alignment: .leading, spacing: Space.m) {
+            Gallery(paths: paths, more: max(0, paths.count - 5), loaded: min(paths.count, 5)) { index in
+                if index < paths.count { open(paths[index]) }
+            }
+            // the request's name over how many and from where (re.thing.pictures)
+            let count = places > 0 ? "\(paths.count) \(kind) from \(from)" : "\(paths.count) \(kind)"
+            ThingRow(requestName ?? count, line: requestName == nil ? nil : count) {
+                EmptyView()
+            } verbs: {
+                if live { Verb("Open all") { openAll(paths) } }
+            }
+        }
+    }
+
+    private func open(_ path: String) {
+        let url = URL(fileURLWithPath: path)
+        if FileManager.default.fileExists(atPath: path) { model.onOpenDocument?(url) } else { _ = model.revealFile(url) }
+    }
+
+    private func openAll(_ paths: [String]) {
+        let urls = paths.map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+        guard let first = urls.first, let app = NSWorkspace.shared.urlForApplication(toOpen: first) else { return }
+        NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    /// Save: where he chooses, with the Mac's own save panel.
+    private func save(_ path: String) {
+        let source = URL(fileURLWithPath: path)
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = source.lastPathComponent
+        guard panel.runModal() == .OK, let target = panel.url else { return }
+        do {
+            if FileManager.default.fileExists(atPath: target.path) { try FileManager.default.removeItem(at: target) }
+            try FileManager.default.copyItem(at: source, to: target)
+        } catch {
+            model.showProblem(error, otherwise: "FERB couldn’t save the picture.")
+        }
+    }
+}
+
+/// A file's own picture filling the width at a set height (an answer's picture, 168 high).
+private struct FileThumbnailFill: View {
+    let path: String
+    let height: CGFloat
+    var body: some View {
+        GeometryReader { geo in FileThumbnail(path: path, size: CGSize(width: geo.size.width, height: height)) }
+            .frame(height: height).frame(maxWidth: .infinity)
+            .background(Tone.fill1)
+            .clipShape(Radius.shape(Radius.inner))
+    }
+}

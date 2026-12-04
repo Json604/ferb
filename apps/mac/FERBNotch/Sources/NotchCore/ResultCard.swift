@@ -67,15 +67,19 @@ public struct ResultCard: Codable, Equatable {
     // a login, the place in his terms; its `name`. Never a value: the card reads it itself after his Touch ID.
     public var place: String?
     public var shownPlace: String?
+    /// What the card says to draw it as the thing it is (APP-1192, re.thing.*): a repeat's days, a letter's subject,
+    /// a payment's purpose, files moved, a table, a list, pictures, Undo. All optional.
+    public var facts = ResultThingFacts()
 
     public static let types: Set<String> = ["reminder", "event", "note", "payment", "send", "link", "file", "page",
-                                            "schedules", "secret"]
+                                            "schedules", "secret", "booking", "refund", "moves", "comparison", "list",
+                                            "call", "draft"]
 
     private enum CodingKeys: String, CodingKey {
         case type, line, title, due, repeatRule, nextRun, scheduleID, until, kind, id, what, when, watch, started
         case timerID, repeatOf, itemID, text, state, amount, merchant, site, savedCard, recipient, app, account, host
         case path, name, page, importedFrom, changed, wasRepeat, wasRequest, request, count, schedules
-        case place, shownPlace
+        case place, shownPlace, facts
     }
 
     /// Read tolerantly (APP-801): only `type` is required; a key saved before it existed reads as a new card's value
@@ -100,6 +104,7 @@ public struct ResultCard: Codable, Equatable {
         count = try c.decodeIfPresent(Int.self, forKey: .count)
         schedules = try c.lossyList(ScheduleListRow.self, .schedules)
         place = try words(.place); shownPlace = try words(.shownPlace)
+        facts = (try? c.decodeIfPresent(ResultThingFacts.self, forKey: .facts)) ?? ResultThingFacts()
     }
 
     public init?(_ value: Any?) {
@@ -124,6 +129,7 @@ public struct ResultCard: Codable, Equatable {
         schedules = (value["schedules"] as? [Any]).map { $0.compactMap { ScheduleListRow($0) } }
         place = words("place"); shownPlace = words("shown_place")
         importedFrom = ((value["filter"] as? [String: Any])?["imported_from"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        facts = ResultThingFacts(value, type: type)
         // A card with nothing to show isn't one.
         switch type {
         case "note": if itemID == nil || text == nil { return nil }
@@ -135,6 +141,11 @@ public struct ResultCard: Codable, Equatable {
         case "page": if page == nil { return nil }
         case "schedules": if schedules == nil { return nil }
         case "secret": if place == nil || name == nil { return nil }
+        case "booking": if place == nil { return nil }
+        case "refund": if amount == nil && merchant == nil { return nil }
+        case "moves": if facts.folders == nil { return nil }
+        case "list": if (facts.items ?? []).isEmpty { return nil }
+        case "call", "draft": if recipient == nil && what == nil { return nil }
         default: break
         }
     }
@@ -177,6 +188,12 @@ public struct ResultCard: Codable, Equatable {
         return nil
     }
     public var fileURL: URL? { path.map { URL(fileURLWithPath: $0) } }
+    /// A file card for a picture or a video FERB brought in (e1 4b: its `kind`, else by its name).
+    public var isPictureFile: Bool {
+        guard type == "file" else { return false }
+        if let kind { return kind == "picture" || kind == "video" }
+        return false
+    }
 
     /// The letter on a link's tile: the host without "www.", its first character.
     public var monogram: String {
@@ -237,7 +254,8 @@ public enum CardLayout {
     public static func above(_ cards: [ResultCard]) -> [ResultCard] { cards.filter { $0.type == "reminder" } }
     /// Cards drawn one per surface under the text, in the daemon's order.
     public static func below(_ cards: [ResultCard]) -> [ResultCard] {
-        cards.filter { ["event", "note", "payment", "send", "schedules"].contains($0.type) }
+        cards.filter { ["event", "note", "payment", "send", "schedules", "booking", "refund", "moves", "comparison", "list",
+                        "call", "draft"].contains($0.type) }
     }
     public static func links(_ cards: [ResultCard]) -> [ResultCard] { cards.filter { $0.type == "link" } }
     public static func files(_ cards: [ResultCard]) -> [ResultCard] { cards.filter { $0.type == "file" } }

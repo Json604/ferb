@@ -802,8 +802,24 @@ struct AnswerView: View {
                 }
                 // Nothing left once the cards say their lines (a timer's "Timer set"): no empty bubble
                 let details = turn.displayText != nil && turn.visibleAnswer != turn.answer
-                let shown = CardLayout.bubble(visibleParts.answer, cards, note: split.note, lines: codeLines)
-                if shown != nil || details {
+                // a comparison card draws the answer's table as the comparison; the words keep the rest (APP-1192)
+                let compares = drawn.contains { $0.type == "comparison" }
+                let table = compares ? AnswerTable.first(in: visibleParts.answer) : nil
+                let shown = CardLayout.bubble(table != nil ? AnswerTable.removingFirst(from: visibleParts.answer)
+                                              : visibleParts.answer, cards, note: split.note, lines: codeLines)
+                // a long answer in a request's slip is a document with Read (APP-1192, re.thing.answers, way A)
+                let long = inSlip && !details && shown.map {
+                    LongAnswer.isLong($0, width: model.bodyWidth - 72, viewport: model.preferredTranscriptHeight)
+                } == true
+                if long, let shown {
+                    LongAnswerThing(answer: LongAnswer(title: turn.taskName ?? turn.taskGoal ?? "FERB’s answer", words: shown,
+                                                       from: turn.sources.count == 1 ? turn.sources[0].lastPathComponent : nil))
+                } else if inSlip && turn.status == "failed" && !details && !long, let shown {
+                    // couldn't do it: the reason in one red sentence, the ways out under it (re.thing.failed)
+                    Text(LongAnswer.inline(shown)).ink(.note, color: Lamp.redSoft)
+                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else if shown != nil || details {
                     FerbBubble(reply: model.bubbleReply(entryID: answerEntry, kind: "answer", owner: false,
                                                         text: turn.visibleAnswer)) {
                         VStack(alignment: .leading, spacing: 6) {
@@ -827,7 +843,12 @@ struct AnswerView: View {
                         }
                     }
                 }
-                ResultCardsView(cards: drawn, turnID: turn.id, model: model)
+                if inSlip && turn.status == "failed" && (CardLayout.below(drawn).count + CardLayout.files(drawn).count) > 0 {
+                    // what was already done when it couldn't finish stays as things, under a hairline (re.thing.failed)
+                    AlreadyDone { ResultCardsView(cards: drawn, turnID: turn.id, model: model).environment(\.answerTable, table).environment(\.requestName, turn.taskName) }
+                } else {
+                    ResultCardsView(cards: drawn, turnID: turn.id, model: model).environment(\.answerTable, table).environment(\.requestName, turn.taskName)
+                }
                 if !displayedSites.isEmpty && CardLayout.links(cards).isEmpty {     // a turn from before link cards
                     VisitedSitesView(sites: VisitedSites(displayedSites), model: model)
                 }
@@ -856,8 +877,14 @@ struct AnswerView: View {
         // APP-1165: the fix beside the answer, whatever its status; an answer saved before fixes keeps its offer of
         // another service (ORCH-315), drawn by the same row
         if let fix = turn.shownFix { FixRow(fix: fix, turn: turn, model: model) }
-        ForEach(turn.artifacts.filter { !cardFiles.contains($0.path) }, id: \.self) { url in   // not drawn as a chip
-            ArtifactRow(url: url, model: model)
+        // files without a card (APP-1192, re.thing.files): one look for a file, in a slip the thing, else the answer's file
+        let files = turn.artifacts.filter { !cardFiles.contains($0.path) }
+        if inSlip && files.count > 1 {
+            FilesThing(urls: files, model: model)
+        } else {
+            ForEach(files, id: \.self) { url in
+                if inSlip { FileThing(url: url, model: model) } else { AnswerFile(url: url, model: model) }
+            }
         }
     }
 }

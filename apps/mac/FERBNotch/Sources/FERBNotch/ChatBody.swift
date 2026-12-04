@@ -21,6 +21,8 @@ struct ChatBodyView: View {
     /// FERB's panel holds the keyboard: the docked question's key hints are true only then. Held, never observed here:
     /// only the band redraws when it changes.
     @State private var panelKey = PanelKeyState()
+    /// A long answer opened to read (re.thing.answers "Reading it").
+    @ObservedObject private var reader = AnswerReader.shared
     static let toastGap: CGFloat = 4
 
     var body: some View {
@@ -125,7 +127,12 @@ struct ChatBodyView: View {
                 .padding(.leading, Space.xs)
             }
             Group {
-                if model.showsTranscript {
+                if let reading = reader.reading {
+                    // a long answer opened: the notch is a page to read, the chat one click away (re.thing.answers)
+                    AnswerReaderView(answer: reading, model: model)
+                        .frame(maxWidth: .infinity).frame(height: model.chatTranscriptHeight, alignment: .top)
+                        .transition(.opacity)
+                } else if model.showsTranscript {
                     // the open questions are on the composer (APP-1161), never in the transcript
                     ConversationTranscript(entries: model.visibleEntries, earlier: model.earlierEntries,
                                            questions: [], memoryImport: model.inlineMemoryImport,
