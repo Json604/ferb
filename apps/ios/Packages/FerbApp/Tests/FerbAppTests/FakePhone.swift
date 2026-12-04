@@ -420,6 +420,17 @@ final class FakePhone: PhoneApi {
     }
     func tasks(limit: Int, before: String?) async -> Outcome<TaskPage> { calls.append("tasks"); return tasks }
     func siteIcon(host: String) async -> Outcome<Data?> { .ok(nil) }
+    /// A pasted address's page and FERB's shown pictures (e3 §10c, §10e): unknown ones fail as on the shared relay.
+    @ObservationIgnored var linkPages: [String: LinkPage] = [:]
+    @ObservationIgnored var shownPictures: [String: Data] = [:]
+    func linkPage(url: String) async -> Outcome<LinkPage> {
+        calls.append("linkPage")
+        return linkPages[url].map { .ok($0) } ?? .failed(.NeedsBetterPath(detail: "the shared relay", linkCode: nil))
+    }
+    func picture(id: String) async -> Outcome<Picture?> {
+        calls.append("picture:\(id)")
+        return .ok(shownPictures[id].map { Picture(mime: "image/png", bytes: $0) })
+    }
     var undoRefused = false
     func cancelReminder(id: String) async -> Outcome<Void> {
         calls.append("cancelReminder:\(id)")
@@ -436,6 +447,19 @@ final class FakePhone: PhoneApi {
         guard let sig = signer.sign(payload: "memory.retract") else { return .failed(.NotSigned(detail: "Nothing was sent.", linkCode: nil)) }
         signed.append(sig)
         return undoRefused ? .failed(.Refused(detail: "gone", linkCode: nil)) : .ok(())
+    }
+    func editMemory(id: String, content: String, signer: Signer) async -> Outcome<Void> {
+        calls.append("editMemory:\(id):\(content)")
+        guard let sig = signer.sign(payload: "memory.edit") else { return .failed(.NotSigned(detail: "Nothing was sent.", linkCode: nil)) }
+        signed.append(sig)
+        return .ok(())
+    }
+    func forgetMemory(id: String, confirm: Bool, signer: Signer) async -> Outcome<MemoryForget> {
+        calls.append("forgetMemory:\(id):\(confirm)")
+        guard let sig = signer.sign(payload: "memory.forget") else { return .failed(.NotSigned(detail: "Nothing was sent.", linkCode: nil)) }
+        signed.append(sig)
+        return .ok(MemoryForget(confirmed: confirm, willDelete: ["Keep morning briefs short, with decisions first.", "Where FERB learned it"],
+                                keeps: "the chat it came from"))
     }
     var requests: [String: RequestPage] = [:]
     func request(taskId: String, trail: Bool) async -> Outcome<RequestPage> {

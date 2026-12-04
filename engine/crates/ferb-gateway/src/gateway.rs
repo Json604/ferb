@@ -5757,6 +5757,14 @@ impl Gateway {
                 .unwrap_or_default(),
         )
         .to_string();
+        // GATE-642: the task's own words on what a good typed answer covers; shown under the question, never routed,
+        // never part of the question's key
+        let hint = args
+            .get("hint")
+            .filter(|v| ferb_py::value::truthy(v))
+            .map(ferb_py::value::py_str)
+            .map(|h| confirm::from_task(&py_split_join(&printable(&h))))
+            .filter(|h| options.is_empty() && retry.is_empty() && !h.is_empty());
         let mut key = ferb_py::json::dumps_utf8(&json!({"question": question, "options": options}));
         let worker_options = options.clone();
         let reused = if retry.is_empty() {
@@ -5833,6 +5841,9 @@ impl Gateway {
                 .collect();
         }
         let mut args_in = obj(json!({"question": question, "options": options}));
+        if let Some(h) = &hint {
+            args_in.insert("hint".into(), Value::String(h.clone()));
+        }
         if !retry.is_empty() {
             args_in.insert("retry_action".into(), Value::String(retry.clone()));
         }
@@ -5930,6 +5941,9 @@ impl Gateway {
                 lock(&self.inner)
                     .shown
                     .onto_question(&grant.task_id, &rec.request_id, &ap.id);
+            if let Some(h) = &hint {
+                ap.check.insert("hint".into(), Value::String(h.clone()));
+            }
             if !retry.is_empty() {
                 ap.detail = self.built(&retry_detail(&attempts), false);
                 ap.why = if ferb_py::value::strip(&asked).is_empty() {

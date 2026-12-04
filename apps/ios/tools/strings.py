@@ -134,6 +134,30 @@ NEW = {
     "pick_files": "Files",
     # the notifications sheet's Continue while iOS asks (the redesign's phonemore.sheet.notifications, APP-1192)
     "sheet_asking_ios": "Asking iOS",
+    # memory on the phone (the redesign's re.phone.memory, APP-1192, IC-G35, IC-G36): the lab's words; the "From what
+    # you said …" line says the day the Mac gives (`UsedMemory.keptAt`), nothing when it gives none
+    "kept_next_time": "Kept for next time",
+    "kept_words": "Kept: %@",
+    "because_you_said": "Because you said ",
+    "memory_change": "Change",
+    "memory_title": "What FERB keeps",
+    "memory_from_on": "From what you said on %@.",
+    "memory_from_today": "From what you said today.",
+    "memory_from_yesterday": "From what you said yesterday.",
+    "memory_save": "Save",
+    "memory_save_asks": "Save asks for %@.",
+    "memory_forget_this": "Forget this",
+    "memory_forget_title": "Forget this?",
+    "memory_deletes": "FERB deletes:",
+    "memory_forget_keeps": "Your message stays in the chat. FERB won’t learn this again.",
+    "memory_forget": "Forget",
+    "memory_keep_it": "Keep it",
+    "memory_forget_asks": "Forget asks for %@.",
+    # what he gave in his sent message (the redesign's re.given.phone and re.phone.given, APP-1192, IC-G2, IC-G3): a
+    # long paste's line count, a pasted address whose page FERB couldn't read
+    "given_pasted_lines": "Pasted text · %lld lines",
+    "given_pasted_line": "Pasted text · 1 line",
+    "given_link_unread": "Couldn’t read the page",
 }
 
 def unescape(text):

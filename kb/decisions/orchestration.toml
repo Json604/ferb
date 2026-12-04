@@ -3623,6 +3623,17 @@ why = "The lab shows a change made while a request runs inside the slip it chang
 paths = ["engine/crates/ferb-supervisor/src/flow/control.rs"]
 evidence = "ferb-supervisor tests/carry_on.rs."
 
+[ORCH-824]
+title = "A shown picture's path and web address are text and cross the shared relay; its bytes never do"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "no thats good"
+words_source = "Owner 2026-12-05 to the lead agent's question whether a shown picture's path or address should also be kept off the shared relay; relayed to e2 by the lead."
+rule = "Beside ORCH-807, which stays as it is. When FERB shows a picture on a question or in a reply, the picture's file path and web address travel as text with it, like the question's other text, on the shared relay too. The picture's bytes never cross the shared relay (ORCH-807)."
+why = "The lead told him: when FERB shows a picture on a question, the picture's file path or web address travels as text with the question, on the shared relay too; that is text, not the picture."
+paths = ["engine/crates/ferb-gateway/src/shown.rs", "engine/crates/ferb-link/src/role.rs"]
+
 [ORCH-825]
 title = "A result card FERB can take back whole carries `undo {id, state}`; never a send, payment or booking"
 by = "agent"

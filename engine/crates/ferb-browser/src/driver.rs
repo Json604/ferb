@@ -226,6 +226,9 @@ pub struct SecretAsk {
     pub remember: Option<String>,
     pub field: Option<String>,
     pub kind: Option<String>,
+    /// GATE-642: how many split-code boxes the call named (`split_elements`), each checked to be a textbox of one
+    /// tab, frame and snapshot; none for one field.
+    pub boxes: Option<usize>,
 }
 
 /// Which profiles a driver takes.
@@ -2620,6 +2623,7 @@ impl Driver {
         let ask = SecretAsk {
             field: Some(info.label.clone()).filter(|l| !l.is_empty()),
             kind: info.field_kind.clone().filter(|k| !k.is_empty()),
+            boxes: locals.as_ref().map(Vec::len),
             ..ask
         };
         let asked = match ctx {

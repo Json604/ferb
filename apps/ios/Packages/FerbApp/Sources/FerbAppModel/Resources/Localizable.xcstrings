@@ -287,6 +287,17 @@
         }
       }
     },
+    "because_you_said": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Because you said "
+          }
+        }
+      }
+    },
     "bio_face": {
       "extractionState": "manual",
       "localizations": {
@@ -1740,6 +1751,17 @@
         }
       }
     },
+    "given_link_unread": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t read the page"
+          }
+        }
+      }
+    },
     "given_pages": {
       "extractionState": "manual",
       "localizations": {
@@ -1782,6 +1804,28 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "given_pasted_line": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasted text · 1 line"
+          }
+        }
+      }
+    },
+    "given_pasted_lines": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasted text · %lld lines"
           }
         }
       }
@@ -2090,6 +2134,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Keep your Mac working while you're away?"
+          }
+        }
+      }
+    },
+    "kept_next_time": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kept for next time"
+          }
+        }
+      }
+    },
+    "kept_words": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kept: %@"
           }
         }
       }
@@ -2640,6 +2706,160 @@
           "stringUnit": {
             "state": "translated",
             "value": "FERB runs on your Mac"
+          }
+        }
+      }
+    },
+    "memory_change": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change"
+          }
+        }
+      }
+    },
+    "memory_deletes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FERB deletes:"
+          }
+        }
+      }
+    },
+    "memory_forget": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forget"
+          }
+        }
+      }
+    },
+    "memory_forget_asks": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forget asks for %@."
+          }
+        }
+      }
+    },
+    "memory_forget_keeps": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your message stays in the chat. FERB won’t learn this again."
+          }
+        }
+      }
+    },
+    "memory_forget_this": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forget this"
+          }
+        }
+      }
+    },
+    "memory_forget_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forget this?"
+          }
+        }
+      }
+    },
+    "memory_from_on": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From what you said on %@."
+          }
+        }
+      }
+    },
+    "memory_from_today": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From what you said today."
+          }
+        }
+      }
+    },
+    "memory_from_yesterday": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From what you said yesterday."
+          }
+        }
+      }
+    },
+    "memory_keep_it": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep it"
+          }
+        }
+      }
+    },
+    "memory_save": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        }
+      }
+    },
+    "memory_save_asks": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save asks for %@."
+          }
+        }
+      }
+    },
+    "memory_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What FERB keeps"
           }
         }
       }

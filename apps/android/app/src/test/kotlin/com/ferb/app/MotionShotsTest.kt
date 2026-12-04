@@ -91,9 +91,9 @@ class MotionShotsTest {
         }
     }
 
-    private fun settleAndCompare(golden: String) {
+    private fun settleAndCompare(golden: String, frames: Int = 90) {
         compose.mainClock.autoAdvance = false
-        repeat(90) {
+        repeat(frames) {
             Snapshot.sendApplyNotifications()
             compose.mainClock.advanceTimeByFrame()
         }
@@ -123,7 +123,9 @@ class MotionShotsTest {
         compose.setContent { Frame(labMoment(12.5), base.copy(work = work), tab, null) }
         compose.mainClock.autoAdvance = false
         tab = PhoneTab.TASKS
-        settleAndCompare("tasks.png")
+        // The running row's shimmer (1.8 s) and spinner (0.9 s) never stop: 225 frames of 16 ms are 3.6 s, two whole
+        // sweeps, so the band and the arc stand where the still picture has them.
+        settleAndCompare("tasks.png", frames = 225)
     }
 
     private companion object {

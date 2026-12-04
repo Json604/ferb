@@ -210,6 +210,7 @@ fn entry(id: &str, pos: i64, kind: &str, request: &str, task: &str, body: Value)
 /// A running task the chat follows shows its live line in code's words and its checklist's count, frame by frame, as
 /// the chat draws them (engine/fixtures/progress-lines); a task the chat doesn't hold has neither.
 // decision: PHN-872, APP-1159
+// decision: PHN-884
 #[test]
 fn a_running_task_shows_its_count_and_live_line_as_the_chat_does() {
     let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -278,14 +279,28 @@ fn a_running_task_shows_its_count_and_live_line_as_the_chat_does() {
             let other = &a.running[1];
             assert!(other.line.is_none() && other.done.is_none() && other.sites.is_empty());
         }
-        // PHN-873: the sites it reaches come live (`task.site`, ORCH-809), each once, in the order said
-        for host in ["desks.example", "shop.example", "desks.example"] {
-            live.frame(
-                Some(request),
+        // PHN-873, PHN-884: the sites it reaches come live (`task.site`, ORCH-809), each once, in the order said, as
+        // the Mac's watch sends them: from the bus, with no request id (chat_log.rs `feed`); a restart of the watch
+        // keeps them, another task's go to it
+        for (n, host) in ["desks.example", "shop.example", "desks.example"]
+            .iter()
+            .enumerate()
+        {
+            let said = live.frame(
+                None,
                 &json!({"type": "event", "topic": "task.site",
                         "data": {"task_id": task, "host": host, "step": "s1", "part": null}}),
             );
+            assert_eq!(said, n < 2, "a site already said changes nothing");
+            if n == 0 {
+                live.reset();
+            }
         }
+        live.frame(
+            None,
+            &json!({"type": "event", "topic": "task.site",
+                    "data": {"task_id": "another-task", "host": "elsewhere.example"}}),
+        );
         let t = set.transcript(0);
         let views = live.view(&t);
         let want = vec!["desks.example".to_string(), "shop.example".to_string()];
@@ -692,4 +707,98 @@ fn his_message_says_what_each_thing_he_gave_is() {
         .map(|g| g.kind.clone())
         .collect();
     assert_eq!(kinds, ["file", "file", "file"]);
+}
+
+/// What only the worker can say comes as cards marked its own (ORCH-822): a booking, a call, a refund, its pick, a
+/// list, a calendar event it made, a file's caption; each is drawn under the words, and one with nothing to show is
+/// not drawn.
+// decision: PHN-885
+#[test]
+fn the_worker_s_own_things_are_cards_marked_its_word() {
+    let cards: Vec<ResultCard> = [
+        json!({"type": "booking", "by": "worker", "place": "Lantern Kitchen", "when": "2026-12-11T19:30:00+00:00",
+               "detail": "table for four", "foot": "Under Sam", "address": "4 Mill Lane", "part": "p1"}),
+        json!({"type": "event", "kind": "calendar", "by": "worker", "what": "Dentist",
+               "when": "2026-12-09T09:00:00+00:00", "end": "2026-12-09T09:30:00+00:00", "calendar": "Home"}),
+        json!({"type": "call", "by": "worker", "recipient": "Lantern Kitchen", "outcome": "Booked for Friday",
+               "said": "They hold tables for 15 minutes"}),
+        json!({"type": "send", "kind": "call", "recipient": "Ana", "outcome": "Left a message"}),
+        json!({"type": "refund", "by": "worker", "merchant": "Desk Co", "amount": "£84.00",
+               "detail": "To your card in 3 to 5 days", "reason": "Arrived scratched"}),
+        json!({"type": "comparison", "by": "worker", "title": "Desks", "pick": "Arc Desk", "reason": "Quietest"}),
+        json!({"type": "list", "by": "worker", "title": "To pack", "items": ["Charger", " ", "Passport"]}),
+        json!({"type": "file", "path": "/Users/sam/Pictures/menu.jpg", "title": "Autumn menu",
+               "detail": "Squash and pears"}),
+        // nothing to show: not drawn
+        json!({"type": "list", "by": "worker", "items": []}),
+        json!({"type": "comparison", "by": "worker", "title": "Desks"}),
+        json!({"type": "refund", "by": "worker", "reason": "x"}),
+    ]
+    .iter()
+    .filter_map(ResultCard::read)
+    .collect();
+    let kinds: Vec<_> = cards.iter().map(|c| c.kind_of.as_str()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "booking",
+            "event",
+            "call",
+            "send",
+            "refund",
+            "comparison",
+            "list",
+            "file"
+        ]
+    );
+    let booking = &cards[0];
+    assert_eq!(
+        (
+            booking.by.as_deref(),
+            booking.place.as_deref(),
+            booking.foot.as_deref(),
+            booking.part.as_deref()
+        ),
+        (
+            Some("worker"),
+            Some("Lantern Kitchen"),
+            Some("Under Sam"),
+            Some("p1")
+        )
+    );
+    assert_eq!(
+        (cards[1].end_time.as_deref(), cards[1].calendar.as_deref()),
+        (Some("2026-12-09T09:30:00+00:00"), Some("Home"))
+    );
+    assert_eq!(cards[3].outcome.as_deref(), Some("Left a message"));
+    assert!(cards[3].by.is_none(), "FERB's own send card is its record");
+    assert_eq!(cards[5].pick.as_deref(), Some("Arc Desk"));
+    assert_eq!(cards[6].list_items, ["Charger", "Passport"]);
+    assert_eq!(cards[7].detail.as_deref(), Some("Squash and pears"));
+    let a = ferb_mobile::fold::AnswerView {
+        text: "Booked, and here is what I found.".into(),
+        display_text: None,
+        status: None,
+        verified: true,
+        artifacts: Vec::new(),
+        note: None,
+        lines: None,
+        cards: Some(cards),
+        runtime_switch: None,
+        fix: None,
+    };
+    let shown = ferb_mobile::shown::answer(&a, false, &[]);
+    let below: Vec<_> = shown.below.iter().map(|c| c.kind_of.as_str()).collect();
+    assert_eq!(
+        below,
+        [
+            "booking",
+            "event",
+            "call",
+            "send",
+            "refund",
+            "comparison",
+            "list"
+        ]
+    );
 }

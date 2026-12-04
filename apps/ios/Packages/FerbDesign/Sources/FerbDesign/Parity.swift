@@ -315,7 +315,8 @@ public enum ResultShown: Equatable, Sendable {
     case reminder(timer: Bool, title: String, words: String?, due: String?, repeats: Bool, countdown: CountdownShown?, at: Date? = nil)
     case event(meta: String, symbol: String, what: String, day: String?, time: String?, repeats: Bool, rule: String?, changes: [String], countdown: CountdownShown?, at: Date? = nil)
     case note(meta: String, text: String, forgotten: Bool)
-    case payment(title: String, site: String?, savedCard: String?, amount: String?)
+    /// `receipt`: the page it paid on (e3 §9a `url`), opened by the lab's Receipt verb.
+    case payment(title: String, site: String?, savedCard: String?, amount: String?, receipt: String? = nil)
     case send(initials: String, title: String, verb: String, symbol: String, account: String?)
     case schedules(meta: String, rows: [ScheduleShown])
     /// A saved secret the owner asked to see (kb GATE-634): its name, where it is kept, and for a login its place.
@@ -330,6 +331,7 @@ public struct ResultCardView: View {
     @Environment(\.onFerb) private var onFerb
     @Environment(\.inSlip) private var inSlip
     @Environment(\.ferbSurface) private var surface
+    @Environment(\.openURL) private var openURL
     private var ink: CardInk { CardInk(onFerb) }
     public init(_ card: ResultShown) { self.card = card }
 
@@ -408,7 +410,7 @@ public struct ResultCardView: View {
                 Text(m).phone(.caption, ink.secondary)
                 Text(text).phone(.strong, forgotten ? ink.secondary : ink.primary).strikethrough(forgotten, color: ink.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-            case let .payment(title, site, savedCard, amount):
+            case let .payment(title, site, savedCard, amount, receipt):
                 HStack(alignment: .firstTextBaseline) {
                     Text(amount ?? "Amount not read").font(.system(size: amount == nil ? 17 : 34, weight: .semibold, design: .rounded))
                         .monospacedDigit().foregroundStyle(amount == nil ? ink.secondary : ink.primary).lineLimit(1).minimumScaleFactor(0.6)
@@ -424,6 +426,10 @@ public struct ResultCardView: View {
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(tile, in: PhoneRadius.shape(PhoneRadius.chip))
+                // the lab's ReceiptThing verb: the page it paid on, only when the Mac named one
+                if let receipt, let url = URL(string: receipt) {
+                    HStack { VerbPill("Receipt", look: .main) { openURL(url) }; Spacer(minLength: 0) }
+                }
             case let .send(initials, title, verb, symbol, account):
                 HStack(alignment: .top, spacing: 12) {
                     Text(initials).phone(.label, ink.primary).frame(width: 44, height: 44).background(ink.fill, in: Circle())

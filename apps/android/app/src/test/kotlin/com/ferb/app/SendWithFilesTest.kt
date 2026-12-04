@@ -101,7 +101,8 @@ class SendWithFilesTest {
 
     private fun pickTwo(vm: FerbViewModel) {
         vm.sendFiles(listOf("content://picker/IMG_1.jpg", "content://picker/IMG_2.jpg"), forChat = true)
-        until("both in the box") { vm.outgoing.chips.value.size == 2 }
+        // each shows as an arriving tile while it is copied in (AC-G4), then as the file
+        until("both in the box") { vm.outgoing.chips.value.size == 2 && vm.outgoing.chips.value.all { it.arriving == null } }
     }
 
     private val uploads get() = phone.calls.filter { it.startsWith("upload") }

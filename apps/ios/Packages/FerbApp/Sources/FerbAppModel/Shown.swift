@@ -29,6 +29,54 @@ public struct AnswerUi: Equatable, Sendable {
     /// Each card's Undo, in the order of `above` and `below` (nil: that card has none), e3 §9f.
     public var aboveUndo: [UndoTarget?] = []
     public var belowUndo: [UndoTarget?] = []
+    /// What FERB had in hand from his own words for this answer (e3 §9a `used_memory`, the redesign's re.phone.memory
+    /// "Used"): one "Because you said" capsule each, with Change. Only his own words (`origin == owner_stated`).
+    public var used: [UsedShown] = []
+    /// A link card's exact page by its site, so a site opens the page FERB read (e3 §9a `url`), not only the site.
+    public var pageOf: [String: String] = [:]
+    /// The pictures FERB shows with its words (e3 §10c `AnswerShown.pictures`), in order: their bytes come from the Mac
+    /// by id (`picture(id)`) while it still holds them.
+    public var pictures: [PictureShown] = []
+}
+
+/// One picture FERB shows (e3 §10c): its id for the bytes, what to call it, and whether it is a picture of a window on
+/// the Mac (kept out of screenshots on this phone).
+public struct PictureShown: Equatable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    public let window: Bool
+    public init(id: String, name: String, window: Bool) { self.id = id; self.name = name; self.window = window }
+}
+
+/// A memory FERB used, in his own words (e3 §9a `UsedMemory`): what the "Because you said" capsule and the "What FERB
+/// keeps" sheet show; `keptAt` when it was kept ("From what you said on Thursday.").
+public struct UsedShown: Equatable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let words: String
+    public let keptAt: Date?
+    public init(id: String, words: String, keptAt: Date?) { self.id = id; self.words = words; self.keptAt = keptAt }
+}
+
+/// The words FERB kept from his own message (e3 §9a: a note card's `kept`, marked at its first place in his words; the
+/// redesign's re.phone.memory "Marked"): the capsule under his bubble says "Kept for next time", or "Kept: …" when FERB
+/// keeps it in its own words, with Undo (the note's `retractMemory`). No mark when the words aren't found in his message.
+public struct KeptMark: Equatable, Sendable {
+    public let words: String
+    public let note: String?
+    public let undo: UndoTarget
+
+    public init(words: String, note: String?, undo: UndoTarget) { self.words = words; self.note = note; self.undo = undo }
+
+    /// The first note card among `cards` whose kept words are in `message`.
+    public static func of(_ cards: [ResultCard], message: String) -> KeptMark? {
+        for c in cards where c.kindOf == "note" && c.state != "forgotten" {
+            guard let kept = c.kept?.trimmingCharacters(in: .whitespacesAndNewlines), !kept.isEmpty,
+                  message.range(of: kept) != nil, let undo = UndoTarget.of(c) else { continue }
+            let text = (c.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return KeptMark(words: kept, note: text.isEmpty || text == kept ? nil : text, undo: undo)
+        }
+        return nil
+    }
 }
 
 /// What Undo on a result calls on the Mac (e3 §9f): a reminder or timer is cancelled plainly; a schedule and a kept
@@ -292,13 +340,37 @@ public enum Present {
                 above: s.above.compactMap { shown($0, words: nil) }, below: s.below.compactMap { shown($0, words: nil) },
                 pages: s.pages.map(page),
                 files: s.files.map { f in
-                    CardLine(title: ChatModel.fileName(f.path), detail: ChatModel.folderOf(f.path), file: true,
+                    CardLine(title: ChatModel.fileName(f.path), detail: fileDetail(f.path, a.cards ?? []), file: true,
                              taskId: f.index != nil ? taskId : nil, index: f.index.map(Int.init))
                 },
                 statusWords: s.statusWords, gaps: gaps,
                 aboveUndo: s.above.compactMap { c in shown(c, words: nil).map { _ in UndoTarget.of(c) } },
-                belowUndo: s.below.compactMap { c in shown(c, words: nil).map { _ in UndoTarget.of(c) } })
+                belowUndo: s.below.compactMap { c in shown(c, words: nil).map { _ in UndoTarget.of(c) } },
+                used: s.below.filter { $0.kindOf == "used_memory" }.flatMap(\.items)
+                    .filter { $0.origin == "owner_stated" && !$0.words.isBlank }
+                    .map { UsedShown(id: $0.id, words: $0.words, keptAt: time($0.keptAt)) },
+                pageOf: Dictionary((a.cards ?? []).filter { $0.kindOf == "link" }.compactMap { c in
+                    c.host.flatMap { h in c.url.flatMap { u in webPage(u).map { _ in (h, u) } } }
+                }, uniquingKeysWith: { first, _ in first }),
+                pictures: s.pictures.compactMap { c in
+                    c.id.flatMap { $0.isEmpty ? nil : PictureShown(id: $0, name: c.caption ?? c.name ?? "", window: c.source == "window") }
+                })
         }
+    }
+
+    /// A file's second line from its card (e3 §9a): where it is on the Mac in the Mac's words, its size and where it came
+    /// from ("48 KB · Documents › Lease · From backup.example"); without a card, its folder's name as before.
+    static func fileDetail(_ path: String, _ cards: [ResultCard]) -> String? {
+        guard let c = cards.first(where: { $0.kindOf == "file" && $0.path == path }) else { return ChatModel.folderOf(path) }
+        let size = c.size.flatMap { $0 > 0 ? ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) : nil }
+        let parts = [size, c.folder ?? ChatModel.folderOf(path), c.source.map { "From " + $0 }].compactMap { $0 }.filter { !$0.isBlank }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// An http(s) page the phone may open; nil for anything else.
+    public static func webPage(_ url: String) -> URL? {
+        guard let u = URL(string: url), let scheme = u.scheme?.lowercased(), scheme == "https" || scheme == "http", u.host != nil else { return nil }
+        return u
     }
 
     /// A notice's cards as FERB.app lays them out.
@@ -411,7 +483,8 @@ public enum Present {
             let meta = ["proposed": "Saved in my words · waits for your Keep", "corrected": "Remembered · corrected", "forgotten": "Forgotten"][c.state ?? ""] ?? "Remembered"
             return .note(meta: meta, text: c.text ?? "", forgotten: c.state == "forgotten")
         case "payment":
-            return .payment(title: c.merchant ?? c.site ?? "Payment", site: c.site == c.merchant ? nil : c.site, savedCard: c.savedCard, amount: c.amount)
+            return .payment(title: c.merchant ?? c.site ?? "Payment", site: c.site == c.merchant ? nil : c.site, savedCard: c.savedCard, amount: c.amount,
+                            receipt: c.url.flatMap(webPage)?.absoluteString)
         case "send":
             let place = c.app ?? c.site ?? ""
             let verb = ["call": "Called", "mailbox_send": "Emailed", "post": "Posted", "reply": "Replied"][c.kind ?? ""] ?? "Sent"

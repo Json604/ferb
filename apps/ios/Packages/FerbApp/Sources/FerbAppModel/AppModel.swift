@@ -41,6 +41,9 @@ public enum AppSheet: Equatable, Sendable {
     case sites(row: String)
     /// "How it went" (re.phone.request, e3 §9b): each site FERB used for this request, what it took there, the one chosen.
     case trail(taskId: String)
+    /// A memory FERB used, as the redesign's "What FERB keeps" sheet: Save his changed words, or Forget this, which asks
+    /// first with what goes (re.phone.memory "Changing it", "Forget asks first"; e3 §9f).
+    case memory(UsedShown)
     /// The words before the owner's first use of speaking to FERB, for this phone's kind of recognition (PHN-604).
     case voice(SpeechKind)
     /// The Mac asks for this phone's exact location once, for a task (GATE-613); the owner says yes or no here.
@@ -2416,6 +2419,58 @@ public final class AppModel {
         }
     }
 
+    /// The memory sheet's state: what Forget would delete (after the Mac said so; nil: the sheet shows the words), the
+    /// memories forgotten here (their capsule goes) and the words he saved in place of FERB's (the capsule says them).
+    public private(set) var forgetting: MemoryForget?
+    public private(set) var memoriesForgotten: Set<String> = []
+    public private(set) var memoryWords: [String: String] = [:]
+
+    public func showMemory(_ m: UsedShown) {
+        forgetting = nil
+        show(.memory(m))
+    }
+
+    /// Save on the memory sheet: his words in place of the memory (`memory.edit`, sensitive: Face ID first).
+    @discardableResult
+    public func saveMemory(_ id: String, _ words: String) -> Task<Void, Never> {
+        busy("memory-save", tap: true) { [self] in
+            let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, let signer = await freshSigner(.yes) else { return }
+            switch await unlocker.run({ await api.editMemory(id: id, content: text, signer: signer) }) {
+            case .ok:
+                memoryWords[id] = text
+                if case .memory? = sheet { show(nil) }
+            case .failed(let e):
+                if case .NotSigned = e {} else { failed(e) }
+            }
+        }
+    }
+
+    /// Forget this, then Forget: the first press asks the Mac what would go (nothing is deleted), the second deletes it
+    /// for good (`memory.forget`, sensitive: each signed).
+    @discardableResult
+    public func forgetMemory(_ id: String) -> Task<Void, Never> {
+        busy("memory-forget", tap: true) { [self] in
+            let confirm = forgetting != nil
+            guard let signer = await freshSigner(.yes) else { return }
+            switch await unlocker.run({ await api.forgetMemory(id: id, confirm: confirm, signer: signer) }) {
+            case .ok(let f):
+                if confirm {
+                    memoriesForgotten.insert(id)
+                    forgetting = nil
+                    if case .memory? = sheet { show(nil) }
+                } else {
+                    forgetting = f
+                }
+            case .failed(let e):
+                if case .NotSigned = e {} else { failed(e) }
+            }
+        }
+    }
+
+    /// Keep it, on the forget page: back to the memory's words.
+    public func keepMemory() { forgetting = nil }
+
     /// "Let FERB work again" on the Mac tab's stopped row (APP-1165): FERB's stop is lifted only on his own press, signed
     /// with this phone's Face ID / Touch ID (`stop.lift` is sensitive, PHN-112).
     @discardableResult
@@ -2550,6 +2605,60 @@ public final class AppModel {
                 }
             case .failed:
                 givenAsked.subtract(new)
+            }
+        }
+    }
+
+    // MARK: A pasted address's page, the pictures FERB shows (e3 §10c, §10e)
+
+    /// A pasted address's page by its address, once read (`given.link`); an address whose ask failed (locked, offline)
+    /// is asked again the next time it is drawn.
+    public private(set) var linkPages: [String: LinkPage] = [:]
+    @ObservationIgnored private var linkAsked = Set<String>()
+    /// The addresses being asked now: their tiles show the grey square and bar.
+    private var linkReading = Set<String>()
+    public func linkAsking(_ url: String) -> Bool { linkReading.contains(url) }
+
+    /// Asks the Mac for these addresses' pages (when a message with them is drawn): each once while the app runs.
+    @discardableResult
+    public func askLinkPages(_ urls: [String]) -> Task<Void, Never>? {
+        let new = urls.filter { linkAsked.insert($0).inserted }
+        guard !new.isEmpty else { return nil }
+        linkReading.formUnion(new)
+        return Task { @MainActor [self] in
+            for url in new {
+                defer { linkReading.remove(url) }
+                switch await api.linkPage(url: url) {
+                case .ok(let page): linkPages[url] = page
+                case .failed: linkAsked.remove(url)
+                }
+            }
+        }
+    }
+
+    /// The pictures FERB shows in its answers, by id, newest kept; an id the Mac no longer holds, or that can't come on
+    /// this path, is simply not drawn.
+    public private(set) var answerPictures: [String: Data] = [:]
+    @ObservationIgnored private var pictureAsked = Set<String>()
+    @ObservationIgnored private var pictureOrder: [String] = []
+
+    /// Asks the Mac for these pictures' bytes (when an answer with them is drawn): each id once; one not answered
+    /// (locked, offline, the shared relay) is asked again the next time it is drawn.
+    @discardableResult
+    public func askPictures(_ ids: [String]) -> Task<Void, Never>? {
+        let new = ids.filter { pictureAsked.insert($0).inserted }
+        guard !new.isEmpty else { return nil }
+        return Task { @MainActor [self] in
+            for id in new {
+                switch await api.picture(id: id) {
+                case .ok(let p?):
+                    answerPictures[id] = p.bytes
+                    pictureOrder.removeAll { $0 == id }
+                    pictureOrder.append(id)
+                    while pictureOrder.count > Self.givenPicturesKept { answerPictures[pictureOrder.removeFirst()] = nil }
+                case .ok(nil): break
+                case .failed: pictureAsked.remove(id)
+                }
             }
         }
     }
