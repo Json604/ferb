@@ -3519,3 +3519,14 @@ why = "The lab's History shows another day as what each request came to (NC-G16)
 rejected = ["A new tasks.days method with each day's names and sites: the view reads them from the day's rows; no new method to class for the phones."]
 paths = ["engine/crates/ferb-supervisor/src/flow/chat_rpc.rs", "engine/crates/ferb-store/src/task_results.rs"]
 evidence = "ferb-supervisor tests/request_trail.rs one_day_of_history_is_the_requests_whose_chat_began_that_day."
+
+[ORCH-814]
+title = "A result says which memories the request had in hand: one used_memory card from FERB's records"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192. A task's result cards may hold one `used_memory` card: `items` [{id, words, origin, kept_at}], the memories FERB's code showed the task's runs because they matched (the tree's context.exposure spans whose reference names an item), then the ones a worker opened by id (memory.read); each still active and current, each once, at most 5, words redacted. Read at the task's end; nothing new is stored. A reply without a task has none."
+why = "The lab shows the memory an answer used, to change or forget in place (RQ-G25, WN-G3). FERB already records what each run was shown."
+rejected = ["Writing task_memory_refs again: cleanup empties that table whole (ferb-store cleanup.rs EMPTIED); the spans and the stored cards hold the fact.", "Asking the worker which memory it used: a model's word, and a new field in what it receives."]
+paths = ["engine/crates/ferb-supervisor/src/flow/card_facts.rs", "engine/crates/ferb-supervisor/src/flow/entries.rs"]
+evidence = "ferb-supervisor tests/request_trail.rs the_memories_a_request_had_in_hand_are_the_ones_ferb_showed_it_and_the_ones_it_opened."

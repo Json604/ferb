@@ -14,6 +14,10 @@ use super::Inner;
 
 /// How many of a folder's moved files a `moves` card names.
 const NAMES: usize = 3;
+/// The reference of a memory FERB's code showed a run because it matched (ferb-daemon `candidates.rs`), before its id.
+pub const MATCHED: &str = "memory.read item_id=";
+/// The most memories a `used_memory` card lists.
+pub const USED_MOST: usize = 5;
 
 /// What a file is, from its name: the rule `phone.things` uses (ferb-daemon `phone/find.rs thing_kind`).
 pub fn file_kind(name: &str, dir: bool) -> &'static str {
@@ -162,6 +166,63 @@ fn download_hosts(db: &Db, tree_id: &str) -> Vec<(String, String)> {
     }
 }
 
+/// decision: ORCH-814 — the memories a request had in hand: the ones FERB's code showed its workers because they
+/// matched (each a `context.exposure` span of the tree whose `reference` names the item), then the ones a worker
+/// opened itself (a finished `memory.read` call); each still kept and current; at most [`USED_MOST`]. Rows: (id, the
+/// memory's words, its origin, when it was kept).
+pub fn used_memory(db: &Db, tree_id: &str) -> Vec<(String, String, String, String)> {
+    let mut ids: Vec<String> = Vec::new();
+    let (where_, args) = ferb_orchestrator::cards::tree_args(tree_id);
+    if let Ok(mut stmt) = db.conn().prepare(&format!(
+        "SELECT json_extract(input_json, '$.reference') FROM spans WHERE kind = 'context.exposure' AND {where_} \
+         AND json_valid(input_json) ORDER BY started_at, rowid"
+    )) {
+        if let Ok(rows) = stmt.query_map(rusqlite::params_from_iter(args.iter()), |r| {
+            r.get::<_, Option<String>>(0)
+        }) {
+            ids.extend(
+                rows.flatten()
+                    .flatten()
+                    .filter_map(|r| r.strip_prefix(MATCHED).map(str::to_string)),
+            );
+        }
+    }
+    for r in ferb_orchestrator::cards::recorded(db, tree_id).unwrap_or_default() {
+        if r.tool() == "memory.read" && r.error.is_none() {
+            if let Some(id) = r
+                .input
+                .get("args")
+                .and_then(|a| a.get("item_id"))
+                .and_then(Value::as_str)
+            {
+                ids.push(id.to_string());
+            }
+        }
+    }
+    let mut out: Vec<(String, String, String, String)> = Vec::new();
+    for id in ids {
+        if out.len() == USED_MOST || id.is_empty() || out.iter().any(|(have, ..)| *have == id) {
+            continue;
+        }
+        let row = db.conn().query_row(
+            "SELECT content, origin, observed_at FROM memory_items WHERE id = ?1 AND status = 'active' \
+             AND valid_to IS NULL",
+            [&id],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            },
+        );
+        if let Ok((words, origin, kept_at)) = row {
+            out.push((id, words, origin, kept_at));
+        }
+    }
+    out
+}
+
 impl Inner {
     /// decision: ORCH-812 — a result's cards with the facts FERB holds about them: a `file` card's `kind`, `size`,
     /// `folder` and `from`; a `payment` card's `url` (the page the approved payment went through on); and one `moves`
@@ -172,9 +233,13 @@ impl Inner {
         cards: Vec<Value>,
         visits: &[Visit],
     ) -> Vec<Value> {
-        let (from, moves) = {
+        let (from, moves, used) = {
             let db = self.db();
-            (download_hosts(&db, tree_id), moved(&db, tree_id))
+            (
+                download_hosts(&db, tree_id),
+                moved(&db, tree_id),
+                used_memory(&db, tree_id),
+            )
         };
         let home = self.deps.home.clone();
         let mut out: Vec<Value> = cards
@@ -205,6 +270,16 @@ impl Inner {
             .collect();
         if let Some(card) = moves_card(&moves) {
             out.push(self.redact(&card));
+        }
+        if !used.is_empty() {
+            // decision: ORCH-814 — what FERB had in hand from memory for this request, as one card
+            let items: Vec<Value> = used
+                .iter()
+                .map(|(id, words, origin, kept_at)| {
+                    json!({"id": id, "words": self.redact_text(words), "origin": origin, "kept_at": kept_at})
+                })
+                .collect();
+            out.push(json!({"type": "used_memory", "items": items}));
         }
         out
     }
