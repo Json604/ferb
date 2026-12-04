@@ -424,6 +424,8 @@ data class UiState(
     val removedNote: Note? = null,
     /** What the open sheet's own action came to, said in the sheet where it happened (the redesign, APP-1192), or null. */
     val said: SheetSaid? = null,
+    /** The lock page's prompt was closed without unlocking: its line says so (the redesign's phone.unlock, APP-1192). */
+    val unlockCancelled: Boolean = false,
 ) {
     /** The pairing's error is the Mac's refusal of this phone's account (kb PHN-828): another account fixes it (PHN-842). */
     val pairAccountRefused: Boolean get() = pairErrorCode in FerbViewModel.ACCOUNT_REFUSALS
@@ -1246,7 +1248,7 @@ class FerbViewModel(
             val signer = p.signer(KeyKind.LOCK)
             val sig = withContext(io) { runCatching { signer.sign(payload) }.getOrNull() }
             AppLog.i("prompt result ${if (sig != null) "passed" else "cancelled"} after ${now() - shown} ms")
-            if (sig == null) return@busy
+            if (sig == null) { _ui.update { it.copy(unlockCancelled = true) }; return@busy }
             openApp()
             AppLog.i("local unlock done; the statement waits for the link")
             statement = UnlockStatement(payload, sig, steady())
@@ -1260,6 +1262,8 @@ class FerbViewModel(
             openApp()
             api.unlocked()
             AppLog.i("local unlock done")
+        } else {
+            _ui.update { it.copy(unlockCancelled = true) }
         }
     }
 
@@ -1271,7 +1275,7 @@ class FerbViewModel(
         opened()
         statementExpired = false
         macInfoDue = unasked
-        _ui.update { it.copy(macNeed = null, needsMacUnlock = false) }
+        _ui.update { it.copy(macNeed = null, needsMacUnlock = false, unlockCancelled = false) }
     }
 
     /**
@@ -3148,6 +3152,9 @@ class FerbViewModel(
 
         /** The Mac's refusals of this phone's account at pairing (the link's codes, kb PHN-828). */
         val ACCOUNT_REFUSALS = setOf("account_mismatch", "mac_signed_out", "account_unconfirmed")
+
+        /** The Mac said no to this phone after the codes (ferb-link bridge.rs: "Pairing was not approved on the Mac."). */
+        const val PAIR_DENIED = "pair_denied"
 
         /** The Mac no longer knows this phone: pair again. */
         val REMOVED_CODES = setOf("device_revoked", "not_paired", "unknown_phone")

@@ -59,14 +59,14 @@ class MotionTableTest {
     }
 
     /**
-     * PairIt moves its tab indicator and its presses along 1 - e^(-7.5t)(cos 10t + 0.75 sin 10t) over 650, 220 and
-     * 550 ms (MainActivity.java:186, GlassUI.java:34). That is exactly the step of a spring with damping 0.6 whose
-     * response is the duration times 2 pi / 12.5: the table's springs reproduce PairIt's curves at every instant.
+     * PairIt moves its tab indicator along 1 - e^(-7.5t)(cos 10t + 0.75 sin 10t) over 650 ms (MainActivity.java:186).
+     * That is exactly the step of a spring with damping 0.6 whose response is the duration times 2 pi / 12.5: the
+     * table's tab spring reproduces PairIt's curve at every instant. (The press is the redesign's own since APP-1192.)
      */
     // decision: PHN-620, PHN-621
     @Test
     fun theSpringsArePairItsCurves() {
-        for ((spring, ms) in listOf(Motion.tab to 650.0, Motion.pressDown to 220.0, Motion.pressUp to 550.0)) {
+        for ((spring, ms) in listOf(Motion.tab to 650.0)) {
             val zeta = 1 - spring.bounce
             val omega = 2 * PI / spring.duration
             val wd = omega * sqrt(1 - zeta * zeta)
@@ -79,5 +79,8 @@ class MotionTableTest {
             }
         }
         assertTrue("fast: settled within PairIt's 650 ms", Motion.tab.duration < 0.65)
+        // the redesign's press: 0.16 s, no bounce, both ways (tokens.json motion.press)
+        assertEquals(0.16, Motion.pressDown.duration, 1e-9)
+        assertEquals(0.0, Motion.pressUp.bounce, 1e-9)
     }
 }

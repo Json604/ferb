@@ -73,9 +73,12 @@ object Motion {
     /** The tab indicator: PairIt's 650 ms curve 1 - e^(-7.5t)(cos 10t + 0.75 sin 10t), which is this spring's step. */
     val tab = LabSpring(0.326726, 0.4)
 
-    /** A press at touch-down and its release: PairIt's same curve over 220 ms and 550 ms (GlassUI.pressFeedback). */
-    val pressDown = LabSpring(0.110584, 0.4)
-    val pressUp = LabSpring(0.276460, 0.4)
+    /**
+     * A press sinking at touch-down and coming back at release: the redesign's own press (Motion.swift `press`,
+     * tokens.json motion.press: spring 0.16 s, bounce 0), both ways (APP-1192; PairIt's 220 and 550 ms no longer hold).
+     */
+    val pressDown = LabSpring(0.16, 0.0)
+    val pressUp = LabSpring(0.16, 0.0)
 
     /** A sheet comes up from below and goes back down (the lab's panel: 0.30 s, bounce 0.08, interruptible). */
     val sheet = LabSpring(0.30, 0.08)

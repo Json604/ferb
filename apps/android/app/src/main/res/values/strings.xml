@@ -594,6 +594,22 @@
          pending state; and the line when the site couldn't be told (signed out here all the same) -->
     <string name="account_other">Use another account</string>
     <string name="account_signing_out">Signing out…</string>
+    <!-- the redesign's getting-in pages (APP-1192): each button answers in its own place -->
+    <string name="account_signing_out_short">Signing out</string>
+    <string name="removed_title_account">Use the same account</string>
+    <string name="failed_trying">Trying again</string>
+    <string name="first_run_asking_notifications">Asking for notifications</string>
+    <string name="first_run_asking_location">Asking for your city</string>
+    <string name="first_run_asking_camera">Asking for the camera</string>
+    <string name="first_run_asking_microphone">Asking for the microphone</string>
+    <string name="first_run_all_set">All set</string>
+    <string name="signin_finishing_browser">Finishing in your browser</string>
+    <string name="signin_finishing_apple">Finishing with Apple</string>
+    <string name="signin_done">Signed in</string>
+    <string name="scan_got_it">Got it. Reaching your Mac</string>
+    <string name="scan_asking">Asking for the camera</string>
+    <string name="scan_none">This phone has no camera FERB can use here. Type the code instead.</string>
+    <string name="scan_update_line">On your Mac: Settings → Phone → Update fingerprint.</string>
     <string name="signout_unreachable">You\'re signed out on this phone. FERB couldn\'t reach its sign-in to tell it, but nothing on this phone can use your account anymore.</string>
 
     <!-- Terminal (kb HAND-730, PHN-857; T-1367): the Mac's terminals on the phone, opened with the phone's own unlock.
@@ -749,7 +765,5 @@
     <string name="profile_paired_with">Paired with %1$s</string>
     <string name="profile_paired_since">Since %1$s</string>
     <string name="cant_notify_turning_on">Turning on</string>
-    <string name="first_run_asking">Asking Android</string>
-    <string name="first_run_not_allowed">Not allowed</string>
     <string name="stay_turn_off">Turn off</string>
 </resources>
