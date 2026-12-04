@@ -1028,3 +1028,25 @@ rule = "For ORCH-789, APP-1166. A fault on the service's side (not an account fa
 why = "The owner's rule of 2026-12-03 (code's error words never reach him); the blocker inventory: the line told the service's message whole (\"… reported an error: it had a problem on its side (HTTP 529: Overloaded)\"), unredacted on the turn's path; the stall and lost-connection lines added theirs."
 paths = ["engine/crates/ferb-worker/src/errors.rs", "engine/crates/ferb-worker/src/runs.rs", "engine/crates/ferb-worker/src/worker.rs"]
 evidence = "ferb-worker tests/replay.rs a_service_fault_names_the_service_never_its_words; worker.json compared through the named difference support `run_507` (journal 358)."
+
+[RUN-508]
+title = "runtimes.check.progress: the runtime test says how many of its model calls have ended"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192 (ST-G27). runtimes.check_calls publishes runtimes.check.progress {runtime, done, total} before its first model call (done 0) and as each of its four calls ends (planner, worker, checker, picture; total 4). A telemetry topic (the bus may drop one under load; the test's answer carries every line), not a plan's to wait on. No call is added and the answer is unchanged."
+why = "The test takes up to minutes with only a spinner; the redesign's line counts the calls."
+rejected = ["A role on the event: the calls are the test's own, in a fixed order; the answer's lines name them.", "Counting the two tool lines: they ride on the worker call and end with it."]
+paths = ["engine/crates/ferb-daemon/src/areas_b/runtimes/mod.rs", "engine/crates/ferb-core/src/bus.rs", "engine/crates/ferb-orchestrator/src/waits.rs"]
+evidence = "ferb-daemon tests/b_runtimes.rs play (on the recorded checks scenario: five counts for each of its three tests, none for the refused one; kept apart from the compared events); ferb-core tests/bus.rs. Not verified: a real runtime; FERB.app's line; nothing live."
+
+[RUN-509]
+title = "runtimes.models ends with default_model: the model FERB runs on a connection when none is chosen"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192 (ST-G29). The answer of runtimes.models carries default_model, the catalog's own default for that connection (ferb-runtimes catalog default_model), as its last key, also when the list has a problem. The models stay plain strings; a view marks the one that equals it. It is FERB's default, not the provider's."
+why = "The picker marks the default; only the engine's catalog knows which model FERB falls back to."
+rejected = ["default: true on a row: the rows are strings in every client and recording.", "The provider's own default: FERB does not read one."]
+paths = ["engine/crates/ferb-daemon/src/areas_b/runtimes/mod.rs"]
+evidence = "ferb-daemon tests/b_runtimes.rs and ferbd tests/replay.rs (every recorded runtimes.models answer compared with default_model added, b_support/agy.rs default_model_added: the named difference). Not verified: FERB.app's mark; nothing live."

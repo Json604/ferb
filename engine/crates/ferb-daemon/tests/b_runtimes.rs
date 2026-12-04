@@ -756,10 +756,35 @@ async fn play(name: &str) -> (usize, usize, usize) {
         &json!(st.home.journal_rows()),
         &mut all_diffs,
     );
+    // decision: RUN-508 (a named difference) — the test's running count is an event Python never sent: kept apart
+    // from the compared events, and checked here against the test calls the recording made
+    let (progress, events): (Vec<Value>, Vec<Value>) = st
+        .home
+        .events()
+        .into_iter()
+        .partition(|e| e[0] == ferb_daemon::areas_b::runtimes::CHECK_PROGRESS);
+    let tested: Vec<String> = sc["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["lines"].as_array().cloned().unwrap_or_default())
+        .filter_map(|l| serde_json::from_str::<Value>(&line_text(l.get("send")?)).ok())
+        .filter(|r| r["method"] == "runtimes.check_calls")
+        .filter_map(|r| r["params"]["runtime"].as_str().map(str::to_string))
+        .collect();
+    let counted: Vec<Value> = tested
+        .iter()
+        .flat_map(|rt| (0..=4).map(move |done| json!([ferb_daemon::areas_b::runtimes::CHECK_PROGRESS, {"runtime": rt, "done": done, "total": 4}])))
+        .collect();
+    assert_eq!(
+        json!(progress),
+        json!(counted),
+        "{name}: the test's running count"
+    );
     diff(
         &format!("{name} published"),
         &sc["published"],
-        &json!(st.home.events()),
+        &json!(events),
         &mut all_diffs,
     );
     let rust_log = renumber(&st.world.0.log.lock().unwrap());

@@ -20895,3 +20895,27 @@ store "at 0071" now holds back everything from 0072 on (it held back 0072 only, 
 
 **Unverified.** FERB.app's card against it; an upgrade of a real store (the upgrade tests run on invented stores);
 the phones do not read it (ferb-mobile has no such field); nothing live.
+
+## 2026-12-05 · 385 · The runtime test's running count, and FERB's default model in the model list (RUN-508, RUN-509)
+
+Two facts for Settings › AI in the redesign (APP-1192: ST-G27, ST-G29); agents' rulings.
+
+- **`runtimes.check.progress` (RUN-508).** `runtimes.check_calls` (ferb-daemon `areas_b/runtimes/mod.rs`) publishes
+  `{runtime, done, total}`: `done: 0` before its first model call, then one as each of its four calls ends (planner,
+  worker, checker, picture; `total` 4, `CHECK_CALLS`). The two tool lines ride on the worker call and are not
+  counted. A refused test (an unknown service) publishes nothing. The topic is telemetry on the bus (a count lost
+  under load loses nothing: the answer carries every line) and not a plan's to wait on. No call is added.
+- **`default_model` (RUN-509).** `runtimes.models`' answer ends with `default_model`: the catalog's default for that
+  connection, the model FERB runs when the owner chose none. The rows of `models` stay strings.
+
+**Named differences.** (1) The recorded `checks` scenario's published events are compared without the counts, which
+`b_runtimes.rs` `play` checks on their own against the recording's test calls. (2) Every recorded `runtimes.models`
+answer is compared with `default_model` added last (`b_support/agy.rs` `default_model_added`, shared by
+ferb-daemon's replays and ferbd's replay through the program). Every other byte replays as recorded.
+
+**Not built: ST-G24** (`account`, the signed-in email, on `runtimes.status`). The engine holds no such fact: it only
+checks that a runtime's own program answers as signed in, and reading the address would mean opening each
+provider's sign-in files, which no decision allows.
+
+**Unverified.** A real runtime's test (the counts come from the scripted adapter); FERB.app's line and mark;
+nothing live.

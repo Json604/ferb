@@ -118,6 +118,8 @@ pub const TELEMETRY: &[&str] = &[
     "memory.import.progress",
     // ORCH-809: a site a running request just reached, for its slip (a late reader has `sites_so_far`)
     "task.site",
+    // RUN-508: the runtime test's running count (the test's answer carries every line; a lost count loses nothing)
+    "runtimes.check.progress",
     "task.step",     // ORCH-531: a lost one is re-read: bus.dropped -> chat.status
     "task.progress", // APP-893: a lost one is replaced by the next
     "cursor.point",

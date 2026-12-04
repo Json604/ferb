@@ -27,3 +27,23 @@ pub fn agy_added(expected: &str) -> Option<String> {
     }
     changed.then_some(line)
 }
+
+/// RUN-509's named difference from Python: `runtimes.models`' answer ends with `default_model`, the model FERB runs
+/// on that connection when the owner chose none (the catalog's own). Known by its shape: an answer with `runtime`
+/// and `default_efforts`. Every other byte of the recorded answer stays.
+pub fn default_model_added(expected: &str) -> Option<String> {
+    if !expected.contains("\"default_efforts\"") {
+        return None;
+    }
+    let mut v: Value = serde_json::from_str(expected).ok()?;
+    let result = v.get_mut("result")?.as_object_mut()?;
+    let name = result.get("runtime")?.as_str()?.to_string();
+    if !result.contains_key("default_efforts") || result.contains_key("default_model") {
+        return None;
+    }
+    result.insert(
+        "default_model".into(),
+        json!(ferb_runtimes::catalog::default_model(&name)),
+    );
+    Some(ferb_py::json::dumps(&v))
+}
