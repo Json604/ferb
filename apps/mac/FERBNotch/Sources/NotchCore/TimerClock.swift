@@ -55,16 +55,32 @@ public struct TimerRecord: Equatable, Sendable {
 
     public var state: State
     public var repeatedBy: String?
+    /// When it was cancelled (`cancelled_at`, the card's "Cancelled at 10:39 AM"); nil from a daemon that doesn't say.
+    public var cancelledAt: Date?
 
-    public init(state: State, repeatedBy: String? = nil) {
+    public init(state: State, repeatedBy: String? = nil, cancelledAt: Date? = nil) {
         self.state = state
         self.repeatedBy = repeatedBy
+        self.cancelledAt = cancelledAt
     }
 
-    /// One row of `timers.states` (`state`, `repeated_by`); nil for a state this app doesn't know.
+    /// One row of `timers.states` (`state`, `repeated_by`, `cancelled_at`); nil for a state this app doesn't know.
     public init?(row: [String: Any]) {
         guard let state = State(rawValue: row["state"] as? String ?? "") else { return nil }
         let repeated = row["repeated_by"] as? String
-        self.init(state: state, repeatedBy: repeated?.isEmpty == false ? repeated : nil)
+        self.init(state: state, repeatedBy: repeated?.isEmpty == false ? repeated : nil,
+                  cancelledAt: Self.time(row["cancelled_at"]))
+    }
+
+    /// A time FERB's rows give: an ISO 8601 string (with or without fractions) or seconds since 1970.
+    public static func time(_ value: Any?) -> Date? {
+        if let seconds = value as? Double { return Date(timeIntervalSince1970: seconds) }
+        if let seconds = value as? Int { return Date(timeIntervalSince1970: TimeInterval(seconds)) }
+        guard let text = value as? String, !text.isEmpty else { return nil }
+        let plain = ISO8601DateFormatter()
+        if let date = plain.date(from: text) { return date }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fractional.date(from: text)
     }
 }

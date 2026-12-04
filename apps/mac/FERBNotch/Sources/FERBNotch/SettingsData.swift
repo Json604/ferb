@@ -32,7 +32,24 @@ enum DataLines {
         return "Chats until you delete them; records for " + (low == high ? "\(low) days" : "\(low) to \(high) days")
     }
 
-    static func count(_ n: Int, _ one: String, _ many: String) -> String { n == 1 ? "1 \(one)" : "\(n) \(many)" }
+    static func count(_ n: Int, _ one: String, _ many: String) -> String {
+        n == 1 ? "1 \(one)" : "\(n.formatted(.number.grouping(.automatic))) \(many)"
+    }
+
+    /// What FERB's watchers record, in the owner's words (window.data: "apps and windows, browser pages, files you
+    /// save"), in order and once each; a watcher with no words here isn't named.
+    static func recording(_ watchers: [String]) -> String {
+        let words: [String: String] = [
+            "app_focus": "apps and windows", "windows": "apps and windows", "window": "apps and windows",
+            "workspace": "apps and windows", "browser_tabs": "browser pages", "browser_tab": "browser pages",
+            "files": "files you save", "file": "files you save", "clipboard": "what you copy",
+            "app_installs": "apps you install", "app_install": "apps you install",
+            "notifications": "notifications", "notification": "notifications",
+        ]
+        var said: [String] = []
+        for watcher in watchers { if let word = words[watcher], !said.contains(word) { said.append(word) } }
+        return said.isEmpty ? "nothing" : said.joined(separator: ", ")
+    }
 
     /// The import switches the owner has on (MEM-459), in two words.
     static func assistants(_ store: FERBWindowStore) -> String {
@@ -168,7 +185,7 @@ struct DataTab: View {
         if store.recordingPaused { return .plain("Paused. FERB notices nothing new; what it has stays.") }
         // APP-941: Jev is gone (owner, 2026-11-17); its idle batcher's name is never shown
         let watchers = store.watchers.filter { $0 != "jev_batches" }
-        return .plain("Recording now: " + (watchers.isEmpty ? "nothing" : watchers.joined(separator: ", ")))
+        return .plain("Recording now: " + DataLines.recording(watchers))
     }
 
     // MARK: The ways out
@@ -183,7 +200,7 @@ struct DataTab: View {
                 }
             } else {
                 SettingsLinkRow(action: { selection.open(.cleanup) }) {
-                    ListRow("Clean up data FERB no longer uses") { RowChevron(store.health.isEmpty ? nil : "Nothing waiting") }
+                    ListRow("Clean up data FERB no longer uses") { RowChevron(store.health.isEmpty ? nil : "Nothing to clean up") }
                 }
             }
             SettingsLinkRow(action: { selection.open(.putBack) }) {
@@ -216,7 +233,7 @@ struct KeepingPage: View {
         if store.settingsKnown {
             ListCard("Records of what you do") {
                 DaysRow(title: "Activity trail", line: "What you did on this Mac, minute by minute", key: "sense.trail_retention_days", store: store)
-                DaysRow(title: "Screenshots and evidence", line: "Screenshots and command output FERB kept while it worked",
+                DaysRow(title: "Screenshots and evidence", line: "What FERB saw while it worked",
                         key: "retention.evidence_days", store: store)
                 DaysRow(title: "Recovery copies", line: "Copies of files FERB changed, so you can put them back",
                         key: "retention.recovery_days", store: store)
@@ -242,12 +259,12 @@ struct IgnoresPage: View {
     var body: some View {
         if store.settingsKnown {
             IgnoreList(caption: "Apps FERB ignores", key: "privacy.exclude_apps", addTitle: "Add an app",
-                       placeholder: "App name, e.g. 1Password",
+                       placeholder: "App name or bundle id",
                        line: "Nothing in it is recorded, not even that you used it",
                        addedLine: { "Added. FERB records nothing in \($0) now." }, store: store, draft: draft.apps)
             IgnoreList(caption: "Sites FERB ignores", key: "privacy.exclude_domains", addTitle: "Add a site",
-                       placeholder: "Site, e.g. bank.example.com",
-                       line: "Nothing on it is recorded. Subdomains are included.",
+                       placeholder: "bank.example.com",
+                       line: "Pages on it are never read. Subdomains are included.",
                        addedLine: { "Added. FERB records nothing on \($0) now." }, store: store, draft: draft.sites)
         } else {
             SettingsWait(words: "FERB isn’t answering yet", detail: "The lists show here as soon as it’s back.", working: false)
@@ -296,6 +313,9 @@ struct AssistantsPage: View {
 
     private func note(_ which: MemoryImportSwitch) -> RowNote {
         if turned == which, let said = store.importSwitchSaid { return .done(said) }
+        // FERB's last answer for that switch's sources, when it has one (window.privacy: Other assistants)
+        let sources = which == .local ? ["claude_code", "codex"] : ["chatgpt", "claude"]
+        if let run = store.importRuns.first(where: { sources.contains($0.source) }) { return .plain(run.name + ": " + run.line) }
         switch which {
         case .local: return .plain("Claude Code and Codex on this Mac: read once, when you say yes")
         case .sites: return .plain("FERB asks each for a copy of your data, reads your last month, then deletes it")
@@ -327,9 +347,6 @@ struct PutBackPage: View {
                         }
                         .help(row.original)
                     }
-                }
-                if let line = store.restoreLine {
-                    Text(line).ink(.caption, .faint).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 14)
                 }
             }
         }
@@ -412,7 +429,7 @@ struct SecretsPage: View {
         // Permanent: asked once here.
         .settingsAsk(deleting.map { row in
             SettingsAsk(id: "deleteSecret:" + row.id, title: "Delete this saved secret?",
-                        message: "“\(row.name)” for \(row.place) is deleted from your Keychain. This can't be undone; FERB asks you again the next time it needs it.",
+                        message: "“\(row.name)” for \(row.place) is deleted from your Keychain. This can’t be undone; FERB asks you again the next time it needs it.",
                         confirm: "Delete", working: "Deleting",
                         onCancel: { deleting = nil },
                         act: {
@@ -435,10 +452,10 @@ struct SecretsPage: View {
         return all
     }
 
-    /// "Card number · amazon.co.uk · can't be used any more"; never a value.
+    /// "Card number · amazon.co.uk · can’t be used any more"; never a value.
     static func line(_ row: SavedSecretRow) -> String {
         let kind = row.kindLabel.prefix(1).uppercased() + row.kindLabel.dropFirst()
-        return [kind, row.place].joined(separator: " · ") + (row.unusable ? " · can't be used any more" : "")
+        return [kind, row.place].joined(separator: " · ") + (row.unusable ? " · can’t be used any more" : "")
     }
 }
 

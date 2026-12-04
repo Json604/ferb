@@ -293,8 +293,10 @@ final class UpdateCoordinatorTests: XCTestCase {
         XCTAssertEqual(updates.status.line, "FERB couldn't install the update just now. It will try again later.")
         XCTAssertEqual(said, [UpdatePlan.installFailedLine])
         XCTAssertFalse(updates.ownerInstalling)
-        updates.install()                                                 // nothing offered now: nothing opens
-        XCTAssertEqual(driver.checks, 1)
+        // the menu's "Install FERB <v>" after a failure offers it once more (setup.updates.states, Failed)
+        XCTAssertEqual(updates.menuInstall?.version, "0.28.0")
+        updates.install()
+        XCTAssertEqual(driver.checks, 2)
     }
 
     /// Sparkle wraps the real reason (a 404) in its own "An error occurred while downloading the update"; FERB keeps

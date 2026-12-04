@@ -155,8 +155,8 @@ public struct ChecklistLine: Equatable, Identifiable {
         switch status {
         case "done": return line(.done)
         case "done_with_gaps": return line(.gaps, "Parts not done")
-        case "failed": return line(.failed, "Couldn't do")
-        case "wont_run": return line(.wontRun, "Won't run: an earlier step couldn't be done")
+        case "failed": return line(.failed, "Couldn’t do")
+        case "wont_run": return line(.wontRun, "Won’t run: an earlier step couldn’t be done")
         case "stopped": return line(.stopped, "Stopped by you")
         case "not_finished": return line(.notFinished, "Not finished")
         default: break

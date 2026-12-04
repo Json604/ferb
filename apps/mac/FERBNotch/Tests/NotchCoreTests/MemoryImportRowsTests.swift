@@ -12,7 +12,7 @@ final class MemoryImportRowsTests: XCTestCase {
     func testAnImportedLineSaysWhereItAppliesAndItsOffer() {
         let line = ImportedLine(["item_id": "m1", "scope": "kite", "scope_by": "owner",
                                  "offer": "Offer to help with the rent", "offer_answer": "done"])
-        XCTAssertEqual(line?.whereLine, "Only in the kite project")
+        XCTAssertEqual(line?.whereLine, "Only in the project “kite”")
         XCTAssertEqual(line?.scopeByOwner, true)
         XCTAssertEqual(line?.offerLine, "FERB could offer: Offer to help with the rent (you said it's done)")
         let general = ImportedLine(["item_id": "m2", "scope": "", "offer": ""])

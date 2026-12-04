@@ -1,4 +1,5 @@
 import AppKit
+import FerbKit
 
 /// Screen-coordinate geometry shared by the real capsule and its edge response.
 enum MagneticFieldGeometry {
@@ -25,8 +26,9 @@ final class MagneticFieldView: NSView {
         wantsLayer = true
         for ripple in pillRipples + notchRipples {
             ripple.fillColor = nil
-            ripple.strokeColor = NSColor(calibratedRed: 0.43, green: 0.57, blue: 0.61, alpha: 1).cgColor
-            ripple.lineWidth = 0.8
+            // FERB's ivory at low strength (cards.magnetic), never a colour outside the kit
+            ripple.strokeColor = NSColor(Tone.text).cgColor
+            ripple.lineWidth = 1
             ripple.lineCap = .round
             ripple.shadowColor = ripple.strokeColor
             ripple.shadowRadius = 2
@@ -81,7 +83,7 @@ final class MagneticFieldView: NSView {
                 if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
             }
             pillRipples[index].path = path
-            pillRipples[index].opacity = Float(intensity * (index == 0 ? 0.28 : 0.11))
+            pillRipples[index].opacity = Float(intensity * (index == 0 ? 0.5 : 0.22))
             let answer = CGMutablePath()
             let center = min(notch.maxX-14, max(notch.minX+14, pill.midX))
             let width: CGFloat = 13 + 12*intensity
@@ -89,7 +91,7 @@ final class MagneticFieldView: NSView {
             answer.move(to: CGPoint(x: center-width, y: y))
             answer.addQuadCurve(to: CGPoint(x: center+width, y: y), control: CGPoint(x: center, y: y-wave))
             notchRipples[index].path = answer
-            notchRipples[index].opacity = pillRipples[index].opacity
+            notchRipples[index].opacity = Float(intensity * (index == 0 ? 0.45 : 0.2))
         }
     }
 }

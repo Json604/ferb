@@ -10,12 +10,19 @@ import FerbKit
 /// FERB's first reply: code's receipts, then the plan line and code's lines under it ("Working in …"); the asks answered
 /// at once only when there is no card (with one, each is its own row, APP-755). While the plan streams, its words so far stand where the plan line will be.
 struct FirstReplyView: View {
+    @Environment(\.inSlip) private var inSlip
     let turn: ConversationTurn
     @ObservedObject var model: NotchModel
 
     var body: some View {
         if !turn.firstReplySays {
             EmptyView()                                     // nothing left to say: no empty bubble
+        } else if inSlip {
+            // re.request, re.notch.week: the slip holds no plan sentence ("the plan is the slip's list of parts, not a
+            // bubble"); only what FERB already answered at once and code's receipts stay
+            let said = turn.shownDirect.map { MarkdownTextAttributes.make($0, size: 12) }
+                + CardLayout.remaining(turn.receipts ?? [], turn.receiptCards ?? []).map { NativeMessageText($0).text }
+            if !said.isEmpty { NativeMessageText(MessageTextAttributes.joined(said)) }
         } else if let line = turn.shownPlanLine {
             // a receipt drawn as its card (step 8e) isn't said again here; with a card, a part answered at once is only
             // its row (APP-755)
@@ -50,7 +57,7 @@ struct FirstReplyView: View {
     private func folding<Content: View>(@ViewBuilder _ content: @escaping () -> Content) -> some View {
         CollapsibleText(key: ExpansionState.key(turn: turn.id, item: "plan"),
                         kind: .answer(viewport: model.preferredTranscriptHeight),
-                        target: TranscriptTarget.entry(turn.id), more: "Show all", model: model, content: content)
+                        target: TranscriptTarget.entry(turn.id), more: "Show more", model: model, content: content)
     }
 }
 
@@ -132,11 +139,32 @@ struct TurnCardView: View {
         let live = running || ["working", "needs_user", "previewRunning"].contains(turn.status)
         let displays = rows.map { display($0, rows: rows, live: live, questions: questions) }
         let feeders = feederLines(rows, displays, live: live)
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                if index > 0 { Hairline() }
+        // re.notch.parts: the parts one under another, no hairline between them (PHN-737 superseded, APP-1192); ended,
+        // each folds to what it came to
+        let folded = !live
+        // With many parts, those already done fold into one line at the top while the rest move ("3 done: …")
+        let doneIndexes = rows.indices.filter { displays[$0].kind == .done }
+        let foldsDone = live && rows.count > 5 && doneIndexes.count >= 2 && !model.expandedText.isOpen(doneKey)
+        let shown = rows.indices.filter { !(foldsDone && doneIndexes.contains($0)) }
+        VStack(alignment: .leading, spacing: folded ? 6 : Space.s) {
+            if foldsDone {
+                Button { model.toggleExpanded(doneKey, target: TranscriptTarget.answer(turn: turn.id)) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                        StepGlyph(.done, size: 11).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1.5 }
+                        Text("\(doneIndexes.count) done: " + doneIndexes.map { rows[$0].label }.joined(separator: ", "))
+                            .ink(.note, .dim).lineLimit(1)
+                        Image(systemName: "chevron.right").font(.system(size: 7, weight: .bold)).foregroundStyle(Tone.textFaint)
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .pointingHand()
+            }
+            ForEach(shown, id: \.self) { index in
+                let row = rows[index]
                 CardRowView(row: row, display: displays[index], questions: questions[row.part] ?? [], turnID: turn.id,
-                            model: model)
+                            folded: folded, model: model)
                     .transcriptAnchor(TranscriptTarget.row(turn: turn.id, part: row.part))
                 if let lines = feeders[row.part], !lines.isEmpty {
                     // APP-895: the steps this row waits on that answer no row, each with its own line
@@ -145,16 +173,35 @@ struct TurnCardView: View {
                             ChecklistLineView(line: line, task: card.taskID, model: model)
                         }
                     }
-                    .padding(.leading, 19).padding(.bottom, Space.s).padding(.top, -3)
+                    .padding(.leading, 19).padding(.top, -3)
                 }
             }
-            if card.finished {
-                Hairline()
-                footer.transcriptAnchor(TranscriptTarget.footer(turn: turn.id))
+            // no "N of M done" footer (re.notch.parts, APP-300 superseded by APP-1192): after the parts only the foot;
+            // a stop's or a failure's own sentence stays, in its colour
+            if card.finished, let headline = card.headline {
+                Text(headline).ink(.note, color: turn.status == "failed" ? Lamp.redSoft : Tone.textDim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if model.expandedText.isOpen(ExpansionState.key(turn: turn.id, item: "checklist")), !card.plan.isEmpty {
+                // the foot's "N steps ›", opened: every step of the plan
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(card.plan) { step in
+                        ChecklistLineView(line: ChecklistLine.make(step: step, state: card.steps[step.id], ended: nil,
+                                                                   live: live, liveLine: model.stepLive[step.stepTaskID]),
+                                          task: card.taskID, model: model)
+                    }
+                }
+                .padding(.top, Space.xs)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .bottom) {
+            // where a finished card scrolls to (its end), now that it has no footer
+            if card.finished { Color.clear.frame(height: 1).transcriptAnchor(TranscriptTarget.footer(turn: turn.id)) }
+        }
     }
+
+    private var doneKey: String { ExpansionState.key(turn: turn.id, item: "done-parts") }
 
     /// APP-895 (owner 2026-11-12: "did you not fix the one row each having its own preview circle???"): under a row
     /// still waiting, the steps it waits on that answer no row, as checklist lines.
@@ -183,19 +230,6 @@ struct TurnCardView: View {
                                liveLine: row.stepTaskID.flatMap { model.stepLive[$0] }, loop: loop, plan: card.plan)
     }
 
-    /// "2 of 3 done" and code's lines ("Sites contacted: …"); a stop's headline above them. A line a typed card stands
-    /// for (step 8e: the sites, drawn as link cards under the card) isn't said again.
-    private var footer: some View {
-        let lines = CardLayout.remaining(card.lines, turn.cards ?? [])
-        return VStack(alignment: .leading, spacing: 4) {
-            if let headline = card.headline { Text(headline).ink(.note) }
-            // FERB's own text view, never SwiftUI's selectable Text: the reveal refresh reaches it (APP-788)
-            NativeMessageText(Self.footerText(line: card.line, lines: lines))
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, Space.s)
-    }
-
     /// The footer's done line in semibold, code's lines after it in secondary, one selectable text.
     static func footerText(line: String?, lines: [String]) -> NSAttributedString {
         let said = NSMutableAttributedString(attributedString: NativeMessageText(line ?? "", size: 12, bold: true).text)
@@ -216,19 +250,28 @@ struct CardRowView: View {
     let display: RowDisplay
     let questions: [DaemonApproval]
     let turnID: UUID
+    /// The request ended: a done part is only what it came to, no title (re.notch.parts, PartsList folded).
+    var folded = false
     @ObservedObject var model: NotchModel
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+        // folded, the line is FERB's own text view (no baseline of its own): the glyph sits on its first line by hand
+        let foldedLine = folded && display.kind == .done && row.text != nil
+        HStack(alignment: foldedLine ? .top : .firstTextBaseline, spacing: Space.s) {
             glyph.alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1.5 }
+                .padding(.top, foldedLine ? 3 : 0)
             VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(row.label).ink(.note, titleTone)
-                content
+                if foldedLine, let text = row.text {
+                    collapsible { MarkdownContent(text, size: Ink.note.size).equatable() }
+                    if let chosen = row.chosen { Text("You chose " + chosen).ink(.caption, .faint) }
+                } else {
+                    Text(row.label).ink(.note, titleTone)
+                    content
+                }
             }
             Spacer(minLength: 0)
             // no live picture in a card: the pictures are in the work row at the chat's foot (the owner, 2026-12-04, APP-1180)
         }
-        .padding(.vertical, Space.s)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(row.label + ", " + Self.stateName(display.kind))
@@ -244,6 +287,7 @@ struct CardRowView: View {
         case .stopped: PartMark.stopped.glyph()
         case .notFinished: PartMark.unfinished.glyph()
         case .gaps: PartMark.gaps.glyph()
+        case .waiting where display.clock: PartMark.clock.glyph()
         default: StepGlyph(display.stepMark, size: 11)
         }
     }
@@ -264,9 +308,10 @@ struct CardRowView: View {
             case .previewRunning:
                 Text("Preview: as if working…").ink(.caption, .faint)
             case .failed:
-                collapsible { NativeMessageText(row.text ?? "Couldn't do it.", size: 12, color: Palette.redSoftText) }
+                collapsible { NativeMessageText(row.text ?? "Couldn’t do it.", size: 12, color: Palette.redSoftText) }
             case .wontRun:
-                NativeMessageText(display.words ?? "", size: 12, color: Palette.redSoftText)
+                // quiet ink, never red (re.notch.partlines)
+                NativeMessageText(display.words ?? "", size: 12, color: Palette.faintText)
             case .stopped:
                 // ORCH-613 (owner 2026-11-11: "should we have a stoped by me color???"): the owner's decision, in the
                 // quiet ink a stopped task has, never the failure's red; the slip keeps no tint for it
@@ -279,7 +324,9 @@ struct CardRowView: View {
                 Text(display.words ?? "").ink(.caption, weight: .semibold, color: Lamp.amber)
                 if let text = row.text { MarkdownContent(text, size: 12).equatable() }
             case .needsYou, .paused:
-                if let text = row.text {
+                if let text = row.text, display.kind == .paused {
+                    NativeMessageText(text, size: 12, color: NSColor(Lamp.blue))   // the owner's blue (re.notch.partlines)
+                } else if let text = row.text {
                     MarkdownContent(text, size: 12).equatable()
                 } else if let question = questions.first {
                     // The question itself waits on the composer (APP-1161); the part names what it waits for

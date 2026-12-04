@@ -683,11 +683,36 @@ impl Transport for FakeMac {
                 st.settings.insert(key.clone(), p["value"].clone());
                 json!({"key": key, "value": p["value"]})
             }
-            "tasks.list" => json!({"tasks": [
-                {"task_id": "t2", "name": "Desks", "goal": "Compare desks", "status": "running", "created_at": "2026-01-02T10:00:00+00:00",
-                 "updated_at": null, "answer": "", "verdict": null, "steps": {"done": 1, "total": 3}},
-                {"task_id": "t1", "name": "Backup", "goal": "Back up", "status": "done", "created_at": "2026-01-01T10:00:00+00:00",
-                 "updated_at": "2026-01-01T11:00:00+00:00", "answer": "Copied.", "verdict": null}], "more": true}),
+            "tasks.list" => {
+                let rows: Vec<Value> = [
+                    json!({"task_id": "t2", "name": "Desks", "goal": "Compare desks", "status": "running", "created_at": "2026-01-02T10:00:00+00:00",
+                           "updated_at": null, "answer": "", "verdict": null, "steps": {"done": 1, "total": 3}}),
+                    json!({"task_id": "t1", "name": "Backup", "goal": "Back up", "status": "done", "created_at": "2026-01-01T10:00:00+00:00",
+                           "updated_at": "2026-01-01T11:00:00+00:00", "answer": "Copied.", "verdict": null}),
+                ]
+                .into_iter()
+                .map(|mut r| {
+                    // APP-1183: `cards: true` adds each row's sites and thing
+                    if p["cards"] == json!(true) {
+                        let done = r["status"] == "done";
+                        r["sites"] = if done { json!(["backup.example"]) } else { json!([]) };
+                        r["thing"] = if done { json!({"kind": "document", "type": "ZIP"}) } else { json!({"kind": "brief"}) };
+                    }
+                    r
+                })
+                .collect();
+                json!({"tasks": rows, "more": true})
+            }
+            "sites.icon" => {
+                // a picture: the link refuses it on the public relay (PHN-444, ORCH-807)
+                FakeMac::refuse_bulk(&st)?;
+                match p["host"].as_str() {
+                    Some("backup.example") => {
+                        json!({"host": "backup.example", "icon": "iVBORw0KGgo="})
+                    }
+                    _ => json!({"host": p["host"], "icon": null}),
+                }
+            }
             "phone.device_report" => {
                 if st.device_locked && p.get("request_id").is_none() {
                     return Err(LinkFailure::new("locked", "Unlock first."));

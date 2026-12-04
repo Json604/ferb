@@ -194,6 +194,14 @@ struct InPlaceProblem: Identifiable, Equatable {
     var fixed: String?
     /// A working step of it under way: its button is the way round it.
     var working = false
+    /// Its title and line when it is not the card's first row among several ("Let FERB see your screen" ·
+    /// "Screen Recording is off"); nil keeps the title and quiets the line.
+    var among: (title: String, line: String)?
+
+    static func == (a: InPlaceProblem, b: InPlaceProblem) -> Bool {
+        a.id == b.id && a.title == b.title && a.note == b.note && a.button == b.button && a.fix == b.fix && a.tab == b.tab
+            && a.fixed == b.fixed && a.working == b.working && a.among?.title == b.among?.title && a.among?.line == b.among?.line
+    }
 }
 
 /// What In place reads, put together: the problems in the order they matter, the five things with their values, and
@@ -234,9 +242,9 @@ struct SettingsReport {
         }
         if let ai = actions.setup?.ai {
             if ai.runtimesInUse.isEmpty {
-                found.append(InPlaceProblem(id: "ai", title: "Choose an AI provider",
+                found.append(InPlaceProblem(id: "ai", title: "Choose a provider",
                                             note: .asks(AILines.nothingToThinkWith), button: "Choose…", fix: .chooseAI,
-                                            tab: .ai, fixed: "FERB has an AI to use"))
+                                            tab: .ai, fixed: "FERB has a provider now"))
             } else if case let (runtime, refused)? = AILines.refusal(ai) {
                 let name = ProviderNames.name(runtime)
                 if refused.account == "usage_limit" {
@@ -286,14 +294,12 @@ struct SettingsReport {
                 guard let profile = browser.profiles.first(where: { !$0.ferbIdentity && ($0.needsAttention || $0.staleKey) })
                 else { continue }
                 let pairable = profile.offersPair && !profile.tooOld
-                // MAC-10 (APP-1165): an extension too old to pair is updated from FERB's page, opened in that profile
                 found.append(InPlaceProblem(id: "browser:" + profile.id,
                                             title: profile.tooOld ? "Update FERB’s extension in \(browser.label)"
                                                 : "Pair \(browser.label) again",
-                                            note: .asks(BrowserLines.attention(profile)),
-                                            button: pairable ? "Pair" : (profile.tooOld ? "Open \(browser.label)" : "Details…"),
-                                            fix: pairable ? .pairProfile(profile.id)
-                                                : (profile.tooOld ? .openProfile(profile.id) : .browser(browser.browser, label: browser.label)),
+                                            note: .asks(BrowserLines.attention(profile, named: true)),
+                                            button: pairable ? "Pair" : "Details…",
+                                            fix: pairable ? .pairProfile(profile.id) : .browser(browser.browser, label: browser.label),
                                             tab: .browsers, fixed: "\(browser.label) is paired"))
             }
         }
@@ -313,7 +319,7 @@ struct SettingsReport {
         if let account = actions.account, account.state == .signedOut { lamps.insert(.general) }
         if actions.loginItems?.needsApproval == true { lamps.insert(.general) }
         if case .asking? = actions.updates?.status { lamps.insert(.general) }
-        if models.notifications == .denied { lamps.insert(.sound) }
+        if models.notifications == .denied || models.notifications == .notDetermined { lamps.insert(.sound) }
         if models.phone.screenUse?.active == true { lamps.insert(.phone) }
         if pairingRequest != nil { lamps.insert(.phone) }
         if let handover = models.phone.link?.handover, handover.closed, handover.phonesWaiting > 0 { lamps.insert(.phone) }
@@ -416,14 +422,7 @@ struct InPlaceTab: View {
             SettingsLoadingCard(names: ["Your account", "AI", "Permissions", "Browsers", "Phone"])
         } else if report.silent {
             ListCard {
-                ListRow("FERB isn’t answering", note: .working("It’s starting again by itself; these fill in when it’s back")) {
-                    // MAC-5 (APP-1165): when it doesn't, Restart FERB from here
-                    if let setup = actions.setup {
-                        ActionButton("Restart FERB", phase: setup.restarting ? .working("Restarting") : .idle, compact: true) {
-                            Task { _ = await setup.restartService() }
-                        }
-                    }
-                }
+                ListRow("FERB isn’t answering", note: .working("It’s starting again by itself; these fill in when it’s back"))
             }
             rows(report, dimmed: true)
         } else {
@@ -453,7 +452,9 @@ struct InPlaceTab: View {
         } else {
             ListCard(tint: .asks) {
                 ForEach(Array(problems.enumerated()), id: \.element.id) { index, problem in
-                    ListRow(problem.title, note: index == 0 || problems.count == 1 ? problem.note : quiet(problem.note)) {
+                    let first = index == 0 || problems.count == 1
+                    ListRow(first ? problem.title : (problem.among?.title ?? problem.title),
+                            note: first ? problem.note : (problem.among.map { .plain($0.line) } ?? quiet(problem.note))) {
                         Button(problem.button) { fix(problem) }
                             .buttonStyle(.ferb(index == 0 && !problem.working ? .primary : (problem.working ? .quiet : .regular),
                                                compact: true))
@@ -550,18 +551,20 @@ enum PermissionsReport {
     static func problem(_ row: PermissionRow, setup: SetupModel) -> InPlaceProblem {
         let label = PermissionCopy.label(row.id)
         let fixed = label + (row.id == "notifications" ? " are on" : " is on")
+        let words = PermissionLines.consequence(row.id)
+        let among = (title: words.let, line: PermissionLines.off(row))
         if row.restartNeeded {
             return InPlaceProblem(id: "permission:" + row.id, title: "\(label) needs a restart",
                                   note: .asks(PermissionLines.restartNeeded), button: "Restart FERB", fix: .restart,
                                   tab: .permissions, fixed: fixed)
         }
         if setup.askedRows.contains(row.id) && row.process == "daemon" && row.id != "full_disk_access" {
-            return InPlaceProblem(id: "permission:" + row.id, title: PermissionLines.off(row),
+            return InPlaceProblem(id: "permission:" + row.id, title: words.cant,
                                   note: .working(PermissionLines.switchOn), button: "Not in the list?",
-                                  fix: .showAgent, tab: .permissions, fixed: fixed, working: true)
+                                  fix: .showAgent, tab: .permissions, fixed: fixed, working: true, among: among)
         }
-        return InPlaceProblem(id: "permission:" + row.id, title: PermissionLines.off(row),
-                              note: .asks(PermissionCopy.reason(row.id)), button: "Allow", fix: .grant(row.id),
-                              tab: .permissions, fixed: fixed)
+        return InPlaceProblem(id: "permission:" + row.id, title: words.cant,
+                              note: .asks(PermissionLines.off(row) + ", so " + words.so), button: "Allow", fix: .grant(row.id),
+                              tab: .permissions, fixed: fixed, among: among)
     }
 }

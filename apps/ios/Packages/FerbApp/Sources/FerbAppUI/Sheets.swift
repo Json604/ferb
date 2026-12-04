@@ -29,19 +29,27 @@ struct SheetsView: View {
         case nil, .scan, .fingerprintScan:
             EmptyView()   // the scanner is a page of its own (Root's ScanPage)
         case .relay:
-            // the link's real state: trying for a direct path only while it is on the shared relay; direct again said
-            // with a tick (phonemore.sheet.relay)
-            let link = model.ui.link
-            RelaySheet(copy: LabSample.relay, insets: insets, trying: link?.phase == .online && link?.path == .publicRelay,
-                       direct: link?.phase == .online && link?.path == .direct ? L.s("conn_direct") : nil, onClose: close)
+            RelaySheetFor(model: model, insets: insets, close: close)
         case .connection:
             ConnectionSheetFor(model: model, insets: insets, close: close)
         case .profile:
-            Profile(model: model, shell: shell, insets: insets, close: close)
+            ThisPhoneSheet(model: model, insets: insets, close: close) {
+                shell.prefs.shareCity = false
+                shell.sensors.cityStateChanged()
+            }
         case .stopAll:
-            // the redesign's confirm (phonemore.sheet.stop)
+            // the redesign's confirm (phonemore.sheet.stop): "Stopping everything", then "Stopped" with its tick and the
+            // sheet folds
+            let stopped = model.ui.said["stop-all"] != nil
             Confirm(title: L.s("stop_all_title"), text: L.s("stop_all_text"), act: L.s("stop_all_yes"), insets: insets,
-                    busy: model.ui.busy.contains("stop-all"), symbol: "stop.fill", close: close) { model.stopEverything() }
+                    busy: model.ui.busy.contains("stop-all"), working: L.s("sheet_stopping_all"),
+                    done: stopped ? L.s("sheet_stopped") : nil, symbol: "stop.fill", close: close) { model.stopEverything() }
+                .sensoryFeedback(.impact(weight: .heavy), trigger: stopped) { _, new in new }
+                .task(id: stopped) {
+                    guard stopped else { return }
+                    try? await Task.sleep(for: .seconds(1.2))
+                    if model.sheet == .stopAll { close() }
+                }
         case .settings:
             SettingsView(model: model, insets: insets, close: close)
         case .days(let key):
@@ -88,25 +96,20 @@ struct SheetsView: View {
             TerminalScreens(model: model, insets: insets)
         case .sites(let row):
             let sites: [String] = model.rows.lazy.compactMap { if case .answer(let k, let ui) = $0, k == row { return ui.sites } else { return nil } }.first ?? []
-            Sheet(bottomInset: insets.bottom, onDismiss: close) {
-                SheetTitle(L.s("sites_visited"), onClose: close)
-                Card {
-                    ForEach(Array(sites.enumerated()), id: \.offset) { i, h in
-                        if i > 0 { Divide() }
-                        CardRow(title: h, onClick: { if let u = Present.siteLink(h) { openURL(u) } }) {
-                            Image(systemName: "globe").font(.system(size: 20))
-                        } trailing: {
-                            // it opens in Safari: the arrow says it leaves FERB (the redesign's phonemore.sheet.sites)
-                            Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(PhoneTone.onPaperFaint)
-                        }
-                    }
-                }
-                .padding(.top, 8)
-            }
+            SitesSheet(sites: sites, insets: insets, close: close) { h in if let u = Present.siteLink(h) { openURL(u) } }
         case .forget:
+            // "Forgetting", then: the Mac couldn't be told, said in place with "Forgotten on this phone" before it closes
+            // (phonemore.sheet.forget)
+            let kept = model.ui.said["forget"]
             Confirm(title: L.s("forget_title"), text: L.s("forget_text"), act: L.s("forget_yes"), insets: insets,
-                    busy: model.ui.busy.contains("forget"), close: close) { model.forget() }
-        case .confirming(let ask):
+                    busy: model.ui.busy.contains("forget"), working: L.s("sheet_forgetting"),
+                    done: kept != nil ? L.s("sheet_forgotten") : nil, symbol: "link", close: close) {
+                if let kept { PaperProblem(kept.text) }
+            } onAct: {
+                model.forget()
+            }
+            .sensoryFeedback(.error, trigger: kept != nil) { _, new in new }
+                case .confirming(let ask):
             AskSheet(model: model, ask: ask, insets: insets, close: close)
         case .typeCode:
             TypeCode(model: model, insets: insets, close: close)
@@ -115,44 +118,36 @@ struct SheetsView: View {
         case .ownRelay:
             let url = model.ui.link?.ownRelayUrl
             Plain(title: L.s("mac_own_relay_title"), text: url.map { L.s("mac_own_relay_set", hostOf($0)) } ?? L.s("mac_own_relay_none"),
-                  insets: insets, close: close)
+                  insets: insets, close: close) {
+                Pill(title: L.s("sheet_done"), kind: .grey, height: 48, onClick: close)
+            }
         case .notifications:
-            Plain(title: L.s("notify_title"), text: L.s("notify_text"), insets: insets, close: {
-                shell.prefs.notificationsExplained = true
-                close()
-            }) {
-                Pill(title: L.s("notify_allow"), kind: .black) {
-                    shell.prefs.notificationsExplained = true
-                    Task {
-                        if !(await NotificationPoster.ask()) { model.note(Note("notify_denied")) }
-                        model.show(nil)
-                    }
+            NotifySheet(model: model, insets: insets) { shell.prefs.notificationsExplained = true }
+        case .cantNotify:
+            // notifications refused (phonemore.sheet.notifications "Notifications are off"): what it means, Open Settings
+            Plain(title: L.s("cant_notify_title"), text: L.s("cant_notify_off"), insets: insets, close: close) {
+                Pill(title: L.s("cant_notify_open_settings"), kind: .black) {
+                    close()
+                    if let u = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(u) }
                 }
-                .padding(.top, 18)
-                Pill(title: L.s("cancel"), kind: .grey, height: 48) { shell.prefs.notificationsExplained = true; close() }.padding(.top, 8)
+                Pill(title: L.s("first_run_not_now"), kind: .grey, height: 48, onClick: close)
             }
         case .voice(let kind):
             let text = L.s(kind == .onDevice ? "voice_text_device" : "voice_text_service")
-            Plain(title: L.s("voice_title"), text: AppleSpeech.allowed ? text : text + "\n\n" + L.s("voice_ask_next"), insets: insets, close: close) {
+            Plain(title: L.s("voice_title"), text: text, insets: insets, close: close) {
+                // what iOS asks next, apart from the explanation (phonemore.sheet.voice)
+                if !AppleSpeech.allowed { Text(L.s("voice_ask_next")).phone(.note, PhoneTone.onPaperFaint).fixedSize(horizontal: false, vertical: true) }
                 Pill(title: L.s("voice_continue"), kind: .black, symbol: "mic") {
                     model.voiceTold(kind)
                     if AppleSpeech.allowed { model.microphoneAnswered(true) }
                     else { Task { model.microphoneAnswered(await AppleSpeech.ask()) } }
                 }
-                .padding(.top, 18)
-                Pill(title: L.s("cancel"), kind: .grey, height: 48, onClick: close).padding(.top, 8)
+                Pill(title: L.s("cancel"), kind: .grey, height: 48, onClick: close)
             }
         case .location(let id):
-            let busy = model.ui.busy.contains("location")
-            Plain(title: L.s("exact_title"), text: L.s(busy ? "exact_reading" : "exact_text"), insets: insets, close: { model.declineLocation(id) }) {
-                Pill(title: L.s("exact_share"), kind: .black, phase: busy ? .working(L.s("exact_reading")) : .idle, onClick: {
-                    shell.sensors.ask { granted in model.shareLocation(id, granted: granted) }
-                }).padding(.top, 18)
-                Pill(title: L.s("exact_no"), kind: .grey, height: 48, onClick: busy ? nil : { model.declineLocation(id) }).padding(.top, 8)
-                    .unavailable(busy)
-            }
+            LocationSheet(model: model, requestId: id, insets: insets) { shell.sensors.ask($0) }
         case .city:
-            Plain(title: L.s("city_title"), text: L.s("city_text"), insets: insets, close: close) {
+            Plain(title: L.s("city_title"), text: L.s("city_text"), insets: insets, close: { model.show(.profile) }) {
                 Pill(title: L.s("city_continue"), kind: .black) {
                     shell.sensors.ask { granted in
                         shell.prefs.shareCity = granted
@@ -161,13 +156,17 @@ struct SheetsView: View {
                         model.cityChanged(granted: granted)
                     }
                 }
-                .padding(.top, 18)
-                Pill(title: L.s("cancel"), kind: .grey, height: 48) { model.show(.profile) }.padding(.top, 8)
+                Pill(title: L.s("cancel"), kind: .grey, height: 48) { model.show(.profile) }
             }
         case .help:
-            Plain(title: L.s("help_title"), text: L.s("help_text"), insets: insets, close: close)
+            Plain(title: L.s("help_title"), text: L.s("help_text"), insets: insets, close: close) {
+                Pill(title: L.s("sheet_done"), kind: .grey, height: 48, onClick: close)
+            }
         case .background:
-            Plain(title: L.s("background_title"), text: L.s("background_text"), insets: insets, close: { model.show(.profile) })
+            let back = { model.show(.profile) }
+            Plain(title: L.s("background_title"), text: L.s("background_text"), insets: insets, close: back) {
+                Pill(title: L.s("sheet_done"), kind: .grey, height: 48, onClick: back)
+            }
         case .account:
             AccountSheet(model: model, insets: insets, close: { model.show(.profile) })
         case .signOut:
@@ -178,7 +177,7 @@ struct SheetsView: View {
     }
 }
 
-/// A sheet with a title, a close button, its words and what else it holds (the relay and profile sheets' frame).
+/// A sheet with a title, its words and what else it holds, 16 apart (the redesign's PaperSheet with SheetWords).
 struct Plain<More: View>: View {
     let title: String
     let text: String
@@ -187,9 +186,8 @@ struct Plain<More: View>: View {
     @ViewBuilder var more: More
 
     var body: some View {
-        Sheet(bottomInset: insets.bottom, onDismiss: close) {
-            SheetTitle(title, onClose: close)
-            Text(text).phone(.body, Ink.detail).lineSpacing(2).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+        PaperSheet(title, insets: insets, onDismiss: close) {
+            SheetWords(text)
             more
         }
     }
@@ -203,10 +201,10 @@ extension Plain where More == EmptyView {
 
 /// The question before something the owner presses that is hard to undo (the owner, 2026-12-03: "a confirmation to
 /// close terminal and other things that do these hard-to-undo things"; kb APP-1168): one look for every such question on
-/// this phone, the redesign's ConfirmSheet (phonemore.sheet.stop). Its title asks and its line says what goes; the act is
-/// red words on a pale red wash that becomes its own progress while it runs (`busy`); the safe answer under it in grey
-/// (Cancel, or a "Keep …" that says it better), gone while the act runs. Never for what is easily undone (hiding,
-/// folding, switching tabs). The same as Android's Confirm.
+/// this phone, the redesign's ConfirmSheet (Kit+PhoneMore.swift). Its title asks and its words say what goes; a problem
+/// in red under them; the act is red words on a pale red wash that becomes its own progress while it runs (`busy`,
+/// `working`) and its result with a tick (`done`); the safe answer under it in grey (Cancel, or a "Keep …" that says it
+/// better), gone while the act runs. A warning tap as it opens. The same as Android's Confirm.
 struct Confirm<Problem: View>: View {
     let title: String
     let text: String
@@ -215,14 +213,15 @@ struct Confirm<Problem: View>: View {
     var keep = L.s("cancel")
     var busy = false
     var working: String? = nil
+    var done: String? = nil
     var symbol: String? = nil
     let close: () -> Void
     @ViewBuilder var problem: Problem
     let onAct: () -> Void
 
     init(title: String, text: String, act: String, insets: PhoneInsets, keep: String = L.s("cancel"), busy: Bool = false,
-         working: String? = nil, symbol: String? = nil, close: @escaping () -> Void, @ViewBuilder problem: () -> Problem,
-         onAct: @escaping () -> Void) {
+         working: String? = nil, done: String? = nil, symbol: String? = nil, close: @escaping () -> Void,
+         @ViewBuilder problem: () -> Problem, onAct: @escaping () -> Void) {
         self.title = title
         self.text = text
         self.act = act
@@ -230,6 +229,7 @@ struct Confirm<Problem: View>: View {
         self.keep = keep
         self.busy = busy
         self.working = working
+        self.done = done
         self.symbol = symbol
         self.close = close
         self.problem = problem()
@@ -237,19 +237,27 @@ struct Confirm<Problem: View>: View {
     }
 
     var body: some View {
-        Plain(title: title, text: text, insets: insets, close: close) {
+        let phase: ActionPhase = done.map { .done($0) } ?? (busy ? .working(working ?? act) : .idle)
+        PaperSheet(title, insets: insets, onDismiss: phase == .idle ? close : nil) {
+            SheetWords(text)
             problem
-            Pill(title: act, kind: .red, symbol: symbol, phase: busy ? .working(working ?? act) : .idle,
-                 onClick: busy ? nil : onAct).padding(.top, 18).accessibilityIdentifier("confirm-act")
-            if !busy { Pill(title: keep, kind: .grey, height: 48, onClick: close).padding(.top, 8).accessibilityIdentifier("confirm-keep") }
+            VStack(spacing: 8) {
+                Pill(title: act, kind: .red, symbol: symbol, phase: phase, onClick: phase == .idle ? onAct : nil)
+                    .accessibilityIdentifier("confirm-act")
+                if phase == .idle {
+                    Pill(title: keep, kind: .grey, height: 48, onClick: close).transition(.opacity).accessibilityIdentifier("confirm-keep")
+                }
+            }
+            .padding(.top, 4)
         }
+        .sensoryFeedback(.warning, trigger: title)
     }
 }
 
 extension Confirm where Problem == EmptyView {
     init(title: String, text: String, act: String, insets: PhoneInsets, keep: String = L.s("cancel"), busy: Bool = false,
-         working: String? = nil, symbol: String? = nil, close: @escaping () -> Void, onAct: @escaping () -> Void) {
-        self.init(title: title, text: text, act: act, insets: insets, keep: keep, busy: busy, working: working, symbol: symbol,
+         working: String? = nil, done: String? = nil, symbol: String? = nil, close: @escaping () -> Void, onAct: @escaping () -> Void) {
+        self.init(title: title, text: text, act: act, insets: insets, keep: keep, busy: busy, working: working, done: done, symbol: symbol,
                   close: close, problem: { EmptyView() }, onAct: onAct)
     }
 }
@@ -308,80 +316,116 @@ struct TypeCode: View {
 
     var body: some View {
         let ready = !code.trimmingCharacters(in: .whitespaces).isEmpty
+        let pairing = !update && (model.ui.busy.contains("pair") || model.ui.pairing) && model.ui.said["pair"] == nil
+        let problem = update ? nil : model.ui.said["pair"]
+        // the typed code in a monospaced face, a refusal in red under it with what he typed kept, Pair dimmed until
+        // something is typed and "Pairing" while it reaches the Mac (phonemore.sheet.pairing)
         Plain(title: L.s("type_code_title"), text: L.s("type_code_text"), insets: insets, close: close) {
-            TextField(L.s("type_code_hint"), text: $code)
-                .font(.system(size: 16)).foregroundStyle(Ink.black)
-                .textInputAutocapitalization(.characters).autocorrectionDisabled().keyboardType(.asciiCapable)
-                .padding(.horizontal, 16).frame(minHeight: 54)
-                .background(Ink.fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .padding(.top, 16)
+            PaperField(text: $code, hint: L.s("type_code_hint"), mono: true, problem: problem?.text, capitals: true)
+                .onChange(of: code) { model.unsay("pair") }
             Pill(title: L.s(update ? "type_code_update" : "type_code_pair"), kind: .black,
-                 onClick: !ready ? nil : update ? { model.updateFingerprint(code) } : { model.pair(code) })
-                .padding(.top, 14)
+                 phase: pairing ? .working(L.s("sheet_pairing")) : .idle,
+                 onClick: !ready || pairing ? nil : update ? { model.updateFingerprint(code) } : { model.pair(code) })
+                .opacity(ready ? 1 : 0.35)
         }
+        .sensoryFeedback(.error, trigger: problem) { _, new in new != nil }
     }
 }
 
-/// MobileScreens.swift ProfileSheet with this phone's switches working (PHN-835, PHN-420, PHN-422, PHN-811, PHN-566).
-struct Profile: View {
+/// This phone (the redesign's phonemore.sheet.phone): its rows straight on the sheet in the lab's order, scrolling under
+/// a soft fade when taller than the screen, each result said under the row that was touched (PHN-835, PHN-420,
+/// PHN-422, PHN-811, PHN-566).
+struct ThisPhoneSheet: View {
     @Bindable var model: AppModel
-    let shell: AppShell
     let insets: PhoneInsets
     let close: () -> Void
+    /// Share city turned off: the phone stops using its coarse place.
+    let cityOff: () -> Void
+    /// Whether iOS has notifications off for FERB.
+    var notificationsOff: () async -> Bool = { await NotificationPoster.refused() }
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var phase
+    /// iOS has notifications off for FERB: the row at the top says so (read when the sheet shows and FERB comes back).
+    @State private var notifyOff = false
 
     var body: some View {
         let s = model.settings
+        let said = model.ui.said
         // the Mac's own date for this phone's pairing, else the day this phone first saw it paired
         let pairedAt: Date? = model.ui.mac?.pairedAt.flatMap { ISO8601DateFormatter().date(from: $0) }
             ?? (s.pairedSince > 0 ? Date(timeIntervalSince1970: TimeInterval(s.pairedSince) / 1000) : nil)
-        let since = pairedAt?.formatted(date: .long, time: .omitted) ?? "—"
-        ProfileSheet(macName: model.ui.mac?.name ?? L.s("profile_mac_name"), pairedSince: since, insets: insets,
-                     // kb PHN-835, PHN-845: Face ID to open, on by default; turning it off takes the prompt
-                     lockOn: s.lockOn,
-                     onClose: close, onLock: model.ui.busy.contains("app-lock") ? nil : { model.setAppLock($0) },
-                     onForget: { model.show(.forget) },
-                     more: AnyView(VStack(spacing: 0) {
-                         // FERB's account (kb PHN-827): who is signed in; its sheet signs out or deletes the account
-                         Divide()
-                         CardRow(title: L.s("account_signed_in_as", model.account.account?.email ?? ""),
-                                 detail: AccountModel.providerWords(model.account.account?.providers ?? []),
-                                 onClick: { model.show(.account) }) { RowIcon(symbol: "person.crop.circle") } trailing: { Opens() }
-                         Divide()
-                         CardRow(title: L.s("profile_screenshots"),
-                                 // says honestly whether this iOS keeps the pictures of the Mac out of screenshots (PHN-811)
-                                 detail: L.s(ScreenshotShield.available ? "profile_screenshots_detail_shield" : "profile_screenshots_detail_no_shield")) { RowIcon(symbol: "eye") } trailing: {
-                             PhoneSwitch(on: s.blockScreenshots, onChange: { model.blockScreenshots($0) }, label: L.s("profile_screenshots"))
-                         }
-                         Divide()
-                         CardRow(title: L.s("profile_lock_screen"), detail: L.s("profile_lock_screen_detail")) { RowIcon(symbol: "bell") } trailing: {
-                             PhoneSwitch(on: s.hideChecks, onChange: { model.hideChecks($0) }, label: L.s("profile_lock_screen"))
-                         }
-                         Divide()
-                         CardRow(title: L.s("profile_city"), detail: L.s("profile_city_detail")) { RowIcon(symbol: "location") } trailing: {
-                             PhoneSwitch(on: s.shareCity, onChange: { on in
-                                 if on { model.show(.city) } else {
-                                     shell.prefs.shareCity = false
-                                     shell.sensors.cityStateChanged()
-                                     model.refreshProfile()
-                                 }
-                             }, label: L.s("profile_city"))
-                         }
-                         if model.ui.newKeys {
-                             Divide()
-                             CardRow(title: L.bio("keys_row"), detail: L.bio("keys_row_detail"),
-                                     onClick: model.ui.busy.contains("keys") ? nil : { model.registerKeys() }) { RowIcon(symbol: Words.bioSymbol) } trailing: { Opens() }
-                         }
-                     }),
-                     lockTitle: L.s("profile_lock").replacingOccurrences(of: "%@", with: Words.bioTitle),
-                     instead: (title: L.s("background_title"), detail: L.s("background_detail"), onClick: { model.show(.background) }),
-                     // PHN-801: the connection's row (the top bar's badge); its sheet keeps Try again, the relay and the Mac tab
-                     connection: AnyView(ConnectionRow(mark: linkMark(model.ui.link, lost: model.ui.linkLost),
-                                                       state: linkStateWords(linkMark(model.ui.link, lost: model.ui.linkLost)),
-                                                       path: linkPathWords(linkMark(model.ui.link, lost: model.ui.linkLost)),
-                                                       onClick: { model.show(.connection) })),
-                     // kb PHN-847: locks at once, whatever the switch says; the sheet closes into the lock page
-                     lockNow: AnyView(CardRow(title: L.s("profile_lock_now"), detail: L.bio("profile_lock_now_detail"),
-                                              onClick: { model.lockNow() }) { RowIcon(symbol: "lock.fill") } trailing: { EmptyView() }))
+        let since = pairedAt?.formatted(Date.FormatStyle().day().month(.wide)) ?? "—"
+        let mark = linkMark(model.ui.link, lost: model.ui.linkLost)
+        let lockTitle = L.s("profile_lock").replacingOccurrences(of: "%@", with: Words.bioTitle)
+        LongSheet(L.s("profile_title"), insets: insets, onDismiss: close) {
+            RowStack {
+                if notifyOff {
+                    VStack(alignment: .leading, spacing: 10) {
+                        WrapRow(L.s("cant_notify_title"), detail: L.s("cant_notify_off"), symbol: "bell.slash")
+                        PhonePill(L.s("cant_notify_open_settings"), look: .black, height: 44) {
+                            if let u = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(u) }
+                        }
+                        .padding(.leading, 40).padding(.bottom, 10)
+                    }
+                }
+                // PHN-801: the connection's row (the top bar's badge); its sheet keeps Try again, the relay and the Mac tab
+                WrapRow(linkStateWords(mark), detail: linkPathWords(mark), onClick: { model.show(.connection) }) {
+                    LinkMarkView(mark, size: 28).background(Ink.black, in: Circle()).frame(width: 28)
+                } trailing: { RowOpens() }
+                .frame(minHeight: 60)
+                // PHN-133: the Face ID / Touch ID key the Mac doesn't know yet; after it, "Done" under the row
+                if model.ui.newKeys || said["keys"] != nil {
+                    VStack(alignment: .leading, spacing: 0) {
+                        WrapRow(L.bio("keys_row"), detail: L.bio("keys_row_detail"), symbol: Words.bioSymbol,
+                                onClick: said["keys"] != nil || model.ui.busy.contains("keys") ? nil : { model.registerKeys() }) {
+                            if said["keys"] == nil { RowOpens() }
+                        }
+                        if let n = said["keys"] { PaperSaved(n.text).padding(.leading, 40).padding(.bottom, 12) }
+                    }
+                }
+                // kb PHN-835, PHN-845: Face ID to open, on by default; turning it off takes the prompt, and what that did
+                // is said under it
+                VStack(alignment: .leading, spacing: 0) {
+                    SwitchRow(title: lockTitle, detail: L.s("profile_lock_detail"), symbol: Words.bioSymbol, on: s.lockOn,
+                              busy: model.ui.busy.contains("app-lock"), onChange: { model.setAppLock($0) })
+                    if let n = said["lock"] { PaperChipNote(n.text).padding(.leading, 40).padding(.bottom, 12) }
+                }
+                // kb PHN-847: locks at once, whatever the switch says; the sheet closes into the lock page
+                WrapRow(L.s("profile_lock_now"), detail: L.bio("profile_lock_now_detail"), symbol: "lock.fill", onClick: { model.lockNow() })
+                // FERB's account (kb PHN-827): who is signed in; its sheet signs out or deletes the account
+                WrapRow(L.s("account_signed_in_as", model.account.account?.email ?? ""),
+                        detail: AccountModel.providerWords(model.account.account?.providers ?? []), symbol: "person.crop.circle",
+                        onClick: { model.show(.account) }) { RowOpens() }
+                // says honestly whether this iOS keeps the pictures of the Mac out of screenshots (PHN-811)
+                SwitchRow(title: L.s("profile_screenshots"),
+                          detail: L.s(ScreenshotShield.available ? "profile_screenshots_detail_shield" : "profile_screenshots_detail_no_shield"),
+                          symbol: "eye.slash", on: s.blockScreenshots, onChange: { model.blockScreenshots($0) })
+                SwitchRow(title: L.s("profile_lock_screen"), detail: L.s("profile_lock_screen_detail"), symbol: "bell.badge",
+                          on: s.hideChecks, onChange: { model.hideChecks($0) })
+                VStack(alignment: .leading, spacing: 0) {
+                    SwitchRow(title: L.s("profile_city"), detail: L.s("profile_city_detail"), symbol: "location", on: s.shareCity) { on in
+                        if on { model.show(.city) } else {
+                            cityOff()
+                            model.unsay("city")
+                            model.refreshProfile()
+                        }
+                    }
+                    if let n = said["city"] {
+                        Text(n.text).phone(.note, PhoneTone.red).fixedSize(horizontal: false, vertical: true)
+                            .padding(.leading, 40).padding(.bottom, 12).transition(.motionItem)
+                    }
+                }
+                // in Stay connected's place (an iPhone has none, kb PHN-566)
+                WrapRow(L.s("background_title"), detail: L.s("background_detail"), symbol: "bell", onClick: { model.show(.background) }) { RowOpens() }
+                WrapRow(L.s("profile_paired_with", model.ui.mac?.name ?? L.s("profile_mac_name")), detail: L.s("profile_paired_since", since),
+                        symbol: "laptopcomputer")
+                WrapRow(L.s("forget_yes"), symbol: "link", danger: true, onClick: { model.show(.forget) })
+            }
+            .animation(KitMotion.move, value: said)
+        }
+        .task(id: phase) { notifyOff = await notificationsOff() }
+        .sensoryFeedback(.error, trigger: said["city"] != nil) { _, new in new }
+        .sensoryFeedback(.success, trigger: said["keys"] != nil) { _, new in new }
     }
 }
 
@@ -423,8 +467,10 @@ struct LiveView: View {
     }
 }
 
-/// The lab's "FERB's settings" row as a plain sheet (Android's Settings.kt): the switch and the day counts change
-/// from here, one Face ID per change; the two lists are shown as they are (PHN-404, PHN-133).
+/// FERB's settings (the redesign's phonemore.sheet.settings; Android's Settings.kt): rows in their shape while they are
+/// read, a red line and Try again when they can't be, the switch and the day counts changed from here (one Face ID per
+/// change, a spinner beside the switch while it saves and "Saved" under it), the two lists shown as they are (PHN-404,
+/// PHN-133).
 struct SettingsView: View {
     @Bindable var model: AppModel
     let insets: PhoneInsets
@@ -434,25 +480,50 @@ struct SettingsView: View {
         let rows = model.ui.settings
         let plain = (rows ?? []).filter { $0.spec.kind != .days }
         let days = (rows ?? []).filter { $0.spec.kind == .days }
-        SettingsSheet(title: L.s("settings_title"), rows: plain.map(row), groupTitle: days.isEmpty ? nil : L.s("settings_how_long"),
-                      groupRows: days.map(row), note: L.bio("settings_note"), loading: rows == nil ? L.s("settings_loading") : nil,
-                      insets: insets, onClose: close)
+        if let problem = model.ui.said["settings"], rows == nil {
+            PaperSheet(L.s("settings_title"), insets: insets, onDismiss: close) {
+                PaperProblem(problem.text, action: L.s("try_again"),
+                             phase: model.ui.busy.contains("settings") ? .working(L.s("sheet_trying")) : .idle) { model.openSettings() }
+            }
+        } else if rows == nil {
+            PaperSheet(L.s("settings_title"), insets: insets, onDismiss: close) {
+                PaperLoader(L.s("settings_loading"))
+                PaperSkeletonRows(widths: [150, 120, 170, 110, 140], circle: 24, spacing: 18).padding(.vertical, 8)
+            }
+        } else {
+            LongSheet(L.s("settings_title"), insets: insets, onDismiss: close) {
+                RowStack { ForEach(plain, id: \.spec.key) { row($0) } }
+                if !days.isEmpty {
+                    Text(L.s("settings_how_long")).phone(.label, PhoneTone.onPaperDim).padding(.top, 8).accessibilityAddTraits(.isHeader)
+                    RowStack { ForEach(days, id: \.spec.key) { row($0) } }
+                }
+                Text(L.bio("settings_note")).phone(.note, PhoneTone.onPaperFaint).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
-    private func row(_ r: MacSettingRow) -> SettingRow {
+    @ViewBuilder private func row(_ r: MacSettingRow) -> some View {
         let busy = model.ui.busy.contains("setting:\(r.spec.key)")
         switch r.spec.kind {
         case .toggle:
-            return .toggle(title: r.spec.title, symbol: "eye", on: r.on, onChange: busy ? nil : { model.setSwitch(r.spec.key, on: $0) })
+            VStack(alignment: .leading, spacing: 0) {
+                SwitchRow(title: r.spec.title, symbol: "eye", on: r.on, busy: busy, onChange: { model.setSwitch(r.spec.key, on: $0) })
+                if let n = model.ui.said["saved:\(r.spec.key)"], !busy { PaperSaved(n.text).padding(.leading, 40).padding(.bottom, 10) }
+            }
         case .list:
-            return .list(title: r.spec.title, symbol: "lock", detail: r.items.isEmpty ? L.s("set_none") : r.items.joined(separator: ", "))
+            WrapRow(r.spec.title, detail: r.items.isEmpty ? L.s("set_none") : r.items.joined(separator: ", "), symbol: "lock")
         case .days:
-            return .value(title: r.spec.title, value: r.days.map { L.s("set_days_value", $0) }, onClick: busy ? nil : { model.show(.days(key: r.spec.key)) })
+            // the days rows line up with the rows above them
+            WrapRow(r.spec.title, onClick: busy ? nil : { model.show(.days(key: r.spec.key)) }) { EmptyView() } trailing: {
+                RowOpens(r.days.map { L.s("set_days_value", $0) })
+            }
+            .padding(.leading, 40)
         }
     }
 }
 
-/// One day count: typed, then saved after one Face ID.
+/// One day count: typed (a wrong number in red under the field), then saved after one Face ID; Cancel and Save side by
+/// side, Save becoming "Saving" (phonemore.sheet.settings "Days").
 struct DaysView: View {
     @Bindable var model: AppModel
     let key: String
@@ -462,14 +533,17 @@ struct DaysView: View {
     var body: some View {
         if let row = model.ui.settings?.first(where: { $0.spec.key == key }) {
             let back = { model.show(.settings) }
+            let saving = model.ui.busy.contains("setting:\(key)")
             let value = Binding(get: { text ?? row.days.map(String.init) ?? "" },
                                 set: { text = String($0.filter(\.isNumber).prefix(5)) })
             Plain(title: row.spec.title, text: L.bio("set_days_text"), insets: insets, close: back) {
-                Field(text: value, hint: L.s("set_days_hint"), number: true).padding(.top, 16)
-                Pill(title: L.s("set_days_save"), kind: .black,
-                     onClick: model.ui.busy.contains("setting:\(key)") || value.wrappedValue.isEmpty ? nil : { model.setDays(key, text: value.wrappedValue) })
-                    .padding(.top, 14)
-                Pill(title: L.s("cancel"), kind: .grey, height: 48, onClick: back).padding(.top, 8)
+                PaperField(text: value, hint: L.s("set_days_hint"), problem: model.ui.said["days:\(key)"]?.text, number: true)
+                    .onChange(of: text) { model.unsay("days:\(key)") }
+                HStack(spacing: 8) {
+                    Pill(title: L.s("cancel"), kind: .grey, onClick: saving ? nil : back)
+                    Pill(title: L.s("set_days_save"), kind: .black, phase: saving ? .working(L.s("sheet_saving")) : .idle,
+                         onClick: saving || value.wrappedValue.isEmpty ? nil : { model.setDays(key, text: value.wrappedValue) })
+                }
             }
         }
     }
@@ -494,6 +568,192 @@ func bioSymbol(_ bio: Biometry) -> String {
     case .touchID: return "touchid"
     case .opticID: return "opticid"
     case .none: return "lock"
+    }
+}
+
+/// Sites visited (the redesign's phonemore.sheet.sites): one row per site straight on the sheet, each with the site's
+/// own icon and the arrow that says it opens in Safari; a long list scrolls under a soft fade.
+struct SitesSheet: View {
+    let sites: [String]
+    let insets: PhoneInsets
+    let close: () -> Void
+    let open: (String) -> Void
+
+    var body: some View {
+        LongSheet(L.s("sites_visited"), insets: insets, onDismiss: close) {
+            RowStack {
+                ForEach(Array(sites.enumerated()), id: \.offset) { _, h in
+                    WrapRow(h, onClick: { open(h) }) {
+                        SiteFavicon(host: h, size: 22).frame(width: 26)
+                    } trailing: {
+                        Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(PhoneTone.chevron)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A site's own icon, or (until the Mac gives one, or when it has none) the lab's lettered stand-in (FerbKit
+/// Rethought.swift `Favicon`): the site's first letter on a colour of its own.
+struct SiteFavicon: View {
+    let host: String
+    var size: CGFloat = 22
+    var image: UIImage? = nil
+    private static let inks: [UInt32] = [0xE5484D, 0xF76B15, 0xE2A336, 0x46A758, 0x12A594, 0x3B82F6, 0x6E56CF, 0xD6409F, 0x0E9FB8]
+
+    private var name: String {
+        var h = host.lowercased()
+        for prefix in ["https://", "http://", "www."] where h.hasPrefix(prefix) { h.removeFirst(prefix.count) }
+        return h
+    }
+
+    var body: some View {
+        if let image {
+            Image(uiImage: image).resizable().scaledToFit().frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)).accessibilityHidden(true)
+        } else {
+            let sum = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 9973 }
+            RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+                .fill(Color(hex: Self.inks[sum % Self.inks.count]))
+                .overlay {
+                    Text(String(name.prefix(1)).uppercased())
+                        .font(.system(size: size * 0.62, weight: .bold, design: .rounded)).foregroundStyle(.white)
+                }
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// The relay sheet (the redesign's phonemore.sheet.relay): the link's real state. On the shared relay its two sentences,
+/// what works there and what doesn't, "Trying for a direct connection" only while it does (PHN-216), and how a direct
+/// connection comes back; once the link is direct again, that with a tick.
+struct RelaySheetFor: View {
+    @Bindable var model: AppModel
+    let insets: PhoneInsets
+    let close: () -> Void
+
+    var body: some View {
+        let link = model.ui.link
+        let direct = link?.phase == .online && link?.path == .direct
+        PaperSheet(L.s(direct ? "relay_direct_title" : "conn_shared"), insets: insets, onDismiss: close) {
+            if direct {
+                HStack(spacing: 10) {
+                    Mark(kind: .done, size: 26)
+                    Text(L.s("relay_direct_again")).phone(.body, .black).fixedSize(horizontal: false, vertical: true)
+                }
+                .transition(.motionItem)
+            } else {
+                SheetWords(L.s("relay_text"))
+                RelayTable()
+                if link?.phase == .online && link?.path == .publicRelay {
+                    HStack(spacing: 8) {
+                        Text(L.s("relay_trying")).phone(.note, PhoneTone.onPaperDim)
+                        Spin(size: 12, color: PhoneTone.onPaperDim)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(["relay_foot_any_wifi", "relay_foot_nudge", "relay_foot_own"], id: \.self) {
+                        Text(L.s($0)).phone(.note, PhoneTone.onPaperDim).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+        .sensoryFeedback(.success, trigger: direct) { _, new in new }
+    }
+}
+
+/// What the shared relay carries (Sheets.swift `relayTable`): what over when, a black tick where it works and a short
+/// grey dash where it doesn't. True of the shared relay itself (PHN-301, PHN-410): text, questions, answers and Stop
+/// always; files, pictures and Watch live only directly or through his own relay.
+struct RelayTable: View {
+    var body: some View {
+        PaperWell {
+            RowStack(inset: 0) {
+                line(L.s("relay_messages"), L.s("relay_always"), ok: true)
+                line(L.s("relay_files"), L.s("relay_not_here"), ok: false)
+                line(L.s("relay_live"), L.s("relay_not_here"), ok: false)
+            }
+        }
+    }
+
+    private func line(_ what: String, _ when: String, ok: Bool) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(what).phone(.label, .black)
+                Text(when).phone(.note, PhoneTone.onPaperDim)
+            }
+            Spacer()
+            if ok { Tick(size: 14, color: .black) } else { Capsule().fill(PhoneTone.onPaperFaint).frame(width: 12, height: 2) }
+        }
+        .padding(.vertical, 11)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Before iOS asks to notify (phonemore.sheet.notifications): FERB's words, Continue becoming "Asking iOS" under iOS's
+/// own question, Cancel; a refusal opens the sheet that says what it means.
+struct NotifySheet: View {
+    @Bindable var model: AppModel
+    let insets: PhoneInsets
+    /// FERB said why it notifies (the sheet isn't shown again by itself).
+    let explained: () -> Void
+    @State private var asking = false
+
+    var body: some View {
+        let close = {
+            explained()
+            model.show(nil)
+        }
+        Plain(title: L.s("notify_title"), text: L.s("notify_text"), insets: insets, close: close) {
+            Pill(title: L.s("notify_allow"), kind: .black, phase: asking ? .working(L.s("sheet_asking_ios")) : .idle, onClick: asking ? nil : {
+                explained()
+                asking = true
+                Task {
+                    let allowed = await NotificationPoster.ask()
+                    asking = false
+                    model.show(allowed ? nil : .cantNotify)
+                }
+            })
+            if !asking { Pill(title: L.s("cancel"), kind: .grey, height: 48, onClick: close) }
+        }
+    }
+}
+
+/// The Mac asks for this phone's exact location once, for a task (GATE-613; phonemore.sheet.location): its words stay;
+/// "Share once" becomes "Finding where this phone is" (Don't share goes), then "Sent to your Mac" with its tick and the
+/// sheet folds; or the red line that the Mac was told, and Close. Closing the sheet is a no.
+struct LocationSheet: View {
+    @Bindable var model: AppModel
+    let requestId: String
+    let insets: PhoneInsets
+    /// iOS's own location question, then its answer.
+    let ask: (@escaping (Bool) -> Void) -> Void
+
+    var body: some View {
+        let said = model.ui.said["location"]
+        let sent = said?.key == "sheet_exact_sent"
+        let notShared = said?.key == "sheet_exact_not_shared"
+        let finding = model.ui.busy.contains("location") && said == nil
+        let phase: ActionPhase = sent ? .done(L.s("sheet_exact_sent")) : finding ? .working(L.s("sheet_exact_finding")) : .idle
+        let decline = { model.declineLocation(requestId) }
+        let close = { model.show(nil) }
+        PaperSheet(L.s("exact_title"), insets: insets, onDismiss: notShared || sent ? close : finding ? nil : { decline() }) {
+            SheetWords(L.s("exact_text"))
+            if notShared {
+                Text(said?.text ?? "").phone(.note, PhoneTone.red).fixedSize(horizontal: false, vertical: true).transition(.motionItem)
+            }
+            Pill(title: L.s("exact_share"), kind: .black, symbol: "location.fill", phase: phase, onClick: phase != .idle || notShared ? nil : {
+                ask { granted in model.shareLocation(requestId, granted: granted) }
+            })
+            if phase == .idle {
+                Pill(title: L.s(notShared ? "sheet_close" : "exact_no"), kind: .grey, height: 48, onClick: notShared ? close : { decline() })
+            }
+        }
+        .sensoryFeedback(.success, trigger: sent) { _, new in new }
+        .sensoryFeedback(.error, trigger: notShared) { _, new in new }
     }
 }
 

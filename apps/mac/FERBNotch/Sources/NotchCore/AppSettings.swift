@@ -49,7 +49,7 @@ public enum AppSettings {
 
     /// D19 (APP-745): the notch by default, or the sticky window.
     public static let whereFERBOpens = AppSetting(
-        keys: [ChatHost.defaultsKey], name: "Where FERB opens", place: notch,
+        keys: [ChatHost.defaultsKey], name: "Open FERB in", place: notch,
         effect: "Notch: FERB opens in the notch. Window: FERB opens in a window that stays open until closed (close "
             + "button, ⌘W or Esc), floats above other apps' windows and shows on every Space; the shortcut, the menu bar's Open FERB, a file drop or "
             + "opening FERB.app again opens it") { defaults in
@@ -74,7 +74,7 @@ public enum AppSettings {
         on: false)
     /// The owner's own keyboard shortcut to open FERB (APP-818: any combination with ⌘, ⌃ or ⌥; none by default).
     public static let openShortcut = AppSetting(
-        keys: [KeyCombo.defaultsKey], name: "Keyboard shortcut to open FERB", place: notch,
+        keys: [KeyCombo.defaultsKey], name: "Shortcut to open FERB", place: notch,
         effect: "Pressing this combination anywhere opens FERB, or closes it when open; none is set at first") { defaults in
         KeyCombo.saved(in: defaults)?.display ?? "none"
     }
@@ -83,16 +83,21 @@ public enum AppSettings {
         effect: "Tapping the right Option key twice opens FERB, or closes it when open; holding right ⌘ + ⌥ to dictate "
             + "works either way")
     public static let pointer = AppSetting.toggle(
-        "cursor.enabled", "Show FERB's pointer when it acts on screen", place: notch,
+        "cursor.enabled", "Show FERB’s pointer when it acts on screen", place: notch,
         effect: "A small pointer shows where FERB clicks or types on screen")
     public static let placement = AppSetting(
         keys: ["notch.docked", "notch.indicatorEdge", "notch.indicatorFraction", "notch.indicatorDisplayID"],
-        name: "Where FERB sits", place: "Drag FERB away from the notch, or back into it",
+        name: "Where FERB rests", place: "Drag FERB away from the notch, or back into it",
         effect: "FERB sits in the hardware notch, or as a pill on a screen edge where the owner dropped it") { defaults in
         if defaults.object(forKey: "notch.docked") as? Bool ?? true { return "in the notch" }
+        if let id = defaults.object(forKey: "notch.indicatorDisplayID") as? Int, let display = displayName(id) {
+            return "a pill on the \(display)"
+        }
         let edge = defaults.string(forKey: "notch.indicatorEdge") ?? "top"
         return "a pill on the \(edge) edge of the screen"
     }
+    /// A display's name from its id ("Studio Display"); FERB.app sets this to the screens' own names at launch.
+    nonisolated(unsafe) public static var displayName: (Int) -> String? = { _ in nil }
     public static let chatHeight = AppSetting(
         keys: ["notch.transcriptHeight"], name: "Chat height", place: "Drag the bottom edge of the open chat",
         effect: "How tall the open chat is (APP-587)") { defaults in
@@ -196,7 +201,7 @@ extension SoundSwitch {
     public var meaning: String {
         switch self {
         case .needsYou: return "A question or approval is waiting for you"
-        case .error: return "A task couldn't finish"
+        case .error: return "A task couldn’t finish"
         case .notification: return "Reminders, scheduled tasks and notices"
         case .listeningStart: return "Dictation starts"
         case .listeningEnd: return "Dictation stops"

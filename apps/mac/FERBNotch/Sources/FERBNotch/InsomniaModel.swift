@@ -74,7 +74,9 @@ extension NotchModel {
 
     /// The notch's End once answered, the menu bar's End keeping my Mac working.
     func endInsomnia() {
+        insomniaEnding = true                  // End turns into "Ending" with the spinner (cards.insomnia)
         Task {
+            defer { insomniaEnding = false }
             do { try await insomnia.end() } catch { showProblem(error, otherwise: FixWords.insomniaNotEnded) }
         }
     }

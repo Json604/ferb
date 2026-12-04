@@ -290,6 +290,8 @@ data class FilesUi(
     val folder: Folder? = null,
     val loading: String? = null,
     val problem: Note? = null,
+    /** The folder whose opening failed ([problem]): its Try again opens it again (the redesign's phonemore.files). */
+    val failedPath: String? = null,
     val counts: Map<String, Long> = emptyMap(),
     /** The Mac's recent files for this phone (`recentFiles`), or null before (or when they couldn't be read: [recentNote]). */
     val recent: RecentFiles? = null,
@@ -991,7 +993,8 @@ class FerbViewModel(
         val chatWork = made.chatWork
         if (prefs.lastOpen == 0L && prefs.seen.isEmpty()) prefs.seen = chatWork.earlier.mapNotNull { it.entry }.toSet()
         val seen = prefs.seen
-        val away = chatWork.earlier.filter { it.entry !in seen }
+        // the home list keeps a failure's first line; the Tasks tab says it whole (PT-G1)
+        val away = chatWork.earlier.filter { it.entry !in seen }.map { it.copy(detail = com.ferb.app.model.WorkModel.oneLine(it.detail)) }
         _ui.update {
             it.copy(conversation = view?.conversation, rows = made.rows, requests = made.requests, running = made.running, chatWork = chatWork, away = away,
                 questions = questions, older = view?.older ?: OlderState.Unknown, status = status, days = made.days, temporary = temporary)
@@ -1126,7 +1129,7 @@ class FerbViewModel(
     private fun rebuildWork() {
         val u = _ui.value
         val waiting = waitingOf(u.questions, u.chatWork)
-        val work = u.macTasks?.let { WorkModel.fromMac(it, waiting, u.chatWork) } ?: u.chatWork.copy(waiting = waiting)
+        val work = u.macTasks?.let { WorkModel.fromMac(it, waiting, u.chatWork, u.running?.tasks.orEmpty()) } ?: u.chatWork.copy(waiting = waiting)
         _ui.update { it.copy(work = work) }
     }
 
@@ -1738,10 +1741,11 @@ class FerbViewModel(
         if (dictation != null || _ui.value.gate != Gate.MAIN || session.locked.value) return VoicePress.DONE
         val input = voice
         val kind = input?.kind() ?: SpeechKind.NONE
-        if (input == null || kind == SpeechKind.NONE) { note(Note(R.string.voice_unavailable)); return VoicePress.DONE }
+        if (input == null || kind == SpeechKind.NONE) { voiceMiss(R.string.voice_unavailable); return VoicePress.DONE }
         if (kind.name !in prefs.voiceTold) { show(Sheet.Voice(kind)); return VoicePress.DONE }
         if (!micAllowed()) return VoicePress.ASK_MICROPHONE
         pressedAt = now()
+        _voiceMissed.value = null
         voiceStarted = pressedAt
         partials = 0
         released = false
@@ -1770,12 +1774,26 @@ class FerbViewModel(
         return VoicePress.DONE
     }
 
+    private val _voiceMissed = MutableStateFlow<Int?>(null)
+    /**
+     * What the microphone missed, in words where he is looking (the lab's ChatComposer `.missed`: a StatusChip above the
+     * message box, never a toast); it goes after the toast's six seconds or at the next press. A miss with a fix of its
+     * own (the microphone off: Android's settings) stays a toast with its button (APP-1165).
+     */
+    val voiceMissed: StateFlow<Int?> = _voiceMissed
+    private var missJob: Job? = null
+    private fun voiceMiss(res: Int) {
+        _voiceMissed.value = res
+        missJob?.cancel()
+        missJob = viewModelScope.launch { kotlinx.coroutines.delay(Note.LAPSE_MS); _voiceMissed.value = null }
+    }
+
     /** The owner let go: the last words come, then they stay in the message box. A quick tap says to hold instead. */
     fun voiceRelease() {
         val d = dictation ?: return
         if (now() - pressedAt < TAP_MS && d.text.isEmpty()) {
             d.cancel()
-            note(Note(R.string.voice_hold))
+            voiceMiss(R.string.voice_hold)
             return
         }
         _mic.value = com.ferb.design.components.MicState.FINISHING
@@ -1803,7 +1821,7 @@ class FerbViewModel(
                 AppLog.i("voice end partials=$partials after ${now() - voiceStarted} ms")
                 saved["draft"] = joinSpoken(spokenOnto, end.text)
                 // held, and nothing was heard: said, never nothing (kb PHN-643)
-                if (end.text.isBlank() && released) note(Note(R.string.voice_no_speech))
+                if (end.text.isBlank() && released) voiceMiss(R.string.voice_no_speech)
             }
             is Dictation.End.Failed -> {
                 AppLog.i("voice error code=${end.code} languageMissing=${end.languageMissing} after ${now() - voiceStarted} ms")
@@ -1811,7 +1829,7 @@ class FerbViewModel(
                 // the phone has no on-device speech for this language: its own service next time, after its words
                 val next = voice?.kind()
                 if (end.languageMissing && next == SpeechKind.SERVICE && next.name !in prefs.voiceTold) show(Sheet.Voice(next))
-                else note(Note(voiceFailure(end)))
+                else voiceFailure(end).let { res -> if (NoteAction.of(res) != null) note(Note(res)) else voiceMiss(res) }
             }
         }
     }
@@ -2367,12 +2385,12 @@ class FerbViewModel(
 
     /** Opens a folder of the Mac; a key place asks for the fingerprint for that very path first (PHN-121). */
     fun openFolder(path: String, keyPlace: Boolean = false) = busy("folder") {
-        _ui.update { it.copy(files = it.files.copy(loading = path, problem = null)) }
+        _ui.update { it.copy(files = it.files.copy(loading = path, problem = null, failedPath = null)) }
         val r = unlocker.withProof(keyPlace, Why.FILE) { signer -> api.files(path, signer) }
         _ui.update {
             when (r) {
                 is Outcome.Ok -> it.copy(files = it.files.copy(folder = r.value, loading = null))
-                is Outcome.Failed -> it.copy(files = it.files.copy(loading = null, problem = filesNote(r.error)))
+                is Outcome.Failed -> it.copy(files = it.files.copy(loading = null, problem = filesNote(r.error), failedPath = path))
             }
         }
     }

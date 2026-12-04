@@ -89,14 +89,16 @@ extension NotchModel {
     /// (APP-1188): a request in parts as its card's status line said it ("1 of 4 done · 2 running · 1 waiting"), one ask's
     /// steps as "1 of 4"; nil for one step or once it ended.
     func slipProgress(_ turn: ConversationTurn) -> String? {
+        // a request in parts, running or paused: "2 of 4 done · 1 paused · 1 waiting" (re.notch.partlines)
+        if turn.card != nil, let counts = slipCounts(turn) { return counts }
         guard case .track(_, let words) = slipMark(turn) else { return nil }
-        guard turn.card != nil else { return words }
-        return [words, slipCounts(turn)].compactMap { $0 }.joined(separator: " · ")
+        return words
     }
 
-    /// A running card's parts by state, after its “1 of 4 done” (APP-718, no clock, APP-752).
+    /// A running or paused card's parts by state: “1 of 4 done · 2 running · 1 paused” (APP-718, no clock, APP-752).
     func slipCounts(_ turn: ConversationTurn) -> String? {
-        guard let card = turn.card, let task = turn.backendTaskID, isRunning(task: task), !turn.preview else { return nil }
+        guard let card = turn.card, let task = turn.backendTaskID, isRunning(task: task) || pausedTasks.contains(task),
+              !turn.preview else { return nil }
         let rows = card.shownRows
         let questions = rowQuestions(turn)
         let displays = rows.map { row in
@@ -104,8 +106,24 @@ extension NotchModel {
                             hasQuestion: !(questions[row.part] ?? []).isEmpty,
                             liveLine: row.stepTaskID.flatMap { stepLive[$0] })
         }
-        let pieces = CardStatusLine.text(card: card, displays: displays).components(separatedBy: " · ").dropFirst()
-        return pieces.isEmpty ? nil : pieces.joined(separator: " · ")
+        return CardStatusLine.text(card: card, displays: displays)
+    }
+
+    /// The sites a request's cards name, for its foot (re.sites): their icons, then the one host or "N sites".
+    /// RQ-G3 (re.sites "One site"): the page's own name for a site, from its link card or `task.site`; nil: the host.
+    func slipSiteTitle(_ turn: ConversationTurn, _ host: String) -> String? {
+        let cards = (turn.receiptCards ?? []) + (turn.cards ?? [])
+        return cards.first { $0.type == "link" && $0.host == host && $0.title != nil }?.title
+            ?? turn.backendTaskID.flatMap { liveSiteTitles[$0]?[host] }
+    }
+
+    func slipSites(_ turn: ConversationTurn) -> [String] {
+        var seen = Set<String>()
+        let fromCards = LinkCardsRow.sites((turn.receiptCards ?? []) + (turn.cards ?? [])).all
+        let fromLine = (turn.codeLines ?? []).first { $0.hasPrefix("Sites contacted:") }.map {
+            VisitedSites(String($0.dropFirst("Sites contacted:".count)).trimmingCharacters(in: .whitespaces)).all
+        } ?? []
+        return (fromCards + fromLine + (turn.backendTaskID.flatMap { liveSites[$0] } ?? [])).filter { seen.insert($0).inserted }
     }
 }
 
@@ -156,21 +174,27 @@ struct RequestSlip: View {
         SlipCard(title: NotchModel.slipTitle(turn), tint: model.slipTint(mark), progress: model.slipProgress(turn)) {
             FirstReplyView(turn: turn, model: model)
             if let cards = turn.receiptCards {
-                ResultCardsView(cards: CardBoxes.shown(cards, hiding: hidden), turnID: turn.id, model: model)
+                ResultCardsView(cards: CardBoxes.shown(cards, hiding: hidden), turnID: turn.id, model: model,
+                                keptAtBubble: turn.taskGoal == nil)
+            }
+            // re.notch.slip, "Paused": why it paused, in the task's words, in its body
+            if let task = turn.backendTaskID, model.pausedTasks.contains(task), let why = model.pausedWhy[task] {
+                Text(why).ink(.note).fixedSize(horizontal: false, vertical: true).transition(.arrive)
             }
             if let checklist = turn.checklist, turn.card == nil {
                 if model.expandedText.isOpen(checklistKey) {
                     StepChecklistView(checklist: checklist, turn: turn, model: model)      // APP-894: every step
                 } else if !stepsEnded {
-                    // re.request: while it works, the step at work in code's words with its own live picture (APP-888,
-                    // APP-1159); the head carries "1 of 4" and the track, the foot opens every step
-                    SlipStepLines(checklist: checklist, turn: turn, model: model)
+                    // re.request: while it works, the step at work in code's words (APP-1159); while it waits, the
+                    // question's own words; the bottom line carries "1 of 4", the foot opens every step once it ends
+                    SlipStepLines(checklist: checklist, turn: turn, questions: model.slipQuestions(turn), model: model)
                 }
             }
             if let card = turn.card {
                 TurnCardView(card: card, turn: turn, model: model)
                 if let cards = turn.cards {
-                    ResultCardsView(cards: CardBoxes.shown(cards, hiding: hidden), turnID: turn.id, model: model)
+                    ResultCardsView(cards: CardBoxes.shown(cards, hiding: hidden), turnID: turn.id, model: model,
+                                    keptAtBubble: turn.taskGoal == nil)
                 }
             }
             ForEach(Array((turn.parts ?? []).enumerated()), id: \.offset) { _, part in    // parts saved before cards
@@ -193,10 +217,15 @@ struct RequestSlip: View {
                 SlipLiveLine(turn: turn, live: live, model: model)
             }
         } foot: {
-            // only its steps: no Stop on the card (APP-1180), so a foot with no steps line would be an empty bar under the
-            // live line (the owner, 2026-12-04: "what is this empty space???")
-            if turn.card == nil, let steps = stepsLine(checklistKey, ended: stepsEnded) {
-                SlipFoot(steps: steps) { EmptyView() } trailing: { EmptyView() }
+            // re.sites, re.request: the sites' own icons and "N sites" at the left (gathering while it works), "N steps ›"
+            // at the right once it ended. No Stop on the card (APP-1180), and no empty bar when there is neither (the
+            // owner, 2026-12-04: "what is this empty space???")
+            let sites = model.slipSites(turn)
+            let steps = stepsLine(checklistKey, ended: stepsEnded)
+            if !sites.isEmpty || steps != nil {
+                SlipFoot(steps: steps) {
+                    if !sites.isEmpty { SlipSites(sites: sites, title: model.slipSiteTitle(turn, sites[0]), model: model) }
+                } trailing: { EmptyView() }
             }
         }
         .environment(\.inSlip, true)
@@ -204,14 +233,18 @@ struct RequestSlip: View {
         .modifier(WaitingSlipTap(question: model.slipQuestions(turn).first?.id, model: model))
     }
 
-    /// “4 steps done” or “2 of 4 steps done” once it ended, “4 steps” while it works: opens every step in place
-    /// (APP-894).
+    /// “4 steps ›” once the request ended (re.request, re.notch.parts): opens every step in place (APP-894). A request in
+    /// parts counts its plan's steps.
     private func stepsLine(_ key: String, ended: Bool) -> (words: String, open: Bool, toggle: () -> Void)? {
-        guard let checklist = turn.checklist, checklist.steps.count > 1 else { return nil }
-        let lines = StepChecklistView.lines(checklist, live: false, model: model)
-        let done = lines.filter { $0.kind == .done }.count
-        let words = ended ? ChecklistSummary.collapsed(done: done, total: lines.count) : "\(lines.count) steps"
-        return (words, model.expandedText.isOpen(key), {
+        let count: Int
+        if let card = turn.card {
+            guard card.finished, !model.slipLive(turn), card.plan.count > 1 else { return nil }
+            count = card.plan.count
+        } else {
+            guard ended, let checklist = turn.checklist, checklist.steps.count > 1 else { return nil }
+            count = checklist.steps.count
+        }
+        return ("\(count) steps", model.expandedText.isOpen(key), {
             model.toggleExpanded(key, target: TranscriptTarget.answer(turn: turn.id))
         })
     }
@@ -254,19 +287,22 @@ private struct SlipReply: ViewModifier {
 private struct SlipStepLines: View {
     let checklist: StepChecklist
     let turn: ConversationTurn
+    var questions: [DaemonApproval] = []
     @ObservedObject var model: NotchModel
 
     var body: some View {
+        // re.request: working, only the live line; waiting for him, the question's own words (it is answered on the
+        // composer)
         let lines = StepChecklistView.lines(checklist, live: true, model: model)
-            .filter { $0.isRunning || $0.kind == .needsYou || $0.kind == .waiting }
+            .filter { $0.isRunning || $0.kind == .needsYou }
         VStack(alignment: .leading, spacing: Space.xs) {
             ForEach(lines) { line in
                 HStack(spacing: Space.s) {
                     if line.isRunning {
                         LiveLine(line.words ?? line.step.label)
                     } else {
-                        Text(line.words.map { line.step.label + " · " + $0 } ?? line.step.label)
-                            .ink(.caption, color: line.kind == .needsYou ? Lamp.amber : Tone.textFaint).lineLimit(1)
+                        Text(questions.first?.visibleReason ?? line.words ?? line.step.label)
+                            .ink(.note, .dim).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
                     // no live picture in a card: the pictures are in the work row at the chat's foot (the owner, 2026-12-04, APP-1180)
@@ -303,5 +339,34 @@ private struct SlipOutcome: View {
 
     var body: some View {
         AnswerView(turn: turn, answerEntry: turn.answerEntryID, hidden: hidden, model: model)
+    }
+}
+
+/// The sites at a slip's foot (re.sites): their own icons laid over one another, then the one host or "N sites", in
+/// faint caption with no box. A click opens the one site, or the list of all.
+struct SlipSites: View {
+    let sites: [String]
+    /// The one site's page name (the lab's SiteChip); nil: its host.
+    var title: String? = nil
+    @ObservedObject var model: NotchModel
+    @State private var listOpen = false
+
+    var body: some View {
+        Button {
+            if sites.count == 1 { _ = model.openSite(sites[0]) } else { listOpen = true }
+        } label: {
+            HStack(spacing: Space.s) {
+                FaviconStack(sites, size: 14).fixedSize()
+                Text(sites.count == 1 ? (title ?? sites[0]) : "\(sites.count) sites").ink(.caption, .faint).lineLimit(1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointingHand()
+        .accessibilityLabel(sites.count == 1 ? "Open \(sites[0])" : "Show all \(sites.count) visited sites")
+        .popover(isPresented: $listOpen) {
+            VisitedSitesList(sites: sites, model: model)
+        }
+        .onChange(of: model.expanded) { _, visible in if !visible { listOpen = false } }
     }
 }

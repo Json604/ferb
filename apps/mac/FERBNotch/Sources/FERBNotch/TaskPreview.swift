@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import FerbKit
 import NotchCore
 
 /// Whether previews may be asked for now, shared by every preview loop (kb area app): nobody can see one while the
@@ -150,11 +151,13 @@ struct TaskVideoView: View {
             Color.black
             if let image = preview.image {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: compact ? .fill : .fit)
+                // a picture that stopped moving keeps its last frame, dimmed, under its line (re.notch.watch, "Frozen")
+                if !compact, preview.overlay != nil { Color.black.opacity(0.45) }
             } else if compact {
-                ProgressView().controlSize(.mini)
+                Spinner(size: 11, color: Tone.textDim)          // the kit's spinner before the first frame
             } else {
-                Text(preview.status).font(.system(size: 12)).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center).padding(.horizontal, 12)
+                Text(preview.status).ink(.note, .dim)             // FERB's words on the picture's black, never an error
+                    .multilineTextAlignment(.center).padding(Space.m)
             }
         }
         .overlay(alignment: .bottom) {
