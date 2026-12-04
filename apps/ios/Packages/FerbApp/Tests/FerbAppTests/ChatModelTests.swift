@@ -120,4 +120,22 @@ final class ChatModelTests: XCTestCase {
         XCTAssertEqual(ChatModel.plain("**Done:** [the report](https://x.example)"), "Done: the report")
         XCTAssertEqual(ChatModel.plain("## Title\n- one"), "Title\n• one")
     }
+
+    /// The worker's comparison card takes the answer's table, its pick lit as a column (else a row), and the table leaves
+    /// the words; without a table it keeps its reason alone (FERB.app's ConversationTranscript, e3 §11a).
+    // decision: PHN-887, PHN-885
+    func testAComparisonCardTakesTheAnswersTableWithItsPickLit() {
+        func runs(_ t: String) -> [RichRun] { [RichRun(t)] }
+        let table = RichBlock.table(header: ["", "Arc Desk", "Oakline"].map(runs), rows: [["Price", "$519", "$629"], ["Noise", "Quiet", "Quiet"]].map { $0.map(runs) })
+        let words = RichBlock.paragraph(runs("Here they are."))
+        let card = ResultShown.comparison(header: [], rows: [], pickColumn: nil, pickRow: nil, reason: "Two quiet motors.")
+        let (blocks, below) = Present.comparing([words, table], [card], picks: ["arc desk"])
+        XCTAssertEqual(blocks, [words])
+        XCTAssertEqual(below, [.comparison(header: ["", "Arc Desk", "Oakline"], rows: [["Price", "$519", "$629"], ["Noise", "Quiet", "Quiet"]],
+                                           pickColumn: 1, pickRow: nil, reason: "Two quiet motors.")])
+        XCTAssertEqual(Present.comparing([words, table], [card], picks: ["Noise"]).1,
+                       [.comparison(header: ["", "Arc Desk", "Oakline"], rows: [["Price", "$519", "$629"], ["Noise", "Quiet", "Quiet"]],
+                                    pickColumn: nil, pickRow: 1, reason: "Two quiet motors.")])
+        XCTAssertEqual(Present.comparing([words], [card], picks: [nil]).1, [card], "no table: its reason alone")
+    }
 }

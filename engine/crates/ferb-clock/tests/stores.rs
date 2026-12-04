@@ -807,3 +807,33 @@ fn a_repeating_reminder_stops_at_its_end() {
         "the rule went"
     );
 }
+
+// decision: DMN-626
+#[test]
+fn a_cancelled_timer_says_when_it_was_cancelled() {
+    let (_dir, db) = store();
+    let set = py::parse("2026-12-07T10:30:00+00:00").unwrap();
+    let clock = FakeClock::new(Some(set));
+    let timers = Timers::new(&db, &clock, seq("t"));
+    let fire = py::parse("2026-12-07T10:41:00+00:00").unwrap();
+    let t = timers
+        .add("timer", &fire, "Tea", None, None, false, None, "Tea", None)
+        .unwrap();
+    assert!(timers.cancelled_at(&t.id).unwrap().is_none(), "not yet");
+    // nine minutes later, on the store's own clock
+    let later = FakeClock::new(Some(py::parse("2026-12-07T10:39:00+00:00").unwrap()));
+    let then = Timers::new(&db, &later, seq("u"));
+    assert!(then.cancel(&t.id).unwrap());
+    let at = then.cancelled_at(&t.id).unwrap().expect("when");
+    assert_eq!(py::iso(&at), "2026-12-07T10:39:00+00:00");
+    // a second cancel changes nothing, the time included
+    assert!(!timers.cancel(&t.id).unwrap());
+    assert_eq!(timers.cancelled_at(&t.id).unwrap(), Some(at));
+    // one that fired was never cancelled
+    let other = timers
+        .add(
+            "timer", &fire, "Eggs", None, None, false, None, "Eggs", None,
+        )
+        .unwrap();
+    assert!(timers.cancelled_at(&other.id).unwrap().is_none());
+}

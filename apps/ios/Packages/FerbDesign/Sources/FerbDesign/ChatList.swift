@@ -182,19 +182,31 @@ public struct AttachmentChip: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(detail.isEmpty ? name : name + ", " + detail)
-        .overlay(alignment: .topTrailing) {
-            if let onRemove {
-                ZStack {
-                    Circle().fill(Color(hex: 0x3A3A3C)).frame(width: 20, height: 20)
-                        .overlay(Circle().strokeBorder(.black, lineWidth: 2))
-                    Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+        .modifier(RemoveCross(onRemove: onRemove, label: removeLabel))
+    }
+}
+
+/// A thing's × in the message box (the redesign's PhoneGivenTile `removable`): at its corner, 20 to see and 32 to hit;
+/// the thing leaves the box, nothing was sent.
+struct RemoveCross: ViewModifier {
+    let onRemove: (() -> Void)?
+    let label: String?
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .topTrailing) {
+                if let onRemove {
+                    ZStack {
+                        Circle().fill(Color(hex: 0x3A3A3C)).frame(width: 20, height: 20)
+                            .overlay(Circle().strokeBorder(.black, lineWidth: 2))
+                        Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                    }
+                    .frame(width: 32, height: 32).contentShape(Rectangle())
+                    .offset(x: 8, y: -8)
+                    .pressable(onRemove, label: label)
                 }
-                .frame(width: 32, height: 32).contentShape(Rectangle())
-                .offset(x: 8, y: -8)
-                .pressable(onRemove, label: removeLabel)
             }
-        }
-        .padding(.top, onRemove != nil ? 8 : 0).padding(.trailing, onRemove != nil ? 8 : 0)
+            // room for the × above the tile; the row keeps room for the last one's at its end (AttachmentRow)
+            .padding(.top, onRemove != nil ? 8 : 0)
     }
 }
 
@@ -206,7 +218,8 @@ public struct AttachmentRow<Content: View>: View {
     @Environment(\.stillMotion) private var still
     public init(@ViewBuilder content: () -> Content) { self.content = content() }
     public var body: some View {
-        let row = HStack(alignment: .bottom, spacing: 10) { content }
+        // the tiles 10 apart, as the lab's tray; room at the end for the last tile's ×
+        let row = HStack(alignment: .bottom, spacing: 10) { content }.padding(.trailing, 8)
         Group {
             if still != nil {
                 row.fixedSize(horizontal: true, vertical: false).frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).clipped()
@@ -321,7 +334,7 @@ public struct FilesMessage: View {
             }
             .padding(8)
             .background(Ink.white, in: shape)
-            .opacity(bad ? 1 : 0.85)
+            .opacity(bad ? 0.75 : 0.85)
             .frame(maxWidth: .infinity, alignment: .trailing)
             if let fraction {
                 ZStack(alignment: .leading) {
@@ -332,14 +345,11 @@ public struct FilesMessage: View {
                 .animation(KitMotion.progress, value: fraction)
                 .accessibilityHidden(true)
             }
-            HStack(spacing: 7) {
-                Text(status).phone(.status, bad ? Lamps.redSoft : PhoneTone.onFerbDim).fixedSize(horizontal: false, vertical: true)
-                if working { Spin(size: 11, color: PhoneTone.onFerbDim) }
-            }
-            .padding(.horizontal, 12).padding(.vertical, 7)
-            .background(surface, in: PhoneRadius.shape(16))
-            .frame(maxWidth: 300, alignment: .trailing)
-            .accessibilityAddTraits(.updatesFrequently)
+            // how it stands, as the lab's PhoneSendingBubble marks it: going with its spinner, not sent in amber with its
+            // lamp, waiting plain (re.phone.given, Files on their way / waiting / not sent)
+            StatusChip(status, mark: bad ? .attention : (working ? .working : .info))
+                .frame(maxWidth: 300, alignment: .trailing)
+                .accessibilityAddTraits(.updatesFrequently)
             if !actions.isEmpty {
                 HStack(spacing: 6) {
                     ForEach(Array(actions.enumerated()), id: \.offset) { _, a in

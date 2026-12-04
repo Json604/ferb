@@ -249,21 +249,24 @@ final class ChatWindowController: NSObject, NSWindowDelegate, WindowDragOwner {
         overrideAtNextCheck = true
         let appearing = !panel.isVisible
         if appearing { place() }
-        // it rises into place: fading in from 8 pt above (notch.chat.window, WindowRise); with Reduce Motion, a fade
-        let settled = panel.frame
-        if appearing {
-            panel.alphaValue = 0
-            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                panel.setFrame(settled.offsetBy(dx: 0, dy: 8), display: false)
-            }
-        }
+        // it rises into place: fading in from 8 pt above (notch.chat.window, WindowRise); with Reduce Motion, a fade.
+        // The window itself stays where it is placed (its frame is its place, saved as the owner's when he moves it,
+        // APP-746); only its content is drawn from above while it settles.
+        if appearing { panel.alphaValue = 0 }
         panel.orderFrontRegardless()
         if appearing {
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let layer = panel.contentView?.layer {
+                let rise = CABasicAnimation(keyPath: "transform.translation.y")
+                rise.fromValue = 8
+                rise.toValue = 0
+                rise.duration = 0.28
+                rise.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                layer.add(rise, forKey: "rise")
+            }
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.28
                 context.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 panel.animator().alphaValue = 1
-                if panel.frame != settled { panel.animator().setFrame(settled, display: true) }
             }
         }
         applyPlace()

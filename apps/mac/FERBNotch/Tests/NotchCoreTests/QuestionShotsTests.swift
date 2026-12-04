@@ -165,7 +165,9 @@ final class QuestionShotsTests: XCTestCase {
             world(m, state == "mac-password" ? "Install the macOS update tonight." : Self.bill, task: "T5",
                   name: state == "mac-password" ? "Install the macOS update" : "Pay the electricity bill")
             var code: [String: Any] = [
-                "approval_id": "q-code", "kind": "owner_login_code", "capability": "browser.login_code", "task_id": "T5",
+                // e2 §3.3: boxes only when the task named the code's boxes one by one (a hidden question, never
+                // owner_login_code)
+                "approval_id": "q-code", "kind": "owner_secret", "capability": "browser.secret", "task_id": "T5",
                 "title": "Private — only the page gets this", "reason": "northgrid.example asks for a login code",
                 "summary": "northgrid.example asks for a login code", "why": "The site sent a code to finish signing in.",
                 "detail": "The page asks for “Enter the 6-digit code”. Type the code the site sent you (by email or text). FERB enters it on that page once and doesn’t keep it; it never reaches the service FERB thinks with.",
@@ -334,6 +336,15 @@ final class QuestionShotsTests: XCTestCase {
         using.stepLive["T3"] = LiveProgress(text: "Typing your registration into the form in Safari", startedAt: Date())
         using.receiveBusEvent(["topic": "screen.use", "data": ["task_id": "T3", "active": true, "app": "Safari"]])
         try open(using, "re.ask.screen--using-your-screen")
+        // under "until I'm back at my Mac" (GATE-615) his pointer or a key takes it back, so the band says so; the
+        // task's own words for the call are its line
+        let back = model("screen-using-until-back")
+        world(back, "Register me for Saturday’s 10K on the race site.", task: "T3", name: "Register for the 10K")
+        back.runningTasks["T3"] = "Register for the 10K"
+        back.receiveBusEvent(["topic": "screen.until_back", "data": ["state": "started", "since": "2026-12-05T10:00:00Z"]])
+        back.receiveBusEvent(["topic": "screen.use", "data": ["task_id": "T3", "active": true, "app": "Safari",
+                                                             "tool": "mac.act", "why": "Typing your registration into the form in Safari"]])
+        try open(back, "re.ask.screen--using-your-screen-until-back")
 
         let m = model("screen-phone")
         world(m, "File the receipts from this week’s mail.", task: "T3", name: "File this week’s receipts")

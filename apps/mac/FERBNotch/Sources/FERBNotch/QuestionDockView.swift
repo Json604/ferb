@@ -113,6 +113,10 @@ struct DockAnswerBubble: View {
 /// FERB holds the screen for a task (`foreground.changed`).
 struct ScreenInUse: Equatable {
     let taskID: String
+    /// The app whose window gets the input (e2 §3.4 `app`).
+    var app: String?
+    /// The task's own words for this call (e2 §3.4 `why`), absent when it gave none.
+    var why: String?
 }
 
 /// "FERB is using your screen" in the question's place (re.ask.screen "Using your screen"): no amber, the live line, how
@@ -137,8 +141,10 @@ struct ScreenInUseBand: View {
                 }
             }
             .frame(minHeight: 16)
-            if let line = model.screenLine(screen.taskID) { LiveLine(line, tone: .dim) }
-            Text("Move the pointer or press a key to take it back.").ink(.caption, .faint)
+            // the task's own words for this call, else its live line
+            if let line = screen.why ?? model.screenLine(screen.taskID) { LiveLine(line, tone: .dim) }
+            // true only while "until I'm back at my Mac" holds (GATE-615): otherwise nothing takes it back that way
+            if model.untilBackHolds { Text("Move the pointer or press a key to take it back.").ink(.caption, .faint) }
         }
         .padding(Space.m)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -161,6 +167,37 @@ struct DockBandMeasure: ViewModifier {
 
 @MainActor
 extension NotchModel {
+    /// e2 §3.4: `screen.use` brackets one call: `{task_id, active: true, app, tool, why?}` before its input goes to the
+    /// screen in front, `{task_id, active: false}` when that call's run ends. The band shows from the first and goes a
+    /// moment after the last; a stopped or ended task's band goes with it.
+    func receiveScreenUse(_ data: [String: Any]) {
+        let task = data["task_id"] as? String
+        if data["active"] as? Bool == true, let task {
+            screenLetGo?.cancel()
+            screenLetGo = nil
+            func words(_ key: String) -> String? {
+                (data[key] as? String).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+            }
+            let next = ScreenInUse(taskID: task, app: words("app"), why: words("why"))
+            if screenInUse != next { screenInUse = next }
+        } else if let shown = screenInUse, task == nil || shown.taskID == task {
+            screenLetGo?.cancel()
+            screenLetGo = Task { [weak self] in
+                try? await Task.sleep(for: self?.screenLetGoHold ?? .zero)
+                guard !Task.isCancelled, let self, self.screenInUse == shown else { return }
+                self.screenInUse = nil
+                self.screenLetGo = nil
+            }
+        }
+    }
+
+    /// Whether "until I'm back at my Mac" holds now (GATE-615), read when FERB.app connects.
+    func refreshUntilBack() async {
+        guard let reply = try? await rpc.call("screen_use.status", params: [:]) else { return }
+        let holds = reply["active"] as? Bool ?? false
+        if untilBackHolds != holds { untilBackHolds = holds }
+    }
+
     /// The task's own live line while it holds the screen (e2 §3.7: the existing progress line).
     func screenLine(_ task: String) -> String? {
         if let step = stepLive[task] { return step.text }

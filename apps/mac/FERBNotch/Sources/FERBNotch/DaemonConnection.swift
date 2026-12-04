@@ -27,6 +27,8 @@ extension NotchModel {
                     await self.catchUpEntries()         // and the turns other devices sent (ENG-10)
                     // a temporary chat still on (a relaunch doesn't end it), or gone (the daemon restarted)
                     await self.refreshTemporaryChat()
+                    self.sitesAsked = []                // sites reached while it wasn't listening are read again
+                    await self.refreshUntilBack()
                     await self.refreshDaemonStatus()
                     await self.refreshInsomnia()        // APP-980: a restarted FERB.app raises its cover again
                     await self.refreshMemoryImport()    // MEM-456: an import already going on shows its card
@@ -192,6 +194,7 @@ extension NotchModel {
                 guard let id = row["task_id"] as? String, !id.isEmpty else { return nil }
                 return (id, Self.heading(row))
             }, uniquingKeysWith: { _, last in last }))
+            catchUpSites()
             // A multi-part task's rows as they stand (ORCH-319): live rows after a reconnect, or for a task this
             // chat has no turn for.
             // Each in its own chat's conversation.
@@ -819,13 +822,7 @@ extension NotchModel {
             promptError = nil
             onBackgroundChange?(true)
         case "screen.use":
-            // a task's input went to the screen in front with his Yes, or let go (re.ask.screen "Using your screen",
-            // e2 §3.7)
-            if data["active"] as? Bool == true, let task = data["task_id"] as? String {
-                screenInUse = ScreenInUse(taskID: task)
-            } else if screenInUse?.taskID == data["task_id"] as? String || data["task_id"] == nil {
-                screenInUse = nil
-            }
+            receiveScreenUse(data)
         case "task.steered":
             if let taskID, data["goal"] is String || data["name"] is String { runningTasks[taskID] = Self.heading(data) }
             // RQ-G13 (asked of e1: `request_id`, `said`): his change lands in the slip it changed
@@ -931,6 +928,7 @@ extension NotchModel {
         case "bus.overflow", "bus.dropped":
             // Events were lost; re-read the state they would have changed.
             Task {
+                sitesAsked = []                         // a lost task.site is read again with its task's row
                 await refreshDaemonStatus()
                 await refreshMemoryImport()
             }

@@ -32,7 +32,7 @@ final class ChatPiecesTests: XCTestCase {
         }.pngData()!
     }
 
-    // decision: APP-1189
+    // decision: APP-1189, PHN-888
     /// His message with what he gave, as the things they are (the redesign's PhoneThingBubble; Android's
     /// LabCompareShotsTest `given_things_sent`, the same): two pictures as a block, a PDF's pages and size, a file gone.
     func testHisMessageShowsWhatHeGaveAsTheThings() {

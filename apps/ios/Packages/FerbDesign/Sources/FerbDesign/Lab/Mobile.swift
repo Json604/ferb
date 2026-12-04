@@ -660,6 +660,7 @@ public struct PhoneComposer: View {
     var docked = false
     @GestureState private var held = false
     @Environment(\.ferbSurface) private var surface
+    @Environment(\.stillMotion) private var still
 
     public init(placeholder: String = "Ask anything…", typed: String? = nil, text: Binding<String>? = nil,
                 onSend: (() -> Void)? = nil, onAttach: (() -> Void)? = nil, onMic: (() -> Void)? = nil,
@@ -787,7 +788,10 @@ public struct PhoneComposer: View {
                         }
                         let spoken = listening && !text.wrappedValue.isEmpty
                         Group {
-                            if let focus {
+                            // drawn still (a picture) the field is its words: a picture can't draw UIKit's field
+                            if still != nil {
+                                Text(text.wrappedValue).fixedSize(horizontal: false, vertical: true)
+                            } else if let focus {
                                 TextField("", text: text, axis: .vertical).focused(focus)
                             } else {
                                 TextField("", text: text, axis: .vertical)

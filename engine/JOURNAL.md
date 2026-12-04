@@ -20872,6 +20872,30 @@ gateway's scenario harness keeps `screen.use` apart from the compared events. No
 **Unverified.** FERB.app's band against it (it reads `active` and `task_id` today); a real foreground input; nothing
 live. Phones do not get it (they read `chat.status` and the streams, which carry no bus topic).
 
+## 2026-12-05 · 384 · When a timer or reminder was cancelled (DMN-626, migration 0073)
+
+For the redesign's "Cancelled at 10:39 AM" on a timer's and a reminder's card (APP-1192, AV-G13); an agent's ruling.
+
+- **Stored.** `engine/runtime/store/migrations/0073_timer_cancels.sql`: `timer_cancels (timer_id PRIMARY KEY
+  REFERENCES timers(id) ON DELETE CASCADE, cancelled_at)`, a table beside `timers` like 0071's rules, so no recorded
+  `timers` row changes. `ferb-clock` `Timers::cancel` (the one cancel every path uses: a card, Settings, chat, a
+  schedule's change) writes FERB's clock there before it tells anyone; `Timers::cancelled_at` reads it. A task's
+  sleeps cancelled in bulk (`cancel_task`, `cancel_all_sleeps`) are not the owner's to see and write nothing.
+- **Told.** `timer.changed` with `state: "cancelled"` carries `cancelled_at` (ISO, as `at` is); each `timers.states`
+  row of a cancelled timer carries it too, so a client that starts later or another device says the same time.
+  Absent for a timer that was not cancelled, and for one cancelled before this migration.
+- **Not changed.** The `reminders.cancel` reply stays `{"cancelled": id}` as recorded (FERB.app reads an optional
+  `cancelled_at` there and gets it from the event that the same cancel publishes). No retention rule: a row goes
+  when its timer goes.
+
+**Tests.** ferb-clock `tests/stores.rs` (the time is the cancelling store's clock; a second cancel changes nothing);
+ferb-daemon `tests/a_replay.rs` on the recorded `schedules_reminders_timers` (the event, the row, `timers.states`);
+ferb-store `tests/store.rs`, `phones.rs`, `chat_entries.rs` name 0073 in their lists. `tests/task_search.rs`'s
+store "at 0071" now holds back everything from 0072 on (it held back 0072 only, which a 0073 makes a gap).
+
+**Unverified.** FERB.app's card against it; an upgrade of a real store (the upgrade tests run on invented stores);
+the phones do not read it (ferb-mobile has no such field); nothing live.
+
 ## 2026-12-05 · 385 · A result's Undo and Put it back: one state per undo, three calls, one event (APP-1192; ORCH-825, ORCH-826, ORCH-827, DMN-627, HAND-735, MEM-495)
 
 **Why.** The lab's Undo (RS-G36; `Undo.swift`: "FERB never offers an Undo that would only half work") and the Mac's
@@ -20903,7 +20927,8 @@ with no way back, and nothing for files. Not Python's; the fifth piece of the le
 - **New store paths.** `Timers::put_back` (ferb-clock): a cancelled reminder or timer is pending again with the time
   it had, only while that time is ahead. `schedule_put_back` (the daemon): a cancelled schedule is active again and
   its next run booked from now, by the function a resume uses (`next_for`, taken out of `schedule_change`); a run
-  that was under way when it was cancelled is not given its standing permission back, as after a pause.
+  that was under way when it was cancelled is not given its standing permission back, as after a pause. A timer put
+  back loses the time it was cancelled at (DMN-626's `timer_cancels` row, which landed while this was checked).
   `Memory::unretract` (MEM-495): a retracted item active again when nothing took its place; offered only when the
   newest journal row about that undo is `result.undone`. An Undo that also cleared a saved sign-in name made from
   the memory (`clear_login_names` now says whether it cleared one) is `result.undone_for_good`: the card says "Not

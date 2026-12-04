@@ -1292,6 +1292,17 @@ rule = "For DMN-624, REL-404. The secrets helper is rebuilt and pinned again now
 paths = ["engine/runtime/identity/secret_helper.swift"]
 live = ["LIVE-1231"]
 
+[DMN-626]
+title = "A cancelled timer or reminder says when it was cancelled: on timer.changed and in timers.states"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192 (AV-G13). The store's one cancel (ferb-clock Timers::cancel) writes the time on FERB's clock to timer_cancels (migration 0073, a table beside timers that goes with its timer). A cancelled timer's timer.changed event and its timers.states row carry cancelled_at (ISO, like at); absent for one not cancelled or cancelled before 0073. The reminders.cancel reply stays as recorded: the event carries it."
+why = "The redesign's card says Cancelled at 10:39 AM; FERB.app kept the time only in memory, so a restart or a second client lost it."
+rejected = ["A column on timers: Python's recorded table rows are compared whole; a side table changes none of them.", "cancelled_at on the reminders.cancel reply: a second place for the same fact and a difference from the recorded reply."]
+paths = ["engine/runtime/store/migrations/0073_timer_cancels.sql", "engine/crates/ferb-clock/src/timers.rs", "engine/crates/ferb-daemon/src/areas_a/schedules.rs"]
+evidence = "ferb-clock tests/stores.rs a_cancelled_timer_says_when_it_was_cancelled; ferb-daemon tests/a_replay.rs (the recorded timers scenario: event, row, timers.states); ferb-store tests/store.rs names 0073. Not verified: FERB.app's card against it; an upgrade of a real store; nothing live."
+
 [DMN-627]
 title = "results.undos, results.undo, results.put_back and the result.undo event: one state per undo id"
 by = "agent"

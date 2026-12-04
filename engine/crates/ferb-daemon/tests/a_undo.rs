@@ -144,6 +144,12 @@ async fn a_reminder_is_taken_back_and_put_back_until_its_time_has_passed() {
     );
     assert_eq!(timer_state(&d, &tid).await, "pending");
     assert_eq!(told(&d), vec![can.clone()]);
+    // put back, it is no longer a cancelled one: the time it was cancelled at (DMN-626) went with that state
+    let was = tid.clone();
+    let cancelled_at = d
+        .on(move |st| Box::pin(async move { st.timers().cancelled_at(&was).unwrap() }))
+        .await;
+    assert_eq!(cancelled_at, None);
 
     // taken back again, and its time passes: nothing to put back, and no words (the card drops the verb)
     call(&d, "results.undo", json!({"id": id})).await;
