@@ -105,8 +105,8 @@ final class StepChecklistTests: XCTestCase {
             "fill": state("stopped", seq: 4)]], taskID: "T"))
         XCTAssertEqual(lines(checklist, live: false), [
             "done Read the GitHub FERB repository and…",
-            "failed Thoroughly research effective startup… · Couldn't do",
-            "wontRun Act as the separate deck-creation agent · Won't run: an earlier step couldn't be done",
+            "failed Thoroughly research effective startup… · Couldn’t do",
+            "wontRun Act as the separate deck-creation agent · Won’t run: an earlier step couldn’t be done",
             "stopped Using the gathered FERB context · Stopped by you"])
         XCTAssertEqual(ChecklistSummary.collapsed(done: checklist.doneCount(live: false), total: 4), "1 of 4 steps done")
         let read = checklist.steps.map { step in

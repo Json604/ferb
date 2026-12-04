@@ -244,6 +244,14 @@ extension NotchModel {
 
     static let unknownTaskTitle = "A task from earlier"
 
+    /// The sites a task's turn names (its link cards' hosts), for the Tasks row's details.
+    func taskSites(_ item: TaskItem) -> [String] {
+        guard let turn = shownArchive.turns.first(where: { turn in
+            (item.localID != nil && turn.id == item.localID) || (item.backendID != nil && turn.backendTaskID == item.backendID)
+        }) else { return [] }
+        return LinkCardsRow.sites((turn.cards ?? []) + (turn.receiptCards ?? [])).all
+    }
+
     func toggleTasks() {
         showingTasks.toggle()
         if !showingTasks { clearTaskInspection() }
@@ -331,10 +339,7 @@ struct TaskListView: View {
                 Button(action: model.toggleTasks) { Label("Back", systemImage: "chevron.left") }
                     .buttonStyle(.ferb(.quiet, compact: true))
                 Text("Tasks").ink(.strong)
-                Text("\(model.activeTaskCount) active"
-                     + (model.pausedTaskCount > 0 ? " · \(model.pausedTaskCount) paused" : "")
-                     + (model.keptGoingCount > 0 ? " · \(model.keptGoingCount) kept going" : ""))
-                    .ink(.caption, .dim)
+                Text(Self.summary(model.taskItems, asks: model.pendingApprovals)).ink(.caption, .dim)
                 Spacer()
             }
             .frame(height: Metric.controlCompact)
@@ -342,8 +347,11 @@ struct TaskListView: View {
                 // Lazy: a day of a hundred tasks opens and updates as fast as a few (owner 2026-11-08).
                 LazyVStack(alignment: .leading, spacing: Space.s) {
                     if model.taskItems.isEmpty {
-                        Text("No tasks yet.").ink(.body, .dim)
-                            .frame(maxWidth: .infinity).frame(height: 160)
+                        VStack(spacing: Space.xs) {
+                            Text("No tasks yet.").ink(.body, .dim)
+                            Text("When you ask FERB to do something, it shows here while it runs.").ink(.caption, .faint)
+                        }
+                        .frame(maxWidth: .infinity).frame(height: 160)
                     }
                     ForEach(model.taskItems) { item in row(item) }
                 }
@@ -363,20 +371,20 @@ struct TaskListView: View {
             if inspected { details(item).transition(.arrive) }
             HStack(spacing: Space.xs) {
                 if let question {
-                    Button("Answer request") {
+                    Button("Answer") {
                         // The question waits on the composer; the owner asked to answer it (APP-1161).
                         model.toggleTasks()
                         model.focusQuestion(question.id)
                     }
                     .buttonStyle(.ferb(.primary, compact: true))
                 }
-                Button(inspected ? "Hide details" : "Inspect") {
+                Button(inspected ? "Hide details" : "Details") {
                     if inspected { model.clearTaskInspection() } else { model.inspectTask(item) }
                 }
                 .buttonStyle(.ferb(.quiet, compact: true))
                 Spacer()
                 if item.isOngoing {
-                    ActionButton("Stop task", phase: model.isStopping(item) ? .working("Stopping…") : .idle,
+                    ActionButton("Stop task", phase: model.isStopping(item) ? .working("Stopping") : .idle,
                                  rank: .quiet, compact: true) { model.stopTask(item) }
                         .help("Stop only this task")
                 }
@@ -422,38 +430,77 @@ struct TaskListView: View {
             if let answer = item.answer, !answer.isEmpty {
                 MarkdownContent(answer, size: Ink.note.size).equatable()
             }
-            ForEach(item.artifacts, id: \.self) { url in
-                Button { model.onOpenDocument?(url) } label: {
-                    Label(url.lastPathComponent, systemImage: "doc")
+            // the files and sites as chips, one row (notch.progress.tasks, "Details open")
+            let sites = model.taskSites(item)
+            if !item.artifacts.isEmpty || !sites.isEmpty {
+                FlowRow(spacing: Space.xs) {
+                    ForEach(item.artifacts, id: \.self) { url in FileChip(url: url, model: model) }
+                    if let first = sites.first {
+                        Button { _ = model.openSite(first) } label: { SitesChip(first, more: sites.count - 1) }
+                            .buttonStyle(.plain)
+                    }
                 }
-                .buttonStyle(.ferb(.quiet, compact: true))
             }
+            // the activity as plain lines in FERB's words
             VStack(alignment: .leading, spacing: 3) {
                 ForEach(item.activity) { event in
-                    Label(event.title, systemImage: event.symbol).font(Ink.caption.font).foregroundStyle(Tone.textFaint)
-                        .textSelection(.enabled)
+                    Text(event.title).ink(.caption, .faint).textSelection(.enabled)
                 }
             }
             if let url = model.taskRecordURL {
                 HStack(spacing: Space.xs) {
-                    Button("Open full task record") { model.onOpenDocument?(url) }.buttonStyle(.ferb(.regular, compact: true))
-                    Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                    Button("Open full record") { model.onOpenDocument?(url) }.buttonStyle(.ferb(.regular, compact: true))
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                         .buttonStyle(.ferb(.quiet, compact: true))
                 }
             } else if let said = model.taskInspection {
                 Text(said).ink(.caption, .faint).fixedSize(horizontal: false, vertical: true)
             } else {
-                LiveLine("Preparing full task record…", tone: .faint)
+                LiveLine("Preparing the full record")
             }
         }
     }
 
+    /// Each state in FERB's words, never the engine's (notch.progress.tasks): "Couldn’t finish: …", "Stopped by you",
+    /// "Not finished", "Paused: …", "Status unavailable".
     private func status(_ item: TaskItem) -> String {
         if item.backendID == nil && item.isRunning { return "Sending request" }
         if item.status == "needs_user" { return "Needs your answer" }
         if let standing = item.standing { return standing }
         if item.status == "working" { return item.activity.last?.title ?? "Working" }
-        if item.status == "done_with_gaps" { return "Delivered, with parts not done" }    // ORCH-651
-        return item.status.replacingOccurrences(of: "_", with: " ").capitalized
+        return Self.words(item.status, answer: item.answer, pausedWhy: item.backendID.flatMap { model.pausedWhy[$0] })
+    }
+
+    /// A row's words for an ended, paused or unknown state.
+    static func words(_ status: String, answer: String?, pausedWhy: String? = nil) -> String {
+        switch status {
+        case "done", "done_unverified": return "Done"
+        case "done_with_gaps": return "Delivered, with parts not done"      // ORCH-651
+        case "failed":
+            let why = answer.flatMap { $0.split(whereSeparator: \.isNewline).first.map(String.init) }?
+                .trimmingCharacters(in: .whitespaces)
+            return why.map { $0.isEmpty ? "Couldn’t finish" : "Couldn’t finish: " + $0 } ?? "Couldn’t finish"
+        case "stopped": return "Stopped by you"
+        case "interrupted": return "Not finished"
+        case "paused": return pausedWhy.map { "Paused: " + $0 } ?? "Paused"
+        case "standing": return "Kept going"
+        default: return "Status unavailable"
+        }
+    }
+
+    /// The page's summary: "2 running · 1 paused · 1 needs you" (and "· 1 kept going"); nothing with no tasks.
+    static func summary(_ items: [TaskItem], asks: [DaemonApproval]) -> String {
+        guard !items.isEmpty else { return "" }
+        let running = items.filter(\.isRunning).count
+        let paused = items.filter(\.isPaused).count
+        let needs = items.filter { item in
+            item.status == "needs_user" || asks.contains { item.backendID != nil && $0.taskID == item.backendID }
+        }.count
+        let kept = items.filter { $0.status == "standing" }.count
+        var pieces = ["\(running) running"]
+        if paused > 0 { pieces.append("\(paused) paused") }
+        if needs > 0 { pieces.append("\(needs) needs you") }
+        if kept > 0 { pieces.append("\(kept) kept going") }
+        return pieces.joined(separator: " · ")
     }
 }
