@@ -20635,3 +20635,27 @@ against a stand-in for the questions, not through the composed daemon; the `stop
 question it never asks stays in memory until the daemon stops, as a reply's does (how long a reply's picture is held
 is the owner's to say). The token shape will refuse some ordinary long ids (a document id): they say `one_time`.
 The whole workspace's suite was not run by this agent (the lab's build slots), only the binaries named above.
+
+## 2026-12-05 · 377 · A pasted page's picture stays off the shared relay (ORCH-807; APP-1198 corrected)
+
+**The defect** (found by e3, checked by the lead and by me in `ferb-link/src/role.rs`): `given.link` (journal 376)
+answers with the page's picture as base64, and the method was not one the phone link keeps off the public relays, so
+on the shared relay those bytes crossed. The owner's ORCH-807: "yeah no pic on shared relay at all".
+
+**The fix.** `ferb-link` gains `PICTURE_FIELDS`: the fields of an answer that hold a picture's bytes beside its words
+(`given.link`: `picture`). On a path that carries no pictures (`!tier.carries_bulk()`) the bridge answers with each
+of them null, exactly as when the page names no picture (`role::without_pictures`, called where a plain call's answer
+comes back, `bridge.rs`). The title and summary still cross; the whole method is not refused. On a direct path or
+the owner's own relay nothing changes. `PICTURES` (methods whose whole answer is a picture) is as it was.
+
+**Swept for the same thing** (everything journal 376 added that names a picture): a question's `pictures` and the
+reply's `picture` card are facts only (id, from, name, path, site, url, app, caption, w, h; `ferb-gateway/src/shown.rs`
+`facts_of`, `reply_cards`), the bytes are read only through `pictures.get` and `questions.picture`, both in
+`PICTURES` with `sites.icon`; the tool's result is `{shown, where}`; `given` in a message is metadata.
+
+**Tests.** `ferb-link` `remote.rs`: on the shared relay `given.link` answers its words with `picture` null
+(`the_public_relay_carries_text_questions_and_stop_only`), and on the owner's own relay with the bytes
+(`a_pasted_page_s_picture_arrives_on_the_owner_s_own_relay`); `role.rs`: every `PICTURE_FIELDS` method is a row of the
+engine's table and not also in `PICTURES`.
+
+**Unverified.** Against the stand-in daemon only; not on a phone or a real relay.
