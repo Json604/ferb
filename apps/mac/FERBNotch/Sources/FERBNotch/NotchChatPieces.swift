@@ -380,6 +380,8 @@ struct ConnectionLine: View {
                     Spinner(size: 9, color: Tone.textFaint)
                 }
                 .padding(.leading, Space.xs)
+                Spacer(minLength: 0)
+                // at the line's right edge, as the lab draws it (re.notch.trouble "Offline, a message waits")
                 if model.daemonLink.state == .unreachable {
                     Button("Reconnect") {
                         model.disconnectDaemon()
@@ -387,7 +389,6 @@ struct ConnectionLine: View {
                     }
                     .buttonStyle(.ferb(.quiet, compact: true))
                 }
-                Spacer(minLength: 0)
             }
             .accessibilityElement(children: .combine)
         }

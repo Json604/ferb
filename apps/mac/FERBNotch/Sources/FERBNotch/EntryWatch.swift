@@ -234,6 +234,10 @@ extension NotchModel {
     @discardableResult
     func applyEntry(_ entry: ChatEntry) -> Bool {
         guard !entry.deleted else { return false }
+        if entry.kind == "question", let approval = entry.approvalID, !entry.open,
+           let question = answeredElsewhere.removeValue(forKey: approval) {
+            noteAnswered(question, on: entry.body)
+        }
         // MEM-461: a notice the engine folded into another place is marked here too (by its id, the entry's ref) and
         // not drawn again
         if entry.kind == "notice", let ref = entry.ref, let place = entry.body["folded"] as? String, !place.isEmpty,
