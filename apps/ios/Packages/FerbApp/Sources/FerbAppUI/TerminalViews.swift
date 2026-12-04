@@ -81,14 +81,14 @@ struct TerminalScreensFor: View {
                 }
                 .sensoryFeedback(.warning, trigger: id)
             }
-            // the lock came back (five idle minutes, the phone locked): while the phone's own prompt is up, the
-            // terminal's dark place says so, with the unlock as the one white pill at work and Close Terminal under it
+            // the lock came back (five idle minutes, the phone locked): the terminal's dark place says so, with the
+            // unlock as the one white pill ("Unlocking" while the phone's own prompt is up) and Close Terminal under it
             // (the redesign's phonemore.terminal.way · Locked again; the same page as Android's)
-            if t.opening && t.screen != .closed {
-                TerminalLockedPage(insets: insets, onClose: onClose).transition(.opacity)
+            if t.lockedAgain && t.screen != .closed {
+                TerminalLockedPage(insets: insets, unlocking: t.opening, onUnlock: { t.unlockAgain() }, onClose: onClose).transition(.opacity)
             }
         }
-        .animation(KitMotion.quick, value: t.opening && t.screen != .closed)
+        .animation(KitMotion.quick, value: t.lockedAgain && t.screen != .closed)
     }
 
     /// What a screen reader says for the marks without words: the catalog's, under Android's names (PHN-416).
@@ -327,6 +327,8 @@ private extension Array {
 struct TerminalLockedPage: View {
     let insets: PhoneInsets
     var bio: Biometry = .current
+    var unlocking = false
+    var onUnlock: () -> Void = {}
     let onClose: () -> Void
 
     var body: some View {
@@ -342,8 +344,10 @@ struct TerminalLockedPage: View {
             .padding(.horizontal, 36)
             Spacer()
             VStack(spacing: 8) {
-                // the prompt is up while this page shows: the pill is at work (the lab's "Unlocking")
-                PhonePill(L.bio("terminal_unlock"), symbol: bioSymbol(bio), look: .white, phase: .working(L.s("terminal_unlocking")), height: 50)
+                // "Unlocking" while the phone's own prompt is up
+                PhonePill(L.bio("terminal_unlock"), symbol: bioSymbol(bio), look: .white,
+                          phase: unlocking ? .working(L.s("terminal_unlocking")) : .idle, height: 50, action: unlocking ? nil : onUnlock)
+                    .accessibilityIdentifier("terminal-unlock")
                 PhonePill(L.s("terminal_leave"), look: .onColour, height: 48, action: onClose)
             }
             .padding(.horizontal, 20).padding(.bottom, 12)

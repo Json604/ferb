@@ -36,12 +36,6 @@ public struct PaperList<Content: View>: View {
     }
 }
 
-/// Kit+PhoneMore.swift `PaperLine`: a line between rows on white.
-public struct PaperHairline: View {
-    public init() {}
-    public var body: some View { Rectangle().fill(PhoneTone.paperLine).frame(height: 1) }
-}
-
 /// Kit+PhoneMore.swift `PaperStepTrack`: the count as a shape, on white: one piece per step. Done pieces are black, the
 /// working one amber and breathing (0.45 ↔ 1; still with Reduce Motion, and at 0.45 in a picture as the lab's), a failed one red, the rest wait
 /// in grey.
@@ -83,45 +77,6 @@ public struct PaperStepTrack: View {
         case .failed: return PhoneTone.red
         case .waiting, .skipped: return onFerb ? .white.opacity(0.18) : Color(hex: 0xE0E0E0)
         }
-    }
-}
-
-/// Kit+PhoneMore.swift `PaperLoader`: calm words with the spinner after them, on white.
-public struct PaperLoader: View {
-    let words: String
-    public init(_ words: String) { self.words = words }
-    public var body: some View {
-        HStack(spacing: 8) {
-            Text(words).phone(.note, PhoneTone.onPaperDim)
-            Spin(size: 13, color: PhoneTone.onPaperDim)
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// Kit+PhoneMore.swift `PaperProblem`: something went wrong, said where it happened on white: red words on a faint red
-/// wash, the way on beside it.
-public struct PaperProblem: View {
-    let words: String
-    var action: String?
-    var phase: ActionPhase
-    var onAction: (() -> Void)?
-
-    public init(_ words: String, action: String? = nil, phase: ActionPhase = .idle, onAction: (() -> Void)? = nil) {
-        self.words = words
-        self.action = action
-        self.phase = phase
-        self.onAction = onAction
-    }
-
-    public var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(words).phone(.note, PhoneTone.red).fixedSize(horizontal: false, vertical: true)
-            if let action { PhonePill(action, look: .grey, phase: phase, height: 40, action: onAction).fixedSize() }
-        }
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PhoneTone.red.opacity(0.07), in: PhoneRadius.shape(PhoneRadius.chip))
     }
 }
 
@@ -271,53 +226,6 @@ public struct FerbNote: View {
 }
 
 // MARK: Rows on paper
-
-/// Kit+PhoneMore.swift `WrapRow`: a row of a white card: its symbol, its whole title and line (never cut), what is at
-/// its end (the chevron by default). No side padding of its own: `PaperList` gives it.
-public struct WrapRow<Trailing: View>: View {
-    let title: String
-    var detail: String?
-    var symbol: String?
-    var danger: Bool
-    var onClick: (() -> Void)?
-    var trailing: Trailing
-
-    public init(_ title: String, detail: String? = nil, symbol: String? = nil, danger: Bool = false, onClick: (() -> Void)? = nil,
-                @ViewBuilder trailing: () -> Trailing) {
-        self.title = title
-        self.detail = detail
-        self.symbol = symbol
-        self.danger = danger
-        self.onClick = onClick
-        self.trailing = trailing()
-    }
-
-    public var body: some View {
-        HStack(spacing: 14) {
-            if let symbol {
-                Image(systemName: symbol).font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(danger ? PhoneTone.red : .black).frame(width: 26)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).phone(.strong, danger ? PhoneTone.red : .black).fixedSize(horizontal: false, vertical: true)
-                if let detail { Text(detail).phone(.note, PhoneTone.onPaperDim).fixedSize(horizontal: false, vertical: true) }
-            }
-            Spacer(minLength: 8)
-            trailing
-        }
-        .padding(.vertical, 8)
-        .frame(minHeight: 56)
-        .contentShape(Rectangle())
-        .pressable(onClick)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-public extension WrapRow where Trailing == PaperChevron {
-    init(_ title: String, detail: String? = nil, symbol: String? = nil, danger: Bool = false, onClick: (() -> Void)? = nil) {
-        self.init(title, detail: detail, symbol: symbol, danger: danger, onClick: onClick) { PaperChevron() }
-    }
-}
 
 /// A row's chevron on white, with an optional value before it (Kit+PhoneMore.swift `Opens`): a count in faint ink.
 public struct PaperChevron: View {

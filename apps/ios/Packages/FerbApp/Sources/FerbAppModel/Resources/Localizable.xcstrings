@@ -331,6 +331,17 @@
         }
       }
     },
+    "camera_needs_better_path": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your Mac’s camera crosses only a direct connection or your own relay, not the shared relay."
+          }
+        }
+      }
+    },
     "camera_needs_unlock": {
       "extractionState": "manual",
       "localizations": {
@@ -500,21 +511,20 @@
       "extractionState": "manual",
       "localizations": {
         "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Say what to do with this…"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Say what to do with these…"
-                }
-              }
-            }
+          "stringUnit": {
+            "state": "translated",
+            "value": "Say what to do with these…"
+          }
+        }
+      }
+    },
+    "chat_placeholder_things_one": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Say what to do with this…"
           }
         }
       }

@@ -608,9 +608,10 @@ final class TerminalModelTests: XCTestCase {
         await eventually("the list") { t.screen == .list }
     }
 
-    /// The grant ended (`fresh_unlock_required`: the phone locked, idle, 12 hours): the phone's own prompt and `pty.open`
-    /// again, then the list watched and the same terminal attached again; the replay brings the screen back.
-    // decision: PHN-857
+    /// The grant ended (`fresh_unlock_required`: the phone locked, idle, 12 hours): Terminal says it is locked and, on his
+    /// press, the phone's own prompt and `pty.open` again, then the list watched and the same terminal attached again;
+    /// the replay brings the screen back.
+    // decision: PHN-857, APP-1192
     func testWhenTheGrantEndsTerminalOpensAgainAndAttachesTheSameSession() async {
         fake.list.sessions = [termSession("s1")]
         let (_, t) = await opened()
@@ -623,6 +624,10 @@ final class TerminalModelTests: XCTestCase {
         await eventually("on") { t.connected }
         let first = fake.attachEvents
         first?.ended(code: "fresh_unlock_required", message: "Open Terminal again.")
+        // the page says Terminal is locked and waits for his press (phonemore.terminal.way · Locked again)
+        await eventually("locked again") { t.lockedAgain }
+        XCTAssertEqual(prompts.whys, [.terminal], "nothing asked before his press")
+        t.unlockAgain()
         await eventually("asked again") { self.prompts.whys == [.terminal, .terminal] }
         await eventually("opened again") { self.fake.calls.filter { $0.hasPrefix("open:") }.count == 2 }
         await eventually("attached again") { self.fake.calls.filter { $0 == "attach:s1:53x38" }.count == 2 }
@@ -632,6 +637,8 @@ final class TerminalModelTests: XCTestCase {
         XCTAssertEqual(t.screen, .terminal("s1"))
         // a refused key (the grant ended under it) does the same
         fake.attachEvents?.inputFailed(code: "fresh_unlock_required", message: "Open Terminal again.")
+        await eventually("locked again") { t.lockedAgain }
+        t.unlockAgain()
         await eventually("a third time") { self.fake.calls.filter { $0 == "attach:s1:53x38" }.count == 3 }
         XCTAssertEqual(prompts.whys.count, 3)
     }
@@ -645,6 +652,8 @@ final class TerminalModelTests: XCTestCase {
         let refused = FerbError.NeedsUnlock(detail: "Open Terminal again.", linkCode: "fresh_unlock_required")
         fake.attachScript = [refused, refused]
         t.fitted(cols: 53, rows: 38)
+        await eventually("locked again") { t.lockedAgain }
+        t.unlockAgain()
         await eventually("closed") { t.screen == .closed }
         XCTAssertEqual(prompts.whys, [.terminal, .terminal], "asked once more, not again and again")
         XCTAssertNil(vm.sheet)
@@ -659,6 +668,8 @@ final class TerminalModelTests: XCTestCase {
         await eventually("watched") { self.fake.watchEvents != nil }
         prompts.cancel = true
         fake.watchEvents?.ended(code: "fresh_unlock_required", message: nil)
+        await eventually("locked again") { t.lockedAgain }
+        t.unlockAgain()
         await eventually("closed") { t.screen == .closed }
         XCTAssertNil(vm.sheet)
         await eventually("left") { self.fake.left == 1 }
@@ -723,6 +734,8 @@ final class TerminalModelTests: XCTestCase {
                              .Refused(detail: "No such session.", linkCode: "not_found")]
         fake.list.sessions = []
         rig.phone.link = FakePhone.status()
+        await eventually("locked again") { t.lockedAgain }
+        t.unlockAgain()
         await eventually("asked again") { self.prompts.whys == [.terminal, .terminal] }
         await eventually("tried again") { self.fake.calls.filter { $0 == "attach:s1:53x38" }.count == 3 }
         await settle()

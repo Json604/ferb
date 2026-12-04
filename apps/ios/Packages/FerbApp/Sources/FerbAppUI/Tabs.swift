@@ -245,9 +245,9 @@ struct Composer: View {
     /// what he said for a moment, then the box returns (re.phone.request; Android's Main.kt, the same 2.5 s).
     @State private var answered: (id: String, label: String)?
 
-    /// A hold-to-talk failure with nothing to press: said above the composer (phonechat.voice); one with a fix (the
-    /// microphone off, Settings) stays the toast with its button (APP-1165).
-    static func voiceLine(_ n: Note) -> Bool { n.key.hasPrefix("voice_") && n.key != "voice_ready" && n.action == nil }
+    /// Every hold-to-talk failure is said above the composer in FERB's words (phonechat.voice), the microphone off too:
+    /// the lab draws no Settings button there, so none is offered (the lead's ruling for IC-G21: APP-1192 over APP-1165).
+    static func voiceLine(_ n: Note) -> Bool { n.key.hasPrefix("voice_") && n.key != "voice_ready" }
 
     var body: some View {
         let t = model.transfers
@@ -278,7 +278,7 @@ struct Composer: View {
                     EmptyView()
                 } field: {
                     // one card: the line on top, the box's own field under it (re.phone.request · Answered)
-                    box(placeholder: hasFiles ? L.s("chat_placeholder_files") : placeholder, files: hasFiles, quote: quote, answering: nil, joined: true)
+                    box(placeholder: hasFiles ? L.pluralWords("chat_placeholder_things", chips.count + t.ready.count) : placeholder, files: hasFiles, quote: quote, answering: nil, joined: true)
                 }
                 .accessibilityIdentifier("ask-dock-answered")
                 .transition(.opacity)
@@ -294,7 +294,7 @@ struct Composer: View {
                 }
                 .transition(.opacity)
             } else {
-                box(placeholder: hasFiles ? L.s("chat_placeholder_files") : placeholder, files: hasFiles, quote: quote, answering: nil)
+                box(placeholder: hasFiles ? L.pluralWords("chat_placeholder_things", chips.count + t.ready.count) : placeholder, files: hasFiles, quote: quote, answering: nil)
             }
         }
         .animation(FerbMotion.item.animation, value: quote?.entryId)
@@ -424,7 +424,9 @@ struct HomeView: View {
                  needsRows: needsRows,
                  running: w.running.map { HomeRun(title: $0.title, done: $0.progress?.done ?? 0, total: $0.progress?.total ?? 0, line: $0.detail) },
                  runningCount: L.s("home_on_mac", w.running.count),
-                 back: back.map { HomeRow(kind: $0.kind, title: $0.title.isEmpty ? asking : $0.title, detail: $0.detail) },
+                 // a finished one as the thing it made (re.phone.home, Came back; e3 §2); its verb waits on e1
+                 back: back.map { HomeRow(kind: $0.kind, title: $0.title.isEmpty ? asking : $0.title, detail: $0.detail,
+                                          thing: $0.thing.map { ThingFace.of(kind: $0.kind, at: $0.at, amount: $0.amount, docType: $0.docType) }) },
                  backMore: back.count > 3 ? L.s("home_more", back.count - 3) : nil,
                  loading: reaching && link?.phase == .connecting,
                  awayNote: awayNote,
@@ -579,10 +581,15 @@ struct ChatView: View {
                     .padding(.bottom, 140).frame(maxHeight: .infinity, alignment: .bottom)
                     .accessibilityIdentifier("chat-empty-today")
                 } else if rows.isEmpty && !earlier && model.ui.link != nil {
-                    // the Mac can't be reached and nothing is stored (re.phone.opening, Offline, nothing stored)
-                    SkyNote("Your chat shows here as soon as your Mac answers. You can write now: it waits on this phone and goes when your Mac wakes.")
-                        .padding(.bottom, 120).frame(maxHeight: .infinity, alignment: .bottom)
-                        .accessibilityIdentifier("chat-empty-offline")
+                    // the Mac can't be reached and nothing is stored (re.phone.opening, Offline, nothing stored): the attention
+                    // line and the note (the lead's ruling for IC-G19 over PHN-756 here; waiting rows keep their own line)
+                    VStack(spacing: 12) {
+                        if statusLine == nil { StatusLine(L.s("mac_asleep"), tone: .attention) }
+                        SkyNote("Your chat shows here as soon as your Mac answers. You can write now: it waits on this phone and goes when your Mac wakes.")
+                            .padding(.top, 20)
+                    }
+                    .padding(.bottom, 120).frame(maxHeight: .infinity, alignment: .bottom)
+                    .accessibilityIdentifier("chat-empty-offline")
                 }
                 // the one list every conversation on the phone uses (kb PHN-826): follows the end, the jump control, the
                 // keyboard; the chat adds its days, its slips and its toasts

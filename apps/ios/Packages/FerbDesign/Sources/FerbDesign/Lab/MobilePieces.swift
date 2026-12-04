@@ -370,7 +370,7 @@ public struct TransferCard<Actions: View>: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 if stage == .done {
-                    TaskMark(kind: .done, size: 26).transition(.opacity)
+                    TaskMark(kind: TaskMark.Kind.done, size: 26).transition(.opacity)
                 } else if folder {
                     PhoneFolderIcon()
                 } else if let name {

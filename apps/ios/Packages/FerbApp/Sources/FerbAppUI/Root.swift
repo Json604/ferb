@@ -104,6 +104,8 @@ struct RootView: View {
         // page's mark as soon as the gate allows a page
         .launchOverlay(shell.launch, ready: model.ui.gate != .starting)
         .onAppear { StartLog.mark("first frame") }
+        // Forget this Mac done: the firm success tap, after the sheet went (phonemore.sheet.forget, PS-G38)
+        .sensoryFeedback(.success, trigger: model.forgotten)
         .onChange(of: model.ui.gate, initial: true) { _, g in if g != .starting { StartLog.mark("page", "\(g)") } }
         .onChange(of: model.ui.gate) { old, new in
             guard old == .codes, new == .main else { return }

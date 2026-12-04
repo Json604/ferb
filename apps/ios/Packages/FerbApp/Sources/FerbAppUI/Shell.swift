@@ -58,6 +58,8 @@ public final class AppShell: ObservableObject {
                          // Terminal (T-1367): the library's terminal calls (TerminalLibrary.swift)
                          terminalApi: api)
         model.prompts = Self.prompts(phone)
+        // the sites' own icons (e3 contract §1): asked through the link, the lettered stand-in on none or any refusal
+        SiteIconStore.shared.loader = { host in if case .ok(let data?) = await api.siteIcon(host: host) { return data } else { return nil } }
         firstRun.refreshProfile = { [model] in model.refreshProfile() }
         Task { [firstRun] in await firstRun.refresh() }  // ready before the first unlock ends
         let poster = self.poster

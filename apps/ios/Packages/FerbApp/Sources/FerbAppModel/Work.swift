@@ -29,9 +29,15 @@ public struct WorkItem: Equatable, Sendable {
     /// Paused (the redesign's phonemore.tasks, Long work): the row is dim and still, "Paused" leading its line
     /// (`detail` what follows it).
     public var paused: Bool = false
+    /// What came back, as the thing it is (e3 contract §2, PHN-869: the Mac's `TaskRow.thing`, or `resultThing` over a
+    /// turn's answer cards), for a finished row only; the sites its result names.
+    public var thing: Thing? = nil
+    public var sites: [String] = []
 
     public init(kind: MarkKind, title: String, detail: String, progress: WorkProgress? = nil, entry: String? = nil,
-                approvalId: String? = nil, taskId: String? = nil, paused: Bool = false) {
+                approvalId: String? = nil, taskId: String? = nil, paused: Bool = false, thing: Thing? = nil, sites: [String] = []) {
+        self.thing = thing
+        self.sites = sites
         self.kind = kind
         self.title = title
         self.detail = detail
@@ -87,7 +93,8 @@ public enum WorkModel {
             } else if t.status != "merged" {
                 let mark = ChatModel.markOf(t.status)
                 earlier.append(WorkItem(kind: mark, title: title(t), detail: said(t.answer.map { ChatModel.plain($0.displayText ?? $0.text) } ?? "", mark),
-                                        entry: t.entry, taskId: t.taskId))
+                                        entry: t.entry, taskId: t.taskId,
+                                        thing: mark == .done ? resultThing(cards: t.answer?.cards ?? []) : nil))
             }
         }
         return Work(waiting: waiting, running: running, earlier: earlier)
@@ -118,7 +125,8 @@ public enum WorkModel {
                 place(WorkItem(kind: kind, title: title, detail: now?.line ?? "", progress: progress,
                                entry: entry, taskId: r.taskId, paused: r.status == "paused" || now?.paused == true), &waiting, &running)
             } else {
-                earlier.append(WorkItem(kind: mark, title: title, detail: said(ChatModel.plain(r.answer), mark), entry: entry, taskId: r.taskId))
+                earlier.append(WorkItem(kind: mark, title: title, detail: said(ChatModel.plain(r.answer), mark), entry: entry, taskId: r.taskId,
+                                        thing: mark == .done ? r.thing : nil, sites: r.sites))
             }
         }
         return Work(waiting: waiting, running: running, earlier: earlier)

@@ -595,35 +595,13 @@ struct SitesSheet: View {
 }
 
 /// A site's own icon, or (until the Mac gives one, or when it has none) the lab's lettered stand-in (FerbKit
-/// Rethought.swift `Favicon`): the site's first letter on a colour of its own.
+/// Rethought.swift `Favicon`): the site's first letter on a colour of its own (FerbDesign `Favicon`, `SiteIconStore`).
 struct SiteFavicon: View {
     let host: String
     var size: CGFloat = 22
     var image: UIImage? = nil
-    private static let inks: [UInt32] = [0xE5484D, 0xF76B15, 0xE2A336, 0x46A758, 0x12A594, 0x3B82F6, 0x6E56CF, 0xD6409F, 0x0E9FB8]
 
-    private var name: String {
-        var h = host.lowercased()
-        for prefix in ["https://", "http://", "www."] where h.hasPrefix(prefix) { h.removeFirst(prefix.count) }
-        return h
-    }
-
-    var body: some View {
-        if let image {
-            Image(uiImage: image).resizable().scaledToFit().frame(width: size, height: size)
-                .clipShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)).accessibilityHidden(true)
-        } else {
-            let sum = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 9973 }
-            RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-                .fill(Color(hex: Self.inks[sum % Self.inks.count]))
-                .overlay {
-                    Text(String(name.prefix(1)).uppercased())
-                        .font(.system(size: size * 0.62, weight: .bold, design: .rounded)).foregroundStyle(.white)
-                }
-                .frame(width: size, height: size)
-                .accessibilityHidden(true)
-        }
-    }
+    var body: some View { Favicon(host, size: size, image: image) }
 }
 
 /// The relay sheet (the redesign's phonemore.sheet.relay): the link's real state. On the shared relay its two sentences,

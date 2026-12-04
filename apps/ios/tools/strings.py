@@ -189,8 +189,18 @@ def catalog():
         strings[name] = {"extractionState": "manual",
                          "localizations": {"en": {"stringUnit": {"state": "translated", "value": words[name]}}}}
     for name in sorted(plurals):
+        forms = plurals[name]
+        if not any("%" in t for t in forms.values()):
+            # a plural that never says the number (Xcode refuses a plural variation without it): two plain strings,
+            # <name> (other) and <name>_one, which L.pluralWords picks between
+            for key, q in ((name, "other"), (name + "_one", "one")):
+                if key in strings or key in words:
+                    sys.exit(f"strings.py: {key} clashes with a string")
+                strings[key] = {"extractionState": "manual",
+                                "localizations": {"en": {"stringUnit": {"state": "translated", "value": forms.get(q, forms["other"])}}}}
+            continue
         strings[name] = {"extractionState": "manual", "localizations": {"en": {"variations": {"plural": {
-            q: {"stringUnit": {"state": "translated", "value": t}} for q, t in sorted(plurals[name].items())}}}}}
+            q: {"stringUnit": {"state": "translated", "value": t}} for q, t in sorted(forms.items())}}}}}
     strings = dict(sorted(strings.items()))
     return json.dumps({"sourceLanguage": "en", "strings": strings, "version": "1.0"}, indent=2, ensure_ascii=False) + "\n"
 

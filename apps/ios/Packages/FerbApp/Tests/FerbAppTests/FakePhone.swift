@@ -419,6 +419,7 @@ final class FakePhone: PhoneApi {
         return .ok(valueJson)
     }
     func tasks(limit: Int, before: String?) async -> Outcome<TaskPage> { calls.append("tasks"); return tasks }
+    func siteIcon(host: String) async -> Outcome<Data?> { .ok(nil) }
     /// The alerts put away through `dismissAlert`, in order.
     var dismissed: [String] = []
     func dismissAlert(id: String) async -> Outcome<Void> { calls.append("dismissAlert"); dismissed.append(id); return .ok(()) }

@@ -177,6 +177,7 @@ public struct Favicon: View {
     public var body: some View {
         let name = Self.name(site)
         let sum = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 9973 }
+        let image = self.image ?? SiteIconStore.shared.image(name)
         Group {
             if let image {
                 Image(uiImage: image).resizable().scaledToFill()
@@ -193,6 +194,36 @@ public struct Favicon: View {
         .clipShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
         .accessibilityHidden(true)
     }
+}
+
+/// The sites' own icons as the Mac gives them (e3 contract §1, `Mobile.siteIcon`): asked once per host per app run, again
+/// after 10 minutes when the answer was none or an error, kept in memory only. Until an icon is here (and for good when
+/// the Mac has none, on the public relay, locked or offline) a favicon draws the lettered stand-in. The app sets
+/// `loader`; without one (tests, the gallery) nothing is asked.
+@MainActor @Observable
+public final class SiteIconStore {
+    public static let shared = SiteIconStore()
+    /// Asks the Mac for a host's icon (PNG bytes), nil when it has none or the call failed.
+    @ObservationIgnored public var loader: (@MainActor (String) async -> Data?)?
+    private var icons: [String: UIImage] = [:]
+    @ObservationIgnored private var asked: [String: Date] = [:]
+
+    public init() {}
+
+    /// The host's icon when the Mac gave one; otherwise asks for it (once, or again after 10 minutes) and draws when it comes.
+    public func image(_ host: String) -> UIImage? {
+        if let i = icons[host] { return i }
+        guard let loader, !host.isEmpty else { return nil }
+        if let at = asked[host], Date().timeIntervalSince(at) < 600 { return nil }
+        asked[host] = Date()
+        Task { @MainActor in
+            if let data = await loader(host), let image = UIImage(data: data) { self.icons[host] = image }
+        }
+        return nil
+    }
+
+    /// Forget every icon (the Mac was forgotten).
+    public func clear() { icons = [:]; asked = [:] }
 }
 
 /// The sites FERB used, as their icons over one another, then how many more (the redesign's `SiteIcons`). The ring is

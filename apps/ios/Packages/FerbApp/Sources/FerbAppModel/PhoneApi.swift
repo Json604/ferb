@@ -110,6 +110,9 @@ public protocol PhoneApi: AnyObject {
     /// One saved secret's value for its card (`secrets.show`, kb GATE-634): signed by `signer`; held only while it shows.
     func showSecret(place: String, name: String, signer: Signer) async -> Outcome<String>
     func tasks(limit: Int, before: String?) async -> Outcome<TaskPage>
+    /// A site's own icon (`sites.icon`, e3 contract §1, PHN-870): PNG bytes, nil when the Mac has none; refused on the
+    /// public relay (a picture), locked or offline.
+    func siteIcon(host: String) async -> Outcome<Data?>
     /// Puts one of FERB's alerts away on every device (`attention.ack`, kb APP-1106, PHN-791).
     func dismissAlert(id: String) async -> Outcome<Void>
     func macInfo() async -> Outcome<MacInfo>
@@ -291,6 +294,7 @@ public final class LibraryPhone: PhoneApi {
         await phone.call { try $0.showSecret(place: place, name: name, signer: signer) }
     }
     public func tasks(limit: Int, before: String?) async -> Outcome<TaskPage> { await phone.call { try $0.tasks(limit: UInt32(limit), before: before) } }
+    public func siteIcon(host: String) async -> Outcome<Data?> { await phone.call { try $0.siteIcon(host: host) } }
     public func dismissAlert(id: String) async -> Outcome<Void> { await phone.call { try $0.dismissAlert(id: id) } }
     public func macInfo() async -> Outcome<MacInfo> { await phone.call { try $0.macInfo() } }
     public func cachedMacInfo() async -> Outcome<MacInfo?> { await phone.call { try $0.cachedMacInfo() } }

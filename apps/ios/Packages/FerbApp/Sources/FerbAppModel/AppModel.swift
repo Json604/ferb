@@ -2995,6 +2995,9 @@ public final class AppModel {
         refreshProfile()
     }
 
+    /// How many times this Mac was forgotten from here: the root's success tap follows it (PS-G38).
+    public private(set) var forgotten = 0
+
     /// Forget this Mac (PHN-408): the fetched chat, the Mac, the keys and the files here go; the pairing screen comes.
     @discardableResult
     public func forget() -> Task<Void, Never> {
@@ -3002,6 +3005,8 @@ public final class AppModel {
             let inSheet = sheet == .forget
             if !inSheet { sheet = nil }
             let told = await forgetHere(quiet: false, inSheet: inSheet)
+            // the pairing is gone: a firm success tap as the sheet closes (phonemore.sheet.forget, PS-G38)
+            if told != nil { forgotten += 1 }
             guard inSheet, sheet == .forget else { return }
             if told == false {
                 // the Mac couldn't be told: said in the sheet, its button "Forgotten on this phone", then it closes
