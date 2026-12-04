@@ -178,6 +178,9 @@ final class ArrivalsShotsTests: XCTestCase {
                                   "cancelled_at": ISO8601DateFormatter().string(from: cancelled)])
         XCTAssertEqual(model.timerRecords["t3"]?.cancelledAt?.timeIntervalSince1970 ?? 0, cancelled.timeIntervalSince1970, accuracy: 1)
         try piece(ResultCardView(card: timerCard("Tea", endsIn: 300, id: "t3"), turnID: UUID(), model: model), "cards.timer--cancelled")
+        // e1 5: put back, it runs again with no cancel time
+        model.receiveTimerChange(["timer_id": "t3", "kind": "timer", "state": "running"])
+        XCTAssertNil(model.timerRecords["t3"]?.cancelledAt)
         model.timerRecords["t4"] = TimerRecord(state: .fired)
         try piece(ResultCardView(card: timerCard("Tea", endsIn: -2, id: "t4"), turnID: UUID(), model: model), "cards.timer--done")
         try piece(ResultCardView(card: timerCard("Tea", endsIn: -3600, id: "t5"), turnID: UUID(), model: model)

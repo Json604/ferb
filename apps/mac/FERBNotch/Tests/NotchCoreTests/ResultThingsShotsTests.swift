@@ -368,6 +368,26 @@ final class ResultThingsShotsTests: XCTestCase {
             ResultUndo.shared.set("u-r1", .gone("Nothing to take back: it has gone off."))
         }
         ResultUndo.shared.set("u-r1", .can)
+        // e1 5: files moved and a file made, taken back in the words FERB sends
+        let moves: [String: Any] = ["type": "moves", "from": "Downloads", "count": 38, "undo": ["id": "u-m9", "state": "can"],
+            "folders": [["name": "Pictures", "count": 14, "names": ["IMG_2041.jpeg"]],
+                        ["name": "Documents", "count": 11, "names": ["Lease agreement.pdf"]],
+                        ["name": "Installers", "count": 8, "names": ["Zoom.pkg"]],
+                        ["name": "Spreadsheets", "count": 3, "names": ["Desks.csv"]],
+                        ["name": "Archives", "count": 2, "names": ["Old site.zip"]]]]
+        try shoot("re.thing.undo.rule--files-moved-back", request("Tidy my Downloads.", name: "Tidy Downloads", cards: [moves])) { _ in
+            ResultUndo.shared.set("u-m9", .undone("Moved back"))
+        }
+        let changed = "You’ve changed 3 of these files since, so they can’t all go back. The list shows where each one is."
+        try shoot("re.thing.undo.rule--files-changed-since", request("Tidy my Downloads.", name: "Tidy Downloads", cards: [moves])) { _ in
+            ResultUndo.shared.set("u-m9", .gone(changed))
+        }
+        let summary = try pdf("Lease summary.pdf")
+        try shoot("re.thing.undo.rule--a-made-file-in-the-bin", request("Summarise the lease in two pages and save it next to the lease.",
+            name: "Lease summary", cards: [["type": "file", "kind": "document", "path": summary.path, "name": summary.lastPathComponent,
+                                            "pages": 2, "made": true, "undo": ["id": "u-f9", "state": "can"]]])) { _ in
+            ResultUndo.shared.set("u-f9", .undone("Removed"))
+        }
     }
 
     // MARK: Drawing (as NotchRedesignShotsTests draws the open notch)
