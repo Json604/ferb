@@ -269,6 +269,126 @@ final class GivenShotsTests: XCTestCase {
         try open(dropped, "re.given.drop--dropped")
     }
 
+    /// The drop place over the open chat (owner, after APP-930: "a crop only box that opens on teh same height no matter
+    /// wiht ferb chat thign??? it comes forward whenver im dragging???"), what a drop leaves, and words and a link dropped.
+    func testTheDropPlaceWithTheChatOpen() throws {
+        let f = try files()
+        let open = model("drop-open")
+        answered(open)
+        open.dropWell = DropWellState(count: 3, files: [f.photo, f.pdf, f.folder])
+        try self.open(open, "re.given.drop--a-drag-begins,-chat-open")
+
+        let overOpen = model("drop-over-open")
+        answered(overOpen)
+        overOpen.dropWell = DropWellState(count: 3, files: [f.photo, f.pdf, f.folder])
+        overOpen.isDropTarget = true
+        try self.open(overOpen, "re.given.drop--over-ferb,-chat-open")
+
+        let refusedOpen = model("drop-refused-open")
+        refusedOpen.dropWell = DropWellState(count: 3, files: [f.photo, f.pdf, f.folder])
+        refusedOpen.expand()
+        refusedOpen.session.beginVoicePreview()
+        try self.open(refusedOpen, "re.given.drop--refused,-chat-open")
+
+        let here = model("drop-here")
+        answered(here)
+        _ = here.drop(DroppedItems(files: [f.photo, f.pdf, f.folder]))
+        for url in [f.photo, f.pdf, f.folder] { GivenFileFacts.shared.load(url) }
+        let until = Date().addingTimeInterval(10)
+        while Date() < until, [f.photo, f.pdf, f.folder].contains(where: { GivenFileFacts.shared.facts($0) == nil }) {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        try self.open(here, "re.given.drop--all-here")
+
+        let words = model("drop-words")
+        answered(words)
+        GivenLinkPages.shared.set(Self.address, GivenLinkPages.Page(phase: .read, site: "lanternkitchen.example",
+                                                                     title: "Autumn menu"))
+        _ = words.drop(DroppedItems(words: ["Tables of six or more need a card to hold the booking.", Self.address]))
+        try self.open(words, "re.given.drop--words-and-a-link-dropped")
+    }
+
+    // MARK: re.given.kinds, re.given.inuse (words that wholly are a place, a time, a person, a number, a colour)
+
+    private func held(_ model: NotchModel, _ texts: [String]) {
+        for text in texts { model.holdPaste(text, at: (model.session.draft as NSString).length) }
+    }
+
+    func testTheNewKindsInTheComposer() throws {
+        let f = try files()
+        let dir = f.photo.deletingLastPathComponent()
+
+        let place = model("inuse-place")
+        held(place, ["14 Wharf Street, London SE1 2BX", "Thu 10 Dec, 8pm"])
+        place.session.draft = "Book a table for four here."
+        try open(place, "re.given.inuse--a-place-and-a-time")
+
+        let card = dir.appendingPathComponent("Maya Chen.vcf")
+        try "BEGIN:VCARD\nVERSION:3.0\nN:Chen;Maya;;;\nFN:Maya Chen\nEMAIL:maya@studio.example\nTEL;TYPE=CELL:+44 7700 900456\nEND:VCARD\n"
+            .write(to: card, atomically: true, encoding: .utf8)
+        let guests = dir.appendingPathComponent("Guests.csv")
+        try ("Name,Email,Diet,Table\n" + (1...12).map { "Guest \($0),guest\($0)@studio.example,none,\($0 % 3 + 1)" }
+            .joined(separator: "\n")).write(to: guests, atomically: true, encoding: .utf8)
+        for url in [card, guests] { GivenFileFacts.shared.load(url) }
+        let until = Date().addingTimeInterval(10)
+        while Date() < until, GivenFileFacts.shared.facts(card) == nil || GivenFileFacts.shared.facts(guests) == nil {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+
+        let person = model("inuse-person")
+        var archive = ConversationArchive()
+        let id = UUID()
+        archive.begin(id: id, request: "Book Lantern Kitchen for four on Thursday at 8.", sources: [], date: Date().addingTimeInterval(-300))
+        archive.finish(id: id, answer: "Booked. Lantern Kitchen, Thursday at 8 pm, a table for four.", status: "done", artifacts: [])
+        person.savedConversation = archive
+        person.session.attach([card])
+        held(person, ["+44 7700 900123"])
+        person.session.draft = "Add these two to Thursday and send them both the address."
+        try open(person, "re.given.inuse--a-person-and-a-number")
+
+        let list = model("inuse-list")
+        list.session.attach([guests])
+        held(list, ["#2F6F5E"])
+        list.session.draft = "Yes, one for everyone on this list, in this green."
+        try open(list, "re.given.inuse--a-list-and-a-colour")
+
+        let mail = model("inuse-mail")
+        held(mail, ["bookings@lanternkitchen.example", "rgb(47, 111, 94)"])
+        mail.session.draft = "Ask them for place cards in this green."
+        try open(mail, "re.given.inuse--an-email-address-and-a-colour")
+
+        // In his message, on his blue (re.given.kinds "Any mix, one row", IN YOUR MESSAGE)
+        let sent = model("kinds-sent")
+        var sentArchive = ConversationArchive()
+        let sid = UUID()
+        let things = ["14 Wharf Street, London SE1 2BX", "Thu 10 Dec, 8pm"]
+        sentArchive.begin(id: sid, request: things.joined(separator: "\n") + "\nEveryone on the list, at this place, Thursday.",
+                          sources: [guests], date: Date())
+        sentArchive.give(id: sid, things.map(GivenItem.paste))
+        sent.savedConversation = sentArchive
+        try open(sent, "re.given.kinds--any-mix,-one-row")
+    }
+
+    // MARK: re.notch.trouble (a message sent while FERB can't be reached)
+
+    func testAMessageWaitsForFERB() throws {
+        let waits = model("trouble-offline")
+        var archive = ConversationArchive()
+        let first = UUID(), second = UUID()
+        archive.begin(id: first, request: "Find a table for four on Thursday at 8, near the office, and book it.",
+                      sources: [], date: Date().addingTimeInterval(-120))
+        archive.finish(id: first, answer: Self.booking, status: "done", artifacts: [])
+        archive.begin(id: second, request: "And remind me to call Maya at 5.", sources: [], date: Date())
+        waits.savedConversation = archive
+        waits.sendingTurns.insert(second)
+        waits.waitingTurns = [second]
+        waits.watchesConnection = true
+        waits.daemonLink.succeeded()
+        waits.daemonLink.failed(unreachable: true)
+        waits.daemonLink.failed(unreachable: true)
+        try open(waits, "re.notch.trouble--offline,-a-message-waits")
+    }
+
     // MARK: re.given.kinds (the kinds read from the file: a sound, a table)
 
     func testKindsFromTheFile() throws {

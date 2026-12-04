@@ -65,6 +65,8 @@ final class GivenFileFacts: ObservableObject {
         var screenshot = false
         /// A sound's loudness in 26 steps, read from the file (its waveform).
         var wave: [Double]?
+        /// A contact card's person (a .vcf: its name and how to reach them).
+        var person: GivenKind?
         /// A table's header row and size (CSV and TSV, read from the file's start).
         var header: [String]?
         var rows = 0
@@ -96,6 +98,12 @@ final class GivenFileFacts: ObservableObject {
         case .document where GivenFileKind.isAudio(url):
             let seconds = (try? await AVURLAsset(url: url).load(.duration)).map(CMTimeGetSeconds) ?? .nan
             return Facts(detail: size(url), length: seconds.isFinite && seconds > 0 ? length(seconds) : nil, wave: wave(url))
+        case .document where url.pathExtension.lowercased() == "vcf":
+            let card = (try? FileHandle(forReadingFrom: url)).flatMap { handle in
+                defer { try? handle.close() }
+                return try? handle.read(upToCount: 1 << 20)
+            }
+            return Facts(detail: size(url), person: card.flatMap(GivenKind.person(vCard:)))
         case .document where ["csv", "tsv"].contains(url.pathExtension.lowercased()):
             guard let table = table(url) else { return Facts(detail: size(url)) }
             return Facts(detail: size(url), header: table.header, rows: table.rows, columns: table.header.count)
@@ -365,6 +373,9 @@ struct GivenFileTile: View {
 
     @ViewBuilder private var tile: some View {
         switch kind {
+        case .document where read?.person != nil:
+            // a contact card: their initial, their name, how to reach them (re.given.kinds "Person")
+            GivenKindFace(kind: read!.person!, onBlue: onBlue)
         case .picture:
             if read?.screenshot == true {
                 // a screen capture is called what it is (re.given.kinds "Screenshot")
@@ -607,6 +618,7 @@ struct ComposerThingRow: View {
                 ForEach(Array(model.heldPastes.enumerated()), id: \.element.id) { index, paste in
                     Group {
                         if model.heldLinks.contains(paste.id) { HeldLinkTile(paste: paste, model: model) }
+                        else if let kind = GivenKind.shown(paste.text) { HeldKindTile(paste: paste, kind: kind, model: model) }
                         else { HeldPasteTile(paste: paste, model: model) }
                     }
                         .measured(model.session.attachments.count + model.receivingFiles.count + index, in: "things")
@@ -678,6 +690,8 @@ struct SentThingsBubble<Quote: View>: View {
     var width: CGFloat = 336
     /// His links and long pastes, after his files.
     var given: [GivenItem] = []
+    /// When he sent it.
+    var sentAt: Date? = nil
 
     private var kinds: [GivenFileKind] { files.map(GivenFileKind.init) }
     /// Pictures get squares only when there are at least two; a lone picture among other things is a tile.
@@ -700,7 +714,7 @@ struct SentThingsBubble<Quote: View>: View {
                 if files.count + given.count >= 2 { block } else {
                     HStack(spacing: 6) {
                         ForEach(files, id: \.self) { GivenFileTile(url: $0, model: model, onBlue: true) }
-                        ForEach(given, id: \.self) { SentGivenTile(item: $0, model: model) }
+                        ForEach(given, id: \.self) { SentGivenTile(item: $0, model: model, sentAt: sentAt) }
                     }
                 }
                 if !words.isEmpty {
@@ -724,7 +738,7 @@ struct SentThingsBubble<Quote: View>: View {
             if !others.isEmpty || !given.isEmpty {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(cell), spacing: 6), count: 2), alignment: .leading, spacing: 6) {
                     ForEach(others, id: \.self) { ThingCellTile(url: $0, model: model) }
-                    ForEach(given, id: \.self) { SentGivenTile(item: $0, model: model, cell: true) }
+                    ForEach(given, id: \.self) { SentGivenTile(item: $0, model: model, cell: true, sentAt: sentAt) }
                 }
             }
         }
@@ -949,6 +963,8 @@ struct SentGivenTile: View {
     @ObservedObject var model: NotchModel
     /// In a block's cell: as wide as the cell.
     var cell = false
+    /// When the message was sent (a date read from words reads right only on that day).
+    var sentAt: Date? = nil
 
     var body: some View {
         switch item {
@@ -964,6 +980,15 @@ struct SentGivenTile: View {
             .buttonStyle(.plain)
             .help(address)
             .pointingHand("link")
+        case .paste(let text) where GivenKind.shown(text, sentAt: sentAt) != nil:
+            // words he gave as a thing that wholly are a place, a time, a number…: that kind, on his blue
+            GivenKindFace(kind: GivenKind.shown(text, sentAt: sentAt)!, onBlue: true, text: text)
+                .frame(maxWidth: cell ? .infinity : nil, alignment: .leading)
+                .frame(height: 52)
+                .background(.white.opacity(0.16), in: Radius.shape(Radius.inner))
+                .clipShape(Radius.shape(Radius.inner))
+                .help(text)
+                .accessibilityElement(children: .combine)
         case .paste(let text):
             VStack(alignment: .leading, spacing: 3) {
                 Text(HeldPaste.firstWords(text)).ink(.caption, color: .white).lineLimit(2)

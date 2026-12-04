@@ -11,7 +11,7 @@ struct NotchView: View {
     var body: some View {
         ZStack(alignment: .top) {
             NotchSurfaceShape(expansion: presentation.expansion, docked: model.isNotchDocked)
-                .fill(Lamp.blue.opacity(model.isDropTarget && model.expanded ? 0.1 : 0))   // his blue: what he hands over is his (re.given.drop)
+                .fill(Lamp.blue.opacity(model.isDropTarget && model.expanded && !model.showsDropWellOverChat ? 0.1 : 0))   // his blue: what he hands over is his (re.given.drop)
                 .frame(width: presentation.size.width, height: presentation.size.height)
                 .offset(x: presentation.surfaceOffset.x, y: presentation.surfaceOffset.y)
             VStack(spacing: 0) {
@@ -73,6 +73,21 @@ struct NotchView: View {
             .offset(x: presentation.surfaceOffset.x, y: presentation.surfaceOffset.y)
             .allowsHitTesting(presentation.expansion > 0.001 && model.surfaceVisible)
             .accessibilityHidden(!model.surfaceVisible)
+            if model.showsDropWellOverChat {
+                // A drag under way with the chat open: the drop place comes forward over it, under the camera, at the
+                // height the closed notch grows it (owner: "a crop only box that opens on teh same height no matter
+                // wiht ferb chat thign??? it comes forward whenver im dragging???"); the drop is taken by the notch's
+                // one drop target (ChatFileDrop) wherever it lands.
+                DropWellView(model: model)
+                    .padding(.top, model.isNotchDocked ? model.cutoutHeight : 0)
+                    .padding(.bottom, Space.m)
+                    .frame(width: model.dropWellSize.width, height: model.dropWellSize.height, alignment: .top)
+                    .background(.black, in: NotchShape(shoulder: 8, bottom: 20))
+                    .shadow(color: .black.opacity(0.3), radius: 18, y: 8)
+                    .offset(x: presentation.surfaceOffset.x, y: presentation.surfaceOffset.y)
+                    .allowsHitTesting(false)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.9, anchor: .top).combined(with: .opacity))
+            }
             if presentation.expansion < 0.001 {
                 Button { model.toggle() } label: {
                     Color.clear.frame(width: model.handleWidth, height: model.cutoutHeight)
@@ -84,6 +99,7 @@ struct NotchView: View {
                                     ? "FERB is working. Open activity." : "Open FERB")
             }
         }
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : Motion.panel, value: model.showsDropWellOverChat)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .environment(\.selectableTextGeneration, model.textRenderGeneration)
         .foregroundStyle(Palette.ink)

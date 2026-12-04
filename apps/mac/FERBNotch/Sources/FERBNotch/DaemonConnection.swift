@@ -370,9 +370,24 @@ extension NotchModel {
                 self.finishSubmission(localID: localID)
                 self.submissions.removeValue(forKey: localID)
                 self.sendingTurns.remove(localID)
+                self.waitingTurns.removeAll { $0 == localID }
             }
             do {
-                if self.conversationID == nil { try await self.attachDaemon() }
+                // Sent while FERB can't be reached (re.notch.trouble "Offline, a message waits"): the message stays dim
+                // with “Sends when FERB is back” under it and goes once the connection returns, once, after those
+                // already waiting; if it still can't go then, it is said under it with Try again, never dropped.
+                var waited = false
+                if !self.waitingTurns.isEmpty {
+                    waited = true
+                    try await self.waitForFERB(localID)
+                }
+                if self.conversationID == nil {
+                    do { try await self.attachDaemon() } catch where !waited && Self.unreachable(error) && !Task.isCancelled {
+                        waited = true
+                        try await self.waitForFERB(localID)
+                        if self.conversationID == nil { try await self.attachDaemon() }
+                    }
+                }
                 if !sources.isEmpty && !self.supportsAttachments {
                     self.receiveChatEvent(["type": "error", "text": "The installed FERB daemon needs an update before it can receive attachments. Your request was not sent."], localID: localID)
                     return
@@ -391,6 +406,7 @@ extension NotchModel {
                     do {
                         for try await event in self.rpc.stream("chat.send", params: params) {
                             guard !Task.isCancelled else { return }
+                            if !heard { self.waitingTurns.removeAll { $0 == localID } }   // the next waiting one may go
                             heard = true
                             self.sendingTurns.remove(localID)      // FERB has it: no longer dim
                             self.receiveChatEvent(event, localID: localID)
@@ -400,18 +416,18 @@ extension NotchModel {
                         }
                         break
                     } catch {
+                        // FERB couldn't be reached at all, so the message never got there; or the link dropped before
+                        // FERB answered, and the ids make a second send safe: it waits for FERB and goes once more.
+                        if !waited, !heard, !Task.isCancelled,
+                           Self.unreachable(error) || (resendable && Self.linkFailed(error)) {
+                            waited = true
+                            resent = true
+                            try await self.waitForFERB(localID)
+                            continue
+                        }
                         // The link dropped before FERB answered at all: the message may or may not have reached it.
                         // Sent once more with the same ids, it never starts a second turn (a `repeat` ack says so).
-                        guard resendable, !heard, Self.linkFailed(error), !Task.isCancelled else { throw error }
-                        if resent {
-                            // still down: the message waits for FERB and goes again, with the same ids, once it is
-                            // back (re.notch.trouble, "Offline, a message waits"); a model that never connects fails
-                            guard self.watchesConnection else { throw error }
-                            self.waitingTurns.insert(localID)
-                            await self.untilFERBIsBack()
-                            self.waitingTurns.remove(localID)
-                            guard !Task.isCancelled else { return }
-                        }
+                        guard resendable, !heard, !resent, Self.linkFailed(error), !Task.isCancelled else { throw error }
                         resent = true
                     }
                 }
@@ -424,6 +440,10 @@ extension NotchModel {
                     }
                 }
             } catch {
+                if error is CancellationError { return }     // FERB.app is closing: nothing to say
+                // no longer waiting or dim: what is said under it now is that it didn't go
+                self.waitingTurns.removeAll { $0 == localID }
+                self.sendingTurns.remove(localID)
                 self.receiveChatEvent(["type": "reply_abort", "reason": "Connection interrupted before FERB confirmed its reply."], localID: localID)
                 // MAC-8 (APP-1165): FERB's own words, never the error's, with what fixes it: Restart FERB when it
                 // isn't running, else the task list (it may have started); and the message again either way
@@ -445,6 +465,19 @@ extension NotchModel {
                 self.onBackgroundChange?(true)
                 await self.refreshDaemonStatus()
             }
+        }
+    }
+
+    /// Waits until FERB answers again and every message sent before this one while it couldn't be reached has gone:
+    /// the message is kept dim with “Sends when FERB is back” meanwhile (re.notch.trouble). The chat closing doesn't
+    /// end the wait; quitting FERB.app does (the message stays in the chat as sent before).
+    func waitForFERB(_ localID: UUID) async throws {
+        if !waitingTurns.contains(localID) { waitingTurns.append(localID) }
+        sendingTurns.insert(localID)
+        onBackgroundChange?(true)
+        while !(daemonLink.state == .connected && waitingTurns.first == localID) {
+            try await reconnectWait(.milliseconds(300))
+            try Task.checkCancellation()
         }
     }
 
@@ -1486,16 +1519,5 @@ extension NotchModel {
         guard now != memoryImport else { return }
         memoryImport = now
         onBackgroundChange?(true)
-    }
-}
-
-@MainActor
-extension NotchModel {
-    /// Returns once FERB answers again (the link's state, as the chat's grey line reads it), or when the send is
-    /// cancelled.
-    func untilFERBIsBack() async {
-        while daemonLink.state != .connected, !Task.isCancelled {
-            try? await Task.sleep(for: .milliseconds(500))
-        }
     }
 }

@@ -3908,7 +3908,8 @@ paths = ["apps/mac/FERBNotch/Sources/NotchCore/PastedRequest.swift::PasteProvena
 title = "A screenshot thumbnail, promised file or dragged picture dropped on FERB joins the chat like a file"
 by = "owner"
 date = 2026-11-17
-status = "active"
+status = "superseded"
+superseded_by = "APP-1199"
 supersedes = ["APP-737"]
 words = "one issue to fix accross every mac type: file drag n drop worked, BUT when i took screenshot and dragged that startight up, it didnt work, it did open ferb nothc but didint pasted in notchchat / the ss fix needs to be done in this mode too / i agrew with the paste fixes/featires in notch and window. make them"
 words_source = "Owner 2026-11-17, three messages relayed by the coordinator: the screenshot drag, the sticky window, and his go after being told promised files were refused on purpose"
@@ -5475,3 +5476,16 @@ why = "The lab draws a pasted link as its page before sending. The app must not 
 rejected = ["A model-written summary: no model call the owner didn't ask for (MEM-466).", "A list of query names (token, key, sig) to spot one-time links: a keyword list; the shape of the value is a structural fact.", "Fetching through the owner's browser: it would send his cookies."]
 paths = ["engine/crates/ferbd/src/areas_c/links.rs", "engine/crates/ferbd/src/areas_c/sites.rs", "engine/crates/ferb-store/src/site_icons.rs", "engine/crates/ferb-rpc/src/auth.rs", "engine/crates/ferb-rpc/src/classes.rs"]
 evidence = "ferbd areas_c/links.rs tests (3, a stand-in fetcher in memory); ferb-rpc golden.rs and phone_classes.rs; ferbd every_method_answers. Not verified: a real site, the token shape's false positives on real links, sites.icon for a given site through a daemon."
+
+[APP-1199]
+title = "A drag brings the drop place forward, chat open or closed, and it takes the drop; words too"
+by = "owner"
+date = 2026-12-05
+status = "active"
+supersedes = ["APP-930"]
+words = "istn that better??? a crop only box that opens on teh same height no matter wiht ferb chat thign??? it comes forward whenver im dragging???"
+words_source = "Owner in the build session, told that FERB kept opening the chat on a held drag where the lab's drop place takes the drop without opening"
+rule = "Supersedes APP-930. When a drag FERB takes starts, the drop place comes forward under the camera at one height, chat open or closed, and takes the drop; a held drag no longer opens the notch's chat. The drop opens the chat (hover off too, kept open as a press). Taken: files, folders, promised files, pictures with no file, and words and links from another app as things (as pasted). All wait in the composer; a drop sends nothing (APP-577). Refused in the tour and dictation. In the sticky window a held drag still opens it."
+why = "The lab draws the drop place taking the drop without opening the chat, and drops of words and links as things; FERB kept opening the chat after a 300 ms hold and refused words and links (APP-930)."
+paths = ["apps/mac/FERBNotch/Sources/NotchCore/FileDrop.swift", "apps/mac/FERBNotch/Sources/FERBNotch/NotchFileDrop.swift", "apps/mac/FERBNotch/Sources/FERBNotch/NotchModel.swift::NotchModel.drop", "apps/mac/FERBNotch/Sources/FERBNotch/NotchModel+Given.swift", "apps/mac/FERBNotch/Sources/FERBNotch/NotchView.swift", "apps/mac/FERBNotch/Sources/FERBNotch/PanelCoordinator.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ChatInput.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ChatWindow.swift"]
+live = ["LIVE-792"]
