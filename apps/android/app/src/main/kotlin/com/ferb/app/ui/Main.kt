@@ -1264,12 +1264,13 @@ private fun Tasks(vm: FerbViewModel, ui: UiState, onTab: (PhoneTab) -> Unit, onP
     val ink = LocalSkyInk.current
     TasksPage(
         groups.map { (label, items) ->
-            WorkGroup(label, items.map { WorkRow(it.kind, it.title.ifEmpty { asking }, it.detail, it.progress?.let { (d, t) -> stringResource(R.string.progress, d, t) },
-                progress = it.progress) })
+            // the count names the step under way ("2 of 3" with one done), as the lab's TaskRow
+            WorkGroup(label, items.map { WorkRow(it.kind, it.title.ifEmpty { asking }, it.detail, it.progress?.let { (d, t) -> stringResource(R.string.progress, minOf(d + 1, t), t) },
+                progress = it.progress, paused = it.paused, pausedWord = stringResource(R.string.tr_paused)) })
         },
         waiting = null, onTab = onTab, onProfile = onProfile,
         onRow = { g, r -> groups.getOrNull(g)?.second?.getOrNull(r)?.let { open(vm, it) } },
-        empty = { com.ferb.design.components.SkyNote(stringResource(R.string.tasks_empty), Modifier.padding(top = 40.dp)) },
+        empty = { com.ferb.design.components.EmptySky(stringResource(R.string.tasks_empty)) },
         // before the Mac's first word, rows in the shape of tasks; never "Nothing yet" while it is being reached
         loading = w.isEmpty && ui.status == null && ui.link?.phase != LinkPhase.ONLINE && !ui.linkLost,
         note = if (ui.linkLost && !w.isEmpty) stringResource(R.string.tasks_last_heard) else null,
@@ -1285,12 +1286,13 @@ private fun Mac(vm: FerbViewModel, ui: UiState, waiting: PhoneTab?, onTab: (Phon
         l?.phase == LinkPhase.CONNECTING -> LinkKind.CONNECTING
         !online -> LinkKind.OFFLINE
         l?.path == LinkPath.DIRECT -> LinkKind.DIRECT
+        // his own relay: the server in the way, not the shared relay's cloud (the redesign's phonemore.mac)
+        l?.path == LinkPath.OWN_RELAY -> LinkKind.OWN_RELAY
         else -> LinkKind.RELAY
     }
     // the Mac's own name once it told it (phone.list, kept by the library), else the lab's "Your Mac"
     val name = ui.mac?.name ?: stringResource(R.string.mac_name)
     val status = when {
-        online && l?.path == LinkPath.OWN_RELAY -> stringResource(R.string.mac_own_relay)
         online -> null // the lab's own words: "Connected directly", "Through the shared relay"
         l?.phase == LinkPhase.CONNECTING -> stringResource(R.string.mac_connecting)
         // between tries no countdown (the redesign; APP-1156: no timers)
@@ -1303,8 +1305,8 @@ private fun Mac(vm: FerbViewModel, ui: UiState, waiting: PhoneTab?, onTab: (Phon
         l?.relay is RelayStatus.OwnFallback -> stringResource(R.string.mac_own_fallback)
         l?.macOlder == true -> stringResource(R.string.mac_mac_older)
         l?.macNewer == true -> stringResource(R.string.mac_mac_newer)
-        // out of reach: what would bring it back ("Open FERB on the Mac"), never the link's raw reason (ORCH-789)
-        !online -> l?.problem?.allow?.takeIf { it.isNotBlank() }
+        // out of reach and not between tries: the lab's plain note, nothing to press (phonemore.mac "Can't be reached")
+        !online && l?.phase != LinkPhase.CONNECTING && l?.retryInS == null -> stringResource(R.string.mac_no_answer)
         else -> null
     }
     // Terminal (kb HAND-730, PHN-857): while this build and the Mac's FERB have it
@@ -1320,24 +1322,17 @@ private fun Mac(vm: FerbViewModel, ui: UiState, waiting: PhoneTab?, onTab: (Phon
         onSettings = { vm.openSettings() },
         onStopAll = { vm.show(Sheet.StopAll) },
         notice = macNotices(vm, ui),
-        more = if (terminal) ({ TerminalRow(vm::openTerminal) }) else null,
+        more = if (terminal) ({
+            val term by vm.terminal.view.collectAsState()
+            TerminalRow(opening = com.ferb.app.terminal.TerminalModel.opening(term), onClick = vm::openTerminal)
+        }) else null,
         relayRow = if (online && l?.path == LinkPath.PUBLIC_RELAY) stringResource(R.string.conn_shared) to stringResource(R.string.mac_relay_row) else null,
-        // FERB stopped: with the Mac in reach the phone lifts the stop itself, so the row says only that, beside Let FERB
-        // work again; out of reach it keeps the Mac's words and offers nothing (APP-1165)
-        stopped = when {
-            !stopped -> null
-            online -> stringResource(R.string.mac_stopped_row) to null
-            else -> stringResource(R.string.mac_stopped_title) to stringResource(R.string.mac_stopped_line)
-        },
+        // FERB stopped: the row says so in grey, the stop lifted on the Mac (the redesign's phonemore.mac; nothing to press)
+        stopped = if (stopped) stringResource(R.string.mac_stopped_title) to stringResource(R.string.mac_stopped_line) else null,
         unreachable = if (!online) stringResource(R.string.mac_stop_needs_mac) else null,
         working = l?.phase == LinkPhase.CONNECTING,
-        // out of reach and not dialling now: Try again dials at once, as the connection sheet's (APP-1165, PHN-752)
-        noteAction = if (!online && l?.phase != LinkPhase.CONNECTING) stringResource(R.string.try_again) else null,
-        onNoteAction = { vm.retryLink() },
-        // FERB stopped and the Mac in reach: Let FERB work again, signed, on his own press (APP-1165)
-        liftStop = if (stopped && online) stringResource(R.string.mac_lift_stop) else null,
-        onLiftStop = { vm.liftStop() },
-        lifting = "lift-stop" in ui.busy,
+        // the note is plain words; the amber dot only for one to act on (the relay down, a version too old or new)
+        noteAttention = note != null && !(!online && l?.relay !is RelayStatus.OwnFallback && l?.macOlder != true && l?.macNewer != true),
     )
 }
 
@@ -1357,11 +1352,15 @@ private fun macNotices(vm: FerbViewModel, ui: UiState): (@Composable () -> Unit)
 /** FERB may use the Mac's screen until the owner is back (PHN-611): the line and "Ask me again". */
 @Composable
 private fun ScreenUseCard(vm: FerbViewModel, ui: UiState) {
-    Card(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), padding = 16.dp) {
-        PhoneText(stringResource(R.string.screen_use_active), 15.5f, FerbType.Medium, Ink.black,
+    // the redesign's phonemore.mac.cards "Screen use": a white card, its line in strong black, a grey Ask me again that
+    // says Saving while the Mac records it
+    val saving = "screen-use" in ui.busy
+    Card(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), padding = 18.dp) {
+        PhoneText(stringResource(R.string.screen_use_active), com.ferb.design.PhoneInk.STRONG, Ink.black,
             Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite })
         Pill(stringResource(R.string.screen_use_end), Modifier.padding(top = 12.dp), PillKind.GREY, height = 44.dp,
-            onClick = if ("screen-use" in ui.busy) null else ({ vm.endScreenUse() }))
+            phase = if (saving) com.ferb.design.components.ActionPhase.Working(stringResource(R.string.screen_use_saving)) else com.ferb.design.components.ActionPhase.Idle,
+            onClick = if (saving) null else ({ vm.endScreenUse() }))
     }
 }
 

@@ -1,5 +1,6 @@
 package com.ferb.design.components
 
+import com.ferb.design.liveShimmer
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -152,6 +154,16 @@ data class StopWords(
     val stopped: String = "Stopped",
 )
 
+/** The short view's own lines (the redesign's phonemore.sheet.task), the same on both phones (strings.xml task_short_*). */
+@Immutable
+data class ShortWords(
+    val waitingPicture: String = "Waiting for the first picture…",
+    val stopping: String = "Stopping on your Mac",
+    val stopped: String = "Stopped.",
+    val stoppedKept: String = "What FERB found so far stays in the chat.",
+    val waitingAnswer: String = "Waiting for your answer in the chat",
+)
+
 /**
  * A task's short view (FERB.app's TaskShortView; the redesign's phonemore.sheet.task): its larger picture in the paper's
  * grey well (or why there is none), what it is doing now with the spinner after it (amber while it waits for him), its
@@ -170,31 +182,56 @@ fun TaskShortView(
     stage: StopStage = StopStage.IDLE,
     onAsk: ((Boolean) -> Unit)? = null,
     progress: Pair<Int, Int>? = null,
+    /** The step under way and how many ("2 of 3"); stopped, how many were done ("1 of 3 done"). */
     count: (Int, Int) -> String = { a, b -> "$a of $b" },
+    countDone: (Int, Int) -> String = { a, b -> "$a of $b done" },
+    /** The open question this task waits on (its summary in strong black); the sheet's title then says FERB has one. */
+    question: String? = null,
+    short: ShortWords = ShortWords(),
 ) {
     val stopped = stage == StopStage.STOPPED
+    val stopping = stage == StopStage.STOPPING
+    val asks = question != null && !stopped && !stopping
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(com.ferb.design.PhoneRadius.inner))
-            .background(com.ferb.design.PhoneTone.paperFill).alpha(if (stopped) 0.5f else 1f), contentAlignment = Alignment.Center) {
+            .background(com.ferb.design.PhoneTone.paperFill), contentAlignment = Alignment.Center) {
             task.picture?.let {
-                Image(it, "Live preview of ${task.title}", Modifier.fillMaxSize().padding(6.dp).clip(RoundedCornerShape(com.ferb.design.PhoneRadius.inner - 6.dp)),
-                    contentScale = ContentScale.Fit)
+                Image(it, "Live preview of ${task.title}", Modifier.fillMaxSize().padding(6.dp).clip(RoundedCornerShape(com.ferb.design.PhoneRadius.inner - 6.dp))
+                    .alpha(if (stopped) 0.5f else 1f), contentScale = ContentScale.Fit)
             } ?: empty?.let {
                 PhoneText(it, com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onPaperDim, Modifier.padding(horizontal = 24.dp),
                     align = androidx.compose.ui.text.style.TextAlign.Center)
-            } ?: Spinner(16.dp, com.ferb.design.PhoneTone.onPaperDim)
+            } ?: run {
+                // no picture came: waiting for it while the task runs; once stopped, the well stays empty
+                if (!stopped) PaperLoader(short.waitingPicture)
+            }
         }
         Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                PhoneText(task.line, if (task.waiting) com.ferb.design.PhoneInk.NOTE else com.ferb.design.PhoneInk.BODY,
-                    if (task.waiting) com.ferb.design.PhoneTone.amberOnPaper else Ink.black, Modifier.weight(1f, fill = false), maxLines = 2)
-                if (!task.waiting && !task.paused && !stopped && task.line.isNotEmpty()) Spinner(12.dp, Ink.black)
+            when {
+                asks -> {
+                    PhoneText(question!!, com.ferb.design.PhoneInk.STRONG, Ink.black)
+                    PhoneText(short.waitingAnswer, com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.amberOnPaper)
+                }
+                stopped -> {
+                    PhoneText(short.stopped, com.ferb.design.PhoneInk.BODY, Ink.black)
+                    PhoneText(short.stoppedKept, com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onPaperDim)
+                }
+                else -> Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val line = if (stopping) short.stopping else task.line
+                    // the live line sweeps with no spinner after it (APP-1186); "Stopping on your Mac" keeps its spinner
+                    val live = !stopping && !task.waiting && !task.paused && line.isNotEmpty()
+                    PhoneText(line, if (task.waiting && !stopping) com.ferb.design.PhoneInk.NOTE else com.ferb.design.PhoneInk.BODY,
+                        if (task.waiting && !stopping) com.ferb.design.PhoneTone.amberOnPaper else Ink.black,
+                        Modifier.weight(1f, fill = false).liveShimmer(live, Ink.black, com.ferb.design.PhoneInk.BODY.size), maxLines = 2)
+                    if (stopping) Spinner(12.dp, Ink.black)
+                }
             }
             progress?.takeIf { it.second > 1 }?.let { (done, total) ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PhoneTrack(done, total, Modifier.size(60.dp, 4.dp), running = !task.paused && !task.waiting && !stopped, ink = Ink.black)
-                    PhoneText(count(done, total), com.ferb.design.PhoneInk.CAPTION, com.ferb.design.PhoneTone.onPaperDim)
+                    PaperStepTrack(done, total, working = !task.paused && !stopped, modifier = Modifier.width(60.dp))
+                    PhoneText(if (stopped) countDone(done, total) else count(minOf(done + 1, total), total), com.ferb.design.PhoneInk.CAPTION,
+                        com.ferb.design.PhoneTone.onPaperDim)
                 }
             }
         }

@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -198,6 +199,14 @@ fun EarlierDays(text: String, modifier: Modifier = Modifier, onClick: (() -> Uni
 fun SkyNote(words: String, modifier: Modifier = Modifier) {
     PhoneText(words, PhoneInk.BODY, LocalSkyInk.current.dim, modifier.fillMaxWidth().padding(horizontal = 24.dp),
         align = androidx.compose.ui.text.style.TextAlign.Center)
+}
+
+/** An empty page (the lab's EmptySky): what will show here, in the sky's own ink, centred 250 down the page, at most 290 wide. */
+@Composable
+fun EmptySky(words: String, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().padding(top = 250.dp), contentAlignment = Alignment.TopCenter) {
+        PhoneText(words, PhoneInk.BODY, LocalSkyInk.current.top, Modifier.widthIn(max = 290.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
+    }
 }
 
 /** A bubble's shape while the chat comes from the Mac (the lab's ChatShape): his white, FERB's dark. */
