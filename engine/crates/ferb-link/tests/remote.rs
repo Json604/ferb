@@ -465,7 +465,13 @@ async fn the_public_relay_carries_text_questions_and_stop_only() {
         "{e}"
     );
     // pictures: the screenshot, a question's picture, a remembered image
-    for m in ["tasks.preview", "questions.picture", "seen.image"] {
+    // decision: ORCH-808 — a picture FERB showed never crosses the shared relay either
+    for m in [
+        "tasks.preview",
+        "questions.picture",
+        "seen.image",
+        "pictures.get",
+    ] {
         assert_eq!(
             refused(p.call(m, json!({})).await),
             errors::NEEDS_BETTER_PATH,

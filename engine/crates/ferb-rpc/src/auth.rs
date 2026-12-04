@@ -120,6 +120,8 @@ pub const METHODS: &[Method] = &[
     // DEVICE_ADDITIONS.
     m("device.report", &[Role::Cli], true),
     m("doctor.check", &[Role::Cli], false),
+    // APP-1196: what the page at an address the owner pasted says of itself. Not Python's: GIVEN_ADDITIONS.
+    m("given.link", &[Role::Cli], true),
     m("identity.check", &[Role::Cli], false),
     m("identity.choose", &[Role::Cli], true),
     m("identity.find", &[Role::Cli], true),
@@ -223,6 +225,9 @@ pub const METHODS: &[Method] = &[
     m("phone.unlock_statement", &[], false),
     // PHN-581: where a phone's files land, chosen in FERB.app's Settings → Phone (PHONE_ADDITIONS, FERB.app's own)
     m("phone.upload_folder", &[Role::Cli], true),
+    // ORCH-808: a picture FERB showed the owner (on a question or in a reply), by its id. Not Python's:
+    // SHOWN_ADDITIONS.
+    m("pictures.get", &[Role::Cli], true),
     m("ping", &[Role::Cli, Role::McpShim], false),
     // HAND-625: the owner's project folders in Settings, FERB.app's own. Not Python's: PROJECT_ADDITIONS.
     m("projects.list", &[Role::Cli], true),
@@ -340,6 +345,14 @@ pub const RUNTIME_ADDITIONS: [&str; 1] = ["runtimes.prepare"];
 /// APP-1182, APP-1183: History's search and the sites' own icons on its rows. FERB.app's own (`app_only`); a phone
 /// reaches them by class (private). Not Python's.
 pub const HISTORY_ADDITIONS: [&str; 2] = ["sites.icon", "tasks.search"];
+
+/// APP-1196: reading a pasted address's page before sending. FERB.app's own (`app_only`); a phone reaches it by class
+/// (private). Not Python's.
+pub const GIVEN_ADDITIONS: [&str; 1] = ["given.link"];
+
+/// ORCH-808: the pictures FERB shows the owner. FERB.app's own (`app_only`); a phone reaches it by class (private),
+/// never over the shared relay. Not Python's.
+pub const SHOWN_ADDITIONS: [&str; 1] = ["pictures.get"];
 
 /// ORCH-699: the temporary chat's two calls, FERB.app's own (`app_only`); a phone reaches them by class. Not Python's.
 pub const TEMPORARY_ADDITIONS: [&str; 2] = ["chat.temporary.get", "chat.temporary.set"];

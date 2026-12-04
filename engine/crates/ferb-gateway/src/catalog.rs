@@ -409,11 +409,12 @@ pub fn offered_beside(addition: &Addition, listed: &[String]) -> bool {
         .unwrap_or(true)
     {
         // MEM-448: one that only does FERB's own work (memory.import) is never an observing grant's: offered only
-        // where the listing holds a tool that acts in one of its scopes
+        // where the listing holds a tool that acts in one of its scopes. ORCH-808: one that needs no scope
+        // (owner.show_image, as owner.ask it follows) is offered wherever the tool it follows is (the caller's check)
         let acting = listed.iter().filter_map(|n| row_of(n)).any(|t| {
             t["acts"].as_bool().unwrap_or(false) && !strings(&t["scopes"]).is_disjoint(&scopes)
         });
-        if !acting {
+        if !acting && !scopes.is_empty() {
             return false;
         }
     }

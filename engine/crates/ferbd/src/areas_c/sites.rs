@@ -90,6 +90,15 @@ pub fn host_of(given: &str) -> Option<String> {
     (ok && !numeric).then_some(h)
 }
 
+/// The site's name an `https` address names (None for any other address).
+pub fn host_of_url(url: &str) -> Option<String> {
+    let parsed = reqwest::Url::parse(url.trim()).ok()?;
+    if parsed.scheme() != "https" {
+        return None;
+    }
+    parsed.host_str().and_then(host_of)
+}
+
 /// An address on the internet: never this Mac, the local network, a link-local, shared or reserved range.
 pub fn is_public(ip: IpAddr) -> bool {
     match ip {
@@ -133,7 +142,7 @@ pub struct Declared {
     pub touch: bool,
 }
 
-fn attributes(tag: &str) -> HashMap<String, String> {
+pub(crate) fn attributes(tag: &str) -> HashMap<String, String> {
     let mut out = HashMap::new();
     let b = tag.as_bytes();
     let mut i = 0;
@@ -266,7 +275,7 @@ pub enum Fetched {
 }
 
 /// One GET, following https redirects; the body and the address it came from.
-async fn follow(
+pub(crate) async fn follow(
     http: &dyn IconHttp,
     url: &str,
     cap: usize,
@@ -447,6 +456,8 @@ pub struct Icons {
     hosts: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     offline: Mutex<HashMap<String, Instant>>,
     at_once: tokio::sync::Semaphore,
+    /// APP-1196: the sites of the addresses the owner pasted in this run (`given.link`), which get an icon too.
+    gave: Mutex<std::collections::HashSet<String>>,
 }
 
 impl Icons {
@@ -457,7 +468,23 @@ impl Icons {
             hosts: Mutex::new(HashMap::new()),
             offline: Mutex::new(HashMap::new()),
             at_once: tokio::sync::Semaphore::new(AT_ONCE),
+            gave: Mutex::new(std::collections::HashSet::new()),
         }
+    }
+
+    /// APP-1196: the owner pasted an address of `host`.
+    pub fn owner_gave(&self, host: &str) {
+        self.gave
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(host.to_string());
+    }
+
+    fn gave(&self, host: &str) -> bool {
+        self.gave
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(host)
     }
 
     /// A test daemon's: no site is reached (every fetch is "offline", nothing kept).
@@ -515,7 +542,9 @@ fn kept(d: &Deps, host: &str, now: &str) -> Result<(Option<Vec<u8>>, bool, bool)
     let db = lock(&d.db);
     let fault = |e: ferb_store::Error| HandlerError::fault("OperationalError", e.to_string());
     let held = ferb_store::site_icons::get(db.conn(), host).map_err(fault)?;
-    let named = ferb_store::site_icons::named_by_a_result(db.conn(), host).map_err(fault)?;
+    // APP-1196: a site the owner himself gave an address of (in a message he sent) is asked for too
+    let named = ferb_store::site_icons::named_by_a_result(db.conn(), host).map_err(fault)?
+        || ferb_store::site_icons::given_by_the_owner(db.conn(), host).map_err(fault)?;
     Ok(match held {
         Some(k) if k.png.is_some() => (k.png, false, named),
         Some(k) => (None, stale(&k.at, now), named),
@@ -538,6 +567,7 @@ pub async fn sites_icon(
     let host = host_of(&given).ok_or_else(|| ferb_error("host must be a site's name"))?;
     let now = ferb_core::when::isoformat(&d.clock.now());
     let (png, ask, named) = kept(&d, &host, &now)?;
+    let named = named || icons.gave(&host);
     if png.is_some() || !ask || !named {
         return answer(&host, png.as_deref());
     }

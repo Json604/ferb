@@ -167,6 +167,7 @@ impl Tool for Scripted {
                     ..ToolResult::default()
                 },
                 measured,
+                shown: Vec::new(),
             })
         })
     }

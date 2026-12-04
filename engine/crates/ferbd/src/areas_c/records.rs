@@ -50,6 +50,9 @@ pub fn register(server: &Server, d: &Deps) {
     unary(server, d, "tasks.preview", |d, s, p| {
         Box::pin(tasks_preview(d, s, p))
     });
+    unary(server, d, "pictures.get", |d, _s, p| {
+        Box::pin(pictures_get(d, p))
+    });
     unary(server, d, "questions.picture", |d, _s, p| {
         Box::pin(questions_picture(d, p))
     });
@@ -583,8 +586,24 @@ async fn tasks_preview(d: Deps, s: Session, p: Params) -> Result<Map<String, Val
     ok(Value::Object(out))
 }
 
-/// `_question_picture` (rpc.py:238, FERB.app only; GATE-579): the payment question's one-time picture, removed by
-/// this answer; `{}` when there is none.
+/// `pictures.get {id}` (ORCH-808): a picture FERB showed the owner, by the id a question's `pictures` or a reply's
+/// `picture` card names: `{id, image, mime}` (`image` base64), or `{}` once FERB no longer holds it (its question was
+/// answered or closed, its task ended, the daemon restarted). Read any number of times while held; never logged.
+async fn pictures_get(d: Deps, p: Params) -> Result<Map<String, Value>, HandlerError> {
+    let id = ferb_daemon::shared::text(&p, "id");
+    match d.gateway.shown_picture(&id) {
+        Some((image, mime)) if !image.is_empty() => {
+            use base64::Engine;
+            ok(json!({"id": id, "mime": mime,
+                "image": base64::engine::general_purpose::STANDARD.encode(image)}))
+        }
+        _ => ok(json!({})),
+    }
+}
+
+/// `_question_picture` (rpc.py:238, FERB.app only; GATE-579): the payment question's picture; `{}` when there is
+/// none. ORCH-808 (a named difference from Python): held while the question is open, so FERB.app and the owner's
+/// phone can both read it, instead of removed by the first answer; it goes when the question is answered or closed.
 async fn questions_picture(d: Deps, p: Params) -> Result<Map<String, Value>, HandlerError> {
     let id = ferb_daemon::shared::text(&p, "approval_id");
     match d.gateway.take_picture(&id) {

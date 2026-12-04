@@ -49,7 +49,7 @@ pub const FRONT_SCOPES: [&str; 1] = ["chat:act"];
 /// back with a hand-off to a task (the gateway's quick grants). Sorted.
 ///
 /// decision: ORCH-776
-pub const FRONT_DIRECT: [&str; 25] = [
+pub const FRONT_DIRECT: [&str; 26] = [
     "browser.media",
     "browser.open",
     "browser.profiles",
@@ -75,6 +75,8 @@ pub const FRONT_DIRECT: [&str; 25] = [
     "mac.snapshot",
     "mac.volume",
     "memory.learned",
+    // ORCH-808: one image for the owner's eyes, in the front door's reply or on its question
+    "owner.show_image",
 ];
 /// Those of [`FRONT_DIRECT`] that change something: one done in a run that then fails is never done again by the
 /// planner's fallback (ORCH-740 is for a run that did nothing).

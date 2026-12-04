@@ -40,6 +40,20 @@ pub fn put(conn: &Connection, host: &str, png: Option<&[u8]>, at: &str, why: &st
     Ok(())
 }
 
+/// APP-1196: whether a message the owner sent holds an address of `host` in his own words (its entry's `given`).
+pub fn given_by_the_owner(conn: &Connection, host: &str) -> Result<bool> {
+    let quoted = format!("\"{host}\"");
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM chat_entries WHERE kind = 'message' AND instr(body_json, '\"given\"') > 0 \
+             AND instr(body_json, ?) > 0 LIMIT 1",
+            [&quoted],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
 /// Whether a task's result names `host` (a link's host, a send's or a payment's site): the only hosts FERB fetches an
 /// icon for. Its result cards first, else the cards its outcome recorded.
 pub fn named_by_a_result(conn: &Connection, host: &str) -> Result<bool> {

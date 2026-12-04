@@ -373,6 +373,11 @@ pub trait Daemon: Send + Sync {
     fn left_running(&self, resources: &[Value]) -> Vec<String>;
     /// cards.py `payments(tree)` + `sends(tree)`.
     fn ran_cards(&self, tree_id: &str) -> Vec<Value>;
+    /// ORCH-808: the picture cards a task tree's work, or the front door's turn (its own task), showed for its reply
+    /// (`owner.show_image`). None by default.
+    fn shown_cards(&self, _tree_id: &str) -> Vec<Value> {
+        Vec::new()
+    }
     /// A plan step's notes file (`atomic_text` under the workspace's task-notes folder), its protection checked.
     fn write_notes(&self, path: &str, text: &str) -> Result<(), String>;
     /// The front window captured at send (L12), once awaited.
