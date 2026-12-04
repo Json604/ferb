@@ -236,7 +236,8 @@ final class AppScreensTests: XCTestCase {
         XCTAssertEqual(active.r, 255, "active: the app shows")
         for phase in [ScenePhase.inactive, .background] {
             let c = centre(white.ferbPrivacy(hideWhenCaptured: false, mustHide: false, capturedForTest: false).environment(\.scenePhase, phase))
-            XCTAssertEqual([c.r, c.g, c.b], [0, 0, 0], "\(phase): covered")
+            // FERB's own dark cover (the redesign's ink, APP-1192), never the app's white
+            XCTAssertTrue(c.r < 20 && c.g < 20 && c.b < 20, "\(phase): covered, got \([c.r, c.g, c.b])")
         }
     }
 
