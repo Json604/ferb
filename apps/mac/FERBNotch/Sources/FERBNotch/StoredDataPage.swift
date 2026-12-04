@@ -78,7 +78,7 @@ final class StoredDataModel: ObservableObject {
     }
 
     func openRow(table: String, rowid: Int?) async {
-        guard let rowid else { note = "This table's rows can only be read in its list."; return }
+        guard let rowid else { note = "This table’s rows can only be read in its list."; return }
         if case .row = shown {} else { back = shown }
         if let reply = await ask("data.row", ["table": table, "rowid": rowid]), let row = StoredFullRow(reply) {
             shown = .row(row)
@@ -348,7 +348,7 @@ struct StoredDataSettingsPage: View {
         }
         if let id = model.forgetting {
             return SettingsAsk(id: "forget:" + id, title: "Forget this memory?",
-                               message: "FERB deletes it and where it came from, and won't use it again. This can't be undone.",
+                               message: "FERB deletes it and where it came from, and won’t use it again. This can’t be undone.",
                                confirm: "Forget", working: "Forgetting",
                                onCancel: { model.forgetting = nil }, act: { await model.confirmForget() })
         }

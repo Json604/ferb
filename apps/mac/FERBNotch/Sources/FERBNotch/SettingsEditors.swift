@@ -26,7 +26,7 @@ final class SettingsListDraft: ObservableObject {
         problem = nil
         defer { saving = false }
         let saved = await store.set(key, .strings(items))
-        if !saved { problem = store.problem ?? "Couldn't save. Try again." }
+        if !saved { problem = store.problem ?? "Couldn’t save. Try again." }
         return saved
     }
 }
@@ -67,7 +67,7 @@ struct IgnoreList: View {
         .settingsAsk(removing.map { item in
             SettingsAsk(id: "stopIgnoring:" + key + item, title: "Stop ignoring \(item)?",
                         message: "FERB will notice what happens " + (key == "privacy.exclude_domains" ? "on \(item)" : "in \(item)")
-                            + " again, as it does everywhere else.",
+                            + " again, as it does in your other apps.",
                         confirm: "Stop Ignoring", working: "Saving", destructive: false,
                         onCancel: { removing = nil },
                         act: {
@@ -115,7 +115,7 @@ final class SettingsDaysDraft: ObservableObject {
         defer { saving = false }
         if await store.set(key, .int(days)) {
             if text == submitted { reset(to: store.settings.int(key)) }
-        } else { problem = store.problem ?? "Couldn't save. Try again." }
+        } else { problem = store.problem ?? "Couldn’t save. Try again." }
     }
 }
 

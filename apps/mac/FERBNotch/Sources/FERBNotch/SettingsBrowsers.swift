@@ -10,10 +10,12 @@ import FerbKit
 
 /// The browsers' words, one line each, from FERB's own (ProfileSetupState, BrowserProfileRow.stateText, APP-883).
 enum BrowserLines {
-    /// A profile that needs the owner, in one line.
-    static func attention(_ profile: BrowserProfileRow) -> String {
+    /// A profile that needs the owner, in one line; `named`: said away from its own row, so the profile is named.
+    static func attention(_ profile: BrowserProfileRow, named: Bool = false) -> String {
         if !profile.problem.isEmpty { return "Not connected: " + profile.problem }
-        if profile.tooOld { return "FERB’s extension here is too old to pair: version \(profile.version)" }
+        if profile.tooOld {
+            return "FERB’s extension \(named ? "in " + profile.name : "here") is too old to pair: version \(profile.version)"
+        }
         if profile.staleKey { return "Its extension holds an older pairing. Pair fixes it." }
         if profile.needsPairing { return "FERB’s extension here is a new copy: pair it again" }
         return profile.stateText
@@ -67,13 +69,10 @@ struct BrowsersTab: View {
     }
 
     @ViewBuilder private func tab(_ snapshot: BrowserSnapshot) -> some View {
-        if !snapshot.problem.isEmpty {
-            ListCard(tint: .failed) { ListRow("Browsers aren’t connected", note: .failed(snapshot.problem)) }
-                .help(snapshot.problem)
-        }
         ListCard {
             if snapshot.browsers.isEmpty {
-                ListRow("No browsers yet", "No Chrome-family browser has been opened on this Mac yet.")
+                ListRow("No browsers yet", "Open Chrome, Arc, Brave or Edge once, and it shows here with its profiles")
+                    .help(snapshot.problem)
             }
             ForEach(snapshot.browsers) { browser in
                 SettingsLinkRow(action: { selection.open(.browser(browser.browser, label: browser.label)) }) {
@@ -85,7 +84,7 @@ struct BrowsersTab: View {
                 ListRow(other.app, note: .plain(other.message)) { RowValue("Not supported") }
             }
         }
-        if offersPair(snapshot) || setup.pairing || pairedAll {
+        if !snapshot.browsers.isEmpty {
             ListCard {
                 ListRow("Pair the profiles that are ready", note: pairNote(snapshot)) {
                     ActionButton(pairedAll && setup.message != nil ? "Try Again" : "Pair All",
@@ -105,7 +104,8 @@ struct BrowsersTab: View {
                     RowChevron(setup.identity?.isSetUp == true ? "Set up" : "Not set up")
                 }
             }
-            if setup.identity?.isSetUp != true { OwnerProfileRow(setup: setup) }
+            // always: a task that needs his own sign-ins browses as him here (settings.browsers; APP-1192)
+            OwnerProfileRow(setup: setup)
         }
     }
 
@@ -116,7 +116,7 @@ struct BrowsersTab: View {
 
     private func note(_ browser: BrowserRow) -> RowNote {
         if let profile = browser.profiles.first(where: { !$0.ferbIdentity && ($0.needsAttention || $0.staleKey) }) {
-            return .asks(BrowserLines.attention(profile))
+            return .asks(BrowserLines.attention(profile, named: true))
         }
         let names = browser.profiles.map { $0.ferbIdentity ? "FERB" : $0.name }
         return .plain(names.isEmpty ? "No profiles yet" : joinedWords(names))
@@ -126,17 +126,21 @@ struct BrowsersTab: View {
         if setup.pairing {
             // HAND-412: each profile's pairing as it lands
             guard let progress = setup.pairProgress, progress.tried > 0 else { return .working("Pairing") }
-            let now = progress.pairing.first.map { "Pairing \($0.title): " } ?? "Pairing: "
-            return .working(now + "\(progress.landed) of \(progress.tried) done")
+            let count = "\(min(progress.landed + 1, progress.tried)) of \(progress.tried)"
+            return .working(progress.pairing.first.map { "Pairing \($0.name) in \($0.label): " + count } ?? "Pairing: " + count)
         }
         if pairedAll {
             if let message = setup.message { return .failed(firstLine(message)) }
-            if setup.pairProgress?.allPaired == true || setup.pairProgress != nil { return .done("Paired just now") }
+            if let progress = setup.pairProgress {
+                let paired = progress.rows.filter { $0.state == .paired }.count
+                return .done(paired == 2 ? "Both paired just now" : (paired > 2 ? "All \(paired) paired just now" : "Paired just now"))
+            }
         }
         let ready = snapshot.browsers.flatMap { browser in
             browser.profiles.filter(\.offersPair).map { "\($0.name) in \(browser.label)" }
         }
-        return .plain(ready.isEmpty ? "Every profile with FERB on is paired" : joinedWords(ready) + (ready.count == 1 ? " is ready to pair" : " are ready to pair"))
+        return .plain(ready.isEmpty ? "Every profile with FERB on is paired"
+                      : joinedWords(ready) + (ready.count == 1 ? " is on and not paired yet" : " are on and not paired yet"))
     }
 }
 
@@ -150,7 +154,7 @@ struct OwnerProfileRow: View {
         }
         let current = setup.identity?.ownerProfile ?? ""
         let shown = paired.first(where: { $0.1.id == current }).map { "\($0.0): \($0.1.name)" } ?? "A profile I name in each request"
-        ListRow("Your profile for tasks", note: .plain("Without its own account, FERB browses as you here")) {
+        ListRow("Your profile for tasks", note: .plain("When a task needs your own sign-ins, FERB browses as you here")) {
             SettingsPicker(shown: shown, label: "Your profile for tasks",
                            selection: Binding(get: { current }, set: { value in Task { await setup.browseAsOwner(in: value) } }),
                            choices: [SettingsChoice("", "A profile I name in each request")]
@@ -178,7 +182,7 @@ struct BrowserPage: View {
             }
             if browser.manual {
                 ListCard {
-                    ListRow("Or load it unpacked from the browser’s extensions page, in Developer mode", snapshot.extensionDir)
+                    ListRow("Or load it unpacked, in Developer mode", snapshot.extensionDir)
                         .help(snapshot.extensionDir)
                 }
             }
@@ -192,7 +196,7 @@ struct BrowserPage: View {
 
     private func row(_ browser: BrowserRow, _ profile: BrowserProfileRow) -> some View {
         let waiting = setup.addWait?.id == profile.id
-        return ListRow(profile.name + (profile.ferbIdentity ? " (FERB’s own)" : ""), note: note(profile, waiting: waiting)) {
+        return ListRow(profile.ferbIdentity ? "FERB" : profile.name, note: note(profile, waiting: waiting)) {
             if waiting {
                 Button("Stop Waiting") { setup.stopWatchingForExtension() }.buttonStyle(.ferb(.regular, compact: true))
             } else if profile.state.canAdd {
@@ -202,13 +206,8 @@ struct BrowserPage: View {
                 }
                 .buttonStyle(.ferb(.regular, compact: true))
             } else if profile.tooOld || profile.state == .installed {
-                // MAC-10, MAC-11 (APP-1165): FERB's page opened in that profile, where its extension is updated or
-                // turned on; an added one is waited for, as after Add to
-                Button("Open \(browser.label)") {
-                    acted = profile.id
-                    Task { await setup.addExtension(profile, watch: profile.state == .installed) }
-                }
-                .buttonStyle(.ferb(.regular, compact: true))
+                // the line says what to do in the browser; no button (settings.browsers; APP-1192)
+                EmptyView()
             } else if profile.offersPair {
                 ActionButton("Pair", phase: setup.pairing && acted == profile.id ? .working("Pairing") : .idle, compact: true) {
                     acted = profile.id
@@ -332,7 +331,7 @@ struct OwnAccountPage: View {
 
     private func findNote(_ candidates: [IdentityCandidate]) -> RowNote {
         if looking { return .working("Looking for a browser profile signed into it") }
-        if looked, !setup.identityAddress.isEmpty, candidates.isEmpty { return .asks("No browser profile is signed into that account yet.") }
+        if looked, !setup.identityAddress.isEmpty, candidates.isEmpty { return .asks("No profile is signed into it yet. Sign it in, then try again.") }
         if !candidates.isEmpty {
             return .done(candidates.count == 1 ? "Found 1 profile signed into it" : "Found \(candidates.count) profiles signed into it")
         }
