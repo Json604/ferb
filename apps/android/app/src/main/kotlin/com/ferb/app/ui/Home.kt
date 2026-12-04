@@ -1,6 +1,10 @@
 package com.ferb.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,7 +28,9 @@ import com.ferb.app.R
 import com.ferb.app.UiState
 import com.ferb.app.model.ChatModel
 import com.ferb.app.model.WorkItem
+import com.ferb.design.Lamp
 import com.ferb.design.PhoneInk
+import com.ferb.design.PhoneRadius
 import com.ferb.design.components.AwayNote
 import com.ferb.design.components.CameBackRow
 import com.ferb.design.components.EarlierDays
@@ -94,14 +100,21 @@ internal fun HomeDay(vm: FerbViewModel, ui: UiState, draft: String, insets: Phon
             if (band != null && band.value != (b.top to b.bottom)) band.value = b.top to b.bottom
         })
         Column(Modifier.paddingOverBottom(insets, 8.dp, start = 16.dp, end = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            FeelQuestions(questions, ui.busy, ui.note)
             if (questions.isNotEmpty()) {
                 val q = questions.first()
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     ShelfLabel(stringResource(R.string.home_needs_you))
-                    CompositionLocalProvider(LocalQuestions provides questions, LocalBusy provides ui.busy) {
-                        QuestionBox(vm, q.approvalId, q.title, null, Modifier.testTag("home-question"),
-                            count = if (questions.size > 1) stringResource(R.string.question_count, 1, questions.size) else null,
-                            onOpen = { vm.openQuestionInChat(q.approvalId) })
+                    // one amber card at a time: a second question waits behind the first as a stacked edge (the lab's
+                    // re.phone.home needsShelf: 10 high, amber at 16 %, the inner radius at its foot, 18 in from each side)
+                    Column {
+                        CompositionLocalProvider(LocalQuestions provides questions, LocalBusy provides ui.busy) {
+                            QuestionBox(vm, q.approvalId, q.title, null, Modifier.testTag("home-question"),
+                                count = if (questions.size > 1) stringResource(R.string.question_count, 1, questions.size) else null,
+                                onOpen = { vm.openQuestionInChat(q.approvalId) })
+                        }
+                        if (questions.size > 1) Box(Modifier.padding(horizontal = 18.dp).fillMaxWidth().height(10.dp).testTag("home-question-behind")
+                            .background(Lamp.amber.copy(alpha = 0.16f), RoundedCornerShape(bottomStart = PhoneRadius.inner, bottomEnd = PhoneRadius.inner)))
                     }
                 }
             }

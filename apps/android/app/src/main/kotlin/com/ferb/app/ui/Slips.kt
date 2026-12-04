@@ -20,7 +20,6 @@ import com.ferb.design.PhoneTone
 import com.ferb.design.components.PhonePartsList
 import com.ferb.design.components.PhoneSlip
 import com.ferb.design.components.PhoneText
-import com.ferb.design.components.SitesChip
 import com.ferb.design.components.SlipState
 import com.ferb.design.components.SlipWords
 import com.ferb.design.components.TypingDots
@@ -61,9 +60,14 @@ internal fun SlipView(vm: FerbViewModel, today: Long, olderLoading: Boolean, row
             )
         } },
         partsNotDone = notDone,
+        // the sites at its foot (re.phone.request): up to four icons, then the one site or "N sites"; a tap opens them
         foot = if (sites.isEmpty()) null else ({
-            SitesChip(sites, onOpen = { h -> com.ferb.app.model.Present.siteLink(h)?.let { runCatching { uri.openUri(it) } } },
-                onAll = { vm.show(Sheet.Sites(s.outcome.first { (it as? ChatRow.Answer)?.ui?.sites?.isNotEmpty() == true }.key)) })
+            val res = androidx.compose.ui.platform.LocalContext.current.resources
+            com.ferb.design.components.SiteIconsFoot(sites, { n -> res.getQuantityString(R.plurals.slip_sites, n, n) }, com.ferb.design.LocalFerb.current,
+                onOpen = {
+                    if (sites.size == 1) com.ferb.app.model.Present.siteLink(sites[0])?.let { runCatching { uri.openUri(it) } }
+                    else vm.show(Sheet.Sites(s.outcome.first { (it as? ChatRow.Answer)?.ui?.sites?.isNotEmpty() == true }.key))
+                })
         }),
     ) {
         if (s.typing) TypingDots()

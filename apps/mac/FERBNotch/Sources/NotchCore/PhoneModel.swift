@@ -42,6 +42,9 @@ public struct PhoneEntry: Equatable, Identifiable {
     /// The daemon holds a fingerprint key for it (`fingerprint_key`): its row offers Update fingerprint, for when the
     /// phone's fingerprints changed and that key stopped working. False from a daemon that doesn't say.
     public let fingerprintKey: Bool
+    /// The phone told FERB its fingerprint key stopped working (`"fingerprint": "changed"`, contract e2 ST-G39): an
+    /// amber card on its page. Nil from a daemon that doesn't say.
+    public let fingerprintChanged: Bool?
     public var connection: PhoneConnection?
 
     init?(_ value: [String: Any]) {
@@ -53,6 +56,7 @@ public struct PhoneEntry: Equatable, Identifiable {
         lastSeen = WindowTime.parse(value["last_seen"])
         unusedWarning = value["unused_warning"] as? Bool ?? false
         fingerprintKey = value["fingerprint_key"] as? Bool ?? false
+        fingerprintChanged = (value["fingerprint"] as? String).map { $0 == "changed" }
     }
 }
 
@@ -308,6 +312,11 @@ public struct RelayEntry: Equatable, CustomStringConvertible, CustomDebugStringC
     }
 
     public var isEmpty: Bool { url.isEmpty }
+    /// The relay's host name alone, never its token ("relay.example.net"), for "Testing relay.example.net".
+    public var host: String? {
+        let host = URLComponents(string: url.contains("://") ? url : "https://" + url)?.host
+        return host.flatMap { $0.isEmpty ? nil : $0 }
+    }
     var params: [String: Any] { token.map { ["url": url, "token": $0] } ?? ["url": url] }
     /// The parts that must never be shown or logged: a token, and a pasted link (its query holds the token).
     var secrets: [String] {
@@ -470,11 +479,14 @@ public final class PhoneSettingsModel: ObservableObject {
     @Published public private(set) var pairing: Pairing = .idle {
         didSet {
             switch pairing {
-            case .starting, .showing, .asking: break
-            case .idle, .ended: updating = nil
+            case .showing(let invite, let until): shownInvite = (invite, until)
+            case .starting, .asking: break
+            case .idle, .ended: updating = nil; shownInvite = nil
             }
         }
     }
+    /// The code last shown, kept while a phone asks so the page under the question still shows it (settings.phone).
+    public private(set) var shownInvite: (invite: PairingInvite, until: Date)?
     /// The paired phone whose fingerprint key the code shown now updates; nil for pairing a new phone. It lasts while
     /// that code shows (New code keeps it) and goes when the pairing ends.
     @Published public private(set) var updating: String?
@@ -758,6 +770,7 @@ public final class PhoneSettingsModel: ObservableObject {
     // MARK: Your own relay
 
     public var relayEntry: RelayEntry { RelayEntry(link: relayLink, address: relayAddress, token: relayToken) }
+    public var relayHost: String? { relayEntry.host }
 
     public func testRelay() async {
         await relay { [service] entry in .reachable(PhoneWords.checkLines(try await service.testRelay(entry))) }

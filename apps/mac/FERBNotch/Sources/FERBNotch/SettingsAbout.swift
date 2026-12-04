@@ -148,13 +148,22 @@ struct HowToPage: View {
     }
 }
 
-/// The shortcuts, declared once (AppGuide.shortcuts): Settings → Notch, this page and FERB's guide read the same.
+/// The shortcuts as keycaps (window.about: Keyboard shortcuts). Opening FERB reads the owner's own choice, as
+/// AppGuide.openKeys does for FERB's guide: double-tap right ⌥, his own combination, both, or neither.
 struct ShortcutsPage: View {
+    @AppStorage(AppSettings.doubleTap.key) private var doubleTap = true
+
     var body: some View {
         ListCard {
-            ForEach(AppGuide.shortcuts, id: \.action) { shortcut in
-                ListRow(shortcut.action, shortcut.keys())
+            let combo = KeyCombo.saved(in: .standard).map { SettingsShortcutWell.keycaps($0.display) }
+            let groups = (doubleTap ? [["right ⌥"]] : []) + (combo.map { [$0] } ?? [])
+            ListRow("Open or close FERB", doubleTap ? "Double-tap" : (groups.isEmpty ? AppGuide.openKeys(.standard) : nil)) {
+                if !groups.isEmpty { SettingsKeys(groups: groups) }
             }
+            ListRow("Dictate", "Hold both keys while you speak") { SettingsKeys(["right ⌘", "⌥"]) }
+            ListRow("Send what you typed") { SettingsKeys(["Return"]) }
+            ListRow("Start a new line") { SettingsKeys(["⇧", "Return"]) }
+            ListRow("Open Settings", "In FERB’s window; the menu bar icon opens the window") { SettingsKeys(["⌘", ","]) }
         }
     }
 }
@@ -164,18 +173,16 @@ struct ShortcutsPage: View {
 struct AcknowledgementsPage: View {
     var body: some View {
         ListCard {
-            SettingsReadingRow(title: "FERB’s sounds",
-                               line: "FERB's sounds are made for FERB from code, except two from Google's Material Design sound resources, by Google, licensed under Creative Commons Attribution 4.0 International (CC BY 4.0).")
+            ListRow("FERB’s sounds", "Made for FERB from code, except two from Google’s Material Design")
         }
         ListCard("From Material Design’s sound resources, by Google") {
-            SettingsReadingRow(title: "First-launch sound",
-                               line: "Material's \"hero\" sound. Changes: leading silence trimmed, leveled to −24 LUFS.")
-            SettingsReadingRow(title: "Notification sound",
-                               line: "Material's \"notification, high intensity\". Changes: trimmed, leveled, a small room added; the Subtle version is also low-passed at 3 kHz.")
+            ListRow("First-launch sound", "Material’s “hero”: leading silence trimmed, levelled to −24 LUFS")
+            ListRow("Notification sound", "“Notification, high intensity”: trimmed, levelled, a small room added")
+            ListRow("Subtle notification sound", "The same, also low-passed at 3 kHz")
         }
         ListCard {
             ListRow("Licence", "Creative Commons Attribution 4.0 International (CC BY 4.0)") {
-                SettingsLink(address: "creativecommons.org/licenses/by/4.0", url: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
+                SettingsLink(address: "creativecommons.org", url: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
             }
             ListRow("Source") {
                 SettingsLink(address: "github.com/nana-4/materia-sound-theme", url: URL(string: "https://github.com/nana-4/materia-sound-theme")!)
@@ -195,6 +202,8 @@ struct AdvancedPage: View {
     @State private var asking: Asking?
     @State private var exported: RowNote?
     @State private var checked = false
+    /// When the diagnostic file went, for its line.
+    @State private var sentAt: Date?
     /// What the last command run here was, so its lines go on its own row.
     @State private var ran: Ran?
 
@@ -216,17 +225,27 @@ struct AdvancedPage: View {
             ListRow("FERB’s use of this Mac", "Processor over the last day, memory now") {
                 RowValue(use ?? "")
             }
-            ListRow("FERB’s logs", "What FERB wrote down while it worked") {
+            ListRow("FERB’s logs", "What FERB’s parts wrote while they worked") {
                 Button("Open Folder") { NSWorkspace.shared.open(logs) }.buttonStyle(.ferb(.regular, compact: true))
             }
         }
         ListCard {
-            ListRow("Export a diagnostic file", note: exported ?? .plain("Written on this Mac with secrets removed")) {
+            ListRow("Export a diagnostic file", note: exported ?? .plain("Secrets removed, saved where you choose")) {
                 Button("Export…") {
                     Task {
-                        if let url = await store.exportDiagnostic(appVersion: actions.appVersion) {
-                            NSWorkspace.shared.activateFileViewerSelecting([url])
-                            exported = .done("Saved, and shown in Finder.")
+                        if let written = await store.exportDiagnostic(appVersion: actions.appVersion) {
+                            // where he chooses (window.advanced); Cancel leaves the file where FERB wrote it, unsaid
+                            let panel = NSSavePanel()
+                            panel.nameFieldStringValue = written.lastPathComponent
+                            guard panel.runModal() == .OK, let url = panel.url else { return }
+                            do {
+                                if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+                                try FileManager.default.copyItem(at: written, to: url)
+                                NSWorkspace.shared.activateFileViewerSelecting([url])
+                                exported = .done("Saved, and shown in Finder.")
+                            } catch {
+                                exported = .failed("FERB couldn’t save it there. Try another folder.")
+                            }
                         } else {
                             exported = .failed(store.problem ?? "FERB couldn’t write the diagnostic file.")
                         }
@@ -239,7 +258,8 @@ struct AdvancedPage: View {
             }
             if actions.runFerb != nil {
                 ListRow("The ferb command", note: toolNote) {
-                    ActionButton("Install", phase: ran == .tool && output.running ? .working("Installing") : .idle, compact: true) {
+                    ActionButton("Install", phase: ran == .tool && output.running ? .working("Installing")
+                                    : (ran == .tool && output.status == 0 ? .done("Installed") : .idle), compact: true) {
                         ran = .tool
                         output.run(["setup", "--cli"], with: actions)
                     }
@@ -251,7 +271,7 @@ struct AdvancedPage: View {
         if actions.runFerb != nil {
             ListCard {
                 ListRow("Uninstall FERB", note: uninstallNote) {
-                    ActionButton("Uninstall…", phase: ran == .uninstall && output.running ? .working("Uninstalling") : .idle,
+                    ActionButton(ran == .uninstall && output.status.map { $0 != 0 } == true ? "Try Again" : "Uninstall…", phase: ran == .uninstall && output.running ? .working("Uninstalling") : .idle,
                                  rank: .destructive, compact: true) { asking = .uninstall }
                         .disabled(output.running)
                 }
@@ -277,7 +297,10 @@ struct AdvancedPage: View {
     private var checkNote: RowNote {
         if store.checkingHealth { return .working("Checking the service, browser, database and permissions") }
         if let problem = store.healthProblem { return .failed(problem) }
-        guard !store.health.isEmpty else { return .plain("Checks the service, browser, database and permissions") }
+        guard !store.health.isEmpty else {
+            if let at = store.about?.checkedAt { return .plain("Last checked " + UpdateWhen.said(at)) }
+            return .plain("Checks the service, browser, database and permissions")
+        }
         let failing = store.health.filter { !$0.ok }
         if failing.isEmpty { return .done("All well: " + joinedWords(store.health.map { $0.name.lowercased() }) + ".") }
         let first = "\(failing[0].name): \(failing[0].detail)"
@@ -297,10 +320,10 @@ struct AdvancedPage: View {
         case .preparing?: return .working("Preparing the file, with secrets removed")
         case .ready?: return .plain("Ready, with secrets removed")
         case .sending?: return .working("Sending")
-        case .sent?: return .done("Sent")
-        case .unsent(_, let reason)?: return .failed("Couldn't send: " + reason)
+        case .sent?: return .done("Sent " + UpdateWhen.said(sentAt ?? Date()) + ". Thank you.")
+        case .unsent(_, let reason)?: return .failed("Couldn’t send: " + reason)
         case .failed(let reason)?: return .failed(reason)
-        case nil: return .plain("Nothing is sent until you view it and press Send")
+        case nil: return .plain("You see the file first; nothing goes until you press Send")
         }
     }
 
@@ -343,7 +366,11 @@ struct AdvancedPage: View {
                                confirm: "Send", working: "Sending", destructive: false,
                                other: (title: "View File", run: { store.open(report.file) }),
                                onCancel: { asking = nil },
-                               act: { await store.sendDiagnostic(appVersion: actions.appVersion); asking = nil })
+                               act: {
+                                   await store.sendDiagnostic(appVersion: actions.appVersion)
+                                   if store.diagnostic == .sent { sentAt = Date() }
+                                   asking = nil
+                               })
         case .uninstall?:
             return SettingsAsk(id: "uninstall", title: "Uninstall FERB?",
                                message: "FERB stops its background service and removes its browser connection, its login item and the ferb link. Your data in ~/.ferb stays. Then quit FERB and drag it to the Trash.",
@@ -353,7 +380,7 @@ struct AdvancedPage: View {
         case .purge?:
             // Permanent (APP-2): asked once here; the command then runs without another question.
             return SettingsAsk(id: "purge", title: "Uninstall FERB and delete everything?",
-                               message: "This can't be undone. FERB stops and deletes ~/.ferb (its memory, history, settings and FERB's own browser data) and every FERB item in your Keychain: API keys, the secrets and cards you saved, and FERB's sign-ins. Then quit FERB and drag it to the Trash.",
+                               message: "This can’t be undone. FERB stops and deletes ~/.ferb (its memory, history, settings and FERB’s own browser data) and every FERB item in your Keychain: API keys, the secrets and cards you saved, and FERB’s sign-ins. Then quit FERB and drag it to the Trash.",
                                confirm: "Delete Everything", working: "Deleting",
                                onCancel: { asking = nil },
                                act: { ran = .uninstall; output.uninstall(with: actions, purge: true); asking = nil })

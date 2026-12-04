@@ -318,6 +318,9 @@ struct SettingsVolume: View {
     var range: ClosedRange<Double> = 0...0.5
     var enabled = true
     var onCommit: () -> Void = {}
+    /// Plays the sound as the knob moves (settings.sounds: "plays as it moves"), at most every 0.3 s.
+    var onMove: () -> Void = {}
+    @State private var lastPlayed = Date.distantPast
 
     private var fraction: Double { (value - range.lowerBound) / (range.upperBound - range.lowerBound) }
 
@@ -336,7 +339,13 @@ struct SettingsVolume: View {
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0)
-                    .onChanged { drag in set(drag.location.x / max(width, 1)) }
+                    .onChanged { drag in
+                        set(drag.location.x / max(width, 1))
+                        if Date().timeIntervalSince(lastPlayed) > 0.3 {
+                            lastPlayed = Date()
+                            onMove()
+                        }
+                    }
                     .onEnded { _ in onCommit() })
             }
             .frame(width: 150, height: 20)
