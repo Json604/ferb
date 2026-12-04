@@ -140,6 +140,20 @@ impl<'a> TaskResults<'a> {
         Ok(out)
     }
 
+    /// ORCH-813: the root tasks whose chat began on `day` (the chat's own day of their first entry that isn't deleted),
+    /// in the order asked, at most `limit`; a temporary chat's never.
+    pub fn ids_on(&self, day: &str, limit: i64) -> Result<Vec<String>> {
+        let mut stmt = self.db.conn().prepare(&format!(
+            "SELECT e.task_id FROM chat_entries e JOIN tasks t ON t.id = e.task_id \
+             WHERE e.conversation_id IN (SELECT conversation_id FROM chat_streams) AND e.day = ?1 AND e.deleted = 0 \
+             AND t.parent_id IS NULL AND COALESCE(t.request_id, '') NOT LIKE '{TEMPORARY}%' \
+             AND NOT EXISTS (SELECT 1 FROM chat_entries o WHERE o.task_id = e.task_id AND o.deleted = 0 AND o.day < ?1) \
+             GROUP BY e.task_id ORDER BY MIN(e.pos) LIMIT ?2"
+        ))?;
+        let rows = stmt.query_map(params![day, limit], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// The owner's own message that started this request, as the chat keeps it (its first message entry bound to the
     /// task): the words History's "You asked" shows, rather than the goal FERB restated. None when the chat has none.
     pub fn asked_of(&self, task_id: &str) -> Result<Option<String>> {

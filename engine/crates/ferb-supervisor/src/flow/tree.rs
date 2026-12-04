@@ -2997,6 +2997,7 @@ impl Inner {
             self.runs.forget_tree(&tid);
             self.task_remove(&tid);
         }
+        self.live().sites_reached.remove(&tree_id);
         {
             let mut live = self.live();
             live.pauses.remove(&tree_id);
@@ -3712,16 +3713,29 @@ impl Inner {
         let side = tree.lock().side_cards.clone();
         let mut out: Vec<Value> = side.iter().map(|c| self.redact(c)).collect();
         out.extend(self.deps.daemon.ran_cards(&tree.id));
-        // decision: ORCH-808 — a picture the task's worker showed for its reply
+        // decision: ORCH-814 — a picture the task's worker showed for its reply
         out.extend(self.deps.daemon.shown_cards(&tree.id));
+        let visits = {
+            let db = self.db();
+            ferb_orchestrator::trail::visits(&db, &tree.id).unwrap_or_default()
+        };
         if !sites.is_empty() {
-            out.extend(ferb_orchestrator::cards::links(
-                sites,
-                &crate::lines::sites_line(sites),
-            ));
+            // decision: ORCH-808 — a link card names the page FERB read on that site (its own name and address)
+            let links =
+                ferb_orchestrator::trail::links(sites, &crate::lines::sites_line(sites), &visits);
+            out.extend(links.into_iter().map(|mut card| {
+                for key in ["title", "url"] {
+                    if let Some(shown) = card.get(key).and_then(Value::as_str) {
+                        card[key] = json!(self.redact_text(shown));
+                    }
+                }
+                card
+            }));
         }
         out.extend(ferb_orchestrator::cards::files(artifacts, &self.deps.home));
-        out
+        // decision: ORCH-812 — what FERB holds about each card: a file's kind, size, folder and source, a payment's
+        // page, the files the task moved
+        self.card_facts(&tree.id, out, &visits)
     }
 
     /// decision: ORCH-805 — a send card says "Sent": in a task that didn't end done it stays only for a send made in

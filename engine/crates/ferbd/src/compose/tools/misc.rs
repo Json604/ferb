@@ -180,7 +180,7 @@ pub fn first(p: &Parts) -> Vec<Arc<dyn Tool>> {
                 Box::pin(async { Ok(ferb_mac_hands::tools::owner_ask_run().into()) })
             }),
         }),
-        // ORCH-808: one image for the owner's eyes, after owner.ask (a Rust addition, catalog_additions.json)
+        // ORCH-814: one image for the owner's eyes, after owner.ask (a Rust addition, catalog_additions.json)
         super::show::tool(p, fs_env(p)),
     ]
 }

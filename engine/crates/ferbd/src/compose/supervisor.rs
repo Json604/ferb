@@ -1482,7 +1482,7 @@ impl Daemon for SupDaemon {
         out.extend(ferb_orchestrator::cards::sends(&db, tree_id).unwrap_or_default());
         out
     }
-    // decision: ORCH-808
+    // decision: ORCH-814
     fn shown_cards(&self, tree_id: &str) -> Vec<Value> {
         self.gateway.shown_cards(tree_id)
     }

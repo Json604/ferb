@@ -1,4 +1,4 @@
-//! `owner.show_image` (ORCH-806, ORCH-807, ORCH-808): one image for the owner's eyes, in a reply or on the asker's
+//! `owner.show_image` (ORCH-806, ORCH-807, ORCH-814): one image for the owner's eyes, in a reply or on the asker's
 //! next question. The tool only fetches and draws; the gateway holds what it returns in `ToolOutput::shown`, in
 //! memory, and tells his apps. Nothing of the picture is in the tool's result, so none of it reaches a model, a span,
 //! the journal or a log.

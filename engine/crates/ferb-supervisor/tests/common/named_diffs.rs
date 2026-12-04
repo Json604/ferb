@@ -14,9 +14,13 @@ use serde_json::Value;
 /// APP-1165 (a deliberate difference, journal 358): a failed answer or task end carries the fix FERB offers (`fix`, an
 /// object with its `kind` and `label`); the recordings have none, so it is taken out the same way, at any depth and
 /// inside JSON text. A `fix` that is a string (runtimes.status's words for a runtime) is compared as recorded.
+///
+/// GATE-640, ORCH-814 (a deliberate difference, journal 371): a question (an object with an `approval_id`) carries the
+/// facts the redesign's cards draw (`ferb_gateway::questions::LAB_KEYS`); the recordings have none, so they are taken
+/// out the same way.
 // decision: APP-1159, APP-1165
 pub fn app_1159_text(text: &str) -> String {
-    if !text.contains("checklist") && !text.contains("fix") {
+    if !text.contains("checklist") && !text.contains("fix") && !text.contains("approval_id") {
         return text.to_string();
     }
     match serde_json::from_str::<Value>(text) {
@@ -68,6 +72,11 @@ pub fn app_1159(v: &Value) -> Value {
             m.iter()
                 .filter(|(k, x)| !(k.as_str() == "checklist" && two_steps(x)))
                 .filter(|(k, x)| !(k.as_str() == "fix" && offered_fix(x)))
+                // decision: GATE-640, ORCH-814 — a question's facts for the redesign's cards are not Python's
+                .filter(|(k, _)| {
+                    !(m.contains_key("approval_id")
+                        && ferb_gateway::questions::LAB_KEYS.contains(&k.as_str()))
+                })
                 .map(|(k, x)| (k.clone(), app_1159(x)))
                 .collect(),
         ),
@@ -1049,4 +1058,72 @@ pub fn orch_764_with(value: Value, sources: &[&Value]) -> Value {
         })
         .collect();
     apply(value, &pairs)
+}
+
+/// APP-1192's cards (ORCH-812, MEM-491; a deliberate difference, journal 370): a `file` card also says what the file is
+/// and how big (`kind`, `size`), and a `note` card carries the owner's own words it was kept from (`kept`). The
+/// goldens written before (`chat-entries/scenarios.json`, `engine_*.json`; FERB.app's and the phones' tests read them
+/// too, and a card without these members is still what an older build sent) get exactly these members on exactly these
+/// cards, by scenario; every other card is compared as written.
+// decision: ORCH-812, MEM-491
+const APP_1192_NOTES: [(&str, &str, &str); 3] = [
+    (
+        "remember_then_forget",
+        "Prefers tea over coffee",
+        "I prefer tea over coffee",
+    ),
+    (
+        "displaced_question",
+        "Prefers tea over coffee",
+        "I prefer tea over coffee",
+    ),
+    (
+        "login_sites",
+        "my login there is robin.gardener",
+        "my login there is robin.gardener",
+    ),
+];
+/// (scenario, the file card's path, its kind, its size): the 17 bytes the scenario's worker wrote.
+const APP_1192_FILES: [(&str, &str, &str, u64); 1] = [("confirm_yes", "~/.zshrc", "document", 17)];
+
+fn app_1192_walk(name: &str, v: &mut Value) {
+    match v {
+        Value::Object(m) => {
+            let is = |k: &str, want: &str| m.get(k).and_then(Value::as_str) == Some(want);
+            if is("type", "note") && m.contains_key("item_id") {
+                let text = s(m.get("text").unwrap_or(&Value::Null));
+                if let Some((_, _, kept)) = APP_1192_NOTES
+                    .iter()
+                    .find(|(n, t, _)| *n == name && *t == text)
+                {
+                    m.insert("kept".into(), Value::String((*kept).into()));
+                }
+            } else if is("type", "file") {
+                let path = s(m.get("path").unwrap_or(&Value::Null));
+                if let Some((_, _, kind, size)) = APP_1192_FILES
+                    .iter()
+                    .find(|(n, p, _, _)| *n == name && *p == path)
+                {
+                    m.insert("kind".into(), Value::String((*kind).into()));
+                    m.insert("size".into(), Value::from(*size));
+                }
+            }
+            for x in m.values_mut() {
+                app_1192_walk(name, x);
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(|x| app_1192_walk(name, x)),
+        _ => {}
+    }
+}
+
+/// A golden file (`{"scenarios": [{"name", …}]}`) with APP-1192's card members where the port now sends them.
+pub fn app_1192_cards(mut golden: Value) -> Value {
+    if let Some(list) = golden.get_mut("scenarios").and_then(Value::as_array_mut) {
+        for sc in list {
+            let name = s(&sc["name"]);
+            app_1192_walk(&name, sc);
+        }
+    }
+    golden
 }

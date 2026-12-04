@@ -67,6 +67,8 @@ impl ferb_gateway::seams::Observer for Watch {
         if let Some(worker) = sup.worker.get() {
             let _ = worker.tool_progress(&worker_grant(grant), name, args, kind, site);
         }
+        // decision: ORCH-809 — a site the task reaches is told once, as it reaches it
+        sup.site_reached(&grant.task_id, name, args, site);
     }
 
     /// HAND-581: the owner's answer to the task's own question; profiles it names join the task's.

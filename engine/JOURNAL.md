@@ -20349,12 +20349,78 @@ serialised).
 or count (the Mac's status doesn't carry them: asked of e1), and no task has sites while it works until e1's
 `task.site` lands. The apps' views for these are the phone agents' (and-*, ios-*).
 
-## 2026-12-04 · 370 · The image tool, a question's facts, who answered, and what he gave (ORCH-808, GATE-640, GATE-641, APP-1195, APP-1196)
+## 2026-12-04 · 370 · A request's trail, its sites as it reaches them, its page's row and its cards' facts, from FERB's own records (APP-1192; ORCH-808..813, MEM-491)
+
+The redesign lab's slips and request page show where FERB went and what it did there; the engine sent only hosts.
+First of the engine pieces for APP-1192 (agent e1; the contract the Mac views build against is
+`~/Desktop/ferb-play-lab/contract/e1.md`). Nothing here calls a model, reads a page's text or changes what a model
+receives; every word goes through the redactor.
+
+- **A link card's page (ORCH-808).** `ferb-orchestrator` `trail.rs` reads the gateway's `tool.call` spans of a tree
+  (through `cards::recorded`): each finished browser call on a web page is a visit (its host, the page's address and
+  name as the browser gave them after the call, its own kind and the gateway's measured kinds, the owner's Yes, the
+  tool's error). `tree.rs result_cards` now builds link cards through `trail::links`: a link adds `title` and `url`
+  when FERB read a page with a name on that host (none for a host it only connected to).
+- **The trail (ORCH-808).** `tasks.list {task_id, trail: true}` (`flow/trail.rs trail_of`) adds `trail` (one row per
+  plan step, or the request itself: id, title, state, site, sites, `took` = the first line the step's worker reported
+  when it ended done, `line` = a failed step's reported line or a running one's live line, `seen` = the newest
+  picture the evidence store still holds of that step, served by the existing `seen.image`), `trail_sites` (one row
+  per site in the order reached: its page's name, each call in code's fixed words, "You approved this", a failed
+  call's first error line, `chosen` only when exactly one site had a submit, send, post, reply, pay or call in a step
+  that ended done) and `sites_so_far`.
+- **Sites while it works (ORCH-809).** The supervisor's `tool_started` (an authorized call) calls `site_reached`:
+  the first browser call of a running request on a host journals and publishes `task.site {task_id, host, step,
+  part}` once (kept per tree in `Live.sites_reached`, dropped at the tree's end). `chat_log::TOPICS` takes it, so a
+  `chat.entries.watch` client gets it as a live frame; nothing is stored as an entry. `site_icons::named_by_a_result`
+  also admits a host a journaled `task.site` names, so `sites.icon` answers while the task still runs.
+- **Why it paused (ORCH-810).** The `task.paused` bus event adds `why` (the question, redacted; "" when he paused it).
+- **The page's row (ORCH-811).** `tasks.list {task_id}` adds `cards`, `fix`, `stopped {by, why}` and `paused {why}`.
+- **What the cards hold (ORCH-812).** `flow/card_facts.rs`, applied in `result_cards`: a `file` card adds `kind`
+  (by its name, as `phone.things`), `size`, `folder` (from the owner's home down) and `from` (the host its download
+  record names), nothing for a path FERB may not read; a `payment` card adds `url` (the https page the pay call ran
+  on); one `moves` card for a task that moved two or more files to another folder with `fs.move` (a rename in place
+  is not a move, a file moved on counts once); an `event` card of a schedule set or changed, or a repeating
+  reminder set, adds `days` (Monday first) and `at` when the repeat is daily, weekdays or weekly. `entries.rs
+  CARD_TYPES` keeps `moves` cards (ferb-mobile's list is e3's to extend).
+- **One day of History (ORCH-813).** `tasks.list {day}`: the root tasks whose first chat entry that isn't deleted is
+  on that day (`task_results::ids_on`, the chat's own `day`), in the order asked, at most 200.
+- **The kept words (MEM-491).** `remember.rs`: a saved item's note card adds `kept`, the quote of the owner's
+  message the save was checked against.
+- **No new method, no migration, nothing a model receives changed.** Undo stays the existing calls per card
+  (`reminders.cancel`, `schedules.change`, `memory.retract`); the contract says so.
+
+**New words** (code's, for a call on a page; shown to the lead in the ledger, not yet to the owner): "Opened a page",
+"Read the page", "Looked at the page", "Searched", "Clicked", "Filled in a form", "Submitted it", "Sent it",
+"Replied", "Posted it", "Started a call", "Paid", "Used a saved sign-in", "Downloaded a file", "You approved this".
+
+**Tests.** `ferb-orchestrator tests/trail.rs` (2), `ferb-supervisor tests/request_trail.rs` (7), `ferb-store tests/task_search.rs` (the icon rule), `ferb-daemon
+tests/a_remember_kept.rs`. **Unverified.** Nothing live: no real browser call has produced a `task.site`,
+and `site_reached` on a running tree is covered only by its refusal for a task that isn't running. The lab's line per
+site in FERB's own sentence ("Chose Thursday, 8:30 PM, four people") is not built: only a model could write it; the
+trail carries the step's reported line and code's words. `took` is the worker's own first line, not checked. A
+request older than the evidence's 7 days has no `seen`. `tasks.list`'s `trail` reads every `tool.call` span of the
+tree on each call (one indexed read per request page opened; not measured on a long task), and every result now
+reads them once more for its cards. Not tested through a real run: a file card's facts on a real artifact, a payment's
+`url`, the week on a card made by the schedule and reminder paths (the helper is tested, its three call sites
+compile). `task.paused`'s `why` and the row's `paused` are compiled only: no test drives a pause (T-1375). **Not built** (in the ledger `~/Desktop/ferb-play-lab/ledger/e1.md`): carrying a stopped request on by a
+button, any way back after an Undo, Undo for files, the memory an answer used, the stop's counts on `ping`, a
+schedule's fix, a PDF's pages on a card, which part a card belongs to, and everything only the worker can say (a
+booking, a calendar event, a call's outcome, a refund, a pick).
+
+**Named differences in the replays (ENG-17).** Two of this entry's card members reach recorded scenarios, so the
+replays name them instead of regenerating anything: a file card's `kind` and `size` in `confirm_yes` (the 17 bytes its
+worker wrote to `~/.zshrc`), and a note card's `kept` in `remember_then_forget`, `displaced_question` and
+`login_sites`. They are rows of `FIXES` (ferb-supervisor `tests/replay/harness.rs`, ferbd `tests/chat_replay.rs`) and
+`named_diffs::app_1192_cards`, which adds exactly those members to exactly those cards of the goldens
+(`chat-entries/scenarios.json`, `engine_*.json`) before they are compared. The golden files are unchanged: FERB.app's
+and the phones' tests read them, and a card without the new members is what an older build sent.
+
+## 2026-12-04 · 371 · The image tool, a question's facts, who answered, and what he gave (ORCH-814, GATE-640, GATE-641, APP-1195, APP-1196)
 
 The engine side of the redesign's question cards and given things (APP-1192), and T-1372's tool (ORCH-806, ORCH-807).
 All five are agents' rulings; every field is additive and absent when FERB has no such fact.
 
-- **`owner.show_image` (ORCH-808).** A Rust addition after `owner.ask` (`catalog_additions.json`, `tool_lines.json`),
+- **`owner.show_image` (ORCH-814).** A Rust addition after `owner.ask` (`catalog_additions.json`, `tool_lines.json`),
   offered to every grant `owner.ask` is and one of the front door's direct tools (`FRONT_DIRECT` 25 → 26). The tool
   (ferbd `compose/tools/show.rs`) only fetches and draws: a file as `fs.look` reads it, a tab or window through that
   surface's own `pay_picture`, an https image through the icon fetcher's `follow` (described as an opened address, so
@@ -20383,8 +20449,10 @@ question's picture is held while the question is open (`scenarios.rs held_while_
 read). (2) `approval.requested` for `ferb.confirm` carries the new keys (`questions::LAB_KEYS`), taken out of the
 events the gateway scenarios compare. (3) `picture: "shown"` is now also said for a send's or a link's capture.
 (4) The method table has two more of FERB.app's own (`pictures.get`, `given.link`; `fixtures/phone/classes.json`
-written again from classes.rs). (5) The tool catalog has one more addition. The supervisor's replay harness takes the
-same keys out of the events and of `chat.status` approvals before comparing (`replay/harness.rs`).
+written again from classes.rs). (5) The tool catalog has one more addition. Every replay takes the same keys out
+of a question before comparing: the shared `tests/common/named_diffs.rs` walker (an object with an `approval_id`),
+which the supervisor's harness and ferbd's `chat_replay`, `replay` and `front_door_replay` read through; the
+supervisor's harness also takes them out of the events it republishes (`replay/harness.rs`).
 
 **Tests.** ferb-policy `check_facts` (4); ferb-gateway `shown` (2), `scenarios.rs`
 `a_payment_question_carries_its_facts_and_the_page_s_picture_while_it_is_open`,
@@ -20393,9 +20461,12 @@ same keys out of the events and of `chat.status` approvals before comparing (`re
 ferb-sanitize `paste_tests`; ferb-supervisor `reply_to.rs what_he_gave_is_kept_…`; ferbd `links` (3),
 `every_tool_through_the_program` (the file it names reaches the protection lists), `every_method_answers`,
 `areas_c`; ferb-daemon `phone.rs answers_follow_the_question_s_kind` (an admitted answer is named as the phone's, a
-refused one is not); ferb-rpc `golden`, `phone_classes`; ferb-link `classes`, `remote`. Run again unchanged:
-ferb-supervisor `replay`, `replay_more`, `front_door`, `chat_entries`, `control_scenarios`, `temporary_chat`,
-`question_lapses`; ferb-daemon `b_compose`.
+refused one is not); ferb-rpc `golden`, `phone_classes`; ferb-link `classes`, `remote`. Run again after the merge
+with ORCH-808..813 (this entry's tool decision was renumbered ORCH-814): every ferb-gateway test; ferb-supervisor
+`replay`, `replay_more`, `request_trail`, `front_door`, `chat_entries`, `control_scenarios`, `temporary_chat`,
+`question_lapses`, `plan_lacks_model`, `unsupported_answers`, `task_waits`, `open_items`; ferb-daemon `b_compose`;
+ferbd `chat_replay`, `replay`, `front_door_replay`, `crash_and_restart`, `follow_up_grid`, `fresh_run`, `lifecycle`,
+`save_login`, `wiring`.
 
 **Unverified.** Nothing live: no real runtime has called the tool, no real page or window was pictured through it, no
 real site was read (`given.link` and the web image run only against stand-ins in memory). The phone gate's call is tested

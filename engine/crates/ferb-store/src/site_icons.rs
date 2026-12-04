@@ -54,8 +54,9 @@ pub fn given_by_the_owner(conn: &Connection, host: &str) -> Result<bool> {
         .is_some())
 }
 
-/// Whether a task's result names `host` (a link's host, a send's or a payment's site): the only hosts FERB fetches an
-/// icon for. Its result cards first, else the cards its outcome recorded.
+/// Whether a task's result names `host` (a link's host, a send's or a payment's site) or a task reached it while it
+/// worked (ORCH-809): the only hosts FERB fetches an icon for. Its result cards first, then the cards its outcome
+/// recorded, then the journal's `task.site`.
 pub fn named_by_a_result(conn: &Connection, host: &str) -> Result<bool> {
     let quoted = format!("\"{host}\"");
     let found = conn
@@ -69,11 +70,28 @@ pub fn named_by_a_result(conn: &Connection, host: &str) -> Result<bool> {
     if found {
         return Ok(true);
     }
-    Ok(conn
+    let in_outcome = conn
         .query_row(
             "SELECT 1 FROM tasks WHERE parent_id IS NULL AND instr(outcome_json, ?) > 0 \
              AND instr(outcome_json, '\"cards\"') > 0 LIMIT 1",
             [&quoted],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some();
+    if in_outcome {
+        return Ok(true);
+    }
+    reached_by_a_task(conn, host)
+}
+
+/// ORCH-809: whether a task reached `host` while it worked (the journal's `task.site`, written once per site per
+/// request): a running request's sites have their icons before its result names them.
+pub fn reached_by_a_task(conn: &Connection, host: &str) -> Result<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM journal WHERE kind = 'task.site' AND json_extract(data_json, '$.host') = ? LIMIT 1",
+            [host],
             |_| Ok(()),
         )
         .optional()?

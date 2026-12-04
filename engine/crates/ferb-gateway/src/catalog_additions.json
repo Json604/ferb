@@ -2385,7 +2385,7 @@
    }
   },
   {
-   "decision": "ORCH-808",
+   "decision": "ORCH-814",
    "after": "owner.ask",
    "name": "owner.show_image",
    "description": "Show the owner one image, for his eyes only. Give exactly one of path (an image file on this Mac), tab (a task tab), app (a Mac app's window) or url (an https image on the web). with says where: reply puts it in your reply, only when the owner asked to see it or you show it so he can confirm something; question puts it on the next question you ask him. The image never comes back to you: look at it yourself first (fs.look, a screenshot) when you need to know what it shows. FERB's own questions about a payment or a send already carry the page's picture. Never use it to hand over a file: name the file in your answer instead.",

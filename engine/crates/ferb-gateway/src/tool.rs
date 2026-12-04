@@ -130,7 +130,7 @@ pub struct ToolOutput {
     /// its `mtime_ns`, an inode): no outside text, so the result's redaction never reads them as a card number. Only
     /// a JSON number at such a place is kept as it is; anything else there is redacted like the rest.
     pub measured: Vec<String>,
-    /// ORCH-808: pictures for the owner's eyes (`owner.show_image`): the gateway holds them in memory and tells his
+    /// ORCH-814: pictures for the owner's eyes (`owner.show_image`): the gateway holds them in memory and tells his
     /// apps; they are never part of `result`, a span or a record.
     pub shown: Vec<crate::shown::ShownPicture>,
 }
