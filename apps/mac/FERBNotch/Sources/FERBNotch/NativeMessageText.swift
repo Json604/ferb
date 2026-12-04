@@ -5,6 +5,10 @@ import FerbKit
 
 extension NSAttributedString.Key {
     static let messageBlockFill = NSAttributedString.Key("FERBMessageBlockFill")
+    /// A block's corner, when not the default 6 (a table: the kit's inner corner).
+    static let messageBlockRadius = NSAttributedString.Key("FERBMessageBlockRadius")
+    /// A 2 pt bar of this colour before a block (a quote, notch.chat.ferb).
+    static let messageBlockBar = NSAttributedString.Key("FERBMessageBlockBar")
 }
 
 private struct MessageTextShownHeightKey: EnvironmentKey {
@@ -69,6 +73,9 @@ struct NativeMessageText: NSViewRepresentable {
 }
 
 enum MessageTextAttributes {
+    /// A link in a message: the kit's Lamp.blue.
+    static var linkColor: NSColor { NSColor.controlAccentColor }
+
     static func joined(_ parts: [NSAttributedString]) -> NSAttributedString {
         let result = NSMutableAttributedString(string: "")
         for part in parts where part.length > 0 {
@@ -103,7 +110,9 @@ enum MessageTextAttributes {
             var style = attributes(run.inlinePresentationIntent)
             if let url = run.link, MarkdownDocument.safeLink(url) {
                 style[.link] = url
-                style[.foregroundColor] = NSColor.linkColor     // the link's colour lives in the text: hover lifts it
+                // the owner's blue, underlined (notch.chat.ferb, Formatting); the colour lives in the text: hover lifts it
+                style[.foregroundColor] = MessageTextAttributes.linkColor
+                style[.underlineStyle] = NSUnderlineStyle.single.rawValue
             }
             result.append(NSAttributedString(string: String(parsed[run.range].characters), attributes: style))
         }
@@ -438,8 +447,19 @@ final class MessageTextView: NSTextView, NSTextViewDelegate {
                 let rect = manager.boundingRect(forGlyphRange: glyphs, in: container)
                     .offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
                     .insetBy(dx: -6, dy: -4).intersection(bounds)
+                let radius = storage.attribute(.messageBlockRadius, at: range.location, effectiveRange: nil) as? CGFloat ?? 6
                 fill.setFill()
-                NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6).fill()
+                NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            }
+            storage.enumerateAttribute(.messageBlockBar, in: NSRange(location: 0, length: storage.length)) { bar, range, _ in
+                guard let bar = bar as? NSColor else { return }
+                let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                let rect = manager.boundingRect(forGlyphRange: glyphs, in: container)
+                    .offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
+                bar.setFill()
+                NSBezierPath(roundedRect: CGRect(x: bounds.minX + textContainerOrigin.x + container.lineFragmentPadding,
+                                                 y: rect.minY, width: 2, height: rect.height),
+                             xRadius: 1, yRadius: 1).fill()
             }
         }
         super.draw(dirtyRect)
@@ -588,7 +608,7 @@ final class MessageTextView: NSTextView, NSTextViewDelegate {
         let had = hoveredLink != nil
         hoveredLink = range
         if let range, let manager = layoutManager {
-            manager.addTemporaryAttribute(.foregroundColor, value: NSColor.linkColor.hoverLifted(true),
+            manager.addTemporaryAttribute(.foregroundColor, value: MessageTextAttributes.linkColor.hoverLifted(true),
                                           forCharacterRange: range)
             manager.invalidateDisplay(forCharacterRange: range)
         } else if had {

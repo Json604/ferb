@@ -67,8 +67,8 @@ class CameraWatch(
                         v?.copy(
                             frame = null,
                             ended = when (code) {
-                                // the library's own words for the public relay (the link's rule)
-                                "needs_better_path" -> detail?.let { Note(R.string.err_mac_said, it) } ?: Note(R.string.not_on_shared_relay)
+                                // the public relay (the link's rule, APP-983), in the camera's own words (phonemore.camera)
+                                "needs_better_path" -> Note(R.string.camera_needs_better_path)
                                 "needs_unlock" -> Note(R.string.camera_needs_unlock)
                                 "closed" -> Note(R.string.camera_ended)
                                 else -> Note(R.string.err_mac_said, detail.orEmpty())
@@ -80,7 +80,9 @@ class CameraWatch(
             }
             when (val r = api.watchCamera(sink)) {
                 is Outcome.Ok -> if (gen == generation) live = r.value else r.value.stop()
-                is Outcome.Failed -> if (gen == generation) _view.update { it?.copy(ended = FerbViewModel.errorNote(r.error)) }
+                is Outcome.Failed -> if (gen == generation) _view.update {
+                    it?.copy(ended = if (r.error is com.ferb.mobile.FerbException.NeedsBetterPath) Note(R.string.camera_needs_better_path) else FerbViewModel.errorNote(r.error))
+                }
             }
         }
     }

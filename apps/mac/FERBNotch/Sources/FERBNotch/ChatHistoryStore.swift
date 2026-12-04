@@ -384,6 +384,14 @@ extension NotchModel {
             guard let self, let reply = try? await self.rpc.call("chat.history.days", params: [:]) else { return }
             let days = (reply["days"] as? [String] ?? []).compactMap { HistoryEntry.date($0) }
             self.changeIfNeeded(\.historyDays, days)
+            // what each day came to, when FERB says (contract request notch NC-G16); an older daemon sends dates only
+            var summaries: [Date: DaySummary] = [:]
+            for value in reply["summaries"] as? [[String: Any]] ?? [] {
+                guard let day = (value["day"] as? String).flatMap({ HistoryEntry.date($0) }),
+                      let summary = DaySummary(value) else { continue }
+                summaries[day] = summary
+            }
+            if !summaries.isEmpty { self.changeIfNeeded(\.historySummaries, summaries) }
         }
     }
 }

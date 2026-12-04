@@ -19,6 +19,8 @@ data class WorkItem(
     val entry: String? = null,
     val approvalId: String? = null,
     val taskId: String? = null,
+    /** Paused (phonemore.tasks Long work): the row is dim and still, "Paused" leading its line ([detail] what follows). */
+    val paused: Boolean = false,
 )
 
 data class Work(val waiting: List<WorkItem>, val running: List<WorkItem>, val earlier: List<WorkItem>) {
@@ -44,10 +46,11 @@ object WorkModel {
             val prog = progress(t)
             if (l != null || t.status == "working" || t.status == "needs_user") {
                 val detail = l?.line?.text ?: l?.activity ?: l?.rows?.firstOrNull { it.spinner }?.words ?: t.firstReply?.planLine ?: ""
-                place(WorkItem(if (l?.state == "needs_you" || t.status == "needs_user") MarkKind.ASKING else MarkKind.RUNNING, title(t), detail, prog, t.entry, taskId = t.taskId), waiting, running)
+                place(WorkItem(if (l?.state == "needs_you" || t.status == "needs_user") MarkKind.ASKING else MarkKind.RUNNING, title(t), detail, prog, t.entry, taskId = t.taskId,
+                    paused = l?.state == "paused"), waiting, running)
             } else if (t.status != "merged") {
-                val said = t.answer?.let { ChatModel.plain(it.displayText ?: it.text) }?.let(::oneLine).orEmpty()
-                earlier.add(WorkItem(ChatModel.markOf(t.status), title(t), said, null, t.entry, taskId = t.taskId))
+                val mark = ChatModel.markOf(t.status)
+                earlier.add(WorkItem(mark, title(t), said(t.answer?.let { ChatModel.plain(it.displayText ?: it.text) }.orEmpty(), mark), null, t.entry, taskId = t.taskId))
             }
         }
         return Work(waiting, running, earlier)
@@ -56,9 +59,12 @@ object WorkModel {
     /**
      * The Tasks tab from the Mac's own list (`tasks.list`: every task, not only the ones this chat started): what waits
      * for the owner is [waiting] (the open questions); a task runs while its status is not a finished one; [chat]
-     * gives the chat entry of a task this conversation holds, so a tap opens it there.
+     * gives the chat entry of a task this conversation holds, so a tap opens it there. A running row's line is what FERB
+     * is doing now in code's words ([live], the running tasks this phone follows, by task id; else the row's own `line`
+     * once the Mac sends it), never its goal (the redesign's phonemore.tasks, PT-G3).
      */
-    fun fromMac(rows: List<TaskRow>, waiting: List<WorkItem>, chat: Work): Work {
+    fun fromMac(rows: List<TaskRow>, waiting: List<WorkItem>, chat: Work, live: List<RunTask> = emptyList()): Work {
+        val lines = live.filter { it.taskId != null }.associateBy { it.taskId }
         val entries = (chat.running + chat.earlier).filter { it.taskId != null }.associate { it.taskId to it.entry }
         val waiting = waiting.toMutableList()
         val running = ArrayList<WorkItem>()
@@ -70,9 +76,11 @@ object WorkModel {
             val finished = r.status in FINISHED || mark == MarkKind.DONE || mark == MarkKind.FAILED
             if (!finished) {
                 val kind = if (mark == MarkKind.ASKING) MarkKind.ASKING else MarkKind.RUNNING
-                place(WorkItem(kind, title, oneLine(r.goal.takeIf { it != title }.orEmpty()), progress, entries[r.taskId], taskId = r.taskId), waiting, running)
+                val now = lines[r.taskId]
+                place(WorkItem(kind, title, now?.line.orEmpty(), progress, entries[r.taskId], taskId = r.taskId,
+                    paused = r.status == "paused" || now?.paused == true), waiting, running)
             } else {
-                earlier.add(WorkItem(mark, title, oneLine(ChatModel.plain(r.answer)), null, entries[r.taskId], taskId = r.taskId))
+                earlier.add(WorkItem(mark, title, said(ChatModel.plain(r.answer), mark), null, entries[r.taskId], taskId = r.taskId))
             }
         }
         return Work(waiting, running, earlier)
@@ -94,6 +102,9 @@ object WorkModel {
 
     private fun progress(t: TurnItem): Pair<Int, Int>? =
         t.card?.let { it.done.toInt() to it.total.toInt() } ?: t.checklist?.let { it.ended.size to it.steps.size }
+
+    /** What a finished task said: a failure's reason whole, on as many lines as it needs (PT-G1); else its first line. */
+    private fun said(answer: String, mark: MarkKind): String = if (mark == MarkKind.FAILED) answer.trim() else oneLine(answer)
 
     fun title(t: TurnItem): String = oneLine(t.taskName ?: t.words?.text ?: t.goal ?: "")
 

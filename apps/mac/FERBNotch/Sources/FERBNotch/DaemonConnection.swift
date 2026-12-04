@@ -4,8 +4,12 @@ import NotchCore
 
 @MainActor
 extension NotchModel {
+    /// The profile menu's connection line when FERB doesn't answer (notch.shell, "Can't reach FERB").
+    static let cantReach = "Can’t reach FERB right now"
+
     func connectDaemon() {
         guard eventsTask == nil else { return }
+        watchesConnection = true
         eventsTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -36,7 +40,7 @@ extension NotchModel {
                     }
                     self.connectionStatus = "Reconnecting to FERB…"
                 } catch {
-                    self.connectionStatus = error.localizedDescription
+                    self.connectionStatus = Self.cantReach      // the raw error goes to no screen (notch.shell)
                     self.daemonLink.failed(unreachable: Self.unreachable(error))
                     // DMN-624: the service FERB.app reached over XPC isn't FERB's own; nothing was sent to it
                     if case DaemonRPCError.notFERBService = error {
@@ -272,7 +276,7 @@ extension NotchModel {
             }
             if let approval = approvals.first(where: { $0.taskID == session.backendTaskID && $0.taskID != nil }) { session.waitForOwner(approval.reason) }
         } catch {
-            connectionStatus = error.localizedDescription
+            connectionStatus = Self.cantReach
             daemonLink.failed(unreachable: Self.unreachable(error))
         }
     }
@@ -322,7 +326,7 @@ extension NotchModel {
                 }
             }
             reconciledMissingTasks.insert(taskID)
-        } catch { connectionStatus = error.localizedDescription }
+        } catch { connectionStatus = Self.cantReach }
     }
 
     /// At each (re)connect, which tasks the owner had paused while this app wasn't listening (APP-901): tasks.list's
