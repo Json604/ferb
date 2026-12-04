@@ -440,6 +440,32 @@ async fn the_class_of_a_call_decides_what_the_mac_checks() {
     );
 }
 
+/// ORCH-807's other side: on the owner's own relay (a path that carries pictures) a pasted address's page arrives with
+/// its picture, so the shared relay's null is the rule and not a missing field.
+// decision: ORCH-807
+// decision: APP-1198
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pasted_page_s_picture_arrives_on_the_owner_s_own_relay() {
+    let shared = Relay::start(None, None).await;
+    let own = Relay::start(Some("tok"), None).await;
+    let w = World::start(Shared::Custom(vec![shared.spec()]), Some(own.spec()), true).await;
+    let p = w.paired_phone("phone").await;
+    assert_eq!(p.tier(), "own_relay");
+    p.unlock().await.unwrap();
+    let link = p
+        .call(
+            "given.link",
+            json!({"url": "https://lanternkitchen.example/menus/autumn"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(link["title"], "Autumn menu", "{link}");
+    assert!(
+        link["picture"].as_str().is_some_and(|b| !b.is_empty()),
+        "{link}"
+    );
+}
+
 // decision: PHN-444, PHN-461, PHN-301, PHN-302, PHN-113
 #[tokio::test(flavor = "multi_thread")]
 async fn the_public_relay_carries_text_questions_and_stop_only() {
@@ -478,6 +504,24 @@ async fn the_public_relay_carries_text_questions_and_stop_only() {
             "{m}"
         );
     }
+    // decision: ORCH-807 — a pasted address's page crosses as its words; its picture's bytes never do
+    let link = p
+        .call(
+            "given.link",
+            json!({"url": "https://lanternkitchen.example/menus/autumn"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (&link["title"], &link["summary"], &link["picture"]),
+        (
+            &json!("Autumn menu"),
+            &json!("Seven courses."),
+            &Value::Null
+        ),
+        "{link}"
+    );
+    assert!(link.as_object().unwrap().contains_key("picture"), "{link}");
     // a reply too large for one control frame is refused whole, never cut silently; a control-sized one is untouched
     assert_eq!(
         refused(p.call("trace.get", json!({"steps": 30_000})).await),

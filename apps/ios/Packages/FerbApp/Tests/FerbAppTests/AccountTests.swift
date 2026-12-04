@@ -246,7 +246,7 @@ final class AccountTests: XCTestCase {
         rig.account.apple = apple
         let running = rig.account.signIn(.apple)
         await eventually("Apple's sheet") { rig.account.phase == .apple }
-        XCTAssertEqual(rig.account.line, "Finishing sign-in with Apple…")
+        XCTAssertEqual(rig.account.line, "Finishing with Apple")
         apple.release(.cancelled)
         await running.value
         XCTAssertEqual(rig.account.phase, .idle)

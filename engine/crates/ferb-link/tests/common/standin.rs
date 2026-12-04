@@ -1391,6 +1391,11 @@ async fn unary(
                 json!({"state": "working", "line": "FERB is working", "seq": s.preview_seq, "age_ms": 0, "fresh": true, "image": B64S.encode(img)})
             }
         }
+        // APP-1198's answer, fake: a page's words and its picture's bytes
+        "given.link" => {
+            json!({"url": p["url"], "site": "lanternkitchen.example", "read": true, "title": "Autumn menu",
+                "summary": "Seven courses.", "picture": B64S.encode(b"LINK-PICTURE-BYTES-5521")})
+        }
         "trace.get" => {
             json!({"task_id": p["task_id"], "trace": "step ".repeat(p["steps"].as_u64().unwrap_or(40_000) as usize)})
         }

@@ -243,7 +243,15 @@ struct MovesThing: View {
     var model: NotchModel?
     @State private var open = false
     @Environment(\.cardsLive) private var live
+    @Environment(\.finishStopped) private var finish
     @ObservedObject private var undos = ResultUndo.shared
+
+    /// Fewer moved than there were (a stop part-way): the rest are where they were.
+    static func partly(_ card: ResultCard) -> Bool {
+        guard card.type == "moves" else { return false }
+        let count = card.count ?? (card.facts.folders ?? []).reduce(0) { $0 + $1.count }
+        return (card.facts.moved ?? count) < count
+    }
 
     var body: some View {
         let facts = card.facts, folders = facts.folders ?? []
@@ -262,6 +270,8 @@ struct MovesThing: View {
                      onPutBack: { if let model, let id = facts.undo?.id { undos.putBack(id, model: model) } }) {
                 CountBlock(String(moved), "FILES")
             } verbs: {
+                // re.thing.failed "Stopped by you": the way to finish what the stop left, on the thing itself
+                if partly, live, let finish { Verb("Finish it") { finish() } }
                 if !folders.isEmpty {
                     Verb(open ? "Hide the list" : "See the list", open ? .quiet : .regular) {
                         withAnimation(Motion.move) { open.toggle() }
