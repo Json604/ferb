@@ -309,10 +309,10 @@ fn a_running_task_shows_its_count_and_live_line_as_the_chat_does() {
     }
 }
 
-/// A request page's live line: its running step's line, else why it waits; an ended one has none.
+/// A request page says why a paused request waits ("" when he paused it), who stopped a stopped one, its fix.
 // decision: PHN-873
 #[test]
-fn a_request_s_live_line_is_its_running_step_s_else_why_it_waits() {
+fn a_request_page_says_why_it_waits_who_stopped_it_and_its_fix() {
     use ferb_mobile::request::RequestPage;
     let row = |r: &Value| ferb_mobile::remote::TaskRow {
         task_id: r["task_id"].as_str().unwrap().into(),
@@ -330,19 +330,99 @@ fn a_request_s_live_line_is_its_running_step_s_else_why_it_waits() {
     };
     let paused = json!({"task_id": "t", "paused": {"why": "Which size do you want?"},
                         "trail": [{"id": "s1", "title": "Pick", "state": "asks"}]});
-    assert_eq!(
-        RequestPage::read(&paused, row(&paused))
-            .live_line()
-            .as_deref(),
-        Some("Which size do you want?")
-    );
+    let p = RequestPage::read(&paused, row(&paused));
+    assert_eq!(p.paused_why.as_deref(), Some("Which size do you want?"));
+    assert_eq!(p.trail[0].state, "asks");
     let he_paused = json!({"task_id": "t", "paused": {"why": ""}});
-    let p = RequestPage::read(&he_paused, row(&he_paused));
-    assert_eq!((p.paused_why.as_deref(), p.live_line()), (Some(""), None));
+    assert_eq!(
+        RequestPage::read(&he_paused, row(&he_paused))
+            .paused_why
+            .as_deref(),
+        Some("")
+    );
     let stopped = json!({"task_id": "t", "stopped": {"by": "you", "why": "Stopped by you."},
                          "fix": {"kind": "retry", "label": "Try again"}});
     let p = RequestPage::read(&stopped, row(&stopped));
     assert_eq!(p.stopped.as_ref().unwrap().by, "you");
     assert_eq!(p.fix.as_ref().unwrap().label, "Try again");
-    assert_eq!(p.live_line(), None);
+    assert_eq!((p.paused_why, p.can_carry_on), (None, false));
+}
+
+/// The plan's own "Picking up …" sentence (ORCH-820) comes to the turn as FERB.app's fold has it.
+// decision: PHN-875
+#[test]
+fn a_plan_that_carries_a_request_on_says_what_it_picks_up() {
+    let mut set = EntrySet::new();
+    for e in [
+        entry(
+            "m",
+            10,
+            "message",
+            "r-1",
+            "t-1",
+            json!({"text": "Carry on", "attachments": [], "hidden": []}),
+        ),
+        entry(
+            "p",
+            11,
+            "plan",
+            "r-1",
+            "t-1",
+            json!({"text": "Going on with the venue notes.", "picking_up": "Picking up “Venue notes” from 27 Nov."}),
+        ),
+    ] {
+        set.apply(e);
+    }
+    let t = set.transcript(0);
+    let turn = t
+        .items
+        .iter()
+        .find_map(|i| match i {
+            ferb_mobile::fold::Item::Turn(x) => Some(x),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        turn.picking_up.as_deref(),
+        Some("Picking up “Venue notes” from 27 Nov.")
+    );
+}
+
+/// A task the chat doesn't hold shows the Mac's own live line and count (ORCH-817); held words show none.
+// decision: PHN-876
+#[test]
+fn a_task_the_chat_doesn_t_hold_shows_the_mac_s_line_and_count() {
+    let s = status(
+        json!([]),
+        json!([{"task_id": "tk-2", "name": "Desks", "goal": "g", "line": "Comparing price and delivery",
+                "steps": {"done": 1, "total": 3}}]),
+    );
+    let a = activity::shown(&s, None, true);
+    assert_eq!(
+        a.running[0].line.as_deref(),
+        Some("Comparing price and delivery")
+    );
+    assert_eq!((a.running[0].done, a.running[0].total), (Some(1), Some(3)));
+    let held = PhoneStatus::read(&json!({"locked": false, "words": false, "approvals": [],
+        "running": [{"task_id": "tk-2", "name": "", "goal": "", "line": "Comparing price and delivery"}]}));
+    assert_eq!(activity::shown(&held, None, true).running[0].line, None);
+}
+
+/// The review says which one assistant its lines came from and how many chats a line rests on (MEM-493).
+// decision: PHN-878
+#[test]
+fn the_review_says_its_assistant_and_each_line_s_chats() {
+    use ferb_mobile::review::MemoryReview;
+    let r = MemoryReview::read(&json!({"count": 1, "source": "chatgpt",
+        "all": [{"answer": "approve", "label": "Keep 1"}, {"answer": "decline", "label": "Keep none"}],
+        "some": "Keep {n}", "hint": "Untick anything that isn't right.",
+        "parts": [{"part": "offers", "title": "Keep these about you?", "hint": "", "answers": [], "all": [],
+                   "groups": [{"title": "", "all": [], "items": [
+                       {"id": "m-1", "text": "Likes window seats", "note": "", "answers": [], "chats": 4},
+                       {"id": "m-2", "text": "Lives in Pune", "note": "", "answers": []}]}]}]}));
+    assert_eq!(r.source.as_deref(), Some("chatgpt"));
+    let items = &r.parts[0].groups[0].items;
+    assert_eq!((items[0].chats, items[1].chats), (Some(4), None));
+    assert_eq!(r.approve_label(2).as_deref(), Some("Keep 1"));
+    assert_eq!(MemoryReview::read(&json!({"source": ""})).source, None);
 }

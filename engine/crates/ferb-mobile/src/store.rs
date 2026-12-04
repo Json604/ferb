@@ -20,7 +20,7 @@ use crate::entry::ChatEntry;
 use crate::reply::ReplyQuote;
 
 /// The schema's migrations, in order: `MIGRATIONS[n]` takes a file from version n to n + 1.
-pub const MIGRATIONS: [&str; 4] = [
+pub const MIGRATIONS: [&str; 5] = [
     // v1: what was fetched, where to read from, the outbox
     "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
      CREATE TABLE conversations (
@@ -65,6 +65,8 @@ pub const MIGRATIONS: [&str; 4] = [
     "ALTER TABLE outbox ADD COLUMN attachments TEXT;",
     // v4: the message a message quotes (APP-1146: the engine's `reply_to` {entry_id, kind, who, excerpt}, JSON)
     "ALTER TABLE outbox ADD COLUMN reply_to TEXT;",
+    // v5: the request a message carries on (PHN-877, ORCH-815: `chat.send`'s `carry_on`, a task id)
+    "ALTER TABLE outbox ADD COLUMN carry_on TEXT;",
 ];
 
 /// The schema version this build writes.
@@ -140,6 +142,8 @@ pub struct OutboxRow {
     pub attachments: Vec<Attachment>,
     /// The message it quotes (APP-1146), as it was shown when the owner replied.
     pub reply_to: Option<ReplyQuote>,
+    /// PHN-877: the request it carries on (`chat.send`'s `carry_on`), when it is a Carry on button's message.
+    pub carry_on: Option<String>,
 }
 
 /// One of this phone's finished uploads on the Mac, sent with a message by its id.
@@ -477,7 +481,7 @@ impl Store {
         created_at: &str,
         attachments: &[Attachment],
     ) -> StoreResult<OutboxRow> {
-        self.outbox_add_reply(id, text, created_at, attachments, None)
+        self.outbox_add_reply(id, text, created_at, attachments, None, None)
     }
 
     /// A message with its files and the message it quotes (APP-1146).
@@ -488,6 +492,7 @@ impl Store {
         created_at: &str,
         attachments: &[Attachment],
         reply_to: Option<&ReplyQuote>,
+        carry_on: Option<&str>,
     ) -> StoreResult<OutboxRow> {
         let conn = self.conn()?;
         let n: i64 = conn.query_row("SELECT coalesce(max(n), 0) + 1 FROM outbox", [], |r| {
@@ -497,8 +502,8 @@ impl Store {
             .then(|| serde_json::to_string(attachments).unwrap_or_default());
         let quoted = reply_to.map(|q| q.wire().to_string());
         conn.execute(
-            "INSERT INTO outbox (id, n, text, created_at, state, attachments, reply_to) VALUES (?1, ?2, ?3, ?4, 'waiting', ?5, ?6)",
-            params![id, n, text, created_at, files, quoted],
+            "INSERT INTO outbox (id, n, text, created_at, state, attachments, reply_to, carry_on) VALUES (?1, ?2, ?3, ?4, 'waiting', ?5, ?6, ?7)",
+            params![id, n, text, created_at, files, quoted, carry_on],
         )?;
         self.outbox_get(id)?
             .ok_or_else(|| StoreError::Sql("the outbox row was not written".into()))
@@ -507,7 +512,7 @@ impl Store {
     pub fn outbox(&self) -> StoreResult<Vec<OutboxRow>> {
         let conn = self.conn()?;
         let mut st = conn.prepare(
-            "SELECT id, n, text, created_at, state, attempts, reason, request_id, entry_id, attachments, reply_to FROM outbox ORDER BY n",
+            "SELECT id, n, text, created_at, state, attempts, reason, request_id, entry_id, attachments, reply_to, carry_on FROM outbox ORDER BY n",
         )?;
         let rows = st.query_map([], |r| {
             Ok(OutboxRow {
@@ -528,6 +533,7 @@ impl Store {
                     .get::<_, Option<String>>(10)?
                     .and_then(|t| serde_json::from_str::<Value>(&t).ok())
                     .and_then(|v| ReplyQuote::kept(&v)),
+                carry_on: r.get(11)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)

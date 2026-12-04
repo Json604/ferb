@@ -244,6 +244,10 @@ mirror! {
         #[serde(skip_serializing)]
         #[uniffi(default = [])]
         items: Vec<UsedMemory>,
+        /// PHN-876: the part of a request in parts this link, payment or file card belongs to (`parts[].id`).
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        part: Option<String>,
     }
 }
 
@@ -510,6 +514,10 @@ mirror! {
         #[serde(skip_serializing)]
         #[uniffi(default = None)]
         answer_quote: Option<ReplyQuote>,
+        /// PHN-875: "Picking up “…” from 27 Nov.", a grey line before the slip. Not serialised.
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        picking_up: Option<String>,
     }
 }
 
@@ -913,6 +921,14 @@ mirror! {
         /// A task of the temporary chat: shown only in the temporary chat, never stored.
         #[uniffi(default = false)]
         temporary: bool,
+        /// PHN-876: the live line FERB shows for it now (code's words); none when it has none.
+        #[uniffi(default = None)]
+        line: Option<String>,
+        /// PHN-876: its checklist's count, when it has one.
+        #[uniffi(default = None)]
+        steps_done: Option<u32>,
+        #[uniffi(default = None)]
+        steps_total: Option<u32>,
     }
 }
 
@@ -1358,6 +1374,9 @@ mirror! {
         trail: Vec<TrailStep>,
         trail_sites: Vec<TrailSite>,
         sites_so_far: Vec<String>,
+        /// PHN-877: FERB can carry it on (Carry on / Do the rest / Finish it: `Mobile.carry_on`).
+        #[uniffi(default = false)]
+        can_carry_on: bool,
     }
 }
 
@@ -1871,6 +1890,9 @@ mirror! {
         text: String,
         note: String,
         answers: Vec<ReviewButton>,
+        /// PHN-878: an imported line's count of its assistant's chats ("From 4 chats"); none at 12 or more.
+        #[uniffi(default = None)]
+        chats: Option<u32>,
     }
 }
 
@@ -1906,6 +1928,9 @@ mirror! {
         all: Vec<ReviewButton>,
         some: String,
         hint: String,
+        /// PHN-878: the one assistant every listed line came in from ("chatgpt"); none otherwise.
+        #[uniffi(default = None)]
+        source: Option<String>,
     }
 }
 

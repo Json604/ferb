@@ -1181,6 +1181,14 @@ impl Mobile {
         guard(|| Ok(self.core()?.request(&task_id, trail)?.conv()))
     }
 
+    /// PHN-877 (ORCH-815): carries a stopped request on: the button's own words ("Carry on", "Do the rest", "Finish
+    /// it") go as his message with `chat.send`'s `carry_on`; FERB goes on in place, no planner call. Offer it where
+    /// `RequestPage.can_carry_on` (or on an answer whose status is cancelled or done_with_gaps). Kept in the outbox like
+    /// any message; the Mac's refusal fails it there with its words.
+    pub fn carry_on(&self, task_id: String, text: String) -> Result<OutboxItem, FerbError> {
+        guard(|| Ok(self.core()?.carry_on(&task_id, &text)?.conv()))
+    }
+
     /// PHN-873: Undo on a reminder or timer card (`reminders.cancel`). A refusal: draw no Undo. Network.
     pub fn cancel_reminder(&self, id: String) -> Result<(), FerbError> {
         guard(|| Ok(self.core()?.cancel_reminder(&id)?))
