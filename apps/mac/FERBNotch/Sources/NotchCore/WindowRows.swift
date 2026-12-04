@@ -226,7 +226,10 @@ public struct TaskHistoryRow: Identifiable, Equatable {
         asked = (row["asked"] as? String).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         parts = (row["parts"] as? [Any] ?? []).compactMap(RequestPart.init)
         trail = (row["trail"] as? [Any] ?? []).compactMap(TrailStepRow.init)
-        usedMemory = (row["used_memory"] as? [Any] ?? []).compactMap(UsedMemory.init)
+        // e1 §8: the result's `used_memory` card (an older shape sent `used_memory` on the row)
+        let usedCard = (row["cards"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }
+            .first { $0["type"] as? String == "used_memory" }
+        usedMemory = ((usedCard?["items"] as? [Any]) ?? (row["used_memory"] as? [Any] ?? [])).compactMap(UsedMemory.init)
         kept = KeptSpan(cards: row["cards"])
         // a failed request's ways out: the chat's fix; Try again sends his message again (e1 §6)
         fix = Fix(row["fix"])?.buttons(resends: true) ?? []

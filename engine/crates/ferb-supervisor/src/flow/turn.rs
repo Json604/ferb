@@ -1113,6 +1113,10 @@ impl Inner {
         emit: &Emit,
         cancel: &Cancel,
     ) -> Flow<SupervisorOutcome> {
+        // decision: ORCH-815 — a carry-on's decision is code's (the button's press): no planner, no front door
+        if let Some(out) = self.carried_on(turn) {
+            return Ok(out);
+        }
         // decision: ORCH-735 — the front door decides in place of the planner's answer form and its repair round;
         // everything after `decide` is the same
         if self.deps.daemon.front_door() {

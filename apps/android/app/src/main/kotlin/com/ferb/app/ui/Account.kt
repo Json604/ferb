@@ -35,37 +35,68 @@ import com.ferb.design.screens.MacFirstWords
 import com.ferb.design.screens.PhoneInsets
 import com.ferb.design.screens.SignInPage
 import com.ferb.design.screens.SignInWords
+import com.ferb.design.screens.PaperLineKind
+import com.ferb.design.components.ActionPhase
+import androidx.compose.ui.platform.LocalContext
 
-/** The sign-in page (kb PHN-827): after the lock, before anything else, while signed out of FERB's account. */
+/**
+ * The sign-in page (kb PHN-827): after the lock, before anything else, while signed out of FERB's account. The button
+ * pressed carries the sign-in's progress (the redesign's phone.signin); [signedIn]: held a moment after it finished,
+ * the Google button's tick and the line naming the account.
+ */
 @Composable
-internal fun SignIn(vm: FerbViewModel, ui: UiState, insets: PhoneInsets) {
+internal fun SignIn(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, signedIn: Boolean = false) {
     val a = ui.account
     val waiting = a.step != SignInStep.IDLE || "signin" in ui.busy
+    val done = ActionPhase.Done(stringResource(R.string.signin_done))
     SignInPage(
         SignInWords(stringResource(R.string.signin_title), stringResource(R.string.signin_text), stringResource(R.string.signin_google),
             stringResource(R.string.signin_apple), stringResource(R.string.signin_footnote)),
         insets,
-        line = a.note?.let { noteText(it) },
-        finishing = if (waiting) stringResource(R.string.signin_finishing) else null,
+        line = when {
+            signedIn -> a.account?.email?.let { stringResource(R.string.signin_signed_in_as, it) }
+            else -> a.note?.let { noteText(it) }
+        },
+        lineKind = when {
+            signedIn -> PaperLineKind.DONE
+            a.note?.res in SIGN_IN_PROBLEMS -> PaperLineKind.PROBLEM
+            else -> PaperLineKind.INFO
+        },
+        google = when {
+            signedIn && a.provider != Provider.APPLE -> done
+            waiting && a.provider != Provider.APPLE -> ActionPhase.Working(stringResource(R.string.signin_finishing_browser))
+            else -> ActionPhase.Idle
+        },
+        apple = when {
+            signedIn && a.provider == Provider.APPLE -> done
+            waiting && a.provider == Provider.APPLE -> ActionPhase.Working(stringResource(R.string.signin_finishing_apple))
+            else -> ActionPhase.Idle
+        },
         onGoogle = { vm.signIn(Provider.GOOGLE) },
         onApple = { vm.signIn(Provider.APPLE) },
     )
 }
 
+/** The sign-in lines that say something went wrong (red on the faint wash); the rest are notices in grey. */
+private val SIGN_IN_PROBLEMS = setOf(R.string.signin_failed, R.string.signin_unreachable, R.string.signin_not_answering,
+    R.string.signin_slow_down, R.string.signin_no_email, R.string.signin_account_conflict)
+
 /**
- * Signed in, no Mac paired yet (kb PHN-841): FERB runs on the Mac, its download address; then pair. "Use another
- * account" signs out at once, nothing being paired to lose (owner kb PHN-842), with its pending state.
+ * Signed in, no Mac paired yet (kb PHN-841): FERB runs on the Mac, its address opens the site; then pair. "Use another
+ * account" signs out at once, nothing being paired to lose (owner kb PHN-842), as "Signing out" with its spinner.
  */
 @Composable
 internal fun MacFirst(vm: FerbViewModel, ui: UiState, insets: PhoneInsets) {
     val email = ui.account.account?.email.orEmpty()
+    val context = LocalContext.current
+    val url = stringResource(R.string.mac_app_url)
     MacFirstPage(
         MacFirstWords(stringResource(R.string.macfirst_title), stringResource(R.string.macfirst_text, email), stringResource(R.string.macfirst_site),
             stringResource(R.string.macfirst_pair), stringResource(R.string.signin_signed_in_as, email), stringResource(R.string.account_other)),
         insets,
-        signingOut = if (ui.signingOut) stringResource(R.string.account_signing_out) else null,
+        signingOut = if (ui.signingOut) stringResource(R.string.account_signing_out_short) else null,
         onPair = { vm.pairNow(true) },
-        onAccount = { vm.show(Sheet.Account) },
+        onSite = { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) },
         onOther = { vm.signOut() },
     )
 }
@@ -91,44 +122,57 @@ internal fun AccountRow(vm: FerbViewModel, ui: UiState) {
         onClick = { vm.show(Sheet.Account) }, trailing = { Opens() })
 }
 
-/** The account page: who is signed in and how, Sign out, Delete account…, and what the last try said. */
+/**
+ * The account page (phonemore.sheet.account · Your account, Couldn't check): what the last check said in a grey chip on
+ * top, then who is signed in and how, Sign out (its question on a tap) and Delete account…, the rows inside the
+ * sheet's own margins.
+ */
 @Composable
 internal fun AccountSheet(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, close: () -> Unit) {
     val a = ui.account.account ?: return
-    val title = stringResource(R.string.account_title)
     val busy = "account" in ui.busy
-    SheetFrame(title = title, bottomInset = insets.bottom, onDismiss = close) {
-        SheetTitle(title, close)
-        Column(Modifier.padding(top = 8.dp).outset(14.dp)) {
-            CardRow(stringResource(R.string.account_signed_in_as, a.email), providerWords(a.providers), leading = { RowIcon(FerbIcons.person) })
-            Divide()
-            CardRow(stringResource(R.string.account_sign_out), onClick = if (busy) null else ({ vm.show(Sheet.SignOut) }),
-                leading = { RowIcon(Icons.AutoMirrored.Outlined.Logout) })
-            Divide()
-            CardRow(stringResource(R.string.account_delete), danger = true, onClick = if (busy) null else ({ vm.show(Sheet.DeleteAccount) }),
-                leading = { RowIcon(Icons.Outlined.Delete, danger = true) })
-        }
+    com.ferb.design.components.PaperSheet(stringResource(R.string.account_title), insets.bottom, close) {
         val line = ui.accountNote?.let { noteText(it) } ?: if (ui.account.checkFailed) stringResource(R.string.account_check_failed) else null
-        if (line != null) {
-            PhoneText(line, 14f, color = Ink.detail, lineSpacing = 2f,
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite })
-        }
+        if (line != null) com.ferb.design.components.PaperChip(line)
+        com.ferb.design.components.RowStack(listOf(
+            { com.ferb.design.components.WrapRow(stringResource(R.string.account_signed_in_as, a.email), detail = providerWords(a.providers),
+                icon = FerbIcons.personCircle, trailing = null) },
+            { com.ferb.design.components.WrapRow(stringResource(R.string.account_sign_out), icon = FerbIcons.signOut,
+                onClick = if (busy) null else ({ vm.show(Sheet.SignOut) })) },
+            { com.ferb.design.components.WrapRow(stringResource(R.string.account_delete), icon = FerbIcons.trash, danger = true,
+                onClick = if (busy) null else ({ vm.show(Sheet.DeleteAccount) }), trailing = null) },
+        ))
     }
 }
 
-/** Sign out's question (the spec's words, as the sheet's title and text). */
+/** Sign out's question (phonemore.sheet.account · Sign out?, Signing out): its pill becomes "Signing out". */
 @Composable
 internal fun SignOutSheet(vm: FerbViewModel, ui: UiState, insets: PhoneInsets) {
     val back = { vm.show(Sheet.Account) }
-    Confirm(stringResource(R.string.signout_title), stringResource(R.string.signout_text), stringResource(R.string.signout_yes), insets, back,
-        busy = "account" in ui.busy, working = stringResource(R.string.account_signing_out)) { vm.signOut() }
+    val busy = "account" in ui.busy
+    com.ferb.design.components.ConfirmSheet(stringResource(R.string.signout_title), stringResource(R.string.signout_text), stringResource(R.string.signout_yes),
+        insets.bottom, back, icon = FerbIcons.signOut, cancel = stringResource(R.string.cancel),
+        phase = if (busy) com.ferb.design.components.ActionPhase.Working(stringResource(R.string.sheet_signing_out)) else com.ferb.design.components.ActionPhase.Idle) {
+        vm.signOut()
+    }
 }
 
-/** Delete account's question: the server must delete it before anything here goes. */
+/**
+ * Delete account's question (phonemore.sheet.account · Delete account?, Deleting, Couldn't delete): the server must
+ * delete it before anything here goes; a failure is said in red in this sheet, above Delete account to try again.
+ */
 @Composable
 internal fun DeleteAccountSheet(vm: FerbViewModel, ui: UiState, insets: PhoneInsets) {
     val email = ui.account.account?.email ?: return
     val back = { vm.show(Sheet.Account) }
-    Confirm(stringResource(R.string.delete_title), stringResource(R.string.delete_text, email), stringResource(R.string.delete_yes), insets, back,
-        busy = "account" in ui.busy) { vm.deleteAccount() }
+    val busy = "account" in ui.busy
+    val haptics = com.ferb.design.components.rememberHaptics()
+    val problem = ui.said?.takeIf { it.at == com.ferb.app.SheetSaid.DELETE }?.note
+    // an error tap if it fails (the lab's haptic)
+    androidx.compose.runtime.LaunchedEffect(problem) { if (problem != null) haptics.error() }
+    com.ferb.design.components.ConfirmSheet(stringResource(R.string.delete_title), stringResource(R.string.delete_text, email), stringResource(R.string.delete_yes),
+        insets.bottom, back, icon = FerbIcons.trash, cancel = stringResource(R.string.cancel), problem = problem?.let { noteText(it) },
+        phase = if (busy) com.ferb.design.components.ActionPhase.Working(stringResource(R.string.sheet_deleting_account)) else com.ferb.design.components.ActionPhase.Idle) {
+        vm.deleteAccount()
+    }
 }

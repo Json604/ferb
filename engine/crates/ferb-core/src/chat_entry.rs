@@ -293,6 +293,11 @@ pub struct PlanBody {
     pub goal: Option<String>,
     pub card: Option<Card>,
     pub checklist: Option<Checklist>,
+    /// "Picking up “<title>” from <day>.": code's line when this plan carries an ended task on (APP-1158), kept apart
+    /// from the plan's words (ORCH-820). Added under ENG-8 as an optional field: absent when there is none, so every
+    /// body written before reads the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picking_up: Option<String>,
 }
 
 /// An answer's body (and an error's).

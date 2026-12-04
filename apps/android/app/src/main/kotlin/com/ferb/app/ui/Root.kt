@@ -67,6 +67,11 @@ import com.ferb.design.components.PillKind
 import com.ferb.design.screens.CodesPage
 import com.ferb.design.screens.PairPage
 import com.ferb.design.screens.AskRow
+import com.ferb.design.screens.AskState
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.PhotoCamera
 import com.ferb.design.screens.PermissionsPage
 import com.ferb.design.FerbIcons
 import com.ferb.app.model.FirstRun
@@ -74,6 +79,15 @@ import com.ferb.design.screens.PhoneInsets
 import com.ferb.design.screens.paddingOverBottom
 import com.ferb.design.screens.PhoneScreen
 import com.ferb.design.screens.UnlockPage
+import com.ferb.design.screens.GatePage
+import com.ferb.design.screens.SkyHero
+import com.ferb.design.screens.unavailable
+import com.ferb.design.components.ActionPhase
+import com.ferb.design.PhoneInk
+import com.ferb.design.PhoneTone
+import com.ferb.design.Lamp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import com.ferb.design.sky.rememberSkyNow
 import kotlinx.coroutines.launch
 
@@ -159,10 +173,19 @@ fun FerbRoot(vm: FerbViewModel, activity: MainActivity) {
         }
     }
 
+    // the scanner's read code (its moment lasts while the pairing it started reaches the Mac), the codes page's last
+    // code, and what just finished held a moment (APP-1192)
+    val scan = remember { ScanFound() }
+    val lastCode = remember { mutableStateOf("") }
+    val holds = remember { Holds() }
+
     // the launch (kb PHN-631..634): FERB's mark from the first frame over everything, settling into the lock page's
     // mark as soon as the gate allows a page; the page's mark is hidden until then (LocalLaunch, launchTarget)
     val launch = activity.launch
-    CompositionLocalProvider(LocalLaunch provides launch) {
+    // the sites' own icons where the Mac has them (contract e3 §1): a host drawn asks once; the letter tile meanwhile
+    val siteIcons by vm.siteIcons.collectAsState()
+    val siteIcon = remember(siteIcons) { { host: String -> siteIcons[host] ?: run { vm.wantSiteIcon(host); null } } }
+    CompositionLocalProvider(LocalLaunch provides launch, com.ferb.design.components.LocalSiteIcon provides siteIcon) {
         PhoneScreen(
             moment,
             insets = insets,
@@ -180,34 +203,68 @@ fun FerbRoot(vm: FerbViewModel, activity: MainActivity) {
             // the gate's pages change with a rise and a fade; the lock (and the start) replace everything at once
             // (PHN-835)
             // the first run's asks come once, after the first unlock, before pairing or the app (kb PHN-636)
+            val pairErrorCode by remember { derivedStateOf { uiState.value.pairErrorCode } }
+            val fingerprinting by remember { derivedStateOf { "fingerprint" in uiState.value.busy } }
             val screen: Any = when {
                 asks.pending.isNotEmpty() && (gate == Gate.PAIR || gate == Gate.MAIN) -> AsksScreen
+                // a code just read: the scanner shows the moment and "Got it. Reaching your Mac" while it pairs
+                // (the redesign's phone.scan, APP-1192); a code typed goes on from the pair page as before
+                gate == Gate.PAIR && scan.found && pairing -> ScanScreen
                 gate == Gate.PAIR && sheet == Sheet.Scan && !pairing -> ScanScreen
-                // Update fingerprint's code, over the paired app (never the pairing pages)
-                gate == Gate.MAIN && sheet == Sheet.Scan -> ScanScreen
+                // Update fingerprint's code, over the paired app (never the pairing pages); held while it starts
+                gate == Gate.MAIN && (sheet == Sheet.Scan || scan.found && fingerprinting) -> ScanScreen
+                // the Mac said no to this phone: the codes page says so in red with Pair again (phone.codes)
+                gate == Gate.PAIR && pairErrorCode == FerbViewModel.PAIR_DENIED -> Gate.CODES
                 // kb PHN-829: signed in with no Mac yet, the phone-first page; "pair now" goes on to the pairing page
                 // (a phone that was paired before, or a pairing under way, goes straight there)
                 gate == Gate.PAIR && !pairNow && pairReason == null && !pairing -> MacFirstScreen
                 else -> gate
             }
+            // a read code's moment ends with the pairing it started
+            LaunchedEffect(pairing, fingerprinting) { if (!pairing && !fingerprinting) scan.found = false }
+            // what just finished stays a moment in its own place before the next page comes (the redesign's
+            // phone.unlock "Unlocked", phone.codes "Paired", phone.signin "Signed in"; APP-1192)
+            val held = holds.next(screen)
+            var released by remember { mutableStateOf<Held?>(null) }
+            LaunchedEffect(held) { if (held != null) { kotlinx.coroutines.delay(held.ms); released = held } }
+            val holding = held != null && released !== held && screen != Gate.LOCKED
+            val shown: Any = if (holding) held!!.page else screen
             // back from the pairing page to the phone-first one
             androidx.activity.compose.BackHandler(enabled = screen == Gate.PAIR && pairNow && pairReason == null && sheet == null) { vm.pairNow(false) }
-            MotionSwitch(screen, Modifier.fillMaxSize(), instant = { it == Gate.LOCKED || it == Gate.STARTING }) { s ->
+            MotionSwitch(shown, Modifier.fillMaxSize(), instant = { it == Gate.LOCKED || it == Gate.STARTING }) { s ->
                 val ui = uiState.value
                 when (s) {
                     // after the launch (unlocked before the phone opened): the mark breathes where the launch left it
                     Gate.STARTING -> if (launch == null || launch.done) StartingMark()
                     Gate.FAILED -> Failed(insets)
                     Gate.NO_SCREEN_LOCK -> NoScreenLock(insets)
-                    Gate.LOCKED -> UnlockPage(insets, onUnlock = { vm.unlockApp() })
+                    Gate.LOCKED -> UnlockPage(insets, onUnlock = { vm.unlockApp() }, cancelled = ui.unlockCancelled,
+                        // the page keeps its "Unlocked" while it goes
+                        phase = when {
+                            heldWhileLeaving(holding) -> ActionPhase.Done("Unlocked")
+                            "unlock" in ui.busy -> ActionPhase.Working("Unlocking")
+                            else -> ActionPhase.Idle
+                        })
                     // kb PHN-827: signed out of FERB's account: only the sign-in page, no sheet, nothing else
-                    Gate.SIGN_IN -> SignIn(vm, ui, insets)
+                    Gate.SIGN_IN -> SignIn(vm, ui, insets, signedIn = heldWhileLeaving(holding))
                     MacFirstScreen -> MacFirst(vm, ui, insets)
-                    ScanScreen -> Scanner(vm, insets) { vm.show(null) }
+                    ScanScreen -> Scanner(vm, insets, found = scan.found, update = gate == Gate.MAIN, onFound = { scan.found = true }) { vm.show(null) }
                     AsksScreen -> Asks(asks, insets)
                     Gate.PAIR -> Pair(vm, ui.pairing, ui.pairReason, ui.pairError?.let { noteText(it) }, insets,
                         other = ui.pairAccountRefused && !ui.pairing, signingOut = ui.signingOut)
-                    Gate.CODES -> CodesPage(ui.link?.pairingCode.orEmpty(), insets, onCancel = { vm.cancelPairing() })
+                    Gate.CODES -> {
+                        val matched = heldWhileLeaving(holding)
+                        // the code is kept from the wait: the matched page shows it faded after the link moved on
+                        val code = ui.link?.pairingCode?.takeIf { it.isNotEmpty() }?.also { lastCode.value = it } ?: lastCode.value
+                        CodesPage(code, insets, onCancel = { vm.cancelPairing() }, onPairAgain = { vm.clearPairError() },
+                            stage = when {
+                                matched -> com.ferb.design.screens.CodesStage.MATCHED
+                                ui.pairErrorCode == FerbViewModel.PAIR_DENIED && ui.gate == Gate.PAIR -> com.ferb.design.screens.CodesStage.REFUSED
+                                "pair" in ui.busy -> com.ferb.design.screens.CodesStage.CANCELLING
+                                else -> com.ferb.design.screens.CodesStage.WAITING
+                            },
+                            refused = stringResource(R.string.pair_denied))
+                    }
                     Gate.REMOVED -> Removed(vm, ui.pairReason, ui.removedNote?.let { noteText(it) }, insets, ui.signingOut)
                     // the connection control in every page's top bar (kb PHN-751)
                     Gate.MAIN -> androidx.compose.runtime.CompositionLocalProvider(com.ferb.design.components.LocalConnection provides rememberConnection(vm, ui)) {
@@ -228,6 +285,36 @@ private fun StartingMark() {
     LaunchOverlay(state, ready = false, ground = false)
 }
 
+/** A code was read by the scanner and the pairing (or fingerprint update) it started is under way. */
+private class ScanFound { var found by mutableStateOf(false) }
+
+/** A finished page shown a moment longer: [page] (its MotionSwitch key) for [ms]. Each hold is its own instance. */
+private class Held(val page: Any, val ms: Long)
+
+/**
+ * What a change of screen holds back (the redesign's gate pages answer in their own place before the next page rises):
+ * the lock page's "Unlocked" 0.4 s (phone.unlock's play), the codes page's "Paired" 1.4 s (phone.codes' play), the
+ * sign-in page's "Signed in" 1.4 s. A hold that hasn't ended carries over further changes; the lock always wins.
+ */
+private class Holds {
+    private var last: Any? = null
+    private var held: Held? = null
+    fun next(screen: Any): Held? {
+        val from = last
+        if (from != null && from != screen) {
+            val h = when {
+                from == Gate.LOCKED && screen != Gate.FAILED && screen != Gate.NO_SCREEN_LOCK -> Held(Gate.LOCKED, 400)
+                from == Gate.CODES && screen == Gate.MAIN -> Held(Gate.CODES, 1400)
+                from == Gate.SIGN_IN && screen != Gate.LOCKED && screen != Gate.FAILED && screen != Gate.NO_SCREEN_LOCK -> Held(Gate.SIGN_IN, 1400)
+                else -> null
+            }
+            if (h != null || screen == Gate.LOCKED || held?.page == screen) held = h
+        }
+        last = screen
+        return held
+    }
+}
+
 /** The scanner's page, a screen of the pairing gate of its own (MotionSwitch's key). */
 private object ScanScreen
 
@@ -237,28 +324,52 @@ private object AsksScreen
 /** The phone-first page (kb PHN-829), a screen of the pairing gate of its own (MotionSwitch's key). */
 private object MacFirstScreen
 
-/** What the first run's page needs: the asks still to make, Continue and Not now (kb PHN-636). */
-class FirstRunUi(val pending: List<FirstRun.Ask>, val onContinue: () -> Unit, val onNotNow: () -> Unit)
+/**
+ * What the first run's page needs: the asks still to make, Continue and Not now (kb PHN-636); while Continue's asks go
+ * by, the one being asked ([asking]), the answers so far ([answers]) and, after the last, [allSet] for a moment.
+ */
+class FirstRunUi(
+    val pending: List<FirstRun.Ask>,
+    val onContinue: () -> Unit,
+    val onNotNow: () -> Unit,
+    val asking: FirstRun.Ask? = null,
+    val answers: Map<FirstRun.Ask, Boolean> = emptyMap(),
+    val allSet: Boolean = false,
+)
 
 @Composable
 internal fun Asks(asks: FirstRunUi, insets: PhoneInsets) {
+    fun state(a: FirstRun.Ask) = when {
+        asks.asking == a -> AskState.ASKING
+        asks.answers[a] == true -> AskState.ALLOWED
+        asks.answers[a] == false -> AskState.REFUSED
+        else -> AskState.PENDING
+    }
     val rows = asks.pending.map { a ->
         when (a) {
-            FirstRun.Ask.NOTIFICATIONS -> AskRow(FerbIcons.bell, stringResource(R.string.first_run_notifications), stringResource(R.string.first_run_notifications_why))
-            FirstRun.Ask.LOCATION -> AskRow(FerbIcons.location, stringResource(R.string.first_run_location), stringResource(R.string.first_run_location_why))
-            FirstRun.Ask.CAMERA -> AskRow(FerbIcons.camera, stringResource(R.string.first_run_camera), stringResource(R.string.first_run_camera_why))
-            FirstRun.Ask.MICROPHONE -> AskRow(FerbIcons.mic, stringResource(R.string.first_run_microphone), stringResource(R.string.first_run_microphone_why))
+            FirstRun.Ask.NOTIFICATIONS -> AskRow(Icons.Rounded.Notifications, stringResource(R.string.first_run_notifications), stringResource(R.string.first_run_notifications_why), state(a))
+            FirstRun.Ask.LOCATION -> AskRow(FerbIcons.nearMeFill, stringResource(R.string.first_run_location), stringResource(R.string.first_run_location_why), state(a))
+            FirstRun.Ask.CAMERA -> AskRow(Icons.Rounded.PhotoCamera, stringResource(R.string.first_run_camera), stringResource(R.string.first_run_camera_why), state(a))
+            FirstRun.Ask.MICROPHONE -> AskRow(Icons.Rounded.Mic, stringResource(R.string.first_run_microphone), stringResource(R.string.first_run_microphone_why), state(a))
         }
     }
+    val phase = when (asks.asking) {
+        FirstRun.Ask.NOTIFICATIONS -> ActionPhase.Working(stringResource(R.string.first_run_asking_notifications))
+        FirstRun.Ask.LOCATION -> ActionPhase.Working(stringResource(R.string.first_run_asking_location))
+        FirstRun.Ask.CAMERA -> ActionPhase.Working(stringResource(R.string.first_run_asking_camera))
+        FirstRun.Ask.MICROPHONE -> ActionPhase.Working(stringResource(R.string.first_run_asking_microphone))
+        null -> if (asks.allSet) ActionPhase.Done(stringResource(R.string.first_run_all_set)) else ActionPhase.Idle
+    }
     PermissionsPage(stringResource(R.string.first_run_title), stringResource(R.string.first_run_intro), rows,
-        stringResource(R.string.first_run_continue), stringResource(R.string.first_run_not_now), insets,
+        stringResource(R.string.first_run_continue), stringResource(R.string.first_run_not_now), insets, phase = phase,
         onContinue = asks.onContinue, onNotNow = asks.onNotNow)
 }
 
 /**
  * The first run's asks (owner kb PHN-635; PHN-636..639): Continue brings Android's own questions one after another;
  * each answer, yes or no, is kept so it is never asked again; the city's Yes turns on sharing the city (what he is
- * granting). Coarse location only, never in the background; the exact spot is still asked per task (GATE-613).
+ * granting). Coarse location only, never in the background; the exact spot is still asked per task (GATE-613). The page
+ * shows them going by (the redesign's phone.firstrun): the row asked, then its tick or "Off"; "All set" a moment.
  */
 @Composable
 fun rememberFirstRun(activity: MainActivity, vm: FerbViewModel): FirstRunUi {
@@ -274,11 +385,15 @@ fun rememberFirstRun(activity: MainActivity, vm: FerbViewModel): FirstRunUi {
         }
     }
     var pending by remember(run) { mutableStateOf(run.pending()) }
-    val asking = remember { arrayOfNulls<FirstRun.Ask>(1) }
+    var asking by remember { mutableStateOf<FirstRun.Ask?>(null) }
+    var answers by remember { mutableStateOf(emptyMap<FirstRun.Ask, Boolean>()) }
+    var allSet by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val next = remember { arrayOf<() -> Unit>({}) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        val a = asking[0] ?: return@rememberLauncherForActivityResult
-        asking[0] = null
+        val a = asking ?: return@rememberLauncherForActivityResult
+        asking = null
+        answers = answers + (a to granted)
         run.answered(a, granted)
         if (a == FirstRun.Ask.LOCATION && granted) {
             app.prefs.shareCity = true
@@ -290,14 +405,23 @@ fun rememberFirstRun(activity: MainActivity, vm: FerbViewModel): FirstRunUi {
     next[0] = {
         val a = run.pending().firstOrNull()
         if (a == null) {
-            pending = emptyList()
+            // the last answer: "All set" with its tick a moment, then the page rises away
+            if (answers.isEmpty()) pending = emptyList()
+            else {
+                allSet = true
+                scope.launch { kotlinx.coroutines.delay(ALL_SET_MS); pending = emptyList() }
+            }
         } else {
-            asking[0] = a
-            runCatching { launcher.launch(permissionOf(a)) }.onFailure { run.answered(a); next[0]() }
+            asking = a
+            runCatching { launcher.launch(permissionOf(a)) }.onFailure { asking = null; run.answered(a); next[0]() }
         }
     }
-    return FirstRunUi(pending, onContinue = { next[0]() }, onNotNow = { run.notNow(); pending = emptyList() })
+    return FirstRunUi(pending, onContinue = { if (asking == null && !allSet) next[0]() }, onNotNow = { run.notNow(); pending = emptyList() },
+        asking = asking, answers = answers, allSet = allSet)
 }
+
+/** How long "All set" stays on Continue before the first run's page goes (an agent's choice, APP-1192). */
+private const val ALL_SET_MS = 700L
 
 private fun permissionOf(a: FirstRun.Ask): String = when (a) {
     FirstRun.Ask.NOTIFICATIONS -> Manifest.permission.POST_NOTIFICATIONS
@@ -307,94 +431,91 @@ private fun permissionOf(a: FirstRun.Ask): String = when (a) {
 }
 
 /**
- * The pairing page, and over it the line saying why it shows or what went wrong. [other]: the Mac refused this phone's
- * account (kb PHN-828): "Use another account" under its words signs out at once (owner kb PHN-842); [signingOut] its
- * pending state.
+ * The pairing page (the redesign's phone.pair): why it shows (a reason in grey under the heading, which then says
+ * "Pair this phone again"), what went wrong (in red above Scan the code), and while the code reaches the Mac, Scan the
+ * code says so with its spinner and the light travels while the small ways out fade. [other]: the Mac refused this
+ * phone's account (kb PHN-828): "Use another account" under its words signs out at once (owner kb PHN-842).
  */
 @Composable
 internal fun Pair(vm: FerbViewModel, pairing: Boolean, reason: PairReason?, error: String?, insets: PhoneInsets,
                   other: Boolean = false, signingOut: Boolean = false) {
     val context = LocalContext.current
     val url = stringResource(R.string.mac_app_url)
-    val line = when {
-        pairing -> stringResource(R.string.pair_reaching)
-        error != null -> error
-        reason == PairReason.WIPED -> stringResource(R.string.pair_reason_wiped)
-        reason == PairReason.REMOVED -> stringResource(R.string.pair_reason_removed)
-        reason == PairReason.KEYS -> stringResource(R.string.pair_reason_keys)
-        else -> null
-    }
-    // what the page says sits in its card above Scan the code: a problem in red, the work with its spinner (the
-    // redesign's phone.pair), never a bubble over the sky
     PairPage(
         insets,
         onScan = { vm.clearPairError(); vm.show(Sheet.Scan) },
         onTypeCode = { vm.clearPairError(); vm.show(Sheet.TypeCode) },
         onGetMacApp = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) },
         onHelp = { vm.show(Sheet.Help) },
-        line = line,
-        lineKind = when {
-            pairing -> com.ferb.design.screens.PaperLineKind.WORKING
-            error != null -> com.ferb.design.screens.PaperLineKind.PROBLEM
-            else -> com.ferb.design.screens.PaperLineKind.INFO
+        reason = when (reason) {
+            PairReason.WIPED -> stringResource(R.string.pair_reason_wiped)
+            PairReason.REMOVED -> stringResource(R.string.pair_reason_removed)
+            PairReason.KEYS -> stringResource(R.string.pair_reason_keys)
+            else -> null
         },
+        problem = error.takeIf { !pairing },
+        account = other,
+        reaching = pairing,
         under = if (other) ({ OtherAccountPill(vm, signingOut) }) else null,
     )
 }
 
-/** "Use another account" under the Mac's refusal of this phone's account (kb PHN-842): Signing out… while it works. */
+/** "Use another account" (kb PHN-842): a grey pill that becomes "Signing out" with its spinner while it works. */
 @Composable
 private fun OtherAccountPill(vm: FerbViewModel, signingOut: Boolean, modifier: Modifier = Modifier) {
-    Pill(stringResource(if (signingOut) R.string.account_signing_out else R.string.account_other), modifier, PillKind.GREY, height = 44.dp,
+    Pill(stringResource(R.string.account_other), modifier, PillKind.GREY, height = 44.dp,
+        phase = if (signingOut) ActionPhase.Working(stringResource(R.string.account_signing_out_short)) else ActionPhase.Idle,
         onClick = if (signingOut) null else ({ vm.signOut() }))
 }
 
+/**
+ * The Mac no longer knows this phone (the redesign's phone.removed): its reason in the card with Pair again; removed
+ * over its account (the Mac's own words, kb PHN-828) the title says what to do, "Use the same account", and "Use
+ * another account" is the other way on (kb PHN-842), Pair again fading while it signs out.
+ */
 @Composable
-private fun Removed(vm: FerbViewModel, reason: PairReason?, words: String?, insets: PhoneInsets, signingOut: Boolean) {
-    Message(
-        title = stringResource(R.string.removed_title),
-        // the Mac's own words when it removed this phone for another account (kb PHN-828)
-        text = words ?: stringResource(when (reason) {
+internal fun Removed(vm: FerbViewModel, reason: PairReason?, words: String?, insets: PhoneInsets, signingOut: Boolean) {
+    val account = words != null
+    GatePage(insets, hero = { SkyHero(stringResource(if (account) R.string.removed_title_account else R.string.removed_title)) }) {
+        PhoneText(words ?: stringResource(when (reason) {
             PairReason.KEYS -> R.string.pair_reason_keys
             PairReason.UNKNOWN -> R.string.pair_reason_unknown
             else -> R.string.pair_reason_removed
-        }),
-        action = stringResource(R.string.pair_again),
-        insets = insets,
-        // removed over its account: another account is the other way on (kb PHN-842)
-        other = if (words != null) ({ OtherAccountPill(vm, signingOut, Modifier.padding(top = 4.dp)) }) else null,
-    ) { vm.forget() }
+        }), PhoneInk.BODY, PhoneTone.onPaperDim)
+        Pill(stringResource(R.string.pair_again), Modifier.unavailable(signingOut), onClick = if (signingOut) null else ({ vm.forget() }))
+        if (account) OtherAccountPill(vm, signingOut)
+    }
 }
 
+/** FERB couldn't start (the redesign's phone.gates): the red dot, and Try again answers with "Trying again". */
 @Composable
-private fun Failed(insets: PhoneInsets) {
+internal fun Failed(insets: PhoneInsets) {
     val app = LocalContext.current.applicationContext as FerbApplication
-    Message(stringResource(R.string.failed_title), stringResource(R.string.failed_text), stringResource(R.string.try_again), insets) {
-        app.scope.launch { app.phone.start() }
+    var trying by remember { mutableStateOf(false) }
+    FailedPage(insets, trying) {
+        trying = true
+        app.scope.launch { try { app.phone.start() } finally { trying = false } }
     }
 }
 
 @Composable
-private fun NoScreenLock(insets: PhoneInsets) {
+internal fun FailedPage(insets: PhoneInsets, trying: Boolean, onTryAgain: () -> Unit) {
+    GatePage(insets, hero = { SkyHero(stringResource(R.string.failed_title), dot = Lamp.red) }) {
+        PhoneText(stringResource(R.string.failed_text), PhoneInk.BODY, PhoneTone.onPaperDim)
+        Pill(stringResource(R.string.try_again),
+            phase = if (trying) ActionPhase.Working(stringResource(R.string.failed_trying)) else ActionPhase.Idle,
+            onClick = if (trying) null else onTryAgain)
+    }
+}
+
+/** No screen lock (the redesign's phone.gates "Set a passcode first"; Android's words): Android's security settings. */
+@Composable
+internal fun NoScreenLock(insets: PhoneInsets) {
     val context = LocalContext.current
-    Message(stringResource(R.string.no_lock_title), stringResource(R.string.no_lock_text), stringResource(R.string.no_lock_open_settings), insets) {
-        context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
-    }
-}
-
-/** UnlockPage's layout (the mark, a title, a card with one button) for the gate's other plain messages. */
-@Composable
-fun Message(title: String, text: String, action: String, insets: PhoneInsets, other: (@Composable () -> Unit)? = null, onAction: () -> Unit) {
-    val ink = LocalSkyInk.current
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Spacer(Modifier.height(150.dp))
-        FerbMark(84.dp)
-        PhoneText(title, FerbType.Role.lockTitle, FerbType.Semibold, ink.top, Modifier.padding(top = 6.dp, start = 24.dp, end = 24.dp).semantics { heading() })
-        Spacer(Modifier.weight(1f))
-        Card(Modifier.paddingOverBottom(insets, 8.dp, start = 16.dp, end = 16.dp), padding = 16.dp) {
-            PhoneText(text, 15.5f, color = Ink.detail, lineSpacing = 2f, modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp, start = 4.dp, end = 4.dp))
-            Pill(action, onClick = onAction)
-            other?.invoke()
+    GatePage(insets, hero = { SkyHero(stringResource(R.string.no_lock_title)) }) {
+        PhoneText(stringResource(R.string.no_lock_text), PhoneInk.BODY, PhoneTone.onPaperDim)
+        Pill(stringResource(R.string.no_lock_open_settings), icon = Icons.AutoMirrored.Rounded.OpenInNew) {
+            context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
         }
     }
 }
@@ -404,7 +525,8 @@ fun Message(title: String, text: String, action: String, insets: PhoneInsets, ot
 fun rememberStayConnected(activity: MainActivity, vm: FerbViewModel): (Boolean) -> Unit {
     val app = activity.application as FerbApplication
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted) vm.note(com.ferb.app.Note(R.string.notify_denied))
+        // refused: the sheet that says what that means, with its fix and Not now (phonemore.sheet.notifications · Notifications are off)
+        if (!granted) vm.show(Sheet.CantNotify(com.ferb.app.NotifyBlocker.NOTIFICATIONS_OFF))
         app.prefs.stayConnected = true
         StayConnectedService.set(activity, true)
         vm.refreshProfile()
@@ -497,7 +619,8 @@ fun rememberMicrophone(activity: MainActivity, vm: FerbViewModel): (com.ferb.app
 fun rememberNotificationAsk(activity: MainActivity, vm: FerbViewModel): () -> Unit {
     val app = activity.application as FerbApplication
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted) vm.note(com.ferb.app.Note(R.string.notify_denied))
+        // refused: the sheet that says what that means, with its fix and Not now (phonemore.sheet.notifications · Notifications are off)
+        if (!granted) vm.show(Sheet.CantNotify(com.ferb.app.NotifyBlocker.NOTIFICATIONS_OFF))
         app.prefs.stayConnected = true
         StayConnectedService.set(activity, true)
         vm.refreshProfile()

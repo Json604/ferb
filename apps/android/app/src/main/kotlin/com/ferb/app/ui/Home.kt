@@ -139,7 +139,13 @@ internal fun HomeDay(vm: FerbViewModel, ui: UiState, draft: String, insets: Phon
             if (back.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ShelfLabel(stringResource(R.string.home_came_back))
                 val rows = back.take(3).map { w ->
-                    @Composable { CameBackRow(w.kind, w.title.ifEmpty { stringResource(R.string.question_default_title) }, w.detail, onClick = { openWork(vm, w) }) }
+                    @Composable {
+                        val title = w.title.ifEmpty { stringResource(R.string.question_default_title) }
+                        // a finished request is the thing it gave, with its face (PH-G1); its verb waits on the Mac's verbs
+                        if (w.thing != null) com.ferb.design.components.ThingRow(com.ferb.app.model.ThingFaces.of(w.thing), title, w.detail,
+                            onClick = { openWork(vm, w) })
+                        else CameBackRow(w.kind, title, w.detail, onClick = { openWork(vm, w) })
+                    }
                 }
                 val more = back.size - 3
                 ShelfCard(if (more > 0) rows + listOf(@Composable { ShelfMore(stringResource(R.string.home_more, more)) { vm.choose(PhoneTab.TASKS) } }) else rows,

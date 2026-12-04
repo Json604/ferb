@@ -498,6 +498,10 @@ extension AppWindowPresentation {
               code: "NSOpenPanel()"),
         .init(name: "Settings → About → Advanced → Export a diagnostic file → Export…", mechanism: .opening,
               file: "SettingsAbout.swift", code: "NSSavePanel()"),
+        .init(name: "A long answer's Save as a file (re.thing.answers)", mechanism: .opening, file: "LongAnswer.swift",
+              code: "NSSavePanel()"),
+        .init(name: "A file FERB made → Save (re.thing.files)", mechanism: .opening, file: "ResultThingsFiles.swift",
+              code: "NSSavePanel()"),
         // Quick Look and the update window
         .init(name: "Quick Look of an artifact", mechanism: .opening, file: "PanelCoordinator.swift",
               code: "QLPreviewPanel.shared()"),
@@ -544,8 +548,8 @@ extension AppWindowPresentation {
               code: ".popover("),
         .init(name: "An enlarged picture: a payment page or a task's live preview (APP-889, APP-890)",
               mechanism: .withParent, file: "VisualComponents.swift", code: ".popover("),
-        .init(name: "A question card's info icon: code's line on whose value it is (T-1346)", mechanism: .withParent,
-              file: "ApprovalView.swift", code: ".popover("),
+        .init(name: "A request slip's sites, listed under their icons (re.sites)", mechanism: .withParent,
+              file: "RequestSlip.swift", code: ".popover("),
     ]
     // What counts as a presenter in the sources is listed by the build's scan (Tools/SettingsKeyScan, SourcePresenters).
 }

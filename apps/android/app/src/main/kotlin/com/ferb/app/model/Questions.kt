@@ -143,6 +143,9 @@ data class Question(
     }
 }
 
+/** A question answered, as the chat keeps it under the composer: its id, what he answered, what it asked. */
+data class AnsweredLast(val approvalId: String, val label: String, val question: String?)
+
 object Questions {
     fun parse(q: QuestionItem): Question {
         val body = runCatching { Json.parse(q.bodyJson) }.getOrNull() as? Map<String, Any?> ?: emptyMap()
@@ -176,6 +179,19 @@ object Questions {
             val withTitle = q.copy(context = com.ferb.mobile.questionContext(q.taskId, status?.running.orEmpty(), listOfNotNull(turn)))
             withTitle.copy(madeLines = withTitle.makeLines())
         }
+
+    /**
+     * The question he answered last (contract e3 §4, `QuestionItem.answered`), while its turn is still the chat's last:
+     * the composer keeps "You answered" under it across a reload, as it does in the session (AC-G18). A hidden input,
+     * a review answered item by item, one expired or withdrawn has no `answered`, so none.
+     */
+    fun lastAnswered(view: com.ferb.mobile.TranscriptView?): AnsweredLast? {
+        val items = view?.items ?: return null
+        val last = (items.lastOrNull { it is com.ferb.mobile.Item.Turn } as? com.ferb.mobile.Item.Turn)?.turn?.entry ?: return null
+        val q = view.questions.lastOrNull { !it.open && it.approvalId != null && !it.answered.isNullOrBlank() && it.row?.turn == last } ?: return null
+        val p = parse(q)
+        return AnsweredLast(q.approvalId!!, q.answered!!, p.title ?: p.reason.takeIf { it.isNotBlank() })
+    }
 
     /** The open questions of a transcript, oldest first. */
     fun open(items: List<QuestionItem>): List<Question> =

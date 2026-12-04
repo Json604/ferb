@@ -242,9 +242,78 @@ impl Inner {
             )
         };
         let home = self.deps.home.clone();
+        // decision: ORCH-818 — which part of a request with parts a card belongs to, when FERB's records tie it to
+        // exactly one: every call on a link's or payment's site was that part's; a file is among the artifacts that
+        // part's step reported
+        let part_of_task = |task: &str| -> Option<String> {
+            let step = task
+                .strip_prefix(&format!("{tree_id}.step."))?
+                .split('.')
+                .next()?
+                .to_string();
+            self.part_of(tree_id, &step).map(|(_, p)| p.id)
+        };
+        let site_part = |host: &str| -> Option<String> {
+            let mut parts = visits
+                .iter()
+                .filter(|v| v.host == host)
+                .map(|v| part_of_task(&v.task_id));
+            let first = parts.next()??;
+            parts
+                .all(|p| p.as_deref() == Some(first.as_str()))
+                .then_some(first)
+        };
+        let made_by: Vec<(String, String)> = self
+            .plans(|p| p.steps(tree_id))
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|(step, state)| {
+                let part = self.part_of(tree_id, step).map(|(_, p)| p.id)?;
+                Some(
+                    state
+                        .output
+                        .get("artifacts")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter_map(|a| a.as_str().map(|a| (a.to_string(), part.clone())))
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .flatten()
+            .collect();
         let mut out: Vec<Value> = cards
             .into_iter()
             .map(|mut card| {
+                let part = match card.get("type").and_then(Value::as_str) {
+                    Some("link") => site_part(
+                        &card
+                            .get("host")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_ascii_lowercase(),
+                    ),
+                    Some("payment") => site_part(
+                        &card
+                            .get("site")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_ascii_lowercase(),
+                    ),
+                    Some("file") => {
+                        let path = card.get("path").and_then(Value::as_str).unwrap_or("");
+                        let mut parts = made_by.iter().filter(|(a, _)| a == path).map(|(_, p)| p);
+                        match (parts.next(), parts.next()) {
+                            (Some(one), None) => Some(one.clone()),
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                };
+                if let Some(part) = part {
+                    card["part"] = json!(part);
+                }
                 match card.get("type").and_then(Value::as_str) {
                     Some("file") => self.file_facts(&mut card, &home, &from),
                     Some("payment") => {

@@ -384,10 +384,7 @@ async fn the_review_after_an_import_waits_for_the_days_first_open_and_is_answere
     let asked = asks(&d);
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0]["kind"], "memory_review");
-    assert_eq!(
-        asked[0]["summary"],
-        "Can you check a few things I learned about you?"
-    );
+    assert_eq!(asked[0]["summary"], "Keep these about you?");
     assert_eq!(
         asked[0]["detail"],
         "1 thing I could help with. Untick anything that isn't right, or just tell me."

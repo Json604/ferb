@@ -147,8 +147,6 @@ NEW = {
     "profile_lock": "%@ to open",
     "pick_photos": "Photos",
     "pick_files": "Files",
-    # only the iPhone signs in with the system's own Sign in with Apple (kb PHN-841): no browser then
-    "signin_finishing_apple": "Finishing sign-in with Apple…",
     # the notifications sheet's Continue while iOS asks (the redesign's phonemore.sheet.notifications, APP-1192)
     "sheet_asking_ios": "Asking iOS",
 }

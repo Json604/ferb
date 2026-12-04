@@ -1,6 +1,7 @@
 package com.ferb.design.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -124,39 +125,70 @@ fun SecretSheet(title: String, detail: String, filled: Int, insets: PhoneInsets 
     }
 }
 
-/** What the relay sheet says: the explanation, what works there (what, how), and the line about full speed. */
-data class RelayCopy(val explanation: String, val works: List<Pair<String, String>>, val fullSpeed: String)
+/**
+ * What the relay sheet says (Sheets.swift relaySheets): the explanation, what works on the shared relay now (what, when,
+ * and whether it works: [ok]), the three faint lines at its foot, and the words of its two other states.
+ */
+data class RelayCopy(
+    val explanation: String,
+    val works: List<Pair<String, String>>,
+    val ok: List<Boolean>,
+    val foot: List<String>,
+    val title: String = "Through the shared relay",
+    val trying: String = "Trying for a direct connection",
+    val directTitle: String = "Connected directly",
+    val direct: String = "Connected directly again. Everything works at full speed.",
+)
 
 /**
- * MobileScreens.swift RelaySheet: on the shared relay, what works there and how to get everything. The words are the
- * app's (the lab's sample in preview/ follows PHN-410 and PHN-444: text, questions and Stop only).
+ * Sheets.swift relaySheets: on the shared relay, two sentences, the table of what works now, "Trying for a direct
+ * connection" with the spinner only while the link tries ([trying]), and the three faint lines; when the link goes
+ * direct while it is open ([direct]), titled "Connected directly" with a done mark and its one sentence.
  */
 @Composable
-fun RelaySheet(copy: RelayCopy, insets: PhoneInsets = PhoneInsets.Lab, onClose: (() -> Unit)? = {}, trying: Boolean = true) {
-    Sheet(title = "Through the shared relay", bottomInset = insets.bottom, onDismiss = onClose) {
-        SheetTitle("Through the shared relay", onClose)
-        PhoneText(copy.explanation, 15.5f, color = Ink.detail, lineSpacing = 2f, modifier = Modifier.padding(top = 6.dp))
-        Column(Modifier.padding(top = 14.dp).fillMaxWidth().background(Ink.fill, RoundedCornerShape(18.dp))) {
-            copy.works.forEachIndexed { i, (what, how) ->
-                if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.line))
-                Works(what, how)
+fun RelaySheet(copy: RelayCopy, insets: PhoneInsets = PhoneInsets.Lab, onClose: (() -> Unit)? = {}, trying: Boolean = false, direct: Boolean = false) {
+    com.ferb.design.components.PaperSheet(if (direct) copy.directTitle else copy.title, insets.bottom, onClose) {
+        if (direct) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Mark(MarkKind.DONE, 26.dp)
+                PhoneText(copy.direct, com.ferb.design.PhoneInk.BODY, com.ferb.design.PhoneTone.onPaper)
+            }
+        } else {
+            com.ferb.design.components.SheetWords(copy.explanation)
+            RelayTable(copy)
+            if (trying) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PhoneText(copy.trying, com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onPaperDim)
+                    com.ferb.design.components.Spinner(12.dp, com.ferb.design.PhoneTone.onPaperDim)
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (line in copy.foot) PhoneText(line, com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onPaperDim)
             }
         }
-        if (trying) {
-            Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Mark(MarkKind.RUNNING, 20.dp)
-                PhoneText("Trying for a direct connection", 15f, color = Ink.detail)
-            }
-        }
-        PhoneText(copy.fullSpeed, 14f, color = Ink.detail, modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
+/** Sheets.swift relayTable: what works on the shared relay, what over when, a black tick or a short grey dash at the end. */
+@Composable
+fun RelayTable(copy: RelayCopy) {
+    com.ferb.design.components.PaperWell {
+        com.ferb.design.components.RowStack(copy.works.mapIndexed { i, (what, how) ->
+            @Composable { RelayLine(what, how, copy.ok.getOrElse(i) { false }) }
+        }, inset = 0.dp)
     }
 }
 
 @Composable
-private fun Works(what: String, how: String) {
-    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(horizontal = 14.dp, vertical = 12.dp)) {
-        PhoneText(what, 15f, modifier = Modifier.weight(1f))
-        PhoneText(how, 15f, color = Ink.detail)
+private fun RelayLine(what: String, how: String, ok: Boolean) {
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(vertical = 11.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            PhoneText(what, com.ferb.design.PhoneInk.LABEL, com.ferb.design.PhoneTone.onPaper)
+            PhoneText(how, com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onPaperDim)
+        }
+        if (ok) com.ferb.design.components.Tick(14.dp, com.ferb.design.PhoneTone.onPaper)
+        else Box(Modifier.size(12.dp, 2.dp).background(com.ferb.design.PhoneTone.onPaperFaint, androidx.compose.foundation.shape.CircleShape))
     }
 }
 
@@ -205,6 +237,30 @@ fun ProfileSheet(
 }
 
 /**
+ * Kit+PhoneMore.swift `LinkMark`: the link's mark in a sheet row, on a black round 30 across: a green dot (direct), a
+ * green ring with a dot (the owner's relay), a green ring (the shared relay), the white spinner (connecting), an amber
+ * "!" (can't reach).
+ */
+@Composable
+fun LinkDisc(mark: com.ferb.design.components.LinkMark) {
+    val green = com.ferb.design.Lamp.green
+    Box(Modifier.size(30.dp).background(Ink.black, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+        val circle = androidx.compose.foundation.shape.CircleShape
+        when (mark) {
+            com.ferb.design.components.LinkMark.DIRECT -> Box(Modifier.size(12.dp).background(green, circle))
+            com.ferb.design.components.LinkMark.OWN_RELAY -> Box(Modifier.size(18.dp).border(2.dp, green, circle), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(8.dp).background(green, circle))
+            }
+            com.ferb.design.components.LinkMark.SHARED_RELAY -> Box(Modifier.size(14.dp).border(2.2.dp, green, circle))
+            com.ferb.design.components.LinkMark.CONNECTING -> com.ferb.design.components.Spinner(14.dp, Ink.white)
+            com.ferb.design.components.LinkMark.UNREACHABLE -> Box(Modifier.size(18.dp).background(Ink.amber, circle), contentAlignment = Alignment.Center) {
+                PhoneText("!", 13f, androidx.compose.ui.text.font.FontWeight.Black, Ink.black)
+            }
+        }
+    }
+}
+
+/**
  * The connection's row on the profile page (PHN-801): the link's mark in a black round, the state, the path, and the
  * connection sheet on a tap (Try again, the relay, the Mac tab).
  */
@@ -218,9 +274,9 @@ fun ConnectionRow(mark: com.ferb.design.components.LinkMark, state: String, path
 }
 
 /**
- * The connection sheet (kb PHN-752): which Mac, how the link stands in plain words with its mark, the path and what it
- * means for him (on the shared relay, the relay sheet's own list of what works there), the link's own words for why it
- * can't connect, Try again while it isn't connected, and the way to the Mac tab for the rest.
+ * The connection sheet (kb PHN-752; Sheets.swift connectionSheet): the Mac's name as the title; the link's mark beside
+ * how it stands and the path (or why it can't connect); on the shared relay the table of what works now; Try again only
+ * while the Mac can't be reached, becoming "Trying" once pressed ([trying]); and the way to the Mac tab.
  */
 @Composable
 fun ConnectionSheet(
@@ -228,7 +284,6 @@ fun ConnectionSheet(
     mark: com.ferb.design.components.LinkMark,
     state: String,
     path: String?,
-    reason: String?,
     relay: RelayCopy?,
     tryAgain: String?,
     onTryAgain: (() -> Unit)?,
@@ -236,29 +291,22 @@ fun ConnectionSheet(
     onMore: () -> Unit,
     insets: PhoneInsets = PhoneInsets.Lab,
     onClose: (() -> Unit)? = {},
+    trying: String? = null,
 ) {
-    Sheet(title = mac, bottomInset = insets.bottom, onDismiss = onClose) {
-        SheetTitle(mac, onClose)
-        Row(Modifier.padding(top = 8.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(28.dp).background(Ink.black, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
-                com.ferb.design.components.LinkMarkView(mark, 9.dp)
-            }
-            PhoneText(state, 17f, FerbType.Semibold)
-        }
-        if (path != null) PhoneText(path, 15.5f, color = Ink.detail, lineSpacing = 2f, modifier = Modifier.padding(top = 10.dp))
-        if (reason != null) PhoneText(reason, 15.5f, color = Ink.detail, lineSpacing = 2f, modifier = Modifier.padding(top = 10.dp))
-        if (relay != null) {
-            Column(Modifier.padding(top = 14.dp).fillMaxWidth().background(Ink.fill, RoundedCornerShape(18.dp))) {
-                relay.works.forEachIndexed { i, (what, how) ->
-                    if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.line))
-                    Works(what, how)
-                }
+    com.ferb.design.components.PaperSheet(mac, insets.bottom, onClose) {
+        Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+            LinkDisc(mark)
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                PhoneText(state, com.ferb.design.PhoneInk.HEADING, com.ferb.design.PhoneTone.onPaper)
+                if (path != null) PhoneText(path, com.ferb.design.PhoneInk.BODY, com.ferb.design.PhoneTone.onPaperDim)
             }
         }
-        Column(Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (tryAgain != null) Pill(tryAgain, Modifier.fillMaxWidth(), PillKind.BLACK, onClick = onTryAgain)
-            Pill(more, Modifier.fillMaxWidth(), PillKind.GREY, onClick = onMore)
+        if (relay != null) RelayTable(relay)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (tryAgain != null) Pill(tryAgain, Modifier.fillMaxWidth(), PillKind.BLACK,
+                phase = if (trying != null) com.ferb.design.components.ActionPhase.Working(trying) else com.ferb.design.components.ActionPhase.Idle,
+                onClick = onTryAgain)
+            Pill(more, Modifier.fillMaxWidth(), PillKind.GREY, height = 48.dp, onClick = onMore)
         }
     }
 }
