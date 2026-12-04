@@ -249,7 +249,7 @@ struct OtherAccountPill: View {
     @Bindable var model: AppModel
 
     var body: some View {
-        PhonePill(L.s("account_other"), look: .grey, phase: model.signingOut ? .working(L.s("account_signing_out")) : .idle,
+        PhonePill(L.s("account_other"), look: .grey, phase: model.signingOut ? .working(L.s("sheet_signing_out")) : .idle,
                   height: PhoneMetric.hitTarget, action: { model.signOut() })
     }
 }

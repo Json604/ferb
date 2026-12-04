@@ -84,6 +84,8 @@ IOS = {
     # kb PHN-765 on iOS: notifications off is the one thing he changes (no channels, Stay connected or battery setting)
     "cant_notify_off": "Notifications are off for FERB on this iPhone, so its questions can't reach you outside the app.",
     "cant_notify_open_settings": "Open Settings",
+    # iOS's Settings is the app's name (the lab's phone.scan, phone.gates: "Open Settings")
+    "no_lock_open_settings": "Open Settings",
     # Terminal's row on the Mac tab: the phone's own unlock kind (T-1367)
     "terminal_row_detail": "Opening it asks for %@",
     # Terminal locked again (the redesign's phonemore.terminal.way): the phone's own kind

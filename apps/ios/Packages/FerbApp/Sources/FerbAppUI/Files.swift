@@ -32,7 +32,8 @@ struct FilesView: View {
         let files = model.ui.files
         VStack(spacing: 0) {
             TopBar(chosen: .files, waiting: waiting, onTab: { model.choose($0) }, onProfile: { model.show(.profile) })
-            ScrollView {
+            // a page that fits is drawn without a scroll view, as the lab draws it (FitOrScroll)
+            FitOrScroll {
                 // the lab's TabPage: the page's parts 8 apart (phonemore.files)
                 VStack(alignment: .leading, spacing: 8) {
                     searchField(files)

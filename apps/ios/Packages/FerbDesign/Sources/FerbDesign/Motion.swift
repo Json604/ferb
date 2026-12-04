@@ -67,10 +67,11 @@ public struct RunningArc: View {
 // Not from the lab: its still screens never hold more than fits. A list longer than the screen scrolls; one that
 // fits is drawn as the lab draws it, top-aligned with no scroll view (so a picture made with ImageRenderer, which
 // leaves scroll views out, shows it too).
-struct FitOrScroll<Content: View>: View {
+public struct FitOrScroll<Content: View>: View {
     @ViewBuilder var content: Content
+    public init(@ViewBuilder content: () -> Content) { self.content = content() }
 
-    var body: some View {
+    public var body: some View {
         ViewThatFits(in: .vertical) {
             content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             ScrollView { content }.scrollBounceBehavior(.basedOnSize)
