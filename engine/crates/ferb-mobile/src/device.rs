@@ -381,6 +381,31 @@ impl Mobile {
             })
     }
 
+    /// A site's own icon as the Mac keeps it (`sites.icon`, APP-1183; PHN-870): PNG bytes at most 64 px a side, none
+    /// when the Mac has no usable icon for the host. Needs the unlock; a picture, so refused on the public relays
+    /// (ORCH-807), where the row draws its lettered stand-in.
+    pub fn site_icon(&self, host: &str) -> MobileResult<Option<Vec<u8>>> {
+        use base64::Engine as _;
+        let host = host.trim();
+        if host.is_empty() {
+            return Ok(None);
+        }
+        let t = self.shared.transport_online()?;
+        let v = Shared::call(&t, "sites.icon", json!({"host": host}))?;
+        match v["icon"].as_str().filter(|s| !s.is_empty()) {
+            None => Ok(None),
+            Some(b64) => base64::engine::general_purpose::STANDARD
+                .decode(b64)
+                .map(Some)
+                .map_err(|_| {
+                    crate::api::MobileError::new(
+                        crate::api::ErrorCode::BadReply,
+                        "The Mac sent an icon the phone couldn’t read.",
+                    )
+                }),
+        }
+    }
+
     /// Finds files and folders whose names hold `query` under `path` on the Mac (`~` when none), never by their
     /// contents (`phone.search`; needs the unlock), a page at a time: `after` is the last page's `next` ("load more",
     /// PHN-589; a marker of another folder, query or phone is refused).
