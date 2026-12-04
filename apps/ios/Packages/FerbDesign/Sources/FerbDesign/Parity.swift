@@ -319,6 +319,9 @@ public enum ResultShown: Equatable, Sendable {
     case payment(title: String, site: String?, savedCard: String?, amount: String?, receipt: String? = nil)
     case send(initials: String, title: String, verb: String, symbol: String, account: String?)
     case schedules(meta: String, rows: [ScheduleShown])
+    /// A booking the worker made (e3 §11a, the redesign's BookingThing): its calendar day, its place, its time with what it
+    /// is, its name and address, and Directions to the address when the Mac gave one.
+    case booking(place: String, at: Date?, lines: [String], directions: URL?)
     /// A saved secret the owner asked to see (kb GATE-634): its name, where it is kept, and for a login its place.
     case secret(name: String, place: String, shownPlace: String?)
 }
@@ -439,6 +442,17 @@ public struct ResultCardView: View {
                         if let account { Text("From " + account).phone(.note, ink.faint) }
                     }
                 }
+            case let .booking(place, at, lines, directions):
+                HStack(spacing: 14) {
+                    if let at { DayTile(day: Self.weekday(at), date: Self.date(at)) }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(place).phone(.heading, ink.primary).fixedSize(horizontal: false, vertical: true)
+                        ForEach(lines, id: \.self) { Text($0).phone(.note, ink.secondary).fixedSize(horizontal: false, vertical: true) }
+                    }
+                }
+                if let directions {
+                    HStack { VerbPill("Directions", look: .main) { openURL(directions) }; Spacer(minLength: 0) }
+                }
             case let .schedules(m, rows):
                 Text(m).phone(.caption, ink.secondary)
                 VStack(alignment: .leading, spacing: 0) {
@@ -462,13 +476,17 @@ public struct ResultCardView: View {
                 }
             }
         }
-        .padding(inSlip ? 14 : 16)
+        .padding(inSlip ? (bare ? 0 : 14) : 16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // in a slip the thing sits on a quieter box of the slip's own surface; alone it is FERB's card
-        .background(inSlip ? AnyShapeStyle(PhoneTone.ferbFill.opacity(0.6)) : AnyShapeStyle(onFerb ? surface : ink.card),
+        // in a slip the thing sits on a quieter box of the slip's own surface (a booking straight on it, as the lab's
+        // BookingThing); alone it is FERB's card
+        .background(inSlip ? AnyShapeStyle(bare ? Color.clear : PhoneTone.ferbFill.opacity(0.6)) : AnyShapeStyle(onFerb ? surface : ink.card),
                     in: PhoneRadius.shape(inSlip ? PhoneRadius.chip : PhoneRadius.card))
         .accessibilityElement(children: .combine)
     }
+
+    /// A thing the lab draws straight on its slip, with no box of its own (BookingThing).
+    private var bare: Bool { if case .booking = card { return true } else { return false } }
 
     /// The tile a thing's face sits on: FERB's fill on its dark surface, the card's fill on the white card.
     private var tile: AnyShapeStyle { onFerb || inSlip ? AnyShapeStyle(PhoneTone.ferbFill) : AnyShapeStyle(ink.fill) }

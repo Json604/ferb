@@ -418,6 +418,14 @@ data class SentThing(
     val video: Boolean = false,
     /** A picture's own small picture (from the Mac); null: its soft shape stands in. */
     val image: androidx.compose.ui.graphics.ImageBitmap? = null,
+    /**
+     * A pasted address (contract e3 §10d-e): its site. [name] is the page's title (the site when it couldn't be read)
+     * and [detail] the site (or why it wasn't read); [reading] while the Mac reads the page.
+     */
+    val link: String? = null,
+    val reading: Boolean = false,
+    /** A long paste: its line count; [name] is its words, the first two lines shown. */
+    val pasted: Int? = null,
 )
 
 /**
@@ -445,12 +453,53 @@ fun SentThingsBubble(text: String, things: List<SentThing>, modifier: Modifier =
                     }
                 }
             }
-            for (o in others) AttachmentChip(o.name, o.detail, onPaper = true)
+            for (o in others) when {
+                o.link != null -> SentLinkTile(o)
+                o.pasted != null -> SentPasteTile(o)
+                else -> AttachmentChip(o.name, o.detail, onPaper = true)
+            }
             if (text.isNotEmpty()) {
                 PhoneText(text, com.ferb.design.PhoneInk.BODY, Ink.black, lineSpacing = 2f,
                     modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 3.dp))
             }
         }
+    }
+}
+
+/**
+ * A pasted address in his message (the redesign's PhoneGivenTile `.link`): the site's icon, the page's title and the
+ * site, on the paper's grey 64 high; while the Mac reads the page a grey square and bar stand in for the icon and the
+ * title (re.given.phone "Pasting a link").
+ */
+@Composable
+private fun SentLinkTile(thing: SentThing) {
+    Row(
+        Modifier.height(64.dp).fillMaxWidth().background(com.ferb.design.PhoneTone.paperFill, RoundedCornerShape(com.ferb.design.PhoneRadius.chip))
+            .padding(horizontal = 12.dp).semantics(mergeDescendants = true) { contentDescription = listOf(thing.name, thing.detail).filter { it.isNotEmpty() }.joinToString(", ") },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (thing.reading) Box(Modifier.size(34.dp).background(com.ferb.design.hexColor(0xE6E6E6), RoundedCornerShape(9.dp)))
+        else Favicon(thing.link ?: "", 34.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (thing.reading) Box(Modifier.padding(vertical = 3.dp).size(130.dp, 11.dp).background(com.ferb.design.hexColor(0xE6E6E6), CircleShape))
+            else PhoneText(thing.name, com.ferb.design.PhoneInk.LABEL, Ink.black, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (thing.detail.isNotEmpty()) PhoneText(thing.detail, com.ferb.design.PhoneInk.CAPTION, com.ferb.design.PhoneTone.onPaperDim, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** A long paste in his message (the redesign's PhoneGivenTile `.text`): its first two lines and "Pasted text · N lines". */
+@Composable
+private fun SentPasteTile(thing: SentThing) {
+    Column(
+        Modifier.height(64.dp).fillMaxWidth().background(com.ferb.design.PhoneTone.paperFill, RoundedCornerShape(com.ferb.design.PhoneRadius.chip))
+            .padding(horizontal = 12.dp).semantics(mergeDescendants = true) { contentDescription = thing.detail },
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+    ) {
+        PhoneText(thing.name, com.ferb.design.PhoneInk.CAPTION, Ink.black, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        PhoneText(thing.detail, com.ferb.design.PhoneInk.CAPTION, com.ferb.design.PhoneTone.onPaperDim, maxLines = 1)
     }
 }
 

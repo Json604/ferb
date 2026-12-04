@@ -45,7 +45,7 @@ data class Question(
     /**
      * What each option's button turns into while its answer goes (the lab's re.phone AskBody: "Hold it" becomes
      * "Holding it"), in the order of [options]; "" or missing: "Sending your answer…". The Mac's `progress_labels`
-     * (requested from e2/e3 for APP-1192, PH-G2); empty until the Mac sends them.
+     * (e3 §10a `StatusQuestion.progressLabels`, PH-G2); empty from an older Mac.
      */
     val progress: List<String> = emptyList(),
 ) {
@@ -209,6 +209,7 @@ object Questions {
         capability = s.capability,
         options = if (s.held) emptyList() else s.options, labels = if (s.held) emptyList() else s.words?.buttons.orEmpty(),
         hidden = s.needs.hidden, needs = s.needs, held = s.held, shown = s.words?.takeIf { !s.held },
+        progress = if (s.held) emptyList() else s.progressLabels,
     )
 
     /**
@@ -231,7 +232,10 @@ object Questions {
         val known = transcript.map { q ->
             byId[q.approvalId]?.let { s ->
                 val words = s.words?.takeIf { !s.held }
-                if (words == null) q.copy(needs = s.needs) else q.copy(needs = s.needs, shown = words, title = words.question, exact = words.exact)
+                // the Mac's words for each pressed answer ("Holding it", e3 §10a) when it gives them
+                val progress = s.progressLabels.takeIf { !s.held && it.isNotEmpty() } ?: q.progress
+                if (words == null) q.copy(needs = s.needs, progress = progress)
+                else q.copy(needs = s.needs, shown = words, title = words.question, exact = words.exact, progress = progress)
             } ?: q
         }
         val ids = known.map { it.approvalId }.toSet()
