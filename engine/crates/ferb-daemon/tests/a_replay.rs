@@ -353,6 +353,55 @@ async fn schedules_scenario() {
         .map(|p| p["topic"].clone())
         .collect();
     assert!(topics.contains(&json!("timer.fired")) && topics.contains(&json!("timer.changed")));
+    // decision: DMN-626 — the reminder the recording cancels says when: on its event, in the store, and to a later
+    // `timers.states`; one that was not cancelled says nothing
+    let cancelled: Vec<Value> = d
+        .published
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|p| {
+            p["topic"] == "timer.changed"
+                && p["data"]["state"] == "cancelled"
+                && p["data"]["timer_id"] == "tm-id-000022"
+        })
+        .map(|p| p["data"].clone())
+        .collect();
+    assert_eq!(cancelled.len(), 1, "{cancelled:?}");
+    let when = cancelled[0]["cancelled_at"].clone();
+    assert!(
+        ferb_clock::py::parse(when.as_str().expect("a time")).is_some(),
+        "{when}"
+    );
+    let rows = d.table("timer_cancels").await;
+    assert!(
+        rows.contains(&vec![json!("tm-id-000022"), when.clone()]),
+        "{rows:?}"
+    );
+    assert!(rows.iter().all(|r| r[0] != "tm-id-000024"), "{rows:?}");
+    let mut raw = Raw::connect(d.server.path()).await;
+    raw.send(r#"{"jsonrpc": "2.0", "id": 1, "method": "auth.hello", "params": {"role": "cli"}}"#)
+        .await;
+    raw.recv().await;
+    raw.send(
+        r#"{"jsonrpc": "2.0", "id": 2, "method": "timers.states", "params": {"ids": ["tm-id-000022", "tm-id-000024"]}}"#,
+    )
+    .await;
+    let states: Value = serde_json::from_str(&raw.recv().await).unwrap();
+    assert_eq!(
+        states["result"]["timers"]["tm-id-000022"]["state"], "cancelled",
+        "{states}"
+    );
+    assert_eq!(
+        states["result"]["timers"]["tm-id-000022"]["cancelled_at"],
+        when
+    );
+    assert!(
+        states["result"]["timers"]["tm-id-000024"]
+            .get("cancelled_at")
+            .is_none(),
+        "{states}"
+    );
     d.close().await;
 }
 

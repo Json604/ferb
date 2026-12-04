@@ -333,6 +333,11 @@ impl SignInFacts for Facts<'_> {
     }
 }
 
+/// RUN-508: the bus topic of `runtimes.check_calls`' running count, `{runtime, done, total}`.
+pub const CHECK_PROGRESS: &str = "runtimes.check.progress";
+/// The model calls one `runtimes.check_calls` makes (its two tool lines ride on the worker call).
+pub const CHECK_CALLS: usize = 4;
+
 pub fn register(server: &Server, host: &Host, deps: &Deps) {
     let rt = Runtimes {
         host: host.clone(),
@@ -1287,6 +1292,9 @@ impl Runtimes {
                 .map_err(join_fault)?;
         out.insert("levels".into(), Value::Object(levels));
         out.insert("default_efforts".into(), Value::Object(defaults));
+        // decision: RUN-509 — the model FERB runs on this connection when the owner chose none (the catalog's), for
+        // the picker's mark; last, after everything Python answered
+        out.insert("default_model".into(), catalog::default_model(&name).into());
         Ok(out)
     }
 
@@ -1472,6 +1480,8 @@ impl Runtimes {
         ok(json!({"removed": removed}))
     }
 
+    /// Told on [`CHECK_PROGRESS`] as each ends (RUN-508): the planner, worker, checker and picture calls.
+    ///
     /// `_runtimes_check_calls` (T-1069, RUN-439): the call shapes FERB really makes, through the connection's real
     /// adapter and model: a planner call (its schema, its lookups offered), a worker call that calls a tool with no
     /// arguments and one with arguments, a checker call, and a call carrying a small generated picture. The two
@@ -1500,6 +1510,14 @@ impl Runtimes {
         planner_tools.sort();
         let planner_scopes: BTreeSet<String> =
             PLANNER_SCOPES.iter().map(|s| s.to_string()).collect();
+        // decision: RUN-508 — the test's running count: how many of its model calls have ended, of how many
+        let told = |done: usize| {
+            self.host.publish(
+                CHECK_PROGRESS,
+                json!({"runtime": name, "done": done, "total": CHECK_CALLS}),
+            )
+        };
+        told(0);
         let mut lines = vec![
             self.check_call(
                 Line::new("Planner call (its real schema, lookups offered)"),
@@ -1514,6 +1532,7 @@ impl Runtimes {
             )
             .await,
         ];
+        told(1);
         let worker = self
             .check_call(
                 Line::new("Worker call (tools, its typed report)"),
@@ -1527,6 +1546,7 @@ impl Runtimes {
                 &request(check::PROMPT_WORKER, vec![]),
             )
             .await;
+        told(2);
         // RUN-439: the two tool calls ran inside the worker call: its time, tokens and cost are on its line
         let pinged = ping.calls() > 0;
         let echoed = echo.texts().iter().any(|t| t == "hello");
@@ -1564,6 +1584,7 @@ impl Runtimes {
             )
             .await,
         );
+        told(3);
         let picture = ModelImage {
             data: check::RED_PNG.to_vec(),
             reference: "connection-check".into(),
@@ -1583,6 +1604,7 @@ impl Runtimes {
             )
             .await,
         );
+        told(CHECK_CALLS);
         self.deps.tools.remove(check::PING);
         self.deps.tools.remove(check::ECHO);
         let costs: Vec<f64> = lines.iter().filter_map(|l| l.cost_usd).collect();

@@ -94,6 +94,8 @@ fn as_named(line: String) -> String {
     );
     // decision: RUN-492 — agy, a runtime Python never had, in the runtimes' list and status
     let line = agy::agy_added(&line).unwrap_or(line);
+    // decision: RUN-509 — `runtimes.models` ends with FERB's default model for the connection
+    let line = agy::default_model_added(&line).unwrap_or(line);
     if !line.contains("retention.decision_days") {
         return line;
     }

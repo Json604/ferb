@@ -415,7 +415,7 @@ impl Outcome {
 }
 
 mod agy;
-pub use agy::agy_added;
+pub use agy::{agy_added, default_model_added};
 
 /// A named difference from Python (ENG-6): for this request line, the line Rust answers instead of Python's.
 pub type Fixes<'a> = &'a dyn Fn(&str, &str) -> Option<String>;
@@ -461,6 +461,11 @@ pub async fn replay(
                             Some(fixed) => (fixed, true),
                             None => (expected, named),
                         };
+                        // decision: RUN-509
+                        let (expected, named) = match default_model_added(&expected) {
+                            Some(fixed) => (fixed, true),
+                            None => (expected, named),
+                        };
                         let got = c.recv().await.map(|g| scrub(&g, volatile));
                         out.record(&method, &expected, got.as_deref(), named);
                     }
@@ -492,6 +497,11 @@ pub async fn replay(
                             None => (expected, false),
                         };
                         let (expected, named) = match agy_added(&expected) {
+                            Some(fixed) => (fixed, true),
+                            None => (expected, named),
+                        };
+                        // decision: RUN-509
+                        let (expected, named) = match default_model_added(&expected) {
                             Some(fixed) => (fixed, true),
                             None => (expected, named),
                         };

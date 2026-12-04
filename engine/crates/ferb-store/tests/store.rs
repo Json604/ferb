@@ -142,6 +142,8 @@ const MEMORY_IMPORT_OBJECTS: [&str; 14] = [
 
 /// Migration 0071 (ORCH-795): a repeating reminder's rule, a table of its own beside `timers`.
 const TIMER_RULES_OBJECTS: [&str; 2] = ["sqlite_autoindex_timer_rules_1", "timer_rules"];
+/// Migration 0073 (DMN-626): when a timer was cancelled, a table of its own beside `timers`.
+const TIMER_CANCELS_OBJECTS: [&str; 2] = ["sqlite_autoindex_timer_cancels_1", "timer_cancels"];
 
 /// Migration 0072 (APP-1182, APP-1183): History's search index, its marks and triggers, and the sites' icons.
 const HISTORY_OBJECTS: [&str; 22] = [
@@ -224,16 +226,18 @@ fn a_fresh_store_is_the_one_python_makes() {
     let rules = seal + 1;
     // 0072 (APP-1182, APP-1183): History's search index and the sites' icons
     let history = rules + 1;
+    // 0073 (DMN-626): when a timer was cancelled, a table of its own beside timers
+    let cancels = history + 1;
 
     assert_eq!(
-        applied[applied.len() - 10..],
-        [stage_2, gaps, phones, repair, memory, account, lock_off, seal, rules, history]
+        applied[applied.len() - 11..],
+        [stage_2, gaps, phones, repair, memory, account, lock_off, seal, rules, history, cancels]
     );
-    assert_eq!(json!(applied[..applied.len() - 10]), python["applied"]);
-    assert_eq!(known_schema(), history);
+    assert_eq!(json!(applied[..applied.len() - 11]), python["applied"]);
+    assert_eq!(known_schema(), cancels);
     assert_eq!(json!(stage_2 - 1), python["known_schema"]);
     let versions = rust["schema_version"].as_array().unwrap();
-    let (before, last) = versions.split_at(versions.len() - 10);
+    let (before, last) = versions.split_at(versions.len() - 11);
     assert_eq!(last[0][0], json!(stage_2));
     assert_eq!(last[1][0], json!(gaps));
     assert_eq!(last[2][0], json!(phones));
@@ -244,6 +248,7 @@ fn a_fresh_store_is_the_one_python_makes() {
     assert_eq!(last[7][0], json!(seal));
     assert_eq!(last[8][0], json!(rules));
     assert_eq!(last[9][0], json!(history));
+    assert_eq!(last[10][0], json!(cancels));
     assert_eq!(
         json!(before),
         python["schema_version"],
@@ -276,6 +281,18 @@ fn a_fresh_store_is_the_one_python_makes() {
     assert_eq!(
         history_names, HISTORY_OBJECTS,
         "0072 adds exactly the named objects"
+    );
+    let (cancels_added, all): (Vec<&Value>, Vec<&Value>) = all
+        .into_iter()
+        .partition(|o| TIMER_CANCELS_OBJECTS.contains(&o["name"].as_str().unwrap()));
+    let mut cancels_names: Vec<&str> = cancels_added
+        .iter()
+        .map(|o| o["name"].as_str().unwrap())
+        .collect();
+    cancels_names.sort_unstable();
+    assert_eq!(
+        cancels_names, TIMER_CANCELS_OBJECTS,
+        "0073 adds exactly the named objects"
     );
     let (rules_added, all): (Vec<&Value>, Vec<&Value>) = all
         .into_iter()
@@ -790,10 +807,10 @@ fn a_populated_store_at_0063_upgrades_to_take_done_with_gaps() {
     let context_before = dump(c, "SELECT rowid, * FROM task_context ORDER BY rowid");
 
     // 0065 (T-1202, the paired phones), 0066 (APP-979, chat_history's copies), 0067 (MEM-436), 0068 (PHN-828), 0069
-    // (PHN-846), 0070 (the security audit's A3), 0071 (ORCH-795) and 0072 (APP-1182) follow
+    // (PHN-846), 0070 (the security audit's A3), 0071 (ORCH-795), 0072 (APP-1182) and 0073 (DMN-626) follow
     assert_eq!(
         db.migrate().unwrap(),
-        vec![64, 65, 66, 67, 68, 69, 70, 71, 72]
+        vec![64, 65, 66, 67, 68, 69, 70, 71, 72, 73]
     );
     let c = db.conn();
     assert_eq!(
