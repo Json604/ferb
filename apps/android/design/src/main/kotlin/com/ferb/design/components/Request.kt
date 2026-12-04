@@ -462,29 +462,33 @@ fun slipProgress(state: SlipState, words: SlipWords, partsNotDone: Pair<Int, Int
 
 /**
  * The exact thing a question approves, in its box (GATE-513; the phone question exhibits' QExact): a command, an address,
- * an amount, in white fixed-width words on a near-black box, radius 12.
+ * an amount, in white fixed-width words on a near-black box, radius 12. Selectable, so it can be copied (QExact's
+ * `.textSelection(.enabled)`).
  */
 @Composable
 fun ExactBox(text: String, modifier: Modifier = Modifier) {
-    BasicText(
-        text,
+    androidx.compose.foundation.text.selection.SelectionContainer(
         modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.86f), RoundedCornerShape(PhoneRadius.chip))
             .padding(horizontal = 12.dp, vertical = 10.dp).semantics { contentDescription = "Exactly: $text" },
-        style = FerbType.style(15f, color = Color.White).copy(fontFamily = FontFamily.Monospace),
-    )
+    ) {
+        BasicText(text, Modifier.fillMaxWidth(), style = FerbType.style(15f, color = Color.White).copy(fontFamily = FontFamily.Monospace))
+    }
 }
 
 /**
  * The composer while FERB needs an answer (Kit+RPhone.swift `PhoneAskComposer`): the question docks on top of the field
  * as FERB's surface under a deep amber tint (top corners 28), its answers are the field's own buttons, and typing tells
- * FERB what to do instead. The one amber thing on the screen. Answered, the amber lets go and one line keeps what was
- * said until the field returns. [field] is the composer's row (the app's, with its hint).
+ * FERB what to do instead. The one amber thing on the screen. Answered ([answered], the lab's phonechat QuestionBox
+ * answered phase): the box lets go of the amber and keeps the question in the quiet ink and one line with a tick, "You
+ * answered: Pay $24.00" ([answered] is that whole line), so the choice stays in sight. [field] is the composer's row
+ * (the app's, with its hint).
  */
 @Composable
 fun AskDock(
     modifier: Modifier = Modifier,
     answered: String? = null,
-    answeredWords: String = "You answered",
+    /** The question he answered, over [answered]. */
+    question: String? = null,
     field: @Composable () -> Unit,
     card: @Composable ColumnScope.() -> Unit,
 ) {
@@ -492,25 +496,22 @@ fun AskDock(
     val top = RoundedCornerShape(topStart = PhoneRadius.card, topEnd = PhoneRadius.card)
     Column(modifier.fillMaxWidth().animateContentSize(androidx.compose.animation.core.spring(stiffness = KitMotion.move.stiffness, dampingRatio = 1f))) {
         if (answered != null) {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).background(ferb, top).padding(horizontal = 18.dp)
+            Column(
+                Modifier.fillMaxWidth().background(ferb, top).padding(16.dp)
                     .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Tick(13.dp, Lamp.green)
-                BasicText(buildAnnotatedString {
-                    pushStyle(SpanStyle(color = PhoneTone.onFerbDim)); append("$answeredWords  "); pop()
-                    pushStyle(SpanStyle(color = Color.White)); append(answered); pop()
-                }, style = FerbType.role(PhoneInk.NOTE, Color.White), maxLines = 2)
+                question?.let { PhoneText(it, PhoneInk.STRONG, PhoneTone.onFerbDim) }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Tick(12.dp, Lamp.green)
+                    PhoneText(answered, PhoneInk.NOTE, Color.White)
+                }
             }
             Box(Modifier.fillMaxWidth().background(ferb).padding(horizontal = 16.dp).height(1.dp).background(Color.White.copy(alpha = 0.1f)))
         } else {
+            // the card draws its own surface, tint and insets (the app's QuestionBox, docked: its foot square)
             androidx.compose.runtime.CompositionLocalProvider(LocalOnFerb provides true) {
-                Column(
-                    Modifier.fillMaxWidth().background(ferb, top).background(Tint.ASKS.wash, top).padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    content = card,
-                )
+                Column(Modifier.fillMaxWidth(), content = card)
             }
         }
         Box(Modifier.fillMaxWidth().background(ferb, RoundedCornerShape(bottomStart = PhoneRadius.card, bottomEnd = PhoneRadius.card))) { field() }

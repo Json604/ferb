@@ -131,6 +131,16 @@ final class NotchModel: ObservableObject {
     func inChat(_ source: ChatSource, _ body: () -> Void) { inChat(source, otherwise: (), body) }
     /// The temporary chat's icon was tapped and FERB hasn't answered yet.
     @Published var temporaryToggling = false
+    /// A start or end of the temporary chat that failed, said in red under the banner with Try again
+    /// (notch.chat.temporary, "Couldn't start").
+    @Published var temporaryProblem: String?
+    /// What past days came to (re.notch.days; contract request notch NC-G16), by day.
+    @Published var historySummaries: [Date: DaySummary] = [:]
+    @Published var dayOutcomes: [Date: [DayOutcome]] = [:]
+    /// Another day's conversation shown instead of its outcomes ("Show the conversation").
+    @Published var dayConversationShown = false
+    /// This model follows a real daemon connection (connectDaemon ran): the chat says when FERB isn't there.
+    var watchesConnection = false
     /// The notch's question before something hard to undo he pressed (APP-1168), drawn in place of the line it is about.
     @Published var askingFirst: NotchAsk?
     let temporary = TemporaryChatState()
@@ -177,6 +187,8 @@ final class NotchModel: ObservableObject {
     @Published private(set) var completionTraceVisible = false
     @Published private(set) var completionStartedAt: Date?
     @Published private(set) var attentionTraceVisible = false
+    /// The camera edge stays amber while a question waits, until it is answered (CameraLamp, APP-586, APP-1184).
+    @Published private(set) var attentionHeld = false
     @Published private(set) var attentionStartedAt: Date?
     var announcedAttentionIDs = Set<String>()
     var refreshingStatus = false
@@ -248,6 +260,11 @@ final class NotchModel: ObservableObject {
             paymentPictures.keep(Set(pendingApprovals.map(\.id)))    // GATE-579: an answered question's picture goes
             dockPressed = dockPressed.filter { id, _ in pendingApprovals.contains { $0.id == id } }
             refreshDock()
+            if attentionHeld && pendingApprovals.isEmpty {         // answered: the camera edge goes dark
+                attentionHeld = false
+                attentionTraceVisible = false
+                onStatusChange?()
+            }
         }
     }
     /// Which waiting question is on the composer and how it stands against the draft (APP-1161: questions are answered
@@ -605,7 +622,9 @@ final class NotchModel: ObservableObject {
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: [.font: NSFont.systemFont(ofSize: 13)])
         let cameraSpace = isNotchDocked ? cutoutHeight : 0
-        return min(availableSurfaceSize.height, ceil(text.height) + 34 + cameraSpace)
+        // one or two lines, never a box of text (re.notch.closed, NotchSays)
+        let twoLines = ceil((NSLayoutManager().defaultLineHeight(for: .systemFont(ofSize: 13)) + 2) * 2)
+        return min(availableSurfaceSize.height, min(ceil(text.height), twoLines) + 34 + cameraSpace)
     }
     var expanded: Bool { session.isExpanded }
     var bodyVisible: Bool { expanded }
@@ -652,7 +671,8 @@ final class NotchModel: ObservableObject {
     var conversationChromeHeight: CGFloat {
         composerHeight + 66 + (showsWorkRow ? 31 : 0) + (showsInsomniaLine ? 31 : 0)
             + (dockedQuestion != nil ? dockBandHeight : 0)
-            + ((showingHistory || !viewingToday) && !inTemporaryChat ? 36 : 0)
+            + (!viewingToday && !inTemporaryChat && !showingHistory ? 22 : 0)     // the day's header line
+            + (temporaryProblem == nil ? 0 : 44) + (connectionTroubleLine == nil || showingHistory ? 0 : 26)
             + (promptError == nil ? 0 : 48) + attachmentStripHeight + replyQuoteHeight + (introLine.map { introContentHeight($0, width: bodyWidth - 50, inset: IntroNarrationView.chatInset) + 9 } ?? 0)
     }
     var chatTranscriptHeight: CGFloat {
@@ -714,8 +734,14 @@ final class NotchModel: ObservableObject {
         if (session.phase != .listening || listeningPlace == .composer) && !showingActivity {
             // A day whose first page is on its way keeps the chat's height and shows the loader in it, so the chat never
             // opens short and grows (owner 2026-11-09: "on opeening a new chat its height get short the first time")
-            let empty = !showsTranscript && !shownDayLoading
-            return (empty ? min(31, chatTranscriptHeight) : chatTranscriptHeight) + conversationChromeHeight
+            // History, another day's outcomes and the connecting shapes fill the chat's height (re.notch.days,
+            // re.notch.trouble); a day with nothing said is its two lines in 96 points (notch.chat.greeting)
+            let filled = showsTranscript || shownDayLoading || (showingHistory && !inTemporaryChat)
+                || shownDayOutcomes != nil
+                || (connectionTroubleLine != nil && viewingToday && !inTemporaryChat && !daemonLink.everConnected)
+            let emptyHeight = viewingToday || inTemporaryChat ? ChatBodyView.greetingHeight + 7 : EmptyDayView.height + 7
+            return (filled ? chatTranscriptHeight : min(emptyHeight, chatTranscriptHeight))
+                + conversationChromeHeight
         }
         if showingActivity { return 204 }
         switch session.phase {
@@ -1537,16 +1563,19 @@ final class NotchModel: ObservableObject {
         }
         onAttentionArrival?()                         // the open chat stays for it: a pending hover-out is cancelled
         attentionStartedAt = Date()
-        showAttentionTrace()
+        showAttentionTrace(held: true)
         feedback.play(.needsYou, for: item ?? identity)
         onBackgroundChange?(true)
         onStatusChange?()
     }
 
     /// The camera edge's attention glow (APP-586), for as long as the completion glow lasts.
-    private func showAttentionTrace() {
+    private func showAttentionTrace(held: Bool = false) {
         attentionTraceVisible = true
         attentionTask?.cancel()
+        // a question waiting: steady until answered; anything else: the two pulses, then dark
+        attentionHeld = held && !pendingApprovals.isEmpty
+        guard !attentionHeld else { return }
         attentionTask = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(CompletionGlow.duration)) } catch { return }
             self?.attentionTraceVisible = false

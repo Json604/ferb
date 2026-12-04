@@ -32,13 +32,11 @@ struct NotchView: View {
                 } else if case .plan(let text)? = model.compactContent {
                     // The acknowledgement, then the plan, six seconds each (APP-1145, APP-624): one line out of the
                     // housing headed by the breathing lamp (re.notch.closed)
-                    ScrollView {
-                        NotchSays(words: text)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, Metric.chatSide)
-                            .padding(.vertical, 17)
-                    }
-                    .padding(.top, model.isNotchDocked ? model.cutoutHeight : 0)
+                    NotchSays(words: text, working: model.acknowledgement.streaming)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .padding(.horizontal, Metric.chatSide)
+                        .padding(.vertical, 17)
+                        .padding(.top, model.isNotchDocked ? model.cutoutHeight : 0)
                     .frame(height: presentation.size.height)
                     .contentShape(Rectangle())
                     .pointingHand("plan")

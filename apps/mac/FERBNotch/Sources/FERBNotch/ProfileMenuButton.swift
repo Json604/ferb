@@ -16,7 +16,7 @@ struct ProfileMenuButton: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
     func makeNSView(context: Context) -> NSButton {
-        let button = ProfileFace(frame: NSRect(x: 0, y: 0, width: 26, height: 26))
+        let button = ProfileGlyphButton(frame: NSRect(x: 0, y: 0, width: 26, height: 26))
         button.setButtonType(.momentaryChange)
         button.isBordered = false
         button.title = ""
@@ -54,13 +54,17 @@ struct ProfileMenuButton: NSViewRepresentable {
             }
             if !model.runningTasks.isEmpty {
                 menu.addItem(.separator())
-                // each running task with the amber lamp before it (setup.menu.profile); choosing one still shows it
                 for (taskID, goal) in model.runningTasks.sorted(by: { $0.key < $1.key }) {
-                    add("Running: " + goal, to: menu, lamp: NSColor(Lamp.amber)) { [model] in model.selectRunningTask(taskID) }
+                    // cut in the middle when long, so the menu keeps its width; the amber lamp before it (notch.shell)
+                    add("Running: " + Self.middleCut(goal), to: menu, lamp: Lamp.amber) { [model] in
+                        model.selectRunningTask(taskID)
+                    }
                 }
             }
             menu.addItem(.separator())
             let connection = NSMenuItem(title: model.connectionLine, action: nil, keyEquivalent: "")
+            connection.image = Self.lamp(model.daemonLink.state == .connected ? Lamp.green
+                                         : (model.daemonLink.state == .unreachable ? Lamp.red : Lamp.amber))
             let connectionMenu = NSMenu()
             add("Reconnect to FERB", to: connectionMenu) { [model] in
                 model.disconnectDaemon()
@@ -72,72 +76,44 @@ struct ProfileMenuButton: NSViewRepresentable {
             add("Hide FERB", to: menu) { [model] in model.collapse() }
             add("Quit FERB", to: menu, key: "q") { NSApplication.shared.terminate(nil) }
             model.setProfileMenuOpen(true)
-            (button as? ProfileFace)?.open = true             // lit while its menu is open
+            (button as? ProfileGlyphButton)?.menuOpen = true
             ProfileMenuButton.log.notice("Profile menu opens (window key \(button.window?.isKeyWindow == true, privacy: .public))")
             defer {
-                (button as? ProfileFace)?.open = false
+                (button as? ProfileGlyphButton)?.menuOpen = false
                 model.setProfileMenuOpen(false)
                 ProfileMenuButton.log.notice("Profile menu closes")
             }
             ProfileMenuButton.present(menu, button)
         }
 
+        /// A long item cut in the middle: its start and its end stay.
+        static func middleCut(_ text: String, limit: Int = 48) -> String {
+            guard text.count > limit else { return text }
+            let half = (limit - 1) / 2
+            return String(text.prefix(half)).trimmingCharacters(in: .whitespaces) + "…"
+                + String(text.suffix(limit - 1 - half)).trimmingCharacters(in: .whitespaces)
+        }
+
+        /// The kit's lamp as a menu item's image: a 6 pt dot.
+        static func lamp(_ color: Color) -> NSImage {
+            let image = NSImage(size: NSSize(width: 8, height: 8), flipped: false) { rect in
+                NSColor(color).setFill()
+                NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).fill()
+                return true
+            }
+            image.isTemplate = false
+            return image
+        }
+
         private func add(_ title: String, to menu: NSMenu, enabled: Bool = true,
-                         key: String = "", lamp: NSColor? = nil, action: @escaping () -> Void) {
+                         key: String = "", lamp: Color? = nil, action: @escaping () -> Void) {
             let command = MenuCommand(action)
             let item = NSMenuItem(title: title, action: #selector(MenuCommand.run), keyEquivalent: key)
+            if let lamp { item.image = Self.lamp(lamp) }
             item.target = command
             item.representedObject = command // NSMenuItem's target is weak.
             item.isEnabled = enabled
-            if let lamp {
-                let dot = NSImage(size: NSSize(width: 8, height: 8), flipped: false) { rect in
-                    lamp.setFill()
-                    NSBezierPath(ovalIn: rect.insetBy(dx: 0.5, dy: 0.5)).fill()
-                    return true
-                }
-                dot.cacheMode = .never
-                item.image = dot
-            }
             menu.addItem(item)
-        }
-    }
-}
-
-/// The profile button's face (setup.menu.profile): resting in the kit's dim ink on nothing; under the pointer it
-/// brightens on the kit's hover fill with the pointing hand, and it stays lit while its menu is open. Only the colours
-/// change: the glyph never moves or resizes (APP-556).
-final class ProfileFace: NSButton {
-    private var hovered = false { didSet { restyle() } }
-    var open = false { didSet { restyle() } }
-    private var tracking: NSTrackingArea?
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-        layer?.cornerRadius = 12
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-                                  owner: self, userInfo: nil)
-        addTrackingArea(area)
-        tracking = area
-    }
-
-    override func mouseEntered(with event: NSEvent) { hovered = true }
-    override func mouseExited(with event: NSEvent) { hovered = false }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
-
-    private func restyle() {
-        let lit = hovered || open
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.12
-            layer?.backgroundColor = lit ? NSColor(Tone.fill3).cgColor : NSColor.clear.cgColor
-            contentTintColor = NSColor(lit ? Tone.text : Tone.textDim)
         }
     }
 }
@@ -147,4 +123,34 @@ private final class MenuCommand: NSObject {
     private let action: () -> Void
     init(_ action: @escaping () -> Void) { self.action = action }
     @objc func run() { action() }
+}
+
+/// The profile button: it brightens under the pointer, shows the hand and stays lit while its menu is open
+/// (setup.menu.profile, notch.shell "Controls hovered"): the kit's round control, ivory on a faint circle.
+final class ProfileGlyphButton: NSButton {
+    private var hovered = false { didSet { refresh() } }
+    var menuOpen = false { didSet { refresh() } }
+    private var area: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let area { removeTrackingArea(area) }
+        let next = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect, .cursorUpdate],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(next)
+        area = next
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovered = true }
+    override func mouseExited(with event: NSEvent) { hovered = false }
+    override func cursorUpdate(with event: NSEvent) { NSCursor.pointingHand.set() }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+
+    private func refresh() {
+        let lit = hovered || menuOpen
+        contentTintColor = NSColor(lit ? Tone.text : Tone.textDim)
+        wantsLayer = true
+        layer?.cornerRadius = 13
+        layer?.backgroundColor = lit ? NSColor(Tone.text).withAlphaComponent(0.10).cgColor : NSColor.clear.cgColor
+    }
 }

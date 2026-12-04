@@ -229,23 +229,26 @@ final class FixTests: XCTestCase {
 
     // decision: APP-1165, ORCH-315
     @MainActor
-    func testUseAnotherServiceSwitchesThatRoleThenSendsAgainAndStopsWhenItCant() async throws {
+    func testUseAnotherServiceSwitchesThatRoleThenHandsTheRequestBackAndStopsWhenItCant() async throws {
         let (model, _, rpc) = chatModel(.saved, "FixUse")
         rpc.replies["runtimes.use"] = ["roles": ["worker"], "usable": true]
         let use = try XCTUnwrap(Fix(kind: "use_runtime_and_continue", label: "Use Claude", runtime: "codex", role: "worker",
                                     choices: ["claude"]).buttons().first)
         model.perform(use, key: "a", message: FixMessage(text: "plan my week"))
-        await until { model.fixPresses["a"]?.phase == .sent }
+        await until { model.fixPresses["a"]?.isSwitched == true }
         let switched = try XCTUnwrap(rpc.params(of: "runtimes.use").first)
         XCTAssertEqual(switched["runtime"] as? String, "claude")
         XCTAssertEqual(switched["roles"] as? [String], ["worker"])
-        XCTAssertEqual(rpc.params(of: "chat.send").compactMap { $0["text"] as? String }, ["plan my week"])
+        // re.notch.trouble (APP-1192): the request goes back to the composer; nothing is sent by itself
+        XCTAssertTrue(rpc.params(of: "chat.send").isEmpty)
+        XCTAssertEqual(model.session.draft, "plan my week")
+        XCTAssertEqual(model.fixPresses["a"]?.phase, .switched(FixWords.switched(to: "Claude")))
 
         rpc.replies["runtimes.use"] = ["roles": ["worker"], "usable": false, "fix": "Sign in to Claude first."]
         model.perform(use, key: "b", message: FixMessage(text: "plan my week"))
         await until { model.fixPresses["b"].map { $0.phase != .working } ?? false }
         XCTAssertEqual(model.fixPresses["b"]?.phase, .failed(FixWords.notSwitched))
-        XCTAssertEqual(rpc.params(of: "chat.send").count, 1, "not usable: nothing sent")
+        XCTAssertTrue(rpc.params(of: "chat.send").isEmpty, "not usable: nothing sent")
         model.disconnectDaemon()
     }
 
