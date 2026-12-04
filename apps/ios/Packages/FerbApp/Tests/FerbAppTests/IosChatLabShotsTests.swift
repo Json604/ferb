@@ -477,6 +477,15 @@ final class IosChatLabShotsTests: XCTestCase {
             result("Pay the electricity bill.", "Electricity bill", .payment(title: "Northgrid Energy", site: "northgrid.example", savedCard: "Everyday card", amount: "$84.20",
                                                                              receipt: "https://northgrid.example/receipt"))
         }
+        // the worker's booking (e3 §11a): the lab's BookingThing, from the card's place, when, detail, foot and address
+        let thu8 = Calendar.current.date(bySettingHour: 20, minute: 0, second: 0, of: Date(timeIntervalSince1970: 1_796_947_200))!
+        let booking = ResultShown.booking(place: "Lantern Kitchen", at: thu8,
+                                          lines: [Present.clock(thu8) + " \u{00B7} table for four", "Under your name \u{00B7} 4 Mill Lane"],
+                                          directions: Present.directions("4 Mill Lane"))
+        write("re.phone.results--a-booking") { result("Find a table for four on Thursday at 8, near the office, and book it.", "A table for Thursday", booking) }
+        write("re.phone.results--a-booking-night", hour: 22.5) {
+            result("Find a table for four on Thursday at 8, near the office, and book it.", "A table for Thursday", booking)
+        }
         write("re.phone.results--forgotten") {
             result("Forget my gym address.", "Forgotten", .note(meta: "Forgotten", text: "Gym: 14 Market Street", forgotten: true))
         }

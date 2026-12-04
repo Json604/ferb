@@ -367,6 +367,14 @@ public enum Present {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
+    /// Maps' directions to an address (the booking's Directions).
+    static func directions(_ address: String) -> URL? {
+        guard !address.isBlank else { return nil }
+        var u = URLComponents(string: "https://maps.apple.com/")
+        u?.queryItems = [URLQueryItem(name: "daddr", value: address)]
+        return u?.url
+    }
+
     /// An http(s) page the phone may open; nil for anything else.
     public static func webPage(_ url: String) -> URL? {
         guard let u = URL(string: url), let scheme = u.scheme?.lowercased(), scheme == "https" || scheme == "http", u.host != nil else { return nil }
@@ -498,6 +506,16 @@ public enum Present {
                 return ScheduleShown(name: r.name, rule: cap(r.repeatRule) + (r.watch.map { ", " + $0 } ?? ""), state: r.state == "active" ? nil : r.state,
                                      day: next.map { day($0) }, time: next.map(clock))
             })
+        case "booking":
+            // the worker's booking (e3 §11a): the lab's BookingThing; a `when` that can't be read leaves the day out
+            let at = time(c.when)
+            let nonEmpty: ([String?]) -> String? = { parts in
+                let p = parts.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                return p.isEmpty ? nil : p.joined(separator: " · ")
+            }
+            let lines = [nonEmpty([at.map(clock), c.detail]), nonEmpty([c.foot, c.address])].compactMap { $0 }
+            guard let place = c.place ?? c.title ?? c.site, !place.isBlank else { return nil }
+            return .booking(place: place, at: at, lines: lines, directions: c.address.flatMap(directions))
         case "secret":
             // kb GATE-634: a saved secret the owner asked to see, drawn by its own live card (place and name, no value)
             return c.place.map { .secret(name: c.name ?? "Secret", place: $0, shownPlace: c.shownPlace) }
