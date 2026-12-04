@@ -170,10 +170,11 @@ struct FERBAppActions {
     /// (the page says pairing isn't available).
     var phoneLink: (any DaemonRPCTransport)?
     /// Settings → General → Turn FERB off until I open it again (APP-1110): FERB's background service stopped for good
-    /// and FERB.app quit. Nil where FERB.app doesn't run its own service (a development build).
-    var turnOff: (@MainActor () async -> Void)?
-    /// How many tasks run now: Turn FERB off asks first when any does.
-    var runningTasks: @MainActor () -> Int = { 0 }
+    /// and FERB.app quit; false when it couldn't (nothing was stopped). Nil where FERB.app doesn't run its own service
+    /// (a development build).
+    var turnOff: (@MainActor () async -> Bool)?
+    /// The running tasks' names: Turn FERB off asks first when any runs, naming each.
+    var runningTasks: @MainActor () -> [String] = { [] }
     var logsDirectory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ferb/logs", isDirectory: true)
     /// MAC-13 (APP-1165): FERB's own row in Notifications, not the general pane.
     var openNotificationSettings: () -> Void = {
@@ -346,26 +347,19 @@ struct WindowGlass: View {
 /// it says nothing.
 struct SidebarFoot: View {
     let notch: NotchModel?
-    var store: FERBWindowStore?
+    let store: FERBWindowStore
 
     var body: some View {
-        if let notch {
-            if let store { WithSettings(model: notch, store: store) } else { Status(model: notch, settings: false) }
-        }
+        if let notch { Live(model: notch, store: store) }
     }
 
-    private struct WithSettings: View {
+    /// Two lines only, as the lab's foot draws them (APP-1192): no button under them.
+    private struct Live: View {
         @ObservedObject var model: NotchModel
         @ObservedObject var store: FERBWindowStore
-        var body: some View { Status(model: model, settings: !store.settingsLamps.isEmpty) }
-    }
-
-    private struct Status: View {
-        @ObservedObject var model: NotchModel
-        let settings: Bool
         var body: some View {
             let foot = WindowFoot(state: model.menuBarState, running: model.runningTasks.count,
-                                  questions: model.pendingApprovals.count, settingsNeedsYou: settings)
+                                  questions: model.pendingApprovals.count, settingsNeedsYou: !store.settingsLamps.isEmpty)
             SidebarStatus(foot.mood, foot.line, foot.detail)
                 .animation(Motion.quick, value: foot)
                 .accessibilityElement(children: .combine)
@@ -381,6 +375,7 @@ struct WindowFoot: Equatable {
     let line: String
     let detail: String
 
+    /// `settingsNeedsYou`: a Settings tab's lamp is lit; with no question waiting, the second line says so.
     init(state: MenuBarState, running: Int, questions: Int, settingsNeedsYou: Bool = false) {
         let working = running == 0 ? "Not working on anything" : (running == 1 ? "Working on 1 task" : "Working on \(running) tasks")
         let waiting = questions == 0 ? (settingsNeedsYou ? "Settings needs you" : "Nothing is waiting for you")

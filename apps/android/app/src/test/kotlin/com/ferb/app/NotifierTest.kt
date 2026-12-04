@@ -447,4 +447,30 @@ class NotifierTest {
         assertTrue(u.post.isEmpty())
         assertEquals(listOf(q.approvalId), a.decide(emptyList(), false, true, mapOf(q.approvalId to q), u.announced).cancel)
     }
+
+    // decision: APP-1192, PHN-422, PHN-125
+    @Test
+    fun a_running_task_is_a_live_update_with_stop_whose_lock_screen_version_has_no_words() {
+        allow()
+        session.unlocked()
+        session.foreground(false)
+        started()
+        val task = com.ferb.mobile.StatusTask("t-7", "Pay the electricity bill", "Pay the electricity bill", null, false, false)
+        phone.status = PhoneStatus(false, true, false, emptyList(), listOf(task), emptyList(), null)
+        phone.changes.tryEmit(Change.Status)
+        idle()
+        val live = shade.single { it.channelId == Notifier.CH_LIVE }
+        assertEquals("Pay the electricity bill", live.title())
+        assertTrue(live.flags and Notification.FLAG_ONGOING_EVENT != 0)
+        assertEquals(listOf("Stop"), live.actions.map { it.title.toString() })
+        // the lock screen shows only that FERB works, never the task's words
+        assertEquals(Notification.VISIBILITY_PRIVATE, live.visibility)
+        assertEquals("FERB is working", live.publicVersion.title())
+        assertFalse(live.publicVersion.extras.toString().contains("electricity"))
+        // it ends: the Live Update goes
+        phone.status = PhoneStatus(false, true, false, emptyList(), emptyList(), emptyList(), null)
+        phone.changes.tryEmit(Change.Status)
+        idle()
+        assertTrue(shade.none { it.channelId == Notifier.CH_LIVE })
+    }
 }

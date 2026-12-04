@@ -149,14 +149,14 @@ class VoiceTest {
         vm.voicePress()
         t += 100
         vm.voiceRelease()
-        assertEquals(Note(R.string.voice_hold), vm.ui.value.note)
+        assertEquals(Note(R.string.voice_hold), said(vm))
         assertFalse(vm.listening.value)
         assertEquals("Hi", vm.draft.value)
         vm.voicePress()
         voice.failed()                                                   // a fresh task fails before hearing anything
         assertFalse(vm.listening.value)
         assertEquals("Hi", vm.draft.value)
-        assertEquals(Note(R.string.voice_failed), vm.ui.value.note)
+        assertEquals(Note(R.string.voice_failed), said(vm))
     }
 
     // decision: PHN-642, PHN-643
@@ -210,7 +210,7 @@ class VoiceTest {
         t += 2_000
         vm.voiceRelease()
         voice.heard("", final = true)                                    // let go, and nothing was heard
-        assertEquals(Note(R.string.voice_no_speech), vm.ui.value.note)
+        assertEquals(Note(R.string.voice_no_speech), said(vm))
         for ((code, words) in listOf(
             SpeechRecognizer.ERROR_NO_MATCH to R.string.voice_no_speech,
             SpeechRecognizer.ERROR_NETWORK to R.string.voice_network,
@@ -220,7 +220,7 @@ class VoiceTest {
         )) {
             vm.voicePress()
             voice.failed(code = code)
-            assertEquals("code $code", Note(words), vm.ui.value.note)
+            assertEquals("code $code", Note(words), said(vm))
             assertEquals(MicState.IDLE, vm.mic.value)
         }
     }
@@ -258,7 +258,10 @@ class VoiceTest {
     fun a_phone_without_speech_recognition_says_so() {
         val vm = vm(FakeVoice(SpeechKind.NONE))
         vm.voicePress()
-        assertEquals(Note(R.string.voice_unavailable), vm.ui.value.note)
+        assertEquals(Note(R.string.voice_unavailable), said(vm))
         assertEquals(null, vm.sheet.value)
     }
+
+    /** What the app said: a miss on the chip above the box (the lab's phonechat.voice), else the toast (a fix: Settings). */
+    private fun said(vm: FerbViewModel): Note? = vm.voiceMissed.value?.let { Note(it) } ?: vm.ui.value.note
 }

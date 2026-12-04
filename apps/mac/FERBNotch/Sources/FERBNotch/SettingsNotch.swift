@@ -40,14 +40,14 @@ struct NotchTab: View {
                 }
                 .transition(.arrive)
             }
-            ListRow(AppSettings.hover.name, note: line("hover") ?? .plain(AppSettings.hover.effect)) {
+            ListRow(AppSettings.hover.name, note: line("hover") ?? .plain("Off: it opens on a click")) {
                 FerbSwitch(AppSettings.hover.name, isOn: Binding(get: { hoverEnabled }, set: { on in
                     hoverEnabled = on
                     onHoverEnabledChange?(on)
                     said = ("hover", .done(on ? "Saved. FERB opens when you hover now." : "Saved. FERB opens on a click now."))
                 }))
             }
-            ListRow(AppSettings.placement.name, "Drag FERB away from the notch to leave its pill on any screen edge.") {
+            ListRow(AppSettings.placement.name, "Drag FERB away from the notch to leave its pill on any screen edge") {
                 RowValue(placement)
             }
         }
@@ -57,7 +57,7 @@ struct NotchTab: View {
             ListRow(AppSettings.doubleTap.name, note: line("doubleTap")) {
                 FerbSwitch(AppSettings.doubleTap.name, isOn: Binding(get: { doubleTap }, set: { doubleTap = $0; saved("doubleTap") }))
             }
-            ListRow("Dictation", "Hold both keys and speak. FERB replies in the chat, in text. It never speaks.") {
+            ListRow("Dictate", "Hold both keys and speak. FERB replies in text; it never speaks.") {
                 SettingsKeys(["right ⌘", "right ⌥"])
             }
             ListRow(AppSettings.sendOnRelease.name,
@@ -65,10 +65,10 @@ struct NotchTab: View {
                 FerbSwitch(AppSettings.sendOnRelease.name,
                            isOn: Binding(get: { sendOnRelease }, set: { sendOnRelease = $0; saved("release") }))
             }
-            ListRow("Submit / new line") { SettingsKeys(groups: [["Return"], ["⇧", "Return"]]) }
+            ListRow("Send, or start a new line") { SettingsKeys(groups: [["Return"], ["⇧", "Return"]]) }
         }
         ListCard {
-            ListRow(AppSettings.pointer.name, note: line("pointer") ?? .plain(AppSettings.pointer.effect)) {
+            ListRow(AppSettings.pointer.name, note: line("pointer") ?? .plain("A second pointer shows where FERB clicks and types")) {
                 FerbSwitch(AppSettings.pointer.name, isOn: Binding(get: { cursorEnabled }, set: { on in
                     cursorEnabled = on
                     cursor.enabled = on
@@ -116,17 +116,24 @@ struct ShortcutRow: View {
 
     private var note: RowNote {
         if let problem { return .failed(problem) }
-        if hotKeys.recording { return .plain("Press a combination with ⌘, ⌃ or ⌥. Escape cancels; Delete removes the shortcut.") }
+        if hotKeys.recording { return .plain("Press keys with ⌘, ⌃ or ⌥. Esc cancels; Delete removes the shortcut.") }
         if let failure = hotKeys.failure { return .failed(failure) }
         if let warning { return .asks(warning) }
         guard let combo = hotKeys.combo else { return .plain("Opens and closes FERB from any app. You haven’t chosen one yet.") }
-        if justSaved { return .done("Saved. \(combo.display) opens and closes FERB from any app.") }
+        if justSaved { return .done("Saved. \(Self.spaced(combo.display)) opens and closes FERB from any app.") }
         return .plain("Opens and closes FERB from any app")
     }
 
-    /// The first sentence of FERB's warning for a combination macOS uses too (KeyCombo.warning).
+    /// The settings lab's warning for a combination macOS uses too: "macOS uses ⌘ Space for Spotlight, so it may never
+    /// reach FERB".
     static func conflict(_ combo: KeyCombo, _ conflicts: [String]) -> String? {
-        KeyCombo.warning(combo, conflicts: conflicts).map { firstSentence($0) }
+        guard let first = conflicts.first else { return nil }
+        return "macOS uses \(spaced(combo.display)) for \(first), so it may never reach FERB"
+    }
+
+    /// A shortcut's keys with a space between each: "⌃ ⌘ F".
+    static func spaced(_ display: String) -> String {
+        SettingsShortcutWell.keycaps(display).joined(separator: " ")
     }
 
     private func start() {
