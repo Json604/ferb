@@ -206,6 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let linkRPC = coordinator.model.rpc
             GivenLinkPages.shared.reader = { url in try? await linkRPC.call("link.read", params: ["url": url]) }
             store.memoryReview = coordinator.model.memoryReview          // MEM-460: one review, chat and Memory page
+            store.carryOnRequest = { [weak model = coordinator.model] task, words in model?.carryOn(taskID: task, words: words) }
             let settingsModels = SettingsModels(store: store, actions: actions)
             let window = FERBWindowController(store: store, actions: actions, settingsModels: settingsModels)
             coordinator.hasWindow = true                      // plan D's menu shows Open FERB Window

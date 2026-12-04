@@ -789,6 +789,7 @@ extension NotchModel {
             do {
                 _ = try await rpc.call("memory.edit", params: ["id": itemID, "content": text])
                 conversation.settleNote(itemID: itemID, text: text)
+                conversation.settleMemoryUse(itemID: itemID, words: text)
                 saveConversation()
                 done(true)
             } catch {
@@ -832,6 +833,7 @@ extension NotchModel {
             do {
                 _ = try await rpc.call("memory.forget", params: ["id": itemID, "confirm": true])
                 conversation.settleNote(itemID: itemID, forgotten: true)
+                conversation.settleMemoryUse(itemID: itemID, forgotten: true)
                 saveConversation()
                 done(true)
             } catch {

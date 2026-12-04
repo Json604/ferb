@@ -277,6 +277,7 @@ public enum EntryFold {
             let name = ShortName.of(body, fallback: "goal")
             if !name.isEmpty { turn.taskName = name }
         }
+        if let picking = body["picking_up"] as? String, !picking.isEmpty { turn.pickingUp = picking }
         if let line = body["plan_line"] as? String {
             turn.planLine = line
             turn.planLines = body["lines"] as? [String] ?? []
@@ -311,6 +312,7 @@ public enum EntryFold {
         turn.runtimeSwitch = RuntimeSwitch(body["runtime_switch"])
         turn.fix = Fix(body["fix"])
         turn.cards = ResultCard.list(body["cards"])
+        turn.usedMemory = AnswerMemory.list(cards: body["cards"])
         turn.question = body["question"] as? String
     }
 
