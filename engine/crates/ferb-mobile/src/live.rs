@@ -86,6 +86,9 @@ pub struct LiveTurn {
     /// What the task is doing now (FERB.app's `TaskItem.currentLine`, APP-890, APP-893): the newest step line of any
     /// of its steps, a step's summary, or "Checking the result".
     pub current: Option<LiveLine>,
+    /// PHN-873: the sites the request reached so far, in the order the Mac said them (`task.site`, ORCH-809).
+    #[serde(skip_serializing)]
+    pub sites: Vec<String>,
 }
 
 /// The live frames' state for one conversation.
@@ -229,6 +232,16 @@ impl LiveState {
                         planning: false,
                     },
                 );
+            }
+            // PHN-873: a site the request reached (ORCH-809), each once
+            Some("event") if s(f, "topic").as_deref() == Some("task.site") => {
+                let host = f
+                    .get("data")
+                    .and_then(Value::as_object)
+                    .and_then(|d| words(d, "host"));
+                if let Some(host) = host.filter(|h| !t.sites.contains(h)) {
+                    t.sites.push(host);
+                }
             }
             Some("memory") | Some("timer") => {
                 t.activity = Some(s(f, "text").unwrap_or_else(|| "Task updated".into()))
@@ -457,6 +470,7 @@ impl LiveState {
             current,
             card_line,
             feeders,
+            sites: live.sites.clone(),
         }
     }
 }
@@ -773,4 +787,8 @@ pub struct LiveView {
     pub card_line: Option<String>,
     /// The steps each waiting row waits on that no row answers, with their lines (APP-895).
     pub feeders: Vec<LiveFeeder>,
+    /// PHN-873: the sites the request reached so far (`task.site`); after a reconnect, `Mobile.request`'s
+    /// `sites_so_far`.
+    #[serde(skip_serializing)]
+    pub sites: Vec<String>,
 }

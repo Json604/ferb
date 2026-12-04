@@ -29,6 +29,8 @@ pub mod notify;
 pub mod question;
 pub mod remote;
 pub mod reply;
+/// One request read whole: its parts, cards, trail and sites (PHN-873).
+pub mod request;
 pub mod review;
 pub mod rich;
 pub mod shown;
