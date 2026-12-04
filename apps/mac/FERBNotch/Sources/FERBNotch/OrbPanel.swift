@@ -175,6 +175,8 @@ final class DragDemoPanel: NSPanel {
     private var from = CGPoint.zero
     private var to = CGPoint.zero
     private var timer: Timer?
+    /// The glide itself, a frame at a time along its arc.
+    private var glide: Timer?
 
     init(image: NSImage) {
         super.init(contentRect: CGRect(origin: .zero, size: OrbCardPanel.size), styleMask: [.borderless, .nonactivatingPanel],
@@ -215,7 +217,16 @@ final class DragDemoPanel: NSPanel {
     func stop() {
         timer?.invalidate()
         timer = nil
+        glide?.invalidate()
+        glide = nil
         orderOut(nil)
+    }
+
+    /// Where the mark is `p` (0…1, eased) of the way: on a smoothstep arc that rises 30 pt at its middle (setup.guide).
+    static func point(from: CGPoint, to: CGPoint, progress raw: Double) -> CGPoint {
+        let t = min(max(raw, 0), 1)
+        let p = t * t * (3 - 2 * t)
+        return CGPoint(x: from.x + (to.x - from.x) * p, y: from.y + (to.y - from.y) * p + sin(p * .pi) * 30)
     }
 
     private func frame(at point: CGPoint) -> CGRect {
@@ -223,30 +234,34 @@ final class DragDemoPanel: NSPanel {
                width: OrbCardPanel.size.width, height: OrbCardPanel.size.height)
     }
 
+    /// One pass: fades in 0.25 s to 0.7, glides 1.3 s on its arc into the list, fades 0.45 s (setup.guide).
     private func pass() {
+        glide?.invalidate()
+        glide = nil
         setFrame(frame(at: from), display: false)
         alphaValue = 0
         orderFrontRegardless()
-        let target = frame(at: to)
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = 0.25
             animator().alphaValue = 0.7
         }, completionHandler: { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.timer != nil else { return }
-                NSAnimationContext.runAnimationGroup({ context in
-                    context.duration = 1.3
-                    context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                    self.animator().setFrame(target, display: true)
-                }, completionHandler: { [weak self] in
+                let start = CACurrentMediaTime()
+                self.glide = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
                     MainActor.assumeIsolated {
                         guard let self else { return }
+                        let raw = (CACurrentMediaTime() - start) / 1.3
+                        self.setFrame(self.frame(at: Self.point(from: self.from, to: self.to, progress: raw)), display: true)
+                        guard raw >= 1 else { return }
+                        self.glide?.invalidate()
+                        self.glide = nil
                         NSAnimationContext.runAnimationGroup { context in
                             context.duration = 0.45
                             self.animator().alphaValue = 0
                         }
                     }
-                })
+                }
             }
         })
     }

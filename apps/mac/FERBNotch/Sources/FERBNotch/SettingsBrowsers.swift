@@ -272,7 +272,7 @@ struct OwnAccountPage: View {
                 RowValue(state.address)
             }
             if state.paired {
-                ListRow("Its profile") { RowValue("\(state.browser): \(state.profileShown.title) · paired") }
+                ListRow("Its profile") { RowValue("\(state.browser): \(state.profileShown.name) · paired") }
             } else {
                 ListRow("Its profile", note: .asks("\(state.browser): \(state.profileShown.title) · not paired")) {
                     ActionButton("Pair It", phase: setup.identityBusy ? .working("Pairing") : .idle, rank: .primary, compact: true) {

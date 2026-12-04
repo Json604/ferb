@@ -494,9 +494,9 @@ public enum AccountWords {
     public static let timedOut = "Sign-in took too long, so FERB stopped waiting. Try again when you're ready."
     public static let browserFailed = "FERB couldn't open the sign-in page in your browser. Try again."
     /// The browser's tab after the sign-in (LoopbackReturn's page).
-    public static let pageSignedIn = "You're signed in to FERB. You can close this tab."
+    public static let pageSignedIn = "You’re signed in to FERB. You can close this tab."
     public static let pageCancelled = "Sign-in was cancelled. You can close this tab and try again in FERB."
-    public static let pageFailed = "FERB couldn't finish signing you in. You can close this tab and try again in FERB."
+    public static let pageFailed = "FERB couldn’t finish signing you in. You can close this tab and try again in FERB."
     public static let pageUnanswered = "Go back to FERB to finish signing in. You can close this tab."
     public static let offline = "FERB can't reach its sign-in right now. Check your internet connection and try again."
     public static let serverDown = "FERB's sign-in isn't answering right now. Try again in a minute."

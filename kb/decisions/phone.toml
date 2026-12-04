@@ -4735,3 +4735,19 @@ date = 2026-12-04
 status = "active"
 rule = "For APP-1192 (PH-G9, PH-G10), PHN-422, PHN-126, PHN-454. Mobile.activity(hide_checks) reads the last status and the current chat, no call to the Mac: each running task's name, count and live line in code's words where the chat follows it, its sites when the Mac sends them; each open question's routine flag, its banner words only where the lock screen may show them (never a hidden input or held words; with the owner's switch on, never one of FERB's own checks) and its buttons only for a routine question with words. No picture."
 paths = ["engine/crates/ferb-mobile/src/activity.rs", "engine/crates/ferb-mobile/src/remote.rs", "engine/crates/ferb-mobile-ffi/src/records.rs", "engine/crates/ferb-mobile-ffi/src/mobile.rs"]
+
+[PHN-873]
+title = "The phones read a request whole, its live line, its sites as reached, e1's card facts and Undo"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192. Mobile.request(task_id, trail) is tasks.list {task_id, trail}: asked, parts, cards, fix, stopped, paused_why, trail, trail_sites, sites_so_far. A list row not yet ended asks its own row once for line (running step's line, else why it waits). tasks_on(day). LiveView and ActivityTask get the sites task.site names. ResultCard carries e1's url, days, at, size, folder, from, from_path, folders, kept and the moves type. Undo uses the Mac's existing calls."
+paths = ["engine/crates/ferb-mobile/src/request.rs", "engine/crates/ferb-mobile/src/remote.rs", "engine/crates/ferb-mobile/src/live.rs", "engine/crates/ferb-mobile/src/fold/model.rs", "engine/crates/ferb-mobile-ffi/src/records.rs", "engine/crates/ferb-mobile-ffi/src/mobile.rs"]
+
+[PHN-874]
+title = "The phones read the memories a request had in hand from its used_memory card"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192 (AC-G25, IC-G35, IC-G36). ResultCard.items: a used_memory card's memories (ORCH-814): id, words, origin, kept_at; an item without its id or words is left out, a card with none is not drawn. The card is drawn below the answer's words. Only origin owner_stated is his own words (\"Because you said\"); change and forget in place are PHN-873's edit_memory and forget_memory. Not in FERB.app's transcript bytes."
+paths = ["engine/crates/ferb-mobile/src/fold/model.rs", "engine/crates/ferb-mobile/src/shown.rs", "engine/crates/ferb-mobile-ffi/src/records.rs"]

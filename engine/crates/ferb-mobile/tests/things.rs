@@ -278,5 +278,71 @@ fn a_running_task_shows_its_count_and_live_line_as_the_chat_does() {
             let other = &a.running[1];
             assert!(other.line.is_none() && other.done.is_none() && other.sites.is_empty());
         }
+        // PHN-873: the sites it reaches come live (`task.site`, ORCH-809), each once, in the order said
+        for host in ["desks.example", "shop.example", "desks.example"] {
+            live.frame(
+                Some(request),
+                &json!({"type": "event", "topic": "task.site",
+                        "data": {"task_id": task, "host": host, "step": "s1", "part": null}}),
+            );
+        }
+        let t = set.transcript(0);
+        let views = live.view(&t);
+        let want = vec!["desks.example".to_string(), "shop.example".to_string()];
+        assert_eq!(
+            views.iter().find(|v| !v.sites.is_empty()).unwrap().sites,
+            want
+        );
+        let view = TranscriptView {
+            conversation: "S1".into(),
+            live: views,
+            items: t.items,
+            questions: t.questions,
+            outbox: Vec::new(),
+            older: OlderState::Complete,
+        };
+        assert_eq!(
+            activity::shown(&s, Some(&view), true).running[0].sites,
+            want,
+            "{name}"
+        );
     }
+}
+
+/// A request page's live line: its running step's line, else why it waits; an ended one has none.
+// decision: PHN-873
+#[test]
+fn a_request_s_live_line_is_its_running_step_s_else_why_it_waits() {
+    use ferb_mobile::request::RequestPage;
+    let row = |r: &Value| ferb_mobile::remote::TaskRow {
+        task_id: r["task_id"].as_str().unwrap().into(),
+        name: String::new(),
+        goal: String::new(),
+        status: String::new(),
+        created_at: None,
+        updated_at: None,
+        answer: String::new(),
+        steps_done: None,
+        steps_total: None,
+        sites: Vec::new(),
+        thing: None,
+        line: None,
+    };
+    let paused = json!({"task_id": "t", "paused": {"why": "Which size do you want?"},
+                        "trail": [{"id": "s1", "title": "Pick", "state": "asks"}]});
+    assert_eq!(
+        RequestPage::read(&paused, row(&paused))
+            .live_line()
+            .as_deref(),
+        Some("Which size do you want?")
+    );
+    let he_paused = json!({"task_id": "t", "paused": {"why": ""}});
+    let p = RequestPage::read(&he_paused, row(&he_paused));
+    assert_eq!((p.paused_why.as_deref(), p.live_line()), (Some(""), None));
+    let stopped = json!({"task_id": "t", "stopped": {"by": "you", "why": "Stopped by you."},
+                         "fix": {"kind": "retry", "label": "Try again"}});
+    let p = RequestPage::read(&stopped, row(&stopped));
+    assert_eq!(p.stopped.as_ref().unwrap().by, "you");
+    assert_eq!(p.fix.as_ref().unwrap().label, "Try again");
+    assert_eq!(p.live_line(), None);
 }

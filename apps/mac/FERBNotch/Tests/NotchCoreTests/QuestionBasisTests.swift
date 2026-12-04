@@ -32,10 +32,9 @@ final class QuestionBasisTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(DaemonApproval(older)).basis, "an empty line is no line")
     }
 
-    /// FERB_QUESTION_SHOTS=<folder>: the card drawn to PNGs there, to look at (not compared: the Mac has no pixel
-    /// goldens). `mac-question-link.png` is the card as it rests; `mac-question-link-hover.png` adds the popover's own
-    /// view where hovering the icon puts it (a popover is its own window, which an offscreen drawing can't hold, so
-    /// that picture is put together here).
+    /// FERB_QUESTION_SHOTS=<folder>: the card drawn to a PNG there, to look at (not compared: the Mac has no pixel
+    /// goldens). The line behind the icon now opens in place under the question (re.ask.checks, APP-1192): its
+    /// picture is QuestionShotsTests' re.ask.checks.
     func testDrawTheCardForLooking() throws {
         guard let folder = ProcessInfo.processInfo.environment["FERB_QUESTION_SHOTS"], !folder.isEmpty else {
             throw XCTSkip("FERB_QUESTION_SHOTS")
@@ -44,15 +43,6 @@ final class QuestionBasisTests: XCTestCase {
         let approval = try XCTUnwrap(DaemonApproval(Self.link))
         let card = ApprovalView(model: model, approval: approval).frame(width: ChatSide.width)
         try draw(card, size: CGSize(width: ChatSide.width + 40, height: 390), to: folder, "mac-question-link.png")
-        let basis = try XCTUnwrap(approval.basis)
-        let hover = ZStack(alignment: .topTrailing) {
-            card
-            QuestionBasisBubble(text: basis)
-                .background(Color(white: 0.17), in: RoundedRectangle(cornerRadius: 9))
-                .overlay(RoundedRectangle(cornerRadius: 9).stroke(.white.opacity(0.12)))
-                .offset(x: -6, y: 70)
-        }
-        try draw(hover, size: CGSize(width: ChatSide.width + 40, height: 390), to: folder, "mac-question-link-hover.png")
     }
 
     private func draw<V: View>(_ view: V, size: CGSize, to folder: String, _ name: String) throws {

@@ -225,15 +225,16 @@ public final class LoopbackReturn: @unchecked Sendable {
 
     // MARK: - The page
 
-    /// A small page in the look of FERB's site (its colors, type and logo), with nothing fetched: the listener is
-    /// closed by the time the browser could ask for anything.
+    /// A small page in FERB's look (setup.signin.tab), with nothing fetched: the listener is closed by the time the
+    /// browser could ask for anything. A heading per ending and its sentence, centred under FERB's mark, whose dot says
+    /// the ending as the notch's does (green signed in, amber still waiting); it follows the browser's dark mode.
     static func page(_ ending: Ending) -> String {
-        let text: String
+        let heading: String, text: String, dot: String
         switch ending {
-        case .signedIn: text = AccountWords.pageSignedIn
-        case .cancelled: text = AccountWords.pageCancelled
-        case .failed: text = AccountWords.pageFailed
-        case .unanswered: text = AccountWords.pageUnanswered
+        case .signedIn: (heading, text, dot) = ("You’re signed in", AccountWords.pageSignedIn, "#60DB89")
+        case .cancelled: (heading, text, dot) = ("Sign-in cancelled", AccountWords.pageCancelled, "#F4EFE7")
+        case .failed: (heading, text, dot) = ("Couldn’t sign you in", AccountWords.pageFailed, "#F4EFE7")
+        case .unanswered: (heading, text, dot) = ("Almost there", AccountWords.pageUnanswered, "#F5AE4B")
         }
         return """
         <!doctype html>
@@ -242,20 +243,24 @@ public final class LoopbackReturn: @unchecked Sendable {
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="robots" content="noindex">
-        <title>sign in · FERB</title>
+        <meta name="color-scheme" content="light dark">
+        <title>Sign in · FERB</title>
         <link rel="icon" href="data:,">
         <style>
         *{margin:0;padding:0;box-sizing:border-box}
-        body{background:#fafafa;color:#333;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-size:1rem;line-height:1.7;-webkit-font-smoothing:antialiased}
-        main{max-width:520px;margin:0 auto;padding:4rem 1.5rem}
-        svg{display:block;width:48px;height:48px;margin-bottom:1.5rem}
-        h1{font-size:1.75rem;font-weight:600;line-height:1.2;letter-spacing:-0.02em;color:#111;margin-bottom:1.25rem}
+        html,body{height:100%}
+        body{background:#fff;color:#000;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;display:flex;align-items:center;justify-content:center}
+        main{display:flex;flex-direction:column;align-items:center;text-align:center;padding:24px}
+        svg{display:block;width:48px;height:48px;margin-bottom:20px}
+        h1{font-size:24px;font-weight:600;line-height:1.2;letter-spacing:-0.01em;margin-bottom:12px}
+        p{font-size:13px;line-height:1.55;color:#666;max-width:340px}
+        @media (prefers-color-scheme: dark){body{background:#110F0D;color:#F4EFE7}p{color:#C1BDB7}}
         </style>
         </head>
         <body>
         <main>
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="16 16 96 96" role="img" aria-label="FERB"><rect x="16" y="16" width="96" height="96" rx="22" fill="#111"/><path d="M49.969 58.772L49.969 90L60.477 90L60.477 58.772L67.729 58.772L67.729 51.742L60.477 51.742L60.477 49.448Q60.477 47.08 61.402 46.081Q62.327 45.082 64.473 45.082Q66.471 45.082 68.321 45.304L68.321 37.46Q66.989 37.386 65.583 37.275Q64.177 37.164 62.771 37.164Q56.333 37.164 53.151 40.42Q49.969 43.676 49.969 48.782L49.969 51.742L43.679 51.742L43.679 58.772Z" fill="#fff"/><circle cx="82" cy="85" r="8" fill="#F5A524"/></svg>
-        <h1>sign in</h1>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="16 16 96 96" role="img" aria-label="FERB"><rect x="16" y="16" width="96" height="96" rx="22" fill="#111"/><path d="M49.969 58.772L49.969 90L60.477 90L60.477 58.772L67.729 58.772L67.729 51.742L60.477 51.742L60.477 49.448Q60.477 47.08 61.402 46.081Q62.327 45.082 64.473 45.082Q66.471 45.082 68.321 45.304L68.321 37.46Q66.989 37.386 65.583 37.275Q64.177 37.164 62.771 37.164Q56.333 37.164 53.151 40.42Q49.969 43.676 49.969 48.782L49.969 51.742L43.679 51.742L43.679 58.772Z" fill="#fff"/><circle cx="82" cy="85" r="8" fill="\(dot)"/></svg>
+        <h1>\(heading)</h1>
         <p>\(text)</p>
         </main>
         </body>

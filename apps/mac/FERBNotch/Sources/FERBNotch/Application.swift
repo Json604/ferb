@@ -202,6 +202,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             actions.notch = coordinator.model                 // the window's sidebar foot says what FERB is doing
             let store = FERBWindowStore(rpc: coordinator.model.rpc)
             SiteIcons.shared.loader = FERBWindowStore.siteIcon(coordinator.model.rpc)   // APP-1183: the sites' own icons
+            // a pasted link's page, read by the daemon through FERB's proxy (re.given.paste; e2's `link.read`)
+            let linkRPC = coordinator.model.rpc
+            GivenLinkPages.shared.reader = { url in try? await linkRPC.call("link.read", params: ["url": url]) }
             store.memoryReview = coordinator.model.memoryReview          // MEM-460: one review, chat and Memory page
             let settingsModels = SettingsModels(store: store, actions: actions)
             let window = FERBWindowController(store: store, actions: actions, settingsModels: settingsModels)
@@ -210,6 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             coordinator.onOpenSettings = { [window] in window.show(.settings) }
             coordinator.model.onOpenMemory = { [window] source in window.showMemory(importedFrom: source) }
             coordinator.model.onOpenPhone = { [window] in window.show(.phone) }
+            coordinator.model.onOpenWeek = { [window] in window.show(FERBSection.week) }
             // APP-1165: a fix's buttons open Settings at a tab, and sign in or take a key as Settings → AI does
             coordinator.model.fixActions.wire(window: window, setup: appSetup.isPackaged ? appSetup.model : nil)
             ferbWindow = window

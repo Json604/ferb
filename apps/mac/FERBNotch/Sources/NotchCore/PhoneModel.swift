@@ -288,7 +288,7 @@ public struct LinkStatus: Equatable {
         case .shared(false): return PhoneWords.statusNoRelayYet
         case .own: return alwaysUseRelay ? PhoneWords.statusOwnAlways : PhoneWords.statusOwn
         case .ownDown(let why): return PhoneWords.statusOwnDown + (why.map { " " + $0 } ?? "")
-        case .ownFallback(let why): return PhoneWords.statusOwnFallback + (why.map { " " + $0 } ?? "")
+        case .ownFallback(let why): return PhoneWords.statusOwnFallback + (why.map { ". " + $0 } ?? "")
         }
     }
 }
@@ -841,9 +841,13 @@ public enum PhoneWords {
     public static let aRemovedPhone = "A removed phone"
     public static let noPhones = "No phones yet. Pair one above to use FERB from your phone."
     public static func pairedOn(_ date: Date) -> String { "Paired " + date.formatted(date: .abbreviated, time: .omitted) }
-    public static func lastSeen(_ date: Date) -> String { "last used " + date.formatted(.relative(presentation: .named)) }
+    public static func lastSeen(_ date: Date) -> String { "last used " + ago(date) }
+    /// "5 min ago", "2 hr ago", "yesterday": short units without their dots (settings.phone).
+    public static func ago(_ date: Date) -> String {
+        date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)).replacingOccurrences(of: ".", with: "")
+    }
     public static func unused(_ days: Int) -> String {
-        "Not used for \(days) days. It stays paired; remove it if you don't use it anymore."
+        "Not used for \(days) days. It stays paired; remove it if you don’t use it."
     }
     public static func full(_ max: Int) -> String { "FERB keeps up to \(max) phones. Remove one to pair another." }
 
@@ -871,7 +875,10 @@ public enum PhoneWords {
     public static let removeMessage = "It's disconnected right away and can't reach FERB again. You can pair it again later as a new phone."
     // decision: APP-1142
     public static let stopRelayTitle = "Stop using your relay?"
-    public static let stopRelayMessage = "Your phones move to the public relay. FERB doesn't keep the relay's link, so to use it again you'll need the link from your server."
+    /// The settings lab's words (settings.phone: Stop using relay asks), then APP-1142's fact that the link is not kept.
+    public static let stopRelayMessage = "Phones connect directly, on any Wi-Fi or mobile data, or through the free public "
+        + "relay, which carries messages, questions and Stop. Pictures, files and the live view wait for a direct connection. "
+        + "FERB doesn’t keep your relay’s link, so to use it again you’ll need the link from your server."
     public static let stopRelayConfirm = "Stop Using It"
 
     // pairing
@@ -950,8 +957,8 @@ public enum PhoneWords {
     public static let statusOwn = "Phones connect directly when they can, and through your relay otherwise."
     public static let statusOwnAlways = "Phones always connect through your relay."
     public static let statusOwnDown = "Your relay is set but not connected yet."
-    public static let statusOwnFallback = "Your relay can't be reached right now, so phones use the free shared relay until " +
-        "it's back: messages, questions and Stop only."
+    /// settings.phone (Relay: can’t be reached): one line; what the shared relay carries is on its own row.
+    public static let statusOwnFallback = "Can’t be reached, so phones use the shared relay until it’s back"
     public static func savedRelay(_ address: String) -> String { "Your relay: \(address)" }
     public static let pasteIntro = "Paste the line your relay's setup printed. It starts with ferbrelay://."
     public static let relayLinkField = "ferbrelay://…"

@@ -253,8 +253,6 @@ public enum MenuAction: String, Equatable {
     case openFERB, openWindow, pause, resume, liftStop, restart, settings, setUp, quit, installUpdate
     /// Insomnia mode (APP-980): the warning, or the owner's own end.
     case keepWorking, endKeepWorking
-    /// APP-1165: the fix beside the root helper's problem (Open Login Items…).
-    case helperFix
 }
 
 public enum MenuEntry: Equatable {
@@ -274,7 +272,7 @@ public enum StatusMenu {
     public static func entries(state: MenuBarState, paused: Bool, stopped: Bool, appName: String, canSetUp: Bool,
                                hasWindow: Bool, updateOffer: String? = nil, updateAsks: Bool = false,
                                keepingAwake: Bool? = nil, helperProblem: String? = nil,
-                               helperFix: Fix? = nil, done: String? = nil, problem: String? = nil) -> [MenuEntry] {
+                               done: String? = nil, problem: String? = nil) -> [MenuEntry] {
         // the items as notch.menubar.menu draws them (APP-1192): the state line, then Open, the state's own item, the
         // pause and keep-awake items only when neither paused nor stopped, Settings; a failed pause, resume or lift
         // said under the state line
@@ -296,12 +294,8 @@ public enum StatusMenu {
             if let keepingAwake, !stopped, !paused || keepingAwake {   // APP-980: the warning first; on, the owner's end
                 entries.append(keepingAwake ? .item(InsomniaWords.menuEnd, .endKeepWorking, key: "")
                                             : .item(InsomniaWords.menuStart, .keepWorking, key: ""))
-                if let helperProblem {                   // the root helper's problem, one line, and its fix (APP-1165)
-                    entries.append(.status(helperProblem))
-                    if let helperFix, !helperFix.buttons(resends: false).isEmpty {
-                        entries.append(.item(helperFix.label, .helperFix, key: ""))
-                    }
-                }
+                // the root helper's problem, one quiet line under it and nothing to press (setup.menubar.menu)
+                if let helperProblem { entries.append(.status(helperProblem)) }
             }
         }
         entries.append(.item("Settings…", .settings, key: ","))

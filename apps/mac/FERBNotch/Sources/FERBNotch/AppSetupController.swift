@@ -399,12 +399,11 @@ final class AppSetupController: NSObject {
     }
 
     private func confirmReplacing(_ current: String) -> Bool {
-        let alert = NSAlert()
-        alert.messageText = "Set up FERB from this app?"
-        alert.informativeText = "FERB's background service currently runs \(current). Setting up from this app " +
-            "runs it from \(bundle.path) instead. Your data in ~/.ferb stays."
-        alert.addButton(withTitle: "Set Up From This App")
-        alert.addButton(withTitle: "Not Now")
-        return AppWindowPresentation.runModal(alert) == .alertFirstButtonReturn     // on this Space (APP-796)
+        // FERB's alert (setup.alerts), on this Space (APP-796): Not Now, and the primary on the right
+        FerbAlert.show("Set up FERB from this app?",
+                       message: "FERB’s background service currently runs \(current). Setting up from this app " +
+                           "runs it from \(bundle.path) instead. Your data in ~/.ferb stays.",
+                       buttons: [.init(title: "Not Now", rank: .regular), .init(title: "Set Up From This App", rank: .primary)],
+                       width: 340) == 1
     }
 }

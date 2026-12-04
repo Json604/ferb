@@ -49,6 +49,10 @@ struct ChatInput: NSViewRepresentable {
         view.pasteFiles = { [weak model] urls in model?.dropFiles(urls) ?? false }
         view.pasteImage = { [weak model] png in model?.pasteImage(png) ?? false }
         view.holdPaste = { [weak model] text, location in model?.holdPaste(text, at: location) }
+        // A paste that is one web address lands as words, then lifts into the row as the link; Command-Z straight
+        // after puts the words back (re.given.paste)
+        view.liftLink = { [weak model] text, range in model?.liftLink(text, at: range) }
+        view.unliftLink = { [weak model] in model?.unliftLink() ?? false }
         view.setAccessibilityLabel("Your message")
     }
 
@@ -63,7 +67,8 @@ struct ChatInput: NSViewRepresentable {
             context.coordinator.focusRequest = model.focusRequest
             // The question field the owner chose to answer keeps focus over the composer, as an open pasted text's
             // editor does (APP-1144).
-            if model.bodyVisible, model.canCompose, model.questionFocus == nil, model.shownPaste == nil {
+            if model.bodyVisible, model.canCompose, model.questionFocus == nil,
+               model.shownPaste.map(model.heldLinks.contains) ?? true {
                 // APP-784: a window opened just now (the sticky window's first open by shortcut) isn't key yet, or
                 // the field isn't in it yet: the request waits for that window to become key instead of being lost
                 view.focusWhenKey()
@@ -106,6 +111,7 @@ struct ChatInput: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard let view = notification.object as? NSTextView else { return }
             let before = model.session.draft
+            model.liftedLink = nil                  // Command-Z after typing is the field's own undo
             model.session.draft = view.string
             model.ownerTyped(from: before)
             model.onInteraction?()
@@ -184,6 +190,9 @@ final class ChatTextView: KeyFocusTextView, HandlesOwnReturn {
             paste(nil)
             return true
         }
+        if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "z", isEditable, unliftLink?() == true {
+            return true
+        }
         return super.performKeyEquivalent(with: event)
     }
     /// Files copied in Finder: attached as dropped files (false: FERB can't take files now, and the text pastes).
@@ -192,6 +201,9 @@ final class ChatTextView: KeyFocusTextView, HandlesOwnReturn {
     var pasteImage: ((Data) -> Bool)?
     /// A long text (LongPaste) held as a chip at this place of the field instead of filling it.
     var holdPaste: ((String, Int) -> Void)?
+    /// A paste that is one web address, put in the field at this range: it lifts into the row as the link.
+    var liftLink: ((String, NSRange) -> Void)?
+    var unliftLink: (() -> Bool)?
     override func paste(_ sender: Any?) {
         guard isEditable else { return }
         // Files win over the names Finder puts beside them; a picture with no file is attached (APP-933).
@@ -219,6 +231,9 @@ final class ChatTextView: KeyFocusTextView, HandlesOwnReturn {
         isPasting = true
         defer { isPasting = false }
         insertText(text, replacementRange: selection)
+        if GivenLink.address(text) != nil, let liftLink {
+            liftLink(text, NSRange(location: selection.location, length: (text as NSString).length))
+        }
     }
     // A file drag over the composer attaches like a drop anywhere on FERB (FileDropSession), never as path text;
     // dragged text still goes into the field as AppKit inserts it.
