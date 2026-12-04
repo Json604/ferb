@@ -167,7 +167,7 @@ struct CursorLayerView: View {
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .animation(controller.reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 1.0),
+        .animation(controller.reduceMotion ? nil : Motion.move,
                    value: controller.pointers.mapValues { $0.target.x + $0.target.y * 10_000 })
         .animation(.easeOut(duration: controller.reduceMotion ? 0.15 : 0.3), value: controller.pointers.count)
     }

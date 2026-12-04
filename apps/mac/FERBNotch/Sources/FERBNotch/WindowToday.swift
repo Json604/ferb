@@ -532,7 +532,8 @@ struct TodayQuestion: View {
             let label = approval.optionLabel(index)
             let key = QuestionDock.key(approval, index: index)
             if sending && pressed == index {
-                ActionButton(label, phase: .working("Sending your answer"), rank: index == 0 ? .primary : .regular)
+                // the answer's own working words ("Paying", e2 `progress_labels`, QU-G1), else its words with the spinner (WN-G13)
+                ActionButton(label, phase: .working(approval.progressLabel(index) ?? label), rank: index == 0 ? .primary : .regular)
             } else {
                 Button { choose(index) } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {

@@ -257,7 +257,8 @@ final class FERBWindowStore: ObservableObject {
     // MARK: Memory
 
     func loadMemory() async {
-        var params: [String: Any] = ["status": "active"]
+        // `said`: the message each memory was kept from and the last request that had it in hand (WN-G26, WN-G27; e1 §8)
+        var params: [String: Any] = ["status": "active", "said": true]
         if let memoryFilter { params["imported_from"] = memoryFilter }
         if let reply = await ask("memory.list", params) {
             activeMemory = (reply["items"] as? [[String: Any]] ?? []).compactMap(MemoryRow.init)

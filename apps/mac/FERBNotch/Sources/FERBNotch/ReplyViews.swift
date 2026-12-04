@@ -54,7 +54,7 @@ struct QuotableBubble: ViewModifier {
             .padding(side.gutter, Self.gutter)
             .overlay {
                 HoverArea(pointing: false, label: "reply") { inside in
-                    withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0)) { hovering = inside }
+                    withAnimation(reduceMotion ? nil : Motion.move) { hovering = inside }
                 }
             }
             .overlay(alignment: side.corner) {
@@ -67,7 +67,7 @@ struct QuotableBubble: ViewModifier {
             .background(SwipeMonitor(active: hovering, reach: Self.reach, pulled: { distance in
                 pull = distance
             }, released: { crossed in
-                withAnimation(reduceMotion ? nil : .spring(duration: 0.35, bounce: 0)) { pull = 0 }
+                withAnimation(reduceMotion ? nil : Motion.move) { pull = 0 }
                 if crossed { model.reply(to: quote) }
             }))
             .accessibilityAction(named: "Reply") { model.reply(to: quote) }

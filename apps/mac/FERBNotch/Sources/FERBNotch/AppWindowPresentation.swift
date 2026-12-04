@@ -486,10 +486,8 @@ extension AppWindowPresentation {
         // Alerts
         .init(name: "Quit and Install? (update)", mechanism: .opening, file: "UpdateCoordinator.swift", code: "NSAlert()"),
         .init(name: "FERB's own alerts (setup.alerts): Set Up From This App?, a file FERB couldn't open, the service "
-                  + "isn't installed", mechanism: .opening, file: "FerbAlert.swift",
+                  + "isn't installed, Keep your Mac working while you're away? (APP-980)", mechanism: .opening, file: "FerbAlert.swift",
               code: "FerbAlertPanel: NSPanel"),
-        .init(name: "Keep your Mac working while you're away? (insomnia mode's warning, APP-980)", mechanism: .opening,
-              file: "InsomniaDialog.swift", code: "NSAlert()"),
         // File pickers
         .init(name: "The chat's file picker (notch and sticky window)", mechanism: .opening, file: "NotchModel.swift",
               code: "NSOpenPanel()"),
@@ -498,6 +496,10 @@ extension AppWindowPresentation {
               code: "NSOpenPanel()"),
         .init(name: "Settings → About → Advanced → Export a diagnostic file → Export…", mechanism: .opening,
               file: "SettingsAbout.swift", code: "NSSavePanel()"),
+        .init(name: "A long answer's Save as a file (its reader and its slip)", mechanism: .opening,
+              file: "LongAnswer.swift", code: "NSSavePanel()"),
+        .init(name: "A picture's Save (a picture FERB gave back)", mechanism: .opening,
+              file: "ResultThingsFiles.swift", code: "NSSavePanel()"),
         // Quick Look and the update window
         .init(name: "Quick Look of an artifact", mechanism: .opening, file: "PanelCoordinator.swift",
               code: "QLPreviewPanel.shared()"),
@@ -544,8 +546,7 @@ extension AppWindowPresentation {
               code: ".popover("),
         .init(name: "An enlarged picture: a payment page or a task's live preview (APP-889, APP-890)",
               mechanism: .withParent, file: "VisualComponents.swift", code: ".popover("),
-        .init(name: "A question card's info icon: code's line on whose value it is (T-1346)", mechanism: .withParent,
-              file: "ApprovalView.swift", code: ".popover("),
+        // (A question's basis shows in place on hover or click since QU-G29: its info popover is gone.)
     ]
     // What counts as a presenter in the sources is listed by the build's scan (Tools/SettingsKeyScan, SourcePresenters).
 }

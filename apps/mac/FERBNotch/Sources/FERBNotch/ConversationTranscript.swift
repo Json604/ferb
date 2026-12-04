@@ -105,7 +105,7 @@ struct TranscriptFootControl: View {
                 }
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: jump)
+        .animation(reduceMotion ? nil : Motion.quick, value: jump)
     }
 }
 
