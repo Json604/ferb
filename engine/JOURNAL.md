@@ -20944,6 +20944,10 @@ booking). Run and green on this branch: ferb-core `bus`, ferb-orchestrator `wait
 `control_scenarios`, `chat_entries`, `carry_on`; ferbd `every_method_answers`, `every_tool_through_the_program`,
 `chat_replay`; `./gate.sh lint` and `./gate.sh portable`.
 
+**Lint.** `./gate.sh lint` failed on `rust` before this entry on two lines, both fixed here as clippy suggests:
+ferb-supervisor `flow/control.rs:609`, a needless borrow of this agent's own from 6f4820a6 (journal 370), and ferbd
+`areas_c/links.rs:56`, a needless `.into_iter()` from 91e9859a (the pasted link's page).
+
 **Unverified.** The whole workspace test gate was not run by this agent. Nothing here was run in FERB.app
 or on a phone: a card's Undo pressed in the app, the event reaching a second device, and a real Bin move (the tests'
 Bin is a folder; the composed daemon's `file_undo` with the real protection lists and `NSFileManager`'s Bin is

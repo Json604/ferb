@@ -53,7 +53,7 @@ pub fn token_shaped(url: &reqwest::Url) -> bool {
         .path()
         .split('/')
         .chain(query.split(['&', '=', ';']))
-        .chain(url.fragment().into_iter());
+        .chain(url.fragment());
     for piece in pieces {
         // a run of letters and digits with no break
         if piece

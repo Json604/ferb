@@ -43,7 +43,10 @@ pub enum What {
     Made(String),
 }
 
-const KINDS: [(&str, fn(String) -> What); 5] = [
+/// Makes a [`What`] from the rest of an id.
+type Make = fn(String) -> What;
+
+const KINDS: [(&str, Make); 5] = [
     ("u-timer-", What::Timer),
     ("u-schedule-", What::Schedule),
     ("u-memory-", What::Memory),

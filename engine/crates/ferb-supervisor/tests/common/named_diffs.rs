@@ -1199,15 +1199,10 @@ fn app_1192_walk(name: &str, v: &mut Value) {
     match v {
         Value::Object(m) => {
             let is = |k: &str, want: &str| m.get(k).and_then(Value::as_str) == Some(want);
-            if let Some((_, _, _, _, undo)) = APP_1192_UNDOS
+            let undo = APP_1192_UNDOS
                 .iter()
                 .find(|(n, ty, key, id, _)| *n == name && is("type", ty) && is(key, id))
-            {
-                m.insert(
-                    "undo".into(),
-                    serde_json::json!({"id": undo, "state": "can"}),
-                );
-            }
+                .map(|(_, _, _, _, undo)| *undo);
             if is("type", "note") && m.contains_key("item_id") {
                 let text = s(m.get("text").unwrap_or(&Value::Null));
                 if let Some((_, _, kept)) = APP_1192_NOTES
@@ -1225,6 +1220,12 @@ fn app_1192_walk(name: &str, v: &mut Value) {
                     m.insert("kind".into(), Value::String((*kind).into()));
                     m.insert("size".into(), Value::from(*size));
                 }
+            }
+            if let Some(undo) = undo {
+                m.insert(
+                    "undo".into(),
+                    serde_json::json!({"id": undo, "state": "can"}),
+                );
             }
             for x in m.values_mut() {
                 app_1192_walk(name, x);
