@@ -255,8 +255,14 @@ final class NotchChatShotsTests: XCTestCase {
         reconnecting.daemonLink.failed(unreachable: false)
         try open(reconnecting, "re.notch.trouble--reconnecting")
 
+        // a message sent while FERB is away waits, dim, with "Sends when FERB is back" under it
+        var waiting = morning
+        let held = UUID()
+        waiting.begin(id: held, request: "And remind me to call Maya at 5.", sources: [], date: Date())
         let offline = model("trouble-offline")
-        offline.savedConversation = morning
+        offline.savedConversation = waiting
+        offline.sendingTurns = [held]
+        offline.waitingTurns = [held]
         offline.watchesConnection = true
         offline.daemonLink.succeeded()
         offline.daemonLink.failed(unreachable: true)

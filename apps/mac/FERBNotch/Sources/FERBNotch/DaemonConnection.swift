@@ -400,7 +400,16 @@ extension NotchModel {
                     } catch {
                         // The link dropped before FERB answered at all: the message may or may not have reached it.
                         // Sent once more with the same ids, it never starts a second turn (a `repeat` ack says so).
-                        guard resendable, !heard, !resent, Self.linkFailed(error), !Task.isCancelled else { throw error }
+                        guard resendable, !heard, Self.linkFailed(error), !Task.isCancelled else { throw error }
+                        if resent {
+                            // still down: the message waits for FERB and goes again, with the same ids, once it is
+                            // back (re.notch.trouble, "Offline, a message waits"); a model that never connects fails
+                            guard self.watchesConnection else { throw error }
+                            self.waitingTurns.insert(localID)
+                            await self.untilFERBIsBack()
+                            self.waitingTurns.remove(localID)
+                            guard !Task.isCancelled else { return }
+                        }
                         resent = true
                     }
                 }
@@ -1470,5 +1479,16 @@ extension NotchModel {
         guard now != memoryImport else { return }
         memoryImport = now
         onBackgroundChange?(true)
+    }
+}
+
+@MainActor
+extension NotchModel {
+    /// Returns once FERB answers again (the link's state, as the chat's grey line reads it), or when the send is
+    /// cancelled.
+    func untilFERBIsBack() async {
+        while daemonLink.state != .connected, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(500))
+        }
     }
 }

@@ -411,6 +411,9 @@ final class NotchModel: ObservableObject {
     @Published var sendingTurns: Set<UUID> = []
     /// His messages that couldn't be sent, with why: one red line under the message, with Try again.
     @Published var unsentTurns: [UUID: String] = [:]
+    /// His messages held while FERB isn't answering: they go, with the same ids, once it is back (re.notch.trouble,
+    /// "Offline, a message waits"): dim, with "Sends when FERB is back" under them, nothing red.
+    @Published var waitingTurns: Set<UUID> = []
     /// Why a file in the composer can't go (FERB's `files.check`): it says so on itself and stays behind (re.given.many).
     @Published var fileProblems: [URL: String] = [:]
     /// A drag FERB can take is under way somewhere on the Mac: the closed notch grows a place to drop it (re.given.drop).

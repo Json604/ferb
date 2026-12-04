@@ -539,6 +539,12 @@ private struct RequestView: View {
             // on its way: there at once, a little dim, until FERB has it (re.given.sent "Still sending")
             .opacity(model.sendingTurns.contains(turn.id) ? 0.6 : 1)
             .animation(Motion.quick, value: model.sendingTurns.contains(turn.id))
+            // held while FERB isn't answering: it goes once FERB is back (re.notch.trouble, "Offline, a message waits")
+            if model.waitingTurns.contains(turn.id) {
+                Text("Sends when FERB is back").ink(.caption, .faint)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .transition(.arrive)
+            }
             // couldn't be sent: why, under it, with Try again (re.given.sent "Couldn’t send")
             if let why = model.unsentTurns[turn.id] {
                 HStack(spacing: Space.s) {
