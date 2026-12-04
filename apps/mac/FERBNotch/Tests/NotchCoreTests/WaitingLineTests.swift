@@ -119,6 +119,23 @@ final class WaitingLineTests: XCTestCase {
         XCTAssertNil(LiveLineView.wordChange(planning: false, reduceMotion: false), "a connection line as before")
     }
 
+    /// Owner 2026-12-04: "lets remove teh spinner fromt this moving color log words - no spinner there": a live line
+    /// with work under way is its swept words alone, as wide as the same words on a plain connection line.
+    // decision: APP-1186
+    func testTheLiveLineHasNoSpinnerAfterItsWords() {
+        func width(_ progress: LiveProgress) -> CGFloat {
+            let host = NSHostingView(rootView: LiveLineView(progress: progress).environment(\.colorScheme, .dark))
+            host.frame = CGRect(origin: .zero, size: host.fittingSize)
+            host.layoutSubtreeIfNeeded()
+            return host.fittingSize.width
+        }
+        let plain = width(LiveProgress(text: "Reading", startedAt: Date()))
+        for (planning, task) in [(true, false), (false, true)] {
+            let live = width(LiveProgress(text: "Reading", startedAt: Date(), planning: planning, task: task))
+            XCTAssertLessThan(abs(live - plain), 1, "the words alone, nothing after them")
+        }
+    }
+
     /// The open notch's chat in each state of a turn, for the owner's review: sent, a waiting line arriving (the dots
     /// alone), a lookup, the reply writing, and a hand-off's planning line.
     // decision: APP-1156

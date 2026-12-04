@@ -727,8 +727,7 @@ struct LiveLineView: View {
                     .id(progress.text)
                     .transition(change == nil ? .identity : .opacity)
             }
-            // the kit's live line: the spinner after the words while the work is at it (APP-718)
-            if progress.planning || progress.task { Spinner(size: 9, color: Tone.textDim) }
+            // the sweep alone shows the work is at it: no spinner after the words (the owner, 2026-12-04, APP-1186)
         }
         .animation(change, value: progress.text)
         .accessibilityElement(children: .ignore)

@@ -462,7 +462,10 @@ impl Icons {
 
     /// A test daemon's: no site is reached (every fetch is "offline", nothing kept).
     pub fn offline() -> Icons {
-        Icons::new(Arc::new(NoNetwork), Arc::new(|_: &[u8]| None))
+        crate::off::off(
+            "sites.icons_offline",
+            Icons::new(Arc::new(NoNetwork), Arc::new(|_: &[u8]| None)),
+        )
     }
 
     /// The real fetch: reqwest, and ImageIO's drawing on the Mac.

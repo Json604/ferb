@@ -5338,3 +5338,13 @@ words = "remove this green tick from phone and mac app both. i dont want it anyw
 words_source = "Owner 2026-12-04 with a picture of a finished request card's head, its title with a green tick at the right."
 rule = "For APP-1161. A finished request shows no green tick: not at its card's head in the chat, not on its row in Tasks, on the Mac and both phones. Its head is its title alone; a failed, paused or waiting request keeps its words."
 paths = ["apps/mac/FERBNotch/Sources/FERBNotch/NotchKit.swift", "apps/mac/FERBNotch/Sources/FERBNotch/TaskList.swift"]
+
+[APP-1186]
+title = "No spinner after a live line's moving words"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "lets remove teh spinner fromt this moving color log words - no spinner there. [asked: live line only, or also the Draft line?] live line only."
+words_source = "Owner 2026-12-04 with a picture of a request card whose live line read Reading with a spinner after it; then answered which lines."
+rule = "Refines APP-718 and APP-1161. A request's live line (planning or a task's step, its words swept by the shimmer) has no spinner after its words, on the card and under a reply. The Draft line keeps its spinner; card rows, answer buttons and loops keep theirs."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift::LiveLineView"]
