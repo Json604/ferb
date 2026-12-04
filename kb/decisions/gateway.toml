@@ -1728,3 +1728,14 @@ why = "The redesign draws the hint under a typed question, one box per digit of 
 rejected = ["A code's length from the page's own maxlength or its split boxes on login_code: only the extension sees them, at fill time, after the question; it needs an extension protocol change.", "A refused code kept on the open question (an approval.updated event): FERB's question is answered before the fill, so the refusal is known only at the next ask.", "A code's expiry: FERB has no such fact (only words on a page)."]
 paths = ["engine/crates/ferb-gateway/src/gateway.rs", "engine/crates/ferb-gateway/src/gateway/hidden.rs", "engine/crates/ferb-gateway/src/questions.rs", "engine/crates/ferb-browser/src/driver.rs", "engine/crates/ferbd/src/compose/tools/browser.rs", "engine/crates/ferb-policy/src/check_facts.rs", "engine/fixtures/catalog/tool_changes.json"]
 evidence = "ferb-gateway scenarios.rs a_question_says_its_hint_how_long_a_code_is_and_that_the_page_refused_the_last_one; catalog.rs names the owner.ask change row (207 bytes more in a listing). Not verified: the box count through a real browser.secret call; nothing live."
+
+[GATE-643]
+title = "screen.use: a call whose input goes to the screen in front says so while it runs and when it ends"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192 (QU-G25). A call that has the foreground need (floor:foreground: a fact of the tool, its arguments and the app) publishes screen.use {task_id, active: true, app, tool, why} when its tool starts, after its question was answered Yes or covered, and {task_id, active: false} when the run ends, a cancel or an error too. A bus topic that is never dropped; not a plan's to wait on. Display only: no question, grant or stop reads it, and a No or a refusal tells nothing."
+why = "The redesign shows that FERB is using the screen in the question's place; the gateway is the one place every screen input passes after its Yes."
+rejected = ["A state that lasts from the Yes to the task's end: FERB does not hold the screen between calls, so the band would say what is not true.", "The lab's line that moving the pointer takes the screen back: true only of the until-back answer (GATE-615); the event carries no such promise.", "A field on chat.status: a use is one call long."]
+paths = ["engine/crates/ferb-gateway/src/gateway.rs", "engine/crates/ferb-core/src/bus.rs", "engine/crates/ferb-orchestrator/src/waits.rs"]
+evidence = "ferb-gateway scenarios.rs a_call_on_the_screen_in_front_says_so_while_it_runs_and_when_it_lets_go (the recorded foreground scenario); ferb-core tests/bus.rs. Not verified: FERB.app drawing it; a real foreground input; nothing live."
