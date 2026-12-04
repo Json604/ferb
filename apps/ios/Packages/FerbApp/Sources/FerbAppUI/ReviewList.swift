@@ -18,7 +18,7 @@ struct ReviewList: View {
         let busy = busySet.contains("review")
         let r = model.review
         VStack(alignment: .leading, spacing: 14) {
-            if !r.parts.isEmpty {
+            if !r.parts.isEmpty && !ink.onFerb {
                 if showHint, let h = r.hint { Text(h).phone(.note, ink.secondary).fixedSize(horizontal: false, vertical: true) }
                 ReviewFlow(spacing: 6) {
                     if let label = r.approveLabel {
@@ -32,6 +32,24 @@ struct ReviewList: View {
                 }
             }
             ForEach(r.parts) { p in part(p, busy) }
+            // in the question card the answers are at the foot, as the question's own Yes and No (phonechat.question.more,
+            // Review list; re.phone.notices, A few to keep): Approve all in white filling the row, Decline all beside it
+            if !r.parts.isEmpty && ink.onFerb {
+                HStack(spacing: 8) {
+                    if let label = r.approveLabel {
+                        PhonePill(label, look: .white, phase: busy ? .working(L.s("question_sending")) : .idle, height: 44,
+                                  action: { model.answerMemoryReviewAll(approve: true) })
+                            .accessibilityIdentifier("review:approve")
+                    }
+                    if let label = r.declineLabel, !busy {
+                        PhonePill(label, look: .onColour, height: 44, action: { model.answerMemoryReviewAll(approve: false) })
+                            .fixedSize()
+                            .accessibilityIdentifier("review:decline")
+                    }
+                }
+                .padding(.top, 2)
+                .animation(KitMotion.move, value: busy)
+            }
         }
         .padding(.top, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -57,12 +75,21 @@ struct ReviewList: View {
     private func item(_ item: ReviewLayout.Item, _ busy: Bool) -> some View {
         let ticked = model.review.isTicked(item.id)
         return HStack(alignment: .top, spacing: 10) {
-            ZStack {
-                Circle().fill(ticked ? ink.primary : Color.clear)
-                Circle().strokeBorder(ticked ? ink.primary : ink.secondary, lineWidth: 1.5)
-                if ticked { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(ink.card) }
+            if ink.onFerb {
+                // in the question: an amber ring and tick when ticked, a white ring when not (QReview)
+                ZStack {
+                    Circle().strokeBorder(ticked ? CardTint.asking.phoneAccent : .white.opacity(0.45), lineWidth: 1.5)
+                    if ticked { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(CardTint.asking.phoneAccent) }
+                }
+                .frame(width: 22, height: 22)
+            } else {
+                ZStack {
+                    Circle().fill(ticked ? ink.primary : Color.clear)
+                    Circle().strokeBorder(ticked ? ink.primary : ink.secondary, lineWidth: 1.5)
+                    if ticked { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(ink.card) }
+                }
+                .frame(width: 20, height: 20).padding(.top, 1)
             }
-            .frame(width: 20, height: 20).padding(.top, 1)
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.text).phone(.note, ticked ? ink.primary : ink.secondary).fixedSize(horizontal: false, vertical: true)
                 if let n = item.note { Text(n).phone(.caption, ink.secondary).fixedSize(horizontal: false, vertical: true) }
@@ -71,8 +98,9 @@ struct ReviewList: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ticked ? ink.fill : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(ticked ? Color.clear : ink.line, lineWidth: 1))
+        .background(ink.onFerb ? Color.white.opacity(ticked ? 0.1 : 0.04) : ticked ? ink.fill : Color.clear,
+                    in: RoundedRectangle(cornerRadius: ink.onFerb ? PhoneRadius.chip : 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(ticked || ink.onFerb ? Color.clear : ink.line, lineWidth: 1))
         .contentShape(RoundedRectangle(cornerRadius: 12))
         .pressable(busy ? nil : { model.review.toggle(item.id) })
         .accessibilityElement(children: .combine)

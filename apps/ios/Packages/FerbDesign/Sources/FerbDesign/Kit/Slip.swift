@@ -510,16 +510,13 @@ public struct SlipSites: View {
     var onOpen: ((String) -> Void)?
     var onAll: (() -> Void)?
     public init(sites: [String], onOpen: ((String) -> Void)? = nil, onAll: (() -> Void)? = nil) { self.sites = sites; self.onOpen = onOpen; self.onAll = onAll }
+    @Environment(\.ferbSurface) private var surface
     public var body: some View {
         if let first = sites.first {
+            // the redesign's slip foot (re.phone.request): the sites' icons, up to four, then the one site or "N sites"
             HStack(spacing: 8) {
-                Image(systemName: "globe").font(.system(size: 13, weight: .medium)).foregroundStyle(PhoneTone.onFerbDim)
-                Text(first).phone(.caption, PhoneTone.onFerbDim).lineLimit(1)
-                if sites.count > 1 {
-                    Text("+\(sites.count - 1)").phone(.caption, .white).monospacedDigit()
-                        .padding(.horizontal, 7).frame(minHeight: 22)
-                        .background(PhoneTone.ferbFill, in: PhoneRadius.shape(6))
-                }
+                SiteIcons(sites, size: 18, ring: surface)
+                Text(sites.count == 1 ? first : "\(sites.count) sites").phone(.caption, PhoneTone.onFerbDim).lineLimit(1)
             }
             .frame(minHeight: 32)
             .contentShape(Rectangle())

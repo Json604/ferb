@@ -137,7 +137,13 @@ public struct HomeRow: Equatable, Sendable {
     public var kind: MarkKind
     public var title: String
     public var detail: String
-    public init(kind: MarkKind, title: String, detail: String) { self.kind = kind; self.title = title; self.detail = detail }
+    /// What came back, as the thing it is (re.phone.home's Came back, PH-G1): its face; nil draws the state disc.
+    public var thing: ThingFace?
+    /// Its one verb (Directions, Open…): waiting on the Mac's verbs (e3 contract §2, e1).
+    public var verb: String?
+    public init(kind: MarkKind, title: String, detail: String, thing: ThingFace? = nil, verb: String? = nil) {
+        self.kind = kind; self.title = title; self.detail = detail; self.thing = thing; self.verb = verb
+    }
 }
 
 /// The shelves' names (the lab's words; the app passes its catalog's).
@@ -323,7 +329,19 @@ public struct HomePage: View {
 
     /// Kit+Phone.swift `AwayRow`: its state disc, what it is, and a line in the state's colour (two lines before it is
     /// cut). A row that asks or failed opens where it is; a done row is only told.
-    private func awayRow(_ r: HomeRow) -> some View {
+    @ViewBuilder private func awayRow(_ r: HomeRow) -> some View {
+        if let face = r.thing, r.kind == .done {
+            // a finished one is the thing it made, with its one verb (re.phone.home, Came back: ThingRow)
+            ThingRow(face: face, title: r.title, detail: r.detail, verb: r.verb)
+                .contentShape(Rectangle())
+                .environment(\.onFerb, true)
+                .accessibilityElement(children: .combine)
+        } else {
+            stateRow(r)
+        }
+    }
+
+    private func stateRow(_ r: HomeRow) -> some View {
         HStack(alignment: .center, spacing: 14) {
             Mark(kind: r.kind)
             VStack(alignment: .leading, spacing: 2) {
@@ -972,37 +990,62 @@ public struct PairWords: Sendable {
 /// The six digits both screens show (the redesign's phone.codes): the link picture stays at the top with its light
 /// travelling while it waits; the card says "Now say yes on your Mac" with the amber lamp, the code in its boxes,
 /// "Waiting for your Mac" with the spinner after it, and Cancel, which becomes its own progress while the Mac is told.
+/// When the Mac says yes the way fills, the Mac's disc turns white with a green tick and the card says "Paired"; when
+/// it says no, the card says so in red with Pair again.
 public struct CodesPage: View {
+    public enum Stage: Sendable { case waiting, matched, refused }
     var code: String
     var insets: PhoneInsets
     var onCancel: (() -> Void)?
     var cancelling: Bool
+    var stage: Stage
+    var onPairAgain: (() -> Void)?
 
-    public init(code: String = LabSample.code, insets: PhoneInsets = .lab, onCancel: (() -> Void)? = nil, cancelling: Bool = false) {
+    public init(code: String = LabSample.code, insets: PhoneInsets = .lab, onCancel: (() -> Void)? = nil, cancelling: Bool = false,
+                stage: Stage = .waiting, onPairAgain: (() -> Void)? = nil) {
         self.code = code
         self.insets = insets
         self.onCancel = onCancel
         self.cancelling = cancelling
+        self.stage = stage
+        self.onPairAgain = onPairAgain
     }
 
     public var body: some View {
         GatePage(insets: insets) {
-            LinkPicture(kind: .reaching, status: "Waiting for your yes").padding(.top, 56)
+            LinkPicture(kind: stage == .waiting ? .reaching : .search,
+                        status: stage == .matched ? "Paired" : stage == .refused ? "Not paired yet" : "Waiting for your yes",
+                        name: "Your Mac", paired: stage == .matched)
+                .padding(.top, 56)
         } card: {
-            HStack(spacing: 10) {
-                LampDot(color: PhoneTone.amber, size: 10)
-                Text("Now say yes on your Mac").phone(.heading, .black).accessibilityAddTraits(.isHeader)
+            switch stage {
+            case .matched:
+                HStack(spacing: 10) {
+                    Tick(size: 20, color: Lamp.green)
+                    Text("Paired").phone(.heading, .black).accessibilityAddTraits(.isHeader)
+                }
+                Text("Your phone and your Mac are linked.").phone(.body, PhoneTone.onPaperDim)
+                PairingCode(code).opacity(0.45)
+            case .refused:
+                Text("Not paired").phone(.heading, .black).accessibilityAddTraits(.isHeader)
+                PaperLine("Your Mac said no, so this phone wasn’t paired.", .problem)
+                PhonePill("Pair again", action: onPairAgain)
+            case .waiting:
+                HStack(spacing: 10) {
+                    LampDot(color: PhoneTone.amber, size: 10)
+                    Text("Now say yes on your Mac").phone(.heading, .black).accessibilityAddTraits(.isHeader)
+                }
+                Text("Your Mac shows this phone’s name and a code. Say yes there only if it is this one:")
+                    .phone(.body, PhoneTone.onPaperDim).fixedSize(horizontal: false, vertical: true)
+                PairingCode(code)
+                HStack(spacing: 8) {
+                    Text("Waiting for your Mac").phone(.note, PhoneTone.onPaperDim)
+                    Spin(size: 12, color: PhoneTone.onPaperDim)
+                }
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .combine)
+                PhonePill("Cancel", look: .grey, phase: cancelling ? .working("Cancelling") : .idle, height: PhoneMetric.hitTarget, action: onCancel)
             }
-            Text("Your Mac shows this phone's name and a code. Say yes there only if it is this one:")
-                .phone(.body, PhoneTone.onPaperDim).fixedSize(horizontal: false, vertical: true)
-            PairingCode(code)
-            HStack(spacing: 8) {
-                Text("Waiting for your Mac").phone(.note, PhoneTone.onPaperDim)
-                Spin(size: 12, color: PhoneTone.onPaperDim)
-            }
-            .frame(maxWidth: .infinity)
-            .accessibilityElement(children: .combine)
-            PhonePill("Cancel", look: .grey, phase: cancelling ? .working("Cancelling") : .idle, height: PhoneMetric.hitTarget, action: onCancel)
         }
     }
 }

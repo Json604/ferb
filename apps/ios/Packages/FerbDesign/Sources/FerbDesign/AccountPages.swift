@@ -24,10 +24,13 @@ public struct SignInPage: View {
     /// Which button's work is under way, and its words.
     var googlePhase: ActionPhase
     var applePhase: ActionPhase
+    /// Signed in: "You're signed in as …" as the card's done line, for the moment before the next page.
+    var done: String?
 
     public init(title: String, text: String, google: String, apple: String, footnote: String, line: String? = nil,
                 working: Bool = false, insets: PhoneInsets = .lab, onGoogle: (() -> Void)? = nil, onApple: (() -> Void)? = nil,
-                notice: Bool = false, googlePhase: ActionPhase = .idle, applePhase: ActionPhase = .idle) {
+                notice: Bool = false, googlePhase: ActionPhase = .idle, applePhase: ActionPhase = .idle, done: String? = nil) {
+        self.done = done
         self.title = title
         self.text = text
         self.google = google
@@ -50,11 +53,12 @@ public struct SignInPage: View {
         } card: {
             Text(text).phone(.body, PhoneTone.onPaperDim).fixedSize(horizontal: false, vertical: true)
             // while a button carries the work its words are the line's; otherwise the line stands above the buttons
-            if let line, !busy { PaperLine(line, working ? .working : (notice ? .info : .problem)) }
-            // each provider's own logo (owner kb APP-1140), the same on every app
-            SignInButton(provider: .google, title: google, phase: googlePhase, onClick: working ? nil : onGoogle)
+            if let done { PaperLine(done, .done) } else if let line, !busy { PaperLine(line, working ? .working : (notice ? .info : .problem)) }
+            // FERB's black pills with a plain G and a plain apple in the button's own ink (the redesign's phone.signin,
+            // kb APP-1192 over APP-1140's logos on the phones)
+            MarkPill(title: google, phase: googlePhase, action: working ? nil : onGoogle) { GoogleMark() }
                 .unavailable(applePhase != .idle)
-            SignInButton(provider: .apple, title: apple, phase: applePhase, onClick: working ? nil : onApple)
+            MarkPill(title: apple, phase: applePhase, action: working ? nil : onApple) { AppleMark() }
                 .unavailable(googlePhase != .idle)
             Text(footnote).phone(.caption, PhoneTone.onPaperFaint).fixedSize(horizontal: false, vertical: true)
         }
@@ -166,5 +170,92 @@ public struct AccountLines: View {
             }
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// A pill with a mark before its words (the lab's MarkPill, ExhibitsPhone/Kit+Phone.swift): the sign-in's Continue with
+/// Google / Apple. The pressed one becomes its own progress ("Finishing in your browser" with the spinner after), and
+/// "Signed in" with its tick when done.
+public struct MarkPill<Mark: View>: View {
+    let title: String
+    var look: PillLook
+    var phase: ActionPhase
+    var action: (() -> Void)?
+    let mark: Mark
+
+    public init(title: String, look: PillLook = .black, phase: ActionPhase = .idle, action: (() -> Void)? = nil,
+                @ViewBuilder mark: () -> Mark) {
+        self.title = title
+        self.look = look
+        self.phase = phase
+        self.action = action
+        self.mark = mark()
+    }
+
+    public var body: some View {
+        ZStack {
+            switch phase {
+            case .idle:
+                HStack(spacing: 10) { mark.frame(width: 22, height: 22).accessibilityHidden(true); Text(title) }.transition(.opacity)
+            case .working(let words):
+                HStack(spacing: 8) { Text(words); Spin(size: 14, color: ink) }.transition(.opacity)
+            case .done(let words):
+                HStack(spacing: 7) { Tick(size: 14, color: ink); Text(words) }.transition(.opacity)
+            case .failed(let words):
+                Text(words).transition(.opacity)
+            }
+        }
+        .font(PhoneInk.strong.font)
+        .foregroundStyle(ink)
+        .lineLimit(1)
+        .padding(.horizontal, 20)
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .background(look == .white ? Color.white : (look == .grey ? PhoneTone.paperFill : Color.black), in: Capsule())
+        .animation(KitMotion.quick, value: phase)
+        .contentShape(Capsule())
+        .pressable(phase == .idle ? action : nil)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var ink: Color { look == .black ? .white : .black }
+}
+
+/// A plain G, for "Continue with Google". Not Google's artwork: a neutral letter in the button's own ink (the lab's
+/// GoogleMark).
+public struct GoogleMark: View {
+    public init() {}
+    public var body: some View {
+        Text("G").font(.system(size: 19, weight: .bold, design: .rounded))
+    }
+}
+
+/// A plain apple, for "Continue with Apple". Not Apple's artwork: a whole fruit with a leaf, in the button's ink (the
+/// lab's AppleMark).
+public struct AppleMark: View {
+    public init() {}
+    public var body: some View {
+        AppleShape().fill(.foreground).padding(1)
+    }
+}
+
+struct AppleShape: Shape {
+    func path(in r: CGRect) -> Path {
+        let w = r.width, h = r.height
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + x * w, y: r.minY + y * h) }
+        var path = Path()
+        path.move(to: p(0.5, 0.34))
+        path.addCurve(to: p(0.08, 0.58), control1: p(0.30, 0.22), control2: p(0.06, 0.32))
+        path.addCurve(to: p(0.32, 0.98), control1: p(0.10, 0.82), control2: p(0.22, 0.98))
+        path.addCurve(to: p(0.5, 0.94), control1: p(0.40, 0.98), control2: p(0.44, 0.94))
+        path.addCurve(to: p(0.68, 0.98), control1: p(0.56, 0.94), control2: p(0.60, 0.98))
+        path.addCurve(to: p(0.92, 0.58), control1: p(0.78, 0.98), control2: p(0.90, 0.82))
+        path.addCurve(to: p(0.5, 0.34), control1: p(0.94, 0.32), control2: p(0.70, 0.22))
+        path.closeSubpath()
+        var leaf = Path()
+        leaf.move(to: p(0.52, 0.28))
+        leaf.addQuadCurve(to: p(0.78, 0.02), control: p(0.56, 0.06))
+        leaf.addQuadCurve(to: p(0.52, 0.28), control: p(0.76, 0.24))
+        path.addPath(leaf)
+        return path
     }
 }

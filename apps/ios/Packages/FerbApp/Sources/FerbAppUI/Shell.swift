@@ -270,6 +270,8 @@ public final class FerbAppDelegate: NSObject, UIApplicationDelegate {
     public lazy var app = AppShell()
 
     public func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        // FERB on the lock screen and in the Dynamic Island (APP-1192, PH-G9): only the app itself, never a test
+        LiveActivityKeeper.enabled = true
         UNUserNotificationCenter.current().delegate = app.poster
         app.poster.registerCategories()
         return true

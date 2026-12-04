@@ -345,9 +345,13 @@ public struct MessagePage: View {
     var phase: ActionPhase
     var dot: Color?
     var symbol: String?
+    /// The way on fades while the second way works (the removed page's Pair again while signing out).
+    var actionUnavailable: Bool
 
     public init(title: String, text: String, action: String, insets: PhoneInsets = .lab, other: AnyView? = nil,
-                onAction: (() -> Void)? = nil, phase: ActionPhase = .idle, dot: Color? = nil, symbol: String? = nil) {
+                onAction: (() -> Void)? = nil, phase: ActionPhase = .idle, dot: Color? = nil, symbol: String? = nil,
+                actionUnavailable: Bool = false) {
+        self.actionUnavailable = actionUnavailable
         self.title = title
         self.text = text
         self.action = action
@@ -365,7 +369,7 @@ public struct MessagePage: View {
         } card: {
             Text(text).phone(.body, PhoneTone.onPaperDim).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             PhonePill(action, symbol: symbol, phase: phase, action: onAction)
-                .unavailable(other != nil && phase != .idle)
+                .unavailable(actionUnavailable)
             if let other { other }
         }
     }

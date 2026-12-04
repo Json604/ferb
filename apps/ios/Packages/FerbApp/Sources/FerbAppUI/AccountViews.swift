@@ -116,8 +116,20 @@ struct SignInView: View {
                    apple: L.s("signin_apple"), footnote: L.s("signin_footnote"), line: account.phase == .idle ? account.line : nil,
                    working: account.phase != .idle, insets: insets,
                    onGoogle: { account.signIn(.google) }, onApple: { account.signIn(.apple) }, notice: notice,
-                   googlePhase: account.phase == .browser || account.phase == .finishing ? .working(L.s("signin_finishing")) : .idle,
-                   applePhase: account.phase == .apple ? .working(L.s("signin_finishing_apple")) : .idle)
+                   googlePhase: phase(.google), applePhase: phase(.apple),
+                   done: account.signedInAs.map { "You’re signed in as \($0)." })
+    }
+
+    /// The pressed pill's own progress, and "Signed in" with its tick the moment it finishes (the redesign's phone.signin).
+    private func phase(_ p: FerbAppModel.SignInProvider) -> ActionPhase {
+        guard account.provider == p else { return .idle }
+        if account.signedInAs != nil { return .done("Signed in") }
+        switch account.phase {
+        case .idle: return .idle
+        case .browser: return .working(L.s("signin_finishing"))
+        case .apple: return .working(L.s("signin_finishing_apple"))
+        case .finishing: return .working(L.s(p == .apple ? "signin_finishing_apple" : "signin_finishing"))
+        }
     }
 }
 
