@@ -204,7 +204,9 @@ pub struct Picture {
 
 /// PHN-883 (APP-1198): the page at an address the owner pasted, as the Mac read it (`given.link`). `read` true: its
 /// own `title` and `summary` (either may be none); false: `why`, one of not_an_address, not_https, private_address,
-/// one_time, sign_in, not_found, not_a_page, too_slow, offline or failed. The page's picture is not carried yet.
+/// one_time, sign_in, not_found, not_a_page, too_slow, offline or failed. `picture`: the page's own picture (JPEG
+/// bytes) when the path carries pictures; none on the shared relay (the link takes it out, ORCH-807), for a page
+/// without one, or bytes the phone can't read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LinkPage {
     pub url: String,
@@ -213,6 +215,8 @@ pub struct LinkPage {
     pub title: Option<String>,
     pub summary: Option<String>,
     pub why: Option<String>,
+    #[serde(skip_serializing)]
+    pub picture: Option<Vec<u8>>,
 }
 
 impl LinkPage {
@@ -224,8 +228,14 @@ impl LinkPage {
                 .filter(|t| !t.is_empty())
                 .map(str::to_owned)
         };
+        use base64::Engine as _;
         let read = v["read"].as_bool().unwrap_or(false);
+        let picture = w("picture")
+            .filter(|_| read)
+            .and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok())
+            .filter(|b| !b.is_empty());
         LinkPage {
+            picture,
             url: w("url").unwrap_or_else(|| asked.to_string()),
             site: w("site"),
             read,

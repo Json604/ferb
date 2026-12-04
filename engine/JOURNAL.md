@@ -20689,13 +20689,14 @@ the phone apps (contract: `~/Desktop/ferb-play-lab/contract/e3.md`).
   markers taken out, so when it changed them the pastes and links are dropped (the files stay), as are any out of
   bounds. FERB.app's saved form has no `given`.
 - **A pasted page (PHN-883, APP-1198).** `Mobile::link_page(url)` is `given.link`: `LinkPage` url, site, read,
-  title and summary, or why. The page's picture is not carried: `given.link` is not in ferb-link's `PICTURES`, so
-  its base64 og:image can cross the shared relay (ORCH-807); the lead has e2 changing its shape (likely an id for
-  `pictures.get`), and the phones get it then.
+  title and summary, or why, and `picture` (the page's JPEG bytes). On the shared relay the link now takes the
+  picture out (e2's 4a6d99c2, ferb-link `PICTURE_FIELDS`), so it is none there, as for a page without one; the
+  words still cross. Bytes that don't decode are none, never an error for the page.
 - Not carried yet (not built on the Mac): `hint`, `again`, `code_length`, `screen.use`, `cancelled_at`.
 
 **Tests.** ferb-mobile `things.rs` (a check's facts and pictures, held words none, the lock screen; which phone
 answered and why closed; a reply's gallery; what he gave, UTF-16 offsets around an emoji, out of bounds and changed
-words), `remote.rs` (`picture` and `link_page` against the fake Mac, none once gone, refused on the public relay).
+words), `remote.rs` (`picture` and `link_page` against the fake Mac, none once gone, refused on the public relay; the
+page's picture there, none on the public relay with its words kept).
 
 **Unverified.** No phone app reads these yet; not against a real Mac.

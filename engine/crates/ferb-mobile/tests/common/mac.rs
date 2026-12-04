@@ -787,12 +787,13 @@ impl Transport for FakeMac {
                 }
             }
             "given.link" => {
-                // PHN-883: the page at an address he pasted, as the Mac read it (invented pages)
+                // PHN-883: the page at an address he pasted, as the Mac read it (invented pages); the link takes
+                // the picture out on the shared relay (ORCH-807)
                 match p["url"].as_str() {
                     Some("https://lanternkitchen.example/menus/autumn") => json!({
                         "url": "https://lanternkitchen.example/menus/autumn", "site": "lanternkitchen.example",
                         "read": true, "title": "Autumn menu", "summary": "Squash, pears and slow bread.",
-                        "picture": null
+                        "picture": if st.public_relay { Value::Null } else { json!("/9j/4AAQ") }
                     }),
                     Some(u) => {
                         json!({"url": u, "site": "account.example", "read": false, "why": "sign_in"})

@@ -4817,9 +4817,9 @@ rule = "For APP-1192, APP-1197. OwnerWords.given: the message entry's given (fil
 paths = ["engine/crates/ferb-mobile/src/fold/model.rs", "engine/crates/ferb-mobile/src/fold/mod.rs", "engine/crates/ferb-mobile-ffi/src/records.rs"]
 
 [PHN-883]
-title = "A phone reads a pasted address's page through the Mac's given.link, its words only for now"
+title = "A phone reads a pasted address's page through the Mac's given.link, its picture only where allowed"
 by = "agent"
 date = 2026-12-05
 status = "active"
-rule = "For APP-1192 (IC-G2), APP-1198. Mobile.link_page(url) is given.link: url, site, read, and title and summary when read, else why (the Mac's reason word; failed when it gives none). The page's picture is not carried until its shape is settled away from the shared relay (ORCH-807)."
+rule = "For APP-1192 (IC-G2), APP-1198. Mobile.link_page(url) is given.link: url, site, read, and title and summary when read, else why (the Mac's reason word; failed when it gives none). picture: the page's JPEG bytes where the path carries pictures; none on the shared relay (the link takes it out, ORCH-807), for a page without one or bytes that don't decode."
 paths = ["engine/crates/ferb-mobile/src/device.rs", "engine/crates/ferb-mobile-ffi/src/records.rs", "engine/crates/ferb-mobile-ffi/src/mobile.rs"]

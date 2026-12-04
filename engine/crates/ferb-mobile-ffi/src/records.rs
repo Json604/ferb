@@ -1969,7 +1969,7 @@ mirror! {
 mirror! {
     /// The page at an address the owner pasted, as the Mac read it (PHN-883, `given.link`): `read` with its own
     /// `title` and `summary`, or `why` it wasn't (not_an_address, not_https, private_address, one_time, sign_in,
-    /// not_found, not_a_page, too_slow, offline, failed).
+    /// not_found, not_a_page, too_slow, offline, failed), and the page's picture where the path carries pictures.
     LinkPage from ferb_mobile::LinkPage {
         url: String,
         site: Option<String>,
@@ -1977,6 +1977,9 @@ mirror! {
         title: Option<String>,
         summary: Option<String>,
         why: Option<String>,
+        /// The page's own picture (JPEG bytes); none on the shared relay or for a page without one.
+        #[serde(skip_serializing)]
+        picture: Option<Vec<u8>>,
     }
 }
 

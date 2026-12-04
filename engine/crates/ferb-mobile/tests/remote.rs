@@ -913,7 +913,7 @@ fn the_mac_s_rows_carry_their_thing_and_sites_and_a_site_s_icon_is_a_picture() {
 }
 
 /// A picture FERB showed comes by its id while the Mac holds it, never over the shared relay; a pasted address's page
-/// says its own title and summary, or why it wasn't read.
+/// says its own title and summary (and has its picture off the shared relay), or why it wasn't read.
 // decision: PHN-881, PHN-883
 #[test]
 fn a_shown_picture_and_a_pasted_page_come_from_the_mac() {
@@ -935,14 +935,24 @@ fn a_shown_picture_and_a_pasted_page_come_from_the_mac() {
     assert!(page.read && page.why.is_none());
     assert_eq!(page.title.as_deref(), Some("Autumn menu"));
     assert_eq!(page.site.as_deref(), Some("lanternkitchen.example"));
+    assert_eq!(
+        page.picture.as_deref(),
+        Some(b"\xff\xd8\xff\xe0\x00\x10".as_slice())
+    );
     let not = m.link_page("https://account.example/inbox").unwrap();
     assert!(!not.read && not.title.is_none());
     assert_eq!(not.why.as_deref(), Some("sign_in"));
+    assert!(not.picture.is_none());
     mac.lock().public_relay = true;
     assert_eq!(
         m.picture("pic-a1").unwrap_err().code,
         ErrorCode::NeedsBetterPath
     );
+    // the page's words cross the shared relay; its picture doesn't
+    let shared = m
+        .link_page("https://lanternkitchen.example/menus/autumn")
+        .unwrap();
+    assert!(shared.read && shared.title.is_some() && shared.picture.is_none());
 }
 
 /// One request read whole: his words, its cards with e1's new facts (a file's size and folder, files moved, a kept
