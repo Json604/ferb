@@ -203,6 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let store = FERBWindowStore(rpc: coordinator.model.rpc)
             SiteIcons.shared.loader = FERBWindowStore.siteIcon(coordinator.model.rpc)   // APP-1183: the sites' own icons
             store.memoryReview = coordinator.model.memoryReview          // MEM-460: one review, chat and Memory page
+            store.carryOnRequest = { [weak model = coordinator.model] task, words in model?.carryOn(taskID: task, words: words) }
             let settingsModels = SettingsModels(store: store, actions: actions)
             let window = FERBWindowController(store: store, actions: actions, settingsModels: settingsModels)
             coordinator.hasWindow = true                      // plan D's menu shows Open FERB Window

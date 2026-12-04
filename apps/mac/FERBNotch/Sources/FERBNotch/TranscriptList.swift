@@ -11,6 +11,8 @@ enum TranscriptRow: Equatable {
     case entry(TranscriptEntry, hidden: Set<String>)
     case question(DaemonApproval)
     case memoryImport(MemoryImportCard)
+    /// RQ-G21: "6 earlier today", the day's earlier requests folded into one line.
+    case earlierToday(Int)
     case bottom
 
     var key: String {
@@ -20,6 +22,7 @@ enum TranscriptRow: Equatable {
         case let .entry(entry, _): return TranscriptTarget.entry(entry.id)
         case let .question(question): return TranscriptTarget.question(question.id)
         case .memoryImport: return MemoryImportCardView.anchor
+        case .earlierToday: return NotchModel.earlierTodayKey
         case .bottom: return "transcript-bottom"
         }
     }
@@ -277,6 +280,7 @@ final class TranscriptList: NSObject, NSTableViewDataSource, NSTableViewDelegate
         case .loader: return 24 + Self.spacing
         case .question: return 150 + Self.spacing
         case let .memoryImport(card): return MemoryImportCardView.estimate(card) + Self.spacing
+        case .earlierToday: return 18 + Self.spacing
         case let .entry(entry, _):
             switch entry {
             case let .turn(turn, _):

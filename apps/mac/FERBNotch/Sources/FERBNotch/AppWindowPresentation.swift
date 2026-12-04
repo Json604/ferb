@@ -544,6 +544,8 @@ extension AppWindowPresentation {
               mechanism: .withParent, file: "VisualComponents.swift", code: ".popover("),
         .init(name: "A question card's info icon: code's line on whose value it is (T-1346)", mechanism: .withParent,
               file: "ApprovalView.swift", code: ".popover("),
+        .init(name: "A request slip's sites, listed under their icons (re.sites)", mechanism: .withParent,
+              file: "RequestSlip.swift", code: ".popover("),
     ]
     // What counts as a presenter in the sources is listed by the build's scan (Tools/SettingsKeyScan, SourcePresenters).
 }

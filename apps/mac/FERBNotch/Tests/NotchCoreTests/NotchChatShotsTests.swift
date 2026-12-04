@@ -216,7 +216,7 @@ final class NotchChatShotsTests: XCTestCase {
              "sites": ["council.example"], "verb": "try_again"]]
         let days = model("days-yesterday")
         days.selectDay(yesterday, focus: false)
-        days.dayOutcomes[yesterday] = outcomes.compactMap(DayOutcome.init)
+        days.dayOutcomes[yesterday] = outcomes.compactMap { DayOutcome($0) }
         try open(days, "re.notch.days--left-unfinished")
 
         let dayLoading = model("days-loading")

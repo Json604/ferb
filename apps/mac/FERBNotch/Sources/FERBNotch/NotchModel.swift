@@ -342,6 +342,8 @@ final class NotchModel: ObservableObject {
     @Published var liveSites: [String: [String]] = [:]
     /// The page's own name for each of those sites, when `task.site` had one (RQ-G3), by task then host.
     @Published var liveSiteTitles: [String: [String: String]] = [:]
+    /// RQ-G4: each request's trail by site, read when the owner opens it (`tasks.list {task_id, trail: true}`).
+    @Published var trails: [String: [TrailSite]] = [:]
     /// Keyed by task, and by step for a card row's watch button (its step task id).
     private var taskPreviews: [String: TaskPreview] = [:]
     let previewAccess = PreviewAccess()
@@ -1102,6 +1104,16 @@ final class NotchModel: ObservableObject {
         }
     }
 
+    /// A stopped request carried on in place (e1 §6: `chat.send {text, carry_on: task id}`): `words` are the button's own
+    /// ("Do the rest", "Carry on") and show as his message; FERB's code continues the same task, its done steps kept.
+    /// The chat's slip and the window's request page both come here; a refusal comes back as the send's error.
+    func carryOn(taskID: String, words: String) {
+        guard !taskID.isEmpty else { return }
+        whenComposerFree { [weak self] in
+            _ = self?.begin(request: words, outgoing: words, sources: [], keepComposer: true, carryOn: taskID)
+        }
+    }
+
     /// Stop exactly this turn's task (the tour's Stop on the task it started), through the same `task.stop` as the
     /// task list's Stop task; a turn whose task id hasn't come yet is stopped as soon as it does.
     func stopTurn(_ id: UUID) {
@@ -1153,17 +1165,17 @@ final class NotchModel: ObservableObject {
     /// chat is on, it goes there and nothing of it to the saved chat; the same turn, session and stream either way.
     @discardableResult
     private func begin(request: String, outgoing: String, sources: [URL], keepComposer: Bool,
-                       replyTo: ReplyQuote? = nil) -> UUID? {
+                       replyTo: ReplyQuote? = nil, carryOn: String? = nil) -> UUID? {
         let source = composerSource
         return inChat(source, otherwise: nil) {
             begin(request: request, outgoing: outgoing, sources: sources, keepComposer: keepComposer, replyTo: replyTo,
-                  in: source)
+                  carryOn: carryOn, in: source)
         }
     }
 
     /// `replyTo`: the message this one quotes (the composer's quote, taken with its draft).
     private func begin(request: String, outgoing: String, sources given: [URL], keepComposer: Bool,
-                       replyTo: ReplyQuote?, in source: ChatSource) -> UUID? {
+                       replyTo: ReplyQuote?, carryOn: String? = nil, in source: ChatSource) -> UUID? {
         // decision: ORCH-717 — FERB's own received files (a pasted picture, a dropped promise) sent in the temporary chat
         // are kept in its own folder, which its end removes; the owner's own files are sent by path, as in the chat
         let sources = source == .temporary ? receivedFiles.sentToTemporary(given) : given
@@ -1209,7 +1221,7 @@ final class NotchModel: ObservableObject {
             onInteraction?()
             onPresentationChange?(true)
         }
-        submitToDaemon(localID: id, text: outgoing, sources: sources, replyTo: replyTo?.entryID)
+        submitToDaemon(localID: id, text: outgoing, sources: sources, replyTo: replyTo?.entryID, carryOn: carryOn)
         return id
     }
 
