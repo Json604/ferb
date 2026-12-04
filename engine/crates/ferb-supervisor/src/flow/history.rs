@@ -128,18 +128,23 @@ const PICTURES: [&str; 8] = ["png", "jpg", "jpeg", "heic", "gif", "webp", "tiff"
 const REMINDING: [&str; 3] = ["reminder", "timer", "schedule"];
 
 /// The thing a request came to, as the redesign's `Thing` draws it (APP-1183), from its result's card types alone: a
-/// payment is its receipt, a booked event its day, a send a letter, a picture file the picture itself, another file
-/// its document, a reminder, timer or schedule its hour, anything else (a note, a page, links, nothing) a brief.
+/// payment is its receipt, a booking or a booked event its day, a send a letter, a picture file the picture itself,
+/// another file its document, a reminder, timer or schedule its hour, anything else (a note, a page, links, nothing)
+/// a brief.
 // decision: APP-1183
 pub fn thing(cards: &[Value]) -> Value {
     let of = |t: &str| cards.iter().find(|c| field(c, "type") == Some(t));
     if let Some(c) = of("payment") {
         return json!({"kind": "receipt", "amount": field(c, "amount").unwrap_or("")});
     }
-    let booked = cards.iter().find(|c| {
-        field(c, "type") == Some("event")
-            && field(c, "when").is_some()
-            && !REMINDING.contains(&field(c, "kind").unwrap_or(""))
+    // decision: ORCH-827 — a booking the worker declared (ORCH-822's `booking` card) counts as a booked event does;
+    // its time is the `when` it gave, when it gave one that parsed
+    let booked = cards.iter().find(|c| match field(c, "type") {
+        Some("booking") => true,
+        Some("event") => {
+            field(c, "when").is_some() && !REMINDING.contains(&field(c, "kind").unwrap_or(""))
+        }
+        _ => false,
     });
     if let Some(c) = booked {
         return json!({"kind": "booking", "at": field(c, "when").unwrap_or("")});

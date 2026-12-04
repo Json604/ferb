@@ -556,6 +556,20 @@ fn same_trash_item(r: &Rec) -> bool {
     }
 }
 
+/// The newest Bin record of this very item (its device and file number), when the item still lies where the record
+/// says: what the owner's Undo of a file FERB made put in the Bin (HAND-735), and can put back.
+pub fn binned(db: &Connection, device: i64, inode: u64) -> rusqlite::Result<Option<Rec>> {
+    let mut stmt = db.prepare(&format!(
+        "SELECT {COLS} FROM recovery WHERE kind = 'trash' AND saved_dev = ? AND saved_ino = ? \
+         ORDER BY at DESC, rowid DESC LIMIT 1"
+    ))?;
+    let found = stmt
+        .query_map(params![device, inode as i64], rec)?
+        .next()
+        .transpose()?;
+    Ok(found.filter(same_trash_item))
+}
+
 // ---------- reading and restoring ----------
 
 /// `recent`: the records, newest first (at most `limit`), with whether each can still be put back; and how many.

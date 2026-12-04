@@ -1,8 +1,8 @@
 {
   "counts": {
-    "plain": 70,
+    "plain": 71,
     "private": 51,
-    "sensitive": 56,
+    "sensitive": 58,
     "never": 31
   },
   "methods": {
@@ -1412,6 +1412,33 @@
       "refused_params": [],
       "owner_to_confirm": false,
       "why": "marks a result seen"
+    },
+    "results.put_back": {
+      "class": "sensitive",
+      "locked": "refused",
+      "stream": false,
+      "on_mac_screen": false,
+      "refused_params": [],
+      "owner_to_confirm": false,
+      "why": "puts back what an Undo took back"
+    },
+    "results.undo": {
+      "class": "sensitive",
+      "locked": "refused",
+      "stream": false,
+      "on_mac_screen": false,
+      "refused_params": [],
+      "owner_to_confirm": false,
+      "why": "takes back what a result did"
+    },
+    "results.undos": {
+      "class": "plain",
+      "locked": "refused",
+      "stream": false,
+      "on_mac_screen": false,
+      "refused_params": [],
+      "owner_to_confirm": false,
+      "why": "where each result's Undo stands"
     },
     "runtimes.check": {
       "class": "plain",

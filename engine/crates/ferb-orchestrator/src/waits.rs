@@ -71,6 +71,8 @@ pub const NOT_WAITED: &[&str] = &[
     // ORCH-809: a site a running request reached, for its slip: what clients show, not a plan's to wait on
     "task.site",
     "runtimes.check.progress",
+    // DMN-627: where a result's Undo stands, for its card: what clients show, never a plan's to wait on
+    "result.undo",
     "tool.called",
     "tool.finished",
     "trail.event",

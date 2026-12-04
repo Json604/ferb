@@ -68,6 +68,8 @@ pub mod trace_read;
 pub mod trail;
 #[cfg(feature = "store")]
 pub mod tree;
+#[cfg(feature = "store")]
+pub mod undo;
 pub mod validate;
 #[cfg(feature = "store")]
 pub mod verdicts;

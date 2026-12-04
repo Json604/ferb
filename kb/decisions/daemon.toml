@@ -1302,3 +1302,13 @@ why = "The redesign's card says Cancelled at 10:39 AM; FERB.app kept the time on
 rejected = ["A column on timers: Python's recorded table rows are compared whole; a side table changes none of them.", "cancelled_at on the reminders.cancel reply: a second place for the same fact and a difference from the recorded reply."]
 paths = ["engine/runtime/store/migrations/0073_timer_cancels.sql", "engine/crates/ferb-clock/src/timers.rs", "engine/crates/ferb-daemon/src/areas_a/schedules.rs"]
 evidence = "ferb-clock tests/stores.rs a_cancelled_timer_says_when_it_was_cancelled; ferb-daemon tests/a_replay.rs (the recorded timers scenario: event, row, timers.states); ferb-store tests/store.rs names 0073. Not verified: FERB.app's card against it; an upgrade of a real store; nothing live."
+
+[DMN-627]
+title = "results.undos, results.undo, results.put_back and the result.undo event: one state per undo id"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192, ORCH-825. One function says where an undo id stands (can, undone with words, gone with or without why) from the stores and the disk. results.undo acts only from can, results.put_back only from undone; a stale press answers the state now and changes nothing. Put back: a cancelled reminder or timer pending again while its time is ahead; a cancelled schedule active with its next run booked from now; MEM-495; HAND-735. result.undo is told after either call and when a timer, schedule or memory changes another way. App-only; a phone: undos plain, the two changes sensitive."
+why = "The Mac's result views were built to these names (contract e1 section 5); one state function keeps every device and a card drawn twice saying the same."
+paths = ["engine/crates/ferb-daemon/src/areas_a/undo.rs", "engine/crates/ferb-daemon/src/areas_a/schedules.rs", "engine/crates/ferb-clock/src/timers.rs", "engine/crates/ferb-rpc/src/auth.rs", "engine/crates/ferb-rpc/src/classes.rs", "engine/crates/ferb-core/src/bus.rs"]
+evidence = "ferb-daemon tests/a_undo.rs (a reminder, a schedule, a memory, moved files, a made file; stale presses; unknown ids); ferb-rpc tests/golden.rs and phone_classes.rs; ferbd tests/every_method_answers.rs."

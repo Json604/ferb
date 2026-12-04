@@ -240,13 +240,14 @@ pub async fn settle_forgets(st: &Rc<State>) {
 
 /// `_clear_login_names`: every login record's username that came from one of these items is cleared; whatever stops
 /// it is journaled.
-pub async fn clear_login_names(st: &Rc<State>, item_ids: &[String]) {
+pub async fn clear_login_names(st: &Rc<State>, item_ids: &[String]) -> bool {
     let lock = st.login_names.clone();
     let _held = lock.lock().await;
     let sources: BTreeSet<String> = item_ids.iter().map(|i| format!("memory:{i}")).collect();
     match st.logins.clear_usernames(&sources) {
         Err(LoginError::Refused(e)) => {
             let _ = st.journal("memory.login_unreadable", json!({"error": e}), None);
+            false
         }
         Err(LoginError::Failed(e)) => {
             let mut items = item_ids.to_vec();
@@ -256,11 +257,13 @@ pub async fn clear_login_names(st: &Rc<State>, item_ids: &[String]) {
                 json!({"items": items, "error": e}),
                 None,
             );
+            false
         }
         Ok(cleared) if !cleared.is_empty() => {
             let _ = st.journal("memory.login_cleared", json!({"places": cleared}), None);
+            true
         }
-        Ok(_) => {}
+        Ok(_) => false,
     }
 }
 
@@ -1364,6 +1367,8 @@ async fn memory_retract(st: Rc<State>, params: Params) -> HandlerResult {
     let reason = crate::shared::text_or(&params, "reason", "the owner");
     le(st.memory.retract(&id, &reason, false))?;
     clear_login_names(&st, std::slice::from_ref(&id)).await;
+    // decision: DMN-627 — a card's Undo for this memory follows it (retracted here: nothing left to take back)
+    let _ = super::undo::tell(&st, &ferb_orchestrator::undo::What::Memory(id).id());
     ok(json!({"retracted": params["id"]}))
 }
 

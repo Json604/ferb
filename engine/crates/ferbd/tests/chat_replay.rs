@@ -323,7 +323,29 @@ fn unhash(text: &str) -> String {
 }
 
 /// The deliberate differences from Python (ENG-6), applied to the recording: (scenario, recorded, the port's).
-const FIXES: [(&str, &str, &str); 26] = [
+const FIXES: [(&str, &str, &str); 30] = [
+    // ORCH-825 (a deliberate difference, not Python's): a reminder, timer or schedule just set says it can be taken
+    // back (`undo`), in the reply frame and, escaped once, where a row keeps the cards as text
+    (
+        "timer_set_and_fired",
+        "Take the bread out\", \"started\": \"2026-01-01T09:00:00+00:00\"}",
+        "Take the bread out\", \"started\": \"2026-01-01T09:00:00+00:00\", \"undo\": {\"id\": \"u-timer-tm-id-000021\", \"state\": \"can\"}}",
+    ),
+    (
+        "timer_set_and_fired",
+        "Take the bread out\\\", \\\"started\\\": \\\"2026-01-01T09:00:00+00:00\\\"}",
+        "Take the bread out\\\", \\\"started\\\": \\\"2026-01-01T09:00:00+00:00\\\", \\\"undo\\\": {\\\"id\\\": \\\"u-timer-tm-id-000021\\\", \\\"state\\\": \\\"can\\\"}}",
+    ),
+    (
+        "schedule_created_and_fired",
+        "on Thu 01 Jan 09:05\"}]",
+        "on Thu 01 Jan 09:05\", \"undo\": {\"id\": \"u-schedule-sc-id-000023\", \"state\": \"can\"}}]",
+    ),
+    (
+        "schedule_created_and_fired",
+        "on Thu 01 Jan 09:05\\\"}]",
+        "on Thu 01 Jan 09:05\\\", \\\"undo\\\": {\\\"id\\\": \\\"u-schedule-sc-id-000023\\\", \\\"state\\\": \\\"can\\\"}}]",
+    ),
     // ORCH-817 in the later recordings: the same members of `chat.status`'s running row
     (
         "ask_step",
@@ -374,36 +396,37 @@ const FIXES: [(&str, &str, &str); 26] = [
         "\\\"name\\\": \\\".zshrc\\\", \\\"kind\\\": \\\"document\\\", \\\"size\\\": 17}]",
     ),
     // MEM-491 (a deliberate difference): a note card carries the owner's own words it was kept from (`kept`), in the
-    // reply frame and, escaped once, where a row keeps the cards as text
+    // reply frame and, escaped once, where a row keeps the cards as text; ORCH-825: and, replacing no older memory,
+    // that it can be taken back (`undo`)
     (
         "remember_then_forget",
         "\"origin\": \"inferred\", \"replaces\": []",
-        "\"origin\": \"inferred\", \"kept\": \"I prefer tea over coffee\", \"replaces\": []",
+        "\"origin\": \"inferred\", \"kept\": \"I prefer tea over coffee\", \"replaces\": [], \"undo\": {\"id\": \"u-memory-id-000021\", \"state\": \"can\"}",
     ),
     (
         "remember_then_forget",
         "\\\"origin\\\": \\\"inferred\\\", \\\"replaces\\\": []",
-        "\\\"origin\\\": \\\"inferred\\\", \\\"kept\\\": \\\"I prefer tea over coffee\\\", \\\"replaces\\\": []",
+        "\\\"origin\\\": \\\"inferred\\\", \\\"kept\\\": \\\"I prefer tea over coffee\\\", \\\"replaces\\\": [], \\\"undo\\\": {\\\"id\\\": \\\"u-memory-id-000021\\\", \\\"state\\\": \\\"can\\\"}",
     ),
     (
         "displaced_question",
         "\"origin\": \"inferred\", \"replaces\": []",
-        "\"origin\": \"inferred\", \"kept\": \"I prefer tea over coffee\", \"replaces\": []",
+        "\"origin\": \"inferred\", \"kept\": \"I prefer tea over coffee\", \"replaces\": [], \"undo\": {\"id\": \"u-memory-id-000021\", \"state\": \"can\"}",
     ),
     (
         "displaced_question",
         "\\\"origin\\\": \\\"inferred\\\", \\\"replaces\\\": []",
-        "\\\"origin\\\": \\\"inferred\\\", \\\"kept\\\": \\\"I prefer tea over coffee\\\", \\\"replaces\\\": []",
+        "\\\"origin\\\": \\\"inferred\\\", \\\"kept\\\": \\\"I prefer tea over coffee\\\", \\\"replaces\\\": [], \\\"undo\\\": {\\\"id\\\": \\\"u-memory-id-000021\\\", \\\"state\\\": \\\"can\\\"}",
     ),
     (
         "login_sites",
         "\"origin\": \"owner_stated\", \"replaces\": []",
-        "\"origin\": \"owner_stated\", \"kept\": \"my login there is robin.gardener\", \"replaces\": []",
+        "\"origin\": \"owner_stated\", \"kept\": \"my login there is robin.gardener\", \"replaces\": [], \"undo\": {\"id\": \"u-memory-id-000040\", \"state\": \"can\"}",
     ),
     (
         "login_sites",
         "\\\"origin\\\": \\\"owner_stated\\\", \\\"replaces\\\": []",
-        "\\\"origin\\\": \\\"owner_stated\\\", \\\"kept\\\": \\\"my login there is robin.gardener\\\", \\\"replaces\\\": []",
+        "\\\"origin\\\": \\\"owner_stated\\\", \\\"kept\\\": \\\"my login there is robin.gardener\\\", \\\"replaces\\\": [], \\\"undo\\\": {\\\"id\\\": \\\"u-memory-id-000040\\\", \\\"state\\\": \\\"can\\\"}",
     ),
     (
         "global_stop",
@@ -603,7 +626,8 @@ fn orch_764_golden(golden: Value) -> Value {
             fixture("supervisor/more_scenarios.json"),
         )
     });
-    // APP-1192's cards (named_diffs::app_1192_cards): a file card's kind and size, a note card's `kept`
+    // APP-1192's cards (named_diffs::app_1192_cards): a file card's kind and size, a note card's `kept`, and the
+    // `undo` of a note, timer or schedule just made (ORCH-825)
     named_diffs::app_1192_cards(named_diffs::orch_773(named_diffs::orch_764_with(
         golden,
         &[chat, more],

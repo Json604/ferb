@@ -318,7 +318,7 @@ pub fn opened_closed(ctx: &ToolContext, fd: RawFd, access: &str) -> Option<Strin
 
 /// `_check_in`: refuses when the lists close `name` inside the opened folder, or when FERB can't tell which folder it
 /// opened, before anything is written.
-fn check_in(folder: RawFd, name: &str, closed: Check) -> Result<(), Fail> {
+pub(crate) fn check_in(folder: RawFd, name: &str, closed: Check) -> Result<(), Fail> {
     let Some(closed) = closed else { return Ok(()) };
     let where_ = opened_path(folder).map_err(|e| {
         Fail::Refused(format!(

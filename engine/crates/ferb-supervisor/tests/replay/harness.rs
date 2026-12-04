@@ -3199,7 +3199,29 @@ pub fn run_scenario(
 
 /// The deliberate differences from Python (ENG-6), applied to what the recording expects before it is compared:
 /// (scenario, recorded text, what the port says instead).
-pub const FIXES: [(&str, &str, &str); 20] = [
+pub const FIXES: [(&str, &str, &str); 24] = [
+    // ORCH-825 (a deliberate difference, not Python's): a reminder, timer or schedule just set says it can be taken
+    // back (`undo`), in the reply frame and, escaped once, where a row keeps the cards as text
+    (
+        "timer_set_and_fired",
+        "Take the bread out\", \"started\": \"2026-01-01T09:00:00+00:00\"}",
+        "Take the bread out\", \"started\": \"2026-01-01T09:00:00+00:00\", \"undo\": {\"id\": \"u-timer-tm-id-000021\", \"state\": \"can\"}}",
+    ),
+    (
+        "timer_set_and_fired",
+        "Take the bread out\\\", \\\"started\\\": \\\"2026-01-01T09:00:00+00:00\\\"}",
+        "Take the bread out\\\", \\\"started\\\": \\\"2026-01-01T09:00:00+00:00\\\", \\\"undo\\\": {\\\"id\\\": \\\"u-timer-tm-id-000021\\\", \\\"state\\\": \\\"can\\\"}}",
+    ),
+    (
+        "schedule_created_and_fired",
+        "on Thu 01 Jan 09:05\"}]",
+        "on Thu 01 Jan 09:05\", \"undo\": {\"id\": \"u-schedule-sc-id-000023\", \"state\": \"can\"}}]",
+    ),
+    (
+        "schedule_created_and_fired",
+        "on Thu 01 Jan 09:05\\\"}]",
+        "on Thu 01 Jan 09:05\\\", \\\"undo\\\": {\\\"id\\\": \\\"u-schedule-sc-id-000023\\\", \\\"state\\\": \\\"can\\\"}}]",
+    ),
     // ORCH-817 in the later recordings: the same members of `chat.status`'s running row
     (
         "ask_step",

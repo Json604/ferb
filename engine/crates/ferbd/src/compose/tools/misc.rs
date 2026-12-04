@@ -14,7 +14,7 @@ fn read_spec() -> Arc<dyn Fn(&Args) -> ActionSpec + Send + Sync> {
     Arc::new(|_a| ActionSpec::new("read"))
 }
 
-fn fs_env(p: &Parts) -> ferb_fs::files::FsEnv {
+pub(crate) fn fs_env(p: &Parts) -> ferb_fs::files::FsEnv {
     let native = p.native();
     ferb_fs::files::FsEnv {
         home: p.user_home().to_string_lossy().into_owned(),

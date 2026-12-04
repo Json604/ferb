@@ -1151,6 +1151,47 @@ const APP_1192_NOTES: [(&str, &str, &str); 3] = [
         "my login there is robin.gardener",
     ),
 ];
+/// ORCH-825 (a deliberate difference, the journal's entry on a result's Undo): a card just made for something FERB
+/// can take back whole says so (`undo`). (scenario, the card's type, the member that holds its id, that id, the undo's
+/// id): the three kept notes above, the timer and the schedule just set.
+// decision: ORCH-825
+const APP_1192_UNDOS: [(&str, &str, &str, &str, &str); 5] = [
+    (
+        "remember_then_forget",
+        "note",
+        "item_id",
+        "id-000021",
+        "u-memory-id-000021",
+    ),
+    (
+        "displaced_question",
+        "note",
+        "item_id",
+        "id-000021",
+        "u-memory-id-000021",
+    ),
+    (
+        "login_sites",
+        "note",
+        "item_id",
+        "id-000040",
+        "u-memory-id-000040",
+    ),
+    (
+        "timer_set_and_fired",
+        "event",
+        "id",
+        "tm-id-000021",
+        "u-timer-tm-id-000021",
+    ),
+    (
+        "schedule_created_and_fired",
+        "event",
+        "id",
+        "sc-id-000023",
+        "u-schedule-sc-id-000023",
+    ),
+];
 /// (scenario, the file card's path, its kind, its size): the 17 bytes the scenario's worker wrote.
 const APP_1192_FILES: [(&str, &str, &str, u64); 1] = [("confirm_yes", "~/.zshrc", "document", 17)];
 
@@ -1158,6 +1199,10 @@ fn app_1192_walk(name: &str, v: &mut Value) {
     match v {
         Value::Object(m) => {
             let is = |k: &str, want: &str| m.get(k).and_then(Value::as_str) == Some(want);
+            let undo = APP_1192_UNDOS
+                .iter()
+                .find(|(n, ty, key, id, _)| *n == name && is("type", ty) && is(key, id))
+                .map(|(_, _, _, _, undo)| *undo);
             if is("type", "note") && m.contains_key("item_id") {
                 let text = s(m.get("text").unwrap_or(&Value::Null));
                 if let Some((_, _, kept)) = APP_1192_NOTES
@@ -1175,6 +1220,12 @@ fn app_1192_walk(name: &str, v: &mut Value) {
                     m.insert("kind".into(), Value::String((*kind).into()));
                     m.insert("size".into(), Value::from(*size));
                 }
+            }
+            if let Some(undo) = undo {
+                m.insert(
+                    "undo".into(),
+                    serde_json::json!({"id": undo, "state": "can"}),
+                );
             }
             for x in m.values_mut() {
                 app_1192_walk(name, x);

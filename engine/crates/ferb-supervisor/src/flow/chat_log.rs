@@ -754,6 +754,12 @@ impl Ctx<'_> {
         if let Some(live) = out.live {
             let request_id = match input {
                 Input::Frame { request_id, .. } => Some(request_id.to_string()),
+                // decision: ORCH-826 — a bus event that stays live state names its request itself
+                Input::Bus { data, .. } => data
+                    .get("request_id")
+                    .and_then(Value::as_str)
+                    .filter(|r| !r.is_empty())
+                    .map(str::to_string),
                 _ => None,
             };
             if let Some((task, step, _)) = step_of(&live) {

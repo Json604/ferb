@@ -726,3 +726,50 @@ fn what_only_the_worker_can_say_becomes_cards_marked_the_worker_s() {
     );
     assert_eq!(cards.len(), 2);
 }
+
+// A moves card and a made file's card say they can be taken back (ORCH-825): pure functions on invented data and a
+// temporary folder.
+// decision: ORCH-825
+#[test]
+fn a_moves_card_and_a_made_file_s_card_say_they_can_be_taken_back() {
+    use std::os::unix::fs::MetadataExt;
+
+    use ferb_orchestrator::undo::Made;
+    use ferb_supervisor::flow::card_facts::{made_undo, moves_undo};
+
+    // the card counts a move FERB can't read back with its time: no Undo, since it would not be whole
+    let mut card = json!({"type": "moves", "count": 3});
+    moves_undo(&mut card, "t-1", 2);
+    assert!(card.get("undo").is_none());
+    moves_undo(&mut card, "t-1", 3);
+    assert_eq!(card["undo"], json!({"id": "u-files-t-1", "state": "can"}));
+
+    let dir = tempfile::tempdir().unwrap();
+    let home = std::fs::canonicalize(dir.path())
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let path = format!("{home}/notes.md");
+    std::fs::write(&path, "written").unwrap();
+    let meta = std::fs::metadata(&path).unwrap();
+    let made = vec![(
+        "sp-9".to_string(),
+        Made {
+            path: path.clone(),
+            device: meta.dev() as i64,
+            inode: meta.ino(),
+            mtime_ns: meta.mtime() * 1_000_000_000 + meta.mtime_nsec(),
+        },
+    )];
+    let mut file = json!({"type": "file", "path": "~/notes.md"});
+    made_undo(&mut file, &home, &made);
+    assert_eq!(file["undo"], json!({"id": "u-made-sp-9", "state": "can"}));
+    // a file this request didn't make, and the made one once it was written into again
+    let mut other = json!({"type": "file", "path": "~/other.md"});
+    made_undo(&mut other, &home, &made);
+    assert!(other.get("undo").is_none());
+    std::fs::write(&path, "written again, by him, and longer").unwrap();
+    let mut file = json!({"type": "file", "path": "~/notes.md"});
+    made_undo(&mut file, &home, &made);
+    assert!(file.get("undo").is_none());
+}

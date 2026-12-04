@@ -125,6 +125,35 @@ pub fn moves_card(moves: &[(String, String)]) -> Option<Value> {
     Some(Value::Object(card))
 }
 
+/// decision: ORCH-825 — the files a request moved can all go back: its moves card says so when the card's own count is
+/// the count of moves FERB can take back (the same calls, read once more with their times).
+pub fn moves_undo(card: &mut Value, tree_id: &str, undoable: u64) {
+    if card.get("count").and_then(Value::as_u64) == Some(undoable) {
+        card["undo"] = ferb_orchestrator::undo::can(&ferb_orchestrator::undo::What::Files(
+            tree_id.to_string(),
+        ));
+    }
+}
+
+/// decision: ORCH-825 — a file this request made new (`made`: each with its write's span id), still as it wrote it,
+/// can be taken back: its file card says so. Never an overwritten or edited file, never one changed since.
+pub fn made_undo(card: &mut Value, home: &str, made: &[(String, ferb_orchestrator::undo::Made)]) {
+    let path = card
+        .get("path")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let full = ferb_fs::pypath::expanduser(&path, home);
+    let new = made
+        .iter()
+        .find(|(_, m)| m.path == full || m.path == path)
+        .filter(|(_, m)| ferb_orchestrator::undo::untouched(m));
+    if let Some((span, _)) = new {
+        card["undo"] =
+            ferb_orchestrator::undo::can(&ferb_orchestrator::undo::What::Made(span.clone()));
+    }
+}
+
 /// The tree's finished `fs.move` calls that moved something, in order: (from, to), as the tool's own result says.
 fn moved(db: &Db, tree_id: &str) -> Vec<(String, String)> {
     ferb_orchestrator::cards::recorded(db, tree_id)
@@ -251,12 +280,21 @@ impl Inner {
         cards: Vec<Value>,
         visits: &[Visit],
     ) -> Vec<Value> {
-        let (from, moves, used) = {
+        let (from, moves, used, undo_moves, made) = {
             let db = self.db();
             (
                 download_hosts(&db, tree_id),
                 moved(&db, tree_id),
                 used_memory(&db, tree_id),
+                // decision: ORCH-825 — only while every one of them is where FERB left it and unwritten since (a
+                // file the request itself wrote after moving it would not go back whole)
+                ferb_orchestrator::undo::moves(&db, tree_id)
+                    .ok()
+                    .filter(|m| {
+                        ferb_orchestrator::undo::stand(m) == ferb_orchestrator::undo::Stand::Can
+                    })
+                    .map_or(0, |m| m.len() as u64),
+                ferb_orchestrator::undo::made_in(&db, tree_id).unwrap_or_default(),
             )
         };
         let home = self.deps.home.clone();
@@ -332,7 +370,10 @@ impl Inner {
                     card["part"] = json!(part);
                 }
                 match card.get("type").and_then(Value::as_str) {
-                    Some("file") => self.file_facts(&mut card, &home, &from),
+                    Some("file") => {
+                        self.file_facts(&mut card, &home, &from);
+                        made_undo(&mut card, &home, &made);
+                    }
                     Some("payment") => {
                         let site = card
                             .get("site")
@@ -382,7 +423,9 @@ impl Inner {
             }));
         }
         if let Some(card) = moves_card(&moves) {
-            out.push(self.redact(&card));
+            let mut card = self.redact(&card);
+            moves_undo(&mut card, tree_id, undo_moves);
+            out.push(card);
         }
         if !used.is_empty() {
             // decision: ORCH-814 — what FERB had in hand from memory for this request, as one card

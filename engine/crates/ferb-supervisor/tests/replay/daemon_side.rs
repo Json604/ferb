@@ -132,6 +132,7 @@ impl DaemonSide {
             questions: Arc::new(NoQuestions),
             logins: Arc::new(NoLogins),
             purges: None,
+            file_undo: None,
         };
         let (tx, rx) = std::sync::mpsc::channel();
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();

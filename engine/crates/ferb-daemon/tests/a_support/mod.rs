@@ -351,6 +351,20 @@ impl Daemon {
         ids: Arc<Seq>,
         make_runtime: Option<Arc<areas_a::MakeRuntime>>,
     ) -> Daemon {
+        Daemon::start_full(root, nn, prefix, clock, ids, make_runtime, None).await
+    }
+
+    /// The same, with the file side of a result's Undo (DMN-627).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn start_full(
+        root: &Path,
+        nn: &str,
+        prefix: &str,
+        clock: FakeClock,
+        ids: Arc<Seq>,
+        make_runtime: Option<Arc<areas_a::MakeRuntime>>,
+        file_undo: Option<Arc<dyn areas_a::undo::FileUndo>>,
+    ) -> Daemon {
         let base = root.join(nn);
         let (home, user) = (base.join("home"), base.join("user"));
         std::fs::create_dir_all(&home).unwrap();
@@ -390,6 +404,7 @@ impl Daemon {
                 questions: Arc::new(stand.clone()),
                 logins: Arc::new(stand.clone()),
                 purges: None,
+                file_undo,
             }
         };
         let mut server = Server::new(

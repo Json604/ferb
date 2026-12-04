@@ -78,6 +78,10 @@ pub fn timer_changed(st: &State, t: &Timer, state: &str) {
         }
     }
     st.publish("timer.changed", data);
+    // decision: DMN-627 — a card's Undo for this reminder or timer follows it (gone off, cancelled another way)
+    if state != "running" && (t.kind == "reminder" || t.kind == "timer") {
+        super::undo::timer_changed(st, &t.id);
+    }
 }
 
 /// `_timer_failed`: a timer's consumer raised (the timer stays claimed and is handed over again), or a check failed.
@@ -969,18 +973,7 @@ pub fn schedule_change(
         }
         _ => {
             schedules.set_state(sid, "active").map_err(sched_err)?;
-            let now = st.now();
-            let nxt = if s.rule.repeat != "none" {
-                let floor = seconds(&s.first_run, -1.0);
-                s.next_after(if now > floor { &now } else { &floor })
-            } else {
-                match s.next_run {
-                    Some(n) if n > now => Ok(Some(n)),
-                    _ => s.next_after(&now),
-                }
-            }
-            .map_err(sched_err)?;
-            let Some(nxt) = nxt else {
+            let Some(nxt) = next_for(st, &s)? else {
                 schedules.set_state(sid, "done").map_err(sched_err)?;
                 return Ok(format!("{name} has no future runs left."));
             };
@@ -995,7 +988,53 @@ pub fn schedule_change(
         data["with_task"] = json!(with_task);
     }
     st.journal(&format!("schedule.{action}"), data, None)?;
+    if action == "cancel" {
+        // decision: DMN-627 — a card's Undo for this schedule follows it
+        let _ = super::undo::tell(
+            st,
+            &ferb_orchestrator::undo::What::Schedule(sid.to_string()).id(),
+        );
+    }
     Ok(format!("{done_word}: {name}"))
+}
+
+/// The next run a resumed (or put back) schedule gets, counted from now; None when it has none left.
+pub(super) fn next_for(st: &State, s: &Schedule) -> Result<Option<Time>, HandlerError> {
+    let now = st.now();
+    if s.rule.repeat != "none" {
+        let floor = seconds(&s.first_run, -1.0);
+        s.next_after(if now > floor { &now } else { &floor })
+    } else {
+        match s.next_run {
+            Some(n) if n > now => Ok(Some(n)),
+            _ => s.next_after(&now),
+        }
+    }
+    .map_err(sched_err)
+}
+
+/// decision: DMN-627 — the owner's "Put it back" of a schedule his Undo cancelled: active again, its next run booked
+/// from now as a resume books it. A run that was under way when it was cancelled is not given its standing
+/// permission back (as after a pause): the next run starts with the schedule's recorded scope, as every run does.
+pub fn schedule_put_back(st: &State, sid: &str) -> Result<bool, HandlerError> {
+    let schedules = st.schedules();
+    let Some(s) = schedules
+        .get(sid)
+        .map_err(sched_err)?
+        .filter(|s| s.state == "cancelled")
+    else {
+        return Ok(false);
+    };
+    let Some(nxt) = next_for(st, &s)? else {
+        return Ok(false);
+    };
+    schedules.set_state(sid, "active").map_err(sched_err)?;
+    let t = book(st, &s, &nxt, "", None)?;
+    schedules
+        .set_timer(sid, Some(&t.id), Some(&nxt))
+        .map_err(sched_err)?;
+    st.journal("schedule.put_back", json!({"schedule_id": sid}), None)?;
+    Ok(true)
 }
 
 /// A change the planner wrote from the owner's words (`ScheduleChange` / `ReminderCancel`, the fields these read).

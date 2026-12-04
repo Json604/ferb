@@ -14,6 +14,7 @@ pub mod desktop_seams;
 pub mod device;
 pub mod egress;
 pub mod env_seams;
+pub mod file_undo;
 pub mod front;
 pub mod gateway;
 pub mod group_c;
@@ -978,6 +979,8 @@ impl Daemon {
                 logins: Arc::new(areas::SavedLogins(owner_secrets.clone())) as Arc<dyn Logins>,
                 // the retention pass's other stores (the downloads cap's Yes deletes through them)
                 purges: Some(loops::purges(&opts, &tool_parts, &redactor)),
+                // the owner's Undo of files a request moved or made (HAND-735)
+                file_undo: Some(file_undo::file_undo(&opts, &tool_parts, &config)),
             };
             let mut deps = deps;
             if let Some(o) = &opts.overrides {

@@ -3633,3 +3633,33 @@ words_source = "Owner 2026-12-05 to the lead agent's question whether a shown pi
 rule = "Beside ORCH-807, which stays as it is. When FERB shows a picture on a question or in a reply, the picture's file path and web address travel as text with it, like the question's other text, on the shared relay too. The picture's bytes never cross the shared relay (ORCH-807)."
 why = "The lead told him: when FERB shows a picture on a question, the picture's file path or web address travels as text with the question, on the shared relay too; that is text, not the picture."
 paths = ["engine/crates/ferb-gateway/src/shown.rs", "engine/crates/ferb-link/src/role.rs"]
+
+[ORCH-825]
+title = "A result card FERB can take back whole carries `undo {id, state}`; never a send, payment or booking"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192 (RS-G36), DMN-627. A card just made says `undo: {id, state: can}` only where FERB can take the thing back whole: a reminder or timer set (u-timer-<id>), a schedule set, never a changed one (u-schedule-<id>), a memory kept that replaced none (u-memory-<id>), the moves card when every counted move can be read back (u-files-<task>), a file card whose file this request made new and has not been written since (u-made-<span>). Never on a send, reply, post, call, payment, booking, calendar event, overwritten or edited file, or download."
+why = "The lab's rule (Undo.swift): FERB never offers an Undo that would only half work. The view reads the member and never works out whether an Undo exists."
+paths = ["engine/crates/ferb-orchestrator/src/undo.rs", "engine/crates/ferb-supervisor/src/flow/card_facts.rs", "engine/crates/ferb-supervisor/src/flow/side.rs", "engine/crates/ferb-supervisor/src/flow/schedules_chat.rs", "engine/crates/ferb-daemon/src/areas_a/remember.rs"]
+evidence = "ferb-supervisor tests/request_trail.rs a_moves_card_and_a_made_file_s_card_say_they_can_be_taken_back; ferb-daemon tests/a_undo.rs; the replays' named differences for the reminder, schedule and note cards."
+
+[ORCH-826]
+title = "task.site names its request; a watch's live frame of a bus event carries that request id"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "Refines ORCH-809. task.site's data gains request_id: the request the root task was started for, as its tasks row says; null when it has none. task_id, host, step and part stay. chat.entries.watch's live wrapper carries the request_id a bus event's own data names (a stream frame's is the stream's, as before), so a phone can file a site by its request or by its task."
+why = "The contract told the phones the wrapper names the request; on rust it was null and the phones dropped every site (found by e3). One rule for any bus event that stays live state, not a case for one topic."
+paths = ["engine/crates/ferb-supervisor/src/flow/trail.rs", "engine/crates/ferb-supervisor/src/flow/chat_log.rs"]
+evidence = "ferb-supervisor tests/live_steps_watch.rs a_site_reached_comes_to_a_watch_with_its_request. The event's own request_id on a real browser call is not driven by a test (no test makes a running request reach a site)."
+
+[ORCH-827]
+title = "A booking the worker declared is the request's thing: a booking, with its time when it gave one"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "Refines APP-1183 for ORCH-822. In history's thing rule a card of type booking counts as a booked event does: after a payment (still a receipt) and before a send, the first booking card or booked event makes the thing {kind: booking, at}, at being its when, empty when the worker gave no time that parsed. A worker's calendar event (an event card of kind calendar with a when) was already a booking by the old rule. The phones' mirror of the rule follows."
+why = "The lab draws a booked table's request as the booking's day (Today, the request page, History); before the worker's cards FERB had no booking card to count (found by e3)."
+paths = ["engine/crates/ferb-supervisor/src/flow/history.rs"]
+evidence = "ferb-supervisor tests/history_search.rs a_result_s_cards_come_to_one_thing."
