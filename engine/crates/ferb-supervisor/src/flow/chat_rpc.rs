@@ -570,15 +570,13 @@ impl ChatRpc {
             .into_iter()
             .map(|ap| {
                 let now = inner.now_iso();
-                let trees = {
-                    let db = inner.db();
-                    let tree = ferb_orchestrator::tree::TaskTree::new(
-                        Some(&db),
-                        Box::new(move || now.clone()),
-                    );
-                    let trees = tree.trees_of_request(&ap.request_id).unwrap_or_default();
-                    trees
-                };
+                // the store is taken after the clock and let go with the closure (ENG-24)
+                let db = inner.db();
+                let tree = ferb_orchestrator::tree::TaskTree::new(
+                    Some(&db),
+                    Box::new(move || now.clone()),
+                );
+                let trees = tree.trees_of_request(&ap.request_id).unwrap_or_default();
                 (trees, ap)
             })
             .collect()
