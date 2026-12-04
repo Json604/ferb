@@ -21084,3 +21084,47 @@ booking; ORCH-826 adds `request_id` to `task.site`. This part hands them to the 
 signed, a gone Undo), `things.rs` (a worker's booking is the thing, with and without its time, before a send).
 
 **Unverified.** No phone app reads these yet; not against a real Mac.
+
+## 2026-12-05 · 389 · A day of History says how each request stands; who stopped it read rightly (APP-1192, T-1373, NC-G16; ORCH-828, ORCH-829)
+
+**Why.** The redesign's past day lists what was left open first, each with one verb: a question never answered
+("Answer"), a request the owner stopped ("Do the rest"), one that failed ("Try again"). A row of `tasks.list {day}`
+(ORCH-813) said none of it: who stopped a request, whether it can be carried on and its fix were only on the per-id
+row (ORCH-811, ORCH-815), and the open question only in `chat.status`. The Mac's History therefore waited on data.
+
+**What.** ferb-supervisor `flow/chat_rpc.rs`: the per-id row's standing facts moved, unchanged, into one function,
+`stands`, which a day's rows now call too: `fix`, `stopped {by, why}`, `can_carry_on`, `paused {why}`, each only when
+true. Both rows gain `asks {approval_id, summary}`: the oldest question the gateway holds open now for that request
+(its summary, else the first line of its words, redacted); for a request with several trees, the tree's own. The
+gateway's open questions are read once per call. `can_carry_on` is looked up only for a request whose status is one
+that can be carried on (the same answer as before: the check ends on that status), so a day of done requests reads
+nothing more. The plain list (`tasks.list` without `day` or `task_id`) is as it was. No model call, nothing stored,
+no new method (the phone class of `tasks.list` is unchanged).
+
+**Not sent.** The lab's "Stopped by you after the brief; three parts not done": the count is the row's existing
+`steps`; which part finished last is on the per-id row's `trail`. A question that died with a restart is not open and
+is not listed (FERB keeps no record of it).
+
+**Fixed: who stopped a request (ORCH-829; a bug of this agent's in ORCH-811 and ORCH-816, journal 370 and 374).**
+The day test's recorded stop (`stop_by_task_stop`) read `stopped {by: "ferb", why: ""}`. Both readers looked at the
+outcome's `stop_reason`, which a stop leaves empty: the stop's words are the outcome's `summary` (tree.rs, card.rs),
+and FERB's global stop ends a request `failed`, not `cancelled` (the Python recordings in `engine/fixtures` show
+both: 60 root outcomes cancelled with "stopped by you", 4 failed with "FERB was stopped"). So on `rust` since those
+commits every real stop by the owner was told as FERB's with no reason, a globally stopped request had no `stopped`
+member, and `ping`'s `stopped_tasks` was 0 after every real stop. The earlier tests passed on invented outcomes
+(`{"stop_reason": "stopped by you"}`). Now `history::stopped(status, outcome)` reads the summary against code's own
+stop words (`words::STOPPED_BY_YOU`, `answer_marks::STOPPED`, `words::FERB_STOPPED`, and the parts headline's
+`words::COULD_NOT_FINISH` before it); `stopped.why` is those fixed words; a request that ended another way (his No,
+a restart with his change) has no `stopped`; the trail of a request FERB's stop ended still ends `stopped`; and
+`stop_facts` counts failed root tasks with those summaries. Not changed: a request FERB's global stop ended reads
+`failed`, so it offers its fix and not `can_carry_on` (ORCH-815 carries on cancelled and done-with-gaps only).
+
+**Tests.** ferb-supervisor tests/request_trail.rs `a_day_s_rows_say_how_each_request_stands` (ORCH-828): a recorded
+request stopped by the owner, a failed one with a fix, one with a question open at the test's gateway and a done one,
+read through the real ChatRpc for their day, the request's page and the plain list. ORCH-829:
+`a_stopped_request_s_row_says_who_stopped_it_and_a_request_with_no_plan_is_one_trail_row` and carry_on.rs
+`ping_s_stop_facts_are_when_the_stop_was_engaged_and_the_requests_it_ended` now use outcomes as FERB records them
+(the stop's words as the summary, `failed` for FERB's stop, a request in parts' headline, a No that is not a stop).
+
+**Unverified.** The whole workspace test gate was not run by this agent. Nothing was run in FERB.app. A paused
+request's `paused` on a day row is the per-id row's code, with no test that drives a pause (T-1375).

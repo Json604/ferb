@@ -86,7 +86,7 @@ public enum ChatRow: Equatable, Identifiable {
     /// FERB's own message in its bubble with its boxes, quotes, facts and pages (NoticeView).
     case notice(key: String, text: String, quotes: [Quote], ui: NoticeUi)
     /// Result cards by kind (a first reply's receipts).
-    case results(key: String, cards: [ResultShown])
+    case results(key: String, cards: [ResultShown], undo: [UndoTarget?] = [])
     /// A message in the outbox (PHN-401): waiting, sending or failed, cancellable.
     case outbox(key: String, item: OutboxItem)
     /// The top of the chat: older messages can be fetched, or wait for a better path.
@@ -108,7 +108,7 @@ public enum ChatRow: Equatable, Identifiable {
         switch self {
         case .owner(let k, _, _, _, _, _), .ferb(let k, _), .line(let k, _, _, _), .small(let k, _, _), .cards(let k, _), .typing(let k),
              .asking(let k, _, _, _, _), .outbox(let k, _), .older(let k, _), .day(let k, _), .withFiles(let k, _), .earlierLink(let k),
-             .rich(let k, _, _, _, _), .answer(let k, _), .notice(let k, _, _, _), .results(let k, _), .importProgress(let k, _),
+             .rich(let k, _, _, _, _), .answer(let k, _), .notice(let k, _, _, _), .results(let k, _, _), .importProgress(let k, _),
              .slip(let k, _):
             return k
         case .task(let t):
@@ -382,7 +382,7 @@ public enum ChatModel {
         let e = t.entry
         // the words FERB kept from his message are marked in it, and their note card leaves the answer (re.phone.memory)
         let kept = t.from == "owner" ? t.words.flatMap { w in KeptMark.of((t.answer?.cards ?? []) + (t.firstReply?.receiptCards ?? []), message: w.text) } : nil
-        let marked: Set<String> = kept.map { [$0.undo.id] } ?? []
+        let marked: Set<String> = kept?.undo.map { [$0.id] } ?? []
         if t.from == "owner", let words = t.words {
             out.append(.owner(key: e, text: words.text, files: words.files, note: words.hiddenNotice, kept: kept,
                               given: GivenPart.of(words.given, in: words.text)))
@@ -406,8 +406,8 @@ public enum ChatModel {
             out.append(.rich(key: "\(e):first", blocks: FerbDesign.RichBlock.plain(p), copy: p, tail: [], fold: .none))
         }
         if let rc = first?.receiptCards, !rc.isEmpty {
-            let cards = Present.cards(rc.filter { c in UndoTarget.of(c).map { !marked.contains($0.id) } ?? true }, hidden: t.hidden)
-            if !cards.isEmpty { out.append(.results(key: "\(e):receipts", cards: cards)) }
+            let shown = Present.receipts(rc.filter { c in UndoTarget.of(c).map { !marked.contains($0.id) } ?? true }, hidden: t.hidden)
+            if !shown.isEmpty { out.append(.results(key: "\(e):receipts", cards: shown.map(\.0), undo: shown.map(\.1))) }
         }
         if t.card == nil, let c = t.checklist { out.append(.task(checklist(e, t, c, first?.planLine, live))) }
         if let c = t.card {

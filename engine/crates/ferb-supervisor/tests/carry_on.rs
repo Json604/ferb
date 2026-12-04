@@ -101,7 +101,7 @@ fn the_page_offers_it_for_a_stopped_request_and_ferb_refuses_what_it_cannot_carr
     );
 }
 
-// decision: ORCH-816
+// decision: ORCH-816, ORCH-829
 #[test]
 fn ping_s_stop_facts_are_when_the_stop_was_engaged_and_the_requests_it_ended() {
     let w = support_control::world("plain_reply");
@@ -110,12 +110,13 @@ fn ping_s_stop_facts_are_when_the_stop_was_engaged_and_the_requests_it_ended() {
     {
         let db = w.db.lock().unwrap();
         let c = db.conn();
-        let task = |id: &str, parent: Option<&str>, status: &str, at: &str, reason: &str| {
+        // each task as FERB records its end: the stop's words are the outcome's summary (ORCH-829)
+        let task = |id: &str, parent: Option<&str>, status: &str, at: &str, summary: &str| {
             c.execute(
                 "INSERT INTO tasks (id, tree_id, parent_id, request_id, goal, identity, role, scopes_json, status, \
                  outcome_json, created_at, updated_at) VALUES (?1, ?1, ?2, ?1, 'A goal', 'owner', 'worker', '[]', ?3, \
                  ?4, ?5, ?5)",
-                rusqlite::params![id, parent, status, json!({"stop_reason": reason}).to_string(), at],
+                rusqlite::params![id, parent, status, json!({"summary": summary, "stop_reason": ""}).to_string(), at],
             )
             .unwrap();
         };
@@ -130,7 +131,7 @@ fn ping_s_stop_facts_are_when_the_stop_was_engaged_and_the_requests_it_ended() {
         task(
             "t-old",
             None,
-            "cancelled",
+            "failed",
             "2026-12-03T08:00:01+00:00",
             "FERB was stopped",
         );
@@ -140,7 +141,7 @@ fn ping_s_stop_facts_are_when_the_stop_was_engaged_and_the_requests_it_ended() {
         task(
             "t-a",
             None,
-            "cancelled",
+            "failed",
             "2026-12-04T11:19:59+00:00",
             "FERB was stopped",
         );
@@ -148,9 +149,10 @@ fn ping_s_stop_facts_are_when_the_stop_was_engaged_and_the_requests_it_ended() {
         task(
             "t-b",
             None,
-            "cancelled",
+            "failed",
             "2026-12-04T11:20:02+00:00",
-            "FERB was stopped",
+            // a request in parts: its headline
+            "I couldn't finish that: FERB was stopped",
         );
         task(
             "t-c",
@@ -167,6 +169,14 @@ fn ping_s_stop_facts_are_when_the_stop_was_engaged_and_the_requests_it_ended() {
             "FERB was stopped",
         );
         task("t-d", None, "done", "2026-12-04T11:00:00+00:00", "");
+        // one that failed on its own after the stop was engaged is not the stop's
+        task(
+            "t-e",
+            None,
+            "failed",
+            "2026-12-04T11:20:03+00:00",
+            "The page didn't load.",
+        );
     }
     assert_eq!(
         Value::Object(inner.stop_facts()),

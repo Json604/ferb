@@ -83,7 +83,7 @@ final class ParityTests: XCTestCase {
         return a.above + a.below
     }
 
-    // decision: PHN-724
+    // decision: PHN-724, APP-1161
     func testEveryCardKindIsDrawnAsTheMacDrawsItNeverAsAGenericRow() throws {
         let at = "2026-01-02T09:00:00+00:00"
         guard case .reminder(_, let title, _, let due, let repeats, _, _) = try cards([["type": "reminder", "title": "Stretch", "timer_id": "t9", "due": at, "repeat": "every day"]]).first
@@ -99,6 +99,7 @@ final class ParityTests: XCTestCase {
         guard case .note(let noteMeta, _, _) = try cards([["type": "note", "item_id": "m1", "text": "Likes tea", "state": "proposed"]]).first
         else { return XCTFail("a note card") }
         XCTAssertEqual(noteMeta, "Saved in my words · waits for your Keep")
+        XCTAssertTrue(try cards([["type": "note", "item_id": "m1", "text": "Likes tea", "state": "saved"]]).isEmpty, "no Remembered card (APP-1161)")
         XCTAssertEqual(try cards([["type": "payment", "amount": "$5.00", "merchant": "Cafe", "site": "cafe.example", "card": "Visa (personal)"]]).first,
                        .payment(title: "Cafe", site: "cafe.example", savedCard: "Visa (personal)", amount: "$5.00"))
         guard case .send(let initials, _, let verb, _, let account) = try cards([["type": "send", "recipient": "Ana Lopez", "kind": "mailbox_send", "site": "mail.example", "account": "me@x.example"]]).first
@@ -318,7 +319,6 @@ final class ParityTests: XCTestCase {
             ["type": "reminder", "title": "Stretch", "timer_id": "t9", "due": at, "repeat": "every day", "next_run": "2026-01-03T09:00:00+00:00"],
             ["type": "event", "kind": "timer", "what": "Tea", "id": "x1", "when": at],
             ["type": "event", "kind": "schedule", "what": "Morning news", "id": "x3", "changed": true, "was_repeat": "every day at 8:00", "repeat": "every Monday at 8:00"],
-            ["type": "note", "item_id": "m1", "text": "Prefers window seats", "state": "saved"],
             ["type": "payment", "amount": "$24.00", "merchant": "Blue Bottle", "site": "bluebottle.example", "card": "Visa (personal)"],
             ["type": "send", "recipient": "Ana Lopez", "kind": "mailbox_send", "site": "mail.example", "account": "me@example.com"],
         ])

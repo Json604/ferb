@@ -59,53 +59,38 @@ public struct UsedShown: Equatable, Hashable, Sendable, Identifiable {
 
 /// The words FERB kept from his own message (e3 §9a: a note card's `kept`, marked at its first place in his words; the
 /// redesign's re.phone.memory "Marked"): the capsule under his bubble says "Kept for next time", or "Kept: …" when FERB
-/// keeps it in its own words, with Undo (the note's `retractMemory`). No mark when the words aren't found in his message.
+/// keeps it in its own words, with Undo when the note card has the Mac's Undo (e3 §12a). No mark when the words aren't
+/// found in his message.
 public struct KeptMark: Equatable, Sendable {
     public let words: String
     public let note: String?
-    public let undo: UndoTarget
+    public let undo: UndoTarget?
 
-    public init(words: String, note: String?, undo: UndoTarget) { self.words = words; self.note = note; self.undo = undo }
+    public init(words: String, note: String?, undo: UndoTarget?) { self.words = words; self.note = note; self.undo = undo }
 
     /// The first note card among `cards` whose kept words are in `message`.
     public static func of(_ cards: [ResultCard], message: String) -> KeptMark? {
         for c in cards where c.kindOf == "note" && c.state != "forgotten" {
             guard let kept = c.kept?.trimmingCharacters(in: .whitespacesAndNewlines), !kept.isEmpty,
-                  message.range(of: kept) != nil, let undo = UndoTarget.of(c) else { continue }
+                  message.range(of: kept) != nil else { continue }
             let text = (c.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            return KeptMark(words: kept, note: text.isEmpty || text == kept ? nil : text, undo: undo)
+            return KeptMark(words: kept, note: text.isEmpty || text == kept ? nil : text, undo: UndoTarget.of(c))
         }
         return nil
     }
 }
 
-/// What Undo on a result calls on the Mac (e3 §9f): a reminder or timer is cancelled plainly; a schedule and a kept
-/// memory are sensitive (signed, Face ID first). After it the card says what happened and has no way back.
-public enum UndoTarget: Hashable, Sendable {
-    /// `timer`: the same call, its verb "Stop" as the lab draws a timer's.
-    case reminder(String, timer: Bool = false), schedule(String), memory(String)
+/// A result's Undo as the Mac made it (e3 §12a, ORCH-825, PHN-890): the card's `undo`, only where FERB can take it back
+/// whole. `state` is the one it had when the outcome was made; where it stands now is the Mac's `undos` answer.
+public struct UndoTarget: Hashable, Sendable {
+    public let id: String
+    public let state: String
 
-    public var id: String {
-        switch self { case .reminder(let i, _): return "r:" + i; case .schedule(let i): return "s:" + i; case .memory(let i): return "m:" + i }
-    }
-    public var isTimer: Bool { if case .reminder(_, true) = self { return true } else { return false } }
-    public var isMemory: Bool { if case .memory = self { return true } else { return false } }
-    /// Asks for Face ID / Touch ID first.
-    public var signed: Bool { if case .reminder = self { return false } else { return true } }
+    public init(_ id: String, state: String = "can") { self.id = id; self.state = state }
 
     public static func of(_ c: ResultCard) -> UndoTarget? {
-        switch c.kindOf {
-        case "event":
-            guard let id = c.id, !id.isEmpty else { return nil }
-            if c.kind == "reminder" || c.kind == "timer" { return .reminder(id, timer: c.kind == "timer") }
-            if c.kind == "schedule" { return .schedule(id) }
-            return nil
-        case "note":
-            guard c.state != "forgotten", let item = c.itemId, !item.isEmpty else { return nil }
-            return .memory(item)
-        default:
-            return nil
-        }
+        guard let u = c.undo, !u.id.isEmpty else { return nil }
+        return UndoTarget(u.id, state: u.state)
     }
 }
 
@@ -398,10 +383,13 @@ public enum Present {
     }
 
     /// Receipt cards under a first reply, by kind.
-    public static func cards(_ cards: [ResultCard], hidden: [String]) -> [ResultShown] {
+    public static func cards(_ cards: [ResultCard], hidden: [String]) -> [ResultShown] { receipts(cards, hidden: hidden).map(\.0) }
+
+    /// Receipt cards under a first reply, by kind, each with the Mac's Undo when it has one (e3 §12a).
+    public static func receipts(_ cards: [ResultCard], hidden: [String]) -> [(ResultShown, UndoTarget?)] {
         cards.filter { box($0).map { !hidden.contains($0) } ?? true }
             .filter { ["reminder", "event", "note", "payment", "send", "schedules"].contains($0.kindOf) }
-            .compactMap { shown($0, words: nil) }
+            .compactMap { c in shown(c, words: nil).map { ($0, UndoTarget.of(c)) } }
     }
 
     private static func box(_ c: ResultCard) -> String? {
@@ -512,8 +500,14 @@ public enum Present {
             return .event(meta: meta, symbol: symbol, what: c.what ?? "", day: w.map { day($0) }, time: w.map(clock), repeats: c.repeatRule != nil,
                           rule: rule, changes: changes, countdown: countdown(c), at: w)
         case "note":
-            let meta = ["proposed": "Saved in my words · waits for your Keep", "corrected": "Remembered · corrected", "forgotten": "Forgotten"][c.state ?? ""] ?? "Remembered"
-            return .note(meta: meta, text: c.text ?? "", forgotten: c.state == "forgotten")
+            // no Remembered card (the owner's APP-1161): what FERB kept is marked in his own words (re.phone.memory,
+            // IC-G35) and lives on the Memory page; a note card is drawn only when it waits for his Keep or was forgotten
+            // (re.phone.results "Forgotten")
+            switch c.state {
+            case "proposed": return .note(meta: "Saved in my words · waits for your Keep", text: c.text ?? "", forgotten: false)
+            case "forgotten": return .note(meta: "Forgotten", text: c.text ?? "", forgotten: true)
+            default: return nil
+            }
         case "payment":
             return .payment(title: c.merchant ?? c.site ?? "Payment", site: c.site == c.merchant ? nil : c.site, savedCard: c.savedCard, amount: c.amount,
                             receipt: c.url.flatMap(webPage)?.absoluteString)

@@ -417,30 +417,37 @@ final class FixTests: XCTestCase {
         XCTAssertEqual(notice.buttons.map(\.choice), [NotificationButton.lockMac])
     }
 
-    /// Undo on a result (e3 §9f): a reminder is cancelled plainly; a schedule and a kept memory ask Face ID first and
-    /// nothing is sent when he cancels; a refusal drops the verb and says nothing.
+    /// A result's Undo is the Mac's (e3 §12a, ORCH-825): it asks Face ID first and nothing is sent when he cancels; the
+    /// card then shows the Mac's words and Put it back brings it back; a press on a stale card answers where it stands
+    /// now; a real failure says the Mac's sentence and the card keeps its state.
     // decision: APP-1192, PHN-112
-    func testUndoAsksFirstOnlyWhereTheMacSaysItIsSensitive() async {
+    func testUndoAndPutBackAreTheMacsAndAskFirst() async {
         let vm = rig.model()
-        await vm.undo(.reminder("rem-1")).value
-        XCTAssertTrue(phone.calls.contains("cancelReminder:rem-1"))
-        XCTAssertEqual(phone.signed.count, 0, "a reminder needs no Face ID")
-        XCTAssertTrue(vm.undone.contains(UndoTarget.reminder("rem-1").id))
+        let t = UndoTarget("u-reminder-rem-1")
+        XCTAssertEqual(vm.undoState(t).state, "can", "the card's own state until the Mac answers")
 
         prompts.cancel = true
-        await vm.undo(.schedule("sch-1")).value
+        await vm.undo(t).value
         XCTAssertEqual(phone.signed.count, 0, "the prompt closed: nothing sent")
-        XCTAssertFalse(vm.undone.contains(UndoTarget.schedule("sch-1").id))
+        XCTAssertEqual(vm.undoState(t).state, "can")
         prompts.cancel = false
-        await vm.undo(.schedule("sch-1")).value
-        XCTAssertEqual(phone.signed.count, 1)
+        await vm.undo(t).value
         XCTAssertEqual(prompts.whys.last, .yes)
-        XCTAssertTrue(vm.undone.contains(UndoTarget.schedule("sch-1").id))
+        XCTAssertEqual(vm.undoState(t).state, "undone")
+        XCTAssertEqual(vm.undoState(t).words, "Removed", "the Mac's words, none of the phone's")
+        await vm.undo(t, back: true).value
+        XCTAssertTrue(phone.calls.contains("putBack:u-reminder-rem-1"))
+        XCTAssertEqual(vm.undoState(t).state, "can")
 
-        phone.undoRefused = true
-        await vm.undo(.memory("mem-1")).value
-        XCTAssertTrue(vm.undoGone.contains(UndoTarget.memory("mem-1").id))
-        XCTAssertFalse(vm.undone.contains(UndoTarget.memory("mem-1").id))
-        XCTAssertNil(vm.ui.note, "a refused Undo says nothing more")
+        let stale = UndoTarget("u-files-t1")
+        phone.undoNow["u-files-t1"] = UndoState(id: "u-files-t1", state: "gone", words: nil, why: "You’ve changed 1 of these files since.")
+        await vm.askUndos([stale.id])?.value
+        XCTAssertEqual(vm.undoState(stale).why, "You’ve changed 1 of these files since.")
+        XCTAssertNil(vm.ui.note)
+
+        phone.undoFails = "macOS refused the move."
+        await vm.undo(t).value
+        XCTAssertEqual(vm.undoState(t).state, "can", "a failure keeps the state it had")
+        XCTAssertEqual(vm.ui.note, AppModel.errorNote(.Refused(detail: "macOS refused the move.", linkCode: nil)))
     }
 }

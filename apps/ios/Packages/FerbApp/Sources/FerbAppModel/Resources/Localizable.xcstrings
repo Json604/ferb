@@ -7202,6 +7202,17 @@
         }
       }
     },
+    "undo_put_back": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Put it back"
+          }
+        }
+      }
+    },
     "undo_removed": {
       "extractionState": "manual",
       "localizations": {

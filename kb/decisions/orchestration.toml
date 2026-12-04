@@ -3663,3 +3663,23 @@ rule = "Refines APP-1183 for ORCH-822. In history's thing rule a card of type bo
 why = "The lab draws a booked table's request as the booking's day (Today, the request page, History); before the worker's cards FERB had no booking card to count (found by e3)."
 paths = ["engine/crates/ferb-supervisor/src/flow/history.rs"]
 evidence = "ferb-supervisor tests/history_search.rs a_result_s_cards_come_to_one_thing."
+
+[ORCH-828]
+title = "A day of History says how each request stands: stopped, can carry on, its fix, paused, what it asks"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192 (NC-G16), refines ORCH-811, ORCH-813, ORCH-815. Each row of tasks.list {day} carries, only when true, what the per-id row does, from one function: fix (a failed request's own), stopped {by, why}, can_carry_on (looked up only for a request that ended part-way), paused {why}. Both also carry asks {approval_id, summary}: the oldest question open now for that request (the gateway's pending ones; summary, else its words' first line; redacted). The plain list is unchanged. No model call, nothing stored."
+why = "The lab's past day lists what was left open first with one verb (Answer, Do the rest, Try again); a day row had none of those facts, so the view would ask per row."
+paths = ["engine/crates/ferb-supervisor/src/flow/chat_rpc.rs"]
+evidence = "ferb-supervisor tests/request_trail.rs a_day_s_rows_say_how_each_request_stands."
+
+[ORCH-829]
+title = "Who stopped a request is read from its outcome's own stop words (its summary), not stop_reason"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "Fixes ORCH-811 and ORCH-816. A request's stop words are its recorded outcome's summary (code writes them): cancelled with \"stopped by you\" or, in parts, \"Stopped, as you asked.\" is the owner's stop (stopped {by: you}); failed with \"FERB was stopped\" or \"I couldn't finish that: FERB was stopped\" is FERB's global stop (by: ferb), whose trail still ends stopped. Any other end has no stopped member. ping's stopped_tasks counts root tasks that failed with those words since the last lift. stop_reason (a check's reason) is not read for this."
+why = "Both readers looked at stop_reason, which a stop leaves empty: every real stop by the owner read as FERB's with no reason, a global stop had no stopped member (it ends failed) and ping counted none. The tests had used invented outcomes; the recorded scenario showed it."
+paths = ["engine/crates/ferb-supervisor/src/flow/history.rs", "engine/crates/ferb-supervisor/src/flow/carry_on.rs", "engine/crates/ferb-supervisor/src/flow/chat_rpc.rs"]
+evidence = "ferb-supervisor tests/request_trail.rs a_stopped_request_s_row_says_who_stopped_it_and_a_request_with_no_plan_is_one_trail_row, a_day_s_rows_say_how_each_request_stands (a recorded stop); tests/carry_on.rs ping_s_stop_facts_are_when_the_stop_was_engaged_and_the_requests_it_ended."

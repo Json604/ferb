@@ -166,10 +166,11 @@ public protocol PhoneApi: AnyObject {
     func openBrowser(browser: String, folder: String, pair: Bool, signer: Signer) async -> Outcome<String?>
     /// Lifts FERB's stop (`stop.lift`, signed): only on the owner's own press.
     func liftStop(signer: Signer) async -> Outcome<Void>
-    /// Undo on a result (e3 §9f, PHN-873): a reminder or timer (plain), a schedule and a kept memory (signed).
-    func cancelReminder(id: String) async -> Outcome<Void>
-    func cancelSchedule(id: String, signer: Signer) async -> Outcome<String>
-    func retractMemory(id: String, signer: Signer) async -> Outcome<Void>
+    /// A result's Undo (e3 §12a, PHN-890, ORCH-825): where each card's Undo stands now, one per id in order (plain);
+    /// Undo and Put it back (signed). A press on a stale card answers the state now; a real failure is the Mac's words.
+    func undos(ids: [String]) async -> Outcome<[UndoState]>
+    func undo(id: String, signer: Signer) async -> Outcome<UndoState>
+    func putBack(id: String, signer: Signer) async -> Outcome<UndoState>
     /// A memory FERB used, changed in his words or forgotten (e3 §9f; both sensitive, signed): `forgetMemory` with
     /// `confirm` false says what would go, with true it goes.
     func editMemory(id: String, content: String, signer: Signer) async -> Outcome<Void>
@@ -366,9 +367,9 @@ public final class LibraryPhone: PhoneApi {
         await phone.call { try $0.openBrowser(browser: browser, folder: folder, pair: pair, signer: signer) }
     }
     public func liftStop(signer: Signer) async -> Outcome<Void> { await phone.call { try $0.liftStop(signer: signer) } }
-    public func cancelReminder(id: String) async -> Outcome<Void> { await phone.call { try $0.cancelReminder(id: id) } }
-    public func cancelSchedule(id: String, signer: Signer) async -> Outcome<String> { await phone.call { try $0.cancelSchedule(id: id, signer: signer) } }
-    public func retractMemory(id: String, signer: Signer) async -> Outcome<Void> { await phone.call { try $0.retractMemory(id: id, signer: signer) } }
+    public func undos(ids: [String]) async -> Outcome<[UndoState]> { await phone.call { try $0.undos(ids: ids) } }
+    public func undo(id: String, signer: Signer) async -> Outcome<UndoState> { await phone.call { try $0.undo(id: id, signer: signer) } }
+    public func putBack(id: String, signer: Signer) async -> Outcome<UndoState> { await phone.call { try $0.putBack(id: id, signer: signer) } }
     public func editMemory(id: String, content: String, signer: Signer) async -> Outcome<Void> {
         await phone.call { try $0.editMemory(id: id, content: content, signer: signer) }
     }

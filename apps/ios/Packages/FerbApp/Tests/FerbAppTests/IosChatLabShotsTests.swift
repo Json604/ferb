@@ -70,7 +70,7 @@ final class IosChatLabShotsTests: XCTestCase {
         func row(_ r: ChatRow) -> some View { ChatRowView(model: m, row: r, today: 0, olderLoading: false) }
         let brief = "Here\u{2019}s this morning\u{2019}s brief: the supplier call moved to 11, two decisions are waiting on you, and Sam\u{2019}s venue answer is in."
         let said = "Good, but keep morning briefs short, with decisions first."
-        let kept = KeptMark(words: "keep morning briefs short, with decisions first.", note: nil, undo: .memory("m-1"))
+        let kept = KeptMark(words: "keep morning briefs short, with decisions first.", note: nil, undo: UndoTarget("u-memory-m-1"))
         func marked() -> some View {
             chat {
                 FerbBubble(brief)
@@ -84,11 +84,12 @@ final class IosChatLabShotsTests: XCTestCase {
                 FerbBubble(brief)
                 row(.owner(key: "m2", text: "That was too long. Three lines at most, and start with what I have to decide.", files: [], note: nil,
                            kept: KeptMark(words: "Three lines at most, and start with what I have to decide.", note: "briefs short, decisions first",
-                                          undo: .memory("m-2"))))
+                                          undo: UndoTarget("u-memory-m-2"))))
                 FerbBubble("Will do.")
             }
         }
-        await m.undo(.memory("m-1")).value
+        rig.phone.undoWords = "Not kept"
+        await m.undo(UndoTarget("u-memory-m-1")).value
         write("re.phone.memory--undone") { marked() }
         let used = UsedShown(id: "m-office", words: "keep morning briefs short, with decisions first", keptAt: Date().addingTimeInterval(-86400 * 4))
         var ui = AnswerUi(bubble: true, blocks: Present.richNow("Decide today: sign the lease by 5, and pick Tuesday or Wednesday for the supplier.\n\nNothing else needs you."),
@@ -598,21 +599,29 @@ final class IosChatLabShotsTests: XCTestCase {
             result("Remind me to call Sam at 6.", "A reminder", .reminder(timer: false, title: "Call Sam", words: nil, due: "Today at 6:00 PM",
                                                                           repeats: false, countdown: nil, at: sixPM))
         }
-        // Undo under a result (e3 §9f), and after it
+        // the Mac's Undo under a result (e3 §12a), after it (the Mac's words with Put it back), and once it can't go back
         let um = rig.model()
-        func undoable(_ undone: Bool) -> some View {
+        let callSam = ResultShown.reminder(timer: false, title: "Call Sam", words: nil, due: "Today at 6:00 PM", repeats: false, countdown: nil, at: sixPM)
+        func undoable(_ t: UndoTarget, _ ask: String = "Remind me to call Sam at 6.", _ card: ResultShown? = nil) -> some View {
             chat {
-                OwnerBubble("Remind me to call Sam at 6.")
-                RequestSamples.slip("A reminder", .done, outcome: AnyView(VStack(alignment: .leading, spacing: 8) {
-                    ResultCardView(.reminder(timer: false, title: "Call Sam", words: nil, due: "Today at 6:00 PM", repeats: false, countdown: nil, at: sixPM))
-                    UndoLine(model: um, target: .reminder("rem-1"))
-                }.environment(\.inSlip, true).environment(\.onFerb, true)))
+                OwnerBubble(ask)
+                RequestSamples.slip("A reminder", .done, outcome: AnyView(
+                    UndoableCard(model: um, card: card ?? callSam, target: t).environment(\.inSlip, true).environment(\.onFerb, true)))
             }
             .environment(\.cardClock, sixPM.addingTimeInterval(-3600 * 3))
         }
-        write("re.phone.results--a-reminder-with-undo") { undoable(false) }
-        await um.undo(.reminder("rem-1")).value
-        write("re.phone.results--a-reminder-undone") { undoable(true) }
+        let rem = UndoTarget("u-reminder-rem-1")
+        write("re.phone.results--a-reminder-with-undo") { undoable(rem) }
+        await um.undo(rem).value
+        write("re.phone.results--a-reminder-undone") { undoable(rem) }
+        let wentOff = UndoTarget("u-reminder-rem-2")
+        rig.phone.undoNow[wentOff.id] = UndoState(id: wentOff.id, state: "gone", words: nil, why: "Nothing to take back: it has gone off.")
+        await um.askUndos([wentOff.id])?.value
+        write("re.phone.results--a-reminder-no-longer-possible") {
+            undoable(wentOff, "Remind me to call Maya about Thursday at 6:30.",
+                     .reminder(timer: false, title: "Call Maya about Thursday", words: nil, due: "Today at 6:30 PM", repeats: false, countdown: nil,
+                               at: sixPM.addingTimeInterval(1800)))
+        }
         write("re.phone.results--a-timer") {
             result("Set a tea timer for 4 minutes.", "Tea timer", .event(meta: "Timer set", symbol: "timer", what: "Tea", day: nil, time: nil, repeats: false,
                                                                           rule: nil, changes: [], countdown: CountdownShown(at: sixPM.addingTimeInterval(-3600 * 3 + 192), caption: "", dueCaption: ""), at: nil))
