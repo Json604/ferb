@@ -132,12 +132,15 @@ public struct AttachmentChip: View {
     let removeLabel: String?
     let onRemove: (() -> Void)?
     var owner = false
+    /// A video's length ("0:42"): its poster frame is drawn 104 wide with the play disc and the length (re.phone.given).
+    var length: String?
 
-    public init(_ name: String, detail: String, thumbnail: Image? = nil, removeLabel: String? = nil, owner: Bool = false,
+    public init(_ name: String, detail: String, thumbnail: Image? = nil, length: String? = nil, removeLabel: String? = nil, owner: Bool = false,
                 onRemove: (() -> Void)? = nil) {
         self.name = name
         self.detail = detail
         self.thumbnail = thumbnail
+        self.length = length
         self.removeLabel = removeLabel
         self.owner = owner
         self.onRemove = onRemove
@@ -145,12 +148,26 @@ public struct AttachmentChip: View {
 
     public var body: some View {
         Group {
-            if let thumbnail {
+            if let thumbnail, let length {
+                thumbnail.resizable().scaledToFill().frame(width: 104, height: 64)
+                    .overlay { Color.black.opacity(0.2) }
+                    .overlay {
+                        Image(systemName: "play.fill").font(.system(size: 12)).foregroundStyle(.white)
+                            .frame(width: 28, height: 28).background(.black.opacity(0.45), in: Circle())
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        Text(length).font(PhoneInk.caption.font).monospacedDigit().foregroundStyle(.white)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(.black.opacity(0.55), in: Capsule()).padding(5)
+                    }
+                    .clipShape(PhoneRadius.shape(PhoneRadius.chip))
+            } else if let thumbnail {
                 thumbnail.resizable().scaledToFill().frame(width: 64, height: 64)
                     .clipShape(PhoneRadius.shape(PhoneRadius.chip))
             } else {
                 HStack(spacing: 12) {
-                    FileIcon(name: name, width: 30)
+                    // a document as its page with its kind (re.phone.given, PageGlyph; APP-1192 IC-G5)
+                    PageGlyph(kind: (name as NSString).pathExtension, paper: owner ? .white : PhoneTone.paperFill)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(name).phone(.label, .black).lineLimit(1).truncationMode(.middle)
                         Text(detail).phone(.caption, PhoneTone.onPaperDim).monospacedDigit().lineLimit(1)
@@ -283,9 +300,9 @@ public struct FilesMessage: View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: PhoneRadius.inner, bottomLeadingRadius: PhoneRadius.inner,
                                            bottomTrailingRadius: PhoneRadius.tail, topTrailingRadius: PhoneRadius.inner, style: .continuous)
         VStack(alignment: .trailing, spacing: 6) {
-            // the quote keeps the sent message's colour: only the waiting message is dimmed (owner, 2026-11-28)
-            if let quote { SentQuote(quote) }
             VStack(alignment: .leading, spacing: 8) {
+                // the quote inside the bubble above what goes with it (phonechat.reply)
+                if let quote { SentQuote(quote).padding(.horizontal, 8).padding(.top, 3) }
                 ForEach(Array(documents.enumerated()), id: \.offset) { _, f in
                     AttachmentChip(f.name, detail: f.detail, owner: true)
                 }

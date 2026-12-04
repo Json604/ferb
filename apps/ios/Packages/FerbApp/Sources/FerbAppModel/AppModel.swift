@@ -39,6 +39,8 @@ public enum AppSheet: Equatable, Sendable {
     case task(taskId: String)
     /// The sites a task contacted (FERB.app's "Sites visited"), by the chat row that has them.
     case sites(row: String)
+    /// "How it went" (re.phone.request, e3 §9b): each site FERB used for this request, what it took there, the one chosen.
+    case trail(taskId: String)
     /// The words before the owner's first use of speaking to FERB, for this phone's kind of recognition (PHN-604).
     case voice(SpeechKind)
     /// The Mac asks for this phone's exact location once, for a task (GATE-613); the owner says yes or no here.
@@ -302,6 +304,9 @@ public struct UiState: Equatable {
     public var failure: String? = nil
     public var pairReason: PairReason? = nil
     public var pairing = false
+    /// The pairing under way started from the scanner's code: the scanner stays with "Got it. Reaching your Mac" until
+    /// the codes page (the redesign's phone.scan, state Code read).
+    public var scanned = false
     public var pairError: Note? = nil
     /// The pairing gate shows "FERB runs on your Mac" first (kb PHN-829): signed in, no Mac paired yet, until "I've
     /// installed it — pair now" (a re-pairing goes straight to the pairing page).
@@ -340,6 +345,10 @@ public struct UiState: Equatable {
     /// while the app is open and unlocked. Until then a link that isn't online is connecting, never an error.
     public var linkLost = false
     public var busy: Set<String> = []
+    /// The lock page's Unlock (the redesign's phone.unlock): the system's prompt was closed, so a calm line says FERB
+    /// is still locked; and the moment it opened ("Unlocked" with its tick, before the chat rises in).
+    public var unlockCancelled = false
+    public var unlockDone = false
     public var note: Note? = nil
     /// What a sheet's own action ended with, said in the sheet where it happened instead of a toast (the redesign's
     /// phonemore.sheet.*, APP-1192), by place: "lock", "keys", "city" (This phone), "settings" (its read), "saved:<key>"
@@ -454,9 +463,27 @@ public final class AppModel {
             let dayMoved = newValue.chatDay != uiValue.chatDay
             withMutation(keyPath: \.ui) { uiValue = newValue }
             if dayMoved { rebuildPlaces() }
+            syncLiveActivity()
         }
     }
     @ObservationIgnored private var uiValue = UiState()
+    /// FERB on the lock screen and in the Dynamic Island while it works or asks (APP-1192, PH-G9); off in tests.
+    @ObservationIgnored private lazy var liveActivity: LiveActivityKeeper = {
+        let k = LiveActivityKeeper()
+        FerbActivityActions.stop = { [weak self] id in _ = await self?.stop(id).value }
+        FerbActivityActions.answer = { [weak self] id, label in
+            guard let self, let q = self.ui.questions.first(where: { $0.approvalId == id }),
+                  let c = q.choices.first(where: { $0.label == label }) else { return }
+            _ = await self.answer(id, c.input).value
+        }
+        return k
+    }()
+
+    private func syncLiveActivity() {
+        guard LiveActivityKeeper.enabled else { return }
+        liveActivity.sync(LiveActivityShown.state(running: uiValue.running, questions: uiValue.questions,
+                                                  hideChecks: prefs.hideChecksOnLockScreen, busy: uiValue.busy, bio: L.bioWord()))
+    }
     /// The chat's rows as the library lays them out (ChatModel.rows), and each entry's calendar day (epoch days, the
     /// phone's zone: the day dividers, kb PHN-627): apart from [ui], so a streamed word changes only these.
     public private(set) var rows: [ChatRow] = []
@@ -1066,6 +1093,8 @@ public final class AppModel {
             // the Mac has the code and asks its owner: the typed code's sheet gives way to the six digits
             if sheet == .typeCode && (l.phase == .pairingWaitForMac || l.paired) { sheet = nil }
         }
+        // the lock page shown again later starts plain (its "Unlocked" moment was the last opening's)
+        if gate == .locked && ui.gate != .locked && !ui.busy.contains("unlock") { ui.unlockDone = false; ui.unlockCancelled = false }
         ui.gate = gate
         ui.pairReason = reason
         ui.macFirst = gate == .pair && reason == nil && !pairChosen && !ui.pairing
@@ -1228,7 +1257,9 @@ public final class AppModel {
             AppLog.i("chat entries ready \(Int(Date().timeIntervalSince(born) * 1000)) ms after the app started: \(rows.count) rows")
         }
         ui.chatWork = chatWork
+        // the home list keeps a failure's first line; the Tasks tab says it whole (PT-G1)
         ui.away = chatWork.earlier.filter { w in w.entry.map { !seen.contains($0) } ?? true }
+            .map { w in var w = w; w.detail = WorkModel.oneLine(w.detail); return w }
         ui.questions = questions
         ui.older = view?.older ?? .unknown
         ui.status = status
@@ -1265,8 +1296,10 @@ public final class AppModel {
         alertLapse?.cancel()
         guard let id else { return }
         let wait = alertDelay
+        // a long alert stays long enough to be read (phonechat.toasts)
+        let seconds = AlertToast.seconds(for: ui.alert?.text ?? "")
         alertLapse = Task { [weak self] in
-            await wait(AlertToast.seconds)
+            await wait(seconds)
             guard !Task.isCancelled, let self, self.lapsing == id else { return }
             self.dismissAlert(id)
         }
@@ -1283,7 +1316,7 @@ public final class AppModel {
     private func rebuildWork() {
         let waiting = waitingOf(ui.questions, ui.chatWork)
         if let mac = ui.macTasks {
-            ui.work = WorkModel.fromMac(mac, waiting: waiting, chat: ui.chatWork)
+            ui.work = WorkModel.fromMac(mac, waiting: waiting, chat: ui.chatWork, live: ui.running?.tasks ?? [])
         } else {
             var w = ui.chatWork
             w.waiting = waiting
@@ -1377,6 +1410,8 @@ public final class AppModel {
         busy("unlock") { [self] in
             guard let p = prompts else { return }
             _ = session.takePrompt() // the owner's tap takes the due prompt too: after its cancel nothing asks by itself
+            ui.unlockCancelled = false
+            ui.unlockDone = false
             if auto && !windowReady { session.promptAgain(); AppLog.i("unlock: screen elsewhere, prompt later"); return }
             AppLog.i("unlock started auto=\(auto)")
             let shown = Date()
@@ -1385,7 +1420,8 @@ public final class AppModel {
                 AppLog.i("prompt shown (signs the unlock statement)")
                 let sig = await Task.detached { inner.sign(payload: payload) }.value
                 AppLog.i("prompt result \(sig != nil ? "passed" : "cancelled") after \(ms(since: shown)) ms")
-                guard let sig else { return }
+                guard let sig else { ui.unlockCancelled = true; return }
+                await unlockedMoment()
                 openApp()
                 AppLog.i("local unlock done; the statement waits for the link")
                 statement = UnlockStatement(payload: payload, sig: sig, signedAt: steady())
@@ -1395,7 +1431,9 @@ public final class AppModel {
             AppLog.i("prompt shown (alone)")
             let passed = await p.local()
             AppLog.i("prompt result \(passed ? "passed" : "cancelled") after \(ms(since: shown)) ms")
+            if !passed { ui.unlockCancelled = true }
             if passed {
+                await unlockedMoment()
                 openApp()
                 _ = await api.unlocked()
                 AppLog.i("local unlock done")
@@ -1413,6 +1451,15 @@ public final class AppModel {
     @ObservationIgnored private var statementExpired = false
 
     private func ms(since d: Date) -> Int { Int(Date().timeIntervalSince(d) * 1000) }
+
+    /// How long the lock page says "Unlocked" before the chat rises in (the redesign's phone.unlock: 0.4 s).
+    nonisolated(unsafe) public static var unlockedHold: Duration = .milliseconds(400)
+
+    /// The prompt passed: the lock page's button says "Unlocked" with its tick for a moment, then the app opens.
+    private func unlockedMoment() async {
+        ui.unlockDone = true
+        if Self.unlockedHold > .zero { try? await Task.sleep(for: Self.unlockedHold) }
+    }
 
     /// The app is open: the lock's state, the open's facts (PHN-13). `unasked`: without the prompt (PHN-846).
     private func openApp(unasked: Bool = false) {
@@ -1705,10 +1752,11 @@ public final class AppModel {
     /// Pairs from a code (PHN-102), carrying the server's signed word of this phone's account for its own link id: the
     /// Mac's daemon pairs only a phone of its own account, before it asks the owner (PHN-828).
     @discardableResult
-    public func pair(_ code: String) -> Task<Void, Never> {
+    public func pair(_ code: String, scanned: Bool = false) -> Task<Void, Never> {
         busy("pair") { [self] in
             let text = code.trimmingCharacters(in: .whitespacesAndNewlines)
             if text.isEmpty { return }
+            ui.scanned = scanned
             ui.pairing = true
             ui.pairError = nil
             ui.pairErrorCode = nil
@@ -2332,6 +2380,42 @@ public final class AppModel {
         }
     }
 
+    /// Results undone on this phone (e3 §9f): the card then says "Removed" or "Not kept", with no way back.
+    public private(set) var undone: Set<String> = []
+    /// Results whose Undo the Mac refused: the verb goes and nothing more is said (e3 §9f).
+    public private(set) var undoGone: Set<String> = []
+
+    /// Undo on a result: a reminder or timer is cancelled plainly; a schedule or a kept memory asks for Face ID /
+    /// Touch ID first (sensitive, PHN-112).
+    @discardableResult
+    public func undo(_ t: UndoTarget) -> Task<Void, Never> {
+        busy("undo:" + t.id, tap: true) { [self] in
+            let r: Outcome<Void>
+            switch t {
+            case .reminder(let id, _):
+                r = await unlocker.run { await api.cancelReminder(id: id) }
+            case .schedule(let id):
+                guard let signer = await freshSigner(.yes) else { return }
+                switch await unlocker.run({ await api.cancelSchedule(id: id, signer: signer) }) {
+                case .ok: r = .ok(())
+                case .failed(let e): r = .failed(e)
+                }
+            case .memory(let id):
+                guard let signer = await freshSigner(.yes) else { return }
+                r = await unlocker.run { await api.retractMemory(id: id, signer: signer) }
+            }
+            switch r {
+            case .ok: undone.insert(t.id)
+            case .failed(let e):
+                switch e {
+                case .NotSigned: break
+                case .Refused: undoGone.insert(t.id)
+                default: failed(e)
+                }
+            }
+        }
+    }
+
     /// "Let FERB work again" on the Mac tab's stopped row (APP-1165): FERB's stop is lifted only on his own press, signed
     /// with this phone's Face ID / Touch ID (`stop.lift` is sensitive, PHN-112).
     @discardableResult
@@ -2546,8 +2630,20 @@ public final class AppModel {
             case .failed(let e):
                 if case .NotSigned = e { return }
                 ui.files.problem = filesNote(e)
+                filesRetry = { [weak self] in _ = self?.fetchFolder() }
             }
         }
+    }
+
+    /// What the red problem box's Try again does (phonemore.files, Couldn't open): the same call once more.
+    @ObservationIgnored private var filesRetry: (() -> Void)?
+
+    /// Try again on a folder that couldn't be opened, read further or listed whole.
+    public func retryFiles() {
+        let again = filesRetry
+        filesRetry = nil
+        ui.files.problem = nil
+        again?()
     }
 
     /// A folder the owner picked in the system's folder picker: sent whole to the Mac.
@@ -2580,7 +2676,9 @@ public final class AppModel {
             ui.files.loading = nil
             switch r {
             case .ok(let f): ui.files.folder = f
-            case .failed(let e): ui.files.problem = filesNote(e)
+            case .failed(let e):
+                ui.files.problem = filesNote(e)
+                filesRetry = { [weak self] in _ = self?.openFolder(path, keyPlace: keyPlace) }
             }
         }
     }
@@ -2597,7 +2695,9 @@ public final class AppModel {
             case .ok(var page):
                 page.entries = now.entries + page.entries
                 ui.files.folder = page
-            case .failed(let e): ui.files.problem = filesNote(e)
+            case .failed(let e):
+                ui.files.problem = filesNote(e)
+                filesRetry = { [weak self] in _ = self?.folderMore() }
             }
         }
     }
@@ -2685,6 +2785,25 @@ public final class AppModel {
     }
 
     /// A running task's short view (kb PHN-725): its larger picture comes from the same live preview as Watch live.
+    /// The trail of the request "How it went" shows (e3 §9b), read when it opens; nil while it loads or when it failed.
+    public private(set) var trail: RequestPage?
+
+    /// Opens "How it went" for `taskId` and reads its trail (one call, after the unlock when the Mac asks for it).
+    public func showTrail(_ taskId: String) {
+        trail = nil
+        show(.trail(taskId: taskId))
+        ui.busy.insert("trail")
+        Task { @MainActor in
+            let r = await unlocker.run { await api.request(taskId: taskId, trail: true) }
+            ui.busy.remove("trail")
+            guard sheet == .trail(taskId: taskId) else { return }
+            switch r {
+            case .ok(let page): trail = page
+            case .failed(let e): say("trail", Self.errorNote(e), in: .trail(taskId: taskId))
+            }
+        }
+    }
+
     public func showTask(_ taskId: String?) {
         guard let taskId else { return }
         sheet = .task(taskId: taskId)
@@ -2933,6 +3052,9 @@ public final class AppModel {
         refreshProfile()
     }
 
+    /// How many times this Mac was forgotten from here: the root's success tap follows it (PS-G38).
+    public private(set) var forgotten = 0
+
     /// Forget this Mac (PHN-408): the fetched chat, the Mac, the keys and the files here go; the pairing screen comes.
     @discardableResult
     public func forget() -> Task<Void, Never> {
@@ -2940,6 +3062,8 @@ public final class AppModel {
             let inSheet = sheet == .forget
             if !inSheet { sheet = nil }
             let told = await forgetHere(quiet: false, inSheet: inSheet)
+            // the pairing is gone: a firm success tap as the sheet closes (phonemore.sheet.forget, PS-G38)
+            if told != nil { forgotten += 1 }
             guard inSheet, sheet == .forget else { return }
             if told == false {
                 // the Mac couldn't be told: said in the sheet, its button "Forgotten on this phone", then it closes

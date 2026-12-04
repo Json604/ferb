@@ -62,7 +62,8 @@ extension IntroController {
             self.say(self.permissionOverview(visit))
             self.dockForPermission(row, added: true)
         }
-        while live && !permissionsConfirmed {
+        var goOn = false                   // Continue with only blocked rows left (setup.permissions, One needs attention)
+        while live && !permissionsConfirmed && !goOn {
             if visit.task == nil, !visit.queue.isEmpty {
                 let next = visit.queue.removeFirst()
                 if let row = setup.allRows.first(where: { $0.id == next && $0.status != .granted }) {
@@ -85,6 +86,7 @@ extension IntroController {
                 if granted { visit.active = nil; visit.added = false }
             }
             guard case .choice(let id)? = answer else { continue }
+            if id == IntroCopy.Pick.permissionsContinue { goOn = true; continue }
             // A system prompt owns the current request until it answers. Buttons are disabled meanwhile.
             guard !visit.requesting else { continue }
             visit.task?.cancel()
@@ -120,7 +122,7 @@ extension IntroController {
             guard live else { return }
             await orb.flyHome()
         }
-        guard live else { return }
+        guard live, !goOn else { return }
         say(IntroCopy.allAllowed)
         notch.showCompletionTrace()                       // everything allowed: the camera edge's two green pulses
         sound.play(.allAllowed, at: nil)

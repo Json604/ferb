@@ -50,11 +50,8 @@ struct ShownPasteView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Pasted text · \(paste.size)").ink(.label)
-                Spacer()
-                Button("Done") { model.closeShownPaste() }.buttonStyle(.ferb(.quiet, compact: true))
-            }
+            // the lab's LookHead (re.given.open "A long paste"): what it is, its size, the way back
+            LookHead(title: "Pasted text", detail: paste.size) { model.closeShownPaste() }
             PasteEditor(paste: paste, model: model)
                 .id(paste.id)                       // another chip gets its own editor and its own undo
                 .background(.black.opacity(0.28), in: Radius.shape(Radius.inner))

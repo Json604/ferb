@@ -107,7 +107,8 @@ fun SkyLoader(words: String, modifier: Modifier = Modifier) {
 fun PaperProblem(words: String, modifier: Modifier = Modifier, action: String? = null, phase: ActionPhase = ActionPhase.Idle, onAction: (() -> Unit)? = null) {
     Column(modifier.fillMaxWidth().background(PhoneTone.red.copy(alpha = 0.07f), RoundedCornerShape(PhoneRadius.chip))
         .padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        PhoneText(words, PhoneInk.NOTE, PhoneTone.red)
+        // said as it happens to a screen reader (and-sheets' rule)
+        PhoneText(words, PhoneInk.NOTE, PhoneTone.red, Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
         if (action != null) Pill(action, kind = PillKind.GREY, height = 40.dp, phase = phase, onClick = onAction, fill = false)
     }
 }

@@ -44,11 +44,16 @@ final class MotionTests: XCTestCase {
         XCTAssertEqual(try num(obj(t, "dismiss"), "velocity"), Double(FerbMotion.dismissVelocity), accuracy: 1e-9)
     }
 
-    /// PairIt's 1 - e^(-7.5t)(cos 10t + 0.75 sin 10t) over 650, 220 and 550 ms is exactly the step of a spring with
-    /// damping 0.6 and response duration x 2 pi / 12.5, which is what SwiftUI's spring(response:dampingFraction:) plays.
-    // decision: PHN-620, PHN-621
+    /// PairIt's 1 - e^(-7.5t)(cos 10t + 0.75 sin 10t) over 650 ms is exactly the step of a spring with damping 0.6 and
+    /// response duration x 2 pi / 12.5, which is what SwiftUI's spring(response:dampingFraction:) plays. The press is
+    /// the redesign lab's own: 0.16 s, no bounce, both ways (APP-1192).
+    // decision: PHN-620, PHN-621, APP-1192
     func testTheSpringsArePairItsCurves() {
-        for (s, ms) in [(FerbMotion.tab, 650.0), (FerbMotion.pressDown, 220.0), (FerbMotion.pressUp, 550.0)] {
+        for s in [FerbMotion.pressDown, FerbMotion.pressUp] {
+            XCTAssertEqual(s.response, 0.16, accuracy: 1e-9)
+            XCTAssertEqual(s.damping, 1.0, accuracy: 1e-9)
+        }
+        for (s, ms) in [(FerbMotion.tab, 650.0)] {
             let omega = 2 * Double.pi / s.response, zeta = s.damping, wd = omega * (1 - zeta * zeta).squareRoot()
             for i in 0...100 {
                 let u = Double(i) / 100, t = u * ms / 1000

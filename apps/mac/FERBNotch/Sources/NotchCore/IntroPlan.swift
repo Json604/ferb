@@ -12,6 +12,19 @@ public enum IntroBeat: Int, CaseIterable, Equatable, Comparable {
     public static func < (a: IntroBeat, b: IntroBeat) -> Bool { a.order < b.order }
 }
 
+/// Where the running tour is (setup.track): the beats this tour plays, in order, and the one on now. The notch draws
+/// them as a short track of dots in its left ear; a tour of one beat draws none.
+public struct IntroTrack: Equatable {
+    public var plan: [IntroBeat]
+    public var at: IntroBeat
+    public init(plan: [IntroBeat], at: IntroBeat) {
+        self.plan = plan
+        self.at = at
+    }
+    /// A one-beat tour (a sign-out's account step alone) has no shape to show.
+    public var shown: Bool { plan.count > 1 }
+}
+
 /// What this install still needs, read by the launch decision.
 public struct IntroNeeds: Equatable {
     public var setupDone: Bool

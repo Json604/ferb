@@ -20446,7 +20446,55 @@ save may have widened to a whole clause of his message. `used` reads every store
 each `memory.list {said: true}` (one scan of `task_result_cards` per opening of the Memory page; grows with the
 results kept; not measured). A result from before this build has no card, so its memories show no `used`.
 
-## 2026-12-04 · 372 · Carry on by a button, the stop's facts on ping, a running row's line, a card's part, a schedule's fix (APP-1192; ORCH-815..819)
+## 2026-12-04 · 372 · The phones' data for the redesign, second part: a request read whole, its live line, its sites as reached, e1's card facts and Undo (APP-1192, PHN-873)
+
+**Why.** APP-1192: the phones draw the lab's request page, slip foot, Tasks rows and result cards. e1's first batch
+(journal 370: ORCH-808..813, MEM-491) puts the facts on the Mac's wire; this part hands them to the phone apps (the
+contract they decode is `~/Desktop/ferb-play-lab/contract/e3.md`, sections 9 and 10).
+
+- **A request read whole.** `Mobile.request(task_id, trail)` is `tasks.list {task_id, trail}`: `RequestPage {row,
+  asked, parts, cards, fix, stopped {by, why}, paused_why, trail [TrailStep], trail_sites [TrailSite {calls:
+  [TrailCall]}], sites_so_far}` (new module `request.rs`). A request the Mac doesn't have is a refusal.
+- **The live line on a Tasks row (PT-G3).** e1 didn't put a line on the list's rows (R1 not built), so a row not yet
+  ended (running, queued, planning, verifying, waiting, needs_user, paused) asks its own row once: `TaskRow.line` is
+  its running step's line from the trail (the step's live line, else the run's last line, as the Mac's trail sends
+  it), else why it waits. One more `tasks.list` call per such row per refresh; a refused call leaves the line out.
+- **One day of History.** `Mobile.tasks_on(day)` (`tasks.list {day, cards}`, ORCH-813).
+- **Sites as reached.** The live frame `{"type": "event", "topic": "task.site", "data": {"host", …}}` (ORCH-809) adds
+  its host, each once, to the turn's `LiveView.sites`; `ActivityTask.sites` now carries them. After a reconnect
+  `RequestPage.sites_so_far`.
+- **e1's card facts.** `ResultCard` gains `url` (link, payment), `days`, `at_time` (`at`), `size`, `folder`, `source`
+  (`from`), `from_path`, `folders` (`MovedFolder {name, path, count, names}`) and `kept`; the `moves` card type joins
+  `CARD_TYPES` (as entries.rs keeps it) and is drawn below the words. All skip-serialised: the transcript golden is
+  unchanged. FERB.app's saved form has none of them.
+- **Undo through the Mac's existing calls** (e1's contract section 5, no new RPC): `cancel_reminder` (plain),
+  `cancel_schedule`, `retract_memory`, `edit_memory`, `forget_memory` (`MemoryForget {confirmed, will_delete, keeps}`),
+  the sensitive ones signed.
+
+**Tests.** ferb-mobile `remote.rs` (a request read whole, the running row's line in one more call, a day, each Undo
+call and its signature) and `things.rs` (`task.site` into the live view and the activity; a page's live line) against
+the fake Mac with invented data; ferb-mobile-ffi's tests unchanged and passing.
+
+**Unverified.** No phone app reads these yet; not against a real Mac; the line's extra call per running row was not
+measured over the relay. Not here: `used_memory` and `memory.list {said}` (e1's journal 371 landed while this was built: the next part), and because e1 didn't build them: a carry-on call, `part` on cards, the
+worker's things, Put it back; nor e2's `link.read`, `pictures.get`, `FileEntry.children`, the `given` list, the
+question's topic.
+
+## 2026-12-04 · 373 · The phones read the memories a request had in hand (APP-1192, PHN-874)
+
+**Why.** e1's journal 371 (ORCH-814) puts a `used_memory` card in a result's cards; the lab draws it under the answer
+("Because you said …", change or forget in place).
+
+- `ResultCard.items: Vec<UsedMemory {id, words, origin, kept_at}>` (skip-serialised: the transcript golden is
+  unchanged); `used_memory` joins `CARD_TYPES` (as entries.rs keeps it); a card with no readable item is not drawn;
+  `AnswerShown.below` carries it. Change and forget in place are journal 372's `edit_memory` and `forget_memory`.
+- Not carried: `memory.list {said: true}` (MEM-492): the phones have no Memory page call yet, so nothing reads it.
+
+**Tests.** ferb-mobile `remote.rs` (a request read whole now carries the card; an item without words is left out).
+
+**Unverified.** No phone app reads it yet; not against a real Mac.
+
+## 2026-12-04 · 374 · Carry on by a button, the stop's facts on ping, a running row's line, a card's part, a schedule's fix (APP-1192; ORCH-815..819)
 
 Third engine piece for APP-1192 (agent e1). No model call is added (one is removed: a carry-on's turn calls no
 planner), nothing a model receives changes, no new method, table or migration.
@@ -20487,7 +20535,7 @@ card's `part` and a schedule's `fix` only compile. A carry-on of a request that 
 path but was not driven. The questions waiting at a stop are not counted. Carrying on is offered by status alone: a
 request stopped days ago whose pages have changed is carried on as it was planned.
 
-## 2026-12-04 · 373 · The review's words as the lab has them, imported lines' dates, the import card says FERB, `picking_up` (APP-1192; MEM-493, MEM-494, ORCH-820)
+## 2026-12-04 · 375 · The review's words as the lab has them, imported lines' dates, the import card says FERB, `picking_up` (APP-1192; MEM-493, MEM-494, ORCH-820)
 
 Fourth engine piece for APP-1192 (agent e1). No model call, no new method, table or migration; nothing a model
 receives changes except the review card's question, which the planner reads as the open question's words.

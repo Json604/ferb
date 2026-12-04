@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
 import com.ferb.design.sheetPanelMotion
@@ -53,17 +54,34 @@ fun Sheet(
     bottomInset: Dp = Phone.gestureArea,
     lift: Dp = 0.dp,
     onDismiss: (() -> Unit)? = null,
+    /** Room kept free above a tall sheet (the top bar stays in sight, Kit+PhoneMore.swift LongSheet); 0: none. */
+    topRoom: Dp = 0.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // Shown by a sheet switch (MotionHosts.kt), the dim fades and the panel comes up from below and goes back down; a
     // dismissible one follows a drag down. Going, the dim lets touches through to the page and the panel takes none.
     val presence = com.ferb.design.LocalMotionPresence.current
     val leaving = presence?.leaving == true
+    // Android's back gesture, held (phonemore.android.back · A sheet): the sheet follows the finger down, a little
+    // smaller, over a brightening page; let go to close it, slide back to stay
+    val back = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+    if (onDismiss != null && !leaving) {
+        androidx.activity.compose.PredictiveBackHandler { events ->
+            try {
+                events.collect { back.snapTo(it.progress) }
+                onDismiss()
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                back.animateTo(0f, com.ferb.design.Motion.sheet.spec())
+                throw e
+            }
+        }
+    }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         // the dimmed page: a tap there closes a sheet that can be closed (the app passes [onDismiss])
         Box(
             Modifier.fillMaxSize()
                 .then(if (presence != null) Modifier.sheetScrimMotion(presence) else Modifier)
+                .graphicsLayer { alpha = 1f - 0.5f * back.value }
                 .background(Color.Black.copy(alpha = com.ferb.design.Motion.SCRIM_ALPHA))
                 .then(
                     if (onDismiss == null || leaving) Modifier
@@ -73,7 +91,14 @@ fun Sheet(
         // the redesign's PhoneSheet: white, inset 8 from the screen, 38 corners all round, one soft shadow, a 36 by 5
         // grabber, 22 inside
         Column(
-            Modifier.then(if (presence != null) Modifier.sheetPanelMotion(presence, onDismiss) else Modifier)
+            Modifier.padding(top = topRoom)
+                .then(if (presence != null) Modifier.sheetPanelMotion(presence, onDismiss) else Modifier)
+                .graphicsLayer {
+                    val p = back.value
+                    scaleX = 1f - 0.06f * p; scaleY = scaleX
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                    translationY = 70.dp.toPx() * p
+                }
                 .padding(start = Phone.sheetInset, end = Phone.sheetInset, bottom = Phone.sheetInset + lift)
                 .fillMaxWidth()
                 .shadow(30.dp, RoundedCornerShape(Phone.sheetCorner), clip = false, ambientColor = Color.Black.copy(alpha = 0.25f),

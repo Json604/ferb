@@ -120,6 +120,7 @@ pub fn shown(
     let mut turns: HashMap<&str, &TurnItem> = HashMap::new();
     let mut lines: HashMap<&str, String> = HashMap::new();
     let mut counts: HashMap<&str, (u32, u32)> = HashMap::new();
+    let mut sites: HashMap<&str, Vec<String>> = HashMap::new();
     if let Some(v) = view {
         for item in &v.items {
             if let Item::Turn(t) = item {
@@ -149,6 +150,7 @@ pub fn shown(
             if let Some(line) = line {
                 lines.insert(l.entry.as_str(), line);
             }
+            sites.insert(l.entry.as_str(), l.sites.clone());
             // the live checklist's count is newer than the stored one (FERB.app's count while it runs)
             if !l.checklist.is_empty() {
                 let done = l.checklist.iter().filter(|r| r.kind == "done").count() as u32;
@@ -175,7 +177,9 @@ pub fn shown(
                 } else {
                     turn.and_then(|t| lines.get(t.entry.as_str()).cloned())
                 },
-                sites: Vec::new(),
+                sites: turn
+                    .and_then(|t| sites.get(t.entry.as_str()).cloned())
+                    .unwrap_or_default(),
             }
         })
         .collect();

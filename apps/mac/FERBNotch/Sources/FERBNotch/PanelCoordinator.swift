@@ -395,18 +395,9 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
         model.onOpenDocument = { [weak self] url in
             if HandOff.open(url) { self?.model.dismissAutomatically() }
             else {
-                // MAC-14 (APP-1165): the two ways round it are the alert's buttons
-                let alert = NSAlert()
-                alert.messageText = "The artifact couldn’t be opened."
-                alert.informativeText = "Look at it with Quick Look, or show it in Finder."
-                alert.addButton(withTitle: "Quick Look")
-                alert.addButton(withTitle: "Show in Finder")
-                alert.addButton(withTitle: "Cancel")
-                switch AppWindowPresentation.runModal(alert) {
-                case .alertFirstButtonReturn: self?.quickLook(url)
-                case .alertSecondButtonReturn: NSWorkspace.shared.activateFileViewerSelecting([url])
-                default: break
-                }
+                // the file named, the ways round it said, and OK (setup.alerts, APP-1192)
+                FerbAlert.show("FERB couldn’t open “\(url.lastPathComponent)”.",
+                               message: "Try Quick Look, or reveal the file in Finder.", width: 280)
             }
         }
         // APP-1165: a fix's Restart FERB is the menu's
@@ -2179,7 +2170,6 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
                                         canSetUp: onSetUp != nil, hasWindow: hasWindow, updateOffer: updateOffer,
                                         updateAsks: updateAsks, keepingAwake: model.insomniaStatus.map(\.on),
                                         helperProblem: model.insomniaStatus?.helper?.problem,
-                                        helperFix: model.insomniaStatus?.helper?.fix,
                                         done: model.doneTitle, problem: menuProblem) {
             switch entry {
             case .status(let text):
@@ -2213,10 +2203,6 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
         case .resume: setPaused(false)
         case .liftStop: liftStop()
         case .restart: restartDaemon()
-        case .helperFix:
-            if let button = model.insomniaStatus?.helper?.fix?.buttons(resends: false).first {
-                model.perform(button, key: "menu|helper", message: nil)
-            }
         case .settings: showSettings()
         case .setUp: onSetUp?()
         case .quit: NSApp.terminate(nil)
@@ -2276,10 +2262,8 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
             } else if let repair = self.onRepair {
                 repair()
             } else {
-                let alert = NSAlert()
-                alert.messageText = "FERB's background service isn't installed."
-                alert.informativeText = "From a checkout, run `ferb setup`."
-                _ = AppWindowPresentation.runModal(alert)
+                FerbAlert.show("FERB’s background service isn’t installed.", message: "From a checkout, run:",
+                               width: 280, code: "ferb setup")
             }
         }
     }
@@ -2337,6 +2321,7 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
             Self.spacesLog.notice("A file drag: no overlay space, FERB's windows take it as ordinary windows")
         }
         overlaySpace.holdOut(dropWindows)
+        model.dragBegan(on: dragPasteboard())       // the closed notch grows its drop place (re.given.drop)
         fileDragPointerMoved()
         fileDragWatch = Task { [weak self, fileDragWait] in
             while let self, !Task.isCancelled, self.leftButtonDown() {
@@ -2357,6 +2342,7 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
         // The panel while FERB yields is out on purpose; its yield brings it back.
         overlaySpace.endHoldOut(keepOut: model.isYielded ? [panel] : [])
         model.drops.dragEnded()
+        model.dragFinished()
     }
 
     /// The pointer is over the closed handle's place, as FERB reads it during a file drag (`fileDragPointerMoved`).

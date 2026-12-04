@@ -22,8 +22,12 @@ public struct Request: Equatable, Sendable {
     public let live: String?
     /// FERB's first reply says only the plan (no asks answered at once, no receipts): the slip's head stands for it.
     public let planOnly: Bool
+    /// The sites FERB reached while it works, each once in order (e3 §9e, `LiveView.sites`): the slip's foot while it
+    /// runs; empty once it ended (the answer's own sites then).
+    public var sites: [String] = []
 
-    public init(entry: String, taskId: String?, title: String, status: String, live: String?, planOnly: Bool) {
+    public init(entry: String, taskId: String?, title: String, status: String, live: String?, planOnly: Bool, sites: [String] = []) {
+        self.sites = sites
         self.entry = entry
         self.taskId = taskId
         self.title = title
@@ -70,7 +74,8 @@ public enum Requests {
             let planOnly = first == nil || (first!.direct.isEmpty && first!.receiptsShown.isEmpty)
             let named = WorkModel.title(t)
             let title = named.isEmpty ? (t.card?.headline ?? "") : named
-            out[t.entry] = Request(entry: t.entry, taskId: taskId, title: title, status: t.status, live: live[t.entry]?.state, planOnly: planOnly)
+            out[t.entry] = Request(entry: t.entry, taskId: taskId, title: title, status: t.status, live: live[t.entry]?.state, planOnly: planOnly,
+                                   sites: live[t.entry]?.sites ?? [])
         }
         return out
     }

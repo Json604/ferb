@@ -69,8 +69,11 @@ struct SheetsView: View {
                 if case .slip(_, let slip) = row, slip.request.taskId == taskId, slip.total > 0 { return (slip.done, slip.total) }
                 return nil
             }.first
+            // while it asks him: "FERB has a question", the question in strong black, then where to answer it
+            let asks = r?.waiting == true
+            let q = asks ? model.ui.questions.first { $0.taskId == taskId && !$0.held } : nil
             Sheet(bottomInset: insets.bottom, onDismiss: close) {
-                SheetTitle(r?.title ?? L.s("question_default_title"), onClose: close)
+                SheetTitle(asks ? L.s("task_short_question_title") : (r?.title ?? L.s("question_default_title")), onClose: close)
                 TaskShortView(task: WorkTask(id: taskId, title: r?.title ?? "", line: shown?.line ?? r?.line ?? "", waiting: r?.waiting ?? false,
                                              paused: r?.paused ?? false, picture: shown?.frame.flatMap { UIImage(data: $0) }),
                               empty: shown?.ended?.text ?? shown?.empty,
@@ -78,7 +81,7 @@ struct SheetsView: View {
                               shield: { AnyView($0.screenshotShielded()) },
                               stopping: model.ui.busy.contains("stop:\(taskId)"), stopped: model.stoppedTasks.contains(taskId),
                               done: steps?.0, total: steps?.1, count: { L.s("progress", $0, $1) }, words: stopWords,
-                              watchTitle: L.s("live_title"))
+                              watchTitle: L.s("live_title"), question: q.map { $0.shown?.question ?? $0.title ?? $0.reason })
                     .padding(.top, 4)
             }
             // "Stopped" with its tick a moment, then the sheet folds (phonemore.sheet.task)
@@ -91,6 +94,9 @@ struct SheetsView: View {
             ReviewSheet(model: model, insets: insets, close: close)
         case .terminal:
             TerminalScreens(model: model, insets: insets)
+        case .trail:
+            TrailSheet(page: model.trail, loading: model.ui.busy.contains("trail"), problem: model.ui.said["trail"],
+                       insets: insets, close: close) { h in if let u = Present.siteLink(h) { openURL(u) } }
         case .sites(let row):
             let sites: [String] = model.rows.lazy.compactMap { if case .answer(let k, let ui) = $0, k == row { return ui.sites } else { return nil } }.first ?? []
             SitesSheet(sites: sites, insets: insets, close: close) { h in if let u = Present.siteLink(h) { openURL(u) } }
@@ -431,25 +437,26 @@ struct ThisPhoneSheet: View {
 struct LiveView: View {
     @Bindable var model: AppModel
     let insets: PhoneInsets
+    var bio: Biometry = .current
 
     var body: some View {
         if let v = model.live.view {
             let image = v.frame.flatMap { UIImage(data: $0) }.map { Image(uiImage: $0) }
             let placeholder = v.ended?.text ?? v.empty ?? L.s("live_waiting")
-            let line = image != nil ? (v.ended?.text ?? v.line) : (v.ended == nil ? v.line : nil)
+            let unlock = v.needsUnlock || v.ended?.key == "err_needs_unlock"
             ZStack(alignment: .bottom) {
-                LivePage(title: L.s("live_title"), frame: image, placeholder: placeholder, line: line,
+                LivePage(title: L.s("live_title"), frame: image, placeholder: placeholder, line: v.ended == nil ? v.line : nil,
                          closeTitle: L.s("live_close"), stopTitle: L.s("live_stop"), insets: insets,
                          onClose: { model.closeLive() }, onStop: { model.stop(v.taskId) },
                          // the picture of the Mac out of screenshots while the owner's switch is on (PHN-810, PHN-811)
                          shieldFrame: { AnyView($0.screenshotShielded()) },
                          waiting: v.ended == nil && v.empty == nil, stopping: model.ui.busy.contains("stop:\(v.taskId)"),
-                         stopped: model.stoppedTasks.contains(v.taskId), words: stopWords)
-                if v.ended != nil {
-                    PhonePill(L.s("live_again"), symbol: "eye", look: .grey) { model.watchAgain() }
-                        .environment(\.onFerb, true)
-                        .padding(.horizontal, 16).padding(.bottom, insets.bottom + 72)
-                }
+                         stopped: model.stoppedTasks.contains(v.taskId), words: stopWords,
+                         // every ending its own calm symbol and its way on (phonemore.live): Unlock with the phone's own
+                         // mark when it must be unlocked, else Watch again; never Stop
+                         ended: v.ended != nil, endSymbol: endSymbol(v.ended?.key, unlock: unlock ? bioSymbol(bio) : nil),
+                         again: unlock ? (L.s("mac_needs_unlock"), bioSymbol(bio)) : (L.s("live_again"), "eye"),
+                         onAgain: { model.watchAgain() })
             }
             // opened over the page, it rises and fades in, and fades out (kb PHN-623)
             .presenceFade()
@@ -545,6 +552,28 @@ struct DaysView: View {
     }
 }
 
+/// The calm symbol over a dark well that ended (phonemore.live, phonemore.camera): stopped, unlock, the shared relay, the
+/// Mac out of reach; nil for the Mac's own words about anything else.
+func endSymbol(_ key: String?, unlock: String?, stopped: String = "pause.circle") -> String? {
+    if let unlock { return unlock }
+    switch key {
+    case "live_ended", "camera_ended": return stopped
+    case "not_on_shared_relay", "err_needs_better_path": return "cloud"
+    case "err_offline": return "wifi.slash"
+    default: return nil
+    }
+}
+
+/// The phone's own unlock mark: Face ID, Touch ID or Optic ID, else the lock.
+func bioSymbol(_ bio: Biometry) -> String {
+    switch bio {
+    case .faceID: return "faceid"
+    case .touchID: return "touchid"
+    case .opticID: return "opticid"
+    case .none: return "lock"
+    }
+}
+
 /// Sites visited (the redesign's phonemore.sheet.sites): one row per site straight on the sheet, each with the site's
 /// own icon and the arrow that says it opens in Safari; a long list scrolls under a soft fade.
 struct SitesSheet: View {
@@ -568,36 +597,58 @@ struct SitesSheet: View {
     }
 }
 
+/// "How it went" (the lab's re.phone.request "The trail", Request.swift `trailSheet`): how many sites and steps, then
+/// one row per site with its icon, what FERB took there and the one it chose; a tap opens the site. Done closes it.
+struct TrailSheet: View {
+    let page: RequestPage?
+    let loading: Bool
+    let problem: Note?
+    let insets: PhoneInsets
+    let close: () -> Void
+    let open: (String) -> Void
+
+    /// "Four sites, four steps. …": the counts in words, as the lab writes them.
+    static func line(sites: Int, steps: Int) -> String {
+        let f = NumberFormatter()
+        f.numberStyle = .spellOut
+        func word(_ n: Int) -> String { f.string(from: NSNumber(value: n)) ?? String(n) }
+        let a = L.s(sites == 1 ? "trail_sites_one" : "trail_sites", word(sites))
+        let b = L.s(steps == 1 ? "trail_steps_one" : "trail_steps", word(steps))
+        return L.s("trail_line", a.prefix(1).uppercased() + a.dropFirst(), b)
+    }
+
+    var body: some View {
+        PaperSheet(L.s("trail_title"), insets: insets, onDismiss: close) {
+            if let page {
+                let sites = page.trailSites
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(Self.line(sites: sites.count, steps: page.trail.count)).phone(.note, PhoneTone.onPaperDim)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, 8)
+                    ForEach(Array(sites.enumerated()), id: \.offset) { i, s in
+                        if i > 0 { Rectangle().fill(PhoneTone.paperLine).frame(height: 1).padding(.leading, 42) }
+                        TrailRow(site: s.site, took: s.took ?? s.title ?? "", chosen: s.chosen, chosenWord: L.s("trail_chosen"),
+                                 onOpen: { open(s.site) })
+                    }
+                }
+            } else if let problem {
+                PaperProblem(problem.text)
+            } else if loading {
+                PaperLoader(L.s("trail_loading"))
+            }
+            PhonePill(L.s("sheet_done"), look: .grey, height: 52, action: close)
+        }
+    }
+}
+
 /// A site's own icon, or (until the Mac gives one, or when it has none) the lab's lettered stand-in (FerbKit
-/// Rethought.swift `Favicon`): the site's first letter on a colour of its own.
+/// Rethought.swift `Favicon`): the site's first letter on a colour of its own (FerbDesign `Favicon`, `SiteIconStore`).
 struct SiteFavicon: View {
     let host: String
     var size: CGFloat = 22
     var image: UIImage? = nil
-    private static let inks: [UInt32] = [0xE5484D, 0xF76B15, 0xE2A336, 0x46A758, 0x12A594, 0x3B82F6, 0x6E56CF, 0xD6409F, 0x0E9FB8]
 
-    private var name: String {
-        var h = host.lowercased()
-        for prefix in ["https://", "http://", "www."] where h.hasPrefix(prefix) { h.removeFirst(prefix.count) }
-        return h
-    }
-
-    var body: some View {
-        if let image {
-            Image(uiImage: image).resizable().scaledToFit().frame(width: size, height: size)
-                .clipShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)).accessibilityHidden(true)
-        } else {
-            let sum = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 9973 }
-            RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-                .fill(Color(hex: Self.inks[sum % Self.inks.count]))
-                .overlay {
-                    Text(String(name.prefix(1)).uppercased())
-                        .font(.system(size: size * 0.62, weight: .bold, design: .rounded)).foregroundStyle(.white)
-                }
-                .frame(width: size, height: size)
-                .accessibilityHidden(true)
-        }
-    }
+    var body: some View { Favicon(host, size: size, image: image) }
 }
 
 /// The relay sheet (the redesign's phonemore.sheet.relay): the link's real state. On the shared relay its two sentences,
@@ -734,5 +785,7 @@ struct LocationSheet: View {
 /// The words of a task's Stop (phonemore.sheet.task, phonemore.live): it asks first, then says it is at work.
 @MainActor var stopWords: StopWords {
     StopWords(stop: L.s("live_stop"), ask: L.s("task_stop_ask"), keep: L.s("task_keep_going"), yes: L.s("task_stop_yes"),
-              stopping: L.s("task_stopping"), stopped: L.s("slip_stopped"))
+              stopping: L.s("task_stopping"), stopped: L.s("slip_stopped"), stoppingLine: L.s("task_short_stopping"),
+              stoppedLine: L.s("stopped"), stoppedNote: L.s("task_short_stopped_kept"), firstPicture: L.s("live_waiting"),
+              waitingAnswer: L.s("task_short_waiting_answer"), doneCount: { L.s("task_short_done_count", $0, $1) })
 }

@@ -169,7 +169,7 @@ object PhoneMetric {
  * The redesign's movements (DESIGN.md "Motion", Motion.swift): quick for a label, glyph or tick changing in place, move
  * for a list making room or a card growing, settle for the tick when something is done (the only bounce), and progress
  * for a bar or ring catching up. Enter (0.22 s ease-out), exit (0.12 s linear), panel (0.30 s, bounce 0.08) and the
- * tab's spring are the shared table's already (Motion.kt). The press stays PairIt's (kb PHN-620): see the journal.
+ * tab's spring are the shared table's already (Motion.kt), the press too (the redesign's 0.16 s, APP-1192).
  */
 object KitMotion {
     val EaseOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)

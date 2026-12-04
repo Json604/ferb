@@ -32,6 +32,21 @@ final class SettingsRedesignShotsTests: XCTestCase {
             rig.app.locationStatus = .granted
         }
 
+        /// A QR-shaped matrix: the three finder squares and a fixed scatter between them (invented, not a code).
+        static let qr: [String] = (0..<25).map { y in
+            String((0..<25).map { x -> Character in
+                func finder(_ fx: Int, _ fy: Int) -> Bool? {
+                    let dx = x - fx, dy = y - fy
+                    guard (0..<7).contains(dx), (0..<7).contains(dy) else { return nil }
+                    let ring = max(abs(dx - 3), abs(dy - 3))
+                    return ring == 3 || ring <= 1
+                }
+                if let on = finder(0, 0) ?? finder(18, 0) ?? finder(0, 18) { return on ? "1" : "0" }
+                if (x < 8 && y < 8) || (x > 16 && y < 8) || (x < 8 && y > 16) { return "0" }
+                return (x * 7 + y * 13 + x * y) % 5 < 2 ? "1" : "0"
+            })
+        }
+
         static let now = ISO8601DateFormatter().string(from: Date())
         static let yesterday = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-86_400))
         static let lastMonth = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-21 * 86_400))
@@ -106,7 +121,7 @@ final class SettingsRedesignShotsTests: XCTestCase {
                                         "memory.local_import": true, "memory.sites_import": false]],
             "notifications.categories": ["categories": ["question": true, "reminder": true, "alert": true,
                                                         "task_finished": true, "loop": false]],
-            "sense.status": ["paused": false, "watchers": ["apps and windows", "browser pages", "files you save"]],
+            "sense.status": ["paused": false, "watchers": ["app_focus", "browser_tabs", "files"]],
             "recovery.list": ["records": [["id": "r1", "kind": "copy", "original": "/Users/sam/Documents/Budget 2026.numbers",
                                            "reason": "overwrite", "at": now, "saved_to": "~/.ferb/recovery/r1"],
                                           ["id": "r2", "kind": "trash", "original": "/Users/sam/Downloads/Invoices 2025",
@@ -119,11 +134,15 @@ final class SettingsRedesignShotsTests: XCTestCase {
             "projects.list": ["projects": [["folder": "/Users/sam/Code/paperclip", "shown": "~/Code/paperclip",
                                             "destinations": ["github.com/sam/paperclip"],
                                             "sources": ["github.com/upstream/paperclip"], "gh_hosts": ["github.com"]]]],
-            "about.get": ["version": ["ferb": "0.28.0"], "models": ["planner": "gpt-5.5 on ChatGPT"],
+            "about.get": ["version": ["ferb": "0.28.0"],
+                          "models": ["planner": "gpt-5.5 on ChatGPT", "worker": "gpt-5.5 on ChatGPT", "checker": "gpt-5.5 on ChatGPT"],
                           "account": ["email": "ferb.for.sam@example.com", "browser": "Chrome", "profile_name": "FERB",
                                       "paired": true],
-                          "permissions": [["id": "screen_recording", "status": "granted"], ["id": "accessibility", "status": "granted"]],
-                          "settings": [["key": "retention.trace_days", "value": 90, "where": "Settings → Data"]],
+                          "permissions": ["screen_recording", "accessibility", "full_disk_access", "input_monitoring", "automation",
+                                          "notifications", "microphone", "location"].map { ["id": $0, "status": "granted"] },
+                          "settings": [["key": "sense.trail_retention_days", "value": 30, "where": "Settings → Data"],
+                                       ["key": "retention.trace_days", "value": 90, "where": "Settings → Data"]]
+                              + (1...30).map { ["key": "setting.\($0)", "value": $0, "where": "Settings"] },
                           "records": [["records": "your chats with FERB, notices and day summaries", "kept": "forever",
                                        "where": "FERB's database on this Mac"],
                                       ["records": "each task's full trace (every model and tool call)",
@@ -182,9 +201,8 @@ final class SettingsRedesignShotsTests: XCTestCase {
             }
             actions.loginItems = LoginItemController(appService: ShotLoginItem(on: true), launchAgent: ShotLoginItem(on: false),
                                                      defaults: defaults, available: true)
-            let updates = UpdateCoordinator(rpc: rpc, defaults: defaults)
-            updates.notFound()
-            actions.updates = updates
+            UpdateCoordinator(rpc: rpc, defaults: defaults).notFound()       // the last check, kept
+            actions.updates = UpdateCoordinator(rpc: rpc, defaults: defaults)
             let hotKeys = HotKeyCenter(defaults: defaults, registrar: FakeHotKeys())
             hotKeys.set(KeyCombo(keyCode: 3, modifiers: KeyCombo.control | KeyCombo.command))
             actions.hotKeys = hotKeys
@@ -215,13 +233,15 @@ final class SettingsRedesignShotsTests: XCTestCase {
         let root = FERBWindowView(store: world.store, selection: selection, actions: world.actions)
             .environment(\.settingsModels, world.models)
             .overlay { if let ask { SettingsAskOverlay(ask: ask) } }
+            .environment(\.forcedReduceMotion, true)
+            .defaultAppStorage(world.defaults)                  // the pages' own switches read the world's settings            // a done tick drawn at once, not drawing itself in
             .frame(width: 1020, height: 760)
             .background(Tone.ink1)
             .environment(\.colorScheme, .dark)
         let view = NSHostingView(rootView: root)
         view.frame = CGRect(x: 0, y: 0, width: 1020, height: 760)
         view.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(120))              // the pages' own first reads answer
+        try await Task.sleep(for: .milliseconds(250))              // the pages' own first reads answer
         view.layoutSubtreeIfNeeded()
         XCTAssertEqual(view.fittingSize.width, 1020, accuracy: 1, "\(screen)--\(state)")
         guard let dir = ProcessInfo.processInfo.environment["FERB_REDESIGN_SHOTS"], !dir.isEmpty else { return }
@@ -267,6 +287,54 @@ final class SettingsRedesignShotsTests: XCTestCase {
     }
 
     // decision: APP-1161
+    func testGeneralUpdatesAndLogin() async throws {
+        func general(_ state: String, _ change: (World, UpdateCoordinator) async -> Void) async throws {
+            let w = await world()
+            await change(w, w.actions.updates!)
+            try await draw(w, .settings(.general), "settings.general", state)
+        }
+        let sparkle = ShotUpdater()                             // the coordinator holds its driver weakly
+        try await general("Checking for updates") { _, u in u.attach(sparkle); u.check() }
+        try await general("Up to date") { _, u in u.notFound() }
+        try await general("Check failed") { _, u in u.check() }
+        try await general("Update found") { _, u in u.found(version: "0.28.1") }
+        try await general("Update asks first") { _, u in u.found(version: "1.0.0", asksFirst: true) }
+        try await general("Downloading") { _, u in
+            u.found(version: "0.28.1"); u.downloadStarted(); u.downloadExpected(48_000_000); u.downloadReceived(21_000_000)
+        }
+        try await general("Ready to install") { _, u in u.found(version: "0.28.1"); u.downloadStarted(); u.downloaded { _ in } }
+        try await general("Installing") { _, u in
+            u.found(version: "0.28.1"); u.downloadStarted(); u.downloaded { _ in }; u.installDownloaded()
+        }
+        try await general("Waits for a task") { w, u in
+            w.rpc.replies["update.prepare"] = ["running": [["goal": "Book a table for four"]]]
+            u.retryInterval = .seconds(600)
+            u.readyToInstall(version: "0.28.1") {}
+            for _ in 0..<100 { if case .waiting = u.status { break }; try? await Task.sleep(for: .milliseconds(10)) }
+        }
+        try await general("Update failed") { w, u in
+            w.rpc.replies["update.prepare"] = ["running": [["goal": "Book a table for four"]]]
+            u.retryInterval = .seconds(600)
+            u.readyToInstall(version: "0.28.1") {}
+            for _ in 0..<100 { if case .waiting = u.status { break }; try? await Task.sleep(for: .milliseconds(10)) }
+            u.restartDaemon = {}
+            u.aborted("The update’s signature didn’t match.")
+        }
+        func login(_ state: String, app: ShotLoginItem, agent: ShotLoginItem, turnOn: Bool = false) async throws {
+            let w = await world()
+            w.defaults.set("macOS refused it", forKey: LoginItemController.refusalKey)
+            let login = LoginItemController(appService: app, launchAgent: agent, defaults: w.defaults, available: true)
+            if turnOn { login.setEnabled(true) }
+            w.actions.loginItems = login
+            try await draw(w, .settings(.general), "settings.general", state)
+        }
+        try await login("Login needs your OK", app: ShotLoginItem(on: false, approval: true), agent: ShotLoginItem(on: false))
+        try await login("Login fallback", app: ShotLoginItem(on: false), agent: ShotLoginItem(on: true))
+        try await login("Login failed", app: ShotLoginItem(on: false, refuses: true), agent: ShotLoginItem(on: false, refuses: true),
+                        turnOn: true)
+    }
+
+    // decision: APP-1161
     func testNotchAndSound() async throws {
         let w = await world()
         try await draw(w, .settings(.notch), "settings.notch", "Resting")
@@ -276,6 +344,12 @@ final class SettingsRedesignShotsTests: XCTestCase {
         try await draw(off, .settings(.sound), "settings.sounds", "Notifications off in macOS")
         let silent = await world { $0.rpc.failures["notifications.categories"] = DaemonRPCError.unavailable }
         try await draw(silent, .settings(.sound), "settings.sounds", "FERB not answering")
+        let quiet = await world { $0.actions.feedback.enabled = false }
+        try await draw(quiet, .settings(.sound), "settings.sounds", "Sounds off")
+        let window = await world { $0.defaults.set(ChatHost.window.rawValue, forKey: ChatHost.defaultsKey) }
+        try await draw(window, .settings(.notch), "settings.notch", "Window mode")
+        let bare = await world { $0.actions.hotKeys = HotKeyCenter(defaults: $0.defaults, registrar: FakeHotKeys()) }
+        try await draw(bare, .settings(.notch), "settings.notch", "No shortcut yet")
     }
 
     // decision: APP-1161
@@ -283,8 +357,14 @@ final class SettingsRedesignShotsTests: XCTestCase {
         var w = await world()
         try await draw(w, .settings(.ai), "settings.thinking", "Resting")
         try await draw(w, .settings(.ai, inside: .provider("codex")), "settings.thinking", "A provider, opened")
+        w.rpc.replies["runtimes.models"] = ["runtime": "anthropic", "model": "claude-opus-5-5",
+                                            "models": ["claude-opus-5-5", "claude-sonnet-5", "claude-haiku-5"],
+                                            "levels": ["claude-opus-5-5": ["low", "medium", "high"]],
+                                            "default_efforts": ["claude-opus-5-5": "high"], "effort": ""]
         try await draw(w, .settings(.ai, inside: .provider("anthropic")), "settings.thinking", "A key, opened")
+        w.rpc.replies["runtimes.models"] = ["runtime": "agy", "model": "gemini-3-pro", "models": [String](), "effort": ""]
         try await draw(w, .settings(.ai, inside: .provider("agy")), "settings.thinking", "Antigravity, opened")
+        w.rpc.replies["runtimes.models"] = World.replies["runtimes.models"]
         try await draw(w, .settings(.ai, inside: .addProvider), "settings.thinking", "Add a provider")
         try await draw(w, .settings(.ai, inside: .steps), "settings.thinking", "A model for each step")
         w = await world {
@@ -364,7 +444,7 @@ final class SettingsRedesignShotsTests: XCTestCase {
         try await draw(w, .settings(.phone, inside: .activity), "settings.phone", "Recent activity")
         try await draw(w, .settings(.phone, inside: .relay), "settings.phone", "Stop using relay asks",
                        ask: SettingsAsk(id: "s", title: PhoneWords.stopRelayTitle, message: PhoneWords.stopRelayMessage,
-                                        confirm: PhoneWords.stopRelayConfirm, destructive: false, onCancel: {}, act: {}))
+                                        confirm: PhoneWords.stopRelayConfirm, onCancel: {}, act: {}))
         w = await world {
             $0.rpc.replies["screen_use.status"] = ["active": true, "phone_name": "Sam’s iPhone"]
         }
@@ -380,7 +460,7 @@ final class SettingsRedesignShotsTests: XCTestCase {
         try await draw(w, .settings(.phone), "settings.phone", "Pairing not in this version")
         w = await world {
             $0.rpc.replies["phone.pair_start"] = ["code": "ferb-pair:7Q4M-K2XD-93LP-HV6T-W8RC",
-                                                  "qr": Array(repeating: String(repeating: "10", count: 12) + "1", count: 25),
+                                                  "qr": World.qr,
                                                   "seconds": 120]
         }
         await w.models.phone.startPairing()
@@ -389,14 +469,99 @@ final class SettingsRedesignShotsTests: XCTestCase {
             var list = World.replies["phone.list"]!
             list["pairing"] = ["request_id": "q1", "phone": "p2", "name": "Sam’s Pixel", "code": "482913", "seconds_left": 48]
             $0.rpc.replies["phone.list"] = list
+            $0.rpc.replies["phone.pair_start"] = ["code": "ferb-pair:7Q4M-K2XD-93LP-HV6T-W8RC", "qr": World.qr, "seconds": 120]
         }
-        try await draw(w, .settings(.phone, inside: .pair), "settings.phone", "Phone asks to pair",
-                       ask: SettingsAsk(id: "p", title: PhoneWords.wantsToPair("Sam’s Pixel"),
-                                        message: PhoneWords.pairExplain, confirm: "Pair It",
-                                        destructive: false, cancel: "Don’t Pair", mood: .asks,
-                                        detail: AnyView(SettingsDigits(digits: "482913")),
-                                        foot: AnyView(SettingsExpiry(words: PhoneWords.answerWithin(48), fraction: 0.4)),
-                                        onCancel: {}, act: {}))
+        await w.models.phone.startPairing()                     // the code he showed stays under the question
+        try await draw(w, .settings(.phone, inside: .pair), "settings.phone", "Phone asks to pair")   // the page asks
+        func phones(_ state: String, _ change: @escaping (World) -> Void, at place: WindowPlace = .settings(.phone)) async throws {
+            let w = await world(change)
+            try await draw(w, place, "settings.phone", state)
+        }
+        func listed(_ phones: [[String: Any]]) -> (World) -> Void {
+            { w in
+                var list = World.replies["phone.list"]!
+                list["phones"] = phones
+                w.rpc.replies["phone.list"] = list
+            }
+        }
+        func phone(_ id: String, _ name: String, seen: String = World.now, app: String = "ios") -> [String: Any] {
+            ["id": id, "name": name, "app": app, "paired_at": World.lastMonth, "last_seen": seen]
+        }
+        try await phones("No phones yet", listed([]))
+        let longAgo = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-41 * 86_400))
+        try await phones("Not used lately", listed([phone("p1", "Sam’s iPhone"), phone("p2", "Sam’s Pixel", seen: longAgo, app: "android").merging(["unused_warning": true]) { $1 }]))
+        try await phones("Phones full", listed(["Sam’s iPhone", "Sam’s Pixel", "Work iPhone", "iPad mini", "Old Pixel"].enumerated().map {
+            phone("p\($0.offset + 1)", $0.element, app: $0.element.contains("Pixel") ? "android" : "ios")
+        }))
+        try await phones("Fingerprint changed", listed([phone("p1", "Sam’s iPhone").merging(["fingerprint": "changed"]) { $1 }]),
+                         at: .settings(.phone, inside: .phone("p1", name: "Sam’s iPhone")))
+        func relay(_ link: [String: Any]) -> (World) -> Void { { $0.rpc.replies["phone.link_status"] = link } }
+        let own: [String: Any] = ["url": "https://relay.example.net"]
+        try await phones("Relay: in use",
+                         relay(["relay": ["state": "own"], "own_relay": own, "own_relay_always": false,
+                                "devices": [["id": "p1", "online": true, "tier": "own_relay"]]]), at: .settings(.phone, inside: .relay))
+        try await phones("Relay: always",
+                         relay(["relay": ["state": "own"], "own_relay": own, "own_relay_always": true,
+                                "devices": [["id": "p1", "online": true, "tier": "own_relay"]]]), at: .settings(.phone, inside: .relay))
+        try await phones("Relay: can’t be reached",
+                         relay(["relay": ["state": "own_fallback"], "own_relay": own,
+                                "devices": [["id": "p1", "online": false]]]), at: .settings(.phone, inside: .relay))
+        try await phones("Relay: not connected yet",
+                         relay(["relay": ["state": "own_down"], "own_relay": own, "devices": [["id": "p1", "online": false]]]), at: .settings(.phone, inside: .relay))
+    }
+
+    /// Data › Everything FERB stores, each state from the stored-data replies (window.storeddata).
+    private func storedData() async throws {
+        let turns: [(Int, String, String, String)] = [
+            (1204, "owner", "Find a table for four on Thursday at 8, near the office.", "2026-12-03 09:05:12"),
+            (1203, "ferb", "Booked. Dishoom Shoreditch, Thursday at 8 pm, for four.", "2026-12-03 09:06:02"),
+            (1202, "owner", "Renew the car insurance with the same cover as last year.", "2026-12-02 18:20:40"),
+            (1201, "ferb", "The insurer’s site asked for a code sent to your phone.", "2026-12-02 18:21:05"),
+            (1200, "owner", "Send the November report in Documents to Sam.", "2026-12-02 16:02:13")]
+        func page(_ rows: [(Int, String, String, String)]) -> [String: Any] {
+            ["table": "turns", "columns": ["at", "role", "text", "conversation"], "total": 1204, "next": 1199,
+             "rows": rows.map { ["rowid": $0.0, "cells": [$0.3, $0.1, $0.2, "2291"], "action": ["do": "turn", "id": "r\($0.0)"]] }]
+        }
+        let row: [String: Any] = ["table": "turns", "rowid": 1204, "columns": ["at", "role", "text", "plan", "conversation"],
+                                  "cells": ["2026-12-03 09:05:12", "owner", "Find a table for four on Thursday at 8, near the office",
+                                            "{\"parts\":[{\"title\":\"Find places near the office\",\"state\":\"done\"}",
+                                            "2291"],
+                                  "cut": ["plan": 1840], "action": ["do": "turn", "id": "r1204"]]
+        func stored(_ state: String, _ act: (World, StoredDataModel) async -> Void) async throws {
+            let w = await world {
+                $0.rpc.replies["data.rows"] = page(turns)
+                $0.rpc.replies["data.row"] = row
+                $0.rpc.replies["data.search"] = ["text": "Lisbon", "hits": [
+                    ["table": "turns", "rowid": 1180, "column": "text", "snippet": "…a flight to Lisbon for the weekend of the 12th…"],
+                    ["table": "memories", "rowid": 290, "column": "content", "snippet": "Is learning Portuguese for a move to Lisbon."],
+                    ["table": "steps", "rowid": 1710, "column": "line", "snippet": "Comparing prices for Lisbon on two sites"],
+                    ["table": "schedules", "rowid": 3, "column": "request", "snippet": "Check the TAP flight to Lisbon every morning…"]]]
+                $0.rpc.replies["data.context"] = ["conversation": "2291", "blocks": [
+                    ["text": "Find a table for four on Thursday at 8, near the office.", "origins": ["turn 1204"]],
+                    ["text": "Booked. Dishoom Shoreditch, Thursday at 8 pm, for four.", "origins": ["turn 1203"]],
+                    ["text": "Is vegetarian. Likes short answers first, details after.", "origins": ["memory 12", "memory 40"]]]]
+            }
+            await act(w, w.models.stored)
+            try await draw(w, .settings(.data, inside: .everythingStored), "window.storeddata", state)
+        }
+        try await stored("A table") { _, m in await m.open("turns") }
+        try await stored("A row") { _, m in await m.open("turns"); await m.openRow(table: "turns", rowid: 1204) }
+        try await stored("Deleted") { w, m in
+            await m.open("turns"); await m.openRow(table: "turns", rowid: 1204)
+            w.rpc.queue("data.delete", [["confirmed": false, "request_id": "r1204", "will_delete": ["conversation_rows": 2]],
+                                        ["confirmed": true, "request_id": "r1204",
+                                         "deleted": ["conversation_rows": 2, "memories": [["text": "Usually books near the office"]]]]])
+            await m.prepareDelete(StoredAction(["do": "turn", "id": "r1204"])!)
+            w.rpc.replies["data.rows"] = page(Array(turns.dropFirst()))
+            await m.confirmDelete()
+        }
+        try await stored("Search") { _, m in await m.search("Lisbon") }
+        try await stored("Nothing found") { w, m in
+            w.rpc.replies["data.search"] = ["text": "Portugal visa", "hits": [[String: Any]]()]
+            await m.search("Portugal visa")
+        }
+        try await stored("Next turn") { _, m in await m.openContext() }
+        try await stored("Internal tables shown") { _, m in m.showInternal = true; await m.open("turns") }
     }
 
     // decision: APP-1161, APP-2
@@ -411,6 +576,7 @@ final class SettingsRedesignShotsTests: XCTestCase {
         try await draw(w, .settings(.data, inside: .assistants), "window.privacy", "Other assistants")
         try await draw(w, .settings(.data, inside: .everythingStored), "window.storeddata", "Choose a table")
         try await draw(w, .settings(.data, inside: .cleanup), "window.data.cleanup", "Nothing waiting")
+        try await storedData()
         w = await world {
             $0.rpc.replies["doctor.check"] = ["selftest": [[String: Any]](), "database": ["bytes": 1_200_000_000, "cleanup_pending": true]]
         }
@@ -425,12 +591,21 @@ final class SettingsRedesignShotsTests: XCTestCase {
     }
 }
 
-/// macOS's login item, faked for a picture: on or off, never needing approval.
+/// macOS's login item, faked for a picture: on or off, waiting for the owner's OK, or refusing.
 @MainActor
 private struct ShotLoginItem: LoginItemService {
     let on: Bool
+    var approval = false
+    var refuses = false
     var enabled: Bool { on }
-    var needsApproval: Bool { false }
-    func enable() throws {}
+    var needsApproval: Bool { approval }
+    func enable() throws { if refuses { throw LoginItemPlan.Refused() } }
     func disable() throws {}
+}
+
+/// Sparkle, faked: a check starts and never answers.
+private final class ShotUpdater: UpdaterDriving {
+    var automaticallyDownloadsUpdates = true
+    func checkQuietly() -> QuietCheck { .started }
+    func installOffered() {}
 }

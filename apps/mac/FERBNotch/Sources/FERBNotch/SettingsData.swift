@@ -124,7 +124,7 @@ struct DataTab: View {
                 ListRow("How long FERB keeps things", DataLines.keeping(store)) { RowChevron() }
             }
             SettingsLinkRow(action: { selection.open(.secrets) }) {
-                ListRow("Saved secrets and cards", "Names only: FERB never shows a saved value.") {
+                ListRow("Saved secrets and cards", "Names only: FERB never shows a saved value") {
                     RowChevron(store.savedSecrets.isEmpty ? "None" : "\(store.savedSecrets.count)")
                 }
             }
@@ -380,8 +380,12 @@ struct PutBackPage: View {
     }
 
     static func line(_ row: RestoreRow) -> String {
-        if !row.restorable { return "Open it from macOS Recovery or Time Machine (\(row.savedTo))." }
-        let when = row.at?.formatted(date: .abbreviated, time: .shortened)
+        // window.data: Files to put back ("Overwritten today at 10:14 · ~/Documents")
+        if !row.restorable {
+            return "In the disk snapshot" + (row.at.map { " of " + $0.formatted(.dateTime.day().month(.abbreviated)) } ?? "")
+                + ": open it from Time Machine"
+        }
+        let when = row.at.map { UpdateWhen.said($0) }
         return [row.what + (when.map { " " + $0 } ?? ""), folder(row.original)].joined(separator: " · ")
     }
 }
@@ -454,6 +458,10 @@ struct SecretsPage: View {
 
     /// "Card number · amazon.co.uk · can’t be used any more"; never a value.
     static func line(_ row: SavedSecretRow) -> String {
+        // window.data: Secrets and cards ("ID · any site · FERB fills it in without reading it")
+        if row.isIdentifier {
+            return ["ID", "any site", row.shown ? "FERB can read it" : "FERB fills it in without reading it"].joined(separator: " · ")
+        }
         let kind = row.kindLabel.prefix(1).uppercased() + row.kindLabel.dropFirst()
         return [kind, row.place].joined(separator: " · ") + (row.unusable ? " · can’t be used any more" : "")
     }
@@ -579,7 +587,12 @@ struct CleanupPage: View {
 
     @ViewBuilder private var control: some View {
         switch cleanup.phase {
-        case .idle: ActionButton("Show What It Removes", rank: waits ? .primary : .regular, compact: true) { cleanup.preview(with: actions) }
+        case .idle:
+            if !waits && !store.health.isEmpty {
+                RowValue("Nothing to clean up")   // window.data.cleanup: Nothing waiting (a value, no button)
+            } else {
+                ActionButton("Show What It Removes", rank: waits ? .primary : .regular, compact: true) { cleanup.preview(with: actions) }
+            }
         case .reading: ActionButton("Show What It Removes", phase: .working("Reading"), compact: true)
         case .plan(let plan):
             if plan.nothingToDo {

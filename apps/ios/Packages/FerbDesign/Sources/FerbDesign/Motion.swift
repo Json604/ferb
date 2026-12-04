@@ -67,10 +67,11 @@ public struct RunningArc: View {
 // Not from the lab: its still screens never hold more than fits. A list longer than the screen scrolls; one that
 // fits is drawn as the lab draws it, top-aligned with no scroll view (so a picture made with ImageRenderer, which
 // leaves scroll views out, shows it too).
-struct FitOrScroll<Content: View>: View {
+public struct FitOrScroll<Content: View>: View {
     @ViewBuilder var content: Content
+    public init(@ViewBuilder content: () -> Content) { self.content = content() }
 
-    var body: some View {
+    public var body: some View {
         ViewThatFits(in: .vertical) {
             content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             ScrollView { content }.scrollBounceBehavior(.basedOnSize)
@@ -107,9 +108,12 @@ public enum FerbMotion {
 
     /// The tab pill: PairIt's 650 ms curve 1 - e^(-7.5t)(cos 10t + 0.75 sin 10t), which is this spring's step.
     public static let tab = Spring(response: 0.326726, damping: 0.6)
-    /// A press at touch-down and its release: the same curve over 220 ms and 550 ms (PairIt's GlassUI.pressFeedback).
-    public static let pressDown = Spring(response: 0.110584, damping: 0.6)
-    public static let pressUp = Spring(response: 0.276460, damping: 0.6)
+    /// A press at touch-down and its release: the redesign lab's press (FerbKit Motion.press, tokens.json `motion.press`:
+    /// spring duration 0.16 s, bounce 0), the same both ways (kb APP-1192 over PHN-620's PairIt curves).
+    public static let pressDown = Spring(response: 0.16, damping: 1.0)
+    public static let pressUp = Spring(response: 0.16, damping: 1.0)
+    /// Every press of the phone's (PressStyle) moves with it, sinking and coming back.
+    public static let press: Animation = pressDown.animation
     /// A sheet up from below and back down (the lab's panel: 0.30 s, bounce 0.08, interruptible).
     public static let sheet = Spring(response: 0.30, damping: 0.92)
 

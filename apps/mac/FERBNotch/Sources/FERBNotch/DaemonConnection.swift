@@ -369,6 +369,7 @@ extension NotchModel {
                 self.inChat(source) { self.conversation.clearLiveLine(id: localID) }
                 self.finishSubmission(localID: localID)
                 self.submissions.removeValue(forKey: localID)
+                self.sendingTurns.remove(localID)
             }
             do {
                 if self.conversationID == nil { try await self.attachDaemon() }
@@ -389,6 +390,7 @@ extension NotchModel {
                         for try await event in self.rpc.stream("chat.send", params: params) {
                             guard !Task.isCancelled else { return }
                             heard = true
+                            self.sendingTurns.remove(localID)      // FERB has it: no longer dim
                             self.receiveChatEvent(event, localID: localID)
                             if event["type"] as? String == "ack", source == .saved {
                                 await self.receiveOwnAck(event, localID: localID)
@@ -424,7 +426,10 @@ extension NotchModel {
                                       : FixButton(id: "tasks", label: FixWords.showTasks, act: .showTasks)]
                 if again != nil { buttons.append(FixButton(id: "again", label: FixWords.sendAgain, act: .resend)) }
                 // the line shows while its turn's session is the one in front, as before
-                if self.session.attentionMessage == words { self.showProblem(words, buttons, message: again) }
+                if unsent, again != nil {
+                    // Not sent at all: said under his message, with Try again (re.given.sent, notch.chat.owner)
+                    self.unsentTurns[localID] = words
+                } else if self.session.attentionMessage == words { self.showProblem(words, buttons, message: again) }
                 else { self.promptError = self.session.attentionMessage }
                 self.onBackgroundChange?(true)
                 await self.refreshDaemonStatus()
@@ -745,13 +750,43 @@ extension NotchModel {
             noteTemporaryRow(data)                       // a temporary chat's question shows only there
             guard let approval = normalizeApproval(data), !pendingApprovals.contains(where: { $0.id == approval.id }) else { return }
             pendingApprovals.append(approval)
+            if approval.isSecret {                       // re.ask.code: "Your phone can answer this too." when paired
+                Task { if let reply = try? await rpc.call("phone.list", params: [:]) {
+                    phonePaired = !PhoneList(reply).phones.isEmpty
+                } }
+            }
             if approval.taskID == session.backendTaskID, approval.taskID != nil { session.waitForOwner(approval.reason) }
             announceApproval(approval)
             onBackgroundChange?(true)
         case "approval.resolved":
-            resolveApproval(data["approval_id"] as? String)
+            let id = data["approval_id"] as? String
+            if data["state"] as? String == "superseded", let gone = pendingApprovals.first(where: { $0.id == id }) {
+                letDockGo(gone, why: (data["why"] as? String).flatMap { $0.isEmpty ? nil : $0 })
+            }
+            if let id, let gone = pendingApprovals.first(where: { $0.id == id }), !dockAnswers.contains(where: { $0.id == id }),
+               let from = data["from"] as? [String: Any], from["device"] as? String == "phone" {
+                // answered on a phone (re.ask.screen "Answered on your phone", e2 §3.9): his answer, quoting the question;
+                // dots for a hidden input, never its value
+                let said = [data["said"], data["choice"]].lazy.compactMap { ($0 as? String).flatMap { $0.isEmpty ? nil : $0 } }.first
+                let words = data["secret"] as? Bool == true ? DockAnswered.secretDots : said ?? ""
+                if !words.isEmpty {
+                    noteDockAnswer(gone, words: words, sending: false)
+                    if let index = dockAnswers.firstIndex(where: { $0.id == id }) {
+                        dockAnswers[index].from = from["kind"] as? String == "iphone" ? "From your iPhone" : "From your phone"
+                    }
+                }
+            }
+            resolveApproval(id)
             promptError = nil
             onBackgroundChange?(true)
+        case "screen.use":
+            // a task's input went to the screen in front with his Yes, or let go (re.ask.screen "Using your screen",
+            // e2 §3.7)
+            if data["active"] as? Bool == true, let task = data["task_id"] as? String {
+                screenInUse = ScreenInUse(taskID: task)
+            } else if screenInUse?.taskID == data["task_id"] as? String || data["task_id"] == nil {
+                screenInUse = nil
+            }
         case "task.steered":
             if let taskID, data["goal"] is String || data["name"] is String { runningTasks[taskID] = Self.heading(data) }
         case "task.created":
@@ -1281,19 +1316,31 @@ extension NotchModel {
         sendingAnswers.insert(approval.id)
         answeredInChat(approval)
         promptError = nil
+        dockProblems[approval.id] = nil
         Task {
             do {
                 _ = try await rpc.call("chat.answer", params: ["approval_id": approval.id, "text": text])
                 taskStateRevision += 1
+                // re.ask.typed "Answered", re.ask.code "Entered": his words (a hidden value only as dots) quoting the
+                // question; the field empties once FERB has them
+                let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                noteDockAnswer(approval, words: approval.isSecret ? DockAnswered.secretDots : words, sending: false)
+                if !approval.isSecret, session.draft.trimmingCharacters(in: .whitespacesAndNewlines) == words {
+                    session.draft = ""
+                }
                 resolveApproval(approval.id)
             } catch {
-                if case DaemonRPCError.remote(let reason, _) = error {
-                    promptError = reason        // FERB refused this answer and says why (L36); the question waits
-                } else {
-                    // Do not replay an answer after disconnect: it may already have been consumed.
-                    promptError = "The answer could not be confirmed. Rechecking the pending request."
-                }
+                // Do not replay an answer after disconnect: it may already have been consumed. The band says it didn't
+                // reach FERB; the owner's own Try again sends it once more (a hidden value isn't kept: typed again).
                 await refreshDaemonStatus()
+                if case DaemonRPCError.remote(let reason, _) = error {
+                    dockProblems[approval.id] = DockProblem(words: reason, retry: nil)   // FERB refused it and says why (L36)
+                } else if approval.isSecret {
+                    dockProblems[approval.id] = DockProblem(
+                        words: "“\(approval.sendLabel ?? "Fill in")” didn’t reach FERB, so nothing was done yet.", retry: nil)
+                } else {
+                    dockProblems[approval.id] = DockProblem(words: dockProblemWords(approval, .typed(text)), retry: .typed(text))
+                }
             }
             sendingAnswers.remove(approval.id)
             onBackgroundChange?(true)
@@ -1307,34 +1354,57 @@ extension NotchModel {
         sendingAnswers.insert(approval.id)
         answeredInChat(approval)
         promptError = nil
+        dockProblems[approval.id] = nil
+        // re.ask.instead: the band folds and his words stand at once as his message, dim until FERB has them
+        noteDockAnswer(approval, words: text, sending: true)
         resolveApproval(approval.id)
         Task {
             do {
                 _ = try await rpc.call("chat.correct", params: ["approval_id": approval.id, "text": text])
                 taskStateRevision += 1
+                dockAnswerArrived(approval.id)
             } catch {
-                if case DaemonRPCError.remote(let reason, _) = error { promptError = reason }
-                else { promptError = "The message could not be confirmed. Rechecking the pending request." }
+                // didn't arrive: the message goes, the question comes back with his words in the field and Try again
+                dockAnswers.removeAll { $0.id == approval.id }
                 await refreshDaemonStatus()
+                if pendingApprovals.contains(where: { $0.id == approval.id }) {
+                    if case DaemonRPCError.remote(let reason, _) = error {
+                        dockProblems[approval.id] = DockProblem(words: reason, retry: nil)
+                    } else {
+                        dockProblems[approval.id] = DockProblem(words: dockProblemWords(approval, .correct(text)),
+                                                                retry: .correct(text))
+                    }
+                    if session.draft.isEmpty { session.draft = text }
+                } else if case DaemonRPCError.remote(let reason, _) = error { promptError = reason }
+                else { promptError = "The message could not be confirmed. Rechecking the pending request." }
             }
             sendingAnswers.remove(approval.id)
             onBackgroundChange?(true)
         }
     }
 
-    func chooseApproval(_ approval: DaemonApproval, index: Int) {
+    func chooseApproval(_ approval: DaemonApproval, index: Int, untilBack: Bool = false) {
         guard !isSending(approval), approval.options.indices.contains(index), !approval.isSecret else { return }
         sendingAnswers.insert(approval.id)
         answeredInChat(approval)
         promptError = nil
+        dockProblems[approval.id] = nil
         Task {
             do {
-                _ = try await rpc.call("chat.approve", params: ["approval_id": approval.id, "granted": true, "choice": index + 1])
+                var params: [String: Any] = ["approval_id": approval.id, "granted": true, "choice": index + 1]
+                if untilBack { params["until_back"] = true }
+                _ = try await rpc.call("chat.approve", params: params)
                 taskStateRevision += 1
                 resolveApproval(approval.id)
             } catch {
-                promptError = "Could not confirm your choice. Rechecking the request."
+                // the band says so where it was pressed, with Try again (re.ask.yes-no "Didn't reach FERB")
                 await refreshDaemonStatus()
+                if pendingApprovals.contains(where: { $0.id == approval.id }) {
+                    dockProblems[approval.id] = DockProblem(words: dockProblemWords(approval, .choose(index)),
+                                                            retry: .choose(index))
+                } else {
+                    promptError = "Could not confirm your choice. Rechecking the request."
+                }
             }
             sendingAnswers.remove(approval.id)
             onBackgroundChange?(true)
@@ -1350,7 +1420,14 @@ extension NotchModel {
                 _ = try await rpc.call("chat.approve", params: ["approval_id": approval.id, "granted": false])
                 taskStateRevision += 1
                 resolveApproval(approval.id)
-            } catch { promptError = "Could not confirm cancellation. Rechecking the request."; await refreshDaemonStatus() }
+            } catch {
+                await refreshDaemonStatus()
+                if pendingApprovals.contains(where: { $0.id == approval.id }) {
+                    dockProblems[approval.id] = DockProblem(words: dockProblemWords(approval, .decline), retry: .decline)
+                } else {
+                    promptError = "Could not confirm cancellation. Rechecking the request."
+                }
+            }
             sendingAnswers.remove(approval.id)
             onBackgroundChange?(true)
         }

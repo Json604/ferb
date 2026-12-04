@@ -98,11 +98,11 @@ struct AITab: View {
                 SettingsWait(words: "FERB isn’t answering yet", detail: "This fills in as soon as it’s back. Nothing here is from before.",
                              working: false)
                 SettingsSkeleton(rows: 3, control: 110)
-                SettingsSkeleton(rows: 4, control: 70)
+                SettingsSkeleton(rows: 4, title: 70, control: 70)
             } else {
                 SettingsWait(words: "Asking FERB which AI it uses")
                 SettingsSkeleton(rows: 3, control: 110)
-                SettingsSkeleton(rows: 4, control: 70)
+                SettingsSkeleton(rows: 4, title: 70, control: 70)
             }
         }
         .modifier(AIRefresh(setup: setup))
@@ -122,12 +122,10 @@ struct AITab: View {
         ListCard(tint: refusal != nil ? .failed : (nothing ? .asks : .none)) {
             ListRow("Provider", note: providerNote(ai, refusal: refusal)) { providerControl(ai, refusal: refusal) }
             if let runtime {
-                ModelEffortRows(setup: setup, runtime: runtime,
-                                resting: ai.runtimesInUse.count > 1 ? .plain("On " + ProviderNames.name(runtime)) : nil,
-                                dimmed: refusal != nil)
+                ModelEffortRows(setup: setup, runtime: runtime, dimmed: refusal != nil)
                     .id(runtime)
             } else {
-                // dimmed pop-ups with nothing to choose until a provider is chosen (ST-G29)
+                // pop-ups with nothing to choose until a provider is chosen (ST-G29)
                 ListRow("Model", dimmed: true) { noneYet("Model") }
                 ListRow("Effort", dimmed: true) { noneYet("Effort") }
             }
@@ -222,8 +220,8 @@ struct AITab: View {
     }
 
     private func noneYet(_ label: String) -> some View {
+        // the lab draws it as a pop-up at full strength; with nothing in it, it chooses nothing
         SettingsPicker(shown: "None yet", label: label, selection: .constant(""), choices: [SettingsChoice<String>]())
-            .disabled(true)
     }
 
     private func signingIn(_ runtime: String) -> Bool { runtime == "codex" ? setup.signingIn : setup.claudeSigningIn }
@@ -470,7 +468,15 @@ struct ModelEffortRows: View {
         return choices
     }
 
-    private var defaultLabel: String { list?.defaultLabel(for: currentModel) ?? "Default" }
+    /// The default the step really gets (StepDefaults.note): the planner's low effort, the checker's that depends on the
+    /// step, else the model's own (settings.thinking: A model for each step).
+    private var defaultLabel: String {
+        switch role {
+        case "orchestrator"? where list?.levels(for: currentModel, keeping: "").contains("low") == true: return "Default (low)"
+        case "checker"?: return "Default"
+        default: return list?.defaultLabel(for: currentModel) ?? "Default"
+        }
+    }
 
     private func useTyped() {
         let value = typed.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -566,7 +572,10 @@ struct ProviderPage: View {
         }
         if ai.signedIn(runtime) || ai.usable(runtime) || ai.inUse(runtime) {
             ListCard {
-                ModelEffortRows(setup: setup, runtime: runtime, resting: .plain("Its own list, or Other… for a model id")).id(runtime)
+                // the hint is drawn on an account's page only (settings.thinking: A provider, opened; a key's and agy's pages have none)
+                ModelEffortRows(setup: setup, runtime: runtime,
+                                resting: key_ == nil && runtime != "agy" ? .plain("Its own list, or Other… for a model id") : nil)
+                    .id(runtime)
             }
         }
         if let provider = key_ {
@@ -897,7 +906,7 @@ struct StepsPage: View {
     static func note(_ role: String) -> RowNote? {
         switch role {
         case "orchestrator": return .plain("Default: low effort, so replies come quickly.")
-        case "checker": return .plain("Default: high effort for a step that changed files, else the model’s default.")
+        case "checker": return .plain("Default: high effort for a step that changed files")
         default: return .plain("The provider’s list, or Other… for a model id")
         }
     }

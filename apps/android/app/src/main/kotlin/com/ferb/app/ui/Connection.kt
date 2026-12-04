@@ -9,7 +9,6 @@ import com.ferb.app.UiState
 import com.ferb.design.components.Connection
 import com.ferb.design.components.LinkMark
 import com.ferb.design.components.PhoneTab
-import com.ferb.design.preview.labRelay
 import com.ferb.design.screens.ConnectionSheet
 import com.ferb.design.screens.PhoneInsets
 import com.ferb.mobile.LinkPath
@@ -58,27 +57,54 @@ fun rememberConnection(vm: FerbViewModel, ui: UiState): Connection {
 }
 
 /**
- * The connection sheet: the Mac's name, the state, the path and (on the shared relay) what works there, the link's own
- * words for what would let it connect, Try again while not connected, and the Mac tab for the rest (which keeps the
- * relay settings and the rest of what it already shows).
+ * The connection sheet (phonemore.sheet.connection): the Mac's name, the state, the path (or, out of reach, the link's
+ * own words for what would let it connect, else that the Mac didn't answer), on the shared relay what works now, Try
+ * again only while the Mac can't be reached ("Trying" once pressed), and the Mac tab for the rest.
  */
 @Composable
 fun ConnectionSheetFor(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, close: () -> Unit) {
     val mark = linkMark(ui.link, ui.linkLost)
-    val online = ui.link?.phase == LinkPhase.ONLINE
+    val unreachable = mark == LinkMark.UNREACHABLE
     ConnectionSheet(
         mac = ui.mac?.name ?: stringResource(R.string.mac_name),
         mark = mark,
         state = linkStateWords(mark),
-        path = linkPathWords(mark),
         // what would bring the Mac back ("Open FERB on the Mac"), never the link's raw reason in brackets (ORCH-789)
-        reason = if (mark == LinkMark.UNREACHABLE) ui.link?.problem?.allow?.takeIf { it.isNotBlank() } else null,
-        relay = if (mark == LinkMark.SHARED_RELAY) labRelay else null,
-        tryAgain = if (online) null else stringResource(R.string.try_again),
+        path = if (unreachable) ui.link?.problem?.allow?.takeIf { it.isNotBlank() } ?: stringResource(R.string.conn_no_answer)
+            else linkPathWords(mark),
+        relay = if (mark == LinkMark.SHARED_RELAY) relayCopy(ui) else null,
+        tryAgain = if (unreachable) stringResource(R.string.try_again) else null,
         onTryAgain = { vm.retryLink() },
+        trying = if ("retry-link" in ui.busy) stringResource(R.string.sheet_trying) else null,
         more = stringResource(R.string.conn_more),
         onMore = { close(); vm.choose(PhoneTab.MAC) },
         insets = insets,
         onClose = close,
+    )
+}
+
+/**
+ * The relay sheet's words, its table from what this link carries now: messages, questions, answers and Stop always;
+ * files, pictures and Watch live only where the path carries bulk ([com.ferb.mobile.LinkStatus.bulkAllowed]; never on
+ * the shared relay, PHN-410, PHN-444).
+ */
+@Composable
+fun relayCopy(ui: UiState): com.ferb.design.screens.RelayCopy {
+    val bulk = ui.link?.bulkAllowed == true
+    val notHere = stringResource(R.string.relay_not_here)
+    val always = stringResource(R.string.relay_always)
+    return com.ferb.design.screens.RelayCopy(
+        explanation = stringResource(R.string.relay_text),
+        works = listOf(
+            stringResource(R.string.relay_messages) to always,
+            stringResource(R.string.relay_files) to if (bulk) always else notHere,
+            stringResource(R.string.relay_live) to if (bulk) always else notHere,
+        ),
+        ok = listOf(true, bulk, bulk),
+        foot = listOf(stringResource(R.string.relay_foot_any_wifi), stringResource(R.string.relay_foot_nudge), stringResource(R.string.relay_foot_own)),
+        title = stringResource(R.string.conn_shared),
+        trying = stringResource(R.string.relay_trying),
+        directTitle = stringResource(R.string.relay_direct_title),
+        direct = stringResource(R.string.relay_direct_again),
     )
 }

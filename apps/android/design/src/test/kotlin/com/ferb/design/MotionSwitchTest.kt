@@ -208,7 +208,9 @@ class MotionSwitchTest {
         val rest = compose.onNodeWithTag("row").fetchSemanticsNode().boundsInRoot.width
         compose.mainClock.autoAdvance = false
         compose.onNodeWithTag("row").performTouchInput { down(center) }
-        frames(3) // 48 ms: Compose's own press would still wait for its tap timeout here
+        // 80 ms: Compose's own press would still wait for its 100 ms tap timeout here; the lab's 0.16 s press spring
+        // (APP-1192) has sunk well over a dp by then
+        frames(5)
         val down = compose.onNodeWithTag("row").fetchSemanticsNode().boundsInRoot.width
         assertTrue("sunk at touch-down: $rest then $down", down < rest - 1)
         compose.onNodeWithTag("row").performTouchInput { up() }
