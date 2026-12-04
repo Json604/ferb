@@ -91,7 +91,7 @@ public struct MemoryImportLastRun: Equatable, Identifiable {
             case "running": line = "Bringing it in now"
             case "done":
                 if number(counts["failed_chunks"]) > 0 && (learned ?? 0) == 0 {
-                    line = "Last read \(when). Part of it couldn't be read; I'll go on from there next time."
+                    line = "Last read \(when). Part of it couldn’t be read; FERB goes on from there next time."
                 } else if let learned {
                     line = "Last read \(when): " + (learned == 0 ? "nothing new" :
                         "\(learned) new thing\(learned == 1 ? "" : "s") learned")
@@ -99,7 +99,7 @@ public struct MemoryImportLastRun: Equatable, Identifiable {
                     line = "Last read \(when)"
                 }
             case "cancelled": line = "Stopped \(when). Start it again to go on from there."
-            default: line = "Didn't finish \(when). I'll go on from where I stopped next time."
+            default: line = "Didn’t finish \(when). FERB goes on from where it stopped next time."
             }
             out.append(MemoryImportLastRun(source: source, name: name, line: line))
         }

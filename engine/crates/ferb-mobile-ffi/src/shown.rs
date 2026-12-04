@@ -162,6 +162,15 @@ pub struct AnswerShown {
     pub status_words: Option<String>,
 }
 
+/// The thing a turn's result cards came to (PHN-869), by the Mac's own rule (ferb-supervisor history.rs `thing`,
+/// APP-1183): what `TaskRow.thing` says for a row of the Mac's list. Pure.
+#[uniffi::export]
+pub fn result_thing(cards: Vec<ResultCard>) -> crate::records::Thing {
+    let core: Vec<ferb_mobile::fold::model::ResultCard> =
+        cards.into_iter().map(Conv::conv).collect();
+    ferb_mobile::thing::of(&core).conv()
+}
+
 /// A notice's cards as FERB.app lays them out (`NoticeView`).
 #[derive(Debug, Clone, PartialEq, Serialize, uniffi::Record)]
 pub struct NoticeShown {

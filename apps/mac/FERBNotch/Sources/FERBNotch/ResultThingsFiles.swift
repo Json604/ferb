@@ -102,7 +102,8 @@ struct FileThing: View {
                         }
                     } else {
                         Verb("Open") { open() }
-                        Verb("Show in Finder", .quiet) { card.reveal(url, with: model) }
+                        // with Undo beside them three verbs leave the name no room: Show in Finder stays in its menu
+                        if undo == nil || !live { Verb("Show in Finder", .quiet) { card.reveal(url, with: model) } }
                     }
                 }
             }

@@ -141,7 +141,7 @@ class LabCompareShotsTest {
         shoot("request-needs-you-night")
     }
 
-    // decision: APP-1161, APP-700, APP-1185
+    // decision: APP-1161, APP-1192, APP-1185
     @Test
     fun request_done() {
         val answer = AnswerUi(true, plainBlocks("Booked Lantern Kitchen for Thursday at 8 PM, a table for four under your name."),

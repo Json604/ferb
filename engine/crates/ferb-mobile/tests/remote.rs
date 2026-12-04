@@ -879,3 +879,35 @@ fn the_mac_s_camera_comes_in_memory_and_never_over_the_public_relay() {
     );
     assert!(mac.lock().transfers.is_empty(), "nothing was asked");
 }
+
+/// The Mac's list carries each finished row's sites and thing (asked with `cards: true`), and a site's icon comes as
+/// PNG bytes, none when the Mac has none, and never on the public relay (a picture).
+// decision: PHN-869
+// decision: PHN-870
+#[test]
+fn the_mac_s_rows_carry_their_thing_and_sites_and_a_site_s_icon_is_a_picture() {
+    let mac = FakeMac::new("C1");
+    let phone = Phone::new();
+    let m = connected(&phone, &mac, "direct");
+    let page = m.tasks(20, None).unwrap();
+    assert_eq!(mac.calls_of("tasks.list")[0]["cards"], json!(true));
+    let done = &page.tasks[1];
+    assert_eq!(done.sites, vec!["backup.example".to_string()]);
+    let thing = done.thing.as_ref().unwrap();
+    assert_eq!(
+        (thing.kind.as_str(), thing.doc_type.as_deref()),
+        ("document", Some("ZIP"))
+    );
+    assert_eq!(page.tasks[0].thing.as_ref().unwrap().kind, "brief");
+    assert_eq!(
+        m.site_icon("backup.example").unwrap().unwrap(),
+        b"\x89PNG\r\n\x1a\n".to_vec()
+    );
+    assert_eq!(m.site_icon("nowhere.example").unwrap(), None);
+    assert_eq!(m.site_icon("  ").unwrap(), None);
+    mac.lock().public_relay = true;
+    assert_eq!(
+        m.site_icon("backup.example").unwrap_err().code,
+        ErrorCode::NeedsBetterPath
+    );
+}

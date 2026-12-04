@@ -654,4 +654,41 @@
     <string name="task_stopping">Stopping</string>
     <!-- re.phone.android: a typed answer from the shade, until the Mac has it -->
     <string name="n_reply_sending">Sending to your Mac…</string>
+    <!-- the redesign's sheets (phonemore.sheet.*, APP-1192): a result said in the sheet where it happened; the same
+         words on both phones (the iPhone's catalog takes them from here) -->
+    <string name="sheet_done">Done</string>
+    <string name="sheet_close">Close</string>
+    <string name="sheet_trying">Trying</string>
+    <string name="sheet_saving">Saving</string>
+    <string name="sheet_saved">Saved</string>
+    <string name="sheet_pairing">Pairing</string>
+    <string name="sheet_starting">Starting</string>
+    <string name="sheet_approving">Approving</string>
+    <string name="sheet_stopping_all">Stopping everything</string>
+    <string name="sheet_stopped">Stopped</string>
+    <string name="sheet_forgetting">Forgetting</string>
+    <string name="sheet_forgotten">Forgotten on this phone</string>
+    <string name="sheet_signing_out">Signing out</string>
+    <string name="sheet_deleting_account">Deleting your account</string>
+    <string name="sheet_exact_finding">Finding where this phone is</string>
+    <string name="sheet_exact_sent">Sent to your Mac</string>
+    <string name="sheet_exact_not_shared">This phone couldn\'t find where it is in time. Your Mac was told this phone didn\'t share it.</string>
+    <string name="sheet_settings_unreachable">FERB couldn\'t read its settings: your Mac can\'t be reached right now.</string>
+    <string name="conn_no_answer">Your Mac didn\'t answer. It may be asleep or off the network.</string>
+    <string name="relay_text">Your phone and Mac can\'t reach each other directly on these networks, so they meet at a free shared relay. It only passes on what is already encrypted.</string>
+    <string name="relay_messages">Messages, questions, answers, Stop</string>
+    <string name="relay_always">Always</string>
+    <string name="relay_files">Files and pictures</string>
+    <string name="relay_live">Watch live</string>
+    <string name="relay_not_here">Not on the shared relay</string>
+    <string name="relay_trying">Trying for a direct connection</string>
+    <string name="relay_foot_any_wifi">A direct connection can form on any Wi-Fi and on mobile data, not only on your Mac\'s Wi-Fi, and often comes back by itself.</string>
+    <string name="relay_foot_nudge">To nudge it: turn Airplane Mode on and off, or reconnect your phone to its network.</string>
+    <string name="relay_foot_own">Your own relay also carries everything at full speed.</string>
+    <string name="relay_direct_title">Connected directly</string>
+    <string name="relay_direct_again">Connected directly again. Everything works at full speed.</string>
+    <string name="profile_title">This phone</string>
+    <string name="profile_lock_detail">Every time FERB opens</string>
+    <string name="profile_paired_with">Paired with %1$s</string>
+    <string name="profile_paired_since">Since %1$s</string>
 </resources>
