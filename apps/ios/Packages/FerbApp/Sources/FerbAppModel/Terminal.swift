@@ -118,6 +118,12 @@ public final class TerminalModel {
     public private(set) var reconnecting = false
     /// The prompt and `pty.open` are under way.
     public private(set) var opening = false
+    /// The grant ended (`fresh_unlock_required`): the page says Terminal is locked and waits for his press of the unlock
+    /// (the redesign's phonemore.terminal.way · Locked again, one page for both phones); `unlockAgain` asks.
+    public private(set) var lockedAgain = false
+    @ObservationIgnored private var afterUnlock: (@MainActor () -> Void)?
+    /// A change of the fit is on its way to the Mac: the fit's words go grey until it answers (phonemore.terminal.session).
+    public private(set) var fitting = false
     /// The paired Mac's FERB has no terminals (`mac_link_older`): Terminal is hidden until the link connects again.
     public private(set) var unsupported = false
     /// The banner's ×: the unwrapped terminals put away, by tty (kept only while they are still there).
@@ -255,6 +261,8 @@ public final class TerminalModel {
         ctrlArmed = false
         notice = nil
         reopened = false
+        lockedAgain = false
+        afterUnlock = nil
         if was { Task { [api] in await api.leaveTerminal() } }
     }
 
@@ -265,8 +273,9 @@ public final class TerminalModel {
         onClosed?()
     }
 
-    /// The grant ended (`fresh_unlock_required`): the prompt and `pty.open` again, then `then` (watch, attach). A second
-    /// refusal with nothing between closes Terminal.
+    /// The grant ended (`fresh_unlock_required`): Terminal says it is locked and waits for the owner's press of the unlock
+    /// (`unlockAgain`: the prompt and `pty.open` again, then `then`: watch, attach). A second refusal with nothing
+    /// between closes Terminal.
     private func openAgain(then: @escaping @MainActor () -> Void) {
         guard !opening else { return }
         if reopened {
@@ -274,15 +283,26 @@ public final class TerminalModel {
             return
         }
         reopened = true
+        lockedAgain = true
+        afterUnlock = then
+    }
+
+    /// The Locked again page's unlock: this phone's own prompt and `pty.open`, then what was open goes on. He cancelled
+    /// the prompt: Terminal closes.
+    public func unlockAgain() {
+        guard lockedAgain, !opening else { return }
         opening = true
         Task {
             let r = await unlockAndOpen()
             opening = false
             guard screen != .closed else { return }
+            lockedAgain = false
+            let then = afterUnlock
+            afterUnlock = nil
             switch r {
             case .ok(let l)?:
                 listed(l, riding: false)
-                then()
+                then?()
             case .failed(let e)?:
                 if e.linkCode == "mac_link_older" { unsupported = true }
                 closeItself(AppModel.errorNote(e))
@@ -607,7 +627,9 @@ public final class TerminalModel {
     public func cycleFit() -> Task<Void, Never>? {
         guard case .terminal(let id) = screen, let s = session else { return nil }
         let next = s.fit.next
+        fitting = true
         return Task {
+            defer { fitting = false }
             switch await api.terminalFit(id: id, fit: next) {
             case .ok(let changed):
                 guard screen == .terminal(changed.id) else { return }

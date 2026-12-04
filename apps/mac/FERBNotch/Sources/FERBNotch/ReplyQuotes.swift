@@ -59,13 +59,29 @@ extension NotchModel {
     /// The owner clicked a quote: the quoted message comes into view and lights up briefly. Nothing moves when the
     /// chat shown doesn't hold it.
     func showQuoted(_ quote: ReplyQuote) {
-        guard let target = shownArchive.shownTarget(ofEntry: quote.entryID) else { return }
+        guard let target = shownArchive.shownTarget(ofEntry: quote.entryID) else { return showQuotedOnItsDay(quote) }
         requestScroll(target, .asked)
         quoteHighlight = quote.entryID
         let shown = quote.entryID
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1.4))
             if self?.quoteHighlight == shown { self?.quoteHighlight = nil }
+        }
+    }
+
+    /// A quote of a message on another day (notch.chat.scroll "Quote clicked": "the chat goes to that day"): FERB says
+    /// when that message was (`chat.entries.get`), the chat shows that day, and the message comes into view, lit.
+    private func showQuotedOnItsDay(_ quote: ReplyQuote) {
+        guard inTemporaryChat == false else { return }
+        Task { @MainActor [weak self] in
+            guard let self,
+                  let entry = try? await self.rpc.call("chat.entries.get", params: ["id": quote.entryID, "max_chars": 1]),
+                  let at = entry["at"] as? String,
+                  let when = LiveProgress.time(at) ?? (try? Date.ISO8601FormatStyle().parse(at)) else { return }
+            self.selectDay(when)
+            await self.loadDay(when)
+            guard self.shownArchive.shownTarget(ofEntry: quote.entryID) != nil else { return }
+            self.showQuoted(quote)
         }
     }
 }

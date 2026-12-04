@@ -5,6 +5,7 @@ import com.ferb.design.verticalScrollWithBar
 
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
+import com.ferb.design.components.backPreview
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -145,8 +146,8 @@ fun TerminalScreen(vm: FerbViewModel, insets: PhoneInsets) {
     val t = vm.terminal
     // first opening: the page waits under the Mac tab's row (its spinner) until the fingerprint and the Mac answer
     if (TerminalModel.opening(v)) return
-    BackHandler { t.back() }
-    Box(Modifier.presenceFade().fillMaxSize().background(Ink.black).testTag("terminal")) {
+    // the page shrinks toward the edge while Back is held (phonemore.android.back), then goes back a page
+    Box(Modifier.backPreview(com.ferb.design.components.BackPreview.SHRINK) { t.back() }.presenceFade().fillMaxSize().background(Ink.black).testTag("terminal")) {
         FerbSurface {
             MotionSwitch(v.page, Modifier.fillMaxSize()) { page ->
                 when (page) {

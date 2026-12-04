@@ -14,20 +14,22 @@ import UIKit
 /// the far side.
 public struct OwnerBubble: View {
     let text: String
-    /// The message this one quotes, above the bubble (kb APP-1146). The bubble also swipes to reply and lights up as a
-    /// quoted message when the row says so (`bubbleReply`).
+    /// The message this one quotes, inside the bubble above the words under its rule (phonechat.reply, kb APP-1146).
+    /// The bubble also swipes to reply and lights up as a quoted message when the row says so (`bubbleReply`).
     var quote: QuoteShown? = nil
-    public init(_ text: String, quote: QuoteShown? = nil) { self.text = text; self.quote = quote }
+    /// Still on its way: the bubble and words dim, the quote keeps its colour (owner, 2026-11-28).
+    var dim = false
+    public init(_ text: String, quote: QuoteShown? = nil, dim: Bool = false) { self.text = text; self.quote = quote; self.dim = dim }
     public var body: some View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: PhoneRadius.inner, bottomLeadingRadius: PhoneRadius.inner,
                                            bottomTrailingRadius: PhoneRadius.tail, topTrailingRadius: PhoneRadius.inner, style: .continuous)
-        VStack(alignment: .trailing, spacing: 4) {
+        VStack(alignment: .leading, spacing: 8) {
             if let quote { SentQuote(quote) }
-            Text(text).phone(.body, .black).lineSpacing(2)
-                .padding(.horizontal, 16).padding(.vertical, 11)
-                .background(Ink.white, in: shape)
-                .modifier(Quotable(shape: shape))
+            Text(text).phone(.body, .black).lineSpacing(2).opacity(dim ? 0.7 : 1)
         }
+        .padding(.horizontal, 16).padding(.vertical, 11)
+        .background(Ink.white.opacity(dim ? 0.7 : 1), in: shape)
+        .modifier(Quotable(shape: shape))
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, 60)
     }
@@ -69,8 +71,8 @@ public struct SentThingsBubble: View {
         let pictures = things.filter { $0.picture || $0.video }
         let others = things.filter { !$0.picture && !$0.video }
         VStack(alignment: .trailing, spacing: 4) {
-            if let quote { SentQuote(quote) }
             VStack(alignment: .leading, spacing: 8) {
+                if let quote { SentQuote(quote).padding(.horizontal, 6).padding(.top, 3) }
                 if !pictures.isEmpty {
                     let alone = pictures.count == 1
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(alone ? 240 : 117), spacing: 6), count: alone ? 1 : 2),
@@ -320,52 +322,95 @@ public struct PaperBar: View {
 /// A transfer's card (phonemore.files.transfers): what is going, how far in words on the right, the bar in its state's
 /// look, the app's line under it and its buttons. `value` is the words on the right (the percentage by default).
 public struct TransferCard<Actions: View>: View {
+    /// Where the transfer is (Files.swift `TransferStage`): waiting for a better path is its own, never paused.
+    public enum Stage: Sendable { case running, paused, failed, waitingPath, done }
+    public struct Words: Sendable {
+        public var paused: String, waiting: String, stopped: String
+        public init(paused: String = "Paused", waiting: String = "Waiting", stopped: String = "Stopped") {
+            self.paused = paused; self.waiting = waiting; self.stopped = stopped
+        }
+    }
     let title: String
     let fraction: Double
-    var value: String?
-    var note: String?
-    var look: BarLook
-    var noteRed: Bool
+    var stage: Stage
+    var count: String?
+    var notes: [String]
+    var problem: String?
+    var name: String?
+    var folder: Bool
+    var words: Words
     var actions: Actions
 
-    public init(title: String, fraction: Double, value: String? = nil, note: String? = nil, look: BarLook = .running, noteRed: Bool = false,
-                @ViewBuilder actions: () -> Actions) {
+    /// Files.swift `TransferCard`: the file's icon (or the black folder; once done the black tick disc) before its whole
+    /// title; under the bar the amount in words and the state's word; the notes, a problem in red, then the buttons.
+    public init(title: String, fraction: Double, stage: Stage = .running, count: String? = nil, notes: [String] = [], problem: String? = nil,
+                name: String? = nil, folder: Bool = false, words: Words = Words(), @ViewBuilder actions: () -> Actions) {
         self.title = title
         self.fraction = fraction
-        self.value = value
-        self.note = note
-        self.look = look
-        self.noteRed = noteRed
+        self.stage = stage
+        self.count = count
+        self.notes = notes
+        self.problem = problem
+        self.name = name
+        self.folder = folder
+        self.words = words
         self.actions = actions()
     }
 
+    private var look: BarLook {
+        switch stage {
+        case .running: return .running
+        case .paused, .waitingPath: return .paused
+        case .failed: return .failed
+        case .done: return .done
+        }
+    }
+
     public var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                // done: the bar folds away and a tick stands before the name
-                if look == .done { Tick(size: 13, color: .black).transition(.opacity) }
-                // paused steps back: the title greys and "Paused" does the work
-                Text(title).phone(.strong, look == .paused ? PhoneTone.onPaperDim : .black).lineLimit(2)
-                Spacer()
-                if look != .done { Text(value ?? "\(Int(fraction * 100))%").phone(.note, Ink.faint).monospacedDigit() }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                if stage == .done {
+                    TaskMark(kind: TaskMark.Kind.done, size: 26).transition(.opacity)
+                } else if folder {
+                    PhoneFolderIcon()
+                } else if let name {
+                    FileIcon(name: name, width: 21).frame(width: 26, height: 26)
+                }
+                Text(title).phone(.strong, stage == .paused ? PhoneTone.onPaperDim : .black).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
             }
             .accessibilityElement(children: .combine)
-            if look != .done { PaperBar(value: fraction, look: look).padding(.top, 12).transition(.opacity) }
-            if let note {
-                Text(note).phone(.note, noteRed ? PhoneTone.red : Ink.detail).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 10)
+            if stage != .done {
+                VStack(alignment: .leading, spacing: 7) {
+                    PaperBar(value: fraction, look: look)
+                    HStack {
+                        if let count { Text(count).phone(.caption, PhoneTone.onPaperDim).monospacedDigit().contentTransition(.numericText()) }
+                        Spacer()
+                        switch stage {
+                        case .paused: Text(words.paused).font(.system(size: 13, weight: .semibold)).foregroundStyle(PhoneTone.onPaperDim)
+                        case .waitingPath: Text(words.waiting).phone(.caption, PhoneTone.onPaperDim)
+                        case .failed: Text(words.stopped).phone(.caption, PhoneTone.red)
+                        default: EmptyView()
+                        }
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .transition(.opacity)
             }
-            actions
+            ForEach(notes, id: \.self) { Text($0).phone(.note, PhoneTone.onPaperDim).fixedSize(horizontal: false, vertical: true) }
+            if let problem { Text(problem).phone(.note, PhoneTone.red).fixedSize(horizontal: false, vertical: true) }
+            HStack(spacing: 8) { actions }
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(PhoneTone.paper, in: PhoneRadius.shape(PhoneRadius.card))
+        .animation(KitMotion.quick, value: stage == .done)
     }
 }
 
 public extension TransferCard where Actions == EmptyView {
-    init(title: String, fraction: Double, value: String? = nil, note: String? = nil, look: BarLook = .running) {
-        self.init(title: title, fraction: fraction, value: value, note: note, look: look, actions: { EmptyView() })
+    init(title: String, fraction: Double, stage: Stage = .running, count: String? = nil, name: String? = nil) {
+        self.init(title: title, fraction: fraction, stage: stage, count: count, name: name, actions: { EmptyView() })
     }
 }
 
@@ -390,9 +435,17 @@ public struct LinkPicture: View {
     /// The name to show instead (\"Your Mac\" while not paired).
     var name: String?
     var onClick: (() -> Void)?
+    /// Smaller, for a page whose cards need the room (the lab's `compact`: the Mac tab with its cards).
+    var compact: Bool
+    /// The Mac just said yes (the redesign's phone.codes, Matched): the way fills and the Mac's disc turns white with a
+    /// green tick.
+    var paired = false
 
-    public init(kind: Kind, macName: String = "MacBook Pro", status: String? = nil, name: String? = nil, onClick: (() -> Void)? = nil) {
+    public init(kind: Kind, macName: String = "MacBook Pro", status: String? = nil, name: String? = nil, compact: Bool = false,
+                paired: Bool = false, onClick: (() -> Void)? = nil) {
+        self.paired = paired
         self.kind = kind
+        self.compact = compact
         self.macName = macName
         self.status = status
         self.name = name
@@ -400,13 +453,13 @@ public struct LinkPicture: View {
     }
 
     private var dim: Color { ink.low.opacity(ink.low == .black ? 0.62 : 0.72) }
-    private var moving: Bool { kind == .connecting || kind == .reaching }
+    private var moving: Bool { !paired && (kind == .connecting || kind == .reaching) }
 
     public var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: compact ? 8 : 14) {
             HStack(spacing: 10) {
-                Image(systemName: "iphone").font(.system(size: 22, weight: .medium)).foregroundStyle(.white)
-                    .frame(width: 56, height: 56)
+                Image(systemName: "iphone").font(.system(size: compact ? 17 : 22, weight: .medium)).foregroundStyle(.white)
+                    .frame(width: compact ? 40 : 56, height: compact ? 40 : 56)
                     .background(surface, in: Circle())
                     .shadow(color: .white.opacity(ink.low == .black ? 0 : 0.10), radius: 10)
                 way
@@ -414,7 +467,7 @@ public struct LinkPicture: View {
             }
             .accessibilityHidden(true)
             VStack(spacing: 3) {
-                Text(name ?? (kind == .search || kind == .reaching ? "Your Mac" : macName)).phone(.heading, ink.low)
+                Text(name ?? (!paired && (kind == .search || kind == .reaching) ? "Your Mac" : macName)).phone(compact ? .strong : .heading, ink.low)
                 HStack(spacing: 7) {
                     if moving { Spin(size: 12, color: dim) }
                     Text(status ?? defaultStatus).phone(.label, dim).multilineTextAlignment(.center)
@@ -438,15 +491,31 @@ public struct LinkPicture: View {
         }
     }
 
+    private var macSize: CGFloat { compact ? 52 : 74 }
+    private var dots: Int { compact ? 4 : 6 }
+
     @ViewBuilder private var mac: some View {
+        if paired {
+            Image(systemName: "laptopcomputer").font(.system(size: compact ? 20 : 28, weight: .medium)).foregroundStyle(.black)
+                .frame(width: macSize, height: macSize)
+                .background(Color.white, in: Circle())
+                .overlay(alignment: .bottomTrailing) {
+                    Tick(size: 12, color: .black).frame(width: 24, height: 24).background(Lamp.green, in: Circle()).offset(x: 2, y: 2)
+                }
+        } else {
+            macDisc
+        }
+    }
+
+    @ViewBuilder private var macDisc: some View {
         switch kind {
         case .search, .reaching:
-            Image(systemName: "laptopcomputer").font(.system(size: 28, weight: .medium)).foregroundStyle(dim)
-                .frame(width: 74, height: 74)
+            Image(systemName: "laptopcomputer").font(.system(size: compact ? 20 : 28, weight: .medium)).foregroundStyle(dim)
+                .frame(width: macSize, height: macSize)
                 .overlay(Circle().strokeBorder(dim, style: StrokeStyle(lineWidth: 1.5, dash: [4, 5])))
         case .offline:
-            Image(systemName: "laptopcomputer").font(.system(size: 28, weight: .medium)).foregroundStyle(.black.opacity(0.45))
-                .frame(width: 74, height: 74)
+            Image(systemName: "laptopcomputer").font(.system(size: compact ? 20 : 28, weight: .medium)).foregroundStyle(.black.opacity(0.45))
+                .frame(width: macSize, height: macSize)
                 .background(Color.white.opacity(0.55), in: Circle())
                 .overlay(alignment: .topTrailing) {
                     Text("!").font(.system(size: 13, weight: .heavy)).foregroundStyle(.black)
@@ -454,37 +523,41 @@ public struct LinkPicture: View {
                         .overlay(Circle().stroke(surface, lineWidth: 2.5))
                 }
         default:
-            Image(systemName: "laptopcomputer").font(.system(size: 28, weight: .medium)).foregroundStyle(.black)
-                .frame(width: 74, height: 74)
+            Image(systemName: "laptopcomputer").font(.system(size: compact ? 20 : 28, weight: .medium)).foregroundStyle(.black)
+                .frame(width: macSize, height: macSize)
                 .background(Color.white, in: Circle())
         }
     }
 
     @ViewBuilder private var way: some View {
+        if paired { dotRow(6) } else { wayOf }
+    }
+
+    @ViewBuilder private var wayOf: some View {
         switch kind {
         case .relay, .ownRelay:
             HStack(spacing: 6) {
-                dotRow(3)
+                dotRow(dots / 2)
                 Image(systemName: kind == .relay ? "cloud.fill" : "server.rack")
-                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 36, height: 36).background(surface, in: Circle())
-                dotRow(3)
+                    .font(.system(size: compact ? 13 : 15, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: compact ? 30 : 36, height: compact ? 30 : 36).background(surface, in: Circle())
+                dotRow(dots / 2)
             }
         case .connecting, .reaching:
             MotionClock { t in
-                let lit = Int((t / 0.22).truncatingRemainder(dividingBy: 8)) - 1
+                let lit = Int((t / 0.22).truncatingRemainder(dividingBy: Double(dots + 2))) - 1
                 HStack(spacing: 7) {
-                    ForEach(0..<6, id: \.self) { index in
+                    ForEach(0..<dots, id: \.self) { index in
                         Circle().fill(ink.low.opacity(index == lit ? 1 : 0.35)).frame(width: 5, height: 5)
                     }
                 }
             }
         case .offline, .search:
             HStack(spacing: 7) {
-                ForEach(0..<6, id: \.self) { _ in Circle().fill(ink.low.opacity(0.25)).frame(width: 5, height: 5) }
+                ForEach(0..<dots, id: \.self) { _ in Circle().fill(ink.low.opacity(0.25)).frame(width: 5, height: 5) }
             }
         case .direct:
-            dotRow(6)
+            dotRow(dots)
         }
     }
 

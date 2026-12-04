@@ -165,6 +165,16 @@ interface PhoneApi {
     /** What a message's files are on the Mac, and a small picture of one of its pictures (APP-1189; need the unlock). */
     suspend fun givenThings(paths: List<String>): Outcome<List<GivenThing>>
     suspend fun givenPicture(path: String): Outcome<ByteArray>
+    /**
+     * A site's own icon (contract e3 §1, `sites.icon`): PNG bytes, at most 64 px a side, for a host a task's result
+     * names; null when the Mac has none. Refused on the shared relay (a picture, PHN-444): the letter tile stands in.
+     */
+    suspend fun siteIcon(host: String): Outcome<ByteArray?> = Outcome.Ok(null)
+    /**
+     * What runs and what asks, for outside the app (contract e3 §5, `Mobile.activity`): read from what the library holds,
+     * no call to the Mac; null before the first status. [hideChecks]: FERB's own checks keep their words off the lock screen.
+     */
+    suspend fun activity(hideChecks: Boolean): Outcome<com.ferb.mobile.ActivityShown?> = Outcome.Ok(null)
 
 
     /** The phone's own facts (T-1214, SENSE-420): sent when changed and on each new connection; memory only. */
@@ -329,6 +339,8 @@ class LibraryPhone(private val phone: FerbPhone) : PhoneApi {
     override suspend fun searchFiles(query: String, path: String?, after: String?) = phone.call { it.searchFiles(query, path, after) }
     override suspend fun givenThings(paths: List<String>) = phone.call { it.givenThings(paths) }
     override suspend fun givenPicture(path: String) = phone.call { it.givenPicture(path) }
+    override suspend fun siteIcon(host: String) = phone.call { it.siteIcon(host) }
+    override suspend fun activity(hideChecks: Boolean) = phone.call { it.activity(hideChecks) }
     override suspend fun reportDevice(report: DeviceReport) = phone.call { it.reportDevice(report) }
     override suspend fun locationWanted() = phone.call { it.locationWanted() }
     override suspend fun answerLocation(requestId: String, fix: LocationFix?, whyNot: String?) = phone.call { it.answerLocation(requestId, fix, whyNot) }

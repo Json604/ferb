@@ -21,6 +21,11 @@ data class WorkItem(
     val taskId: String? = null,
     /** Paused (phonemore.tasks Long work): the row is dim and still, "Paused" leading its line ([detail] what follows). */
     val paused: Boolean = false,
+    /**
+     * What a finished request gave (contract e3 §2, PH-G1): the Mac list's `TaskRow.thing`, or `resultThing` over the
+     * turn's answer cards; null while it runs and for a failure. Home's Came back draws its face.
+     */
+    val thing: com.ferb.mobile.Thing? = null,
 )
 
 data class Work(val waiting: List<WorkItem>, val running: List<WorkItem>, val earlier: List<WorkItem>) {
@@ -50,7 +55,8 @@ object WorkModel {
                     paused = l?.state == "paused"), waiting, running)
             } else if (t.status != "merged") {
                 val mark = ChatModel.markOf(t.status)
-                earlier.add(WorkItem(mark, title(t), said(t.answer?.let { ChatModel.plain(it.displayText ?: it.text) }.orEmpty(), mark), null, t.entry, taskId = t.taskId))
+                earlier.add(WorkItem(mark, title(t), said(t.answer?.let { ChatModel.plain(it.displayText ?: it.text) }.orEmpty(), mark), null, t.entry, taskId = t.taskId,
+                    thing = if (mark == MarkKind.DONE) runCatching { com.ferb.mobile.resultThing(t.answer?.cards.orEmpty()) }.getOrNull() else null))
             }
         }
         return Work(waiting, running, earlier)
@@ -80,7 +86,8 @@ object WorkModel {
                 place(WorkItem(kind, title, now?.line.orEmpty(), progress, entries[r.taskId], taskId = r.taskId,
                     paused = r.status == "paused" || now?.paused == true), waiting, running)
             } else {
-                earlier.add(WorkItem(mark, title, said(ChatModel.plain(r.answer), mark), null, entries[r.taskId], taskId = r.taskId))
+                earlier.add(WorkItem(mark, title, said(ChatModel.plain(r.answer), mark), null, entries[r.taskId], taskId = r.taskId,
+                    thing = r.thing.takeIf { mark == MarkKind.DONE }))
             }
         }
         return Work(waiting, running, earlier)
@@ -109,4 +116,44 @@ object WorkModel {
     fun title(t: TurnItem): String = oneLine(t.taskName ?: t.words?.text ?: t.goal ?: "")
 
     fun oneLine(s: String): String = s.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim().let { if (it.length > 90) it.take(89) + "…" else it }
+}
+
+/**
+ * A thing's face (contract e3 §2, Kit+RPhone.swift `ThingFace`): a payment its amount in whole units (the tile is 44
+ * wide; the row's line says it whole), a reminder its hour and a booking its day from `at`. When `at` or the amount
+ * can't be read, the brief's face: never a made-up day, hour or sum.
+ */
+object ThingFaces {
+    fun of(thing: com.ferb.mobile.Thing, zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+           locale: java.util.Locale = java.util.Locale.getDefault()): com.ferb.design.components.ThingFace {
+        val brief = com.ferb.design.components.ThingFace.Brief
+        return when (thing.kind) {
+            "receipt" -> thing.amount?.let(::whole)?.let { com.ferb.design.components.ThingFace.Receipt(it) } ?: brief
+            "reminder" -> instant(thing.at, zone)?.let {
+                com.ferb.design.components.ThingFace.Reminder(java.time.format.DateTimeFormatter.ofPattern("H:mm", locale).format(it))
+            } ?: brief
+            "booking" -> instant(thing.at, zone)?.let {
+                com.ferb.design.components.ThingFace.Booking(
+                    it.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, locale).uppercase(locale).trimEnd('.'), it.dayOfMonth.toString())
+            } ?: brief
+            "letter" -> com.ferb.design.components.ThingFace.Letter
+            "document" -> com.ferb.design.components.ThingFace.Page(thing.docType.orEmpty())
+            else -> brief
+        }
+    }
+
+    /** "$84.20" → "$84"; "€1,250.00" → "€1,250"; anything else as it is when it is short, else null. */
+    internal fun whole(amount: String): String? {
+        val a = amount.trim()
+        if (a.isEmpty()) return null
+        val m = Regex("""^(\D*?)\s*(\d[\d,. ]*?)(?:[.,]\d{1,2})?\s*(\D*)$""").matchEntire(a) ?: return a.takeIf { it.length <= 5 }
+        return (m.groupValues[1] + m.groupValues[2] + m.groupValues[3]).trim().takeIf { it.isNotEmpty() }
+    }
+
+    private fun instant(at: String?, zone: java.time.ZoneId): java.time.ZonedDateTime? {
+        val s = at?.trim().orEmpty()
+        if (s.isEmpty()) return null
+        return runCatching { java.time.OffsetDateTime.parse(s).atZoneSameInstant(zone) }.getOrNull()
+            ?: runCatching { java.time.LocalDateTime.parse(s).atZone(zone) }.getOrNull()
+    }
 }

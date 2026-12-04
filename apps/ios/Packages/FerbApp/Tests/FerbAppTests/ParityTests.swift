@@ -86,13 +86,13 @@ final class ParityTests: XCTestCase {
     // decision: PHN-724
     func testEveryCardKindIsDrawnAsTheMacDrawsItNeverAsAGenericRow() throws {
         let at = "2026-01-02T09:00:00+00:00"
-        guard case .reminder(_, let title, _, let due, let repeats, _) = try cards([["type": "reminder", "title": "Stretch", "timer_id": "t9", "due": at, "repeat": "every day"]]).first
+        guard case .reminder(_, let title, _, let due, let repeats, _, _) = try cards([["type": "reminder", "title": "Stretch", "timer_id": "t9", "due": at, "repeat": "every day"]]).first
         else { return XCTFail("a reminder card") }
         XCTAssertEqual(title, "Stretch"); XCTAssertTrue(repeats); XCTAssertTrue(due?.hasPrefix("Due ") == true)
-        guard case .event(let timerMeta, _, _, _, _, _, _, _, _) = try cards([["type": "event", "kind": "timer", "what": "Tea", "id": "x1", "when": at]]).first
+        guard case .event(let timerMeta, _, _, _, _, _, _, _, _, _) = try cards([["type": "event", "kind": "timer", "what": "Tea", "id": "x1", "when": at]]).first
         else { return XCTFail("a timer card") }
         XCTAssertEqual(timerMeta, "Timer set")
-        guard case .event(let changedMeta, _, _, _, _, _, _, let changes, _) = try cards([["type": "event", "kind": "schedule", "what": "News", "id": "x3", "changed": true,
+        guard case .event(let changedMeta, _, _, _, _, _, _, let changes, _, _) = try cards([["type": "event", "kind": "schedule", "what": "News", "id": "x3", "changed": true,
                                                                                             "was_repeat": "every day", "repeat": "every Monday"]]).first
         else { return XCTFail("a schedule card") }
         XCTAssertEqual(changedMeta, "Schedule changed"); XCTAssertEqual(changes, ["Was: every day", "Now: every Monday"])

@@ -7,14 +7,14 @@
       "from": "PairIt Android MainActivity.java:185-186, the tab indicator: 650 ms of 1 - e^(-7.5 t)(cos 10 t + 0.75 sin 10 t), the exact step of this spring"
     },
     "press_down": {
-      "response": 0.110584,
-      "damping": 0.6,
-      "from": "PairIt Android GlassUI.java:33-35 and 45-46: the same curve over 220 ms at touch-down"
+      "response": 0.16,
+      "damping": 1.0,
+      "from": "the redesign lab's press (Motion.swift press, tokens.json motion.press: spring duration 0.16, bounce 0), at touch-down (APP-1192)"
     },
     "press_up": {
-      "response": 0.276460,
-      "damping": 0.6,
-      "from": "PairIt Android GlassUI.java:45-46: the same curve over 550 ms at release"
+      "response": 0.16,
+      "damping": 1.0,
+      "from": "the same spring at release (APP-1192)"
     },
     "sheet": {
       "response": 0.30,

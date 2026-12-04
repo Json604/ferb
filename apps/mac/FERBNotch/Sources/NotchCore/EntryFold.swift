@@ -178,6 +178,7 @@ public enum EntryFold {
         turn.sealed = sealed(body)
         turn.entryID = entry.id
         turn.replyTo = ReplyQuote(body["reply_to"])
+        turn.given = GivenItem.saved(body["given"], in: turn.request)      // his pastes and links as things (APP-1192)
         messageState(entry, on: &turn)
         return turn
     }

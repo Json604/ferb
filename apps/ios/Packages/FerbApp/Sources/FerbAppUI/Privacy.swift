@@ -32,26 +32,31 @@ struct PrivacyCover: ViewModifier {
         let recording = (capturedForTest ?? sceneCaptured) && (hideWhenCaptured || mustHide)
         content
             .overlay {
+                // going away it covers in the same frame (the system takes its snapshot then); coming back it fades
+                // away in 0.12 s (the redesign's phone.privacy)
                 if phase != .active || recording {
                     Cover(recording: recording && phase == .active)
-                        .transition(.identity)
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(FerbMotion.exit.animation)))
                         .accessibilityIdentifier("privacy-cover")
                 }
             }
     }
 
-    private struct Cover: View {
+    /// The cover (the redesign's phone.privacy): near-black whatever the sky, the mark where the lock page's mark sits,
+    /// and why while the screen is recorded or mirrored.
+    struct Cover: View {
         let recording: Bool
         var body: some View {
-            ZStack {
-                Color.black.ignoresSafeArea()
-                VStack(spacing: 18) {
+            ZStack(alignment: .top) {
+                Color(red: 0x08 / 255, green: 0x07 / 255, blue: 0x06 / 255).ignoresSafeArea()
+                VStack(spacing: 22) {
                     FerbMark(size: 84)
                     if recording {
-                        Text(L.s("recording_cover")).phone(.body, .white).multilineTextAlignment(.center)
-                            .padding(.horizontal, 40)
+                        Text(L.s("recording_cover")).phone(.body, .white.opacity(0.8)).multilineTextAlignment(.center)
+                            .padding(.horizontal, 48)
                     }
                 }
+                .padding(.top, GateMetric.heroTop)
             }
         }
     }

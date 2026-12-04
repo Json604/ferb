@@ -255,8 +255,8 @@ struct ComposerQuoteLine: View {
     }
 }
 
-/// The quote in a sent message, above his words: one compact line in the bubble's own rounded style; clicking it shows
-/// the quoted message.
+/// The quote in a sent message, above his words: up to two lines in the bubble's own style; clicking it shows the
+/// quoted message.
 struct SentQuoteLine: View {
     let quote: ReplyQuote
     @ObservedObject var model: NotchModel
@@ -264,10 +264,9 @@ struct SentQuoteLine: View {
 
     var body: some View {
         Button { model.showQuoted(quote) } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "arrowshape.turn.up.left").font(.system(size: 9, weight: .semibold))
-                Text(quote.speaker + ": " + quote.line).lineLimit(1).truncationMode(.tail)
-            }
+            // up to two lines, no mark before it (notch.chat.owner "Replying to a message", OwnerSays)
+            Text(quote.speaker + ": " + quote.line).lineLimit(2).truncationMode(.tail)
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             // the kit's quote in the owner's bubble: a white bar at its start (OwnerBubble's quote)
             .font(Ink.caption.font)
             .foregroundStyle(.white.opacity(hovered ? 0.95 : 0.78))

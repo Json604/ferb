@@ -1,6 +1,7 @@
 package com.ferb.app.ui
 
 import androidx.activity.compose.BackHandler
+import com.ferb.design.components.backPreview
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -72,8 +73,10 @@ fun LiveScreen(vm: FerbViewModel, insets: PhoneInsets) {
     val v = view ?: return
     val ui by vm.ui.collectAsState()
     var asking by remember(v.taskId) { mutableStateOf(false) }
-    BackHandler { if (asking) asking = false else vm.closeLive() }
-    LivePage(v, insets, onClose = vm::closeLive, onStop = { asking = false; vm.stop(v.taskId) },
+    // Back with Stop's question open puts the question away; else the page shrinks toward the edge while the gesture
+    // is held and closes when let go (phonemore.android.back · Watch live)
+    BackHandler(enabled = asking) { asking = false }
+    LivePage(v, insets, modifier = Modifier.backPreview(com.ferb.design.components.BackPreview.SHRINK, enabled = !asking) { vm.closeLive() }, onClose = vm::closeLive, onStop = { asking = false; vm.stop(v.taskId) },
         onAgain = if (v.ended != null) ({ vm.watchAgain() }) else null,
         stage = stopStage(vm, ui, v.taskId, asking), onAsk = { asking = it }, words = stopWords())
 }
@@ -87,11 +90,11 @@ fun LiveScreen(vm: FerbViewModel, insets: PhoneInsets) {
 @Composable
 fun LivePage(
     v: LiveView, insets: PhoneInsets, onClose: () -> Unit, onStop: () -> Unit, onAgain: (() -> Unit)?,
-    stage: StopStage = StopStage.IDLE, onAsk: ((Boolean) -> Unit)? = null, words: StopWords = StopWords(),
+    stage: StopStage = StopStage.IDLE, onAsk: ((Boolean) -> Unit)? = null, words: StopWords = StopWords(), modifier: Modifier = Modifier,
 ) {
     // opened over the page, it rises and fades in, and fades out (kb PHN-623)
     val ended = v.ended
-    Column(Modifier.presenceFade().fillMaxSize().background(Color.Black).paddingOverBottom(insets, 12.dp, top = insets.top)) {
+    Column(modifier.presenceFade().fillMaxSize().background(Color.Black).paddingOverBottom(insets, 12.dp, top = insets.top)) {
         DarkHead(stringResource(R.string.live_title), onClose, closeLabel = stringResource(R.string.live_close))
         Spacer(Modifier.weight(1f))
         // the picture's well, 16:10 in the middle of the page; ended or locked, a calm symbol over its words in the same well

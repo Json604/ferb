@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -51,7 +54,11 @@ enum class LinkKind { DIRECT, RELAY, OWN_RELAY, SEARCH, CONNECTING, OFFLINE }
  */
 @Composable
 fun LinkPicture(kind: LinkKind, macName: String = "MacBook Pro", modifier: Modifier = Modifier, status: String? = null, name: String? = null,
-                working: Boolean = false, compact: Boolean = false) {
+                working: Boolean = false, compact: Boolean = false,
+                /** A light travels along the way without the spinner (Kit+Phone.swift LinkPicture `.reaching`: pairing). */
+                travelling: Boolean = false,
+                /** The Mac's white disc carries the green tick (Kit+Phone.swift LinkPicture `.linked`: just paired). */
+                paired: Boolean = false) {
     val sky = LocalSkyInk.current
     // compact (the lab's, while a card sits on the Mac tab): smaller discs, four dots, the name as a strong line
     val dots = if (compact) 4 else 6
@@ -76,7 +83,7 @@ fun LinkPicture(kind: LinkKind, macName: String = "MacBook Pro", modifier: Modif
             Disc(FerbIcons.phone, if (compact) 40.dp else 58.dp, white = false)
             // while it connects one dot travels along the way (a loader, never an error, PHN-750; the iPhone's the same)
             when {
-                kind == LinkKind.CONNECTING || (working && kind != LinkKind.RELAY && kind != LinkKind.OWN_RELAY) -> TravellingDots(dots, ink)
+                kind == LinkKind.CONNECTING || ((working || travelling) && kind != LinkKind.RELAY && kind != LinkKind.OWN_RELAY) -> TravellingDots(dots, ink)
                 kind == LinkKind.OFFLINE -> Dots(dots, ink.copy(alpha = 0.25f))
                 else -> Dots(if (kind == LinkKind.RELAY || kind == LinkKind.OWN_RELAY) dots / 2 else dots, ink)
             }
@@ -105,6 +112,12 @@ fun LinkPicture(kind: LinkKind, macName: String = "MacBook Pro", modifier: Modif
                         .background(com.ferb.design.PhoneTone.amber, CircleShape), contentAlignment = Alignment.Center) {
                         BasicText("!", style = FerbType.style(13f, androidx.compose.ui.text.font.FontWeight.Black, Ink.black))
                     }
+                }
+            } else if (paired) {
+                Box(Modifier.size(76.dp)) {
+                    Disc(FerbIcons.laptop, 76.dp, white = true)
+                    Box(Modifier.align(Alignment.BottomEnd).offset(2.dp, 2.dp).size(24.dp).background(com.ferb.design.Lamp.green, CircleShape),
+                        contentAlignment = Alignment.Center) { Tick(12.dp, Ink.black) }
                 }
             } else {
                 Disc(FerbIcons.laptop, macSize, white = true)
@@ -167,86 +180,101 @@ fun PairingCode(code: String, modifier: Modifier = Modifier, onFerb: Boolean = f
     ) {
         for (pair in pairs) {
             Box(
-                Modifier.sizeIn(minWidth = Phone.codeBox, minHeight = Phone.codeBox)
-                    .background(if (onFerb) com.ferb.design.PhoneTone.ferbFill else Ink.fill, RoundedCornerShape(Phone.codeCorner)),
+                // Kit+Phone.swift PairingCode: 84 squares, the inner radius, the greeting's size
+                Modifier.sizeIn(minWidth = 84.dp, minHeight = 84.dp)
+                    .background(if (onFerb) com.ferb.design.PhoneTone.ferbFill else com.ferb.design.PhoneTone.paperFill, RoundedCornerShape(com.ferb.design.PhoneRadius.inner)),
                 contentAlignment = Alignment.Center,
             ) {
                 BasicText(
                     pair,
-                    style = FerbType.style(42f, FerbType.Semibold, if (onFerb) Ink.white else Ink.black).copy(fontFeatureSettings = "tnum", textAlign = TextAlign.Center),
+                    style = FerbType.style(com.ferb.design.PhoneInk.GREETING.size, FerbType.Semibold, if (onFerb) Ink.white else Ink.black).copy(fontFeatureSettings = "tnum", textAlign = TextAlign.Center),
                 )
             }
         }
     }
 }
 
-/** MobileScreens.swift PairPage.step: a numbered step. */
+/** Kit+Phone.swift PairStep: a numbered step, its number in a grey circle on the first line. */
 @Composable
 fun PairStep(number: Int, text: String) {
     Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(26.dp).background(Ink.fill, CircleShape), contentAlignment = Alignment.Center) {
-            PhoneText("$number", 13f, FerbType.Bold)
+        Box(Modifier.size(26.dp).background(com.ferb.design.PhoneTone.paperFill, CircleShape), contentAlignment = Alignment.Center) {
+            PhoneText("$number", com.ferb.design.PhoneInk.CAPTION.size, FerbType.Bold)
         }
-        PhoneText(text, 15.5f, lineSpacing = 2f, modifier = Modifier.padding(top = 2.dp))
+        PhoneText(text, com.ferb.design.PhoneInk.BODY, Ink.black, Modifier.padding(top = 3.dp))
     }
 }
 
-/** MobileScreens.swift PairPage.action: a small labelled way out under the main button. */
+/** Kit+Phone.swift SmallAction: a small way out under a white card's main button, a symbol over its name, 56 high. */
 @Composable
 fun PairAction(icon: ImageVector, title: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = {}) {
-    Column(modifier.pressable(onClick).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        FerbIcon(icon, 20f, Ink.black)
-        PhoneText(title, 13.5f, FerbType.Medium, Ink.detail, maxLines = 1)
+    Column(modifier.pressable(onClick).heightIn(min = 56.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
+        Box(Modifier.height(22.dp), contentAlignment = Alignment.Center) { FerbIcon(icon, 19f, Ink.black) }
+        PhoneText(title, com.ferb.design.PhoneInk.CAPTION, com.ferb.design.PhoneTone.onPaperDim, maxLines = 1)
     }
 }
 
 /**
- * The QR scanner's frame. NOT drawn by the glass lab (its Pair page only has "Scan the code"); built from the lab's
- * own pieces (a white card of 28 corners, an Ink.fill well of 24 corners, black corner marks in the Mark's 2.5 line)
- * until the lab draws one. [preview] is where the camera's picture goes: the well clips it to its own rounded square,
- * so a picture of any size or aspect stays inside (kb PHN-618). With [live] (a camera picture under them) the corner
- * marks are white on a soft dark edge, readable on a dark room and on the Mac's white screen alike.
+ * The scanner's card (Pairing.swift scanPage and scanWell): a white card (12 in) holding the camera's well, 330 high
+ * with the inner radius, and the line under it. With the camera ([explain] null) the well holds [preview] (the
+ * camera's picture, clipped to the well, kb PHN-618) under four white corners; the moment a code is read ([found]) the
+ * corners close on it, a white wash and a tick land in the middle. Without the camera the well says why, on the
+ * paper's grey with its icon ([explain]: the icon and the words).
  */
 @Composable
 fun QrFrame(
     modifier: Modifier = Modifier,
-    hint: String = "Point your phone at the code on your Mac.",
-    live: Boolean = false,
+    found: Boolean = false,
+    explain: Pair<ImageVector, String>? = null,
+    line: (@Composable () -> Unit)? = { PhoneText("Point your phone at the code on your Mac.", com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onPaperDim) },
     preview: @Composable () -> Unit = {},
 ) {
-    Card(modifier, padding = 16.dp) {
-        val well = RoundedCornerShape(Phone.codeCorner)
-        Box(
-            Modifier.fillMaxWidth().aspectRatio(1f).clip(well).background(Ink.fill, well)
-                .semantics { contentDescription = "Camera view for the pairing code" },
-            contentAlignment = Alignment.Center,
-        ) {
-            preview()
-            Canvas(Modifier.fillMaxSize().padding(28.dp)) {
-                val len = size.minDimension * 0.18f
-                val w = 4.dp.toPx()
-                val r = 10.dp.toPx()
-                val stroke = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                fun corner(x: Float, y: Float, dx: Float, dy: Float) {
-                    val p = Path().apply {
-                        moveTo(x, y + dy * len)
-                        lineTo(x, y + dy * r)
-                        quadraticTo(x, y, x + dx * r, y)
-                        lineTo(x + dx * len, y)
-                    }
-                    if (live) {
-                        drawPath(p, Color.Black.copy(alpha = 0.35f), style = Stroke(w + 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                        drawPath(p, Ink.white, style = stroke)
-                    } else {
-                        drawPath(p, Ink.black, style = stroke)
-                    }
+    Column(
+        modifier.fillMaxWidth().background(com.ferb.design.PhoneTone.paper, RoundedCornerShape(com.ferb.design.PhoneRadius.card)).padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        val well = RoundedCornerShape(com.ferb.design.PhoneRadius.inner)
+        Box(Modifier.fillMaxWidth().height(330.dp).clip(well).background(com.ferb.design.PhoneTone.paperFill, well), contentAlignment = Alignment.Center) {
+            if (explain != null) {
+                Column(Modifier.fillMaxSize().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
+                    FerbIcon(explain.first, 30f, com.ferb.design.PhoneTone.onPaperDim)
+                    PhoneText(explain.second, com.ferb.design.PhoneInk.BODY, Ink.black, align = TextAlign.Center)
                 }
-                corner(0f, 0f, 1f, 1f)
-                corner(size.width, 0f, -1f, 1f)
-                corner(0f, size.height, 1f, -1f)
-                corner(size.width, size.height, -1f, -1f)
+            } else {
+                Box(Modifier.fillMaxSize().semantics { contentDescription = "Camera view for the pairing code" }) { preview() }
+                ScanCorners(Modifier.fillMaxSize().padding(if (found) 98.dp else 30.dp))
+                if (found) {
+                    Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.18f)))
+                    Box(Modifier.size(56.dp).background(Color.White, CircleShape), contentAlignment = Alignment.Center) { Tick(26.dp, Ink.black) }
+                }
             }
         }
-        PhoneText(hint, 14f, color = Ink.detail, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp))
+        if (line != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { line() }
+    }
+}
+
+/** Pairing.swift ScanCorners: the frame's four corners, white, 4 wide with round ends, over a soft dark shadow. */
+@Composable
+private fun ScanCorners(modifier: Modifier) {
+    Canvas(modifier) {
+        val len = size.width * 0.18f
+        val w = 4.dp.toPx()
+        val r = 10.dp.toPx()
+        fun corner(x: Float, y: Float, dx: Float, dy: Float) {
+            val p = Path().apply {
+                moveTo(x, y + dy * len)
+                lineTo(x, y + dy * r)
+                quadraticTo(x, y, x + dx * r, y)
+                lineTo(x + dx * len, y)
+            }
+            drawPath(p, Color.Black.copy(alpha = 0.2f), style = Stroke(w + 4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(p, Ink.white, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        corner(0f, 0f, 1f, 1f)
+        corner(size.width, 0f, -1f, 1f)
+        corner(0f, size.height, 1f, -1f)
+        corner(size.width, size.height, -1f, -1f)
     }
 }

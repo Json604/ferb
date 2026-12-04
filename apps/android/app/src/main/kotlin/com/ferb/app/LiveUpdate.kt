@@ -38,7 +38,15 @@ object LiveUpdate {
      * started elsewhere), with the checklist's count where the chat holds it (the same count the chat draws, APP-1159).
      * Paused tasks are not working and get none.
      */
-    fun tasks(view: TranscriptView?, status: PhoneStatus?): List<Task> {
+    fun tasks(view: TranscriptView?, status: PhoneStatus?, shown: com.ferb.mobile.ActivityShown? = null): List<Task> {
+        // the library's one reading of what runs outside the app (contract e3 §5, the same for both phones): its count and
+        // live line where the phone follows the task; a paused task (the chat's live view says so) still gets none
+        if (shown != null) {
+            val paused = RunningModel.of(view, status)?.tasks.orEmpty().filter { it.paused }.mapNotNullTo(HashSet()) { it.taskId }
+            return shown.running.filter { it.taskId !in paused }.map { r ->
+                Task(r.taskId, r.name, r.line.orEmpty(), (r.done ?: 0u).toInt(), (r.total ?: 0u).toInt(), shown.asks.any { it.taskId == r.taskId })
+            }
+        }
         val run = RunningModel.of(view, status) ?: return emptyList()
         val turns = view?.items.orEmpty().mapNotNull { (it as? Item.Turn)?.turn }.associateBy { it.entry }
         val live = view?.live.orEmpty().associateBy { it.entry }

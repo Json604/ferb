@@ -151,6 +151,13 @@ public enum Pkce {
 public final class AccountModel {
     public private(set) var account: AccountInfo?
     public private(set) var phase: SignInPhase = .idle
+    /// Which button's sign-in is under way (its pill carries the work, the redesign's phone.signin).
+    public private(set) var provider: SignInProvider?
+    /// The sign-in just finished as this email: the pressed pill says "Signed in" with its tick and the card "You're
+    /// signed in as …" for a moment before the next page (the redesign's phone.signin, state Signed in).
+    public private(set) var signedInAs: String?
+    /// How long that moment shows.
+    nonisolated(unsafe) public static var signedInHold: Duration = .milliseconds(400)
     /// The sign-in's line (cancelled, can't reach, not answering, didn't finish), or nil.
     public private(set) var problem: Note?
     /// The sign-in page's line: what is under way (Apple's own sheet is no browser), else the last problem.
@@ -247,6 +254,8 @@ public final class AccountModel {
         Task { [self] in
             guard phase == .idle else { return }
             problem = nil
+            self.provider = provider
+            signedInAs = nil
             if provider == .apple, let apple {
                 phase = .apple
                 let nonce = Pkce.random(32)
@@ -320,6 +329,7 @@ public final class AccountModel {
         case .offline: problem = Note("signin_unreachable")
         case .answered(let status, let data):
             if status == 200, let t = Self.tokens(data) {
+                await signedInMoment(t.account.email)
                 keep(t, fresh: true)
             } else if Self.error(data) == "no_email" {
                 problem = Note("signin_no_email")
@@ -343,11 +353,18 @@ public final class AccountModel {
         case .offline: problem = Note("signin_unreachable")
         case .answered(let status, let body):
             if status == 200, let t = Self.tokens(body) {
+                await signedInMoment(t.account.email)
                 keep(t, fresh: true)
             } else {
                 problem = Note(Self.statusWords(status))
             }
         }
+    }
+
+    /// The tokens came: the pressed pill says "Signed in" for a moment, then the account is kept (and the next page shows).
+    private func signedInMoment(_ email: String) async {
+        signedInAs = email
+        if Self.signedInHold > .zero { try? await Task.sleep(for: Self.signedInHold) }
     }
 
     /// The site's callback errors in their own words (kb REL-453); any other is "signin_failed".
