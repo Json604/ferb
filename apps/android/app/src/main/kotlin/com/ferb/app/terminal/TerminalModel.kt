@@ -46,6 +46,8 @@ data class FolderPick(
     val next: String? = null,
     val loading: Boolean = true,
     val problem: Note? = null,
+    /** The folder whose reading failed ([problem]): Try again reads it again (the redesign's phonemore.terminal.new). */
+    val retry: Pair<String?, Boolean>? = null,
 )
 
 /** The New terminal sheet: where it starts, the command typed into it (blank: a plain shell), and Start's state. */
@@ -53,6 +55,8 @@ data class NewTerminal(
     val folder: FolderPick = FolderPick(),
     val command: String = "",
     val starting: Boolean = false,
+    /** Why the last Start didn't open a terminal: one red line above Start terminal (the redesign's "Couldn’t start"). */
+    val problem: Note? = null,
 )
 
 /** What Terminal shows. Null while it isn't open. */
@@ -652,7 +656,7 @@ class TerminalModel(
     fun browse(path: String?, locked: Boolean = false) {
         if (_view.value?.newTerminal == null) return
         // the folder being read shows no rows of the one before (Reading the folders… in their place)
-        updateFolder { it.copy(folders = emptyList(), next = null, loading = true, problem = null) }
+        updateFolder { it.copy(folders = emptyList(), next = null, loading = true, problem = null, retry = null) }
         val gen = ++browseGen
         scope.launch {
             val r = folders(path, locked, null)
@@ -668,7 +672,7 @@ class TerminalModel(
                     updateFolder { FolderPick(f.path, shown(f.path), f.parent, f.entries.filter { e -> e.dir }, f.locked, f.next, loading = false) }
                 }
                 is Outcome.Failed -> if (r.error !is FerbException.NotSigned) {
-                    updateFolder { it.copy(loading = false, problem = FerbViewModel.errorNote(r.error)) }
+                    updateFolder { it.copy(loading = false, problem = FerbViewModel.errorNote(r.error), retry = path to locked) }
                 } else {
                     updateFolder { it.copy(loading = false) }
                 }
@@ -687,16 +691,23 @@ class TerminalModel(
         val f = _view.value?.newTerminal?.folder ?: return
         val path = f.path ?: return
         val next = f.next ?: return
-        updateFolder { it.copy(loading = true) }
+        updateFolder { it.copy(loading = true, problem = null, retry = null) }
         val gen = ++browseGen
         scope.launch {
             val r = folders(path, f.locked, next)
             if (gen != browseGen) return@launch
             when (r) {
                 is Outcome.Ok -> updateFolder { it.copy(folders = it.folders + r.value.entries.filter { e -> e.dir }, next = r.value.next, loading = false) }
-                is Outcome.Failed -> updateFolder { it.copy(loading = false, problem = FerbViewModel.errorNote(r.error)) }
+                is Outcome.Failed -> updateFolder { it.copy(loading = false, problem = FerbViewModel.errorNote(r.error), retry = path to f.locked) }
             }
         }
+    }
+
+    /** Try again under a folder that couldn't be read: reads that folder again. */
+    fun retryFolder() {
+        val f = _view.value?.newTerminal?.folder ?: return
+        val (path, locked) = f.retry ?: return
+        if (f.next != null && path == f.path) moreFolders() else browse(path, locked)
     }
 
     /**
@@ -710,7 +721,7 @@ class TerminalModel(
         val cwd = nt.folder.path
         val command = nt.command.trim().takeIf { it.isNotEmpty() }
         val (cols, rows) = size ?: estimate
-        _view.update { it?.copy(newTerminal = nt.copy(starting = true)) }
+        _view.update { it?.copy(newTerminal = nt.copy(starting = true, problem = null)) }
         scope.launch {
             when (val r = api.createTerminal(cwd, command, cols.coerceIn(24, 300), rows.coerceIn(10, 150))) {
                 is Outcome.Ok -> {
@@ -720,8 +731,12 @@ class TerminalModel(
                     openSession(r.value.id)
                 }
                 is Outcome.Failed -> {
-                    _view.update { it?.copy(newTerminal = it.newTerminal?.copy(starting = false)) }
-                    refused(r.error, attach = false)
+                    val e = r.error
+                    // the unlock asked again or a Mac too old: as everywhere; anything else, one red line above Start
+                    // (where the finger was; the redesign's phonemore.terminal.new "Couldn’t start")
+                    val own = e.linkCode != TerminalApi.FRESH_UNLOCK && e.linkCode != TerminalApi.MAC_OLDER && e !is FerbException.NotSigned
+                    _view.update { it?.copy(newTerminal = it.newTerminal?.copy(starting = false, problem = if (own) FerbViewModel.errorNote(e) else null)) }
+                    if (!own) refused(e, attach = false)
                 }
             }
         }
@@ -740,6 +755,12 @@ class TerminalModel(
     }
 
     companion object {
+        /**
+         * Terminal's first opening, while the phone's prompt and the Mac answer: the page waits and the Mac tab's row
+         * shows its spinner (the redesign's phonemore.terminal.way). The unlock asked again is its own page.
+         */
+        fun opening(v: TerminalView?): Boolean = v != null && v.list == null && v.unlocking && !v.needsUnlock
+
         /** New terminal's place chips: the Mac's home and the Files tab's three (the same on the iPhone). */
         val PLACES = listOf("~", "~/Desktop", "~/Documents", "~/Downloads")
 

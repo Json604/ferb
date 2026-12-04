@@ -34,15 +34,15 @@ final class ProfileNameTests: XCTestCase {
                         "label": "Google Chrome", "email": "work@example.com", "paired": true])
         XCTAssertEqual(progress.rows.first { $0.id == "chrome/Default" }?.email, "work@example.com")
         let line = IntroCopy.pairing(progress)
-        // all in one browser: the rows name the profile alone (owner 2026-11-09, a friend's 13 Chrome profiles)
-        XCTAssertEqual(line.checklist.map(\.title), ["“Work”", "“Home”"])
-        XCTAssertEqual(line.checklist.map(\.secondary), ["work@example.com", ""])     // drawn apart from the name
-        XCTAssertTrue(line.text.contains("“Home”") && !line.text.contains("@"))
-        // profiles in two browsers keep their browser's name
+        // the redesign (setup.browsers, APP-1192): each row is the profile's name, its browser and account drawn apart
+        // after it so only that shortens; the line names the profile alone
+        XCTAssertEqual(line.checklist.map(\.title), ["Work", "Home"])
+        XCTAssertEqual(line.checklist.map(\.secondary), ["Google Chrome · work@example.com", "Google Chrome"])
+        XCTAssertTrue(line.text.contains("Home") && !line.text.contains("@"))
         progress.apply(["type": "result", "browser": "brave", "folder": "Default", "name": "Play", "label": "Brave",
                         "paired": true])
-        XCTAssertEqual(IntroCopy.pairing(progress).checklist.map(\.title),
-                       ["Google Chrome “Work”", "Google Chrome “Home”", "Brave “Play”"])
+        XCTAssertEqual(IntroCopy.pairing(progress).checklist.map(\.secondary),
+                       ["Google Chrome · work@example.com", "Google Chrome", "Brave"])
     }
 
     // decision: APP-736, HAND-411

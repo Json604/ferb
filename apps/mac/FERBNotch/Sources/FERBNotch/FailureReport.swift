@@ -44,14 +44,17 @@ enum ReportState: Equatable {
         return false
     }
 
+    /// The words under (or, once prepared, above) the buttons (cards.failure-report).
     var line: String? {
         switch self {
-        case .preparing: return nil
-        case .ready: return "Ready to send, with secrets removed. View it to see exactly what goes."
-        case .sending: return "Sending…"
-        case .sent: return "Sent"
-        case .unsent(_, let reason): return "Couldn't send: " + reason + " The report is saved; you can send it again."
-        case .failed(let reason): return reason
+        case .preparing: return "FERB takes out passwords, codes and keys first."
+        case .ready, .sending: return "Ready to send, with secrets removed. View it to see exactly what goes."
+        case .sent: return "Sent to FERB’s developer. Thank you."
+        case .unsent(_, let reason):
+            let said = reason.hasSuffix(".") || reason.hasSuffix("!") || reason.hasSuffix("?") ? reason : reason + "."
+            return "Couldn’t send: " + said + " The report is saved; you can send it again."
+        // the system's own error stays in the log; the owner reads FERB's sentence and the way on
+        case .failed: return "FERB couldn’t prepare the report just now. Try again in a moment."
         }
     }
 }
@@ -109,6 +112,7 @@ extension NotchModel {
                 guard let report = FailureReport(reply) else { throw DaemonRPCError.invalidResponse }
                 reports[turnID] = .ready(report)
             } catch {
+                NSLog("FERB report: reports.build failed: %@", String(describing: error))   // the reason to the log only
                 reports[turnID] = .failed(ErrorWords.shown(error, otherwise: ErrorWords.noAnswer))
             }
             onBackgroundChange?(true)
@@ -126,47 +130,62 @@ extension NotchModel {
     }
 }
 
-/// Send to developer under a failed, interrupted or planning-failure answer, and where its report stands.
+/// Send to developer under a failed, interrupted or planning-failure answer, and where its report stands
+/// (cards.failure-report): the button becomes its own progress while the report is prepared; once prepared the sentence
+/// sits above View report and Send; sent is a tick with its sentence; what couldn't be sent or prepared is red with the
+/// way on.
 struct ReportRow: View {
     let turn: ConversationTurn
     @ObservedObject var model: NotchModel
 
     var body: some View {
         let state = model.reports[turn.id]
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                switch state {
-                case .ready(let report), .unsent(let report, _), .sending(let report):
+        VStack(alignment: .leading, spacing: Space.s) {
+            switch state {
+            case .preparing?:
+                ActionButton("Send to developer", phase: .working("Preparing the report"), compact: true) {}
+                caption(state?.line, color: NSColor(Lamp.redSoft.opacity(0.8)))
+            case .ready(let report)?, .sending(let report)?:
+                caption(state?.line)
+                HStack(spacing: Space.s) {
                     Button("View report") { model.openReportFile(report.file) }
-                        .buttonStyle(.ferb(.quiet, compact: true))
-                    // the button becomes its own progress (cards.failure-report, "Sending")
-                    ActionButton(state?.isUnsent == true ? "Send again" : "Send",
-                                 phase: state == .sending(report) ? .working("Sending") : .idle,
-                                 rank: .regular, compact: true) { model.sendBuiltReport(for: turn.id) }
+                        .buttonStyle(.ferb(.regular, compact: true))
+                        .opacity(state == .sending(report) ? 0.4 : 1)
+                    ActionButton("Send", phase: state == .sending(report) ? .working("Sending") : .idle,
+                                 rank: .primary, compact: true) { model.sendBuiltReport(for: turn.id) }
                         .help("Sends this report to FERB's developer")
-                case .sent:
-                    EmptyView()
-                case .preparing, .failed, nil:
-                    ActionButton("Send to developer", phase: state == .preparing ? .working("Preparing report…") : .idle,
-                                 rank: .quiet, compact: true) { model.sendReport(for: turn) }
+                }
+            case .sent?:
+                HStack(spacing: 6) {
+                    Tick(size: 10, color: Lamp.green)
+                    NativeMessageText(state?.line ?? "", size: Ink.note.size)
+                }
+                .transition(.arrive)
+            case .unsent(let report, _)?:
+                caption(state?.line, color: Palette.redSoftText)
+                HStack(spacing: Space.s) {
+                    Button("View report") { model.openReportFile(report.file) }
+                        .buttonStyle(.ferb(.regular, compact: true))
+                    Button("Send again") { model.sendBuiltReport(for: turn.id) }
+                        .buttonStyle(.ferb(.primary, compact: true))
+                }
+            case .failed?:
+                caption(state?.line, color: Palette.redSoftText)
+                Button("Try again") { model.sendReport(for: turn) }
+                    .buttonStyle(.ferb(.regular, compact: true))
+            case nil:
+                Button("Send to developer") { model.sendReport(for: turn) }
+                    .buttonStyle(.ferb(.regular, compact: true))
                     .help("Prepares everything FERB recorded about this task, secrets removed, for you to view and send")
-                }
             }
-            // FERB's own text view (APP-788): sent is a tick with its sentence; what couldn't be sent or written is red
-            // with the way on (cards.failure-report)
-            if let line = state?.line {
-                switch state {
-                case .sent?:
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Tick(size: 9, color: Lamp.green)
-                        NativeMessageText(line, size: Ink.note.size, secondary: true)
-                    }
-                case .unsent?, .failed?:
-                    NativeMessageText(line, size: Ink.note.size, color: Palette.redSoftText)
-                default:
-                    NativeMessageText(line, size: Ink.caption.size, secondary: true)
-                }
-            }
+        }
+        .animation(Motion.move, value: state)
+    }
+
+    /// FERB's own text view (APP-788) at the caption size: dim, or in the colour of what couldn't be done.
+    @ViewBuilder private func caption(_ line: String?, color: NSColor? = nil) -> some View {
+        if let line {
+            NativeMessageText(line, size: Ink.caption.size, secondary: color == nil, color: color)
         }
     }
 }

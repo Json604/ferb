@@ -1,12 +1,16 @@
 import AppKit
 import SwiftUI
+import FerbKit
 
 struct PointerState {
     var target: CGPoint
     var kind: String
     var lastSeen: Date
-    var hue: Double
+    /// The task's short name, carried under the pointer (cards.pointer).
+    var label: String?
     var display: CGDirectDisplayID
+    /// Counts the clicks, so each one draws its ring again.
+    var clicks = 0
 }
 
 /// A transparent, click-through window over one display. It never takes the mouse or focus.
@@ -40,7 +44,6 @@ final class CursorPanel: NSPanel {
 @MainActor
 final class CursorController: ObservableObject {
     static let idleSeconds: TimeInterval = 1.5
-    static let hueOffsets: [Double] = [0, 0.08, -0.08, 0.16, -0.16, 0.24, -0.24]
 
     @Published private(set) var pointers: [String: PointerState] = [:]
     /// Told the overlay panels' window numbers whenever one is made or they close, so the daemon's click check skips
@@ -52,7 +55,6 @@ final class CursorController: ObservableObject {
     var reduceMotion: Bool
     private let clock: () -> Date
     private let makePanels: Bool
-    private var hues: [String: Double] = [:]
     private var panels: [CGDirectDisplayID: CursorPanel] = [:]
     private var timer: Timer?
     private var screenObserver: NSObjectProtocol?
@@ -75,7 +77,7 @@ final class CursorController: ObservableObject {
         }
     }
 
-    func point(taskID: String, kind: String, rect: CGRect, display: CGDirectDisplayID) {
+    func point(taskID: String, kind: String, rect: CGRect, display: CGDirectDisplayID, label: String? = nil) {
         guard enabled else { return }
         let target: CGPoint
         switch kind {
@@ -84,24 +86,14 @@ final class CursorController: ObservableObject {
         default: target = CGPoint(x: rect.midX, y: rect.midY)
         }
         reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let clicks = (pointers[taskID]?.clicks ?? 0) + (kind == "click" ? 1 : 0)
         pointers[taskID] = PointerState(target: target, kind: kind, lastSeen: clock(),
-                                        hue: hue(for: taskID), display: display)
+                                        label: label ?? pointers[taskID]?.label, display: display, clicks: clicks)
         if makePanels { showPanel(for: display); startTimer() }
-    }
-
-    /// A task keeps its shade until it ends, across the idle gaps between its steps; a new task takes a shade no
-    /// other task holds, while one is free.
-    private func hue(for taskID: String) -> Double {
-        if let hue = hues[taskID] { return hue }
-        let taken = Set(hues.values)
-        let hue = Self.hueOffsets.first { !taken.contains($0) } ?? Self.hueOffsets[hues.count % Self.hueOffsets.count]
-        hues[taskID] = hue
-        return hue
     }
 
     func end(taskID: String) {
         pointers[taskID] = nil
-        hues[taskID] = nil
         if pointers.isEmpty { stopTimer() }
     }
 
@@ -158,7 +150,15 @@ struct CursorLayerView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             ForEach(controller.pointers.sorted(by: { $0.key < $1.key }).filter { $0.value.display == display }, id: \.key) { _, state in
-                CursorPointerView(hue: state.hue)
+                // a click leaves a soft ring where it pressed; typing shows a caret in the field (cards.pointer)
+                if state.kind == "click" {
+                    ClickRingPulse(clicks: state.clicks, reduceMotion: controller.reduceMotion)
+                        .position(x: local(state).x, y: local(state).y)
+                } else if state.kind == "type" {
+                    TypingCaret()
+                        .position(x: local(state).x - 4, y: local(state).y)
+                }
+                CursorPointerView(label: state.label)
                     .position(x: local(state).x + 8.5, y: local(state).y + 12)
                     .transition(.opacity)
             }
@@ -170,5 +170,40 @@ struct CursorLayerView: View {
         .animation(controller.reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 1.0),
                    value: controller.pointers.mapValues { $0.target.x + $0.target.y * 10_000 })
         .animation(.easeOut(duration: controller.reduceMotion ? 0.15 : 0.3), value: controller.pointers.count)
+    }
+}
+
+/// A click's ring: it appears where the pointer pressed and fades (each click draws it again).
+private struct ClickRingPulse: View {
+    let clicks: Int
+    let reduceMotion: Bool
+    @State private var shown = false
+
+    var body: some View {
+        CursorClickRing()
+            .scaleEffect(shown || reduceMotion ? 1 : 0.6)
+            .opacity(shown ? 1 : 0)
+            .onAppear { pulse() }
+            .onChange(of: clicks) { _, _ in pulse() }
+    }
+
+    private func pulse() {
+        shown = false
+        withAnimation(Motion.enter) { shown = true }
+        withAnimation(Motion.exit.delay(0.6)) { shown = false }
+    }
+}
+
+/// The caret in a field FERB types into: amber, blinking slowly (still under Reduce Motion).
+private struct TypingCaret: View {
+    @State private var on = true
+    var body: some View {
+        RoundedRectangle(cornerRadius: 1).fill(Lamp.amber)
+            .frame(width: 2, height: 16)
+            .opacity(on ? 1 : 0.2)
+            .onAppear {
+                guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+                withAnimation(.easeInOut(duration: 0.5).repeatForever(autoreverses: true)) { on = false }
+            }
     }
 }

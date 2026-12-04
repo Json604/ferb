@@ -142,7 +142,7 @@ fun StickyDay(text: String, modifier: Modifier = Modifier) {
 
 /**
  * How a status line reads (kb PHN-660, PHN-661): [WORKING] something on its way that clears by itself (a dashed ring,
- * the lab's waiting mark, never a spinner); [INFO] a standing fact (a quiet grey dot); [ATTENTION] something that needs
+ * the spinner after the words); [INFO] a standing fact (no mark); [ATTENTION] something that needs
  * him to act on the Mac's side (an amber lamp and amber words). None is something to tap: what has an action is a card.
  */
 enum class StatusTone { WORKING, INFO, ATTENTION }
@@ -174,7 +174,8 @@ fun StatusLine(text: String, tone: StatusTone, modifier: Modifier = Modifier) {
 private fun StatusMark(tone: StatusTone) {
     when (tone) {
         StatusTone.ATTENTION -> LampDot(Ink.amber, 6.dp)
-        StatusTone.INFO -> Box(Modifier.size(6.dp).background(Ink.onDark, CircleShape))
+        // a standing fact has no mark (FerbKit PhoneStatus .info)
+        StatusTone.INFO -> Unit
         StatusTone.WORKING -> Spinner(11.dp, Ink.onDark)
     }
 }
@@ -336,11 +337,30 @@ fun AttachmentChip(
     onRemove: (() -> Unit)? = null,
     /** Inside his white message: the paper's grey tile, the full width. */
     onPaper: Boolean = false,
+    /** A video: [thumbnail] is its poster (104 wide) with the play disc and [length] ("0:42"). */
+    video: Boolean = false,
+    length: String? = null,
 ) {
     // the redesign's PhoneGivenTile: what he gives FERB stays a thing, a white tile (it is his) 64 high: a picture its
     // picture, a document its page with its name and size; its × to take it away at the corner
     Box(modifier.padding(top = if (onRemove != null) 6.dp else 0.dp, end = if (onRemove != null) 6.dp else 0.dp)) {
-        if (thumbnail != null) {
+        if (video && thumbnail != null) {
+            // the lab's video tile: its poster 104 × 64 under a 20 % shade, the play disc, its length in a capsule
+            Box(Modifier.size(104.dp, 64.dp).clip(RoundedCornerShape(com.ferb.design.PhoneRadius.chip))
+                .semantics(mergeDescendants = true) { contentDescription = listOfNotNull(name, length, detail).joinToString(", ") }) {
+                androidx.compose.foundation.Image(thumbnail, null, Modifier.matchParentSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                Box(Modifier.matchParentSize().background(Ink.black.copy(alpha = 0.2f)))
+                Box(Modifier.align(Alignment.Center).size(28.dp).background(Ink.black.copy(alpha = 0.45f), CircleShape), contentAlignment = Alignment.Center) {
+                    FerbIcon(FerbIcons.play, 12f, Ink.white)
+                }
+                if (length != null) {
+                    Box(Modifier.align(Alignment.BottomEnd).padding(5.dp).background(Ink.black.copy(alpha = 0.55f), CircleShape)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)) {
+                        PhoneText(length, com.ferb.design.PhoneInk.CAPTION, Ink.white, maxLines = 1)
+                    }
+                }
+            }
+        } else if (thumbnail != null) {
             androidx.compose.foundation.Image(thumbnail, null, Modifier.size(64.dp).clip(RoundedCornerShape(com.ferb.design.PhoneRadius.chip))
                 .semantics { contentDescription = "$name, $detail" }, contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         } else {
@@ -351,7 +371,8 @@ fun AttachmentChip(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                FileIcon(name, 30.dp)
+                // the lab's PageGlyph: a sheet with its kind on it
+                PageGlyph(name.substringAfterLast('.', "").takeIf { name.contains('.') }.orEmpty(), if (onPaper) Ink.white else com.ferb.design.PhoneTone.paperFill)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     PhoneText(name, com.ferb.design.PhoneInk.LABEL, Ink.black, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     PhoneText(detail, com.ferb.design.PhoneInk.CAPTION, com.ferb.design.PhoneTone.onPaperDim, maxLines = 1)
@@ -364,6 +385,21 @@ fun AttachmentChip(
                 Box(Modifier.size(20.dp).background(com.ferb.design.hexColor(0x3A3A3C), CircleShape).border(2.dp, Ink.black, CircleShape),
                     contentAlignment = Alignment.Center) { FerbIcon(FerbIcons.close, 9f, Ink.white) }
             }
+        }
+    }
+}
+
+/** A sheet of paper with its kind on it, a document's face (Kit+RPhone.swift `PageGlyph`): three grey lines, the kind below. */
+@Composable
+fun PageGlyph(kind: String, paper: androidx.compose.ui.graphics.Color = com.ferb.design.PhoneTone.paperFill, width: androidx.compose.ui.unit.Dp = 32.dp) {
+    Box(Modifier.size(width, width * 1.3f).background(paper, RoundedCornerShape(5.dp))) {
+        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(start = width * 0.2f, end = width * 0.2f, top = width * 0.24f),
+            verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            repeat(3) { Box(Modifier.fillMaxWidth().height(2.dp).background(Ink.black.copy(alpha = 0.18f), CircleShape)) }
+        }
+        if (kind.isNotEmpty()) {
+            PhoneText(kind.uppercase().take(4), width.value * 0.24f, androidx.compose.ui.text.font.FontWeight.Black, Ink.black.copy(alpha = 0.7f),
+                maxLines = 1, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = width * 0.14f))
         }
     }
 }

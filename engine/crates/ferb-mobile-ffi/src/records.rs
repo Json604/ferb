@@ -112,6 +112,16 @@ mirror! {
 }
 
 mirror! {
+    /// PHN-873: one folder files went to, on a `moves` card: its name, path, how many and the first three names.
+    MovedFolder from fm::MovedFolder {
+        name: String,
+        path: String,
+        count: i64,
+        names: Vec<String>,
+    }
+}
+
+mirror! {
     /// A typed result card built from FERB's own records; `kind_of` is the daemon's `type` (reminder, schedule,
     /// payment, …), and which other fields are set depends on it.
     ResultCard from fm::ResultCard {
@@ -192,6 +202,33 @@ mirror! {
         place: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         shown_place: Option<String>,
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        url: Option<String>,
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        days: Option<Vec<bool>>,
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        at_time: Option<String>,
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        size: Option<i64>,
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        folder: Option<String>,
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        source: Option<String>,
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        from_path: Option<String>,
+        #[serde(skip_serializing)]
+        #[uniffi(default = [])]
+        folders: Vec<MovedFolder>,
+        #[serde(skip_serializing)]
+        #[uniffi(default = None)]
+        kept: Option<String>,
     }
 }
 
@@ -672,6 +709,10 @@ mirror! {
         /// The steps each waiting row waits on that no row answers, with their lines (APP-895).
         #[uniffi(default = [])]
         feeders: Vec<LiveFeeder>,
+        /// PHN-873: the sites the request reached so far (`task.site`).
+        #[serde(skip_serializing)]
+        #[uniffi(default = [])]
+        sites: Vec<String>,
     }
 }
 
@@ -1225,6 +1266,92 @@ mirror! {
         /// PHN-869: the thing it came to (the Mac's rule, APP-1183); none from an older Mac.
         #[uniffi(default = None)]
         thing: Option<Thing>,
+        /// PHN-873: a request not yet ended: its running step's live line, else why it waits.
+        #[uniffi(default = None)]
+        line: Option<String>,
+    }
+}
+
+mirror! {
+    /// PHN-873: one step of a request's trail: `state` done, failed, running, waiting, asks, stopped or pending; `site`
+    /// the site it used most, `sites` all it reached; `line` a running step's live line or a failed one's; `took` what
+    /// a done step reported; `seen` its newest picture (`seen.image`).
+    TrailStep from ferb_mobile::request::TrailStep {
+        id: String,
+        title: String,
+        state: String,
+        site: Option<String>,
+        sites: Vec<String>,
+        line: Option<String>,
+        took: Option<String>,
+        seen: Option<String>,
+    }
+}
+
+mirror! {
+    /// PHN-873: one call FERB made on a site, in code's words; `approved` when he said yes to it.
+    TrailCall from ferb_mobile::request::TrailCall {
+        title: String,
+        state: String,
+        line: Option<String>,
+        approved: bool,
+    }
+}
+
+mirror! {
+    /// PHN-873: one site a request reached: its page's name, what the step that used it most reported, `chosen` on
+    /// the one site FERB acted on, and its calls.
+    TrailSite from ferb_mobile::request::TrailSite {
+        site: String,
+        title: Option<String>,
+        took: Option<String>,
+        chosen: bool,
+        calls: Vec<TrailCall>,
+    }
+}
+
+mirror! {
+    /// PHN-873: one part of a request in parts.
+    RequestPart from ferb_mobile::request::RequestPart {
+        label: String,
+        state: Option<String>,
+        text: String,
+        note: String,
+        verified: Option<bool>,
+        direct: Option<bool>,
+    }
+}
+
+mirror! {
+    /// PHN-873: who stopped a request (`you` or `ferb`) and why.
+    Stopped from ferb_mobile::request::Stopped {
+        by: String,
+        why: String,
+    }
+}
+
+mirror! {
+    /// PHN-873: one request read whole (History's request page, a slip's foot).
+    RequestPage from ferb_mobile::request::RequestPage {
+        row: TaskRow,
+        asked: Option<String>,
+        parts: Vec<RequestPart>,
+        cards: Vec<ResultCard>,
+        fix: Option<Fix>,
+        stopped: Option<Stopped>,
+        paused_why: Option<String>,
+        trail: Vec<TrailStep>,
+        trail_sites: Vec<TrailSite>,
+        sites_so_far: Vec<String>,
+    }
+}
+
+mirror! {
+    /// PHN-873: what forgetting a memory deletes and what stays (`confirmed` once it is gone).
+    MemoryForget from ferb_mobile::request::MemoryForget {
+        confirmed: bool,
+        will_delete: Vec<String>,
+        keeps: String,
     }
 }
 

@@ -32,6 +32,10 @@ import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.PauseCircle
+import androidx.compose.material.icons.outlined.VideocamOff
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -121,6 +125,10 @@ object FerbIcons {
     val archive = Icons.Outlined.Inventory2                // shippingbox
     val cellular = Icons.Rounded.SignalCellularAlt         // cellularbars (previews' status bar)
     val wifi = Icons.Rounded.Wifi                          // wifi (previews' status bar)
+    val pauseCircle = Icons.Outlined.PauseCircle           // pause.circle
+    val wifiOff = Icons.Rounded.WifiOff                    // wifi.slash
+    val videoOff = Icons.Outlined.VideocamOff              // video.slash
+    val saveDown = Icons.Outlined.FileDownload             // square.and.arrow.down
 
     /**
      * An SF Symbol set in a font of [points] is about that tall and a little wider; a Material Symbol's glyph fills

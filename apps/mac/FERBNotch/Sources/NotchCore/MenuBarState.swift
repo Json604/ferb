@@ -7,6 +7,8 @@ public struct DaemonLink: Equatable {
     public enum State: Equatable { case connecting, connected, unreachable }
 
     public private(set) var state: State = .connecting
+    /// FERB answered at least once this run: a later drop is a reconnection (re.notch.trouble).
+    public private(set) var everConnected = false
     private var misses = 0
     public static let missesBeforeNotRunning = 2
 
@@ -15,6 +17,7 @@ public struct DaemonLink: Equatable {
     public mutating func succeeded() {
         misses = 0
         state = .connected
+        everConnected = true
     }
 
     /// `unreachable`: the socket refused or isn't there (`DaemonRPCError.unavailable`); anything else is a dropped
@@ -79,10 +82,13 @@ public enum MenuBarState: Equatable {
         case .working(let n): return n == 1 ? "Working on 1 task" : "Working on \(n) tasks"
         case .needsYou(let n): return n == 1 ? "FERB needs you: 1 question" : "FERB needs you: \(n) questions"
         case .paused: return "Paused: FERB records nothing"
-        case .stopped: return "Stopped: tasks are blocked"
+        case .stopped: return "Emergency stop: no task can run"        // notch.menubar.menu (APP-1192)
         case .notRunning: return "FERB isn’t running"        // Restart FERB is the menu's item under it
         }
     }
+
+    /// Ready after a task finished that the owner hasn't seen: what finished (notch.menubar, "Done").
+    public static func doneLine(_ title: String) -> String { "Done: " + title }
 
     /// With the pill hidden in window mode the icon's dot carries the pill's colour (APP-747, as the redesign draws it,
     /// APP-1161): amber while FERB works or needs you (as on the camera edge, the cards and the pill), green when a task
@@ -247,8 +253,6 @@ public enum MenuAction: String, Equatable {
     case openFERB, openWindow, pause, resume, liftStop, restart, settings, setUp, quit, installUpdate
     /// Insomnia mode (APP-980): the warning, or the owner's own end.
     case keepWorking, endKeepWorking
-    /// APP-1165: the fix beside the root helper's problem (Open Login Items…).
-    case helperFix
 }
 
 public enum MenuEntry: Equatable {
@@ -268,27 +272,33 @@ public enum StatusMenu {
     public static func entries(state: MenuBarState, paused: Bool, stopped: Bool, appName: String, canSetUp: Bool,
                                hasWindow: Bool, updateOffer: String? = nil, updateAsks: Bool = false,
                                keepingAwake: Bool? = nil, helperProblem: String? = nil,
-                               helperFix: Fix? = nil) -> [MenuEntry] {
-        var entries: [MenuEntry] = [.status(state.statusLine), .separator, .item("Open FERB", .openFERB, key: "")]
+                               done: String? = nil, problem: String? = nil) -> [MenuEntry] {
+        // the items as notch.menubar.menu draws them (APP-1192): the state line, then Open, the state's own item, the
+        // pause and keep-awake items only when neither paused nor stopped, Settings; a failed pause, resume or lift
+        // said under the state line
+        var entries: [MenuEntry] = [.status(state == .ready ? done.map(MenuBarState.doneLine) ?? state.statusLine
+                                                             : state.statusLine)]
+        if let problem { entries.append(.status(problem)) }
+        entries += [.separator, .item("Open FERB", .openFERB, key: "")]
         if hasWindow { entries.append(.item("Open FERB Window", .openWindow, key: "")) }
         if state == .notRunning {
-            entries += [.separator, .item("Restart FERB", .restart, key: "")]
+            entries.append(.item("Restart FERB", .restart, key: ""))
         } else if state != .connecting && state != .settingUp {
-            entries.append(.separator)
-            if stopped { entries.append(.item("Lift Emergency Stop", .liftStop, key: "")) }
-            entries.append(paused ? .item("Resume FERB", .resume, key: "") : .item("Pause FERB", .pause, key: ""))
-            if let keepingAwake {             // APP-980: the warning first; on, the owner's end
+            if stopped {
+                entries.append(.item("Lift Emergency Stop", .liftStop, key: ""))
+            } else if paused {
+                entries.append(.item("Resume FERB", .resume, key: ""))
+            } else {
+                entries.append(.item("Pause FERB", .pause, key: ""))
+            }
+            if let keepingAwake, !stopped, !paused || keepingAwake {   // APP-980: the warning first; on, the owner's end
                 entries.append(keepingAwake ? .item(InsomniaWords.menuEnd, .endKeepWorking, key: "")
                                             : .item(InsomniaWords.menuStart, .keepWorking, key: ""))
-                if let helperProblem {                   // the root helper's problem, one line, and its fix (APP-1165)
-                    entries.append(.status(helperProblem))
-                    if let helperFix, !helperFix.buttons(resends: false).isEmpty {
-                        entries.append(.item(helperFix.label, .helperFix, key: ""))
-                    }
-                }
+                // the root helper's problem, one quiet line under it and nothing to press (setup.menubar.menu)
+                if let helperProblem { entries.append(.status(helperProblem)) }
             }
         }
-        entries += [.separator, .item("Settings…", .settings, key: ",")]
+        entries.append(.item("Settings…", .settings, key: ","))
         if canSetUp { entries.append(.item("Set Up FERB…", .setUp, key: "")) }
         if let updateOffer, updateAsks {      // the switch to the Developer ID asks first (APP-903)
             entries += [.separator, .item("Update to FERB \(updateOffer)…", .installUpdate, key: ""),
@@ -301,5 +311,5 @@ public enum StatusMenu {
     }
 
     /// Under the update that asks first: what it costs, on a quiet line.
-    public static let updateAsksLine = "You’ll allow FERB’s permissions once more"
+    public static let updateAsksLine = "You’ll grant FERB’s permissions once more."      // notch.menubar.menu
 }

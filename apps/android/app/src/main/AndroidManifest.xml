@@ -22,6 +22,8 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- a running task's Live Update promoted to the status-bar chip on Android 16 (re.phone.android, APP-1192) -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <!-- Android 11+ shows an app only the speech services it declares it looks for (SpeechRecognizer, PHN-604) -->
@@ -82,6 +84,7 @@
         <!-- an answer from a notification; only this app can send to it -->
         <receiver android:name=".AnswerReceiver" android:exported="false" />
         <receiver android:name=".InsomniaReceiver" android:exported="false" />
+        <receiver android:name=".StopReceiver" android:exported="false" />
 
         <!-- after an update, Stay connected comes back if it was on -->
         <receiver android:name=".UpdatedReceiver" android:exported="false">

@@ -101,9 +101,12 @@ final class SetupModel: ObservableObject {
     static func allowAllOrder(_ rows: [PermissionRow]) -> [String] {
         allowAllSequence.filter { id in rows.contains { $0.id == id && $0.status != .granted && $0.blocked.isEmpty } }
     }
-    /// Batch only the permissions whose grant does not need a restart; the rest are individual visits.
+    /// A quick permission: answered in macOS's own question, with no restart and no switch to find in System Settings
+    /// (setup.permissions: Accessibility is a list pane, so it is one at a time there).
+    static func isQuick(_ row: PermissionRow) -> Bool { answeredInPopup.contains(row.id) && !row.restartToCheck }
+    /// Batch only the quick permissions; the rest are individual visits.
     static func quickPermissionOrder(_ rows: [PermissionRow]) -> [String] {
-        allowAllOrder(rows).filter { id in rows.contains { $0.id == id && !$0.restartToCheck } }
+        allowAllOrder(rows).filter { id in rows.contains { $0.id == id && isQuick($0) } }
     }
     @Published private(set) var allowingAll = false
     /// The quick permissions' run in order, while `allowingAll`: Settings keeps each in its card, an allowed one with a

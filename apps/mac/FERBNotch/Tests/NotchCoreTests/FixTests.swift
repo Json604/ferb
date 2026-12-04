@@ -194,15 +194,12 @@ final class FixTests: XCTestCase {
         XCTAssertEqual(status.helper?.fix, Fix(login))
         XCTAssertNil(try XCTUnwrap(InsomniaStatus(["on": false])).lidFix)
 
+        // the menu says the helper's problem on one quiet line and draws no item for its fix (setup.menubar.menu,
+        // APP-1192): Keep my Mac working… above it leads to the dialog that carries it
         let entries = StatusMenu.entries(state: .ready, paused: false, stopped: false, appName: "FERB", canSetUp: false,
-                                         hasWindow: true, keepingAwake: false, helperProblem: "Waiting for you.",
-                                         helperFix: Fix(login))
-        XCTAssertTrue(entries.contains(.item("Open Login Items…", .helperFix, key: "")))
-        let bare = StatusMenu.entries(state: .ready, paused: false, stopped: false, appName: "FERB", canSetUp: false,
-                                      hasWindow: true, keepingAwake: false, helperProblem: "Waiting for you.",
-                                      helperFix: Fix(kind: "unlock", label: "Unlock"))
-        XCTAssertFalse(bare.contains { if case .item(_, .helperFix, _) = $0 { return true } else { return false } },
-                       "a fix this Mac can't do draws no item")
+                                         hasWindow: true, keepingAwake: false, helperProblem: "Waiting for you.")
+        XCTAssertTrue(entries.contains(.status("Waiting for you.")))
+        XCTAssertFalse(entries.contains { if case .item("Open Login Items…", _, _) = $0 { return true } else { return false } })
         XCTAssertEqual(InsomniaDialog.buttons(.keepsWorking, fix: "Open Login Items…").last, "Open Login Items…")
     }
 
@@ -232,23 +229,26 @@ final class FixTests: XCTestCase {
 
     // decision: APP-1165, ORCH-315
     @MainActor
-    func testUseAnotherServiceSwitchesThatRoleThenSendsAgainAndStopsWhenItCant() async throws {
+    func testUseAnotherServiceSwitchesThatRoleThenHandsTheRequestBackAndStopsWhenItCant() async throws {
         let (model, _, rpc) = chatModel(.saved, "FixUse")
         rpc.replies["runtimes.use"] = ["roles": ["worker"], "usable": true]
         let use = try XCTUnwrap(Fix(kind: "use_runtime_and_continue", label: "Use Claude", runtime: "codex", role: "worker",
                                     choices: ["claude"]).buttons().first)
         model.perform(use, key: "a", message: FixMessage(text: "plan my week"))
-        await until { model.fixPresses["a"]?.phase == .sent }
+        await until { model.fixPresses["a"]?.isSwitched == true }
         let switched = try XCTUnwrap(rpc.params(of: "runtimes.use").first)
         XCTAssertEqual(switched["runtime"] as? String, "claude")
         XCTAssertEqual(switched["roles"] as? [String], ["worker"])
-        XCTAssertEqual(rpc.params(of: "chat.send").compactMap { $0["text"] as? String }, ["plan my week"])
+        // re.notch.trouble (APP-1192): the request goes back to the composer; nothing is sent by itself
+        XCTAssertTrue(rpc.params(of: "chat.send").isEmpty)
+        XCTAssertEqual(model.session.draft, "plan my week")
+        XCTAssertEqual(model.fixPresses["a"]?.phase, .switched(FixWords.switched(to: "Claude")))
 
         rpc.replies["runtimes.use"] = ["roles": ["worker"], "usable": false, "fix": "Sign in to Claude first."]
         model.perform(use, key: "b", message: FixMessage(text: "plan my week"))
         await until { model.fixPresses["b"].map { $0.phase != .working } ?? false }
         XCTAssertEqual(model.fixPresses["b"]?.phase, .failed(FixWords.notSwitched))
-        XCTAssertEqual(rpc.params(of: "chat.send").count, 1, "not usable: nothing sent")
+        XCTAssertTrue(rpc.params(of: "chat.send").isEmpty, "not usable: nothing sent")
         model.disconnectDaemon()
     }
 

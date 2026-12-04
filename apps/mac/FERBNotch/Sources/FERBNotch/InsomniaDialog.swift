@@ -1,5 +1,6 @@
 import AppKit
 import NotchCore
+import FerbKit
 
 /// Insomnia mode's warning on the Mac (APP-980): only the owner turns the mode on, after it. The same words as the
 /// phone's sheet (InsomniaWords). Cover the screen is the default choice, with the one Yes (APP-984) checked under it;
@@ -38,10 +39,11 @@ enum InsomniaDialog {
         }
     }
 
-    /// The contract's body, the closed lid's line under it (the daemon's `lid_line`) and the helper's problem when there
-    /// is one, then when it ends.
+    /// Three paragraphs (cards.insomnia, Asking first): what it does; the closed lid's line (the daemon's `lid_line`)
+    /// with the helper's problem when there is one; when it ends.
     static func informative(minutes: Int, lidLine: String, problem: String? = nil) -> String {
-        InsomniaWords.body + "\n" + lidLine + (problem.map { "\n" + $0 } ?? "") + "\n\n" + InsomniaWords.ends(minutes: minutes)
+        InsomniaWords.lead + "\n\n" + lidLine + (problem.map { "\n" + $0 } ?? "") + "\n\n"
+            + InsomniaWords.ends(minutes: minutes)
     }
 
     /// Keep it working (the default), Not now, and Open Login Items… while the helper waits for his switch, or the
@@ -72,8 +74,9 @@ enum InsomniaDialog {
             stack.alignment = .leading
             stack.spacing = 6
             let coverDetail = detail(InsomniaWords.coverDetail), lockDetail = detail(InsomniaWords.lockDetail)
-            for item in [cover, coverDetail, screenYes, lock, lockDetail] as [NSView] { stack.addArrangedSubview(item) }
-            stack.setCustomSpacing(14, after: screenYes)
+            // both choices with their details, then the checkbox (cards.insomnia, Asking first)
+            for item in [cover, coverDetail, lock, lockDetail, screenYes] as [NSView] { stack.addArrangedSubview(item) }
+            stack.setCustomSpacing(Space.m, after: lockDetail)
             stack.translatesAutoresizingMaskIntoConstraints = false
             let container = NSView(frame: NSRect(x: 0, y: 0, width: 340, height: 10))
             container.addSubview(stack)

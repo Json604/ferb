@@ -492,6 +492,27 @@ class TerminalTest {
         assertEquals("create:/Users/sam/Projects:null:57x42", terms.calls.last { it.startsWith("create") })
     }
 
+    /** A start the Mac refused is said in one line above Start terminal, the sheet staying open (the redesign's "Couldn’t start"). */
+    // decision: PHN-857, APP-1192
+    @Test
+    fun a_refused_start_is_said_above_start_terminal() {
+        phone.filesScript += Outcome.Ok(Folder("/Users/sam", "/Users", false, listOf(entry("/Users/sam/Projects")), 1uL, false, 0uL, null))
+        val vm = opened()
+        val t = vm.terminal
+        t.newTerminal()
+        idle()
+        terms.createRefusal = Outcome.Failed(FerbException.Offline("The Mac can't be reached.", null))
+        t.start(60 to 40)
+        idle()
+        val nt = t.view.value!!.newTerminal!!
+        assertEquals(false, nt.starting)
+        assertEquals(FerbViewModel.errorNote(FerbException.Offline("The Mac can't be reached.", null)), nt.problem)
+        assertNull("not the page's note", t.view.value!!.note)
+        t.start(60 to 40)
+        idle()
+        assertNull(t.view.value!!.newTerminal)
+    }
+
     /** Close terminal asks first (what runs in it stops); only its Yes ends the session, as on the iPhone (PHN-416). */
     // decision: HAND-730, PHN-416
     @Test

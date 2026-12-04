@@ -282,8 +282,8 @@ final class TemporaryChatTests: XCTestCase {
         let model = try connected(rpc, "TempRefused")
         await until { rpc.params(of: "logs.subscribe").count == 1 }
         model.toggleTemporaryChat()
-        await until { model.promptError != nil }
-        XCTAssertEqual(model.promptError, NotchModel.temporaryChatStartFailed)
+        await until { model.temporaryProblem != nil }
+        XCTAssertEqual(model.temporaryProblem, NotchModel.temporaryChatStartFailed)
         XCTAssertFalse(model.inTemporaryChat)
         XCTAssertFalse(model.temporaryToggling)
     }

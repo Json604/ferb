@@ -1,4 +1,6 @@
 import AppKit
+import SwiftUI
+import FerbKit
 
 /// A native, transparent border hit target. Only the perimeter returns itself from hit testing, so chat controls keep
 /// receiving their normal events while every visible panel edge can start a resize with the matching cursor.
@@ -52,7 +54,9 @@ final class PanelResizeOverlay: NSView {
     private var ownsCursor = false
     private var borderTracking: NSTrackingArea?
     private weak var model: NotchModel?
-    private var activeDirection: Direction?
+    private var activeDirection: Direction? { didSet { if activeDirection != oldValue { needsDisplay = true } } }
+    /// The edge or corner under the pointer: it shows its light bar (notch.shell.sizes, "Resizing an edge").
+    private var shownDirection: Direction? { didSet { if shownDirection != oldValue { needsDisplay = true } } }
     private var dragOrigin = NSPoint.zero
     private var initialSize = CGSize.zero
 
@@ -104,10 +108,12 @@ final class PanelResizeOverlay: NSView {
             return
         }
         ownsCursor = true
+        shownDirection = direction
         applyCursor(direction.cursor)
     }
 
     private func releaseCursor() {
+        if activeDirection == nil { shownDirection = nil }
         guard ownsCursor else { return }
         ownsCursor = false
         applyCursor(.arrow)
@@ -182,10 +188,43 @@ final class PanelResizeOverlay: NSView {
     override func mouseUp(with event: NSEvent) {
         guard activeDirection != nil, let model else { return }
         activeDirection = nil
+        shownDirection = nil
         model.resizePanel(width: model.preferredPanelWidth,
                           transcriptHeight: model.preferredTranscriptHeight, persist: true)
         (superview as? NotchBackdropView)?.moving = false
         window?.resetCursorRects()
+    }
+
+    /// The light bar where the panel can be pulled: a 3 pt bar of the ink at 45 % along an edge, a curved mark at a
+    /// corner, 6 pt in from the edge (notch.shell.sizes). Nothing shows otherwise.
+    override func draw(_ dirtyRect: NSRect) {
+        guard let direction = activeDirection ?? shownDirection, model?.expanded == true else { return }
+        NSColor(Tone.text).withAlphaComponent(0.45).set()
+        let inset: CGFloat = 6, length: CGFloat = 56, thick: CGFloat = 3
+        let path: NSBezierPath
+        switch direction {
+        case .left, .right:
+            let x = direction == .left ? inset - thick / 2 : bounds.maxX - inset - thick / 2
+            path = NSBezierPath(roundedRect: CGRect(x: x, y: bounds.midY - length / 2, width: thick, height: length),
+                                xRadius: thick / 2, yRadius: thick / 2)
+            path.fill()
+        case .top, .bottom:
+            let y = direction == .top ? inset - thick / 2 : bounds.maxY - inset - thick / 2
+            path = NSBezierPath(roundedRect: CGRect(x: bounds.midX - length / 2, y: y, width: length, height: thick),
+                                xRadius: thick / 2, yRadius: thick / 2)
+            path.fill()
+        default:
+            let corner = CGPoint(x: direction.horizontalSign < 0 ? inset : bounds.maxX - inset,
+                                 y: direction.verticalSign < 0 ? inset : bounds.maxY - inset)
+            let reach: CGFloat = 22
+            path = NSBezierPath()
+            path.move(to: CGPoint(x: corner.x, y: corner.y - direction.verticalSign * reach))
+            path.curve(to: CGPoint(x: corner.x - direction.horizontalSign * reach, y: corner.y),
+                       controlPoint1: corner, controlPoint2: corner)
+            path.lineWidth = thick
+            path.lineCapStyle = .round
+            path.stroke()
+        }
     }
 
     private func direction(at point: NSPoint) -> Direction? {

@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -112,14 +116,16 @@ fun Modifier.replySwipe(
     val glow by animateFloatAsState(if (lit) 1f else 0f, tween(if (lit) 180 else 600), label = "quoted")
     val lighting = Modifier.drawWithContent {
         if (glow > 0f) {
-            // a soft ring around the bubble and a light over it: a white bubble on a bright sky still shows it
-            val ring = 5.dp.toPx()
-            translate(-ring, -ring) {
-                drawOutline(shape.createOutline(Size(size.width + 2 * ring, size.height + 2 * ring), layoutDirection, this),
-                    Color.White.copy(alpha = 0.45f * glow))
-            }
+            // the lab's LitGlow: a white glow around the bubble, never a wash over it (a 2.5 stroke 3 outside it at 90 %,
+            // softened by a white haze of 8)
             drawContent()
-            drawOutline(shape.createOutline(size, layoutDirection, this), litTint.copy(alpha = litTint.alpha * glow))
+            val out = 3.dp.toPx()
+            translate(-out, -out) {
+                val outline = shape.createOutline(Size(size.width + 2 * out, size.height + 2 * out), layoutDirection, this)
+                for (i in 1..4) drawOutline(outline, Color.White.copy(alpha = 0.6f * glow / (i + 1)),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke((2.5f + i * 3f).dp.toPx()))
+                drawOutline(outline, Color.White.copy(alpha = 0.9f * glow), style = androidx.compose.ui.graphics.drawscope.Stroke(2.5.dp.toPx()))
+            }
         } else drawContent()
     }
     if (onReply == null) return this.then(lighting)
@@ -232,22 +238,18 @@ fun ComposerQuote(
 }
 
 /**
- * The quote above a sent message (FERB.app's SentQuoteLine): one compact line on FERB's dark surface, in the shape of
- * the chat's small lines, so it reads on any sky; a tap shows the quoted message. [onShow] null: it only shows.
+ * What a sent message quotes, inside his bubble (Kit+PhoneChat.swift `SentQuote`): a 3-wide rule and up to two lines of
+ * the quote in the paper's dim ink; a tap shows the quoted message. [onShow] null: it only shows.
  */
 @Composable
 fun SentQuote(line: String, modifier: Modifier = Modifier, description: String = line, onShow: (() -> Unit)? = null) {
-    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        Row(
-            Modifier.widthIn(max = Phone.bubbleMaxOwner).pressable(onShow)
-                .semantics(mergeDescendants = true) { contentDescription = description }
-                .background(Ink.black.copy(alpha = 0.82f), RoundedCornerShape(12.dp))
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            FerbIcon(FerbIcons.reply, 12f, Ink.onDark)
-            PhoneText(line, 13.5f, FerbType.Medium, Ink.onDark, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+    Row(
+        modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min).pressable(onShow)
+            .semantics(mergeDescendants = true) { contentDescription = description },
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.width(3.dp).fillMaxHeight().background(Ink.black.copy(alpha = 0.22f), CircleShape))
+        PhoneText(line, com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onPaperDim, Modifier.weight(1f, fill = false), maxLines = 2,
+            overflow = TextOverflow.Ellipsis)
     }
 }
