@@ -1015,6 +1015,7 @@ name = "ferb-mobile"
 version = "0.28.0"
 dependencies = [
  "base64 0.22.1",
+ "ferb-rpc",
  "rusqlite",
  "serde",
  "serde_json",

@@ -1156,26 +1156,41 @@ impl Mobile {
             .collect())
     }
 
-    /// PHN-890: a card's Undo (`results.undo {id}`, sensitive: signed by `signer`): the state now, `undone` with its
-    /// words, or `gone` when it can't any more (nothing was changed). A real failure is an error with the Mac's sentence.
+    /// PHN-890: a card's Undo (`results.undo {id}`): the state now, `undone` with its words, or `gone` when it can't
+    /// any more (nothing was changed). Signed by `signer` only where the Mac's table says so (PHN-891,
+    /// [`undo_needs_signature`]): a reminder's or timer's Undo asks the signer for nothing. A real failure is an error
+    /// with the Mac's sentence.
     pub fn undo(
         &self,
         id: &str,
         signer: Arc<dyn Signer>,
     ) -> MobileResult<crate::request::UndoState> {
-        let t = self.shared.transport_online()?;
-        let v = Shared::call_signed(&t, "results.undo", json!({"id": id}), Some(&signer))?;
-        Ok(crate::request::UndoState::read(&v, id))
+        self.undo_call("results.undo", id, signer)
     }
 
-    /// PHN-890: Put it back after an Undo (`results.put_back {id}`, sensitive): `can` again, or the state now.
+    /// PHN-890: Put it back after an Undo (`results.put_back {id}`): `can` again, or the state now. Signed as `undo` is.
     pub fn put_back(
         &self,
         id: &str,
         signer: Arc<dyn Signer>,
     ) -> MobileResult<crate::request::UndoState> {
+        self.undo_call("results.put_back", id, signer)
+    }
+
+    fn undo_call(
+        &self,
+        method: &str,
+        id: &str,
+        signer: Arc<dyn Signer>,
+    ) -> MobileResult<crate::request::UndoState> {
         let t = self.shared.transport_online()?;
-        let v = Shared::call_signed(&t, "results.put_back", json!({"id": id}), Some(&signer))?;
+        let params = json!({"id": id});
+        // decision: PHN-892 — signed only where the Mac's own table asks for it
+        let v = if needs_signature(method, &params) {
+            Shared::call_signed(&t, method, params, Some(&signer))?
+        } else {
+            Shared::call(&t, method, params)?
+        };
         Ok(crate::request::UndoState::read(&v, id))
     }
 
@@ -1371,6 +1386,21 @@ impl Mobile {
 
 /// The codes this module's callers act on (re-exported for the apps' tests).
 pub const FRESH_UNLOCK_REQUIRED: &str = codes::FRESH_UNLOCK;
+
+/// PHN-891: whether this exact call from a phone needs the phone's signature, by the Mac's own table
+/// (`ferb_rpc::classes::called`: a sensitive method's `plain_ids` make some ids plain).
+fn needs_signature(method: &str, params: &Value) -> bool {
+    let empty = serde_json::Map::new();
+    let params = params.as_object().unwrap_or(&empty);
+    ferb_rpc::classes::called(method, params) == ferb_rpc::classes::Class::Sensitive
+}
+
+/// PHN-891: whether a card's Undo (and its Put it back) with this id needs the phone's signature (and so its Face ID
+/// or fingerprint): false for a reminder's or timer's, true for every other kind. The Mac's own table decides; the
+/// apps draw the mark from this and never repeat the rule.
+pub fn undo_needs_signature(id: &str) -> bool {
+    needs_signature("results.undo", &json!({"id": id}))
+}
 
 #[cfg(test)]
 mod tests {

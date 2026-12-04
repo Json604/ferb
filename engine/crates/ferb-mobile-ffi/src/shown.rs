@@ -164,6 +164,14 @@ pub struct AnswerShown {
     pub status_words: Option<String>,
 }
 
+/// PHN-891: whether a card's Undo and Put it back with this id need the phone's signature (draw the Face ID /
+/// fingerprint mark; `Mobile.undo` asks the signer only then): false for a reminder's or timer's. The Mac's own phone
+/// table decides (ferb-rpc `classes::called`). Pure.
+#[uniffi::export]
+pub fn undo_needs_signature(id: String) -> bool {
+    ferb_mobile::remote::undo_needs_signature(&id)
+}
+
 /// The thing a turn's result cards came to (PHN-869), by the Mac's own rule (ferb-supervisor history.rs `thing`,
 /// APP-1183): what `TaskRow.thing` says for a row of the Mac's list. Pure.
 #[uniffi::export]

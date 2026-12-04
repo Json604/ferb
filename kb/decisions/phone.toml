@@ -4881,7 +4881,7 @@ title = "A phone's Undo and Put it back are the Mac's results.undo and results.p
 by = "agent"
 date = 2026-12-05
 status = "active"
-rule = "For APP-1192 (AC-G9, IC-G10), ORCH-825. ResultCard.undo {id, state} names a card's Undo (none: no verb). Mobile.undos(ids) is results.undos (plain), the state now per id; undo(id) and put_back(id) are results.undo and results.put_back, signed, answering UndoState {id, state, words, why}. The apps' Undo moves off cancel_reminder, cancel_schedule and retract_memory, which stay (retract_memory is the Memory page's Forget)."
+rule = "For APP-1192 (AC-G9, IC-G10), ORCH-825. ResultCard.undo {id, state} names a card's Undo (none: no verb). Mobile.undos(ids) is results.undos (plain), the state now per id; undo(id) and put_back(id) are results.undo and results.put_back, signed where PHN-892 says, answering UndoState {id, state, words, why}. The apps' Undo moves off cancel_reminder, cancel_schedule and retract_memory, which stay (retract_memory is the Memory page's Forget)."
 paths = ["engine/crates/ferb-mobile/src/fold/model.rs", "engine/crates/ferb-mobile/src/request.rs", "engine/crates/ferb-mobile/src/remote.rs", "engine/crates/ferb-mobile-ffi/src/records.rs", "engine/crates/ferb-mobile-ffi/src/mobile.rs"]
 
 [PHN-891]
@@ -4893,3 +4893,11 @@ rule = "For PHN-112, PHN-132; refines DMN-627. results.undo and results.put_back
 why = "DMN-627 classed the method, so a phone asked for Face ID to undo a reminder, which reminders.cancel never needed: a visible step with no attack it stops (found by the lead from the phones)."
 paths = ["engine/crates/ferb-rpc/src/classes.rs", "engine/crates/ferb-daemon/src/phone/gate.rs", "engine/fixtures/phone/classes.json"]
 evidence = "ferb-rpc tests/phone_classes.rs an_undo_is_classed_by_what_it_takes_back; ferb-daemon tests/phone.rs an_undo_from_a_phone_needs_what_its_kind_needs."
+
+[PHN-892]
+title = "The phone library signs a card's Undo only where the Mac's own table asks, and tells the apps"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For PHN-891, PHN-890. ferb-mobile reads ferb_rpc::classes::called (the one table the Mac's phone gate reads, now a dependency of ferb-mobile): undo and put_back sign only a sensitive call and ask the signer nothing otherwise; undo_needs_signature(id) and CardUndo.signed give the apps the one fact to draw the mark from. No app repeats the rule."
+paths = ["engine/crates/ferb-mobile/src/remote.rs", "engine/crates/ferb-mobile/src/fold/model.rs", "engine/crates/ferb-mobile/Cargo.toml", "engine/crates/ferb-mobile-ffi/src/records.rs", "engine/crates/ferb-mobile-ffi/src/shown.rs"]

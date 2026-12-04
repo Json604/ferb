@@ -1564,6 +1564,10 @@ mirror! {
     CardUndo from fm::CardUndo {
         id: String,
         state: String,
+        /// PHN-891: Undo and Put it back need the phone's signature (draw the Face ID / fingerprint mark); false for a
+        /// reminder's or timer's. The Mac's own table decides.
+        #[uniffi(default = true)]
+        signed: bool,
     }
 }
 
