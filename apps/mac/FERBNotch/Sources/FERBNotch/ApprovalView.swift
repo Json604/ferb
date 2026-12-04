@@ -37,13 +37,67 @@ struct ApprovalView: View {
         return model.shownArchive.turns.contains { $0.backendTaskID == task }
     }
 
+    /// Answering by voice (re.ask.voice): what the owner is saying while he holds the keys, on the docked question.
+    private var heard: String? {
+        guard model.dictatingInComposer, model.dockedQuestion?.id == approval.id, !approval.isSecret else { return nil }
+        let words = model.voiceTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
+        return words.isEmpty ? nil : words
+    }
+
+    /// The answer his words name, lit before he lets go.
+    private var heardAnswer: Int? { heard.flatMap { QuestionDock.voiceAnswer(approval, heard: $0) } }
+
+    /// The line under the answers while he speaks: what letting go will do.
+    private var voiceLine: String? {
+        guard heard != nil, !approval.options.isEmpty else { return nil }
+        if QuestionDock.hard(approval) {
+            // voice never answers what can't be undone: the answer takes a click, his words stay
+            let label = approval.optionLabel(0)
+            let act = approval.progressLabel(0).map { "\($0) needs" } ?? "This needs"
+            return "\(act) a click on \(label). Your words stay here."
+        }
+        if let index = heardAnswer { return "Let go to answer “\(approval.optionLabel(index))”." }
+        return QuestionDock.takesWords(approval) ? "Let go to send this instead of an answer." : nil
+    }
+
+    /// The first part that answers (the buttons, the sealed field): the band's problem line stands above it.
+    private var firstAnswerPart: Int? {
+        parts.first { if case .line = $0 { return false } else { return true } }?.id
+    }
+
+    /// An answer that didn't reach FERB (with Try again), or the page's own refusal of a code (QU-G21).
+    @ViewBuilder private var problem: some View {
+        if let problem = model.dockProblems[approval.id] {
+            Problem(problem.words, action: problem.retry == nil ? nil : "Try again") { model.retryDock(approval) }
+                .transition(.arrive)
+        } else if let refused = approval.refused {
+            Problem(refused).transition(.arrive)
+        }
+    }
+
+    /// The phone can answer it too, said where it matters (re.ask.code, QU-G22): when a phone is paired (e2 §3.13: a
+    /// paired phone is offered every kind, so the lab's "Only on this Mac" line is never drawn).
+    @ViewBuilder private var phoneLine: some View {
+        if approval.isSecret, approval.refused == nil, model.dockProblems[approval.id] == nil, model.phonePaired {
+            Text("Your phone can answer this too.").ink(.caption, .faint)
+        }
+    }
+
     /// The owner is typing words that will go to this question (or his own message over it).
     private var typing: Bool { !model.session.draft.isEmpty && model.dockedQuestion?.id == approval.id }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            ForEach(parts) { part in draw(part) }
-            if typing && model.dockState.mode == .open && QuestionDock.takesWords(approval) {
+            ForEach(parts) { part in
+                // what didn't reach FERB, or a page's refusal, said right above where it is answered (re.ask.*)
+                if part.id == firstAnswerPart { problem }
+                draw(part)
+            }
+            if firstAnswerPart == nil { problem }
+            phoneLine
+            if let line = voiceLine {
+                Text(line).ink(.caption, .dim).fixedSize(horizontal: false, vertical: true).transition(.arrive)
+            } else if typing && model.dockState.mode == .open && QuestionDock.takesWords(approval) {
                 Text("Return sends your words instead of an answer.").ink(.caption, .faint).transition(.arrive)
             } else if model.dockState.mode == .overDraft && model.dockedQuestion?.id == approval.id {
                 Text("Return still sends your message. The buttons answer FERB.").ink(.caption, .faint)
@@ -51,6 +105,8 @@ struct ApprovalView: View {
             }
         }
         .animation(Motion.move, value: typing)
+        .animation(Motion.quick, value: heardAnswer)
+        .animation(Motion.move, value: model.dockProblems[approval.id])
         // Its sealed field takes keyboard focus only when the owner asks; a question arriving never moves focus. Once
         // asked, a panel focus request returns focus here rather than to the composer, until the field loses it.
         .onChange(of: model.questionFocus) { _, _ in takeRequestedFocus() }
@@ -75,7 +131,9 @@ struct ApprovalView: View {
         case .options(let labels, _):
             answers(labels)
         case .buttons(let decline, let send, _):
-            if approval.isSecret {
+            if approval.capability == MemoryReview.capability {
+                EmptyView()                          // the list's own Keep N / Keep none answer it (re.ask.review)
+            } else if approval.isSecret {
                 sealed(decline: decline, send: send)
             } else if let decline {
                 // a typed question with no choices: Skip (its safe answer, Esc), the words go from the composer
@@ -117,7 +175,7 @@ struct ApprovalView: View {
                 // shown in a capped-height block that scrolls, never behind a click.
                 withBasis { ApprovalText(text: line.text, size: Ink.strong.size, bold: true) }
             } else {
-                withBasis { MarkdownContent(line.text, size: Ink.strong.size).equatable() }
+                withBasis { StrongMarkdown(text: line.text) }
             }
         case .basis:
             EmptyView()                              // behind the info icon beside the question (withBasis)
@@ -125,12 +183,21 @@ struct ApprovalView: View {
             // The task's reason, its own words, as one small line right under the question (GATE-225; owner
             // 2026-11-27, T-1346: "the AI's reason is the best adn easy to undersatnd", so it comes first). Chat text
             // draws through FERB's own text view (APP-788); the lead marks it as the task's words (GATE-566).
-            NativeMessageText(line.text, size: Ink.note.size, secondary: true)
+            // re.ask.yes-no: a task's own question says its why plainly; FERB's checks keep "The task's reason:"
+            NativeMessageText(approval.fromTask ? (approval.why ?? line.text) : line.text, size: Ink.note.size,
+                              secondary: true)
         case .picture:                               // GATE-579: the payment page, once
-            PaymentPictureView(model: model, pictures: model.paymentPictures, approval: approval)
+            if approval.thing == nil {
+                PaymentPictureView(model: model, pictures: model.paymentPictures, approval: approval)
+            }                                        // else beside the receipt, in its well (ExactThingView)
         case .review:
             // MEM-460: FERB's review of what an import brought in: its list, answered item by item here
-            MemoryReviewList(model: model.memoryReview)
+            VStack(alignment: .leading, spacing: Space.s) {
+                if approval.why == nil, !model.memoryReview.review.hint.isEmpty {
+                    Text(model.memoryReview.review.hint).ink(.note, .dim).fixedSize(horizontal: false, vertical: true)
+                }
+                MemoryReviewList(model: model.memoryReview, keys: panelKey && model.dockKeysShown(approval))
+            }
         case .detail:
             if approval.plainText {
                 ApprovalText(text: line.text, size: Ink.note.size, secondary: true)
@@ -140,7 +207,16 @@ struct ApprovalView: View {
                 MarkdownContent(line.text, size: Ink.note.size).equatable()
             }
         case .exact:
-            ExactBox(text: line.text)
+            // the exact thing drawn as what it is when the daemon says what it is (re.ask.exact, APP-1192);
+            // else the words to the letter in the well (GATE-513)
+            if let thing = approval.thing {
+                ExactThingView(thing: thing, picture: approval.hasPicture
+                                   ? AnyView(PaymentThumb(model: model, pictures: model.paymentPictures, approval: approval))
+                                   : nil,
+                               pictureProblem: approval.pictureProblem)
+            } else {
+                ExactBox(text: line.text)
+            }
         case .evidence:
             evidence
         case .note:                                  // GATE-566, GATE-585: what a Yes covers
@@ -156,9 +232,25 @@ struct ApprovalView: View {
     /// each with its digit. The key that answers each is written inside it while it does (QuestionDock); pressed, it
     /// becomes its own progress and the others wait (APP-910).
     @ViewBuilder private func answers(_ labels: [String]) -> some View {
-        let dim = typing && model.dockState.mode == .open && QuestionDock.takesWords(approval)
+        let dim = (typing && model.dockState.mode == .open && QuestionDock.takesWords(approval))
+            || (heard != nil && heardAnswer == nil && !QuestionDock.hard(approval) && QuestionDock.takesWords(approval))
         Group {
-            if labels.count <= 2 {
+            if approval.untilBack, labels.count == 2 {
+                // re.ask.screen: the two answers side by side, "Yes, until I'm back at my Mac" a wide row under them
+                // (a click only), then what it covers
+                VStack(alignment: .leading, spacing: Space.s) {
+                    HStack(spacing: Space.s) {
+                        ForEach(Array(labels.enumerated()), id: \.offset) { index, label in answer(label, index) }
+                        Spacer(minLength: 0)
+                    }
+                    let pressed = sending && model.dockPressed[approval.id] == UntilBack.index
+                    DockAnswerButton(title: UntilBack.label, rank: .regular, key: nil, sending: pressed, wide: true) {
+                        model.dockUntilBack(approval)
+                    }
+                    .disabled(sending && !pressed)
+                    Text(UntilBack.note).ink(.caption, .faint).fixedSize(horizontal: false, vertical: true)
+                }
+            } else if labels.count <= 2 {
                 HStack(spacing: Space.s) {
                     ForEach(Array(labels.enumerated()), id: \.offset) { index, label in answer(label, index) }
                     Spacer(minLength: 0)
@@ -176,9 +268,12 @@ struct ApprovalView: View {
 
     private func answer(_ label: String, _ index: Int, wide: Bool = false) -> some View {
         let pressed = sending && model.dockPressed[approval.id] == index
-        return DockAnswerButton(title: label, rank: index == 0 ? .primary : .regular,
-                                key: panelKey ? model.dockKey(approval, index: index) : nil,
-                                sending: pressed, wide: wide) {
+        // the act of deleting for good is red (re.ask.exact, QU-G10)
+        let rank: ButtonRank = approval.destructiveIndex == index ? .destructive : (index == 0 ? .primary : .regular)
+        return DockAnswerButton(title: label, rank: rank,
+                                key: panelKey && heard == nil ? model.dockKey(approval, index: index) : nil,
+                                sending: pressed, progress: approval.progressLabel(index), wide: wide,
+                                lit: heardAnswer == index) {
             model.dockChoose(approval, index: index)
         }
         .disabled(sending && !pressed)
@@ -191,21 +286,31 @@ struct ApprovalView: View {
         VStack(alignment: .leading, spacing: Space.s) {
             HStack(spacing: Space.s) {
                 Image(systemName: "lock.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tone.textFaint)
-                SecureField(approval.fieldLabel ?? (approval.kind == "owner_login_code" ? "Code" : "Type it here"),
-                            text: $answer)
-                    .textFieldStyle(.plain)
-                    .font(Ink.body.font)
-                    .foregroundStyle(Tone.text)
-                    .focused($inputFocused)
-                    .privacySensitive()
-                    .onSubmit(sendSecret)
-                    .accessibilityLabel(approval.kind == "owner_login_code" ? "Private verification code" : "Private password or secret")
+                ZStack(alignment: .leading) {
+                    // the sealed field itself: it takes the keys and holds the value; what shows is only a count of
+                    // it (re.ask.code: a code's boxes, a password's dots), never the value (AGENTS.md rule 7)
+                    SecureField("", text: $answer)
+                        .textFieldStyle(.plain)
+                        .font(Ink.body.font)
+                        .foregroundStyle(.clear)
+                        .opacity(0.02)
+                        .focused($inputFocused)
+                        .privacySensitive()
+                        .onSubmit(sendSecret)
+                        .accessibilityLabel(approval.kind == "owner_login_code" ? "Private verification code" : "Private password or secret")
+                    SealedLook(count: answer.count, length: approval.kind == "owner_login_code" ? approval.codeLength : nil,
+                               placeholder: approval.fieldLabel ?? (approval.kind == "owner_login_code" ? "Code" : "Type it here"),
+                               focused: inputFocused, refused: approval.refused != nil)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+                Spacer(minLength: 0)
             }
             .padding(.horizontal, Space.m)
+            .padding(.vertical, Space.xs)
             .frame(minHeight: Metric.control + 6)
-            // the kit's field: a light fill, one step lighter with the keyboard, and the owner's blue ring then; never
-            // darker than the panel (APP-897)
-            .background(inputFocused ? Tone.fill2 : Tone.fill1, in: Radius.shape(Radius.inner))
+            // the exact thing's dark well (re.ask.code, Kit+RAsk SealedField), the owner's blue ring with the keyboard
+            .background(.black.opacity(0.28), in: Radius.shape(Radius.inner))
             .overlay {
                 if inputFocused {
                     Radius.shape(Radius.inner).strokeBorder(Lamp.blue.opacity(0.7), lineWidth: 1.5).allowsHitTesting(false)
@@ -214,7 +319,9 @@ struct ApprovalView: View {
             .contentShape(Rectangle())
             .onTapGesture { model.focusQuestion(approval.id) }
             HStack(spacing: Space.s) {
-                DockAnswerButton(title: sending ? "Sending…" : send, rank: .primary, sending: sending) { sendSecret() }
+                // pressed, it becomes its own progress: "Sending", or "Running" for the Mac password's command
+                DockAnswerButton(title: send, rank: .primary, sending: sending,
+                                 progress: approval.kind == "owner_admin_password" ? "Running" : "Sending") { sendSecret() }
                     .disabled(answer.isEmpty && !sending)
                 if let decline {
                     DockAnswerButton(title: decline, key: panelKey ? model.dockKeyForDecline(approval, panelKey: true) : nil) {
@@ -227,6 +334,8 @@ struct ApprovalView: View {
             }
         }
         .animation(Motion.hover, value: inputFocused)
+        // a refused code empties the boxes for the next one (re.ask.code "Refused")
+        .onChange(of: approval.refused) { _, refused in if refused != nil { answer = "" } }
     }
 
     /// "App-use evidence": what FERB tried before it asks for the screen, folded until opened.
@@ -255,13 +364,11 @@ struct ApprovalView: View {
         .animation(Motion.move, value: evidenceOpen)
     }
 
-    /// The question, with the info icon over code's line on whose value it is when the daemon sends one (T-1346).
+    /// The question, with the info icon on its baseline over code's line on whose value it is (T-1346); the line opens
+    /// under the question, in place, under the pointer or on a click (re.ask.checks "Why it counts as yours").
     @ViewBuilder private func withBasis<Line: View>(@ViewBuilder _ line: () -> Line) -> some View {
         if let basis = approval.basis {
-            HStack(alignment: .top, spacing: 6) {
-                line()
-                QuestionBasisInfo(model: model, text: basis)
-            }
+            QuestionBasisInPlace(model: model, text: basis, line: line())
         } else {
             line()
         }
@@ -355,46 +462,59 @@ struct ExactBox: View {
     }
 }
 
-/// T-1346 (owner 2026-11-27: "the ferb treats line should go in an onhover icon"): code's line on why FERB counts a
-/// value as yours, kept off the card behind a small info icon. Hovering the icon shows it in a popover; a click keeps
-/// it open until the next click (or a click elsewhere), for a pointer that doesn't hover. The answer is unchanged.
-struct QuestionBasisInfo: View {
-    @ObservedObject var model: NotchModel
-    let text: String
-    @State private var hovering = false
-    @State private var kept = false
+/// What the sealed field shows of what is typed (re.ask.code): a code's boxes, one per digit wanted, the next one
+/// waiting with the caret; or a dot per character and the caret. Only the count is known here, never the value: a typed
+/// digit shows as a dot in its box, where the lab writes the digit (AGENTS.md rule 7: a code is never shown).
+struct SealedLook: View {
+    let count: Int
+    let length: Int?
+    let placeholder: String
+    let focused: Bool
+    var refused = false
 
     var body: some View {
-        Button { kept.toggle() } label: {
-            Image(systemName: "info.circle")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(hovering || kept ? Tone.text : Tone.textFaint)
-                .frame(width: 18, height: 18)
-                .contentShape(Rectangle())
+        if let length {
+            HStack(spacing: 6) {
+                ForEach(0..<length, id: \.self) { index in
+                    ZStack {
+                        if index < count {
+                            Circle().fill(refused ? Lamp.redSoft : Tone.text).frame(width: 7, height: 7).transition(.swap)
+                        } else if index == count {
+                            Capsule().fill(Lamp.blue).frame(width: 1.5, height: 16)
+                        }
+                    }
+                    .frame(width: 30, height: 34)
+                    .background(index == count ? Tone.fill2 : Tone.fill1, in: Radius.shape(Radius.chip + 1))
+                    .overlay {
+                        if index == count {
+                            Radius.shape(Radius.chip + 1).strokeBorder(Lamp.blue.opacity(0.7), lineWidth: 1.5)
+                        }
+                    }
+                }
+            }
+            .animation(Motion.quick, value: count)
+        } else if count > 0 || focused {
+            HStack(spacing: 4) {
+                ForEach(0..<min(count, 40), id: \.self) { _ in Circle().fill(Tone.text).frame(width: 6, height: 6) }
+                if focused { Capsule().fill(Lamp.blue).frame(width: 1.5, height: 15) }
+            }
+            .frame(minHeight: 20)
+        } else {
+            Text(placeholder).ink(.body, .faint)
         }
-        .buttonStyle(.plain)
-        .ferbHover(pointing: true, label: "basis") { hovering = $0 }
-        .accessibilityLabel("More about this question")
-        .accessibilityValue(text)
-        .popover(isPresented: Binding(get: { hovering || kept },
-                                      set: { if !$0 { hovering = false; kept = false } }),
-                 arrowEdge: .bottom) {
-            QuestionBasisBubble(text: text)
-        }
-        .onChange(of: model.expanded) { _, expanded in if !expanded { hovering = false; kept = false } }
-        .onDisappear { hovering = false; kept = false }
     }
 }
 
-/// What the info icon's popover holds: code's line, word for word.
-struct QuestionBasisBubble: View {
+/// A task's own question in its Markdown, in the question's strong weight (re.ask.*: `AskWords` is `.strong`).
+private struct StrongMarkdown: View, Equatable {
     let text: String
     var body: some View {
-        Text(text)
-            .ink(.note, .dim)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(width: 250, alignment: .leading)
-            .padding(.horizontal, Space.m).padding(.vertical, Space.s)
+        let made = NSMutableAttributedString(attributedString: MarkdownTextAttributes.make(text, size: Ink.strong.size))
+        made.enumerateAttribute(.font, in: NSRange(location: 0, length: made.length)) { value, range, _ in
+            guard let font = value as? NSFont else { return }
+            made.addAttribute(.font, value: NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask), range: range)
+        }
+        return NativeMessageText(made)
     }
 }
 

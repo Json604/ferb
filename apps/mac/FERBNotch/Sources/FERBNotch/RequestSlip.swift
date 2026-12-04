@@ -154,6 +154,10 @@ struct RequestSlip: View {
             list.finished || !model.slipLive(turn) && !["working", "needs_user"].contains(turn.status)
         } == true
         SlipCard(title: NotchModel.slipTitle(turn), tint: model.slipTint(mark), progress: model.slipProgress(turn)) {
+            // waiting on its question: one dim line saying what it waits for, under the head (re.ask.*, QU-G28)
+            if let waits = model.slipQuestions(turn).first?.slipLine {
+                Text(waits).ink(.note, .dim).fixedSize(horizontal: false, vertical: true).transition(.arrive)
+            }
             FirstReplyView(turn: turn, model: model)
             if let cards = turn.receiptCards {
                 ResultCardsView(cards: CardBoxes.shown(cards, hiding: hidden), turnID: turn.id, model: model)

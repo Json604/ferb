@@ -114,6 +114,10 @@ public final class MemoryReviewModel: ObservableObject {
     @Published public private(set) var problem: String?
     /// The lines the owner unticked (MEM-486): the exceptions Approve all declines. Only lines still listed count.
     @Published public private(set) var unticked: Set<String> = []
+    /// The list has come from the daemon at least once (until then its rows' shapes stand in their places).
+    @Published public private(set) var loaded = false
+    /// The last answer to the whole list, while its failure is shown: Try again sends it once more.
+    @Published public private(set) var failedAll: Bool?
     private let rpc: DaemonRPCTransport
     /// Told when the daemon's list comes back with nothing left: the review's question is closed then (MEM-460).
     public var emptied: (() -> Void)?
@@ -126,6 +130,7 @@ public final class MemoryReviewModel: ObservableObject {
     public func load() async {
         do {
             show(MemoryReview(try await rpc.call("memory.review", params: [:])))
+            loaded = true
         } catch {
             problem = ErrorWords.shown(error, otherwise: ErrorWords.noAnswer)
         }
@@ -154,17 +159,22 @@ public final class MemoryReviewModel: ObservableObject {
         let ids = review.ids
         let yes = approve ? ids.filter(isTicked) : []
         let no = approve ? ids.filter { !isTicked($0) } : ids
+        sendingApprove = approve
         sending.insert(Self.allAnswers)
         defer { sending.remove(Self.allAnswers) }
+        failedAll = nil
         do {
             show(MemoryReview(try await rpc.call("memory.review.all", params: ["approve": yes, "decline": no])))
         } catch {
             problem = ErrorWords.shown(error, otherwise: ErrorWords.noAnswer)
+            failedAll = approve
         }
     }
 
     static let allAnswers = "*"
     public var sendingAll: Bool { sending.contains(Self.allAnswers) }
+    /// Which answer to the whole list is on its way: keep the ticked ones (true) or keep none.
+    @Published public private(set) var sendingApprove = true
 
     /// The owner opened FERB (the notch by his click or shortcut, or the FERB window): the daemon's first open of the day
     /// shows what waits (MEM-485); later opens do nothing there. A failure is ignored: the next open says it again.

@@ -15,17 +15,21 @@ import FerbKit
 struct DockButtonStyle: ButtonStyle {
     var rank: ButtonRank
     var wide = false
+    /// Lit as under the pointer: the answer the owner's voice names (re.ask.voice "Heard a choice").
+    var lit = false
 
     func makeBody(configuration: Configuration) -> some View {
-        Face(rank: rank, wide: wide, pressed: configuration.isPressed) { configuration.label }
+        Face(rank: rank, wide: wide, pressed: configuration.isPressed, lit: lit) { configuration.label }
     }
 
     struct Face<Label: View>: View {
         let rank: ButtonRank
         let wide: Bool
         let pressed: Bool
+        var lit = false
         @ViewBuilder var label: Label
-        @State private var hovered = false
+        @State private var hover = false
+        private var hovered: Bool { hover || lit }
         @Environment(\.isEnabled) private var enabled
 
         var body: some View {
@@ -41,7 +45,7 @@ struct DockButtonStyle: ButtonStyle {
                 .opacity(enabled ? 1 : 0.4)
                 .sinks(pressed)
                 .animation(Motion.hover, value: hovered)
-                .ferbHover(pointing: enabled, label: "answer") { hovered = $0 && enabled }
+                .ferbHover(pointing: enabled, label: "answer") { hover = $0 && enabled }
         }
 
         private var ink: Color {
@@ -71,12 +75,34 @@ struct DockAnswerButton: View {
     var rank: ButtonRank = .regular
     var key: String?
     var sending = false
+    /// The words it becomes while it goes ("Holding", "Paying"; re.ask.*, the lab's AskButton `.working`): its own
+    /// progress in its place. Nil keeps its words with the spinner after them.
+    var progress: String? = nil
     var wide = false
+    var lit = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if sending, let progress {
+                    Text(progress).lineLimit(1).transition(.swap)
+                    Spinner(size: 10, color: rank == .primary ? Tone.ink0 : Tone.text)
+                        .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                        .transition(.swap)
+                } else {
+                    label
+                }
+            }
+            .animation(Motion.quick, value: sending)
+        }
+        .buttonStyle(DockButtonStyle(rank: rank, wide: wide, lit: lit))
+        .allowsHitTesting(!sending)
+        .accessibilityLabel(sending ? (progress ?? title) : title)
+        .accessibilityHint(key.map { "Key: " + ($0 == "↩" ? "Return" : $0) } ?? "")
+    }
+
+    @ViewBuilder private var label: some View {
                 Text(title).lineLimit(wide ? nil : 1).fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.leading)
                 if wide { Spacer(minLength: Space.s) }
@@ -87,13 +113,6 @@ struct DockAnswerButton: View {
                 } else if let key {
                     KeyHint(key, onIvory: rank == .primary).transition(.opacity)
                 }
-            }
-            .animation(Motion.quick, value: sending)
-        }
-        .buttonStyle(DockButtonStyle(rank: rank, wide: wide))
-        .allowsHitTesting(!sending)
-        .accessibilityLabel(title)
-        .accessibilityHint(key.map { "Key: " + ($0 == "↩" ? "Return" : $0) } ?? "")
     }
 }
 

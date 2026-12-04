@@ -31,6 +31,19 @@ final class QuestionDockKeysTests: XCTestCase {
         XCTAssertEqual(QuestionDock.safeIndex(routine), 1)
         XCTAssertEqual(QuestionDock.key(routine, index: 1), "esc")
         XCTAssertNil(QuestionDock.key(routine, index: 2))
+        // re.ask.checks (APP-1192): a check the daemon marks as a link, the screen or a retry takes Return; a payment or
+        // a check with no topic never does
+        for topic in ["link", "screen", "retry"] {
+            let easy = question(["capability": "ferb.confirm", "options": ["Yes", "No"], "corrects": true, "topic": topic])
+            XCTAssertEqual(QuestionDock.returnAnswer(easy), 0, topic)
+            XCTAssertEqual(QuestionDock.key(easy, index: 0), "↩", topic)
+        }
+        for topic in ["money", "sending", "terminal", "deletion", "account_security", "certificates", "outside_value", "other"] {
+            let hard = question(["capability": "ferb.confirm", "options": ["Yes", "No"], "corrects": true, "topic": topic])
+            XCTAssertNil(QuestionDock.returnAnswer(hard), topic)
+        }
+        let deleting = question(["capability": "ferb.confirm", "options": ["Yes", "No"], "topic": "link", "destructive": 0])
+        XCTAssertNil(QuestionDock.returnAnswer(deleting), "a destructive answer never takes Return")
     }
 
     // decision: APP-1161
@@ -39,9 +52,9 @@ final class QuestionDockKeysTests: XCTestCase {
         XCTAssertFalse(QuestionDock.hard(task))
         XCTAssertEqual(QuestionDock.returnAnswer(task), 0)
         XCTAssertEqual(QuestionDock.key(task, index: 0), "↩")
-        // neither of a task's own two choices is a No: Esc answers none of them (it closes, as without a question)
-        XCTAssertNil(QuestionDock.key(task, index: 1))
-        XCTAssertNil(QuestionDock.safeIndex(task))
+        // re.ask.yes-no (APP-1192): the second of a task's own two is its safe answer, Esc gives it
+        XCTAssertEqual(QuestionDock.key(task, index: 1), "esc")
+        XCTAssertEqual(QuestionDock.safeIndex(task), 1)
         let checkIn = question(["capability": "plan.ask", "options": ["Yes", "No"], "options_only": true])
         XCTAssertEqual(QuestionDock.returnAnswer(checkIn), 0)
         // FERB's own two-answer question (a check-in) declines with its second

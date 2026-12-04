@@ -10,6 +10,8 @@ import FerbKit
 /// while it shows: FERB's model never sees it, and nothing stores it.
 enum SecretCardPhase: Equatable {
     case locked
+    /// macOS is asking for Touch ID or the password: Show waits with its spinner (cards.secret).
+    case waiting
     case shown(value: String, until: Date)
     case failed(String)
 }
@@ -32,12 +34,13 @@ struct SecretCardView: View {
         CardSurface {
             if case .shown(let value, let until) = phase {
                 TimelineView(.periodic(from: Date(), by: 1)) { context in
-                    shown(value: value, left: until.timeIntervalSince(context.date))
+                    card(shown: value, left: until.timeIntervalSince(context.date))
                 }
             } else {
-                kept
+                card(shown: nil, left: 0)
             }
         }
+        .animation(Motion.move, value: phase)
         .accessibilityElement(children: .contain)
     }
 
@@ -49,81 +52,72 @@ struct SecretCardView: View {
         .foregroundStyle(Tone.textFaint)
     }
 
-    private var title: some View {
-        Text(verbatim: name)
-            .ink(.strong)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
     private var keptLine: String {
-        place.map { "For \($0) · in your Mac's Keychain" } ?? "In your Mac's Keychain"
+        place.map { "For \($0) · in your Mac’s Keychain" } ?? "In your Mac’s Keychain"
     }
 
-    /// Kept back: the name, where it is kept, Show (or why it couldn't show).
-    private var kept: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            meta
-            title
-            Text(keptLine).ink(.caption, .dim)
-            if case .failed(let why) = phase {
-                Text("Couldn't show it: \(why)")
-                    .ink(.caption, color: Lamp.amber)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Button(action: onShow) { Label("Show", systemImage: "touchid") }
-                .buttonStyle(.ferb(.regular, compact: true))
-                .accessibilityLabel("Show \(name) after Touch ID or your password")
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// Shown: the value, Copy and Hide, and the ring with the seconds left.
-    private func shown(value: String, left: TimeInterval) -> some View {
+    /// The card as cards.secret draws it: the name and where it is kept, with the ring at the top right while it
+    /// shows; then the value in a dark well with Copy and Hide, or Show (waiting for Touch ID, or Show again after a
+    /// failure said in red).
+    private func card(shown value: String?, left: TimeInterval) -> some View {
         let seconds = max(0, Int(left.rounded(.up)))
-        return HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                meta
-                title
+        return VStack(alignment: .leading, spacing: Space.s) {
+            HStack(alignment: .top, spacing: Space.m) {
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    meta
+                    Text(verbatim: name).ink(.strong).fixedSize(horizontal: false, vertical: true)
+                    Text(keptLine).ink(.caption, .faint)
+                }
+                Spacer(minLength: Space.s)
+                if value != nil {
+                    ZStack {
+                        ProgressRing(max(0, min(1, left / Self.showFor)), tint: Tone.text, line: 3)
+                        Text(verbatim: "\(seconds)")
+                            .font(.system(size: Ink.label.size, weight: .semibold)).monospacedDigit()
+                            .foregroundStyle(Tone.text)
+                            .contentTransition(.numericText(countsDown: true))
+                            .animation(Motion.quick, value: seconds)
+                    }
+                    .frame(width: 40, height: 40)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Hides in \(seconds) seconds")
+                }
+            }
+            if let value {
                 Text(verbatim: value)
                     .font(.system(size: Ink.heading.size, weight: .medium, design: .monospaced)).foregroundStyle(Tone.text)
                     .textSelection(.disabled)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, Space.s).padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.black.opacity(0.28), in: Radius.shape(Radius.inner))
                     .accessibilityLabel("\(name): \(value)")
-                HStack(spacing: 8) {
-                    Button(action: onCopy) { Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") }
-                        .buttonStyle(.ferb(.regular, compact: true))
+                    .transition(.arrive)
+                HStack(spacing: Space.s) {
+                    ActionButton("Copy", phase: copied ? .done("Copied") : .idle, rank: .regular, compact: true,
+                                 action: onCopy)
                     Button("Hide", action: onHide).buttonStyle(.ferb(.quiet, compact: true))
                 }
+            } else {
+                if case .failed(let why) = phase {
+                    Text("Couldn’t show it: \(why)").ink(.note, color: Lamp.redSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: 6) {
+                    if phase == .waiting {
+                        ActionButton("Show", phase: .working("Waiting for Touch ID"), rank: .regular, compact: true) {}
+                    } else {
+                        Button(action: onShow) {
+                            Label(phase == .locked ? "Show" : "Show again", systemImage: "touchid")
+                        }
+                        .buttonStyle(.ferb(.regular, compact: true))
+                        .accessibilityLabel("Show \(name) after Touch ID or your password")
+                    }
+                    Spacer()
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            ZStack {
-                SecretRing(fraction: max(0, min(1, left / Self.showFor)))
-                Text(verbatim: "\(seconds)")
-                    .font(.system(size: Ink.heading.size, weight: .semibold, design: .rounded)).monospacedDigit()
-                    .foregroundStyle(Tone.text)
-            }
-            .frame(width: 48, height: 48)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Hides in \(seconds) seconds")
         }
-    }
-}
-
-/// The shown value's ring: a faint track and a white line from the top, clockwise, draining to empty as the 30 s run
-/// out (the timer's ring without its orange, so it never reads as a timer). Reduce Motion: no animated drain.
-struct SecretRing: View {
-    let fraction: Double
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ZStack {
-            Circle().stroke(Tone.fill2, lineWidth: 3.5)
-            Circle()
-                .trim(from: 0, to: fraction)
-                .stroke(Tone.text.opacity(0.85), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .animation(reduceMotion ? nil : .linear(duration: 1), value: fraction)
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -145,6 +139,7 @@ struct SecretCardLive: View {
 
     private func show() {
         guard let place = card.place, let name = card.name else { return }
+        phase = .waiting
         Task { @MainActor in
             if let why = await OwnerPresence.check(reason: "show your \(name)") {
                 phase = .failed(why)
@@ -169,6 +164,11 @@ struct SecretCardLive: View {
         guard case .shown(let value, _) = phase else { return }
         SecretClipboard.copy(value)
         copied = true
+        // "Copied" with its tick for a moment, then Copy again (cards.secret)
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.6))
+            copied = false
+        }
     }
 
     private func hide() {

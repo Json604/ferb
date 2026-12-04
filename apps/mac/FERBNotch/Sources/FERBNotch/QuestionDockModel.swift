@@ -26,7 +26,10 @@ extension NotchModel {
     func refreshDock() {
         var next = dockState
         next.update(dockQuestions.map(\.id), draftEmpty: session.draft.isEmpty)
-        if next != dockState { dockState = next }
+        if next != dockState {
+            if next.current != dockState.current { dockVoiceMissed = false }
+            dockState = next
+        }
     }
 
     /// “1 of 3”, or nil for one alone.
@@ -74,6 +77,11 @@ extension NotchModel {
             && shownPaste == nil && bodyVisible
     }
 
+    /// The docked question's keys answer it now (an empty field, the panel showing it).
+    func dockKeysShown(_ question: DaemonApproval) -> Bool {
+        dockKeysLive && question.id == dockedQuestion?.id && !isSending(question)
+    }
+
     /// A key hint shows on an answer only while that key answers it.
     func dockKey(_ question: DaemonApproval, index: Int) -> String? {
         guard dockKeysLive, question.id == dockedQuestion?.id, !isSending(question) else { return nil }
@@ -83,6 +91,13 @@ extension NotchModel {
     /// Return in the composer: with an empty field, a routine question's first answer; else the draft is sent (to the
     /// docked question when it takes words, else as the owner's message).
     func composerReturn() {
+        if dockKeysLive, let question = dockedQuestion, question.capability == MemoryReview.capability {
+            // re.ask.review: Return keeps what is ticked
+            if memoryReview.loaded, !memoryReview.sendingAll, memoryReview.approveLabel != nil {
+                Task { await memoryReview.answerAll(approve: true) }
+            }
+            return
+        }
         if dockKeysLive, let question = dockedQuestion, !isSending(question),
            let index = QuestionDock.returnAnswer(question) {
             dockChoose(question, index: index)
@@ -103,6 +118,12 @@ extension NotchModel {
     /// its decline when it has no answers to choose from. True when it answered (the notch stays open).
     func dockEscape() -> Bool {
         guard dockKeysLive, let question = dockedQuestion, !isSending(question) else { return false }
+        if question.capability == MemoryReview.capability {
+            // re.ask.review: Esc keeps none
+            guard memoryReview.loaded, !memoryReview.sendingAll else { return false }
+            Task { await memoryReview.answerAll(approve: false) }
+            return true
+        }
         if let index = QuestionDock.safeIndex(question) {
             dockChoose(question, index: index)
             return true
@@ -123,8 +144,16 @@ extension NotchModel {
     /// An answer pressed on the dock: the question's own RPC, as its card always sent it (APP-726, GATE-566).
     func dockChoose(_ question: DaemonApproval, index: Int) {
         guard question.options.indices.contains(index), !isSending(question) else { return }
+        dockVoiceMissed = false
         dockPressed[question.id] = index
         chooseApproval(question, index: index)
+    }
+
+    /// "Yes, until I'm back at my Mac" on the screen question (re.ask.screen; e2 §3.6, the phone path's GATE-615).
+    func dockUntilBack(_ question: DaemonApproval) {
+        guard question.untilBack, !isSending(question) else { return }
+        dockPressed[question.id] = UntilBack.index
+        chooseApproval(question, index: 0, untilBack: true)
     }
 
     /// The typed words sent to the docked question: a check's correction (GATE-510, never a Yes) or a task's answer.
@@ -133,10 +162,126 @@ extension NotchModel {
         guard dockTakesWords, let question = dockedQuestion, !isSending(question) else { return false }
         let words = session.draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return false }
-        if question.answerBox == .correction { correctApproval(question, text: words) }
-        else { answerApproval(question, text: words) }
-        session.draft = ""
+        if question.answerBox == .correction {
+            // re.ask.instead: the band folds, his words stand as his message at once (dim until FERB has them)
+            correctApproval(question, text: words)
+            session.draft = ""
+        } else {
+            // re.ask.typed: his words stay in the field, the send key its spinner, until FERB has them
+            answerApproval(question, text: words)
+        }
         pasteProvenance = PasteProvenance()
         return true
     }
+}
+
+/// An answer that didn't reach FERB (re.ask.*, "Didn't reach FERB"): the band says so in the answer's own words, where
+/// it was pressed, with Try again when pressing again can send it (never a hidden value: it isn't kept).
+struct DockProblem: Equatable {
+    enum Retry: Equatable { case choose(Int), decline, typed(String), correct(String) }
+    let words: String
+    let retry: Retry?
+}
+
+/// The owner's words for a question, as his message quoting it (re.ask.typed "Answered", re.ask.instead "Sending",
+/// re.ask.code "Entered": a hidden value only as dots, never its length). Live state, never history.
+struct DockAnswered: Identifiable, Equatable {
+    let id: String
+    let words: String
+    let quote: String
+    var sending: Bool
+    /// The chat's last entry when it was given: it stands right after that one.
+    let afterEntry: UUID?
+    /// The device that answered, when not this Mac ("From your iPhone", re.ask.screen).
+    var from: String? = nil
+
+    static let secretDots = "••••••"
+}
+
+/// A question that went without an answer (re.ask.yes-no "No longer needed"): grey, dimmed, with why, then gone.
+struct DockLetGo: Equatable {
+    let question: DaemonApproval
+    let why: String?
+}
+
+@MainActor
+extension NotchModel {
+    /// The answer's own words for the band's problem line.
+    func dockProblemWords(_ q: DaemonApproval, _ retry: DockProblem.Retry) -> String {
+        switch retry {
+        case .choose(let index):
+            let label = q.options.indices.contains(index) ? q.optionLabel(index) : "Your answer"
+            return "“\(label)” didn’t reach FERB, so nothing was done yet."
+        case .decline:
+            let label = q.cardLines(context: nil).first { $0.role == .decline }?.text ?? "Your answer"
+            return "“\(label)” didn’t reach FERB, so nothing was done yet."
+        case .typed: return "Your answer didn’t reach FERB. It’s still below; send it again."
+        case .correct: return "Your words didn’t reach FERB. They’re still below; send them again."
+        }
+    }
+
+    /// Try again on the band's problem: the same answer, pressed again by the owner.
+    func retryDock(_ q: DaemonApproval) {
+        guard let problem = dockProblems[q.id], let retry = problem.retry, !isSending(q) else { return }
+        dockProblems[q.id] = nil
+        switch retry {
+        case .choose(let index): dockChoose(q, index: index)
+        case .decline:
+            dockPressed[q.id] = -1
+            declineApproval(q)
+        case .typed(let words): answerApproval(q, text: words)
+        case .correct(let words):
+            if session.draft.trimmingCharacters(in: .whitespacesAndNewlines) == words { session.draft = "" }
+            correctApproval(q, text: words)
+        }
+    }
+
+    /// The answered words stand as the owner's message after the chat's last entry.
+    func noteDockAnswer(_ q: DaemonApproval, words: String, sending: Bool) {
+        dockAnswers.removeAll { $0.id == q.id }
+        dockAnswers.append(DockAnswered(id: q.id, words: words, quote: q.visibleReason, sending: sending,
+                                        afterEntry: visibleEntries.last?.id))
+    }
+
+    /// FERB has the words: the message stops being dim.
+    func dockAnswerArrived(_ id: String) {
+        guard let index = dockAnswers.firstIndex(where: { $0.id == id }) else { return }
+        dockAnswers[index].sending = false
+    }
+
+    /// The question stopped being needed (`approval.resolved` "superseded"): its band stays a moment, grey, with why
+    /// (re.ask.yes-no), then folds by itself.
+    func letDockGo(_ q: DaemonApproval, why: String?) {
+        guard q.id == dockedQuestion?.id else { return }
+        dockLetGo = DockLetGo(question: q, why: why)
+        let id = q.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.letGoSeconds) { [weak self] in
+            if self?.dockLetGo?.question.id == id { self?.dockLetGo = nil }
+        }
+    }
+
+    static let letGoSeconds: TimeInterval = 4
+}
+
+@MainActor
+extension NotchModel {
+    /// The docked question is answered only with its buttons (a check-in, a closed tab, "Resume?": the daemon refuses
+    /// words, ORCH-536): the composer's field goes while it is on the composer (re.ask.checks "Keep going?").
+    var dockHidesField: Bool {
+        guard let question = dockedQuestion, dockState.mode == .open else { return false }
+        return question.optionsOnly && session.draft.isEmpty && session.attachments.isEmpty && heldPastes.isEmpty
+    }
+
+    /// The docked question's typed answer is on its way: the field keeps the words, the send key spins.
+    var dockSendingWords: Bool {
+        guard let question = dockedQuestion, isSending(question), !session.draft.isEmpty else { return false }
+        return QuestionDock.takesWords(question)
+    }
+}
+
+/// The screen question's third answer, as the lab words it (re.ask.screen); not one of the daemon's options.
+enum UntilBack {
+    static let index = -1
+    static let label = "Yes, until I’m back at my Mac"
+    static let note = "Until you’re back, FERB uses the screen without asking. Payments, deleting, new recipients and the like still ask."
 }

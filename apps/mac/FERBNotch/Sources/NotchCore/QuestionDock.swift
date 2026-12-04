@@ -25,21 +25,28 @@ public enum QuestionDock {
     /// buttons only), FERB's own question that takes no words, the memory review. Never a gateway check, a hidden
     /// input or an offer of another service.
     public static func routine(_ q: DaemonApproval) -> Bool {
-        guard !q.isSecret, !isGatewayCheck(q), q.runtimeSwitch == nil, !q.corrects else { return false }
+        guard !q.isSecret, q.runtimeSwitch == nil else { return false }
+        // re.ask.checks (FerbKit/Questions.swift `hardToUndo`): a gateway check the daemon marks as opening a link,
+        // using the screen, a retry or a check-in takes Return; every other check, or one with no topic, never does
+        if let topic = q.topic, routineTopics.contains(topic), q.hard != true, q.destructiveIndex == nil { return true }
+        guard !isGatewayCheck(q), !q.corrects else { return false }
         return true
     }
+
+    /// The topics of a gateway check that Return may answer (QU-G9): never money, sending, a terminal, deleting,
+    /// account security, certificates or a value found in outside content.
+    public static let routineTopics: Set<String> = ["link", "screen", "retry", "check_in"]
 
     /// Hard to undo, as the keys treat it: everything that isn't routine.
     public static func hard(_ q: DaemonApproval) -> Bool { !routine(q) }
 
-    /// The safe answer's index: a gateway check's own No, or the second of FERB's own two (its decline); nil for none.
-    /// A task's own choices have none: neither of two places, sizes or dates is a No, so Esc answers none of them and
-    /// does what it does without a question (only a typed question's Skip declines, `escapeDeclines`).
+    /// The safe answer's index: a gateway check's own No, or the second of any two (a task's own two too, re.ask.yes-no:
+    /// "Find another place esc"); nil for three or more (only a typed question's Skip declines, `escapeDeclines`).
     public static func safeIndex(_ q: DaemonApproval) -> Int? {
         guard !q.isSecret else { return nil }
         if isGatewayCheck(q), let no = q.options.firstIndex(of: gatewayNo) { return no }
-        if q.fromTask { return nil }
-        return q.options.count == 2 ? 1 : nil
+        // re.ask.yes-no: of any two answers the second is the safe one, a task's own too ("Find another place esc")
+        return answers(q) == 2 ? 1 : nil
     }
 
     /// The key written quietly inside answer `index`'s button, or nil for none: esc on the safe answer; on a routine
@@ -48,9 +55,12 @@ public enum QuestionDock {
         guard q.options.indices.contains(index), !q.isSecret else { return nil }
         if index == safeIndex(q) { return "esc" }
         if hard(q) { return nil }
-        if q.options.count >= 3 { return "\(index + 1)" }
+        if answers(q) >= 3 { return "\(index + 1)" }
         return index == 0 ? "↩" : nil
     }
+
+    /// The answers the keys count.
+    static func answers(_ q: DaemonApproval) -> Int { q.options.count }
 
     /// Esc declines a question with no answers to choose from: a typed question's Skip, a hidden input's own decline
     /// (“Don't fill in”). Never a Yes.
@@ -58,14 +68,34 @@ public enum QuestionDock {
 
     /// The answer Return gives with an empty field, or nil (a hard question: Return does nothing).
     public static func returnAnswer(_ q: DaemonApproval) -> Int? {
-        guard routine(q), !q.options.isEmpty, q.options.count <= 2 else { return nil }
+        guard routine(q), !q.options.isEmpty, answers(q) <= 2 else { return nil }
         return 0
     }
 
     /// The answer a digit key picks with an empty field, or nil: only on a routine question of three or more answers.
     public static func digitAnswer(_ q: DaemonApproval, digit: Int) -> Int? {
-        guard routine(q), q.options.count >= 3, digit >= 1, digit <= q.options.count else { return nil }
+        guard routine(q), answers(q) >= 3, digit >= 1, digit <= q.options.count else { return nil }
         return digit - 1
+    }
+
+    /// The answer heard words name (re.ask.voice), or nil: only on a routine question, and only when what was said is
+    /// one answer's own words, alone or at the end ("Yes, hold it" names "Hold it"), and names no other (GATE-512). A
+    /// question that can't be undone is never answered by voice.
+    public static func voiceAnswer(_ q: DaemonApproval, heard: String) -> Int? {
+        guard routine(q), !q.options.isEmpty else { return nil }
+        let said = spoken(heard)
+        guard !said.isEmpty else { return nil }
+        let named = q.options.indices.filter { index in
+            let label = spoken(q.optionLabel(index))
+            return !label.isEmpty && (said == label || said.hasSuffix(" " + label))
+        }
+        return named.count == 1 ? named[0] : nil
+    }
+
+    /// Words as said: lower case, letters, digits and single spaces only.
+    static func spoken(_ text: String) -> String {
+        let kept = text.lowercased().unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? Character($0) : " " }
+        return String(kept).split(separator: " ").joined(separator: " ")
     }
 
     /// What the composer's typed words do while `q` is on it: go to the question (a correction of a gateway check's
@@ -78,6 +108,7 @@ public enum QuestionDock {
     /// The hint the composer's field shows under the question.
     public static func hint(_ q: DaemonApproval) -> String? {
         guard takesWords(q) else { return nil }
+        if q.answerBox == .answer, let hint = q.hint { return hint }       // re.ask.typed: what a good answer looks like
         return q.answerBox == .correction ? "Or tell FERB what to do instead…" : "Or type your answer…"
     }
 }
