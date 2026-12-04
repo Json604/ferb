@@ -4883,3 +4883,13 @@ date = 2026-12-05
 status = "active"
 rule = "For APP-1192 (AC-G9, IC-G10), ORCH-825. ResultCard.undo {id, state} names a card's Undo (none: no verb). Mobile.undos(ids) is results.undos (plain), the state now per id; undo(id) and put_back(id) are results.undo and results.put_back, signed, answering UndoState {id, state, words, why}. The apps' Undo moves off cancel_reminder, cancel_schedule and retract_memory, which stay (retract_memory is the Memory page's Forget)."
 paths = ["engine/crates/ferb-mobile/src/fold/model.rs", "engine/crates/ferb-mobile/src/request.rs", "engine/crates/ferb-mobile/src/remote.rs", "engine/crates/ferb-mobile-ffi/src/records.rs", "engine/crates/ferb-mobile-ffi/src/mobile.rs"]
+
+[PHN-891]
+title = "A phone's Undo of a reminder or timer needs no signature; memory, schedule and files keep it"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For PHN-112, PHN-132; refines DMN-627. results.undo and results.put_back stay sensitive rows, and a row may name plain_ids: beginnings of the id parameter with which the call is plain (classes::called, the one reader; the daemon's phone gate uses it). Both rows name u-timer-, a reminder's or a timer's undo: it needs what reminders.cancel needs (the unlock window, no signature). A schedule's, a memory's, moved files', a made file's, an unknown or missing id: the signature. No other row is lowered. classes.json carries plain_ids on those two rows; the audit uses the call's class."
+why = "DMN-627 classed the method, so a phone asked for Face ID to undo a reminder, which reminders.cancel never needed: a visible step with no attack it stops (found by the lead from the phones)."
+paths = ["engine/crates/ferb-rpc/src/classes.rs", "engine/crates/ferb-daemon/src/phone/gate.rs", "engine/fixtures/phone/classes.json"]
+evidence = "ferb-rpc tests/phone_classes.rs an_undo_is_classed_by_what_it_takes_back; ferb-daemon tests/phone.rs an_undo_from_a_phone_needs_what_its_kind_needs."

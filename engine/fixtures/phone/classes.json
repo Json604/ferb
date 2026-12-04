@@ -1420,7 +1420,10 @@
       "on_mac_screen": false,
       "refused_params": [],
       "owner_to_confirm": false,
-      "why": "puts back what an Undo took back"
+      "why": "puts back what an Undo took back",
+      "plain_ids": [
+        "u-timer-"
+      ]
     },
     "results.undo": {
       "class": "sensitive",
@@ -1429,7 +1432,10 @@
       "on_mac_screen": false,
       "refused_params": [],
       "owner_to_confirm": false,
-      "why": "takes back what a result did"
+      "why": "takes back what a result did",
+      "plain_ids": [
+        "u-timer-"
+      ]
     },
     "results.undos": {
       "class": "plain",

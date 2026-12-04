@@ -87,7 +87,14 @@ pub struct PhoneMethod {
     pub owner_to_confirm: bool,
     /// Why this class (for `never`, the reason the phone is told).
     pub why: &'static str,
+    /// PHN-891: beginnings of the `id` parameter with which this call needs only what a plain call does (the unlock
+    /// window, no signature). Empty for every row but a result's Undo and Put it back, where a reminder's or a timer's
+    /// id needs what `reminders.cancel` needs. Structure only: the id's kind, never what it names.
+    pub plain_ids: &'static [&'static str],
 }
+
+/// PHN-891: how the id of a reminder's or a timer's undo begins (ferb-orchestrator `undo.rs` makes the ids).
+pub const UNDO_OF_A_TIMER: &[&str] = &["u-timer-"];
 
 const fn row(name: &'static str, class: Class, why: &'static str) -> PhoneMethod {
     PhoneMethod {
@@ -99,6 +106,7 @@ const fn row(name: &'static str, class: Class, why: &'static str) -> PhoneMethod
         refused_params: &[],
         owner_to_confirm: false,
         why,
+        plain_ids: &[],
     }
 }
 const fn plain(name: &'static str, why: &'static str) -> PhoneMethod {
@@ -129,6 +137,9 @@ impl PhoneMethod {
             on_mac_screen: true,
             ..self
         }
+    }
+    const fn plain_for(self, plain_ids: &'static [&'static str]) -> Self {
+        PhoneMethod { plain_ids, ..self }
     }
     const fn refuse(self, refused_params: &'static [&'static str]) -> Self {
         PhoneMethod {
@@ -382,8 +393,9 @@ pub const PHONE_METHODS: &[PhoneMethod] = &[
     sensitive("recovery.restore", "overwrites the owner's files"),
     // DMN-627: a result's Undo (it cancels a reminder or schedule, retracts a memory, moves the owner's files)
     plain("results.undos", "where each result's Undo stands"),
-    sensitive("results.undo", "takes back what a result did"),
-    sensitive("results.put_back", "puts back what an Undo took back"),
+    // PHN-891: a reminder's or a timer's needs what `reminders.cancel` does; memory, a schedule and files stay signed
+    sensitive("results.undo", "takes back what a result did").plain_for(UNDO_OF_A_TIMER),
+    sensitive("results.put_back", "puts back what an Undo took back").plain_for(UNDO_OF_A_TIMER),
     // ---- the stored-data viewer and the owner's delete (STORE-422..425; PHN-402: viewing unlocked, deleting with
     //      the fingerprint)
     private("data.tables", "the stored data (PHN-402)"),
@@ -595,6 +607,25 @@ pub fn class(name: &str) -> Class {
     phone_method(name).map_or(Class::Never, |row| row.class)
 }
 
+/// decision: PHN-891 — the class of this exact call from a phone: its method's, except that a call whose row names
+/// plain ids ([`PhoneMethod::plain_ids`]) is plain when its `id` begins with one of them and names something after
+/// it. Read from the id's kind alone; any other id, or none, keeps the row's class.
+pub fn called(name: &str, params: &serde_json::Map<String, serde_json::Value>) -> Class {
+    let Some(row) = phone_method(name) else {
+        return Class::Never;
+    };
+    let id = params.get("id").and_then(serde_json::Value::as_str);
+    let plain = |id: &str| {
+        row.plain_ids
+            .iter()
+            .any(|p| id.len() > p.len() && id.starts_with(p))
+    };
+    match id {
+        Some(id) if row.class == Class::Sensitive && plain(id) => Class::Plain,
+        _ => row.class,
+    }
+}
+
 /// What a connection whose unlock the Mac has not verified may do with it (PHN-125); `Refused` for a method with no
 /// row.
 pub fn locked(name: &str) -> Locked {
@@ -612,18 +643,20 @@ pub fn as_json() -> serde_json::Value {
     let methods: serde_json::Map<String, serde_json::Value> = rows
         .into_iter()
         .map(|row| {
-            (
-                row.name.to_owned(),
-                serde_json::json!({
-                    "class": row.class.as_str(),
-                    "locked": row.locked.as_str(),
-                    "stream": row.stream,
-                    "on_mac_screen": row.on_mac_screen,
-                    "refused_params": row.refused_params,
-                    "owner_to_confirm": row.owner_to_confirm,
-                    "why": row.why,
-                }),
-            )
+            let mut data = serde_json::json!({
+                "class": row.class.as_str(),
+                "locked": row.locked.as_str(),
+                "stream": row.stream,
+                "on_mac_screen": row.on_mac_screen,
+                "refused_params": row.refused_params,
+                "owner_to_confirm": row.owner_to_confirm,
+                "why": row.why,
+            });
+            // PHN-891: only on the rows that have any, so every other row's bytes stay as they were
+            if !row.plain_ids.is_empty() {
+                data["plain_ids"] = serde_json::json!(row.plain_ids);
+            }
+            (row.name.to_owned(), data)
         })
         .collect();
     let counts: serde_json::Map<String, serde_json::Value> = Class::ALL
