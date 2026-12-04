@@ -6,8 +6,8 @@ final class TurnOffPlanTests: XCTestCase {
     // decision: APP-1110, APP-1111
     func testItAsksOnlyWhileATaskRuns() {
         XCTAssertNil(TurnOffPlan.question(running: 0), "nothing runs: FERB turns off at once")
-        XCTAssertEqual(TurnOffPlan.question(running: 1), "A task is running. Stop it and turn FERB off?")
-        XCTAssertEqual(TurnOffPlan.question(running: 3), "3 tasks are running. Stop them and turn FERB off?")
+        XCTAssertEqual(TurnOffPlan.question(running: 1), "Stop 1 task and turn FERB off?")
+        XCTAssertEqual(TurnOffPlan.question(running: 3), "Stop 3 tasks and turn FERB off?")
     }
 
     // decision: APP-1110, APP-1111, DMN-619

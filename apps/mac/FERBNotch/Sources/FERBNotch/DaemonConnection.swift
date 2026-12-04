@@ -710,6 +710,8 @@ extension NotchModel {
         switch event["topic"] as? String {
         case "runtimes.changed":                         // APP-882: Settings → AI follows a change made anywhere
             NotificationCenter.default.post(name: .ferbRuntimesChanged, object: nil)
+        case "runtimes.check.progress":                  // ST-G27 (contract e2): the test's running count
+            NotificationCenter.default.post(name: .ferbCheckProgress, object: nil, userInfo: data)
         // T-1205: Settings → Phone, and the notch for a pairing; GATE-615: "until I'm back at my Mac" started or ended
         case "phone.pair_requested", "phone.unused", "phone.removed", "screen.until_back":
             receivePhoneEvent(topic: event["topic"] as? String ?? "", data: data)
@@ -765,7 +767,10 @@ extension NotchModel {
             var result = data
             if let taskID, let name = runningTasks.removeValue(forKey: taskID), result["goal"] == nil,
                result["name"] == nil { result["name"] = name }
-            if let taskID { taskActivities.removeValue(forKey: taskID); pausedTasks.remove(taskID); liveSites.removeValue(forKey: taskID) }
+            if let taskID {
+                taskActivities.removeValue(forKey: taskID); pausedTasks.remove(taskID)
+                liveSites.removeValue(forKey: taskID); liveSiteTitles.removeValue(forKey: taskID)
+            }
             if result["at"] == nil { result["at"] = event["at"] }
             receiveOutcome(result)
             if let taskID { cursor?.end(taskID: taskID) }
@@ -810,6 +815,9 @@ extension NotchModel {
             if let taskID, let site = (data["host"] as? String)?.trimmingCharacters(in: .whitespaces),
                VisitedSites.link(site) != nil, !(liveSites[taskID] ?? []).contains(site) {
                 liveSites[taskID, default: []].append(site)
+                if let title = (data["title"] as? String)?.trimmingCharacters(in: .whitespaces), !title.isEmpty {
+                    liveSiteTitles[taskID, default: [:]][site] = title
+                }
             }
         case "task.part":
             receivePart(data)
@@ -1361,6 +1369,8 @@ extension NotchModel {
 extension Notification.Name {
     /// The daemon's `runtimes.changed`: a role's connection, model or effort, or a runtime's refusal, changed (APP-882).
     static let ferbRuntimesChanged = Notification.Name("FERBRuntimesChanged")
+    /// The daemon's `runtimes.check.progress` (`runtime`, `done`, `total`): calls of the test finished so far.
+    static let ferbCheckProgress = Notification.Name("FERBCheckProgress")
     /// A timer or reminder changed or fired, or a task ended: Week ahead reads again (APP-884).
     static let ferbSchedulesChanged = Notification.Name("FERBSchedulesChanged")
 }

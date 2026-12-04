@@ -13,7 +13,9 @@ import FerbKit
 enum PermissionLines {
     static let restartNeeded = "On in macOS; FERB needs a restart to use it."
     static let switchOn = "Switch FERB on in System Settings; this row notices by itself"
-    static let banner = "Click Allow on FERB’s banner at the top right of your screen (under Options if it shows no Allow)"
+    static let banner = "Click Allow on FERB’s banner at the top right (under Options)"
+    static let restarting = "Restarting FERB…"
+    static let restartFailed = "FERB couldn’t restart its background part. Try again."
     static let restartsAfterTasks = "FERB restarts its background service for this when no task is running."
 
     /// "Screen Recording is off", "Location isn't allowed yet".
@@ -33,6 +35,34 @@ enum PermissionLines {
         case .checking: return "Checking with macOS"
         case .restarting: return "Restarting FERB"
         case .startingService: return "Starting FERB’s background service"
+        }
+    }
+
+    /// A permission's reason as Settings shows it, on one line: FERB's own (PermissionCopy), Paste's and Microphone's
+    /// shortened as the lab writes them (re.window.permissions).
+    static func reason(_ id: String) -> String {
+        switch id {
+        case "clipboard": return "FERB keeps what you copy on this Mac for 7 days."
+        case "microphone": return "Your voice, and an app FERB listens to, into text on this Mac."
+        default: return PermissionCopy.reason(id)
+        }
+    }
+
+    /// What FERB can't do while a permission is off, for In place: the row's title when it is the one thing wrong
+    /// ("FERB can’t see your screen"), the title among several ("Let FERB see your screen"), and the end of its line
+    /// ("Screen Recording is off, so FERB can’t look at pages for you").
+    static func consequence(_ id: String) -> (cant: String, let: String, so: String) {
+        switch id {
+        case "accessibility": return ("FERB can’t click or type for you", "Let FERB click and type", "FERB can’t use apps for you")
+        case "screen_recording": return ("FERB can’t see your screen", "Let FERB see your screen", "FERB can’t look at pages for you")
+        case "full_disk_access": return ("FERB can’t reach your files", "Let FERB reach your files", "FERB can’t read or tidy your files")
+        case "input_monitoring": return ("FERB can’t tell when you’re typing", "Let FERB notice your typing",
+                                         "FERB can’t stay out of your way")
+        case "clipboard": return ("FERB can’t use what you copy", "Let FERB use what you copy", "FERB can’t paste what you copied")
+        case "notifications": return ("FERB can’t tell you things", "Let FERB tell you things", "FERB can’t tell you when it needs you")
+        case "microphone": return ("FERB can’t hear you", "Let FERB hear you", "you can’t speak to FERB")
+        case "location": return ("FERB doesn’t know your city", "Let FERB know your city", "FERB doesn’t know your city")
+        default: return (PermissionCopy.label(id) + " is off", "Allow " + PermissionCopy.label(id), PermissionCopy.reason(id))
         }
     }
 
@@ -63,7 +93,7 @@ struct PermissionsTab: View {
         if setup.permissions == nil && !setup.daemonSilent {
             ListCard {
                 ListRow("Asking macOS what FERB is allowed to do",
-                        note: .working("Four of these are checked by FERB’s background service"))
+                        note: .working("Four of these are read by FERB’s background part"))
             }
             SettingsLoadingCard(names: ["Screen Recording", "Location", "Notifications"])
             SettingsLoadingCard(names: ["Allowed"])
@@ -83,15 +113,11 @@ struct PermissionsTab: View {
         if open.isEmpty && others.isEmpty && !silent {
             ListCard { ListRow("FERB has every permission it needs", "Take any back in System Settings › Privacy & Security") }
         }
-        if !open.isEmpty {
+        let card = cardRows(open)
+        if !card.isEmpty {
             ListCard(tint: silent ? .none : .asks) {
-                if !SetupModel.quickPermissionOrder(setup.setupRows).isEmpty { quickRow(first: true, silent: silent) }
-                ForEach(open) { row in permissionRow(row, silent: silent) }
-                if setup.offersRestart && !open.contains(where: \.restartNeeded) && !setup.restarting {
-                    ListRow("Switched it on?", note: .plain("Restart FERB to check")) {
-                        Button("Restart FERB") { restart() }.buttonStyle(.ferb(.regular, compact: true)).disabled(silent)
-                    }
-                }
+                if setup.allowingAll || !SetupModel.quickPermissionOrder(setup.setupRows).isEmpty { quickRow(first: true, silent: silent) }
+                ForEach(card) { row in permissionRow(row, silent: silent) }
             }
             .opacity(silent ? 0.45 : 1)
         }
@@ -101,9 +127,8 @@ struct PermissionsTab: View {
                     if row.blocked.isEmpty {
                         RowValue(PermissionCopy.status(row.status))
                     } else {
-                        // MAC-24 (APP-1165): held until FERB's sandbox and proxy work; restarting FERB starts them
-                        // again, where a dead Allow did nothing (PHN-655)
-                        Button("Restart FERB") { restart() }.buttonStyle(.ferb(.regular, compact: true)).disabled(silent)
+                        // held until FERB's sandbox and proxy work: the reason on the line, Allow dimmed (APP-1192)
+                        Button("Allow") {}.buttonStyle(.ferb(.regular, compact: true)).disabled(true)
                     }
                 }
             }
@@ -119,11 +144,27 @@ struct PermissionsTab: View {
         .opacity(silent ? 0.45 : 1)
     }
 
+    /// The amber card's rows: every one still missing, and while the quick ones are being set up, each of them in
+    /// its place to the end of the run (one allowed meanwhile says "On" there).
+    private func cardRows(_ open: [PermissionRow]) -> [PermissionRow] {
+        guard setup.allowingAll, !setup.quickSequence.isEmpty else { return open }
+        let order = SetupModel.allowAllSequence
+        let kept = setup.setupRows.filter { row in setup.quickSequence.contains(row.id) && !open.contains { $0.id == row.id } }
+        return (open + kept).sorted { (order.firstIndex(of: $0.id) ?? 99) < (order.firstIndex(of: $1.id) ?? 99) }
+    }
+
+    /// The quick one after the one macOS is asking about now, while they are set up together.
+    private var nextQuick: String? {
+        guard setup.allowingAll, let asking = setup.quickAsking, let at = setup.quickSequence.firstIndex(of: asking),
+              at + 1 < setup.quickSequence.count else { return nil }
+        return setup.quickSequence[at + 1]
+    }
+
     // MARK: The quick ones, together (APP-613)
 
     private func quickRow(first: Bool, silent: Bool) -> some View {
         let quick = SetupModel.quickPermissionOrder(setup.setupRows).map(PermissionCopy.label)
-        return ListRow("Set up quick permissions", note: setup.allowingAll ? .working("Follow the permission prompts")
+        return ListRow("Set up quick permissions", note: setup.allowingAll ? .working("Follow the permission prompts…")
                        : .plain(joinedWords(quick) + ": macOS asks about each in turn")) {
             Button("Set Up") { Task { await setup.allowQuickPermissions() } }
                 .buttonStyle(.ferb(first && !setup.allowingAll && !silent ? .primary : .regular, compact: true))
@@ -135,15 +176,21 @@ struct PermissionsTab: View {
 
     private func permissionRow(_ row: PermissionRow, silent: Bool) -> some View {
         ListRow(PermissionCopy.label(row.id), note: note(row)) { control(row, silent: silent) }
-            .help(PermissionCopy.reason(row.id) + (row.id == "full_disk_access" ? "\n" + (setup.permissions?.grantTarget ?? "") : ""))
+            .help(PermissionLines.reason(row.id) + (row.id == "full_disk_access" ? "\n" + (setup.permissions?.grantTarget ?? "") : ""))
     }
 
     private func note(_ row: PermissionRow) -> RowNote {
+        if setup.allowingAll && setup.quickSequence.contains(row.id) {
+            if row.status == .granted { return .done("On") }
+            if row.id == "notifications" && setup.notificationHint { return .asks(PermissionLines.banner) }
+            if setup.quickAsking == row.id { return .working("Answer macOS’s question about \(PermissionCopy.label(row.id))") }
+            if nextQuick == row.id { return .plain(PermissionLines.reason(row.id)) }
+        }
         if row.id == "notifications" && setup.notificationHint { return .asks(PermissionLines.banner) }
         if let wait = setup.grantWait, wait.id == row.id { return .working(PermissionLines.waiting(wait.step, row)) }
-        if setup.restarting && (row.restartNeeded || setup.askedRestart.contains(row.id)) { return .working("Restarting FERB") }
+        if setup.restarting && (row.restartNeeded || setup.askedRestart.contains(row.id)) { return .working(PermissionLines.restarting) }
         if restartFailed && (row.restartNeeded || setup.askedRestart.contains(row.id)) {
-            return .failed(setup.message ?? "FERB’s background service couldn’t be restarted.")
+            return .failed(PermissionLines.restartFailed)
         }
         if row.restartNeeded { return .asks(PermissionLines.restartNeeded) }
         if setup.restartAfterTasks.contains(row.id) { return .plain(PermissionLines.restartsAfterTasks) }     // APP-921
@@ -151,11 +198,16 @@ struct PermissionsTab: View {
             if row.id == "full_disk_access" { return .working("Drag FERB from the Finder window into the list") }
             if row.process == "daemon" { return .working(PermissionLines.switchOn) }
         }
-        return .plain(PermissionCopy.status(row.status) + ". " + PermissionCopy.reason(row.id))
+        return .plain(PermissionCopy.status(row.status) + ". " + PermissionLines.reason(row.id))
     }
 
     @ViewBuilder private func control(_ row: PermissionRow, silent: Bool) -> some View {
-        if setup.restarting && (row.restartNeeded || setup.askedRestart.contains(row.id)) {
+        if setup.allowingAll && setup.quickSequence.contains(row.id)
+            && (row.status == .granted || setup.quickAsking == row.id || (row.id == "notifications" && setup.notificationHint)) {
+            EmptyView()
+        } else if nextQuick == row.id {
+            RowValue("Next", color: Tone.textFaint)
+        } else if setup.restarting && (row.restartNeeded || setup.askedRestart.contains(row.id)) {
             EmptyView()
         } else if restartFailed && (row.restartNeeded || setup.askedRestart.contains(row.id)) {
             ActionButton("Try Again", compact: true) { restart() }
@@ -173,8 +225,8 @@ struct PermissionsTab: View {
 
     private func otherNote(_ row: PermissionRow) -> RowNote {
         if !row.blocked.isEmpty { return .plain(row.blocked) }
-        if row.status == .targetNotRunning { return .plain("FERB’s background service isn’t running, so this can’t be checked") }
-        return .plain(PermissionCopy.reason(row.id))
+        if row.status == .targetNotRunning { return .plain("FERB’s background part isn’t running, so it can’t be read") }
+        return .plain(PermissionLines.reason(row.id))
     }
 
     private func restart() {
@@ -201,7 +253,7 @@ struct AllowedPermissionsPage: View {
     }
 
     private func line(_ row: PermissionRow) -> some View {
-        ListRow(PermissionCopy.label(row.id), note: .plain(PermissionCopy.reason(row.id))) {
+        ListRow(PermissionCopy.label(row.id), note: .plain(PermissionLines.reason(row.id))) {
             RowValue(PermissionCopy.status(row.status))
         }
         .help(PermissionCopy.reason(row.id))

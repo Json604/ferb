@@ -61,15 +61,14 @@ import kotlin.math.sin
  * left. [bubble] goes on the bubble itself, before its background (the reply swipe, kb APP-1146).
  */
 @Composable
-fun OwnerBubble(text: String, modifier: Modifier = Modifier, bubble: Modifier = Modifier) {
+fun OwnerBubble(text: String, modifier: Modifier = Modifier, bubble: Modifier = Modifier, quote: (@Composable () -> Unit)? = null) {
     Box(modifier.fillMaxWidth().padding(start = Phone.bubbleFreeOwner), contentAlignment = Alignment.CenterEnd) {
-        PhoneText(
-            text, com.ferb.design.PhoneInk.BODY, Ink.black, lineSpacing = 2f,
-            modifier = bubble
-                .background(Ink.white, OwnerBubbleShape)
-                .padding(horizontal = 16.dp, vertical = 11.dp)
-                .semantics { contentDescription = "You: $text" },
-        )
+        // what it quotes sits inside it, above his words (Kit+PhoneChat.swift OwnerMessage)
+        Column(bubble.background(Ink.white, OwnerBubbleShape).padding(horizontal = 16.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            quote?.invoke()
+            PhoneText(text, com.ferb.design.PhoneInk.BODY, Ink.black, lineSpacing = 2f, modifier = Modifier.semantics { contentDescription = "You: $text" })
+        }
     }
 }
 
@@ -282,7 +281,9 @@ fun PhoneComposer(
             if (quote != null) Box(Modifier.padding(horizontal = 12.dp).padding(bottom = if (attachments != null) 10.dp else 0.dp)) { quote() }
             if (attachments != null) Box(Modifier.padding(horizontal = 12.dp)) { attachments() }
             ComposerRow(Modifier, placeholder, typed, onValueChange, onSend, onAttach, onMic, onMicDown, onMicUp, listening, listeningText, micLabel, mic, micLevel, focus,
-                canSend, onStop, stopLabel, voice = voice, shape = androidx.compose.ui.graphics.RectangleShape)
+                canSend, onStop, stopLabel, voice = voice, shape = androidx.compose.ui.graphics.RectangleShape,
+                // with things in it one button: the arrow (PhoneGivenComposer: no microphone while things are in)
+                micShown = attachments == null)
         }
     } else {
         ComposerRow(if (surface) modifier.background(ferb, CircleShape) else modifier.padding(start = 10.dp), placeholder, typed, onValueChange, onSend,
@@ -314,6 +315,7 @@ private fun ComposerRow(
     attach: Boolean = true,
     voice: com.ferb.design.voice.VoiceSignal? = null,
     shape: androidx.compose.ui.graphics.Shape = CircleShape,
+    micShown: Boolean = true,
 ) {
     val silk = mic == MicState.LISTENING && voice != null
     Box(modifier.fillMaxWidth().then(if (silk) Modifier.clip(shape) else Modifier)) {
@@ -341,6 +343,8 @@ private fun ComposerRow(
                     visualTransformation = if (mic == MicState.LISTENING) HeardWords else androidx.compose.ui.text.input.VisualTransformation.None,
                 )
                 if (typed.isNullOrEmpty()) PhoneText(if (listening) listeningText else placeholder, com.ferb.design.PhoneInk.BODY, Ink.onDark, maxLines = 1)
+                // the last words on their way: the spinner after them (Kit+PhoneChat.swift ChatComposer .finishing)
+                if (mic == MicState.FINISHING) Spinner(12.dp, Ink.onDark, Modifier.align(Alignment.CenterEnd))
             } else if (!typed.isNullOrEmpty()) {
                 // The lab shows the end of what was typed, with a caret.
                 PhoneText("$typed|", com.ferb.design.PhoneInk.BODY, Ink.white, maxLines = 1, overflow = TextOverflow.Clip)
@@ -348,7 +352,8 @@ private fun ComposerRow(
                 PhoneText(placeholder, com.ferb.design.PhoneInk.BODY, Ink.onDark, maxLines = 1)
             }
         }
-        if (onMicDown == null) {
+        if (!micShown) Unit
+        else if (onMicDown == null) {
             Box(Modifier.size(Phone.composerButton).pressable(onMic, label = micLabel).semantics { contentDescription = micLabel }, contentAlignment = Alignment.Center) {
                 FerbIcon(FerbIcons.mic, 19f, Ink.white)
             }

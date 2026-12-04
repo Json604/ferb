@@ -143,6 +143,8 @@ class Notifier(
             else -> inTranscript
         }
         val plan = alerts.decide(waiting, session.front.value, !session.locked.value, HashMap(posted), prefs.announced)
+        // a running task in the shade, and on Android 16 the status-bar chip (re.phone.android, APP-1192)
+        LiveUpdate.post(context, LiveUpdate.tasks(view, status))
         val announced = plan.announced.toMutableSet()
         for (p in plan.post) question(p.question, quietly = p.quiet)
         for (q in plan.update) question(q, quietly = true)
@@ -395,10 +397,14 @@ class Notifier(
      * notification says "Sending to your Mac…" in place, with no buttons and no sound, until [answered] takes it away or
      * says what stopped it.
      */
-    fun sending(approvalId: String) {
+    fun sending(approvalId: String, typed: Boolean = true) {
         val q = posted[approvalId] ?: return
         val title = headline(q) ?: context.getString(R.string.n_question_title)
-        val b = builder(if (q.ownCheck) CH_CHECKS else CH_QUESTIONS, title, context.getString(R.string.n_reply_sending), open(null, approvalId))
+        // a typed answer "Sending to your Mac", a pressed one "Saving it", each with its turning bar in place of the
+        // buttons (re.phone.android: the answer is its own progress)
+        val b = builder(if (q.ownCheck) CH_CHECKS else CH_QUESTIONS, title, context.getString(if (typed) R.string.n_reply_sending else R.string.n_answer_saving),
+            open(null, approvalId))
+            .setProgress(0, 0, true)
             .setOnlyAlertOnce(true).setGroup(SILENT_GROUP).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
         notify(keyOf("q:$approvalId"), b.build())
     }
@@ -480,10 +486,11 @@ class Notifier(
             ch(CH_LINK, R.string.ch_link, R.string.ch_link_desc, NotificationManager.IMPORTANCE_HIGH),
             ch(CH_INSOMNIA, R.string.ch_insomnia, R.string.ch_insomnia_desc, NotificationManager.IMPORTANCE_HIGH),
             ch(CH_STAY, R.string.ch_stay, R.string.ch_stay_desc, NotificationManager.IMPORTANCE_MIN),
+            ch(CH_LIVE, R.string.ch_live, R.string.ch_live_desc, NotificationManager.IMPORTANCE_LOW),
         ))
     }
 
-    fun clearAll() = nm.cancelAll()
+    fun clearAll() { LiveUpdate.clear(context); nm.cancelAll() }
 
     companion object {
         const val CH_QUESTIONS = "questions"
@@ -491,6 +498,8 @@ class Notifier(
         const val CH_DONE = "finished"
         const val CH_LINK = "connection"
         const val CH_STAY = "stay_connected"
+        /** A running task's Live Update (re.phone.android): quiet, ongoing. */
+        const val CH_LIVE = "working_now"
         /** Insomnia mode (APP-981, APP-983): someone at the Mac, its battery, heat and cover. */
         const val CH_INSOMNIA = "your_mac"
         /** Insomnia mode's notifications carry this tag (each removed when the Mac's status no longer has it). */
