@@ -686,7 +686,8 @@ impl Transport for FakeMac {
             "tasks.list" => {
                 let rows: Vec<Value> = [
                     json!({"task_id": "t2", "name": "Desks", "goal": "Compare desks", "status": "running", "created_at": "2026-01-02T10:00:00+00:00",
-                           "updated_at": null, "answer": "", "verdict": null, "steps": {"done": 1, "total": 3}}),
+                           "updated_at": null, "answer": "", "verdict": null, "steps": {"done": 1, "total": 3},
+                           "line": "Comparing price and delivery"}),
                     json!({"task_id": "t1", "name": "Backup", "goal": "Back up", "status": "done", "created_at": "2026-01-01T10:00:00+00:00",
                            "updated_at": "2026-01-01T11:00:00+00:00", "answer": "Copied.", "verdict": null}),
                 ]
@@ -709,6 +710,7 @@ impl Transport for FakeMac {
                         };
                         if id == "t1" {
                             r["asked"] = json!("Back up the lease and tidy Downloads");
+                            r["can_carry_on"] = json!(true);
                             r["cards"] = json!([
                                 {"type": "file", "path": "/Users/sam/Documents/Lease/lease.zip", "kind": "document",
                                  "size": 48213, "folder": "Documents › Lease", "from": "backup.example"},
@@ -721,6 +723,7 @@ impl Transport for FakeMac {
                                  "repeat": "Every Monday at 9:00 AM",
                                  "days": [true, false, false, false, false, false, false], "at": "09:00"},
                                 {"type": "payment", "amount": "$4", "merchant": "Backup Co", "url": "https://backup.example/receipt"},
+                                {"type": "link", "host": "backup.example", "title": "Backup", "url": "https://backup.example/", "part": "p1"},
                                 {"type": "used_memory", "items": [
                                     {"id": "m-office", "words": "leases live in Documents", "origin": "owner_stated",
                                      "kept_at": "2026-11-12T09:00:00+05:30"},

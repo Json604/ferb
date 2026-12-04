@@ -48,6 +48,8 @@ pub struct Turn {
     pub task_name: Option<String>,
     pub plan_line: Option<String>,
     pub plan_lines: Option<Vec<String>>,
+    /// PHN-875 (ORCH-820): "Picking up “…” from 27 Nov.", the plan's own sentence when it carries an ended request on.
+    pub picking_up: Option<String>,
     pub direct: Option<Vec<String>>,
     pub receipts: Option<Vec<String>>,
     pub card: Option<Card>,
@@ -368,6 +370,10 @@ fn show_plan(body: &Map<String, Value>, t: &mut Turn) {
             t.task_name = Some(name);
         }
     }
+    // decision: PHN-875 — FERB.app's showPlan: the plan's `picking_up`, a line before the slip (ORCH-820)
+    if let Some(picking) = s(body, "picking_up").filter(|p| !p.is_empty()) {
+        t.picking_up = Some(picking);
+    }
     if let Some(line) = s(body, "plan_line") {
         t.plan_line = Some(line);
         t.plan_lines = Some(strs(body, "lines").unwrap_or_default());
@@ -524,6 +530,7 @@ fn saved_turn(m: &Map<String, Value>) -> Got<Turn> {
         task_name: opt(m, "taskName", text)?,
         plan_line: opt(m, "planLine", text)?,
         plan_lines: opt(m, "planLines", strings)?,
+        picking_up: opt(m, "pickingUp", text)?,
         direct: opt(m, "direct", strings)?,
         receipts: opt(m, "receipts", strings)?,
         card: lossy(m, "card", Card::saved),
@@ -867,6 +874,10 @@ pub struct TurnItem {
     pub first_reply_quote: Option<ReplyQuote>,
     #[serde(skip_serializing)]
     pub answer_quote: Option<ReplyQuote>,
+    /// PHN-875: "Picking up “…” from 27 Nov.", drawn as a grey line before the slip (FERB.app's ChatLine). Left out
+    /// when serialised.
+    #[serde(skip_serializing)]
+    pub picking_up: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1228,6 +1239,7 @@ pub fn transcript_of(newest: &[&ChatEntry], utc_offset_s: i32) -> Transcript {
                     },
                     first_reply_quote,
                     answer_quote: if below { None } else { answer_quote(t) },
+                    picking_up: t.picking_up.clone(),
                 })
             }
             Shown::Reply(rep) => Item::Reply(ReplyItem {

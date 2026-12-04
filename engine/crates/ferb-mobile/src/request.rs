@@ -90,6 +90,9 @@ pub struct RequestPage {
     pub trail_sites: Vec<TrailSite>,
     /// Every site it reached so far, in order: what `task.site` said live, after a reconnect.
     pub sites_so_far: Vec<String>,
+    /// PHN-877 (ORCH-815): FERB can carry it on (it ended stopped or with parts not done, isn't running, and FERB
+    /// still keeps its task): offer Carry on / Do the rest / Finish it (`Mobile::carry_on`).
+    pub can_carry_on: bool,
 }
 
 fn opt(v: &Value) -> Option<String> {
@@ -167,17 +170,8 @@ impl RequestPage {
                 }),
             }),
             sites_so_far: strings(&r["sites_so_far"]),
+            can_carry_on: r["can_carry_on"].as_bool().unwrap_or(false),
         }
-    }
-
-    /// PHN-873: what a request not yet ended is doing now, from this page: its running step's live line, else why it
-    /// waits. None for an ended request, or one the Mac has no line for.
-    pub fn live_line(&self) -> Option<String> {
-        self.trail
-            .iter()
-            .find(|s| s.state == "running")
-            .and_then(|s| s.line.clone())
-            .or_else(|| self.paused_why.clone().filter(|w| !w.trim().is_empty()))
     }
 }
 

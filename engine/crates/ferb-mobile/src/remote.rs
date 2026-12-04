@@ -245,21 +245,10 @@ pub struct TaskRow {
     /// PHN-869: the thing it came to (`tasks.list {cards: true}`'s `thing`, history.rs's rule); none from a Mac older
     /// than APP-1183.
     pub thing: Option<crate::thing::Thing>,
-    /// PHN-873: what a request not yet ended is doing now: its running step's live line (the trail's), else why it
-    /// waits; none for an ended one.
+    /// PHN-876 (ORCH-817): a running request's live line, as the Mac's list sends it (the line FERB shows now); none
+    /// for one not running or with no line.
     pub line: Option<String>,
 }
-
-/// The statuses of a request not yet ended, whose row asks for its live line.
-const LIVE_STATUSES: [&str; 7] = [
-    "running",
-    "queued",
-    "planning",
-    "verifying",
-    "waiting",
-    "needs_user",
-    "paused",
-];
 
 fn task_row(r: &Value) -> TaskRow {
     TaskRow {
@@ -280,7 +269,7 @@ fn task_row(r: &Value) -> TaskRow {
             .map(str::to_string)
             .collect(),
         thing: crate::thing::read(&r["thing"]),
-        line: None,
+        line: opt(&r["line"]),
     }
 }
 
@@ -1102,29 +1091,19 @@ impl Mobile {
             params["before"] = json!(b);
         }
         let v = Shared::call(&t, "tasks.list", params)?;
-        Ok(self.page_of(&t, &v))
+        Ok(Self::page_of(&v))
     }
 
-    /// The rows of a `tasks.list` answer; a request not yet ended gets its live line from its own row (one more call
-    /// each; a refusal leaves the line out).
-    fn page_of(&self, t: &Arc<dyn Transport>, v: &Value) -> TaskPage {
-        let tasks = v["tasks"]
-            .as_array()
-            .map(Vec::as_slice)
-            .unwrap_or(&[])
-            .iter()
-            .map(|r| {
-                let mut row = task_row(r);
-                if LIVE_STATUSES.contains(&row.status.as_str()) {
-                    row.line = Self::request_on(t, &row.task_id, true)
-                        .ok()
-                        .and_then(|p| p.live_line());
-                }
-                row
-            })
-            .collect();
+    /// The rows of a `tasks.list` answer, each as the Mac sent it: no call per row (PHN-876).
+    fn page_of(v: &Value) -> TaskPage {
         TaskPage {
-            tasks,
+            tasks: v["tasks"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or(&[])
+                .iter()
+                .map(task_row)
+                .collect(),
             more: v["more"].as_bool().unwrap_or(false),
         }
     }
@@ -1134,7 +1113,7 @@ impl Mobile {
     pub fn tasks_on(&self, day: &str) -> MobileResult<TaskPage> {
         let t = self.shared.transport_online()?;
         let v = Shared::call(&t, "tasks.list", json!({"day": day, "cards": true}))?;
-        Ok(self.page_of(&t, &v))
+        Ok(Self::page_of(&v))
     }
 
     /// PHN-873: one request read whole (`tasks.list {task_id, trail}`, ORCH-808, ORCH-811): his words, its parts,
@@ -1142,19 +1121,11 @@ impl Mobile {
     /// the Mac doesn't have is a refusal.
     pub fn request(&self, task_id: &str, trail: bool) -> MobileResult<crate::request::RequestPage> {
         let t = self.shared.transport_online()?;
-        Self::request_on(&t, task_id, trail)
-    }
-
-    fn request_on(
-        t: &Arc<dyn Transport>,
-        task_id: &str,
-        trail: bool,
-    ) -> MobileResult<crate::request::RequestPage> {
         let mut params = json!({"task_id": task_id});
         if trail {
             params["trail"] = json!(true);
         }
-        let v = Shared::call(t, "tasks.list", params)?;
+        let v = Shared::call(&t, "tasks.list", params)?;
         let r = v["tasks"]
             .as_array()
             .and_then(|a| a.first())

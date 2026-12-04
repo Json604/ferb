@@ -427,3 +427,47 @@ fn a_line_shows_no_quote_whose_line_is_gone_and_the_excerpt_alone_for_one_with_n
         "[c2] (Thu 01 Jan 08:00) Owner, replying to an earlier message (FERB): \"INVENTED-PLAN\": INVENTED-m2"
     );
 }
+
+/// APP-1197: what he gave with a message is kept in its entry as facts beside its words (a paste and a web address
+/// as UTF-16 ranges of the stored text, read from the composer's own brackets before they are removed); the ack frame
+/// a client's stream gets, and the words every model reads, are as before.
+// decision: APP-1197
+#[test]
+fn what_he_gave_is_kept_in_the_message_entry_as_facts_and_the_ack_is_as_before() {
+    let mut w = world_with("plain_reply", |_| {});
+    w.daemon.bounded.store(true, Ordering::SeqCst);
+    seed(&w, SAID);
+    let text =
+        "look at \u{1b}[200~line one\nline two\u{1b}[201~ and https://lanternkitchen.example/menus/autumn.";
+    let report = run_with(&mut w, "plain_reply", |steps| {
+        for st in steps.iter_mut().filter(|st| st["do"] == "stream") {
+            let mut sent: Value =
+                serde_json::from_str(st["lines"][0]["send"].as_str().unwrap()).unwrap();
+            sent["params"]["text"] = json!(text);
+            st["lines"][0]["send"] = json!(sent.to_string());
+        }
+    });
+    w.sup.chat_flush();
+    let (_, message) = the_message(&w);
+    let stored = message.body["text"].as_str().unwrap();
+    assert_eq!(
+        stored,
+        "look at line one\nline two and https://lanternkitchen.example/menus/autumn."
+    );
+    assert_eq!(
+        message.body["given"],
+        json!([
+            {"kind": "paste", "start": 8, "end": 25, "lines": 2},
+            {"kind": "link", "start": 30, "end": 73, "site": "lanternkitchen.example",
+             "url": "https://lanternkitchen.example/menus/autumn"}
+        ])
+    );
+    let units: Vec<u16> = stored.encode_utf16().collect();
+    assert_eq!(
+        String::from_utf16(&units[8..25]).unwrap(),
+        "line one\nline two"
+    );
+    let ack = ack(&report);
+    assert!(ack.get("given").is_none(), "{ack}");
+    assert_eq!(ack["message"], stored);
+}

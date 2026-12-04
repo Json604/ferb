@@ -17,6 +17,7 @@
   "fs.copy": "Copy one file to a new path. Use when the owner wants a copy of a file somewhere.",
   "fs.move": "Move or rename a file or folder on the same disk. Use to rename or reorganize files.",
   "owner.ask": "Ask the owner a needed choice or missing detail. Use only when the context can't answer it; never for passwords or codes.",
+  "owner.show_image": "Show the owner one image (a file, a tab or window FERB pictures, a web image) in your reply or on your next question. Use when he asks to see it or to confirm something by sight.",
   "recording.stop": "Stop and save a recording this task started. Use when the part to record is over.",
   "recording.inspect": "Turn a saved video into a sheet of labelled frames. Use to check what a recording really shows.",
   "browser.open": "Open a new background tab in the owner's browser profile. Use to visit a web page.",
