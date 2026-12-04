@@ -1722,6 +1722,11 @@ impl Inner {
             );
             output.extend(self.checked_record(tree));
             output.insert("steers_seen".into(), json!(revision));
+            // decision: ORCH-822 — stored with the step only when its report named some
+            let things = tree.lock().things.clone();
+            if !things.is_empty() {
+                output.insert("things".into(), Value::Array(things));
+            }
             if declined {
                 output.insert("declined".into(), json!(true));
             }
@@ -1859,6 +1864,11 @@ impl Inner {
                 );
                 output.extend(self.checked_record(&member));
                 output.insert("steers_seen".into(), json!(revision));
+                // decision: ORCH-822 — stored with the step only when its report named some
+                let things = member.lock().things.clone();
+                if !things.is_empty() {
+                    output.insert("things".into(), Value::Array(things));
+                }
                 if declined {
                     output.insert("declined".into(), json!(true));
                 }
