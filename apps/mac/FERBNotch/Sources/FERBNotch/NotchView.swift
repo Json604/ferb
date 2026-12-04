@@ -28,6 +28,11 @@ struct NotchView: View {
                     ReminderArrivalSurface(card: card, text: text, model: model)
                         .padding(.top, model.isNotchDocked ? model.cutoutHeight : 0)
                         .frame(height: presentation.size.height, alignment: .top)
+                        // its words grow out of the notch just after the shape, and fold back into it on Done
+                        // (cards.arrival.reminder)
+                        .transition(reduceMotion ? .opacity : .asymmetric(
+                            insertion: .scale(scale: 0.86, anchor: .top).combined(with: .opacity),
+                            removal: .scale(scale: 0.9, anchor: .top).combined(with: .opacity)))
                 } else if case .plan(let text)? = model.compactContent {
                     // The acknowledgement, then the plan, six seconds each (APP-1145, APP-624): one line out of the
                     // housing headed by the breathing lamp (re.notch.closed)
@@ -51,6 +56,7 @@ struct NotchView: View {
                     bodyContent
                 }
             }
+            .animation(reduceMotion ? nil : Motion.arrival, value: model.compactReminderCard)
             // Keep the full body mounted without letting its minimum height
             // recenter the header when AppKit trims the canvas after a fold.
             .fixedSize(horizontal: false, vertical: true)

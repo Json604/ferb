@@ -50,7 +50,8 @@ extension NotchModel {
     func receiveTimerChange(_ data: [String: Any]) {
         guard let id = data["timer_id"] as? String, !id.isEmpty, ["timer", "reminder"].contains(data["kind"] as? String),
               let state = TimerRecord.State(rawValue: data["state"] as? String ?? "") else { return }
-        let record = TimerRecord(state: state, repeatedBy: timerRecords[id]?.repeatedBy)
+        let record = TimerRecord(state: state, repeatedBy: timerRecords[id]?.repeatedBy,
+                                 cancelledAt: TimerRecord.time(data["cancelled_at"]) ?? timerRecords[id]?.cancelledAt)
         if timerRecords[id] != record { timerRecords[id] = record }
         if let original = data["repeat_of"] as? String, !original.isEmpty {
             timerRecords[original] = TimerRecord(state: .fired, repeatedBy: id)
@@ -72,12 +73,23 @@ extension NotchModel {
         if timerRecords[id]?.state != .fired { timerRecords[id] = TimerRecord(state: .fired) }
     }
 
-    /// The timer's card's Cancel: the daemon cancels it; the card then says Cancelled (and `timer.changed` tells the
-    /// rest).
+    /// The timer's card's Cancel (cards.timer): it answers at once (the card shows Cancelled while the daemon cancels
+    /// it); if FERB couldn't, the card runs again and says so (`timerCancelFailed`). `timer.changed` tells the rest.
     func cancelTimer(_ id: String) {
+        let before = timerRecords[id]
+        timerCancelFailed.remove(id)
+        timerRecords[id] = TimerRecord(state: .cancelled, repeatedBy: before?.repeatedBy, cancelledAt: Date())
         Task {
-            guard (try? await rpc.call("reminders.cancel", params: ["id": id])) != nil else { return }
-            receiveTimerChange(["timer_id": id, "kind": "timer", "state": TimerRecord.State.cancelled.rawValue])
+            do {
+                let reply = try await rpc.call("reminders.cancel", params: ["id": id])
+                var change: [String: Any] = ["timer_id": id, "kind": "timer", "state": TimerRecord.State.cancelled.rawValue]
+                if let at = reply["cancelled_at"] { change["cancelled_at"] = at }
+                receiveTimerChange(change)
+            } catch {
+                NSLog("FERB timer: reminders.cancel failed: %@", String(describing: error))   // the reason to the log only
+                if timerRecords[id]?.state == .cancelled { timerRecords[id] = before }
+                timerCancelFailed.insert(id)
+            }
         }
     }
 

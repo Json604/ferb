@@ -293,18 +293,22 @@ public struct ShieldHeartbeat: Equatable, Sendable {
 /// The warning's words and the start it asks for (the contract's drafts; the owner reviews all wording before
 /// shipping). The Mac's dialog and the phone's sheet say the same.
 public enum InsomniaWords {
-    public static let title = "Keep your Mac working while you're away?"
+    public static let title = "Keep your Mac working while you’re away?"
     public static let body = "FERB keeps your Mac awake so it can finish your tasks. It's best to leave the lid open: "
         + "your Mac stays cooler and FERB can do more. You can close it too: plugged in, FERB keeps working; on battery, "
         + "your Mac sleeps and FERB waits until you open it."
+    /// The Mac's question's first paragraph (cards.insomnia, Asking first): what it does; the closed lid's line and when
+    /// it ends are paragraphs of their own.
+    public static let lead = "FERB keeps your Mac awake so it can finish your tasks. It’s best to leave the lid open: "
+        + "your Mac stays cooler and FERB can do more."
     public static let coverChoice = "Cover the screen"
     public static let coverDetail = "Your Mac stays unlocked under a cover that only your Touch ID or password removes. "
         + "If someone touches it, FERB tells your phone."
     public static let lockChoice = "Lock my Mac"
-    public static let lockDetail = "Your Mac locks as usual. FERB keeps working, but can't use apps that need the screen."
+    public static let lockDetail = "Your Mac locks as usual. FERB keeps working, but can’t use apps that need the screen."
     public static let screenYes = "Let FERB bring apps to the front under the cover when a step needs it"
     public static func ends(minutes: Int) -> String {
-        "This ends when you're back, when you end it, or \(minutes) minutes after FERB's work is done."
+        "This ends when you’re back, when you end it, or \(minutes) minutes after FERB’s work is done."
     }
     public static let keepWorking = "Keep it working"
     public static let notNow = "Not now"

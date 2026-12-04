@@ -2,6 +2,8 @@ import AppKit
 import LocalAuthentication
 import NotchCore
 import Combine
+import SwiftUI
+import FerbKit
 
 // Insomnia mode's cover (APP-980..APP-985): while the owner is away and the mode is on with "Cover the screen", every
 // display shows FERB's cover; the Mac stays unlocked underneath so FERB keeps working, and only the owner's Touch ID or
@@ -57,6 +59,8 @@ final class ShieldLookState: ObservableObject {
     @Published var dimmed = false
     /// Touch ID or the password is being asked.
     @Published var asking = false
+    /// The last Touch ID or password didn't unlock (failed or cancelled): the hint says so until the next ask.
+    @Published var failed = false
     /// The daemon's status line (what FERB is doing).
     @Published var line = ""
     var unlock: () -> Void = {}
@@ -91,11 +95,8 @@ final class FrostedGrainLook: ShieldLook {
     private let dim = NSView()
     private let fieldView: ShieldFieldView?
     private let mark: ShieldMarkLayers?
-    private var lines: [NSTextField] = []
-    private var hint: NSTextField?
-    private var hintSymbol: NSImageView?
-    private var task: NSTextField?
-    private var watch: [Any] = []
+    /// The words under the mark (or, on another display, the words alone): faded first when the cover leaves.
+    private var lines: [NSView] = []
 
     init(size: CGSize, scale: CGFloat, main: Bool, state: ShieldLookState, firstName: String) {
         let bounds = CGRect(origin: .zero, size: size)
@@ -118,29 +119,21 @@ final class FrostedGrainLook: ShieldLook {
             mark.container.position = CGPoint(x: size.width / 2, y: size.height / 2)   // the field's centre, its vortex
             overlay.layer?.addSublayer(mark.container)
             self.mark = mark
+            // the words, centred and wrapping, a long task line never cut, then the hint (cards.shield)
             let markBottom = size.height / 2 - (93 - 64) * Self.unit
-            let first = Self.label(ShieldWords.lockedTo(firstName), size: 15, weight: .medium, alpha: 0.9)
-            first.frame = NSRect(x: 0, y: markBottom - 48, width: size.width, height: 20)
-            let task = Self.label(state.line, size: 13, alpha: 0.55)
-            task.frame = NSRect(x: 0, y: markBottom - 70, width: size.width, height: 18)
-            let hint = Self.label(ShieldWords.unlock, size: 13, alpha: 0.6)
-            hint.alignment = .left
-            hint.frame = NSRect(x: size.width / 2 - 70, y: 70, width: 220, height: 18)
-            let symbol = NSImageView(image: NSImage(systemSymbolName: "touchid", accessibilityDescription: nil) ?? NSImage())
-            symbol.symbolConfiguration = .init(pointSize: 15, weight: .regular)
-            symbol.contentTintColor = NSColor(white: 1, alpha: 0.6)
-            symbol.frame = NSRect(x: size.width / 2 - 94, y: 70, width: 18, height: 18)
-            for item in [first, task, hint, symbol] as [NSView] { overlay.addSubview(item) }
-            lines = [first, task, hint]
-            self.hint = hint
-            self.task = task
-            hintSymbol = symbol
-            watch.append(state.$line.sink { [weak task] line in task?.stringValue = line })
-            watch.append(state.$asking.sink { [weak hint] asking in
-                hint?.stringValue = asking ? ShieldWords.waiting : ShieldWords.unlock
-            })
+            let words = NSHostingView(rootView: CoverWords(state: state, firstName: firstName))
+            words.frame = NSRect(x: 0, y: 0, width: size.width, height: max(0, markBottom - Space.xxl))
+            words.autoresizingMask = [.width]
+            overlay.addSubview(words)
+            lines = [words]
         } else {
             mark = nil
+            // every display says the Mac is locked to him, smaller on the others (cards.shield, Other display)
+            let words = NSHostingView(rootView: CoverElsewhere(firstName: firstName))
+            words.frame = bounds
+            words.autoresizingMask = [.width, .height]
+            content.addSubview(words)
+            lines = [words]
         }
         dim.frame = bounds
         dim.autoresizingMask = [.width, .height]
@@ -195,7 +188,6 @@ final class FrostedGrainLook: ShieldLook {
         NSAnimationContext.runAnimationGroup { context in
             context.duration = ShieldDismiss.text.length
             for item in lines { item.animator().alphaValue = 0 }
-            hintSymbol?.animator().alphaValue = 0
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + ShieldDismiss.field.start) { [content] in
             NSAnimationContext.runAnimationGroup { context in
@@ -245,8 +237,8 @@ final class ShieldMarkLayers {
     let dot = CAShapeLayer()
     let glow = CAGradientLayer()
     let unit: CGFloat
-    /// The logo's amber (site/logo.svg).
-    static let amber = NSColor(srgbRed: 0xF5 / 255.0, green: 0xA5 / 255.0, blue: 0x24 / 255.0, alpha: 1)
+    /// The one amber everywhere (the kit's Lamp.amber, cards.shield).
+    static let amber = NSColor(Lamp.amber)
 
     init(unit: CGFloat, scale: CGFloat) {
         self.unit = unit
@@ -465,12 +457,14 @@ final class InsomniaCoverWindows: InsomniaCoverSurface {
         panels.forEach { $0.level = ShieldPanel.askingLevel }
         let context = LAContext()
         asking = context
+        state.failed = false
         context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: InsomniaWords.unlockReason) { ok, _ in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     if self.asking === context { self.asking = nil }
                     self.panels.forEach { $0.level = ShieldPanel.coverLevel }
                     self.state.asking = false
+                    self.state.failed = !ok              // a failed or cancelled try says so (cards.shield)
                     done(ok)
                 }
             }
@@ -659,5 +653,66 @@ final class InsomniaCoverWindows: InsomniaCoverSurface {
         if let tapSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), tapSource, .commonModes) }
         tap = nil
         tapSource = nil
+    }
+}
+
+/// The words under the cover's mark (cards.shield): "FERB is working · Locked to <name>", what FERB is doing (centred,
+/// wrapping, never cut), then the hint: Touch ID to unlock; Waiting for Touch ID with the spinner while macOS asks; in
+/// red when it didn't match, with how to try again.
+struct CoverWords: View {
+    @ObservedObject var state: ShieldLookState
+    let firstName: String
+
+    var body: some View {
+        VStack(spacing: Space.xxl) {
+            VStack(spacing: Space.s) {
+                Text(ShieldWords.lockedTo(firstName)).ink(.title, color: .white.opacity(0.9))
+                    .multilineTextAlignment(.center)
+                if !state.line.isEmpty {
+                    Text(state.line).ink(.body, color: .white.opacity(0.55))
+                        .multilineTextAlignment(.center).frame(maxWidth: 520)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            hint
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .environment(\.colorScheme, .dark)
+    }
+
+    @ViewBuilder private var hint: some View {
+        if state.asking {
+            HStack(spacing: Space.s) {
+                Image(systemName: "touchid").font(.system(size: 15))
+                Text(ShieldWords.waiting).ink(.body, color: .white.opacity(0.7))
+                Spinner(size: 10, color: .white.opacity(0.7))
+            }
+            .foregroundStyle(.white.opacity(0.7))
+        } else if state.failed {
+            VStack(spacing: Space.xs) {
+                Text(ShieldWords.didNotMatch).ink(.body, color: Lamp.redSoft)
+                Text(ShieldWords.tryAgain).ink(.body, color: .white.opacity(0.6)).multilineTextAlignment(.center)
+            }
+        } else {
+            HStack(spacing: Space.s) {
+                Image(systemName: "touchid").font(.system(size: 15))
+                Text(ShieldWords.unlock).ink(.body, color: .white.opacity(0.6))
+            }
+            .foregroundStyle(.white.opacity(0.6))
+        }
+    }
+}
+
+/// Another display's cover (cards.shield, Other display): locked to him, smaller, and where to unlock.
+struct CoverElsewhere: View {
+    let firstName: String
+    var body: some View {
+        VStack(spacing: Space.s) {
+            Text(ShieldWords.lockedTo(firstName)).ink(.heading, color: .white.opacity(0.85))
+            Text(ShieldWords.unlockElsewhere).ink(.body, color: .white.opacity(0.5))
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .environment(\.colorScheme, .dark)
     }
 }

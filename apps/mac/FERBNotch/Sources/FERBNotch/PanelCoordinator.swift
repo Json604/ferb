@@ -3,6 +3,7 @@ import Combine
 import SwiftUI
 import Quartz
 import NotchCore
+import FerbKit
 import os
 
 final class NotchPanel: NSPanel {
@@ -218,6 +219,8 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
     private var timerActivityQueued = false
     /// A running timer held the pill up at the last look (APP-766): when it no longer does, the pill rests by itself.
     private var timerHeldPill = false
+    /// The live activity is folding back into the housing or the pill (cards.timer.closed): ordered out when it ends.
+    private var timerActivityFolding = false
     private let magneticField = MagneticFieldView(frame: .zero)
     var magneticFieldPresentationEnabled = true
     private var magneticDocking = MagneticDocking()
@@ -1942,6 +1945,14 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
     /// How wide each side of the live activity is beside the camera housing or the pill.
     static let timerEarWidth: CGFloat = 58
 
+    /// A long countdown ("1:02:03") widens the ears instead of shrinking its digits (cards.timer.closed): the digits'
+    /// own width with the ear's margins, never narrower than the usual ear.
+    static func timerEar(for countdown: String, height: CGFloat) -> CGFloat {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: min(Ink.body.size, height * 0.48), weight: .semibold)
+        let width = (countdown as NSString).size(withAttributes: [.font: font]).width
+        return max(timerEarWidth, ceil(width) + 2 * Space.m)
+    }
+
     /// Where the closed notch's live activity draws, the gap it leaves for the housing or the pill, and the housing or
     /// pill itself; nil when it doesn't show: no timer running, FERB open (the notch or the sticky window), an arrival or
     /// a tour line on the notch, FERB stepped back, the displays asleep, the pill hidden or resting as its thin line
@@ -1954,7 +1965,8 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
               !model.isYielded,
               !screensAsleep, !pillHidden, indicatorDragPointer == nil, dockingRevision == nil, geometry != nil
         else { return nil }
-        let ear = Self.timerEarWidth
+        let countdown = model.soonestTimer().map { TimerClock.countdown($0.ends.timeIntervalSinceNow) } ?? ""
+        let ear = Self.timerEar(for: countdown, height: isDocked ? cutoutFrame.height : indicatorFrame.height)
         if isDocked {
             let housing = cutoutFrame
             let side = ear + TimerActivityView.shoulder(height: housing.height)
@@ -1998,18 +2010,29 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
         if timerHeldPill, !holds { scheduleIndicatorRest() }
         timerHeldPill = holds
         guard let place = timerActivityPlace() else {
-            if timerActivityPanel.isVisible { timerActivityPanel.orderOut(nil) }
+            // the last timer ending folds its ears back into the housing (cards.timer.closed); anything else that
+            // hides them (the chat opening, a drag, sleeping displays, the resting pill) takes them away at once
+            if timerActivityPanel.isVisible {
+                if model.soonestTimer() == nil { foldTimerActivity() } else { timerActivityFolding = false; timerActivityPanel.orderOut(nil) }
+            }
             timerActivityTick?.cancel()
             timerActivityTick = nil
             return
         }
+        timerActivityFolding = false
         if place.gap != timerActivityGap || timerActivityPanel.contentView == nil {
             timerActivityGap = place.gap
             timerActivityPanel.contentView = NSHostingView(rootView: TimerActivityView(
                 model: model, gap: place.gap, height: place.frame.height, pill: !isDocked))
         }
-        if timerActivityPanel.frame != place.frame { timerActivityPanel.setFrame(place.frame, display: true) }
-        if !timerActivityPanel.isVisible {
+        let appearing = !timerActivityPanel.isVisible
+        // it grows out of the housing or the pill with the notch's spring, and folds back into it (cards.timer.closed)
+        if appearing, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            timerActivityPanel.setFrame(place.housing, display: false)
+        } else if timerActivityPanel.frame != place.frame {
+            timerActivityPanel.setFrame(place.frame, display: true)
+        }
+        if appearing {
             // Under the handle, so what it draws at the camera still shows over the black that now runs behind the
             // camera too (APP-771); the glow's window sits a level higher. Ordered in first, then kept in the overlay
             // space, as orderInOverlay does.
@@ -2023,6 +2046,13 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
                 overlaySpace.ensure(timerActivityPanel)
             }
         }
+        if appearing, timerActivityPanel.frame != place.frame {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.3
+                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
+                timerActivityPanel.animator().setFrame(place.frame, display: true)
+            }
+        }
         // It ends by itself when the last timer runs out: look again once a second while it shows
         if timerActivityTick == nil {
             timerActivityTick = Task { [weak self] in
@@ -2030,6 +2060,35 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
                     do { try await Task.sleep(for: .seconds(1)) } catch { return }
                     self?.updateTimerActivity()
                 }
+            }
+        }
+    }
+
+    /// The live activity folds back into the housing or the pill, faster than it came, then leaves (at once under
+    /// Reduce Motion). Coming back mid-fold turns it around.
+    /// How long the ears take to fold back into the housing (cards.timer.closed).
+    static let timerFoldSeconds = 0.2
+
+    private func foldTimerActivity() {
+        guard !timerActivityFolding else { return }
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            timerActivityPanel.orderOut(nil)
+            return
+        }
+        timerActivityFolding = true
+        let frame = timerActivityPanel.frame
+        let housing = CGRect(x: frame.midX - timerActivityGap / 2, y: frame.minY, width: max(timerActivityGap, 1),
+                             height: frame.height)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.timerFoldSeconds
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
+            timerActivityPanel.animator().setFrame(housing, display: true)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.timerFoldSeconds) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.timerActivityFolding else { return }
+                self.timerActivityFolding = false
+                self.timerActivityPanel.orderOut(nil)
             }
         }
     }

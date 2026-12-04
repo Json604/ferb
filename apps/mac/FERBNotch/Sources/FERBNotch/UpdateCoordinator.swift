@@ -111,11 +111,22 @@ final class UpdateCoordinator: ObservableObject {
     /// Developer ID, after which macOS asks for every permission again, so FERB asks before it even with automatic
     /// updates on (APP-903); Sparkle never installs a major upgrade in the background either.
     /// The owner's own check always offers what it found, even with automatic updates on (APP-946).
-    func found(version: String, asksFirst: Bool = false) {
+    func found(version: String, asksFirst: Bool = false, changes: [String] = []) {
         record("Found FERB \(version).", failed: false)
+        lastVersion = version
+        keep(changes: changes, for: version)
         guard pendingInstall == nil, !prepared else { return }
         let asked = status == .checking
         status = asksFirst ? .asking(version) : automatic && !asked ? .quiet : .available(version)
+    }
+
+    /// The release's "what changed" lines, kept until FERB runs that version (cards.update, What changed).
+    private func keep(changes: [String], for version: String) {
+        guard let defaults, !changes.isEmpty else { return }
+        var kept = defaults.dictionary(forKey: UpdatePlan.changesKey) as? [String: [String]] ?? [:]
+        kept = kept.filter { $0.key == version }        // only the newest found version's lines are kept
+        kept[version] = changes
+        defaults.set(kept, forKey: UpdatePlan.changesKey)
     }
 
     /// The version FERB offers for the owner's click (the menu's entry, Settings' button), and whether it asks first.
@@ -168,11 +179,43 @@ final class UpdateCoordinator: ObservableObject {
         }
     }
 
-    /// Settings' Install or Update Now, or the menu's entry, for the offered update: Sparkle's window (APP-906).
+    /// The version the last update session was about (found, downloaded, failed), for the menu's install entry.
+    private(set) var lastVersion: String?
+
+    /// The menu's "Install FERB <v>" (setup.updates.states): an offer, an update waiting for a task, or one that
+    /// couldn't install.
+    var menuInstall: (version: String, asks: Bool)? {
+        if let offer { return offer }
+        switch status {
+        case .waiting(let version, _): return (version, false)
+        case .failed: return lastVersion.map { ($0, false) }
+        default: return nil
+        }
+    }
+
+    /// Settings' Install or Update Now, or the menu's entry: for the offered update, Sparkle's window (APP-906); for one
+    /// waiting for a task, installed now (the owner's choice cuts the task, as Quit and Install does); for one that
+    /// couldn't install, offered once more.
     func install() {
-        guard offer != nil, let driver else { return }
+        if case .waiting = status {
+            installNow()
+            return
+        }
+        guard offer != nil || menuInstall != nil, let driver else { return }
         ownerInstalling = true
         driver.installOffered()
+    }
+
+    /// An update waiting for a running task, installed now: FERB's daemon stops even with work running.
+    func installNow() {
+        guard case .waiting(let version, _) = status, pendingInstall != nil else { return }
+        installTask?.cancel()
+        installTask = Task { [weak self] in
+            guard let self, await self.prepare(evenIfBusy: true) == .ready, let install = self.pendingInstall else { return }
+            self.status = .installing(version)
+            self.pendingInstall = nil
+            install()
+        }
     }
 
     /// The end of every Sparkle update session: a check that gave no other answer stops saying "Checking".
@@ -186,6 +229,7 @@ final class UpdateCoordinator: ObservableObject {
     func readyToInstall(version: String, install: @escaping () -> Void) -> Task<Void, Never> {
         record("FERB \(version) is downloaded and checked.", failed: false)
         ownerInstalling = false
+        lastVersion = version
         pendingVersion = version
         pendingInstall = install
         installTask?.cancel()
@@ -206,7 +250,9 @@ final class UpdateCoordinator: ObservableObject {
                 install()
                 return
             case .waiting(let work):
-                status = .waiting(version: version, work: work)
+                // said again only when the work changes (the notch's line is said once per list)
+                let waiting = Status.waiting(version: version, work: work)
+                if status != waiting { status = waiting }
                 try? await Task.sleep(for: retryInterval)
             }
         }
