@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -187,6 +188,7 @@ fun Sheets(vm: FerbViewModel, ui: UiState, sheet: Sheet?, insets: PhoneInsets, h
                 })
             }
         }
+        is Sheet.Trail -> TrailSheet(vm, ui, insets, close)
         Sheet.Forget -> ForgetSheet(vm, ui, insets, close)
         is Sheet.Confirming -> AskSheet(vm, sheet.ask, insets, close)
         Sheet.TypeCode -> TypeCodeSheet(vm, ui, ui.gate == com.ferb.app.Gate.MAIN, insets, close)
@@ -285,6 +287,45 @@ private fun LocationSheet(vm: FerbViewModel, ui: UiState, requestId: String, ins
 }
 
 /** A sheet with a title, a close button, its words and what else it holds (the relay and profile sheets' frame). */
+/**
+ * "How it went" (the lab's re.phone.request "The trail", Request.swift `trailSheet`; e3 §9b): how many sites and steps,
+ * then one row per site with its icon, what FERB took there and the one it chose; a tap opens the site. Done closes it.
+ */
+@Composable
+private fun TrailSheet(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, close: () -> Unit) {
+    val page by vm.trail.collectAsState()
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    val problem = ui.said?.takeIf { it.at == com.ferb.app.SheetSaid.TRAIL }?.note
+    com.ferb.design.components.PaperSheet(stringResource(R.string.trail_title), insets.bottom, close) {
+        val p = page
+        when {
+            p != null -> Column {
+                PhoneText(trailLine(p.trailSites.size, p.trail.size), com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onPaperDim,
+                    Modifier.padding(bottom = 8.dp))
+                p.trailSites.forEachIndexed { i, t ->
+                    if (i > 0) Box(Modifier.padding(start = 42.dp).fillMaxWidth().height(1.dp).background(com.ferb.design.PhoneTone.paperLine))
+                    com.ferb.design.components.TrailRow(t.site, t.took ?: t.title.orEmpty(), t.chosen, stringResource(R.string.trail_chosen),
+                        onOpen = { com.ferb.app.model.Present.siteLink(t.site)?.let { runCatching { uri.openUri(it) } } })
+                }
+            }
+            problem != null -> com.ferb.design.components.PaperProblem(noteText(problem))
+            com.ferb.app.SheetSaid.TRAIL in ui.busy -> com.ferb.design.components.PaperLoader(stringResource(R.string.trail_loading))
+        }
+        Pill(stringResource(R.string.sheet_done), kind = PillKind.GREY, height = 52.dp, onClick = close)
+    }
+}
+
+/** "Four sites, four steps. …": the counts in words, as the lab writes them. */
+@Composable
+private fun trailLine(sites: Int, steps: Int): String {
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    // ICU's spelled-out numbers ("four"), as the lab writes the counts
+    val spell = remember(locale) { android.icu.text.MessageFormat("{0,spellout}", locale) }
+    val a = stringResource(if (sites == 1) R.string.trail_sites_one else R.string.trail_sites, spell.format(arrayOf<Any>(sites)))
+    val b = stringResource(if (steps == 1) R.string.trail_steps_one else R.string.trail_steps, spell.format(arrayOf<Any>(steps)))
+    return stringResource(R.string.trail_line, a.replaceFirstChar { it.titlecase(locale) }, b)
+}
+
 @Composable
 internal fun Plain(title: String, text: String, insets: PhoneInsets, onClose: (() -> Unit)?, more: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {}) {
     // Kit+PhoneMore.swift PaperSheet with SheetWords: the title, the words and what follows, 16 apart

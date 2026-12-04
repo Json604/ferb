@@ -69,12 +69,58 @@ final class ComposerPasteTests: XCTestCase {
         XCTAssertEqual(ClipboardContent.of([]), .nothing)
     }
 
-    // decision: APP-930, APP-931
-    func testTextAndLinksAreStillRefusedAsAFileDrop() {
-        // Pasting files and pictures changes nothing about what a drag onto FERB may carry.
-        XCTAssertFalse(FileDrop.accepts([["public.utf8-plain-text"]]))
-        XCTAssertFalse(FileDrop.accepts([["public.url", "public.utf8-plain-text"]]))
-        XCTAssertTrue(FileDrop.accepts([["public.file-url", "public.utf8-plain-text"]]))
+    // decision: APP-1199, APP-931
+    func testWordsAndLinksDraggedOntoFERBAreTakenAsThings() {
+        // A drag of words or a link is taken (as a thing); a file beside its name is the file.
+        XCTAssertEqual(FileDrop.carried(["public.utf8-plain-text"]), .text)
+        XCTAssertEqual(FileDrop.carried(["public.url", "public.utf8-plain-text"]), .link)
+        XCTAssertEqual(FileDrop.carried(["public.file-url", "public.utf8-plain-text"]), .file)
+    }
+
+    // decision: APP-1192
+    func testAPasteThatIsWhollyOneThingLiftsAndCommandZPutsTheWordsBack() async throws {
+        let (model, editor, _) = try composer()
+        model.liftWait = { _ in }
+        editor.pasteboard = pasteboard { $0.setString("+44 7700 900123", forType: .string) }
+        editor.paste(nil)
+        XCTAssertEqual(model.session.draft, "+44 7700 900123", "pasted as it is first")
+        for _ in 0..<200 where model.heldPastes.isEmpty { await Task.yield() }
+        XCTAssertEqual(model.heldPastes.map(\.text), ["+44 7700 900123"])
+        XCTAssertEqual(GivenKind.of(model.heldPastes[0].text), .phone("+44 7700 900123"))
+        XCTAssertEqual(model.session.draft, "")
+        XCTAssertTrue(model.unliftLink())
+        XCTAssertEqual(model.session.draft, "+44 7700 900123", "⌘Z put the words back")
+        XCTAssertTrue(model.heldPastes.isEmpty)
+
+        // A sentence that holds a number stays words.
+        editor.pasteboard = pasteboard { $0.setString(" Call +44 7700 900123 after 6.", forType: .string) }
+        editor.paste(nil)
+        for _ in 0..<80 { await Task.yield() }
+        XCTAssertTrue(model.heldPastes.isEmpty)
+    }
+
+    // decision: APP-1192
+    func testTheKindsAreReadFromTheWholeTextsForm() {
+        XCTAssertEqual(GivenKind.of("#2F6F5E"), .colour(0x2F6F5E))
+        XCTAssertEqual(GivenKind.of("rgb(47, 111, 94)"), .colour(0x2F6F5E))
+        XCTAssertNil(GivenKind.of("#123"), "a short hex is an issue number as often as a colour")
+        XCTAssertEqual(GivenKind.of("bookings@lanternkitchen.example"), .email("bookings@lanternkitchen.example"))
+        XCTAssertEqual(GivenKind.of("+44 7700 900123"), .phone("+44 7700 900123"))
+        if case .place(let street, _)? = GivenKind.of("14 Wharf Street, London SE1 2BX") {
+            XCTAssertEqual(street, "14 Wharf Street")
+        } else { XCTFail("an address is a place") }
+        if case .when(_, let timed)? = GivenKind.of("Thu 10 Dec, 8pm") { XCTAssertTrue(timed) } else { XCTFail("a time") }
+        if case .when(_, let timed)? = GivenKind.of("Thu 10 Dec") { XCTAssertFalse(timed, "a day alone says no time") }
+        else { XCTFail("a date") }
+        let card = "BEGIN:VCARD\nVERSION:3.0\nN:Chen;Maya;;;\nFN:Maya Chen\nEMAIL:maya@studio.example\nTEL;TYPE=CELL:+44 7700 900456\nEND:VCARD"
+        if case .person(let name, let reach)? = GivenKind.of(card) {
+            XCTAssertEqual(name, "Maya Chen")
+            XCTAssertTrue(reach.hasPrefix("maya@studio.example · "))
+        } else { XCTFail("a vCard is a person") }
+        // Words that hold one of them, or more than one, stay words.
+        XCTAssertNil(GivenKind.of("Meet me at 14 Wharf Street"))
+        XCTAssertNil(GivenKind.of("Call +44 7700 900123 or +44 7700 900456"))
+        XCTAssertNil(GivenKind.of("Book a table for four."))
     }
 
     // MARK: - Command-V with files or a picture
@@ -144,7 +190,7 @@ final class ComposerPasteTests: XCTestCase {
         model.disconnectDaemon()
     }
 
-    // decision: APP-933, APP-930
+    // decision: APP-933, APP-1199
     func testFilesAndPicturesWaitOutTheTourAndPasteAsTextThere() throws {
         let (model, editor, _) = try composer()
         model.onIntroAction = { _ in }                                    // the tour runs: no files (D18)

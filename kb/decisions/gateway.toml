@@ -1695,3 +1695,25 @@ rule = "For HAND-733. A call whose tool describes a permanent delete of the file
 why = "Rule 5 asks once per concrete action with the exact paths; one question per path would ask N times for one emptying of the Trash."
 paths = ["engine/crates/ferb-gateway/src/gateway.rs", "engine/crates/ferb-policy/src/confirm.rs", "engine/crates/ferb-policy/src/wording.rs", "engine/crates/ferb-fs/src/files.rs"]
 evidence = "ferb-gateway scenarios.rs delete_for_good_* (a count macOS refuses without Full Disk Access returns needs_permission, the blocked line's pane fix, unasked); ferb-orchestrator action_routes.rs every_item_of_one_delete_for_good_is_checked."
+
+[GATE-640]
+title = "FERB's own questions say what they are as facts: topic, hard, the exact thing, what Yes is doing"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192. approval.requested for FERB's own confirmation (ferb.confirm) carries facts beside its words: topic (the hardest rule that asked), hard (false only for screen and locked), destructive (the answer that deletes for good), thing (a payment, a send, the items to delete, a command, as strings the card's words use) and progress_labels. Code builds them from the rules and the same redacted values as the words (ferb-policy check_facts.rs), never from words or intent. Display only: no answer, grant or key reads them; no confirmation changes."
+why = "The Mac and the phones were reading a question's nature out of its sentences. The rule that asked is a structural fact code already has (rules 3 and 4)."
+rejected = ["Deriving topic from summary words in the apps: a keyword list judging content.", "A numeric byte size or folder for a command: the gateway holds neither as a fact for these cards; the strings are the ones its words use."]
+paths = ["engine/crates/ferb-policy/src/check_facts.rs", "engine/crates/ferb-gateway/src/questions.rs", "engine/crates/ferb-gateway/src/gateway.rs"]
+evidence = "ferb-policy check_facts.rs tests (4); ferb-gateway scenarios.rs a_payment_question_carries_its_facts_and_the_page_s_picture_while_it_is_open; every recorded scenario replays with these keys taken out of the compared events (LAB_KEYS)."
+
+[GATE-641]
+title = "A question's answer says where it was given (this Mac or a named phone) and why code closed it"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1192. When the phone's gate admits chat.approve, chat.answer or chat.correct it tells the gateway which paired phone is answering that question ({device: phone, name, app}); the gateway keeps it on the question when the answer arrives (an answer with none is this Mac's). The question.answered journal row gains from only for a phone and why only when code closed the question (stopped: its task was stopped); the chat entry's answer carries both (absent when not set, so every stored body reads as before). Nothing about who may answer changes."
+why = "The redesign's answered question says \"from your phone\"; the gate is the one place that knows which device an answer came through."
+rejected = ["Guessing the device from the RPC session in the gateway: the gateway has no session; the gate does.", "Writing from on every row: every recorded journal and entry would change for no new fact."]
+paths = ["engine/crates/ferb-gateway/src/questions.rs", "engine/crates/ferb-gateway/src/gateway.rs", "engine/crates/ferb-daemon/src/phone/gate.rs", "engine/crates/ferb-daemon/src/phone/mod.rs", "engine/crates/ferbd/src/compose/phone.rs", "engine/crates/ferbd/src/compose/supervisor.rs", "engine/crates/ferb-core/src/chat_entry.rs", "engine/crates/ferb-supervisor/src/flow/entries.rs"]
+evidence = "ferb-gateway scenarios.rs an_answer_says_whether_it_was_given_at_the_mac_or_from_a_named_phone. Not verified by a test: the phone gate's call into the gateway, the stopped reason through a real daemon."

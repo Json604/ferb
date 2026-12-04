@@ -231,17 +231,23 @@ final class ChatTextView: KeyFocusTextView, HandlesOwnReturn {
         isPasting = true
         defer { isPasting = false }
         insertText(text, replacementRange: selection)
-        if GivenLink.address(text) != nil, let liftLink {
+        // the whole paste one link, place, time, person, number, address or colour: it lifts into the row as that thing
+        if GivenLink.address(text) != nil || GivenKind.of(text) != nil, let liftLink {
             liftLink(text, NSRange(location: selection.location, length: (text as NSString).length))
         }
     }
-    // A file drag over the composer attaches like a drop anywhere on FERB (FileDropSession), never as path text;
-    // dragged text still goes into the field as AppKit inserts it.
+    // A drag over the composer gives FERB its things like a drop anywhere on FERB (FileDropSession), never as path
+    // text: words and links from another app become things, as the drop place takes them (re.given.drop). Words moved
+    // within the field itself are still moved as AppKit moves them, and words dragged from FERB's own chat still
+    // go in as words.
     weak var drops: FileDropSession?
     private func fileDrag(_ sender: NSDraggingInfo) -> FileDropSession? {
-        FileDropSession.takes(sender.draggingPasteboard) ? drops : nil
+        let board = sender.draggingPasteboard
+        guard FileDropSession.takes(board) else { return nil }
+        if sender.draggingSource != nil, FileDropSession.onlyWords(board) { return nil }
+        return drops
     }
-    /// A promised file or a picture dragged over the field reaches it too (APP-931); text still inserts.
+    /// A promised file, a picture, a link or words dragged over the field reach it too (APP-931).
     override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
         var types = super.acceptableDragTypes
         for type in FileDropSession.dragTypes where !types.contains(type) { types.append(type) }

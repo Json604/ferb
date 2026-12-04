@@ -6790,7 +6790,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ sites"
+            "value": "%1$@ sites"
           }
         }
       }
@@ -6801,7 +6801,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ site"
+            "value": "%1$@ site"
           }
         }
       }
@@ -6812,7 +6812,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ steps"
+            "value": "%1$@ steps"
           }
         }
       }
@@ -6823,7 +6823,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ step"
+            "value": "%1$@ step"
           }
         }
       }

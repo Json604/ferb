@@ -95,6 +95,11 @@ impl Questions for GatewayQuestions {
         self.0.until_back_offered(approval_id)
     }
 
+    // decision: GATE-641
+    fn answering(&self, approval_id: &str, from: Value) {
+        self.0.answering(approval_id, from);
+    }
+
     fn grant_until_back(&self, approval_id: &str, phone: &str, name: &str) -> Result<(), String> {
         self.0
             .grant_until_back(approval_id, phone, name)

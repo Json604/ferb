@@ -131,6 +131,7 @@ pub fn first(p: &Parts) -> Vec<Arc<dyn Tool>> {
             Ok(ToolOutput {
                 result: r,
                 measured,
+                shown: Vec::new(),
             })
         })
     });
@@ -179,6 +180,8 @@ pub fn first(p: &Parts) -> Vec<Arc<dyn Tool>> {
                 Box::pin(async { Ok(ferb_mac_hands::tools::owner_ask_run().into()) })
             }),
         }),
+        // ORCH-821: one image for the owner's eyes, after owner.ask (a Rust addition, catalog_additions.json)
+        super::show::tool(p, fs_env(p)),
     ]
 }
 
@@ -264,7 +267,11 @@ impl Tool for FsLook {
                         "",
                         &mut measured,
                     );
-                    Ok(ToolOutput { result, measured })
+                    Ok(ToolOutput {
+                        result,
+                        measured,
+                        shown: Vec::new(),
+                    })
                 }
                 Err(e) => Err(raised(e)),
             }

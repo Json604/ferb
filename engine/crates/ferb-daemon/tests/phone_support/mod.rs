@@ -63,6 +63,8 @@ pub struct StubQuestions {
     pub until_back: Mutex<Option<(String, String, String)>>,
     /// Each end asked: (why, the phone it was for).
     pub ended: Mutex<Vec<(String, Option<String>)>>,
+    /// GATE-641: each answer the gate admitted from a phone: (question, who).
+    pub answered: Mutex<Vec<(String, serde_json::Value)>>,
 }
 
 impl Questions for StubQuestions {
@@ -85,6 +87,9 @@ impl Questions for StubQuestions {
             },
         );
         id
+    }
+    fn answering(&self, id: &str, from: serde_json::Value) {
+        self.answered.lock().unwrap().push((id.to_owned(), from));
     }
     fn until_back_offered(&self, id: &str) -> bool {
         self.screen.lock().unwrap().contains(id)

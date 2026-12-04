@@ -62,7 +62,7 @@ final class ReceivedDropTests: XCTestCase {
         return (model, rpc)
     }
 
-    // decision: APP-930, APP-936
+    // decision: APP-1199, APP-936
     func testAPromisedFileShowsAsArrivingThenWaitsInTheComposerAndGoesWithTheMessage() async throws {
         let (model, rpc) = try makeModel()
         let shot = StandInPromise(name: "Screenshot 2026-11-17 at 10.02.15.png")
@@ -92,7 +92,7 @@ final class ReceivedDropTests: XCTestCase {
         model.disconnectDaemon()
     }
 
-    // decision: APP-930, APP-936
+    // decision: APP-1199, APP-936
     func testAFileThatCannotBeReceivedIsSaidNeverLostSilently() throws {
         let (model, _) = try makeModel()
         let mail = StandInPromise(name: nil)
@@ -125,7 +125,7 @@ final class ReceivedDropTests: XCTestCase {
         XCTAssertNil(model.promptError)
     }
 
-    // decision: APP-930, APP-931, APP-936
+    // decision: APP-1199, APP-931, APP-936
     func testAPictureWithNoFileAndAFileDroppedTogetherBothAttach() throws {
         let (model, _) = try makeModel()
         let folder = try scratchFolder()
@@ -155,7 +155,7 @@ final class ReceivedDropTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: notes.path))
     }
 
-    // decision: APP-930, APP-931
+    // decision: APP-1199, APP-931
     func testAPromiseOnAPasteboardIsReadForTheDrop() throws {
         final class Source: NSObject, NSFilePromiseProviderDelegate {
             func filePromiseProvider(_ provider: NSFilePromiseProvider, fileNameForType fileType: String) -> String { "a.png" }

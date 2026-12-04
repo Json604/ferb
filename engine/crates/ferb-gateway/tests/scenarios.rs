@@ -548,6 +548,26 @@ impl Tool for SpecTool {
                 return Err(err);
             }
             let content = r.get("content").cloned().unwrap_or(json!({"ok": true}));
+            // ORCH-821: a result that shows the owner a picture (`{"shows": [{"bytes", "with", ...facts}]}`)
+            let shown: Vec<ferb_gateway::shown::ShownPicture> = r
+                .get("shows")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .map(|p| {
+                            let mut facts = p.as_object().cloned().unwrap();
+                            let bytes = facts.shift_remove("bytes").unwrap();
+                            let with = facts.shift_remove("with");
+                            ferb_gateway::shown::ShownPicture {
+                                bytes: bytes.as_str().unwrap().as_bytes().to_vec(),
+                                mime: "image/jpeg".into(),
+                                facts,
+                                on_question: with.is_some_and(|w| w == "question"),
+                            }
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
             let reads = r
                 .get("reads")
                 .and_then(Value::as_array)
@@ -562,12 +582,14 @@ impl Tool for SpecTool {
                         .collect()
                 })
                 .unwrap_or_default();
-            Ok(ToolOutput::from(ToolResult {
+            let mut out = ToolOutput::from(ToolResult {
                 content: content.as_object().cloned().unwrap(),
                 is_error: r.get("is_error").and_then(Value::as_bool).unwrap_or(false),
                 read_sources: reads,
                 ..ToolResult::default()
-            }))
+            });
+            out.shown = shown;
+            Ok(out)
         })
     }
 }
@@ -632,6 +654,8 @@ struct Run {
     db: Arc<Mutex<Db>>,
     clock: Arc<FakeClock>,
     events: Arc<Mutex<Vec<Value>>>,
+    /// Every `approval.requested` as published, with the redesign's facts (`LAB_KEYS`) that `events` leaves out.
+    asked_full: Arc<Mutex<Vec<Value>>>,
     journal: Arc<Mutex<Vec<Value>>>,
     ledger: Arc<RealLedger>,
     ids: Arc<dyn IdSource>,
@@ -804,6 +828,8 @@ fn build(sc: &Value, root: &Root) -> Run {
         Arc::new(BrowserPlaces),
     ));
     let ev = events.clone();
+    let asked_full = Arc::new(Mutex::new(Vec::new()));
+    let full = asked_full.clone();
     let jr = journal.clone();
     // the daemon's events (ferb/daemon/events.py) redact each event once, FERB's own marked words kept as built
     let bus = sc
@@ -821,9 +847,18 @@ fn build(sc: &Value, root: &Root) -> Run {
                 Some(r) => r.py(&data),
                 None => data,
             };
-            ev.lock()
-                .unwrap()
-                .push(json!([topic, ferb_gateway::gateway::py_value(&data)]))
+            let mut data = ferb_gateway::gateway::py_value(&data);
+            // GATE-640, ORCH-821 (the named difference): a question's facts for the redesign's cards are not in
+            // Python's recordings; they are kept apart (`asked_full`) and every other byte replays as recorded
+            if topic == "approval.requested" {
+                full.lock().unwrap().push(data.clone());
+                if let Some(m) = data.as_object_mut() {
+                    for k in ferb_gateway::questions::LAB_KEYS {
+                        m.shift_remove(k);
+                    }
+                }
+            }
+            ev.lock().unwrap().push(json!([topic, data]))
         }),
         roots: FsRoots {
             workspace: home.join("workspace").to_str().unwrap().to_string(),
@@ -886,6 +921,7 @@ fn build(sc: &Value, root: &Root) -> Run {
         db,
         clock,
         events,
+        asked_full,
         journal,
         ledger,
         ids,
@@ -1124,6 +1160,14 @@ impl Run {
     ) -> bool {
         if let Some(change) = a.get("page") {
             self.set_page(change);
+        }
+        if a.get("look").is_some() {
+            // ORCH-821: each of the question's pictures, read while it is open
+            for p in &ap.pictures {
+                let id = p["id"].as_str().unwrap();
+                let got = self.gw.shown_picture(id);
+                taken.push(json!([id, got.map(|(b, _)| String::from_utf8(b).unwrap())]));
+            }
         }
         if a.get("take").is_some() {
             let first = self.gw.take_picture(&ap.id);
@@ -1957,8 +2001,36 @@ fn basis_moved(sc: &Value) -> Value {
     sc
 }
 
+/// ORCH-821 (the named difference from GATE-579's "taken once"): a question's picture is held while the question is
+/// open, so FERB.app and the owner's phone can both show it; Python removed it at the first read. A recorded second
+/// read of an open question (`[picture, null]`) gives the picture again; a read after the answer is still nothing.
+fn held_while_open(sc: &Value) -> Value {
+    fn walk(v: &mut Value) {
+        match v {
+            Value::Object(m) => {
+                if let Some(Value::Array(pairs)) = m.get_mut("taken") {
+                    for pair in pairs {
+                        if let Some([first, again]) = pair.as_array_mut().map(Vec::as_mut_slice) {
+                            if again.is_null() {
+                                *again = first.clone();
+                            }
+                        }
+                    }
+                }
+                m.values_mut().for_each(walk);
+            }
+            Value::Array(a) => a.iter_mut().for_each(walk),
+            _ => {}
+        }
+    }
+    let mut sc = sc.clone();
+    walk(&mut sc);
+    sc
+}
+
 // decision: ENG-3, GATE-219, GATE-220
 // decision: GATE-605
+// decision: ORCH-821
 #[test]
 fn every_scenario_replays_as_python_ran_it() {
     let f = fixture();
@@ -1976,7 +2048,7 @@ fn every_scenario_replays_as_python_ran_it() {
         }
         count += 1;
         let problems = rt.block_on(replay(
-            &screen_asks(&any_site_clause(&basis_moved(sc))),
+            &held_while_open(&screen_asks(&any_site_clause(&basis_moved(sc)))),
             &root,
         ));
         if !problems.is_empty() {
@@ -2370,6 +2442,7 @@ impl Tool for Recorded {
                     ..ToolResult::default()
                 },
                 measured,
+                shown: Vec::new(),
             })
         })
     }
@@ -3223,4 +3296,188 @@ fn delete_for_good_that_macos_wont_let_ferb_count_offers_full_disk_access_unaske
     assert_eq!(fix.kind, ferb_core::fix::FixKind::OpenPane);
     assert_eq!(fix.pane.as_deref(), Some("full_disk_access"));
     assert!(std::path::Path::new(&format!("{closed}/main.rs")).exists());
+}
+
+// ---------- GATE-640, GATE-641, ORCH-821: a question's facts for the redesign's cards, and the pictures FERB shows ----------
+
+fn recorded(name: &str) -> Value {
+    fixture()["scenarios"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == name)
+        .unwrap_or_else(|| panic!("no recorded scenario {name}"))
+        .clone()
+}
+
+/// GATE-640, ORCH-821: FERB's own question about a payment says, beside its words, that it is about money, that its
+/// Yes is hard to undo, the payment itself and what a pressed Yes is doing, and lists the page's picture; the picture
+/// is read any number of times while the question is open and is gone once it is answered. None of the picture is in
+/// an event.
+// decision: GATE-640
+// decision: ORCH-821
+// decision: GATE-579
+#[test]
+fn a_payment_question_carries_its_facts_and_the_page_s_picture_while_it_is_open() {
+    const PIXELS: &str = "PAYMENT-PAGE-PIXELS-7731";
+    let sc = recorded("pay_press_changed_total_asks_again");
+    let rt = rt();
+    let root = root();
+    let mut r = build(&sc, &root);
+    setup(&mut r, &sc);
+    let got = rt.block_on(r.call(
+        &json!({"do": "call", "tool": "probe.tab", "grant": "task-1",
+        "arguments": {"tab": "t1", "effect": "pay", "destination": {"amount": 70, "currency": "₹"}},
+        "answers": [{"deny": true, "look": true, "take": true}]}),
+    ));
+    assert_eq!(got["asked"].as_array().unwrap().len(), 1, "{got}");
+    let full = r.asked_full.lock().unwrap().clone();
+    let q = &full[0];
+    assert_eq!(q["capability"], "ferb.confirm", "{q}");
+    assert_eq!(
+        (&q["topic"], &q["hard"]),
+        (&json!("money"), &json!(true)),
+        "{q}"
+    );
+    assert_eq!(q["thing"]["kind"], "payment", "{q}");
+    assert_eq!(q["thing"]["amount"], "₹70", "{q}");
+    assert_eq!(q["progress_labels"], json!(["Paying", ""]), "{q}");
+    assert!(q.get("destructive").is_none(), "{q}");
+    let id = q["approval_id"].as_str().unwrap();
+    assert_eq!(
+        q["pictures"],
+        json!([{"id": format!("pic-{id}"), "from": "page"}]),
+        "{q}"
+    );
+    // read by id and by the question, twice each, while it was open
+    assert_eq!(
+        got["taken"],
+        json!([[format!("pic-{id}"), PIXELS], [PIXELS, PIXELS]]),
+        "{got}"
+    );
+    // answered: FERB no longer holds it
+    assert!(r.gw.shown_picture(&format!("pic-{id}")).is_none());
+    assert!(r.gw.take_picture(id).is_none());
+    // the pixels are in no event, and the events a recording is compared with hold none of the new facts
+    let events = serde_json::to_string(&*r.events.lock().unwrap()).unwrap();
+    assert!(!events.contains(PIXELS));
+    assert!(!serde_json::to_string(&full).unwrap().contains(PIXELS));
+    for k in ferb_gateway::questions::LAB_KEYS {
+        assert!(!events.contains(&format!("\"{k}\":")), "{k}");
+    }
+}
+
+/// ORCH-806, ORCH-807, ORCH-821: a picture a tool shows for the asker's next question is on that question (and no
+/// other step's), goes when it is answered, and never enters the tool's result; one shown for the reply is a card of
+/// that task tree's result and stays readable.
+// decision: ORCH-821
+#[test]
+fn a_shown_picture_is_on_the_asker_s_next_question_or_a_card_of_its_reply_and_never_in_a_result() {
+    const ASKED: &str = "WINDOW-PIXELS-41";
+    const REPLY: &str = "FILE-PIXELS-42";
+    let sc = json!({
+        "name": "shown_pictures",
+        "tools": [{"name": "probe.show", "kind": "read", "results": [
+            {"content": {"shown": true},
+             "shows": [{"bytes": ASKED, "with": "question", "from": "window", "app": "Notes",
+                        "caption": "The draft as it stands"}]},
+            {"content": {"shown": true},
+             "shows": [{"bytes": REPLY, "with": "reply", "from": "file", "name": "plan.png", "w": 640, "h": 480}]}
+        ]}],
+        "tool_schemas": {},
+        "requests": [{"id": "req-1", "words": "show me the draft before you send it"}],
+        "tasks": [{"id": "task-1", "worker": "w1"},
+                  {"id": "task-1.b", "tree": "task-1", "worker": "w2", "grant": "b"}]
+    });
+    let rt = rt();
+    let root = root();
+    let mut r = build(&sc, &root);
+    setup(&mut r, &sc);
+    let shown = rt.block_on(
+        r.call(&json!({"do": "call", "tool": "probe.show", "arguments": {}, "answers": []})),
+    );
+    assert_eq!(shown["reply"]["content"]["shown"], json!(true), "{shown}");
+    assert!(!shown.to_string().contains(ASKED), "{shown}");
+    // another step's question doesn't take it
+    let other = rt.block_on(
+        r.call(&json!({"do": "call", "tool": "owner.ask", "grant": "b",
+        "arguments": {"question": "Which folder?"}, "answers": [{"text": "Work"}]})),
+    );
+    assert_eq!(other["asked"].as_array().unwrap().len(), 1, "{other}");
+    assert!(r.asked_full.lock().unwrap()[0].get("pictures").is_none());
+    // its own next question carries it
+    let asked = rt.block_on(r.call(&json!({"do": "call", "tool": "owner.ask",
+        "arguments": {"question": "Send this draft?", "options": ["Send", "Not yet"]},
+        "answers": [{"pick": 1, "look": true}]})));
+    let q = r.asked_full.lock().unwrap()[1].clone();
+    let pictures = q["pictures"].as_array().expect("the question's pictures");
+    assert_eq!(pictures.len(), 1, "{q}");
+    let id = pictures[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        pictures[0],
+        json!({"id": id, "from": "window", "app": "Notes", "caption": "The draft as it stands"})
+    );
+    assert_eq!(asked["taken"], json!([[id, ASKED]]), "{asked}");
+    assert!(r.gw.shown_picture(&id).is_none(), "gone with its answer");
+    // the reply's picture: a card of the tree's result, readable after the task's own calls ended
+    rt.block_on(
+        r.call(&json!({"do": "call", "tool": "probe.show", "arguments": {}, "answers": []})),
+    );
+    let cards = r.gw.shown_cards("task-1");
+    assert_eq!(cards.len(), 1, "{cards:?}");
+    assert_eq!(cards[0]["type"], "picture");
+    assert_eq!(
+        (
+            &cards[0]["from"],
+            &cards[0]["name"],
+            &cards[0]["w"],
+            &cards[0]["line"]
+        ),
+        (&json!("file"), &json!("plan.png"), &json!(640), &json!(""))
+    );
+    let rid = cards[0]["id"].as_str().unwrap();
+    assert_eq!(
+        r.gw.shown_picture(rid),
+        Some((REPLY.as_bytes().to_vec(), "image/jpeg".to_string()))
+    );
+    assert!(r.gw.shown_cards("task-2").is_empty());
+    // no event, journal row or stored row holds a pixel
+    let events = serde_json::to_string(&*r.events.lock().unwrap()).unwrap();
+    let journal = serde_json::to_string(&*r.journal.lock().unwrap()).unwrap();
+    for pixels in [ASKED, REPLY] {
+        assert!(!events.contains(pixels) && !journal.contains(pixels));
+        for (path, bytes) in every_file(std::path::Path::new(&r.home)) {
+            assert!(
+                !bytes.windows(pixels.len()).any(|w| w == pixels.as_bytes()),
+                "{path} holds a shown picture"
+            );
+        }
+    }
+}
+
+/// GATE-641: an answer says where it was given: this Mac unless the phone's gate named a phone for that question
+/// first; the name is used once.
+// decision: GATE-641
+#[test]
+fn an_answer_says_whether_it_was_given_at_the_mac_or_from_a_named_phone() {
+    let sc = json!({"name": "answered_from", "tool_schemas": {},
+        "requests": [{"id": "req-1", "words": "tidy my notes"}], "tasks": [{"id": "task-1"}]});
+    let rt = rt();
+    let root = root();
+    let mut r = build(&sc, &root);
+    setup(&mut r, &sc);
+    let phone = json!({"device": "phone", "name": "Sam's phone", "app": "android"});
+    let ask = |q: &str| {
+        json!({"do": "call", "tool": "owner.ask", "arguments": {"question": q},
+        "answers": [{"text": "the blue one"}]})
+    };
+    // the phone's gate names the phone for the question its answer is for (this harness's first question id)
+    r.gw.answering("ap-a00000000001", phone.clone());
+    let first = rt.block_on(r.call(&ask("Which one?")));
+    assert_eq!(first["asked"].as_array().unwrap().len(), 1, "{first}");
+    rt.block_on(r.call(&ask("And which size?")));
+    let all = r.gw.approvals();
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[0].from, Some(phone));
+    assert_eq!(all[1].from, Some(json!({"device": "mac"})));
 }

@@ -42,7 +42,39 @@ data class AnswerUi(
     val gaps: List<String> = emptyList(),
     /** What FERB offers beside this answer (APP-1165): drawn as buttons under it ([Fixes]); null: nothing. */
     val fix: com.ferb.mobile.Fix? = null,
+    /** Each card's Undo, in the order of [above] and [below] (null: that card has none), e3 §9f. */
+    val aboveUndo: List<UndoTarget?> = emptyList(),
+    val belowUndo: List<UndoTarget?> = emptyList(),
 )
+
+/**
+ * What Undo on a result calls on the Mac (e3 §9f, PHN-873): a reminder or timer is cancelled plainly; a schedule and a
+ * kept memory are sensitive (signed, the fingerprint first). After it the card says what happened and has no way back.
+ */
+sealed interface UndoTarget {
+    val id: String
+    /** Asks for the fingerprint first. */
+    val signed: Boolean get() = this !is Reminder
+
+    /** [timer]: the same call, its verb "Stop" as the lab draws a timer's. */
+    data class Reminder(val reminder: String, val timer: Boolean = false) : UndoTarget { override val id get() = "r:$reminder" }
+    data class Schedule(val schedule: String) : UndoTarget { override val id get() = "s:$schedule" }
+    data class Memory(val item: String) : UndoTarget { override val id get() = "m:$item" }
+
+    companion object {
+        fun of(c: ResultCard): UndoTarget? = when (c.kindOf) {
+            "event" -> c.id?.takeIf { it.isNotEmpty() }?.let { id ->
+                when (c.kind) {
+                    "reminder", "timer" -> Reminder(id, timer = c.kind == "timer")
+                    "schedule" -> Schedule(id)
+                    else -> null
+                }
+            }
+            "note" -> c.itemId?.takeIf { it.isNotEmpty() && c.state != "forgotten" }?.let { Memory(it) }
+            else -> null
+        }
+    }
+}
 
 /**
  * The "Not done:" lines code writes under a delivered-with-gaps answer (ferb-supervisor `with_gap_lines`; FERB.app's
@@ -163,6 +195,8 @@ object Present {
                 statusWords = s.statusWords,
                 gaps = gaps,
                 fix = a.fix,
+                aboveUndo = s.above.filter { card(it, zone, null) != null }.map { UndoTarget.of(it) },
+                belowUndo = s.below.filter { card(it, zone, null) != null }.map { UndoTarget.of(it) },
             )
         }
 

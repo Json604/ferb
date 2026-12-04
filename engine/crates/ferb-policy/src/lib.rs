@@ -21,6 +21,7 @@
 mod tables;
 
 pub mod carried;
+pub mod check_facts;
 pub mod confirm;
 pub mod destinations;
 pub mod idna;

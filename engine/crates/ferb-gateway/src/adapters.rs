@@ -254,7 +254,11 @@ pub mod fs {
                         // measurements; a file's contents reach a result only as text
                         let mut measured = Vec::new();
                         numbers(&Value::Object(result.content.clone()), "", &mut measured);
-                        Ok(ToolOutput { result, measured })
+                        Ok(ToolOutput {
+                            result,
+                            measured,
+                            shown: Vec::new(),
+                        })
                     }
                     Err(Raised::Refused(m)) => Err(ToolError::refused(m)),
                     Err(Raised::Os(e)) => Err(ToolError::failed(

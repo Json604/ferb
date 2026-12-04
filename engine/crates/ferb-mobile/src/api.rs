@@ -807,6 +807,25 @@ impl Mobile {
         attachments: &[Attachment],
         reply_to: Option<&ReplyQuote>,
     ) -> MobileResult<OutboxItem> {
+        self.queue(text, attachments, reply_to, None)
+    }
+
+    /// PHN-877 (ORCH-815): carries a stopped request on: the button's own words ("Carry on", "Do the rest", "Finish
+    /// it") as his message, with `chat.send`'s `carry_on` naming the request; FERB goes on in place, no planner call.
+    /// Offer it where the request's page says `can_carry_on` (or on an answer whose status is cancelled or
+    /// done_with_gaps); the Mac refuses it when it can't (the message then fails in the outbox with its words). Kept
+    /// in the outbox like any message.
+    pub fn carry_on(&self, task_id: &str, text: &str) -> MobileResult<OutboxItem> {
+        self.queue(text, &[], None, Some(task_id))
+    }
+
+    fn queue(
+        &self,
+        text: &str,
+        attachments: &[Attachment],
+        reply_to: Option<&ReplyQuote>,
+        carry_on: Option<&str>,
+    ) -> MobileResult<OutboxItem> {
         let reply_to = reply_to.and_then(ReplyQuote::normalized);
         // the app's id and clock are asked before the state is locked (they are the app's code)
         let (id, at) = (
@@ -816,7 +835,8 @@ impl Mobile {
         let item = {
             let st = self.shared.open_state()?;
             let store = st.store.as_ref().ok_or_else(MobileError::closed)?;
-            let row = store.outbox_add_reply(&id, text, &at, attachments, reply_to.as_ref())?;
+            let row =
+                store.outbox_add_reply(&id, text, &at, attachments, reply_to.as_ref(), carry_on)?;
             outbox_item(&row)
         };
         self.shared.notify(Change::Outbox);
@@ -1905,6 +1925,9 @@ impl Shared {
                     .collect::<Vec<_>>());
             }
             // decision: APP-1146 — the quoted entry, by the engine's id
+            if let Some(task) = &row.carry_on {
+                params["carry_on"] = json!(task);
+            }
             if let Some(q) = &row.reply_to {
                 params["reply_to"] = json!(q.entry_id);
             }
