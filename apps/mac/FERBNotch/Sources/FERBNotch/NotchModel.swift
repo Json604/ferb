@@ -267,6 +267,7 @@ final class NotchModel: ObservableObject {
             taskListCache.invalidate()
             paymentPictures.keep(Set(pendingApprovals.map(\.id)))    // GATE-579: an answered question's picture goes
             dockPressed = dockPressed.filter { id, _ in pendingApprovals.contains { $0.id == id } }
+            dockProblems = dockProblems.filter { id, _ in pendingApprovals.contains { $0.id == id } }
             refreshDock()
             if attentionHeld && pendingApprovals.isEmpty {         // answered: the camera edge goes dark
                 attentionHeld = false
@@ -280,10 +281,28 @@ final class NotchModel: ObservableObject {
     @Published var dockState = DockState()
     /// The answer the owner pressed on the dock, by approval id, while it is on its way: that button shows its spinner.
     @Published var dockPressed: [String: Int] = [:]
+    /// An answer that didn't reach FERB, by approval id: the band says so where it was pressed, with Try again
+    /// (re.ask.*, "Didn't reach FERB"). Live state only.
+    @Published var dockProblems: [String: DockProblem] = [:]
+    /// The words the owner gave a question, as his message quoting it (re.ask.typed, re.ask.instead, re.ask.code
+    /// "Entered"): live state, never history (a lasting record waits on the daemon's answer entry).
+    @Published var dockAnswers: [DockAnswered] = []
+    /// Questions that went without an answer (`approval.resolved` "superseded"), kept a moment, grey, with why
+    /// (re.ask.yes-no "No longer needed").
+    @Published var dockLetGo: DockLetGo?
+    /// FERB holds the screen for a task (`foreground.changed`; re.ask.screen "Using your screen"): the question's place
+    /// says so. Live state only.
+    @Published var screenInUse: ScreenInUse?
+    /// A phone is paired (`phone.list`, read when a hidden input is asked): its question says the phone can answer too.
+    @Published var phonePaired = false
+    /// Nothing was heard while a question was docked: the field says so until he types or speaks again.
+    @Published var dockVoiceMissed = false
     /// The docked question's band, as tall as it is drawn: the chat's rows make room for it. Kept in an object of its
     /// own, read only where the chat's transcript is sized (DockBandReader), so a band that grows or settles never
     /// redraws the chat and every row in it, as a change to this model does (2026-12-03).
     let dockBand = DockBandHeight()
+    /// Something stands in the question's place: a question, one no longer needed, or FERB using the screen.
+    var dockShowsBand: Bool { dockedQuestion != nil || dockLetGo != nil || screenInUse != nil }
     var dockBandHeight: CGFloat {
         get { dockBand.height }
         set {
@@ -682,7 +701,7 @@ final class NotchModel: ObservableObject {
     /// the question docked on it (APP-1161), the work and keep-awake rows, the history strip, the error line.
     var conversationChromeHeight: CGFloat {
         composerHeight + 66 + (showsWorkRow ? 31 : 0) + (showsInsomniaLine ? 31 : 0)
-            + (dockedQuestion != nil ? dockBandHeight : 0)
+            + (dockShowsBand ? dockBandHeight : 0)
             + (!viewingToday && !inTemporaryChat && !showingHistory ? 22 : 0)     // the day's header line
             + (temporaryProblem == nil ? 0 : 44) + (connectionTroubleLine == nil || showingHistory ? 0 : 26)
             + (promptError == nil ? 0 : 48) + attachmentStripHeight + replyQuoteHeight + (introLine.map { introContentHeight($0, width: bodyWidth - 50, inset: IntroNarrationView.chatInset) + 9 } ?? 0)
@@ -1001,6 +1020,7 @@ final class NotchModel: ObservableObject {
         onPresentationChange?(!held)
         voiceDraft = session.draft
         voiceTranscript = ""
+        dockVoiceMissed = false
         voiceFinishing = false
         voiceReady = false
         promptError = nil
@@ -1028,9 +1048,21 @@ final class NotchModel: ObservableObject {
             var send = false
             switch result {
             case .success(let text):
+                // re.ask.voice: words that name one answer of the docked question answer it when he lets go
+                if self.voiceDraft.isEmpty, let question = self.dockedQuestion, self.dockState.mode == .open,
+                   !self.isSending(question), let index = QuestionDock.voiceAnswer(question, heard: text) {
+                    self.session.draft = ""
+                    self.onPresentationChange?(true)
+                    self.dockChoose(question, index: index)
+                    return
+                }
                 self.session.draft = self.voiceDraft + (self.voiceDraft.isEmpty || text.isEmpty ? "" : " ") + text
                 if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    send = held && self.preferences.bool(forKey: Self.sendOnReleaseKey)
+                    // never sent by letting go on a question that can't be undone: his words stay, unsent
+                    let hard = self.dockedQuestion.map(QuestionDock.hard) ?? false
+                    send = held && self.preferences.bool(forKey: Self.sendOnReleaseKey) && !hard
+                } else if self.dockedQuestion != nil {
+                    self.dockVoiceMissed = true          // re.ask.voice "Didn't catch it"
                 }
             case .failure(let error): self.showVoiceProblem(error)       // with the pane that fixes it (APP-1165)
             }
