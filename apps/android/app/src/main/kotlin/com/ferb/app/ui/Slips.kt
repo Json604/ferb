@@ -8,6 +8,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -44,7 +45,11 @@ internal fun SlipView(vm: FerbViewModel, today: Long, olderLoading: Boolean, row
         count = progressWords(), partsDone = partsDoneWords(),
     )
     val doneFold = doneFoldWords()
-    val sites = remember(s.outcome) { s.outcome.firstNotNullOfOrNull { (it as? ChatRow.Answer)?.ui?.sites?.takeIf { l -> l.isNotEmpty() } }.orEmpty() }
+    // the answer's sites once it came, else the ones reached so far while it works (e3 §9e)
+    val answered = remember(s.outcome) { s.outcome.firstNotNullOfOrNull { (it as? ChatRow.Answer)?.ui?.sites?.takeIf { l -> l.isNotEmpty() } }.orEmpty() }
+    val sites = answered.ifEmpty { req.sites }
+    // "How it went ›" (re.phone.request): an ended request that reached sites opens its trail (e3 §9b)
+    val trailId = req.taskId?.takeIf { sites.isNotEmpty() && s.state !is SlipState.Working && s.state !is SlipState.Asks && s.state !is SlipState.Paused }
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     val notDone = card?.parts?.let { p -> p.count { it.kind == com.ferb.design.components.MarkKind.DONE } to p.size }
         ?.takeIf { (d, n) -> s.state is SlipState.Done && d < n }
@@ -65,9 +70,15 @@ internal fun SlipView(vm: FerbViewModel, today: Long, olderLoading: Boolean, row
             val res = androidx.compose.ui.platform.LocalContext.current.resources
             com.ferb.design.components.SiteIconsFoot(sites, { n -> res.getQuantityString(R.plurals.slip_sites, n, n) }, com.ferb.design.LocalFerb.current,
                 onOpen = {
-                    if (sites.size == 1) com.ferb.app.model.Present.siteLink(sites[0])?.let { runCatching { uri.openUri(it) } }
-                    else vm.show(Sheet.Sites(s.outcome.first { (it as? ChatRow.Answer)?.ui?.sites?.isNotEmpty() == true }.key))
-                })
+                    val row = s.outcome.firstOrNull { (it as? ChatRow.Answer)?.ui?.sites?.isNotEmpty() == true }?.key
+                    if (sites.size == 1 || row == null) com.ferb.app.model.Present.siteLink(sites[0])?.let { runCatching { uri.openUri(it) } }
+                    else vm.show(Sheet.Sites(row))
+                }, modifier = Modifier.weight(1f, fill = false))
+            if (trailId != null) {
+                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                val busy = com.ferb.app.SheetSaid.TRAIL in vm.ui.collectAsState().value.busy
+                com.ferb.design.components.SlipHowItWent(stringResource(R.string.trail_title), busy) { vm.showTrail(trailId) }
+            }
         }),
     ) {
         if (s.typing) TypingDots()

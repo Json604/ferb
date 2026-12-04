@@ -89,6 +89,12 @@ pub struct StatusTask {
     pub held: bool,
     /// A task of the temporary chat (`"temporary": true`): shown only in the temporary chat, never stored.
     pub temporary: bool,
+    /// PHN-876 (ORCH-817): the live line FERB shows for it now, in code's words; none when it has none (and while
+    /// held: the Mac sends none).
+    pub line: Option<String>,
+    /// PHN-876: its checklist's count, when it has one.
+    pub steps_done: Option<u32>,
+    pub steps_total: Option<u32>,
 }
 
 /// A task that finished since the Mac last showed it.
@@ -539,6 +545,9 @@ impl PhoneStatus {
                     started_at: opt(&r["started_at"]),
                     held: r["held"].as_bool().unwrap_or(false),
                     temporary: r["temporary"].as_bool().unwrap_or(false),
+                    line: opt(&r["line"]),
+                    steps_done: r["steps"]["done"].as_u64().map(|n| n as u32),
+                    steps_total: r["steps"]["total"].as_u64().map(|n| n as u32),
                 })
                 .collect(),
             results: list(&v["results"])

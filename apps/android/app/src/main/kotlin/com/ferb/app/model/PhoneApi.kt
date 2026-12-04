@@ -175,6 +175,12 @@ interface PhoneApi {
      * no call to the Mac; null before the first status. [hideChecks]: FERB's own checks keep their words off the lock screen.
      */
     suspend fun activity(hideChecks: Boolean): Outcome<com.ferb.mobile.ActivityShown?> = Outcome.Ok(null)
+    /** One request whole with its trail (e3 §9b, `tasks.list {task_id, trail}`): the slip's "How it went". */
+    suspend fun request(taskId: String, trail: Boolean): Outcome<com.ferb.mobile.RequestPage> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
+    /** Undo on a result (e3 §9f, PHN-873): a reminder or timer (plain), a schedule and a kept memory (signed). */
+    suspend fun cancelReminder(id: String): Outcome<Unit> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
+    suspend fun cancelSchedule(id: String, signer: Signer): Outcome<String> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
+    suspend fun retractMemory(id: String, signer: Signer): Outcome<Unit> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
 
 
     /** The phone's own facts (T-1214, SENSE-420): sent when changed and on each new connection; memory only. */
@@ -341,6 +347,10 @@ class LibraryPhone(private val phone: FerbPhone) : PhoneApi {
     override suspend fun givenPicture(path: String) = phone.call { it.givenPicture(path) }
     override suspend fun siteIcon(host: String) = phone.call { it.siteIcon(host) }
     override suspend fun activity(hideChecks: Boolean) = phone.call { it.activity(hideChecks) }
+    override suspend fun request(taskId: String, trail: Boolean) = phone.call { it.request(taskId, trail) }
+    override suspend fun cancelReminder(id: String) = phone.call { it.cancelReminder(id) }
+    override suspend fun cancelSchedule(id: String, signer: Signer) = phone.call { it.cancelSchedule(id, signer) }
+    override suspend fun retractMemory(id: String, signer: Signer) = phone.call { it.retractMemory(id, signer) }
     override suspend fun reportDevice(report: DeviceReport) = phone.call { it.reportDevice(report) }
     override suspend fun locationWanted() = phone.call { it.locationWanted() }
     override suspend fun answerLocation(requestId: String, fix: LocationFix?, whyNot: String?) = phone.call { it.answerLocation(requestId, fix, whyNot) }

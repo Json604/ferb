@@ -5489,3 +5489,13 @@ rule = "Supersedes APP-930. When a drag FERB takes starts, the drop place comes 
 why = "The lab draws the drop place taking the drop without opening the chat, and drops of words and links as things; FERB kept opening the chat after a 300 ms hold and refused words and links (APP-930)."
 paths = ["apps/mac/FERBNotch/Sources/NotchCore/FileDrop.swift", "apps/mac/FERBNotch/Sources/FERBNotch/NotchFileDrop.swift", "apps/mac/FERBNotch/Sources/FERBNotch/NotchModel.swift::NotchModel.drop", "apps/mac/FERBNotch/Sources/FERBNotch/NotchModel+Given.swift", "apps/mac/FERBNotch/Sources/FERBNotch/NotchView.swift", "apps/mac/FERBNotch/Sources/FERBNotch/PanelCoordinator.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ChatInput.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ChatWindow.swift"]
 live = ["LIVE-792"]
+
+[APP-1200]
+title = "The 300 ms spring of a held drag opens only the sticky window now"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "Narrows APP-739 for APP-1199. A file drag still un-rests the pill, a drop still attaches once (NotchModel.drop) and files still send without words; but a drag held 300 ms over the handle or pill opens the chat only while the chat lives in the sticky window (FileDropSession.springs, set by PanelCoordinator to chatInWindow), and a window so opened with nothing dropped folds when the drag ends. In the notch the drop place takes the drop and the drop opens the chat."
+why = "APP-1199 (owner): a held drag no longer opens the notch's chat, and in the sticky window a held drag still opens it. APP-739's spring stays only where that decision keeps it."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/NotchFileDrop.swift", "apps/mac/FERBNotch/Sources/FERBNotch/PanelCoordinator.swift"]
+evidence = "FileDropTests testTheSpringOpenedChatWaitsForThePointerToLeaveAndFoldsWhenTheDragEnds and testAHeldDragOpensNothingInTheNotchAndTheDropOpensTheChat (agent given2's, on rust 411106b7)."

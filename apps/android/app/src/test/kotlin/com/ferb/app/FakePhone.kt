@@ -339,6 +339,29 @@ class FakePhone : PhoneApi {
         settingsRefusal?.let { settingsRefusal = null; return it }
         return Outcome.Ok(settingsValues.map { (k, v) -> SettingValue(k, v) })
     }
+    /** "How it went" (e3 §9b): the request page the Mac gives; none: refused as unknown. */
+    var requestPage: com.ferb.mobile.RequestPage? = null
+    override suspend fun request(taskId: String, trail: Boolean): Outcome<com.ferb.mobile.RequestPage> {
+        calls += "request:$taskId:$trail"
+        return requestPage?.let { Outcome.Ok(it) } ?: Outcome.Failed(FerbException.Refused("unknown task", "not_found"))
+    }
+
+    /** Undo's calls (e3 §9f): ids in [undoRefused] are refused by the Mac. */
+    val undoRefused = HashSet<String>()
+    private fun undone(what: String, id: String): Outcome<Unit> {
+        calls += "$what:$id"
+        return if (id in undoRefused) Outcome.Failed(FerbException.Refused("not found", "not_found")) else Outcome.Ok(Unit)
+    }
+    override suspend fun cancelReminder(id: String): Outcome<Unit> = undone("cancelReminder", id)
+    override suspend fun cancelSchedule(id: String, signer: Signer): Outcome<String> {
+        signer.sign("schedules.cancel") ?: return Outcome.Failed(FerbException.NotSigned("Nothing was sent.", null))
+        return when (val r = undone("cancelSchedule", id)) { is Outcome.Ok -> Outcome.Ok("Cancelled."); is Outcome.Failed -> r }
+    }
+    override suspend fun retractMemory(id: String, signer: Signer): Outcome<Unit> {
+        signer.sign("memory.retract") ?: return Outcome.Failed(FerbException.NotSigned("Nothing was sent.", null))
+        return undone("retractMemory", id)
+    }
+
     override suspend fun setSetting(key: String, valueJson: String, signer: Signer): Outcome<String> {
         calls += "set:$key=$valueJson"
         val sig = signer.sign("settings.set") ?: return Outcome.Failed(FerbException.NotSigned("Nothing was sent.", null))

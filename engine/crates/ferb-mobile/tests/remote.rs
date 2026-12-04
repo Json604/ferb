@@ -914,10 +914,12 @@ fn the_mac_s_rows_carry_their_thing_and_sites_and_a_site_s_icon_is_a_picture() {
 
 /// One request read whole: his words, its cards with e1's new facts (a file's size and folder, files moved, a kept
 /// memory's own words, a schedule's days, a receipt's page), its trail and sites; a running row in the list carries its
-/// live line from its own row; one day of History; and a card's Undo goes through the Mac's existing calls, the
+/// live line on the Mac's own row (no call per row); one day of History; and a card's Undo goes through the Mac's existing calls, the
 /// sensitive ones signed.
 // decision: PHN-873
 // decision: PHN-874
+// decision: PHN-876
+// decision: PHN-877
 #[test]
 fn a_request_read_whole_carries_its_trail_cards_and_live_line_and_undo_uses_the_mac_s_calls() {
     let mac = FakeMac::new("C1");
@@ -932,9 +934,10 @@ fn a_request_read_whole_carries_its_trail_cards_and_live_line_and_undo_uses_the_
         page.tasks[1].line, None,
         "an ended request has no live line"
     );
-    let asked = mac.calls_of("tasks.list");
-    assert_eq!(asked.len(), 2, "one more call, for the running row only");
-    assert_eq!(asked[1], json!({"task_id": "t2", "trail": true}));
+    // PHN-876: the line comes on the Mac's own row; a refresh makes no call per row
+    assert_eq!(mac.calls_of("tasks.list").len(), 1, "one call for the page");
+    m.tasks(20, None).unwrap();
+    assert_eq!(mac.calls_of("tasks.list").len(), 2, "one call per refresh");
 
     let r = m.request("t1", true).unwrap();
     assert_eq!(
@@ -976,7 +979,9 @@ fn a_request_read_whole_carries_its_trail_cards_and_live_line_and_undo_uses_the_
     assert!(r.trail_sites[0].chosen);
     assert!(r.trail_sites[0].calls[1].approved);
     assert_eq!(r.sites_so_far, vec!["backup.example".to_string()]);
-    assert_eq!(r.live_line(), None);
+    assert!(r.can_carry_on);
+    let link = r.cards.iter().find(|c| c.kind_of == "link").unwrap();
+    assert_eq!(link.part.as_deref(), Some("p1"));
     assert!(
         m.request("t9", false).is_err(),
         "a request the Mac doesn't have"

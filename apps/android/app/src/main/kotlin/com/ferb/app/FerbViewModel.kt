@@ -145,6 +145,9 @@ sealed interface Sheet {
     /** The sites a task contacted (FERB.app's "Sites visited" list), by the chat row that has them. */
     data class Sites(val row: String) : Sheet
 
+    /** "How it went" (re.phone.request, e3 §9b): each site FERB used for this request, what it took there, the one chosen. */
+    data class Trail(val taskId: String) : Sheet
+
     /** The words before the owner's first use of speaking to FERB, for this phone's kind of recognition (PHN-604). */
     data class Voice(val kind: SpeechKind) : Sheet
 
@@ -187,6 +190,7 @@ sealed interface Sheet {
 data class SheetSaid(val at: String, val note: Note) {
     companion object {
         const val LOCK_OFF = "lock-off"
+        const val TRAIL = "trail"
         const val KEYS = "keys"
         const val CITY = "city"
         const val SETTINGS = "settings"
@@ -2786,6 +2790,62 @@ class FerbViewModel(
     }
 
     fun setSwitch(key: String, on: Boolean) = setSetting(key, if (on) "true" else "false")
+
+    /** Results undone on this phone (e3 §9f): the card then says "Removed", "Stopped" or "Not kept", with no way back. */
+    private val _undone = MutableStateFlow<Set<String>>(emptySet())
+    val undone: StateFlow<Set<String>> = _undone.asStateFlow()
+    /** Results whose Undo the Mac refused: the verb goes and nothing more is said (e3 §9f). */
+    private val _undoGone = MutableStateFlow<Set<String>>(emptySet())
+    val undoGone: StateFlow<Set<String>> = _undoGone.asStateFlow()
+
+    /**
+     * Undo on a result (e3 §9f, PHN-873): a reminder or timer is cancelled plainly; a schedule or a kept memory asks for
+     * the fingerprint first (the sensitive class, PHN-112).
+     */
+    fun undo(t: com.ferb.app.model.UndoTarget) = busy("undo:${t.id}", tap = true) {
+        val r: Outcome<Unit> = when (t) {
+            is com.ferb.app.model.UndoTarget.Reminder -> unlocker.run { api.cancelReminder(t.reminder) }
+            is com.ferb.app.model.UndoTarget.Schedule -> {
+                val signer = freshSigner(Why.SETTING) ?: return@busy
+                when (val x = unlocker.run { api.cancelSchedule(t.schedule, signer()) }) {
+                    is Outcome.Ok -> Outcome.Ok(Unit)
+                    is Outcome.Failed -> x
+                }
+            }
+            is com.ferb.app.model.UndoTarget.Memory -> {
+                val signer = freshSigner(Why.SETTING) ?: return@busy
+                unlocker.run { api.retractMemory(t.item, signer()) }
+            }
+        }
+        when (r) {
+            is Outcome.Ok -> _undone.update { it + t.id }
+            is Outcome.Failed -> when (r.error) {
+                is FerbException.NotSigned -> Unit
+                is FerbException.Refused, is FerbException.NotFound -> _undoGone.update { it + t.id }
+                else -> failed(r.error)
+            }
+        }
+    }
+
+    /** The request "How it went" shows (e3 §9b), read when it opens; null while it loads or when it failed. */
+    private val _trail = MutableStateFlow<com.ferb.mobile.RequestPage?>(null)
+    val trail: StateFlow<com.ferb.mobile.RequestPage?> = _trail.asStateFlow()
+
+    /** Opens "How it went" for [taskId] and reads its trail (one call, after the unlock when the Mac asks for it). */
+    fun showTrail(taskId: String) {
+        _trail.value = null
+        _ui.update { if (it.said?.at == SheetSaid.TRAIL) it.copy(said = null) else it }
+        show(Sheet.Trail(taskId))
+        busy("trail") {
+            val r = unlocker.run { api.request(taskId, true) }
+            if (_sheet.value != Sheet.Trail(taskId)) return@busy
+            when (r) {
+                is Outcome.Ok -> _trail.value = r.value
+                is Outcome.Failed -> if (r.error !is FerbException.NotSigned)
+                    _ui.update { it.copy(said = SheetSaid(SheetSaid.TRAIL, errorNote(r.error))) }
+            }
+        }
+    }
 
     fun setDays(key: String, text: String) {
         val days = text.trim().toIntOrNull()
