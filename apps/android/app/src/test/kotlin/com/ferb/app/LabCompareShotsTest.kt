@@ -711,9 +711,9 @@ class LabCompareShotsTest {
 
     /** "Remind me to call Sam at 6." done, its reminder with the Mac's undo; [now]: what `undos` answers for it. */
     private fun undoShot(now: com.ferb.mobile.UndoState, name: String, lab: String) {
-        phone.undoStates["u-reminder-r-1"] = now
+        phone.undoStates["u-timer-r-1"] = now
         val card = workerBase.copy(kindOf = "event", kind = "reminder", id = "r-1", what = "Call Sam", `when` = "2026-01-02T18:00:00+00:00",
-            by = null, undo = com.ferb.mobile.CardUndo("u-reminder-r-1", "can"))
+            by = null, undo = com.ferb.mobile.CardUndo("u-timer-r-1", "can", signed = false))
         val shown = com.ferb.app.model.Present.card(card, java.time.ZoneOffset.UTC, null)!!
         val answer = AnswerUi(false, emptyList(), "", null, emptyList(), emptyList(), emptyList(), emptyList(), listOf(shown), emptyList(),
             emptyList(), null, belowUndo = listOf(com.ferb.app.model.UndoTarget.of(card)))
@@ -723,7 +723,7 @@ class LabCompareShotsTest {
             ChatRow.Answer("o1:answer", answer),
         )
         compose.setContent { Frame(noon, base.copy(rows = rows, requests = mapOf("o1" to table.copy(title = "A reminder", status = "done", live = null)))) }
-        compose.waitUntil(5_000) { vm.undos.value["u-reminder-r-1"] == now }
+        compose.waitUntil(5_000) { vm.undos.value["u-timer-r-1"] == now }
         compose.waitForIdle()
         shoot(name)
         ParityPictures.save(compose, lab)
@@ -732,14 +732,14 @@ class LabCompareShotsTest {
     // decision: PHN-890
     @Test
     fun a_reminder_with_undo() {
-        undoShot(com.ferb.mobile.UndoState("u-reminder-r-1", "can", null, null), "result-reminder-undo-noon", "re.phone.results--a-reminder")
-        compose.onNodeWithTag("undo:u-reminder-r-1", useUnmergedTree = true).assertExists()
+        undoShot(com.ferb.mobile.UndoState("u-timer-r-1", "can", null, null), "result-reminder-undo-noon", "re.phone.results--a-reminder")
+        compose.onNodeWithTag("undo:u-timer-r-1", useUnmergedTree = true).assertExists()
     }
 
     // decision: PHN-890
     @Test
     fun a_reminder_undone() {
-        undoShot(com.ferb.mobile.UndoState("u-reminder-r-1", "undone", "Removed", null), "result-reminder-undone-noon",
+        undoShot(com.ferb.mobile.UndoState("u-timer-r-1", "undone", "Removed", null), "result-reminder-undone-noon",
             "re.phone.results--a-reminder-undone")
         compose.onNodeWithText("Removed").assertExists()
         compose.onNodeWithText("Put it back", substring = true, useUnmergedTree = true).assertExists()
@@ -748,10 +748,10 @@ class LabCompareShotsTest {
     // decision: PHN-890
     @Test
     fun a_reminder_no_longer_undoable() {
-        undoShot(com.ferb.mobile.UndoState("u-reminder-r-1", "gone", null, "Nothing to take back: it has gone off."),
+        undoShot(com.ferb.mobile.UndoState("u-timer-r-1", "gone", null, "Nothing to take back: it has gone off."),
             "result-reminder-gone-noon", "re.thing.undo--no-longer-possible")
         compose.onNodeWithText("Nothing to take back: it has gone off.").assertExists()
-        compose.onNodeWithTag("undo:u-reminder-r-1", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("undo:u-timer-r-1", useUnmergedTree = true).assertDoesNotExist()
     }
 
     /** "Good, but keep morning briefs short, …" with what FERB kept marked in it (re.phone.memory); [now]: `undos`' answer. */

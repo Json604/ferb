@@ -2871,6 +2871,9 @@ class FerbViewModel(
 
     fun setSwitch(key: String, on: Boolean) = setSetting(key, if (on) "true" else "false")
 
+    /** The signer for a call the Mac's table says is plain (PHN-892): never asked; it would give no proof. */
+    private object NoProof : com.ferb.mobile.Signer { override fun sign(payload: String): String? = null }
+
     /** Where each card's Undo stands now, by its undo id, as the Mac last said (e3 §12a, PHN-890). */
     private val _undos = MutableStateFlow<Map<String, com.ferb.mobile.UndoState>>(emptyMap())
     val undos: StateFlow<Map<String, com.ferb.mobile.UndoState>> = _undos.asStateFlow()
@@ -2891,12 +2894,13 @@ class FerbViewModel(
     }
 
     /**
-     * Undo on a result, or Put it back after one ([back]) (e3 §12a, PHN-890): the Mac's signed call, the fingerprint
-     * first. The answer is the state now (a stale card is never an error); a real failure shows the Mac's sentence and the
+     * Undo on a result, or Put it back after one ([back]) (e3 §12a, PHN-890): the Mac's call, the fingerprint first when
+     * the card's undo is [signed] (PHN-892). The answer is the state now (a stale card is never an error); a real failure shows the Mac's sentence and the
      * card keeps the state it had.
      */
-    fun undo(id: String, back: Boolean = false) = busy("undo:$id", tap = true) {
-        val signer = freshSigner(Why.SETTING) ?: return@busy
+    fun undo(id: String, back: Boolean = false, signed: Boolean = true) = busy("undo:$id", tap = true) {
+        // a reminder's or timer's Undo asks for nothing (PHN-891, PHN-892): the library asks the signer nothing for it
+        val signer: () -> com.ferb.mobile.Signer = if (signed) freshSigner(Why.SETTING) ?: return@busy else ({ NoProof })
         when (val r = unlocker.run { if (back) api.putBack(id, signer()) else api.undo(id, signer()) }) {
             is Outcome.Ok -> _undos.update { it + (id to r.value) }
             is Outcome.Failed -> if (r.error !is FerbException.NotSigned) failed(r.error)

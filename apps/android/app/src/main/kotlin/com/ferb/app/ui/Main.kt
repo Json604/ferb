@@ -1095,8 +1095,8 @@ private fun KeptCapsule(vm: FerbViewModel, kept: com.ferb.app.model.KeptMark) {
             t == null -> com.ferb.design.components.StatusCapsule(words)
             state == "undone" -> com.ferb.design.components.StatusCapsule(now?.words?.takeIf { it.isNotBlank() } ?: stringResource(R.string.undo_not_kept))
             state == "can" -> com.ferb.design.components.StatusCapsule(words, Modifier.testTag("undo:${t.id}"),
-                action = stringResource(if (busy) R.string.undo_working else R.string.undo), actionIcon = FerbIcons.fingerprint,
-                onAction = if (busy) null else ({ vm.undo(t.id) }))
+                action = stringResource(if (busy) R.string.undo_working else R.string.undo), actionIcon = if (t.signed) FerbIcons.fingerprint else null,
+                onAction = if (busy) null else ({ vm.undo(t.id, signed = t.signed) }))
             else -> {
                 com.ferb.design.components.StatusCapsule(words)
                 now?.why?.takeIf { it.isNotBlank() }?.let { com.ferb.design.components.StatusChip(it) }
@@ -1107,7 +1107,7 @@ private fun KeptCapsule(vm: FerbViewModel, kept: com.ferb.app.model.KeptMark) {
 
 /**
  * A result with the Mac's Undo (e3 §12a, PHN-890; the lab's re.phone.results "A reminder" and re.thing.undo): where it
- * stands is asked each time the card is drawn. `can`: the card, then Undo (the fingerprint's mark: it is signed), its own
+ * stands is asked each time the card is drawn. `can`: the card, then Undo (the fingerprint's mark when it is signed), its own
  * progress while it runs. `undone`: the thing's place says the Mac's words with Put it back. `gone`: the card, no verb,
  * and the Mac's one line why when it gave one. A card with no Undo is the card alone.
  */
@@ -1119,8 +1119,8 @@ private fun UndoableCard(vm: FerbViewModel, c: com.ferb.design.components.Result
     val state = now?.state ?: t.state
     val busy = "undo:${t.id}" in vm.ui.collectAsState().value.busy
     @Composable fun verb(title: String, working: String, look: com.ferb.design.components.VerbLook, back: Boolean) =
-        com.ferb.design.components.VerbPill(title, Modifier.testTag("undo:${t.id}"), look = look, icon = FerbIcons.fingerprint,
-            phase = if (busy) com.ferb.design.components.ActionPhase.Working(working) else com.ferb.design.components.ActionPhase.Idle) { vm.undo(t.id, back) }
+        com.ferb.design.components.VerbPill(title, Modifier.testTag("undo:${t.id}"), look = look, icon = if (t.signed) FerbIcons.fingerprint else null,
+            phase = if (busy) com.ferb.design.components.ActionPhase.Working(working) else com.ferb.design.components.ActionPhase.Idle) { vm.undo(t.id, back, t.signed) }
     val words = now?.words?.takeIf { it.isNotBlank() }
     when {
         state == "undone" && words != null -> com.ferb.design.components.UndoneThing(words) {
