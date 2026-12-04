@@ -502,6 +502,8 @@ const NOT_COMPARED: [&str; 3] = ["perception_floor", "recall_state", "trail_chan
 fn compared(table: &str) -> bool {
     !NOT_COMPARED.contains(&table)
         && !ferb_store::chat_entries::TABLES.contains(&table)
+        // migration 0072 (APP-1182): History's index and the sites' icons, no recording holds them
+        && !ferb_store::task_search::TABLES.contains(&table)
         && !table.starts_with("learning_")
         && !table.contains("_fts")
 }

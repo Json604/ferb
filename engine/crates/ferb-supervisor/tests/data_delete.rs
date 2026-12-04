@@ -198,6 +198,7 @@ fn a_turn_is_viewed_then_deleted_and_the_planner_no_longer_reads_it() {
             question_answered: Arc::new(|_ap| String::new()),
             ask_input_monitoring: Arc::new(|| {}),
             click_through: None,
+            query_vector: None,
         });
         ferb_supervisor::flow::chat_rpc::register(&server, rpc);
         server.set_is_app(|_| false);

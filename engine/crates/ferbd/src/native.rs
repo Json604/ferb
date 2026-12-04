@@ -174,6 +174,66 @@ pub fn picture(data: &[u8], max_edge: u32) -> Result<(Vec<u8>, Dict), LookError>
     })
 }
 
+/// APP-1183 (`sites.icon`): a site's icon file (PNG, ICO, JPEG, GIF, WebP: what ImageIO reads) as a PNG of at most
+/// `edge` pixels a side, its transparency kept: the largest of its images drawn down (never up). None for bytes that
+/// aren't a picture.
+pub fn site_icon(data: &[u8], edge: u32) -> Option<Vec<u8>> {
+    objc2::rc::autoreleasepool(|_| {
+        let bytes = CFData::from_bytes(data);
+        // SAFETY: no options dictionary.
+        let source = unsafe { CGImageSource::with_data(&bytes, None) }?;
+        // SAFETY: a source just made.
+        let frames = unsafe { source.count() };
+        // SAFETY: the exported property keys.
+        let (wk, hk) = unsafe {
+            (
+                objc2_image_io::kCGImagePropertyPixelWidth,
+                objc2_image_io::kCGImagePropertyPixelHeight,
+            )
+        };
+        // an icon file holds several sizes: the largest is drawn down
+        let mut best: Option<(usize, i64)> = None;
+        for i in 0..frames {
+            // SAFETY: an index below count; no options.
+            let Some(p) = (unsafe { source.properties_at_index(i, None) }) else {
+                continue;
+            };
+            let side = number(&p, wk).max(number(&p, hk));
+            if side > 0 && best.is_none_or(|(_, s)| side > s) {
+                best = Some((i, side));
+            }
+        }
+        let (index, side) = best?;
+        // SAFETY: the exported option keys, with CFBoolean and CFNumber values.
+        let (always, transform, size_key) = unsafe {
+            (
+                objc2_image_io::kCGImageSourceCreateThumbnailFromImageAlways,
+                objc2_image_io::kCGImageSourceCreateThumbnailWithTransform,
+                objc2_image_io::kCGImageSourceThumbnailMaxPixelSize,
+            )
+        };
+        let yes = CFBoolean::new(true);
+        let max = CFNumber::new_i64(i64::from(edge).min(side));
+        let opts = CFDictionary::<CFString, CFType>::from_slices(
+            &[always, transform, size_key],
+            &[yes.as_ref(), yes.as_ref(), max.as_ref()],
+        );
+        // SAFETY: an index below count; a dictionary of documented thumbnail options.
+        let image = unsafe { source.thumbnail_at_index(index, Some(opts.as_opaque())) }?;
+        let out = objc2_core_foundation::CFMutableData::new(None, 0)?;
+        let kind = CFString::from_static_str("public.png");
+        // SAFETY: a mutable data, a type identifier, one image, no options.
+        let dest = unsafe { objc2_image_io::CGImageDestination::with_data(&out, &kind, 1, None) }?;
+        // SAFETY: a destination made for one image; no properties.
+        unsafe { dest.add_image(&image, None) };
+        // SAFETY: finalize once, after the one image.
+        if !unsafe { dest.finalize() } {
+            return None;
+        }
+        Some(out.to_vec())
+    })
+}
+
 /// Python's `round` (half to even) for the page's pixel size.
 fn round_half_even(x: f64) -> i64 {
     x.round_ties_even() as i64

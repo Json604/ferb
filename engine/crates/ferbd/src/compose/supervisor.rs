@@ -2331,6 +2331,29 @@ pub fn build(daemon: Arc<SupDaemon>, p: BuildParts) -> Built {
             },
             // ui.click_through is group C's handler (it takes this one's place: compose/mod.rs)
             click_through: crate::off::off("chat.click_through", None),
+            // APP-1182: History's search by meaning: the local model on group A's thread (as chat.history's
+            // `_query_vector`), no provider call
+            query_vector: Some({
+                let d = daemon.clone();
+                Arc::new(move |words: String| {
+                    let a = d.a.get().cloned();
+                    Box::pin(async move {
+                        let a = a?;
+                        a.call(
+                            move |st: std::rc::Rc<ferb_daemon::areas_a::State>| async move {
+                                let name = st.learning.embedder()?.name().to_string();
+                                Some((
+                                    name,
+                                    ferb_daemon::areas_a::candidates::query_vector(&st, &words).0,
+                                ))
+                            },
+                        )
+                        .await
+                        .ok()
+                        .flatten()
+                    })
+                })
+            }),
         });
     daemon.tools.set_chat(rpc.clone());
     Built {

@@ -121,6 +121,7 @@ pub fn start(d: &Arc<Daemon>) {
     let stop = Arc::new(AtomicBool::new(false));
     let _ = d.memory_stop.set(stop.clone());
     reindex(d, stop.clone());
+    history_index(d, stop.clone());
     embedder(d, stop);
     let j = d.journal.clone();
     let device = device_id(d);
@@ -183,6 +184,45 @@ fn reindex(d: &Arc<Daemon>, stop: Arc<AtomicBool>) {
         Ok(())
     })
     .expect("the re-index thread");
+}
+
+/// How often History's search index is caught up in the background (APP-1182): a search catches it up itself first,
+/// within its budget; this keeps a store's whole backlog (an upgrade's first index) from waiting on searches.
+pub const HISTORY_INDEX_EVERY_S: u64 = 60;
+
+/// APP-1182: History's search index caught up on a thread of its own and its own connection, in one-second steps, by
+/// code (the daemon's redactor, as tasks.list shows each row); a failure is journaled by the guard and tried again.
+fn history_index(d: &Arc<Daemon>, stop: Arc<AtomicBool>) {
+    let path = crate::basics::lock(&d.db).path().to_path_buf();
+    let r = d.redactor.clone();
+    let stopped = stop.clone();
+    let _ = super::guard::thread(
+        d.guard(),
+        "ferb-history-index",
+        "history index",
+        move || stopped.load(Ordering::SeqCst),
+        move |_failures| loop {
+            let db = ferb_store::Db::open(&path).map_err(|e| e.to_string())?;
+            loop {
+                if stop.load(Ordering::SeqCst) {
+                    return Ok(());
+                }
+                let step = std::time::Instant::now() + Duration::from_secs(1);
+                let (_, left) = ferb_supervisor::flow::history::catch_up(&db, &|t| r.text(t), step)
+                    .map_err(|e| e.to_string())?;
+                if !left {
+                    break;
+                }
+            }
+            drop(db);
+            for _ in 0..HISTORY_INDEX_EVERY_S {
+                if stop.load(Ordering::SeqCst) {
+                    return Ok(());
+                }
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        },
+    );
 }
 
 /// The local model held by the embed thread, lent to group A's learning store (its `Rc<dyn Embedder>`).

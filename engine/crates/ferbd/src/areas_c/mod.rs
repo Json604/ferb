@@ -12,6 +12,7 @@ pub mod logs;
 pub mod mac;
 pub mod records;
 pub mod setup;
+pub mod sites;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -212,6 +213,8 @@ pub struct Deps {
     pub tools: crate::compose::tools::Parts,
     /// The phone area, once built (after this group): a phone's `tasks.preview` asks its gate (PHN-454).
     pub phones: Arc<std::sync::OnceLock<ferb_daemon::phone::Phones>>,
+    /// `sites.icon`'s fetches (APP-1183): the real network and ImageIO, or a test daemon's that reaches no site.
+    pub icons: Arc<sites::Icons>,
 }
 
 /// Registers every method of this group.
@@ -219,6 +222,7 @@ pub fn register(server: &Server, deps: &Deps) {
     records::register(server, deps);
     setup::register(server, deps);
     logs::register(server, deps);
+    sites::register(server, deps, deps.icons.clone());
 }
 
 /// The redactor's text pass.

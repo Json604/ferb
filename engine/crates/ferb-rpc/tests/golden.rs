@@ -50,15 +50,17 @@ fn names(value: &Value) -> Vec<String> {
 // decision: RUN-497
 // decision: GATE-634
 // decision: HAND-730
+// decision: APP-1182
+// decision: APP-1183
 #[test]
 fn the_method_table_is_python_s_plus_the_stage_2_additions() {
     use ferb_rpc::auth::{
-        ACCOUNT_ADDITIONS, DATA_ADDITIONS, DEVICE_ADDITIONS, IDENTIFIER_ADDITIONS,
-        INSOMNIA_ADDITIONS, LINK_ADDITIONS, MEMORY_IMPORT_ADDITIONS, OPEN_PLACE_ADDITIONS,
-        OWNER_APP_ONLY, OWNER_AUTHORITY_APP_ONLY, PHONE_ACCOUNT, PHONE_ADDITIONS, PHONE_FILES,
-        PHONE_LINK_ADDITIONS, PHONE_LOCK, PHONE_OWN, PHONE_PTY, PHONE_SESSION, PROJECT_ADDITIONS,
-        RUNTIME_ADDITIONS, SCREEN_USE_ADDITIONS, SECRET_SHOW_ADDITIONS, STAGE2_ADDITIONS,
-        TEMPORARY_ADDITIONS, UNINSTALL_ADDITIONS,
+        ACCOUNT_ADDITIONS, DATA_ADDITIONS, DEVICE_ADDITIONS, HISTORY_ADDITIONS,
+        IDENTIFIER_ADDITIONS, INSOMNIA_ADDITIONS, LINK_ADDITIONS, MEMORY_IMPORT_ADDITIONS,
+        OPEN_PLACE_ADDITIONS, OWNER_APP_ONLY, OWNER_AUTHORITY_APP_ONLY, PHONE_ACCOUNT,
+        PHONE_ADDITIONS, PHONE_FILES, PHONE_LINK_ADDITIONS, PHONE_LOCK, PHONE_OWN, PHONE_PTY,
+        PHONE_SESSION, PROJECT_ADDITIONS, RUNTIME_ADDITIONS, SCREEN_USE_ADDITIONS,
+        SECRET_SHOW_ADDITIONS, STAGE2_ADDITIONS, TEMPORARY_ADDITIONS, UNINSTALL_ADDITIONS,
     };
     let table = fixture("table.json");
     let added = |name: &str| {
@@ -84,6 +86,7 @@ fn the_method_table_is_python_s_plus_the_stage_2_additions() {
             || TEMPORARY_ADDITIONS.contains(&name)
             || ACCOUNT_ADDITIONS.contains(&name)
             || RUNTIME_ADDITIONS.contains(&name)
+            || HISTORY_ADDITIONS.contains(&name)
             || SECRET_SHOW_ADDITIONS.contains(&name)
     };
     for role in Role::ALL {
@@ -144,6 +147,7 @@ fn the_method_table_is_python_s_plus_the_stage_2_additions() {
         .chain(&TEMPORARY_ADDITIONS)
         .chain(&ACCOUNT_ADDITIONS)
         .chain(&RUNTIME_ADDITIONS)
+        .chain(&HISTORY_ADDITIONS)
         .chain(&SECRET_SHOW_ADDITIONS)
     {
         let name = *name;
@@ -180,7 +184,8 @@ fn the_method_table_is_python_s_plus_the_stage_2_additions() {
     // the temporary chat, ORCH-699; the last 3: FERB.app's sign-in to the owner's FERB account, APP-1138; then 8:
     // the review answered at once and the day's first open, MEM-486, MEM-488; and 5 more FERB.app's alone: the calls that
     // act with the owner's authority, the security audit's A7; and 1: the owner started typing, RUN-497; and 1: the
-    // owner's own look at a saved secret, GATE-634; and 1: a phone's fix opening a place on the Mac, APP-1165)
+    // owner's own look at a saved secret, GATE-634; and 1: a phone's fix opening a place on the Mac, APP-1165; and 2:
+    // History's search and the sites' icons, APP-1182, APP-1183)
     let count = |role| METHODS.iter().filter(|m| m.roles.contains(&role)).count();
     assert_eq!(
         (
@@ -190,10 +195,10 @@ fn the_method_table_is_python_s_plus_the_stage_2_additions() {
             METHODS.iter().filter(|m| m.app_only).count()
         ),
         (
-            106 + 6 + 2 + 7 + 1 + 2 + 1 + 5 + 7 + 1 + 2 + 8 + 8 + 2 + 3 + 1 + 1 + 1,
+            106 + 6 + 2 + 7 + 1 + 2 + 1 + 5 + 7 + 1 + 2 + 8 + 8 + 2 + 3 + 1 + 1 + 1 + 2,
             3,
             0,
-            20 + 6 + 2 + 7 + 4 + 1 + 2 + 1 + 5 + 7 + 1 + 2 + 8 + 2 + 3 + 5 + 1 + 1 + 1
+            20 + 6 + 2 + 7 + 4 + 1 + 2 + 1 + 5 + 7 + 1 + 2 + 8 + 2 + 3 + 5 + 1 + 1 + 1 + 2
         )
     );
     let mut sorted: Vec<&str> = METHODS.iter().map(|m| m.name).collect();

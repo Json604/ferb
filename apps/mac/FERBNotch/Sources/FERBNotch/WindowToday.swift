@@ -653,8 +653,9 @@ struct RunningRequestRow: View {
 
 // MARK: - Came back today
 
-/// One request that came back today, small: its name, the first line of what came of it (red when it couldn't be done,
-/// quiet when the owner stopped it) and when. A click opens its page.
+/// One request that came back today, small (the lab's CameBackTile, APP-1183): the thing it came to, its name, the
+/// first line of what came of it (red when it couldn't be done, quiet when the owner stopped it), when, and the sites
+/// it used as their icons. A click opens its page.
 struct CameBackTile: View {
     let row: TaskHistoryRow
     let open: () -> Void
@@ -662,13 +663,18 @@ struct CameBackTile: View {
     var body: some View {
         let end = PlaceRequest.endLine(row)
         Hoverable(radius: Radius.surface, rest: Tone.fill1, action: open) { _ in
-            HStack(alignment: .top, spacing: Space.m) {
+            HStack(spacing: Space.m) {
+                ThingGlyph(Thing(row.thing ?? .brief))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(row.name.isEmpty ? row.id : row.name).ink(.strong).lineLimit(1)
                     Text(end.words).ink(.note, color: end.color).lineLimit(1)
                 }
                 Spacer(minLength: Space.xs)
-                if let at = PlaceRequest.ended(row) { Text(PlaceTime.clock(at)).ink(.caption, .faint).monospacedDigit() }
+                VStack(alignment: .trailing, spacing: 6) {
+                    if let at = PlaceRequest.ended(row) { Text(PlaceTime.clock(at)).ink(.caption, .faint).monospacedDigit() }
+                    if !row.sites.isEmpty { FaviconStack(row.sites, size: 12, shown: 3) }
+                }
+                .frame(height: 40, alignment: .top)
             }
             .padding(.horizontal, Space.m)
             .padding(.vertical, Space.s + 2)

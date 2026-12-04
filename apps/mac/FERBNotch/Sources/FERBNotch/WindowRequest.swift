@@ -20,7 +20,9 @@ struct RequestPlacePage: View {
     /// The list was read again for it and it still wasn't there.
     @State private var missing = false
 
-    private var row: TaskHistoryRow? { store.tasks.first { $0.id == opened.taskID } }
+    /// The request in the list, in History's search, or read by its id (APP-1182: one found older than the loaded
+    /// pages).
+    private var row: TaskHistoryRow? { store.request(opened.taskID) }
 
     var body: some View {
         PlacePage(row.map { $0.name.isEmpty ? $0.id : $0.name } ?? " ", subtitle,
@@ -36,6 +38,7 @@ struct RequestPlacePage: View {
         .task(id: opened.taskID) {
             guard row == nil else { return }
             await store.loadTasks()
+            if row == nil { await store.readRequest(opened.taskID) }
             missing = row == nil && store.problem == nil
         }
     }
@@ -119,6 +122,17 @@ struct RequestPlacePage: View {
                 }
                 .card(padding: Space.m + 2)
             default:
+                // APP-1183: the thing it came to beside what came back (the lab's ThingGlyph at 52)
+                HStack(alignment: .top, spacing: Space.m) {
+                    if let thing = row.thing { ThingGlyph(Thing(thing), size: 52) }
+                    answer(row, stepsShown: stepsShown)
+                }
+                .card(padding: Space.m + 2)
+            }
+        }
+    }
+
+    @ViewBuilder private func answer(_ row: TaskHistoryRow, stepsShown: Bool) -> some View {
                 VStack(alignment: .leading, spacing: Space.s) {
                     if row.status == "done_with_gaps" {
                         Text("Delivered, with parts not done").ink(.caption, weight: .medium, color: Lamp.amber)
@@ -134,9 +148,7 @@ struct RequestPlacePage: View {
                         Text(ChecklistSummary.collapsed(done: steps.done, total: steps.total)).ink(.caption, .faint)
                     }
                 }
-                .card(padding: Space.m + 2)
-            }
-        }
+                .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// While it is going: its live picture, the live line (or what it waits for), the count and Stop.

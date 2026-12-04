@@ -1908,6 +1908,8 @@ pub fn compared(table: &str) -> bool {
     // entries with the chat-entries golden
     !NOT_COMPARED.contains(&table)
         && !ferb_store::chat_entries::TABLES.contains(&table)
+        // migration 0072 (APP-1182): History's index and the sites' icons, no recording holds them
+        && !ferb_store::task_search::TABLES.contains(&table)
         && !table.starts_with("learning_")
 }
 
@@ -2262,6 +2264,7 @@ pub fn run_scenario(
                 question_answered: Arc::new(|_ap| String::new()),
                 ask_input_monitoring: Arc::new(|| {}),
                 click_through: None,
+                query_vector: None,
             },
         );
         (sup, rpc)

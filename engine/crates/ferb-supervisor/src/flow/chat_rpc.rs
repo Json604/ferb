@@ -8,7 +8,7 @@
 //! [`register`] puts them on ferb-rpc's server as ferb-daemon's areas do; [`ChatRpc::unary`] is the same dispatch
 //! without a socket. What the daemon keeps elsewhere comes in through [`ChatDeps`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
 use ferb_core::interfaces::BoxFuture;
@@ -81,7 +81,14 @@ pub struct ChatDeps {
     pub ask_input_monitoring: Arc<dyn Fn() + Send + Sync>,
     /// `mac.report_click_through(pid, windows)`; None: no Mac hands.
     pub click_through: Option<ClickThrough>,
+    /// The local model's name and the vector of these words (History's search by meaning, APP-1182); None: keywords
+    /// only.
+    pub query_vector: Option<QueryVector>,
 }
+
+/// The local model's name and the vector of a search's words, from the thread that holds the model.
+pub type QueryVector =
+    Arc<dyn Fn(String) -> BoxFuture<'static, Option<(String, Option<Vec<i8>>)>> + Send + Sync>;
 
 /// The chat RPCs' own state.
 pub struct ChatRpc {
@@ -149,6 +156,7 @@ impl ChatRpc {
                 "chat.attach" => self.attach(&params),
                 "task.stop" => self.task_stop(&params),
                 "tasks.list" => self.tasks_list(&params),
+                "tasks.search" => self.tasks_search(&params).await,
                 "tools.list" => self.tools_list(session),
                 "tools.call" => self.tools_call(session, &params).await,
                 "conversations.list" => self.conversations_list(&params),
@@ -358,6 +366,8 @@ impl ChatRpc {
     /// areas/rpc.py:53 `_tasks_list`: root tasks newest first, `limit` at a time before `before` (the `created_at` the
     /// last page ended at), each with its status, what FERB answered (its result, else its outcome) and the owner's
     /// latest verdict; a single ask's checklist count, live while it runs, else as its end recorded it (APP-894).
+    /// FERB.app's additions (absent: Python's bytes): `cards` adds each row's sites and thing (APP-1183); `task_id`
+    /// answers that one root task alone, however old (APP-1182: a request found by History's search opens).
     pub fn tasks_list(&self, params: &Params) -> HandlerResult {
         let limit = match params.get("limit") {
             None => Some(TASK_PAGE),
@@ -373,54 +383,164 @@ impl ChatRpc {
             Some(v) if ferb_py::value::truthy(v) => ferb_py::value::py_str(v),
             _ => "9999".to_string(),
         };
+        let cards = matches!(params.get("cards"), Some(Value::Bool(true)));
+        let one = match params.get("task_id") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(id)) if !id.is_empty() => Some(id.clone()),
+            Some(_) => return Err(refusal("task_id must be a task's id")),
+        };
         let inner = self.sup().inner();
         let rows = {
             let db = inner.db();
-            ferb_store::task_results::TaskResults::new(&db)
-                .page(&before, limit + 1)
-                .map_err(|e| HandlerError::fault("OperationalError", e.to_string()))?
+            let results = ferb_store::task_results::TaskResults::new(&db);
+            match &one {
+                Some(id) => results.rows_of(std::slice::from_ref(id)),
+                None => results.page(&before, limit + 1),
+            }
+            .map_err(|e| HandlerError::fault("OperationalError", e.to_string()))?
         };
-        let text = |r: &Map<String, Value>, k: &str| match r.get(k) {
-            None | Some(Value::Null) => String::new(),
-            Some(v) => ferb_py::value::py_str(v),
-        };
+        let mut kept = HashMap::new();
+        if cards && one.is_none() {
+            let ids: Vec<String> = rows
+                .iter()
+                .take(limit as usize)
+                .filter_map(|r| r.get("id").and_then(Value::as_str).map(str::to_string))
+                .collect();
+            let db = inner.db();
+            kept = ferb_store::task_results::TaskResults::new(&db)
+                .cards_of(&ids)
+                .map_err(|e| HandlerError::fault("OperationalError", e.to_string()))?;
+        }
         let mut out = Vec::new();
         for r in rows.iter().take(limit as usize) {
-            let outcome: Map<String, Value> = r
-                .get("outcome_json")
+            let mut r = r.clone();
+            if let Some(c) = r
+                .get("id")
                 .and_then(Value::as_str)
-                .filter(|t| !t.is_empty())
-                .and_then(|t| serde_json::from_str(t).ok())
-                .unwrap_or_default();
-            let pick = |v: Option<&Value>| v.filter(|x| ferb_py::value::truthy(x)).cloned();
-            let answer = pick(r.get("answer"))
-                .or_else(|| pick(outcome.get("answer")))
-                .or_else(|| pick(outcome.get("summary")))
-                .map(|v| ferb_py::value::py_str(&v))
-                .unwrap_or_default();
-            let id = text(r, "id");
-            let goal = text(r, "goal");
-            let name = r.get("name").and_then(Value::as_str).map(str::to_string);
-            let checklist = inner
-                .checklist_state(&id)
-                .filter(ferb_py::value::truthy)
-                .or_else(|| pick(outcome.get("checklist")));
-            let mut row = obj(json!({"task_id": id, "goal": inner.redact_text(&goal),
-                "name": inner.redact_text(&ferb_orchestrator::names::shown_name(name.as_deref(), &goal)),
-                "status": r.get("status").cloned().unwrap_or(Value::Null),
-                "created_at": r.get("created_at").cloned().unwrap_or(Value::Null),
-                "updated_at": r.get("updated_at").cloned().unwrap_or(Value::Null),
-                "answer": inner.redact_text(&answer),
-                "verdict": r.get("verdict").cloned().unwrap_or(Value::Null)}));
-            if let Some(c) = checklist {
-                let (done, total) = ferb_orchestrator::plans::steps_done(&c);
-                row.insert("steps".into(), json!({"done": done, "total": total}));
+                .and_then(|id| kept.get(id))
+            {
+                r.insert("cards_json".into(), Value::String(c.clone()));
             }
-            out.push(Value::Object(row));
+            out.push(Value::Object(self.task_row(&r, cards)));
         }
-        Ok(obj(
-            json!({"tasks": out, "more": rows.len() as i64 > limit}),
-        ))
+        let more = one.is_none() && rows.len() as i64 > limit;
+        Ok(obj(json!({"tasks": out, "more": more})))
+    }
+
+    /// One `tasks.list` row of a `TaskResults::page` row; with `tile`, its sites and thing (APP-1183).
+    pub fn task_row(&self, r: &Map<String, Value>, tile: bool) -> Map<String, Value> {
+        let inner = self.sup().inner();
+        let shown = super::history::shown(r, &|t| inner.redact_text(t));
+        let outcome = super::history::outcome(r);
+        let pick = |v: Option<&Value>| v.filter(|x| ferb_py::value::truthy(x)).cloned();
+        let checklist = inner
+            .checklist_state(&shown.id)
+            .filter(ferb_py::value::truthy)
+            .or_else(|| pick(outcome.get("checklist")));
+        let mut row = obj(
+            json!({"task_id": shown.id, "goal": shown.goal, "name": shown.name,
+            "status": r.get("status").cloned().unwrap_or(Value::Null),
+            "created_at": r.get("created_at").cloned().unwrap_or(Value::Null),
+            "updated_at": r.get("updated_at").cloned().unwrap_or(Value::Null),
+            "answer": shown.answer,
+            "verdict": r.get("verdict").cloned().unwrap_or(Value::Null)}),
+        );
+        if let Some(c) = checklist {
+            let (done, total) = ferb_orchestrator::plans::steps_done(&c);
+            row.insert("steps".into(), json!({"done": done, "total": total}));
+        }
+        if tile {
+            super::history::tile(&mut row, r);
+        }
+        row
+    }
+
+    /// `tasks.search {text, cursor?, limit?}` (APP-1182, FERB.app's own): History's search. The first batch (no
+    /// `cursor`) has `best`, up to ten best matches by words and meaning together, and `total`, how many ended requests
+    /// hold his words (null when the budget ran out first); every batch has `rows`, the next `limit` (50) of them newest
+    /// first, `cursor` to go on from, `more` and `stopped` (its 0.3 s budget ended it with what it found). Rows are
+    /// `tasks.list {cards: true}`'s. Only what FERB shows (redacted) is searched.
+    pub async fn tasks_search(&self, params: &Params) -> HandlerResult {
+        let deadline = std::time::Instant::now() + super::history::BUDGET;
+        let text = match params.get("text") {
+            Some(Value::String(t)) => super::history::query(t).map_err(refusal)?,
+            _ => return Err(refusal("say what to look for")),
+        };
+        let cursor = match params.get("cursor") {
+            None | Some(Value::Null) => None,
+            Some(Value::Number(n)) if n.as_i64().is_some() => n.as_i64(),
+            Some(_) => return Err(refusal("cursor must be the one the last batch gave")),
+        };
+        let too_many = || {
+            refusal(format!(
+                "limit must be a whole number from 1 to {}",
+                super::history::BATCH_MAX
+            ))
+        };
+        let limit = match params.get("limit") {
+            None | Some(Value::Null) => super::history::BATCH,
+            Some(Value::Number(n)) => n
+                .as_u64()
+                .map(|l| l as usize)
+                .filter(|l| (1..=super::history::BATCH_MAX).contains(l))
+                .ok_or_else(too_many)?,
+            Some(_) => return Err(too_many()),
+        };
+        // the local model's vector of his words (first batch only), within a third of the budget
+        let vector = match (&self.deps.query_vector, cursor) {
+            (Some(f), None) => tokio::time::timeout(super::history::BUDGET / 3, f(text.clone()))
+                .await
+                .ok()
+                .flatten(),
+            _ => None,
+        };
+        let inner = self.sup().inner().clone();
+        let path = inner.db().path().to_path_buf();
+        let (found, rows) = tokio::task::spawn_blocking(move || {
+            let db = ferb_store::Db::open(&path)?;
+            // a search never waits long on the writer: the indexes' catch-up is left to the background instead
+            db.conn().execute_batch("PRAGMA busy_timeout = 50")?;
+            let model = vector
+                .as_ref()
+                .and_then(|(m, v)| v.as_deref().map(|v| (m.as_str(), v)));
+            let found = super::history::search(
+                &db,
+                &|t| inner.redact_text(t),
+                &text,
+                cursor,
+                limit,
+                model,
+                deadline,
+            )?;
+            let mut ids = found.best.clone();
+            ids.extend(found.rows.iter().cloned());
+            let rows = ferb_store::task_results::TaskResults::new(&db).rows_of(&ids)?;
+            Ok::<_, ferb_store::Error>((found, rows))
+        })
+        .await
+        .map_err(|e| HandlerError::fault("RuntimeError", e.to_string()))?
+        .map_err(|e| HandlerError::fault("OperationalError", e.to_string()))?;
+        let by_id: HashMap<String, &Map<String, Value>> = rows
+            .iter()
+            .filter_map(|r| {
+                r.get("id")
+                    .and_then(Value::as_str)
+                    .map(|id| (id.to_string(), r))
+            })
+            .collect();
+        let drawn = |ids: &[String]| -> Vec<Value> {
+            ids.iter()
+                .filter_map(|id| by_id.get(id))
+                .map(|r| Value::Object(self.task_row(r, true)))
+                .collect()
+        };
+        let mut out = obj(json!({"rows": drawn(&found.rows), "cursor": found.cursor,
+            "more": found.more, "stopped": found.stopped}));
+        if cursor.is_none() {
+            out.insert("best".into(), Value::Array(drawn(&found.best)));
+            out.insert("total".into(), json!(found.total));
+        }
+        Ok(out)
     }
 
     /// areas/chat.py:191 `_chat_approve`.
@@ -949,6 +1069,7 @@ pub fn register(server: &Server, rpc: Arc<ChatRpc>) {
         "chat.attach",
         "task.stop",
         "tasks.list",
+        "tasks.search",
         "tools.list",
         "tools.call",
         "conversations.list",

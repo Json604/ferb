@@ -44,6 +44,8 @@ pub mod data_rpc;
 pub mod entries;
 pub mod entries_rpc;
 pub mod fold;
+/// History on the Mac: what a task shows, its thing and sites, and the search (APP-1182, APP-1183).
+pub mod history;
 pub mod host;
 pub mod library;
 pub mod loops;

@@ -61,6 +61,8 @@ pub fn control(d: &Arc<crate::compose::Daemon>, req: &Value, what: &str) -> Resu
 
 pub fn group_c(config: &Value, d: &mut Deps) {
     d.relay_defaults = Vec::new();
+    // APP-1183: a test daemon reaches no site for an icon
+    d.icons = Arc::new(crate::areas_c::sites::Icons::offline());
     if config["group_c"] == "recorder" {
         d.mac = Arc::new(RecorderMac);
         d.facts.version = "0.27.3".into();

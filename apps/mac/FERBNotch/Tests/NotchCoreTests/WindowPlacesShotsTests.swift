@@ -35,6 +35,14 @@ final class WindowPlacesShotsTests: XCTestCase {
         return row
     }
 
+    /// A row as `tasks.list {cards: true}` sends it (APP-1183): the thing it came to and the sites it used.
+    private func tile(_ row: [String: Any], _ thing: [String: Any], _ sites: [String] = []) -> [String: Any] {
+        var row = row
+        row["thing"] = thing
+        row["sites"] = sites
+        return row
+    }
+
     /// A page of a site as a picture (the payment question's captured page), drawn once from the kit's stand-in.
     private static let pagePicture: String = {
         let view = NSHostingView(rootView: PageThumb(amount: "$84.20", large: true))
@@ -158,10 +166,21 @@ final class WindowPlacesShotsTests: XCTestCase {
     ]
 
     private var cameBack: [[String: Any]] {
-        [task("t-lease", "done", "The lease, in short", answer: "A sign outside needs the landlord’s OK", asked: at(10, 1), ended: at(10, 5)),
-         task("t-report", "done", "The report to Sam", answer: "Sent with a two-line note", asked: at(9, 28), ended: at(9, 31)),
-         task("t-table", "done", "A table for Thursday", answer: "Lantern Kitchen · 8:00 PM · four", asked: at(9, 2), ended: at(9, 6)),
-         task("t-brief", "done", "Morning brief", answer: "Decide today: sign the lease by 5", asked: at(7, 59), ended: at(8, 0))]
+        [tile(task("t-lease", "done", "The lease, in short", answer: "A sign outside needs the landlord’s OK", asked: at(10, 1), ended: at(10, 5)),
+              ["kind": "document", "type": "PDF"]),
+         tile(task("t-report", "done", "The report to Sam", answer: "Sent with a two-line note", asked: at(9, 28), ended: at(9, 31)),
+              ["kind": "letter"], ["mail.example"]),
+         tile(task("t-table", "done", "A table for Thursday", answer: "Lantern Kitchen · 8:00 PM · four", asked: at(9, 2), ended: at(9, 6)),
+              ["kind": "booking", "at": iso(thursday(20, 0))],
+              ["tablemap.example", "cityeats.example", "reviews.example", "lanternkitchen.example"]),
+         tile(task("t-brief", "done", "Morning brief", answer: "Decide today: sign the lease by 5", asked: at(7, 59), ended: at(8, 0)),
+              ["kind": "brief"], ["calendar.example", "mail.example", "weather.example"])]
+    }
+
+    /// The coming Thursday at the hour given.
+    private func thursday(_ hour: Int, _ minute: Int) -> Date {
+        Calendar.current.nextDate(after: Date(), matching: DateComponents(hour: hour, minute: minute, weekday: 5),
+                                  matchingPolicy: .nextTime)!
     }
 
     private func todayWorld(_ name: String, questions: [[String: Any]], running: [(String, String, String, (Int, Int))],
@@ -225,8 +244,10 @@ final class WindowPlacesShotsTests: XCTestCase {
         world = await todayWorld("answered", questions: [], running: [("t-bill", "Pay the electricity bill", "Paying Northgrid Energy", (1, 2))],
                                  came: [cameBack[3]])
         try today("answered", world)
-        let more = [task("t-gift-done", "done", "A gift for Maya", answer: "Three ideas under $40, best first", asked: at(11, 3), ended: at(11, 40)),
-                    task("t-bill-done", "done", "The electricity bill", answer: "Paid Northgrid Energy $84.20", asked: at(10, 12), ended: at(11, 12))]
+        let more = [tile(task("t-gift-done", "done", "A gift for Maya", answer: "Three ideas under $40, best first", asked: at(11, 3), ended: at(11, 40)),
+                         ["kind": "brief"], ["giftly.example", "makers.example"]),
+                    tile(task("t-bill-done", "done", "The electricity bill", answer: "Paid Northgrid Energy $84.20", asked: at(10, 12), ended: at(11, 12)),
+                         ["kind": "receipt", "amount": "$84"], ["northgrid.example"])]
         world = await todayWorld("done", questions: [], running: [], came: more + cameBack)
         try today("everything-done", world)
         world = await self.world("quiet", schedules: [["id": "s-brief", "name": "Morning brief", "rule": "every weekday at 8:00",
@@ -274,8 +295,9 @@ final class WindowPlacesShotsTests: XCTestCase {
 
     private func request(_ name: String, status: String, answer: String, verdict: String? = nil, steps: (Int, Int)? = nil,
                          states: [String: String] = [:]) async throws {
-        let row = task("t-table", status, "A table for Thursday", goal: tableGoal, answer: answer, asked: at(9, 2),
-                       ended: status == "running" ? nil : (status == "cancelled" ? at(9, 4) : at(9, 6)), steps: steps, verdict: verdict)
+        let row = tile(task("t-table", status, "A table for Thursday", goal: tableGoal, answer: answer, asked: at(9, 2),
+                            ended: status == "running" ? nil : (status == "cancelled" ? at(9, 4) : at(9, 6)), steps: steps, verdict: verdict),
+                       ["kind": "booking", "at": iso(thursday(20, 0))], ["tablemap.example", "lanternkitchen.example"])
         let world = await self.world("request-" + name, tasks: [row])
         if status == "running" {
             world.notch.runningTasks = ["t-table": "A table for Thursday"]
@@ -308,14 +330,22 @@ final class WindowPlacesShotsTests: XCTestCase {
     // MARK: History
 
     private var earlier: [[String: Any]] {
-        [task("h1", "done", "Renew the parking permit", answer: "Paid the council $12.00 for a year", asked: at(18, 12, daysAgo: 1), ended: at(18, 20, daysAgo: 1)),
-         task("h2", "done", "Ask Sam about the venue", answer: "Sam says the upstairs room is free on Thursday", asked: at(15, 40, daysAgo: 1), ended: at(16, 2, daysAgo: 1)),
-         task("h3", "done", "Morning brief", answer: "Three meetings, rain after four", asked: at(7, 59, daysAgo: 1), ended: at(8, 0, daysAgo: 1)),
-         task("h4", "done", "Compare the two lease drafts", answer: "Draft two adds a clause on signs outside", asked: at(15, 30, daysAgo: 2), ended: at(15, 44, daysAgo: 2)),
-         task("h5", "done", "A plumber for Saturday", answer: "Booked for 9 AM; $70 for the visit", asked: at(10, 50, daysAgo: 2), ended: at(11, 10, daysAgo: 2)),
-         task("h6", "failed", "Renew the car insurance", answer: "The insurer wanted a code sent to your phone", asked: at(9, 20, daysAgo: 2), ended: at(9, 30, daysAgo: 2)),
-         task("h7", "done", "Photos from the weekend to Maya", answer: "Sent twelve pictures as one album", asked: at(19, 0, daysAgo: 3), ended: at(19, 5, daysAgo: 3)),
-         task("h8", "cancelled", "Tidy the Downloads folder", answer: "Forty files had been moved", asked: at(14, 10, daysAgo: 3), ended: at(14, 30, daysAgo: 3))]
+        [tile(task("h1", "done", "Renew the parking permit", answer: "Paid the council $12.00 for a year", asked: at(18, 12, daysAgo: 1), ended: at(18, 20, daysAgo: 1)),
+              ["kind": "receipt", "amount": "$12"], ["council.example"]),
+         tile(task("h2", "done", "Ask Sam about the venue", answer: "Sam says the upstairs room is free on Thursday", asked: at(15, 40, daysAgo: 1), ended: at(16, 2, daysAgo: 1)),
+              ["kind": "letter"], ["mail.example"]),
+         tile(task("h3", "done", "Morning brief", answer: "Three meetings, rain after four", asked: at(7, 59, daysAgo: 1), ended: at(8, 0, daysAgo: 1)),
+              ["kind": "brief"], ["calendar.example", "mail.example", "weather.example"]),
+         tile(task("h4", "done", "Compare the two lease drafts", answer: "Draft two adds a clause on signs outside", asked: at(15, 30, daysAgo: 2), ended: at(15, 44, daysAgo: 2)),
+              ["kind": "document", "type": "PDF"]),
+         tile(task("h5", "done", "A plumber for Saturday", answer: "Booked for 9 AM; $70 for the visit", asked: at(10, 50, daysAgo: 2), ended: at(11, 10, daysAgo: 2)),
+              ["kind": "booking", "at": iso(at(9, 0, daysAgo: -3))], ["fixitnow.example", "reviews.example"]),
+         tile(task("h6", "failed", "Renew the car insurance", answer: "The insurer wanted a code sent to your phone", asked: at(9, 20, daysAgo: 2), ended: at(9, 30, daysAgo: 2)),
+              ["kind": "document", "type": "PDF"], ["insureco.example"]),
+         tile(task("h7", "done", "Photos from the weekend to Maya", answer: "Sent twelve pictures as one album", asked: at(19, 0, daysAgo: 3), ended: at(19, 5, daysAgo: 3)),
+              ["kind": "picture", "path": ""], ["photos.example"]),
+         tile(task("h8", "cancelled", "Tidy the Downloads folder", answer: "Forty files had been moved", asked: at(14, 10, daysAgo: 3), ended: at(14, 30, daysAgo: 3)),
+              ["kind": "document", "type": "ZIP"])]
     }
 
     // decision: APP-1161
@@ -329,18 +359,29 @@ final class WindowPlacesShotsTests: XCTestCase {
         world.store.answeredAt = [:]
         try draw("re.window.history--loading", world) { HistoryBoard(store: world.store, selection: world.selection) }
 
-        // Search: while it reads, then what it found, then nothing found (the lab's Searching, Results, Nothing found)
-        let lease = task("h0", "done", "The lease, in short", answer: "A sign outside needs the landlord’s OK",
-                         asked: at(9, 40), ended: at(9, 52))
+        // Search (APP-1182): while FERB looks, then what it found (the best matches, then every request with the words
+        // newest first), then nothing found (the lab's Searching, Results, Nothing found)
+        let lease = tile(task("h0", "done", "The lease, in short", answer: "A sign outside needs the landlord’s OK",
+                              asked: at(9, 40), ended: at(9, 52)), ["kind": "document", "type": "PDF"])
+        let brief = tile(task("h9", "done", "Morning brief", answer: "Decide today: sign the lease by 5", asked: at(7, 59), ended: at(8, 0)),
+                         ["kind": "brief"], ["calendar.example", "mail.example"])
+        let sent = tile(task("h10", "done", "Send the lease to Maya", answer: "Sent the signed copy with a short note",
+                             asked: at(10, 0, daysAgo: 9), ended: at(10, 4, daysAgo: 9)), ["kind": "letter"], ["mail.example"])
+        let drafts = earlier[3]
         world = await self.world("history-search", tasks: [lease] + earlier)
         world.store.historySearch = "lease"
-        world.store.readingEverything = true
+        world.store.searching = true
         try draw("re.window.history--searching", world) { HistoryBoard(store: world.store, selection: world.selection) }
-        world.store.readingEverything = false
-        await world.store.readEverything()
-        XCTAssertEqual(HistorySearch.found("lease", in: world.store.everything ?? []).map(\.id), ["h0", "h4"])
+        world.store.searching = false
+        world.rpc.replies["tasks.search"] = ["best": [lease, drafts], "rows": [lease, brief, drafts, sent], "total": 4,
+                                             "cursor": 1, "more": false, "stopped": false]
+        await world.store.searchHistory("lease")
+        XCTAssertEqual(world.store.found?.rows.map(\.id), ["h0", "h9", "h4", "h10"])
         try draw("re.window.history--results", world) { HistoryBoard(store: world.store, selection: world.selection) }
+        world.rpc.replies["tasks.search"] = ["best": [Any](), "rows": [Any](), "total": 0, "cursor": NSNull(), "more": false,
+                                             "stopped": false]
         world.store.historySearch = "passport"
+        await world.store.searchHistory("passport")
         try draw("re.window.history--nothing-found", world) { HistoryBoard(store: world.store, selection: world.selection) }
     }
 

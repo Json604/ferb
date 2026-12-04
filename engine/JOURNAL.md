@@ -20178,3 +20178,83 @@ kept. The lines changed, old → new:
 Kept on purpose: "the service I think with" in the engine's retry and lost-connection lines (Python fixtures pin
 them), "Core profile · N of M tokens" (LIVE-586 names it), and setting names the engine declares. The full list is in
 the agent's report. **Unverified:** the owner hasn't seen these lines yet.
+
+## 2026-12-04 · 366 · History's search through the engine; the finished tiles' things and the sites' own icons (APP-1182, APP-1183)
+
+**Why.** The owner's T-1370 and T-1371 (2026-12-04). History read every page of `tasks.list` and filtered in the app on
+each keystroke, and a found request older than the loaded pages opened as "FERB has no record of this request"
+(WindowRequest.swift looked only in the loaded list). Today's and History's finished rows had no picture of the thing
+and Favicon was a lettered stand-in.
+
+**The index (migration 0072).** `task_search`, an FTS5 table (unicode61, diacritics removed, secure-delete) with one row
+per root task holding what History shows of it, redacted by code as `tasks.list` shows it: its name, what he asked,
+what came back (`flow/history.rs` `shown`, the same words `tasks.list` sends). A row's rowid is the instant the task was
+asked in microseconds (one more on a tie, kept in `task_search_docs`), so newest first is the index's own order and a
+batch's cursor is a rowid. Triggers mark a root task in `task_search_dirty` when it or its result, name or context is
+written (a mark is added only where none is, never through a conflict clause: SQLite imposes the outer write's
+`INSERT OR ABORT` on a trigger's `OR IGNORE`, which refused task writes in the first run of the supervisor tests); a
+deleted task takes its row with it. Every root task already there is marked once by the migration. The catch-up
+(`history::catch_up`) indexes marks in steps under `BEGIN IMMEDIATE`: a search spends at most 0.1 s of its budget on
+it, and a daemon thread (`compose/memory_loops.rs` `history_index`, its own connection, one-second steps) catches up
+the rest and then every 60 s. `site_icons` (host, png, at, why) is in the same migration.
+
+**`tasks.search {text, cursor?, limit?}`** (app_only, Cli; `HISTORY_ADDITIONS` in ferb-rpc, classes `private`;
+`engine/fixtures/phone/classes.json` regenerated, a Rust-generated golden). Words from 2 characters with a letter or
+digit (else refused). Each call has 0.3 s (`history::BUDGET`) and answers with what it found by then. The first batch
+(no cursor): `best`, up to 10 best matches by words and meaning together (reciprocal-rank fusion of the index's bm25,
+the conversation's own `chat_fts` bm25 mapped to its requests, and the local embedder's nearest chat vectors above the
+memory's similarity floor, `vectors::nearest`; the query's vector from Group A's embedder, waited for at most 0.1 s,
+none when the embedder isn't loaded), and `total` (null when the budget ran out first). Every batch: `rows`, the next
+`limit` (default 50, at most 200) requests holding his words as a phrase whose last word is a word's start, newest
+asked first, ended only (a running, waiting or paused one is passed over); `cursor`, `more`, `stopped`. Rows are
+`tasks.list`'s with `sites` and `thing`. A search opens its own store connection with a 50 ms busy wait.
+
+**`tasks.list` additions** (absent: today's bytes, checked by replay.rs's recorded replies): `cards: true` adds each
+row's `sites` (a link's host, a send's and a payment's site, in order, each once) and `thing` (`{kind: receipt,
+amount}`, `booking {at}`, `letter`, `picture {path}`, `document {type}`, `reminder {at}`, `brief`: from the result's
+card types alone, `history::thing`); `task_id` answers that one root task however old (`more` false).
+
+**`sites.icon {host}`** (app_only, Cli; ferbd `areas_c/sites.rs`): `{host, icon}`, the PNG in base64 or null. Only for a
+host a task's result names (`site_icons::named_by_a_result`: the quoted host in `task_result_cards`, else in a root
+task's outcome cards); a name, never an address; every address it resolves to must be on the internet (not this Mac,
+private, link-local, shared, reserved), and reqwest connects to those addresses only (`resolve_to_addrs`), https only,
+redirects followed by code (at most 3, each https), no cookies or referrer, a generic user agent. The page (at most
+256 KB) is read for its declared icons (`link rel` icon, shortcut icon, apple-touch-icon; SVG left out), best for 64 px
+first, at most 2 tried, else `/favicon.ico` (at most 512 KB each); 4 s to connect, 8 s for the whole fetch, 4 at once,
+one at a time per host. ImageIO (`native::site_icon`) draws the largest frame down to at most 64 px a side as PNG. An
+icon is kept for good; "no usable icon" is kept and asked again after 7 days; a network failure isn't kept (asked again
+after 10 minutes, in memory). The daemon's own network call, as the reports relay's: not through the shell's proxy.
+A test daemon's stand-ins reach no site (`Icons::offline`).
+
+**FERB.app.** `TaskHistoryRow` reads `sites` and `thing` (`TaskThing`); `loadTasks` asks with `cards: true`. The lab's
+`Thing` and `ThingGlyph` are copied into WindowThing.swift (plus `.photo(path)`: a picture file as its Quick Look
+thumbnail, the lab's stand-in until it comes). CameBackTile is the lab's (ThingGlyph 40, title, line, time, FaviconStack
+12 of 3); HistoryRow the lab's DoneRow (ThingGlyph 32, FaviconStack 12); a finished request's "What came back" card has
+ThingGlyph 52 beside the answer. FerbKit's `Favicon` shows the site's own icon from `SiteIcons.shared` (asked once per
+site per app run through `sites.icon`, again after 10 minutes when none came), the lettered stand-in meanwhile or for
+good. History's search: `FERBWindowStore.searchHistory` on each change of the box (a generation counter drops an
+earlier search's late answer), nothing under 2 characters and the results cleared at once, the last results kept while
+the next come, `searchMore` when the last row appears (and at once after a batch that found nothing but has more).
+Best matches first, then every request with his words newest first under "N found, newest first" (FERB's total).
+`request(id)` looks in the list, the search and `opened`; WindowRequest reads `tasks.list {task_id}` before saying no
+record. The playground answers `tasks.search` from its samples. HistorySearchTests rewritten (the old read-everything
+tests removed with the code they tested); WindowPlacesShotsTests draw the tiles, the rows and the search.
+
+**Rates (measured or inferred).** No model provider call: the search is the local index, the conversation's index and
+the local embedder (one embedding of the words per search's first batch, when the embedder is loaded). Search on an
+invented store of 50,000 requests (`fifty_thousand_requests`, release build, this Mac): a first batch of 50 in 0.6 to
+0.9 ms, the count of a word in 13,000 of them 18 ms, the ranked 200 for the best matches 22 to 38 ms, a later batch
+0.5 to 0.8 ms; the meaning part and `chat_fts` were not timed. The index holds each request's shown words once (its
+size is about that text plus FTS's overhead, not measured). Icons: one fetch per new site a finished task's cards name,
+for good; a light user (5 tasks a day) meets perhaps 1 to 3 new sites a day at first and under 1 later, a heavy user
+(50 a day) perhaps 10 to 20 at first and 2 to 5 later (inferred, not measured); each fetch reads typically tens of KB
+and at most 256 KB + 2 × 512 KB + 512 KB; a kept icon is 1 to 6 KB.
+
+**Unverified.** Nothing live: no real site fetched (the fetch is tested with a fake HTTP and ImageIO's drawing with an
+invented picture), the background catch-up of a large real store not timed (50,000 puts took under 3 s in the test;
+the redaction pass per row is extra), the meaning part's ranking not judged on real requests, the search's feel on the
+owner's history not seen. The best matches can repeat in the newest list below them (APP-1182's "every request with
+his words"). A redaction rule added later isn't applied to rows already indexed until they change. The owner's delete of
+everything leaves `site_icons` (hosts only); `task_search_docs`, `task_search_dirty` and `site_icons` show under
+"Everything else" in Stored data. "booking" never shows today: FERB's event cards are only timers, reminders and
+schedules. **New wording waiting on the owner:** the shelf head "Best matches" (a placeholder, `HistorySearch.bestHeading`).

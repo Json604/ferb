@@ -272,5 +272,6 @@ pub fn deps(p: Parts<'_>) -> Deps {
             .collect(),
         tools: p.tools.clone(),
         phones: Arc::new(std::sync::OnceLock::new()),
+        icons: Arc::new(areas_c::sites::Icons::real()),
     }
 }

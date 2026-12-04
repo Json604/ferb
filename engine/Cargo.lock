@@ -1067,6 +1067,7 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation",
  "objc2-image-io",
+ "reqwest",
  "rusqlite",
  "serde_json",
  "sha2",

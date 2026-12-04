@@ -51,6 +51,9 @@ fn reads() -> Vec<(&'static str, Value)> {
         ("sense.status", json!({})),
         ("settings.get", json!({})),
         ("tasks.list", json!({})),
+        // APP-1182, APP-1183: History's search and a site's icon (a test daemon reaches no site: none)
+        ("tasks.search", json!({"text": "lease"})),
+        ("sites.icon", json!({"host": "example.com"})),
         ("phone.list", json!({})),
         ("phone.upload_folder", json!({})),
         ("timeline.get", json!({})),

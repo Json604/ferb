@@ -77,12 +77,15 @@ final class FERBWindowStore: ObservableObject {
 
     @Published var tasks: [TaskHistoryRow] = []
     @Published var moreTasks = false
-    /// History's search (the redesign's re.window.history): the words in its box, kept while a request found by it is
-    /// open; and every request FERB has, read once for a search (nil until then), kept current by each fresh read of
-    /// the list (`loadTasks`). WindowPlacesStore.swift reads it.
+    /// History's search (the redesign's re.window.history, APP-1182): the words in its box, kept while a request found
+    /// by it is open; what FERB's `tasks.search` found so far; a batch on its way; which search is the current one (an
+    /// answer to an earlier one is dropped). WindowPlacesStore.swift drives them.
     @Published var historySearch = ""
-    @Published var everything: [TaskHistoryRow]?
-    @Published var readingEverything = false
+    @Published var found: HistoryFound?
+    @Published var searching = false
+    var searchGeneration = 0
+    /// Requests opened that no list holds (a search found one older than the loaded pages), by id.
+    @Published var opened: [String: TaskHistoryRow] = [:]
     @Published var schedules: [ScheduleRow] = []
     @Published var reminders: [ReminderRow] = []
     @Published var notices: [NoticeRow] = []
@@ -173,13 +176,13 @@ final class FERBWindowStore: ObservableObject {
     // MARK: Tasks
 
     func loadTasks(more: Bool = false) async {
-        var params: [String: Any] = [:]
+        // APP-1183: each row with its sites and the thing it came to
+        var params: [String: Any] = ["cards": true]
         if more, let last = tasks.last, !last.createdAtText.isEmpty { params["before"] = last.createdAtText }
         guard let reply = await ask("tasks.list", params) else { return }
         let rows = (reply["tasks"] as? [[String: Any]] ?? []).compactMap(TaskHistoryRow.init)
         tasks = more ? tasks + rows : rows
         moreTasks = reply["more"] as? Bool ?? false
-        if !more, let kept = everything { everything = Self.freshened(kept, by: rows, more: moreTasks) }
     }
 
     func loadStopState() async {

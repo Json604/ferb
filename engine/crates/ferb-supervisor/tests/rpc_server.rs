@@ -158,6 +158,7 @@ fn the_chat_methods_on_the_real_server() {
             question_answered: Arc::new(|_ap| String::new()),
             ask_input_monitoring: Arc::new(|| {}),
             click_through: None,
+            query_vector: None,
         });
         ferb_supervisor::flow::chat_rpc::register(&server, rpc);
         server.set_is_app(|_| true);

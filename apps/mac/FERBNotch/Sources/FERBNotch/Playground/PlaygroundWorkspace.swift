@@ -69,7 +69,17 @@ final class PlaygroundWorkspace {
             return ["ok": true]
         }
         switch method {
-        case "tasks.list": return ["tasks": tasks, "more": false]
+        case "tasks.list":
+            if let id = params["task_id"] as? String { return ["tasks": tasks.filter { $0["task_id"] as? String == id }, "more": false] }
+            return ["tasks": tasks, "more": false]
+        case "tasks.search":                     // APP-1182: the samples holding the words, one batch, the first three best
+            let words = (params["text"] as? String ?? "").lowercased()
+            let found = tasks.filter { row in
+                ["name", "goal", "answer"].contains { (row[$0] as? String ?? "").lowercased().contains(words) }
+            }
+            var reply: [String: Any] = ["rows": found, "cursor": NSNull(), "more": false, "stopped": false]
+            if params["cursor"] == nil { reply["best"] = Array(found.prefix(3)); reply["total"] = found.count }
+            return reply
         case "schedules.list": return ["schedules": schedules]
         case "reminders.list": return ["pending": reminders]
         case "schedules.change":

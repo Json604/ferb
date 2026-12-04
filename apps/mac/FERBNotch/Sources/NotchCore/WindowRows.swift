@@ -19,6 +19,34 @@ private func text(_ value: Any?) -> String { value as? String ?? "" }
 private func number(_ value: Any?) -> Int { (value as? NSNumber)?.intValue ?? 0 }
 private func flag(_ value: Any?) -> Bool { (value as? NSNumber)?.boolValue ?? false }
 
+/// What a request came to, as FERB's result cards say (APP-1183, `tasks.list {cards: true}`'s `thing`): a payment's
+/// receipt, a booked event's day, a letter sent, a picture file, another file's document, a reminder's hour, else a
+/// brief. The window draws it as the redesign's ThingGlyph.
+public enum TaskThing: Equatable {
+    case booking(Date?)
+    case letter
+    case receipt(String)
+    case document(String)
+    case brief
+    case reminder(Date?)
+    /// A picture file FERB made or found: its path, drawn as itself.
+    case picture(String)
+
+    /// The daemon's `thing`; nil when it sent none (an older daemon, or a call without `cards`).
+    public init?(_ value: Any?) {
+        guard let thing = value as? [String: Any], let kind = thing["kind"] as? String else { return nil }
+        switch kind {
+        case "booking": self = .booking(WindowTime.parse(thing["at"]))
+        case "letter": self = .letter
+        case "receipt": self = .receipt(text(thing["amount"]))
+        case "document": self = .document(text(thing["type"]))
+        case "reminder": self = .reminder(WindowTime.parse(thing["at"]))
+        case "picture": self = .picture(text(thing["path"]))
+        default: self = .brief
+        }
+    }
+}
+
 /// A root task (`tasks.list`).
 public struct TaskHistoryRow: Identifiable, Equatable {
     public let id: String
@@ -36,11 +64,16 @@ public struct TaskHistoryRow: Identifiable, Equatable {
     public let verdict: String?
     /// APP-894: a single ask's checklist count ("2 of 4"), as its card shows it; nil without a checklist.
     public let steps: (done: Int, total: Int)?
+    /// APP-1183: the sites its result named (hosts, in order, each once) and what it came to; empty and nil when the
+    /// daemon sent none.
+    public let sites: [String]
+    public let thing: TaskThing?
 
     public static func == (a: TaskHistoryRow, b: TaskHistoryRow) -> Bool {
         a.id == b.id && a.goal == b.goal && a.name == b.name && a.status == b.status && a.createdAt == b.createdAt
             && a.createdAtText == b.createdAtText && a.updatedAt == b.updatedAt && a.answer == b.answer
             && a.verdict == b.verdict && a.steps?.done == b.steps?.done && a.steps?.total == b.steps?.total
+            && a.sites == b.sites && a.thing == b.thing
     }
 
     /// The status as the row says it: "working · 2 of 4", "done · 4 of 4".
@@ -67,6 +100,8 @@ public struct TaskHistoryRow: Identifiable, Equatable {
         } else {
             steps = nil
         }
+        sites = (row["sites"] as? [Any] ?? []).compactMap { $0 as? String }.filter { !$0.isEmpty }
+        thing = TaskThing(row["thing"])
     }
 
     /// Still running: the owner can stop it; a verdict is for a task that ended.

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 // The second edition's own parts: "FERB, rethought". Same glass, type, lamps and motion as the rest of the kit.
@@ -6,11 +7,54 @@ import SwiftUI
 
 // MARK: - Sites
 
-/// A site's own icon. In the app this is the icon the site serves; the lab draws a stand-in from its name so
-/// every site is told apart at a glance.
+/// The sites' own icons the app has (APP-1183): asked for once per site through `loader` (FERB.app sets it to the
+/// daemon's `sites.icon`; nothing asks without it, as in a test or the lab), kept in memory while the app runs. A site
+/// with no icon, or one the daemon couldn't reach, is asked again after `retryAfter`; meanwhile its lettered stand-in.
+@MainActor
+public final class SiteIcons: ObservableObject {
+    public static let shared = SiteIcons()
+    public static let retryAfter: TimeInterval = 600
+
+    /// The PNG of a site's icon, or nil when it has none to show now.
+    public var loader: ((String) async -> Data?)?
+    @Published public private(set) var images: [String: NSImage] = [:]
+    private var asked: [String: Date] = [:]
+
+    public init() {}
+
+    /// The site as FERB keeps it: lower case, no scheme or path; nil for what isn't a site's name.
+    public nonisolated static func host(_ site: String) -> String? {
+        var host = site.trimmingCharacters(in: .whitespaces).lowercased()
+        for prefix in ["https://", "http://"] where host.hasPrefix(prefix) { host.removeFirst(prefix.count) }
+        host = String(host.prefix { $0 != "/" && $0 != "?" && $0 != "#" })
+        guard host.contains("."),
+              host.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "." }) else { return nil }
+        return host
+    }
+
+    public func image(_ site: String) -> NSImage? {
+        Self.host(site).flatMap { images[$0] }
+    }
+
+    /// Asks for a site's icon when it has none and wasn't asked lately.
+    public func want(_ site: String, now: Date = Date()) {
+        guard let loader, let host = Self.host(site), images[host] == nil else { return }
+        if let at = asked[host], now.timeIntervalSince(at) < Self.retryAfter { return }
+        asked[host] = now
+        Task { @MainActor in
+            if let data = await loader(host), let image = NSImage(data: data), image.isValid {
+                images[host] = image
+            }
+        }
+    }
+}
+
+/// A site's own icon: the icon the site serves (SiteIcons), and until it comes, or when the site has none, a stand-in
+/// drawn from its name so every site is told apart at a glance.
 public struct Favicon: View {
     public var site: String
     public var size: CGFloat
+    @ObservedObject private var icons = SiteIcons.shared
 
     public init(_ site: String, size: CGFloat = 16) {
         self.site = site
@@ -26,8 +70,22 @@ public struct Favicon: View {
     }
 
     public var body: some View {
+        Group {
+            if let image = icons.image(site) {
+                Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                    .frame(width: size, height: size)
+                    .clipShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
+                    .accessibilityHidden(true)
+            } else {
+                lettered
+            }
+        }
+        .onAppear { icons.want(site) }
+    }
+
+    private var lettered: some View {
         let sum = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 9973 }
-        RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+        return RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
             .fill(Color(hex: Self.inks[sum % Self.inks.count]))
             .overlay {
                 Text(String(name.prefix(1)).uppercased())

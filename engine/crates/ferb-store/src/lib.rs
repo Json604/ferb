@@ -21,9 +21,13 @@ pub mod phones;
 pub mod pyval;
 pub mod retention;
 pub mod salvage;
+/// Each site's own icon (migration 0072, APP-1183).
+pub mod site_icons;
 pub mod spans;
 pub mod swap;
 pub mod task_results;
+/// History's search index (migration 0072, APP-1182).
+pub mod task_search;
 
 use ferb_py::unicode as unicode_nd;
 /// JSON and times as Python writes them, and Python's `\d` (`ferb-py`).

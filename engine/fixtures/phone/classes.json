@@ -1,7 +1,7 @@
 {
   "counts": {
     "plain": 70,
-    "private": 45,
+    "private": 47,
     "sensitive": 56,
     "never": 31
   },
@@ -1701,6 +1701,15 @@
       "owner_to_confirm": false,
       "why": "is a step of FERB.app's Uninstall: from a phone it would cut FERB off from its browsers with FERB still installed"
     },
+    "sites.icon": {
+      "class": "private",
+      "locked": "refused",
+      "stream": false,
+      "on_mac_screen": false,
+      "refused_params": [],
+      "owner_to_confirm": false,
+      "why": "the icon of a site a task used (APP-1183)"
+    },
     "stop.engage": {
       "class": "plain",
       "locked": "allowed",
@@ -1745,6 +1754,15 @@
       "refused_params": [],
       "owner_to_confirm": false,
       "why": "the Mac's screen, unmasked inside the link only (PHN-454, APP-922)"
+    },
+    "tasks.search": {
+      "class": "private",
+      "locked": "refused",
+      "stream": false,
+      "on_mac_screen": false,
+      "refused_params": [],
+      "owner_to_confirm": false,
+      "why": "what the owner asked and what came back (APP-1182)"
     },
     "timeline.get": {
       "class": "private",

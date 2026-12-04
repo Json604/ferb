@@ -294,11 +294,15 @@ pub const METHODS: &[Method] = &[
     m("setup.persona", &[Role::Cli], false),
     // DMN-598: FERB.app's Uninstall has the daemon remove FERB's browser files. Not Python's: UNINSTALL_ADDITIONS.
     m("setup.uninstall_browser_files", &[Role::Cli], true),
+    // APP-1183: a site's own icon, fetched once for a host a task's result names. Not Python's: HISTORY_ADDITIONS.
+    m("sites.icon", &[Role::Cli], true),
     m("stop.engage", &[Role::Cli], false),
     m("stop.lift", &[Role::Cli], true),
     m("task.stop", &[Role::Cli], false),
     m("tasks.list", &[Role::Cli], false),
     m("tasks.preview", &[Role::Cli], true),
+    // APP-1182: History's search on the Mac. Not Python's: HISTORY_ADDITIONS.
+    m("tasks.search", &[Role::Cli], true),
     m("timeline.get", &[Role::Cli], false),
     m("timers.repeat", &[Role::Cli], false),
     m("timers.states", &[Role::Cli], false),
@@ -329,6 +333,10 @@ pub const SECRET_SHOW_ADDITIONS: [&str; 1] = ["secrets.show"];
 /// RUN-497: the owner started typing in FERB's chat: the front door's runtime made ready ahead (a spare Codex program,
 /// ORCH-764). FERB.app's own (`app_only`); a phone reaches it by class. Not Python's.
 pub const RUNTIME_ADDITIONS: [&str; 1] = ["runtimes.prepare"];
+
+/// APP-1182, APP-1183: History's search and the sites' own icons on its rows. FERB.app's own (`app_only`); a phone
+/// reaches them by class (private). Not Python's.
+pub const HISTORY_ADDITIONS: [&str; 2] = ["sites.icon", "tasks.search"];
 
 /// ORCH-699: the temporary chat's two calls, FERB.app's own (`app_only`); a phone reaches them by class. Not Python's.
 pub const TEMPORARY_ADDITIONS: [&str; 2] = ["chat.temporary.get", "chat.temporary.set"];

@@ -1237,6 +1237,8 @@ fn compared(table: &str) -> bool {
     ]
     .contains(&table)
         && !ferb_store::chat_entries::TABLES.contains(&table)
+        // migration 0072 (APP-1182): History's index and the sites' icons, no recording holds them
+        && !ferb_store::task_search::TABLES.contains(&table)
         && !table.starts_with("learning_")
         && !table.contains("_fts")
         && !["_data", "_idx", "_content", "_docsize", "_config"]

@@ -117,7 +117,49 @@ impl<'a> TaskResults<'a> {
         )
     }
 
-    /// `latest_of_schedule` (`task_results.py:61-67`): the latest result of a root task a
+    /// APP-1182: these root tasks as [`page`](Self::page) gives each (in no order; a temporary chat's never), each with
+    /// its result's cards (`cards_json`, NULL without any).
+    pub fn rows_of(&self, ids: &[String]) -> Result<Vec<Row>> {
+        let mut out = Vec::new();
+        for chunk in ids.chunks(400) {
+            let marks = vec!["?"; chunk.len()].join(",");
+            out.extend(query_maps(
+                self.db.conn(),
+                &format!(
+                    "SELECT t.id, t.goal, t.status, t.created_at, t.updated_at, t.outcome_json, r.answer, {NAME} AS name, \
+                     (SELECT v.verdict FROM owner_verdicts v WHERE v.task_id = t.id ORDER BY v.seq DESC LIMIT 1) AS verdict, \
+                     c.cards_json FROM tasks t LEFT JOIN task_results r ON r.task_id = t.id \
+                     LEFT JOIN task_context x ON x.task_id = t.id LEFT JOIN task_result_names n ON n.task_id = t.id \
+                     LEFT JOIN task_result_cards c ON c.task_id = t.id \
+                     WHERE t.parent_id IS NULL AND t.id IN ({marks}) \
+                     AND COALESCE(t.request_id, '') NOT LIKE '{TEMPORARY}%'"
+                ),
+                rusqlite::params_from_iter(chunk.iter()),
+            )?);
+        }
+        Ok(out)
+    }
+
+    /// APP-1183: the result cards of these tasks, as stored (`cards_json`), by task id; a task without any is absent.
+    pub fn cards_of(&self, ids: &[String]) -> Result<std::collections::HashMap<String, String>> {
+        let mut out = std::collections::HashMap::new();
+        for chunk in ids.chunks(400) {
+            let marks = vec!["?"; chunk.len()].join(",");
+            let mut stmt = self.db.conn().prepare(&format!(
+                "SELECT task_id, cards_json FROM task_result_cards WHERE task_id IN ({marks})"
+            ))?;
+            let rows = stmt.query_map(rusqlite::params_from_iter(chunk.iter()), |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (id, cards) = row?;
+                out.insert(id, cards);
+            }
+        }
+        Ok(out)
+    }
+
+    /// `latest_of_schedule` (`task_results.py:61-67`): the latest result of a
     /// `schedule.run` of this schedule started, or `None`.
     pub fn latest_of_schedule(&self, schedule_id: &str) -> Result<Option<Row>> {
         Ok(query_maps(

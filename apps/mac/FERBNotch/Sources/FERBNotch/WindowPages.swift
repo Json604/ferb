@@ -32,20 +32,10 @@ enum HistoryDays {
     }
 }
 
-/// What History's search finds: the requests that ended with what he typed at the start of a word (any case, any
-/// accents: "lease" finds "Lease" and "leases", never "please"), in what he asked (its name and words) or what came
-/// back (FERB's answer), newest first by when each ended.
+/// History's search as the rows show it (APP-1182): FERB's `tasks.search` finds the requests (FERBWindowStore
+/// `searchHistory`, WindowPlacesStore.swift); here only where his words stand in a row's text, to set them in bold (at
+/// the start of a word, in any case and accents: "lease" in "Lease" and "leases", never in "please"), and the heading.
 enum HistorySearch {
-    static func found(_ query: String, in rows: [TaskHistoryRow]) -> [TaskHistoryRow] {
-        let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !words.isEmpty else { return [] }
-        return rows.filter { row in
-            !PlaceRequest.isOngoing(row)
-                && [row.name, row.goal, row.answer].contains { range(of: words, in: $0) != nil }
-        }
-        .sorted { (PlaceRequest.ended($0) ?? .distantPast) > (PlaceRequest.ended($1) ?? .distantPast) }
-    }
-
     /// Where the words first stand at the start of a word in the text.
     static func range(of words: String, in text: String) -> Range<String.Index>? {
         var from = text.startIndex
@@ -59,6 +49,10 @@ enum HistorySearch {
 
     private static func isWordPart(_ c: Character) -> Bool { c.isLetter || c.isNumber }
 
+    /// The best matches' heading, above every request with his words (APP-1182's ten best matches by words and
+    /// meaning); the owner approved the words on 2026-12-04.
+    static let bestHeading = "Best matches"
+
     /// The results' heading: "Four found, newest first".
     static func heading(_ count: Int) -> String {
         let number = PlaceCount.words(count)
@@ -66,10 +60,12 @@ enum HistorySearch {
     }
 }
 
-/// History: a ledger of what ended, one line each (its name, what came of it, when), by day; one opens its page. Refresh
-/// reads the list again; Show older tasks reads the next page (`tasks.list` `before`). Search is at the top (the lab's
-/// SearchBox): it reads every request once (`FERBWindowStore.readEverything`) and finds his words in what he asked and
-/// what came back; while it reads, a calm line and the rows' shapes; nothing found says what was searched.
+/// History: a ledger of what ended, one line each (the thing it came to, its name, what came of it, its sites, when), by
+/// day; one opens its page. Refresh reads the list again; Show older tasks reads the next page (`tasks.list` `before`).
+/// Search is at the top (the lab's SearchBox): from two characters FERB searches what he asked and what came back
+/// (APP-1182): the best matches first, then every request with his words newest first, 50 at a time as he scrolls; the
+/// last results stay while the next come; while the first come, a calm line and the rows' shapes; nothing found says
+/// what was searched.
 struct HistoryBoard: View {
     @ObservedObject var store: FERBWindowStore
     @ObservedObject var selection: FERBWindowSelection
@@ -87,13 +83,15 @@ struct HistoryBoard: View {
     private var days: [HistoryDays.Day] { HistoryDays.group(store.tasks, now: now) }
     private var loading: Bool { store.answeredAt[.today] == nil && store.tasks.isEmpty && store.problem == nil }
     private var query: String { store.historySearch.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// The search's words, from two characters (under that History shows its days).
+    private var searched: String? { FERBWindowStore.searchWords(store.historySearch) }
 
     var body: some View {
         PlacePage("History", "Everything FERB did, by day. Open one to see its whole story.", trailing: { refresh }) {
             VStack(alignment: .leading, spacing: Space.l) {
-                HistorySearchBox(text: $store.historySearch, searching: !query.isEmpty && store.readingEverything)
+                HistorySearchBox(text: $store.historySearch, searching: searched != nil && store.searching)
                 WindowNotes(store: store)
-                if !query.isEmpty {
+                if searched != nil {
                     searchResults
                 } else if loading {
                     ForEach(0..<2, id: \.self) { index in
@@ -138,37 +136,55 @@ struct HistoryBoard: View {
             }
             .animation(Motion.move, value: days.map(\.id))
         }
-        .task(id: query.isEmpty) { if !query.isEmpty { await store.readEverything() } }
+        // each keystroke starts the search anew; the one before it is dropped (FERBWindowStore.searchGeneration)
+        .onChange(of: store.historySearch) { _, typed in Task { await store.searchHistory(typed) } }
     }
 
-    /// The search's own states (the lab's Searching, Results and Nothing found).
+    /// The search's own states (the lab's Searching, Results and Nothing found): the best matches, then every request
+    /// with his words newest first; the last row coming into view reads the next batch.
     @ViewBuilder private var searchResults: some View {
-        if let everything = store.everything {
-            let found = HistorySearch.found(query, in: everything)
+        if let found = store.found, !(found.isEmpty && found.more) {
             if found.isEmpty {
-                PlaceEmptyCard("Nothing FERB did mentions “\(query)”",
+                PlaceEmptyCard("Nothing FERB did mentions “\(found.words)”",
                                "Try another word, a site’s name, or a person. History searches what you asked and what came back, not your files.") {
                     Button("Clear the search") { store.historySearch = "" }.buttonStyle(.ferb(.regular, compact: true))
                 }
                 .transition(.arrive)
             } else {
-                VStack(alignment: .leading, spacing: Space.s) {
-                    PlaceShelfHead(HistorySearch.heading(found.count))
-                    PlaceLedger {
-                        ForEach(found) { row in
-                            HistoryRow(row: row, match: query, time: { PlaceTime.short($0, now: now) }) {
-                                withAnimation(Motion.enter) {
-                                    selection.opened = OpenedRequest(taskID: row.id, from: .history)
-                                }
+                if !found.best.isEmpty {
+                    VStack(alignment: .leading, spacing: Space.s) {
+                        PlaceShelfHead(HistorySearch.bestHeading)
+                        PlaceLedger { ForEach(found.best) { foundRow($0, match: found.words) } }
+                    }
+                    .transition(.arrive)
+                }
+                if !found.rows.isEmpty {
+                    VStack(alignment: .leading, spacing: Space.s) {
+                        PlaceShelfHead(HistorySearch.heading(found.count))
+                        PlaceLedger {
+                            ForEach(found.rows) { row in
+                                foundRow(row, match: found.words)
+                                    .onAppear { if row.id == found.rows.last?.id { Task { await store.searchMore() } } }
                             }
                         }
                     }
+                    .transition(.arrive)
                 }
-                .transition(.arrive)
+                if found.more && store.searching {
+                    LiveLine("Looking through everything FERB did", tone: .faint).padding(.leading, Space.xs)
+                }
             }
-        } else if store.readingEverything {
+        } else if store.searching || store.found != nil {
             LiveLine("Looking through everything FERB did", tone: .faint).padding(.leading, Space.xs)
             PlaceLedger { ForEach(0..<3, id: \.self) { row in skeletonRow(row) } }
+        }
+    }
+
+    private func foundRow(_ row: TaskHistoryRow, match: String) -> some View {
+        HistoryRow(row: row, match: match, time: { PlaceTime.short($0, now: now) }) {
+            withAnimation(Motion.enter) {
+                selection.opened = OpenedRequest(taskID: row.id, from: .history)
+            }
         }
     }
 
@@ -178,7 +194,7 @@ struct HistoryBoard: View {
             refreshing = true
             Task {
                 await store.loadTasks()
-                if !query.isEmpty { await store.readEverything() }
+                if searched != nil { await store.searchHistory(store.historySearch) }
                 refreshing = false
             }
         } label: {
@@ -192,6 +208,7 @@ struct HistoryBoard: View {
 
     private func skeletonRow(_ index: Int) -> some View {
         HStack(spacing: Space.m) {
+            Skeleton(width: 32, height: 32, radius: Radius.chip + 1)
             SkeletonRow(title: [170, 220, 150][index % 3], line: [240, 200, 260][index % 3])
             Spacer()
             Skeleton(width: 36, height: 9)
@@ -200,9 +217,10 @@ struct HistoryBoard: View {
     }
 }
 
-/// One thing FERB did: its name, what came of it in one line (red when it couldn't, quiet when the owner stopped it),
-/// and when it ended. A click opens its page. Found by a search, the words found are set in bold (the lab's DoneRow:
-/// never marked, the highlighter's mark means "kept") and the time is its day ("Today", "Tue", "24 Nov").
+/// One thing FERB did (the lab's DoneRow): the thing it came to, its name, what came of it in one line (red when it
+/// couldn't, quiet when the owner stopped it), the sites it used as their icons, and when it ended. A click opens its
+/// page. Found by a search, the words found are set in bold (never marked, the highlighter's mark means "kept") and the
+/// time is its day ("Today", "Tue", "24 Nov").
 struct HistoryRow: View {
     let row: TaskHistoryRow
     var match: String?
@@ -213,11 +231,14 @@ struct HistoryRow: View {
         let end = PlaceRequest.endLine(row)
         Button(action: open) {
             HStack(spacing: Space.m) {
+                ThingGlyph(Thing(row.thing ?? .brief), size: 32)
+                    .opacity(end.color == Tone.textDim ? 1 : 0.6)
                 VStack(alignment: .leading, spacing: 2) {
                     found(row.name.isEmpty ? row.id : row.name, role: .strong, color: Tone.text, bold: true)
                     found(end.words, role: .note, color: end.color, bold: end.color == Tone.textDim)
                 }
                 Spacer(minLength: Space.s)
+                if !row.sites.isEmpty { FaviconStack(row.sites, size: 12, shown: 3) }
                 if let at = PlaceRequest.ended(row) {
                     Text(time(at)).ink(.caption, .faint).monospacedDigit().frame(minWidth: 44, alignment: .trailing)
                 }
