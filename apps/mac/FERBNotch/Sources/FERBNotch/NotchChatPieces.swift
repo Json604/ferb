@@ -128,6 +128,8 @@ struct DayOutcome: Equatable, Identifiable {
     let state: State
     let sites: [String]
     let verb: String?
+    /// The question this request waits on him for now (`asks.approval_id`), for Answer.
+    var askID: String?
 
     init?(_ value: [String: Any]) {
         guard let title = value["title"] as? String, let outcome = value["outcome"] as? String else { return nil }
@@ -152,23 +154,48 @@ struct DayOutcome: Equatable, Identifiable {
         }
         self.id = id
         title = name
-        switch status {
-        case "done", "done_unverified": state = .done
-        case "done_with_gaps": state = .gaps
-        case "failed": state = .failed
-        case "needs_user", "waiting": state = .asks
-        case "cancelled", "stopped": state = .stopped
-        default: state = .interrupted
+        // how it stands, each only when true (e1 §9, ORCH-828): the question open now, who stopped it, its fix
+        let asks = row["asks"] as? [String: Any]
+        let stoppedBy = (row["stopped"] as? [String: Any])?["by"] as? String
+        let canCarryOn = row["can_carry_on"] as? Bool == true
+        let hasFix = Fix(row["fix"]) != nil
+        askID = asks?["approval_id"] as? String
+        if askID != nil {
+            state = .asks
+        } else {
+            switch status {
+            case "done", "done_unverified": state = .done
+            case "done_with_gaps": state = .gaps
+            case "failed": state = .failed
+            case "needs_user", "waiting": state = .asks
+            case "cancelled", "stopped": state = stoppedBy == "you" ? .stopped : .interrupted
+            default: state = .interrupted
+            }
         }
         switch state {
         case .done, .gaps: outcome = answer.flatMap { $0.isEmpty ? nil : $0 } ?? TaskListView.words(status, answer: nil)
-        case .failed: outcome = TaskListView.words("failed", answer: answer)
-        case .asks: outcome = "Waiting for your answer"
-        case .stopped: outcome = TaskListView.words("stopped", answer: nil)
-        case .interrupted: outcome = TaskListView.words("interrupted", answer: nil)
+        case .failed: outcome = answer.flatMap { $0.isEmpty ? nil : $0 } ?? TaskListView.words("failed", answer: nil)
+        case .asks:
+            let summary = (asks?["summary"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            outcome = summary.isEmpty ? "Waiting for your answer" : "Still waiting for you: " + summary
+        case .stopped:
+            // "Stopped by you; three parts not done" (the lab's "after the brief" is not sent)
+            let steps = row["steps"] as? [String: Any]
+            let left = ((steps?["total"] as? Int) ?? 0) - ((steps?["done"] as? Int) ?? 0)
+            outcome = TaskListView.words("stopped", answer: nil)
+                + (canCarryOn && left > 0 ? "; " + PlaceCount.words(left) + (left == 1 ? " part not done" : " parts not done") : "")
+        case .interrupted:
+            if status == "paused" {
+                outcome = TaskListView.words("paused", answer: nil,
+                                             pausedWhy: ((row["paused"] as? [String: Any])?["why"] as? String).flatMap { $0.isEmpty ? nil : $0 })
+            } else {
+                // ended another way (his No to its question): its own answer, else "Not finished"
+                outcome = answer.flatMap { $0.isEmpty ? nil : $0 } ?? TaskListView.words("interrupted", answer: nil)
+            }
         }
         sites = row["sites"] as? [String] ?? []
-        verb = state == .asks ? "answer" : state == .failed ? "try_again" : nil
+        verb = state == .asks ? "answer" : state == .stopped && canCarryOn ? "do_the_rest"
+            : state == .failed && hasFix ? "try_again" : nil
     }
 
     /// Left open: a question never answered, a request stopped with parts left. It stays at the top of its day.
@@ -296,7 +323,9 @@ struct DayOutcomesView: View {
     @ObservedObject var model: NotchModel
 
     var body: some View {
-        let ordered = outcomes.filter(\.unfinished) + outcomes.filter { !$0.unfinished }
+        // what was left open first: questions, then requests stopped with parts left (re.notch.days), each in the order asked
+        let ordered = outcomes.filter { $0.state == .asks } + outcomes.filter { $0.unfinished && $0.state != .asks }
+            + outcomes.filter { !$0.unfinished }
         ScrollView(.vertical) {
             Divided {
                 ForEach(ordered) { outcome in
@@ -309,7 +338,7 @@ struct DayOutcomesView: View {
                         Spacer(minLength: Space.s)
                         if !outcome.sites.isEmpty { FaviconStack(outcome.sites, size: 14, shown: 3) }
                         if let verb = outcome.verbWords {
-                            Button(verb) { model.openDayConversation() }.buttonStyle(.ferb(.regular, compact: true))
+                            Button(verb) { act(outcome) }.buttonStyle(.ferb(.regular, compact: true))
                         }
                     }
                     .padding(.vertical, Space.s + 1)
@@ -320,6 +349,19 @@ struct DayOutcomesView: View {
             .padding(.horizontal, Space.m)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Tone.fill1, in: Radius.shape(Radius.surface))
+        }
+    }
+
+    /// A row's one verb: Answer brings the open question to the composer, Do the rest carries the request on in place
+    /// (e1 §6); Try again opens the day's conversation, where the request's own fix sends his message again.
+    private func act(_ outcome: DayOutcome) {
+        switch outcome.verb {
+        case "answer" where outcome.askID.map { id in model.pendingApprovals.contains { $0.id == id } } == true:
+            model.focusQuestion(outcome.askID!)
+        case "do_the_rest":
+            model.carryOn(taskID: outcome.id, words: "Do the rest")
+        default:
+            model.openDayConversation()
         }
     }
 }

@@ -1017,6 +1017,57 @@ fn a_card_s_undo_and_put_it_back_are_the_mac_s() {
         .any(|c| c.0 == "results.undos" && c.2.is_none()));
 }
 
+/// Which Undo needs the phone's signature is the Mac's own table (PHN-891, ferb-rpc `classes::called`): a reminder's
+/// or timer's needs only the unlock and asks the signer for nothing; every other kind is signed, Put it back the same.
+// decision: PHN-891, PHN-892
+#[test]
+fn only_a_reminder_s_or_timer_s_undo_goes_unsigned() {
+    use ferb_mobile::remote::undo_needs_signature;
+    for (id, signed) in [
+        ("u-timer-r-1", false),
+        ("u-schedule-sch-1", true),
+        ("u-memory-m-4", true),
+        ("u-files-t1", true),
+        ("u-made-f-2", true),
+        // a kind with nothing after it names no reminder: the row's own class
+        ("u-timer-", true),
+        ("", true),
+    ] {
+        assert_eq!(undo_needs_signature(id), signed, "{id}");
+    }
+    let mac = FakeMac::new("C1");
+    let phone = Phone::new();
+    let m = connected(&phone, &mac, "direct");
+    let signer = Arc::new(Recorded::default());
+    let undone = m.undo("u-timer-r-1", signer.clone()).unwrap();
+    assert_eq!(undone.words.as_deref(), Some("Removed"));
+    m.put_back("u-timer-r-1", signer.clone()).unwrap();
+    assert!(
+        signer.0.lock().unwrap().is_empty(),
+        "no Face ID or fingerprint for a timer"
+    );
+    m.undo("u-schedule-sch-1", signer.clone()).unwrap();
+    m.put_back("u-schedule-sch-1", signer.clone()).unwrap();
+    assert_eq!(signer.0.lock().unwrap().len(), 2);
+    let calls = mac.lock().calls.clone();
+    for (method, id, proof) in [
+        ("results.undo", "u-timer-r-1", false),
+        ("results.put_back", "u-timer-r-1", false),
+        ("results.undo", "u-schedule-sch-1", true),
+        ("results.put_back", "u-schedule-sch-1", true),
+    ] {
+        assert!(
+            calls
+                .iter()
+                .any(|c| c.0 == method && c.1["id"] == id && c.2.is_some() == proof),
+            "{method} {id}"
+        );
+    }
+    // the card says it too, from the same table
+    let r = m.request("t1", false).unwrap();
+    assert!(r.cards.iter().find_map(|c| c.undo.clone()).unwrap().signed);
+}
+
 /// One request read whole: his words, its cards with e1's new facts (a file's size and folder, files moved, a kept
 /// memory's own words, a schedule's days, a receipt's page), its trail and sites; a running row in the list carries its
 /// live line on the Mac's own row (no call per row); one day of History; and a card's Undo goes through the Mac's existing calls, the

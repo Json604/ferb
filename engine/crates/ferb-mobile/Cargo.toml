@@ -16,6 +16,9 @@ serde_json = "1"
 zeroize = "1"
 sha2 = "0.10"
 base64 = "0.22"
+# The engine's phone classes (PHN-891): which Undo needs the phone's signature is the Mac's own table
+# (`ferb_rpc::classes::called`), never a copy. Portable; ferb-link already brings it into the phone library.
+ferb-rpc = { path = "../ferb-rpc" }
 
 # SQLCipher (kb PHN-448). On Apple targets SQLCipher uses CommonCrypto (no OpenSSL); elsewhere (Android) it builds a
 # vendored OpenSSL from source, so neither phone needs a system OpenSSL. One libsqlite3-sys per build: the version

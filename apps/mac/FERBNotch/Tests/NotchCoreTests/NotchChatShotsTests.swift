@@ -206,17 +206,30 @@ final class NotchChatShotsTests: XCTestCase {
         try open(failed, "notch.chat.temporary--couldn’t-start")
 
         let yesterday = pastDay(1)
-        let outcomes: [[String: Any]] = [
-            ["title": "The electricity bill", "outcome": "Still waiting for you: pay Northgrid $84.20?", "state": "asks", "verb": "answer"],
-            ["title": "Get the week ready", "outcome": "Stopped by you after the brief; three parts not done", "state": "stopped", "verb": "do_the_rest"],
-            ["title": "Morning brief", "outcome": "Three decisions; sign the lease by Friday", "state": "done"],
-            ["title": "A table for Thursday", "outcome": "Lantern Kitchen, Thursday at 8, a table for four", "state": "done",
+        // the day's rows as `tasks.list {day}` sends them (e1 §9, piece 6): each member only when true
+        let rows: [[String: Any]] = [
+            ["task_id": "t-1", "name": "Get the week ready", "status": "cancelled", "answer": "Stopped, as you asked.",
+             "steps": ["done": 1, "total": 4], "stopped": ["by": "you", "why": "stopped by you"], "can_carry_on": true],
+            ["task_id": "t-2", "name": "The electricity bill", "status": "running",
+             "asks": ["approval_id": "ap-9", "summary": "Pay Northgrid $84.20?"]],
+            ["task_id": "t-3", "name": "Morning brief", "status": "done", "answer": "Three decisions; sign the lease by Friday"],
+            ["task_id": "t-4", "name": "A table for Thursday", "status": "done", "answer": "Lantern Kitchen, Thursday at 8, a table for four",
              "sites": ["lanternkitchen.example", "tablemap.example"]],
-            ["title": "The parking permit", "outcome": "Couldn’t: the council’s site was down, so nothing was paid", "state": "failed",
-             "sites": ["council.example"], "verb": "try_again"]]
+            ["task_id": "t-5", "name": "The parking permit", "status": "failed",
+             "answer": "Couldn’t: the council’s site was down, so nothing was paid", "sites": ["council.example"],
+             "fix": ["kind": "retry", "label": "Try Again"]],
+            // the global stop ended it: failed, FERB's stop, its fix; and one that ended on his No: no `stopped`
+            ["task_id": "t-6", "name": "Flights for the conference", "status": "failed", "answer": "FERB was stopped.",
+             "stopped": ["by": "ferb", "why": "FERB was stopped"], "fix": ["kind": "retry", "label": "Try Again"]],
+            ["task_id": "t-7", "name": "A reply to the landlord", "status": "cancelled", "answer": "Not sent, as you said."]]
+        let read = rows.compactMap { DayOutcome(task: $0) }
+        XCTAssertEqual(read.map(\.verb), ["do_the_rest", "answer", nil, nil, "try_again", "try_again", nil])
+        XCTAssertEqual(read[0].outcome, "Stopped by you; three parts not done")
+        XCTAssertEqual(read[1].askID, "ap-9")
+        XCTAssertEqual(read[6].state, .interrupted)
         let days = model("days-yesterday")
         days.selectDay(yesterday, focus: false)
-        days.dayOutcomes[yesterday] = outcomes.compactMap { DayOutcome($0) }
+        days.dayOutcomes[yesterday] = read
         try open(days, "re.notch.days--left-unfinished")
 
         let dayLoading = model("days-loading")

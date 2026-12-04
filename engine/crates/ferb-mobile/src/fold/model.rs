@@ -463,6 +463,9 @@ pub struct CardUndo {
     pub id: String,
     /// `can`, `undone` or `gone`.
     pub state: String,
+    /// PHN-891: its Undo and Put it back need the phone's signature (Face ID / fingerprint); false for a reminder's or
+    /// timer's (`remote::undo_needs_signature`, the Mac's own table).
+    pub signed: bool,
 }
 
 /// The card types FERB.app draws (`ResultCard.types`).
@@ -587,8 +590,10 @@ impl ResultCard {
                 })
                 .unwrap_or_default(),
             undo: m.get("undo").and_then(Value::as_object).and_then(|u| {
+                let id = words(u, "id")?;
                 Some(CardUndo {
-                    id: words(u, "id")?,
+                    signed: crate::remote::undo_needs_signature(&id),
+                    id,
                     state: words(u, "state").unwrap_or_else(|| "can".into()),
                 })
             }),

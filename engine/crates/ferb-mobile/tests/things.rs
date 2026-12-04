@@ -385,12 +385,28 @@ fn a_request_page_says_why_it_waits_who_stopped_it_and_its_fix() {
             .as_deref(),
         Some("")
     );
-    let stopped = json!({"task_id": "t", "stopped": {"by": "you", "why": "Stopped by you."},
+    // ORCH-829: the engine's own values: he stopped it (status cancelled), or FERB's global stop ended it (status
+    // failed, its trail ending stopped); a request that ended another way has no `stopped`
+    let stopped = json!({"task_id": "t", "status": "cancelled", "stopped": {"by": "you", "why": "stopped by you"},
                          "fix": {"kind": "retry", "label": "Try again"}});
     let p = RequestPage::read(&stopped, row(&stopped));
-    assert_eq!(p.stopped.as_ref().unwrap().by, "you");
+    assert_eq!(
+        p.stopped.as_ref().map(|s| (s.by.as_str(), s.why.as_str())),
+        Some(("you", "stopped by you"))
+    );
     assert_eq!(p.fix.as_ref().unwrap().label, "Try again");
     assert_eq!((p.paused_why, p.can_carry_on), (None, false));
+    let ferb_stopped = json!({"task_id": "t", "status": "failed",
+                              "stopped": {"by": "ferb", "why": "FERB was stopped"},
+                              "trail": [{"id": "s1", "title": "Pay", "state": "stopped"}]});
+    let p = RequestPage::read(&ferb_stopped, row(&ferb_stopped));
+    assert_eq!(
+        p.stopped.as_ref().map(|s| (s.by.as_str(), s.why.as_str())),
+        Some(("ferb", "FERB was stopped"))
+    );
+    assert_eq!(p.trail[0].state, "stopped");
+    let said_no = json!({"task_id": "t", "status": "cancelled"});
+    assert!(RequestPage::read(&said_no, row(&said_no)).stopped.is_none());
 }
 
 /// The plan's own "Picking up …" sentence (ORCH-820) comes to the turn as FERB.app's fold has it.

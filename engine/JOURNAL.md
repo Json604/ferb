@@ -21166,3 +21166,29 @@ lowers no other method). `the_class_table_drives_every_call` and `the_classes_fi
 **Unverified.** The whole workspace test gate was not run by this agent. ferb-link's and ferb-mobile's own tests
 were not run here (they read classes.json and the row's class, both unchanged in what they read). Nothing was run on
 a phone.
+
+## 2026-12-05 · 391 · The phones' data for the redesign, last part: an Undo signed only where the Mac's table asks; who stopped a request (APP-1192, PHN-892)
+
+**Why.** e1's 76da83a8 (PHN-891) makes a reminder's or timer's Undo and Put it back plain for a phone (`plain_ids`
+on the sensitive `results.undo` / `results.put_back` rows, read by `ferb_rpc::classes::called`); ORCH-829 corrects
+`stopped`. Contract: `~/Desktop/ferb-play-lab/contract/e3.md` section 13.
+
+- **One place decides the signature (PHN-892).** ferb-mobile now depends on ferb-rpc (portable; ferb-link already put
+  it in the phone library) and reads `classes::called`, the table the Mac's phone gate reads. `undo` / `put_back`
+  sign only a call that is still sensitive and ask the signer nothing otherwise (no Face ID / fingerprint for a
+  timer). `remote::undo_needs_signature(id)` (exported pure to the apps) and `CardUndo.signed` are the one fact the
+  apps draw the mark from. ferb-mobile's own Cargo.lock gains ferb-rpc's dependencies (they were already in
+  ferb-mobile-ffi's).
+- **`stopped` (ORCH-829).** The phones read it on the request page (`RequestPage.stopped`); its test now feeds the
+  engine's values: `{"by": "you", "why": "stopped by you"}` (cancelled), `{"by": "ferb", "why": "FERB was stopped"}`
+  (failed, trail ending stopped), none for a request that ended another way. No code change: the reader takes them
+  as they come. `ping`'s `stopped_tasks` is not read by the phones.
+- **The day rows' new members** (`fix`, `stopped`, `can_carry_on`, `paused`, `asks`): not carried; no phone screen
+  reads `tasks_on(day)` (ios-all and ios-chat ledgers say so; no and-* row uses it).
+
+**Tests.** ferb-mobile `remote.rs` (per kind: timer plain and unsigned for Undo and Put it back with the signer never
+asked; schedule, memory, files, made file signed; a bare kind prefix keeps the signature; the card's `signed`),
+`things.rs` (the engine's three `stopped` cases).
+
+**Unverified.** No phone app reads these yet; not against a real Mac. `engine/gate.sh portable` (iOS and Android
+targets) was not run for ferb-mobile's new dependency; ferb-link, which already depends on ferb-rpc, is checked by it.

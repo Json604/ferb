@@ -769,7 +769,7 @@ impl Transport for FakeMac {
             }).collect::<Vec<_>>()})
             }
             "results.undo" => match p["id"].as_str() {
-                Some("u-schedule-sch-1") => {
+                Some("u-schedule-sch-1") | Some("u-timer-r-1") => {
                     json!({"id": p["id"], "state": "undone", "words": "Removed"})
                 }
                 _ => json!({"id": p["id"], "state": "gone"}),
