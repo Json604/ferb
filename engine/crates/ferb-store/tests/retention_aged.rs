@@ -426,6 +426,7 @@ fn the_owners_clean_up_ok_holds_while_the_hourly_pass_ages_batches_out() {
     assert_eq!(step["live"], json!(true));
     delete(&db, &aged(&db));
     let mut journal = Kept(Vec::new());
+    let counts = std::cell::RefCell::new(Vec::<(usize, String, i64, i64)>::new());
     let out = ferb_store::cleanup::apply(
         &db,
         &mut journal,
@@ -435,10 +436,39 @@ fn the_owners_clean_up_ok_holds_while_the_hourly_pass_ages_batches_out() {
             stop: &|| false,
             say: &|_| {},
             free: &|_| Ok(0),
+            progress: &|p| {
+                counts
+                    .borrow_mut()
+                    .push((p.step, p.table.to_string(), p.done, p.total))
+            },
         },
     )
     .unwrap();
     assert_eq!(out.get("refused"), None, "{out}");
     assert_eq!(out["removed"]["perception_batches"], json!(1));
+    // decision: STORE-433 — each step's count as it goes: the batched step's place in the plan the OK approved,
+    // nothing removed yet, then the one row the plan read now counted (the other aged out before the run); each
+    // table the run drops tells once, all of its rows, at its own place in the plan
+    let steps = preview["steps"].as_array().unwrap();
+    let at = steps
+        .iter()
+        .position(|s| s["table"] == "perception_batches")
+        .unwrap();
+    let counts = counts.into_inner();
+    assert_eq!(
+        counts[..2],
+        [
+            (at, "perception_batches".to_string(), 0, 1),
+            (at, "perception_batches".to_string(), 1, 1)
+        ]
+    );
+    let dropped: Vec<&serde_json::Value> =
+        steps.iter().filter(|s| s["drop"] == json!(true)).collect();
+    assert_eq!(counts.len(), 2 + dropped.len(), "{counts:?}");
+    for (step, table, done, total) in &counts[2..] {
+        assert_eq!(steps[*step]["table"], json!(table), "{counts:?}");
+        assert_eq!(steps[*step]["drop"], json!(true));
+        assert_eq!((done, total), (&0, &0), "an empty table, dropped");
+    }
     assert!(ids(conn, "SELECT id FROM perception_batches").is_empty());
 }

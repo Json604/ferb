@@ -377,3 +377,14 @@ status = "active"
 rule = "The hourly pass (`retention::aged`) deletes perception_batches with their receipts more than 30 days after created_at, attention_notices (created_at) and learning_changes (at) rows more than 90 days old; a row exactly as old stays; ages compare instants (julianday). Only the notice's record goes; the chat's copies stay (STORE-401, ENG-12). A plan_events row goes once every waiter of its event in a running, suspended or steps-done plan has a cursor at or past it and a pass noted it at least WAKE_UP_GRACE_S (10 min) before. The clean-up's perception_batches and rollup-changes steps are live."
 why = "Waiters read rows after a saved cursor and a new one starts at the newest seq, so a row no live cursor of its event is below can't be read again; the grace covers a waiter between taking and saving its cursor. The chat is kept forever by owner decision."
 paths = ["engine/crates/ferb-store/src/retention.rs", "engine/crates/ferb-store/src/cleanup.rs", "engine/crates/ferb-daemon/src/areas_a/retention.rs"]
+
+[STORE-433]
+title = "The clean-up says each step's count as it goes: a JSON line per count, printed as it happens"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192 (ST-G45). ferb setup --cleanup --ok prints, between its said lines, one line {step, table, done, total} per count: step is the index in the steps the preview printed (the order the OK approved), done the rows removed in it so far, total the rows the plan read at the start of the run counted. After every batch of a batched step, once at the end of the others; never for the compaction. Every line is printed as it is said; the result stays the last JSON line."
+why = "The redesign shows each kind counting down; the run said its lines only when it ended, so the app could show nothing while it ran."
+rejected = ["A fraction for the compaction: SQLite's copy reports none.", "A count inside the cards' prune: it is one call of the learning store; told at its start and end.", "A flag to turn the lines on: one path; FERB.app skips a line that has step."]
+paths = ["engine/crates/ferb-store/src/cleanup.rs", "engine/crates/ferbd/src/cleanup_cards.rs", "engine/crates/ferb-device/src/cli/setup.rs"]
+evidence = "ferb-store tests/retention_aged.rs (the counts of a live step); ferbd tests/cleanup.rs (the JSON lines against the preview's steps); ferb-device tests/cli_fixtures.rs replays the recorded output. Not verified: the lines arriving live through FERB.app's runner; a large real store; nothing live."

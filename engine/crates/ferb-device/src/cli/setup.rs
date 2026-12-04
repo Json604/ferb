@@ -555,15 +555,14 @@ fn run_cleanup(env: &mut Env<'_>, ok: &str) -> Map<String, Value> {
         return out;
     }
     let home = env.inst.home.clone();
-    let mut said: Vec<String> = Vec::new();
     let signals = &env.signals;
     let stop = || signals.caught();
-    let applied = env
-        .store
-        .apply(&home, ok, &stop, &mut |line| said.push(line.to_string()));
-    for line in said {
-        env.say(&line);
-    }
+    // STORE-433: each line as it is said (the step under way and its count), not all of them when the run ends
+    let out_now = &mut env.out;
+    let applied = env.store.apply(&home, ok, &stop, &mut |line| {
+        let _ = writeln!(out_now, "{line}");
+        let _ = out_now.flush();
+    });
     let result = match applied {
         Ok(Value::Object(m)) => m,
         Ok(_) => Map::new(),

@@ -569,6 +569,7 @@ impl World {
                         stop: &stop,
                         say: &|_| {},
                         free: &|_| Ok(free),
+                        progress: &|_| {},
                     },
                 )?;
                 json!({"out": sizes_out(&out), "journal": journal.0})
@@ -823,6 +824,7 @@ fn the_clean_up_never_writes_a_protected_table() {
             stop: &|| false,
             say: &|_| {},
             free: &|_| Ok(1 << 60),
+            progress: &|_| {},
         },
     )
     .unwrap();
