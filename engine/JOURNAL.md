@@ -20743,8 +20743,9 @@ when FERB has no such fact. They ride `Approval.check`, so `card_parts` sends th
 - **`again`.** GATE-562's refusal (the page asked for the same field again after the value he gave) is now also a
   fact on the question asked after it: `{"what", "refused"}`, `refused` the page's own new words cut as the detail
   cuts them. Never the value. On both hidden questions (`ask_secret`, `ask_login_code`).
-- **A send's `thing.to`** is a list, one recipient per line of the card (GATE-640 had it as one string; FERB.app's
-  letter reads a list).
+- **A send's `thing.to` stays one string** (the card's own words for who it goes to, as GATE-640 landed it and as
+  the phones' core reads it, `ferb-mobile/src/question.rs`). Commit 138f4504 had made it a list for FERB.app's
+  letter; that would have taken it from the phones, so it was put back before landing. FERB.app reads a string.
 
 **Named differences.** `LAB_KEYS` gains `hint`, `code_length` and `again`, so every comparison with a recorded
 question takes them out as it does the others; the recorded `hidden_secret_after_a_refused_fill` now carries `again`
