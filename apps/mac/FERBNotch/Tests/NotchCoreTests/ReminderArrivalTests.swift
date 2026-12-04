@@ -37,7 +37,7 @@ final class ReminderArrivalTests: XCTestCase {
         XCTAssertEqual(model.conversation.turns.count, 1)
     }
 
-    // decision: APP-622, APP-1161
+    // decision: APP-622, APP-1181
     func testOpenChatIsPreservedAndHistoryDoesNotAnnounce() {
         let (model, _) = make()
         model.expand(focus: false)
@@ -52,10 +52,9 @@ final class ReminderArrivalTests: XCTestCase {
         model.receiveOutcome(historical, announce: false)
         XCTAssertNil(model.compactPlanText)
         XCTAssertFalse(model.expanded)
-        // Ordinary task completions peek out of the closed notch (APP-1161); the chat opens when the owner opens it.
+        // Ordinary task completions still open their answer (APP-1181).
         model.receiveOutcome(["task_id": "manual", "status": "done", "answer": "Finished."])
-        XCTAssertFalse(model.bodyVisible)
-        XCTAssertTrue(model.surfaceVisible)
+        XCTAssertTrue(model.bodyVisible)
     }
 
     // decision: APP-622

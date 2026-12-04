@@ -18,7 +18,8 @@ enum ListeningPlace: Equatable {
         if tour { return .panel }                       // the tour's Control beat speaks over the listening panel
         if !held { return .composer }                   // the composer's own microphone
         if open && !inWindow { return .composer }
-        if !open && inHardwareNotch && !inWindow { return .drop }
+        // a closed notch opens on the listening panel, as before the redesign: the drop at the camera is gone (the owner,
+        // 2026-12-04: "why not like before??? why this weird ass looking oval", APP-1179)
         return .panel
     }
 }

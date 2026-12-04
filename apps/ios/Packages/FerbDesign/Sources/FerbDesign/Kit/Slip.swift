@@ -6,9 +6,10 @@ import UIKit
 // A request is one object (the owner's redesign, kb APP-1161; ~/Desktop/ferb-ui-redesign re.phone.request,
 // re.phone.parts; Kit+RPhone.swift PhoneSlip, Kit+RPhoneGaps.swift PhonePartsList; Android's components/Request.kt): one
 // slip on FERB's dark surface per request, its head the request's name with the count of steps done and the step track
-// while it works (or one word for where it stands), its body the live line with its picture while it works, its parts
-// each with its glyph and line, and what it came to when it ends; FERB's sites at its foot. A waiting slip stays dark:
-// the amber is on the composer, where the question is answered.
+// while it works (or one word for where it stands), its body the live line while it works, its parts each with its
+// glyph and line, and what it came to when it ends; FERB's sites at its foot. No live picture on it: every running task's
+// is in the work row under the chat (APP-1180). A waiting slip stays dark: the amber is on the composer, where the
+// question is answered.
 
 /// Where a request stands (FerbKit Rethought.swift `SlipState`).
 public enum SlipState: Equatable, Sendable {
@@ -151,41 +152,24 @@ struct PartGlyph: View {
 /// them, no box or fill behind any part and no buttons (PHN-737). A part that ended shows its answer under its title
 /// (PHN-733), a long one folded to three lines with Show more (APP-725, APP-1147); a waiting part the steps it waits on
 /// that no part answers (APP-895). `cooled`: the slip is paused, and the parts not held or done dim. With many parts the
-/// ones done fold into one line at the top (`doneFold`), so the parts still moving stay in sight.
+/// ones done fold into one line at the top (`doneFold`), so the parts still moving stay in sight. No live picture in a part
+/// or a step's line: every running task's picture is in the work row under the chat (APP-1180).
 public struct PhonePartsList: View {
     let parts: [PlanPart]
     var cooled = false
-    #if canImport(UIKit)
-    var watching: [Bool] = []
-    var pictures: [UIImage?] = []
-    var subWatching: [[Bool]] = []
-    var subPictures: [[UIImage?]] = []
-    #endif
-    var onPicture: ((Int) -> Void)?
     var onPart: ((Int) -> Void)?
-    var onSubPicture: ((Int, Int) -> Void)?
     var more = "Show more", less = "Show less"
     var doneFold: ((Int, String) -> String)?
 
-    #if canImport(UIKit)
-    public init(parts: [PlanPart], cooled: Bool = false, watching: [Bool] = [], pictures: [UIImage?] = [], subWatching: [[Bool]] = [],
-                subPictures: [[UIImage?]] = [], onPicture: ((Int) -> Void)? = nil, onPart: ((Int) -> Void)? = nil,
-                onSubPicture: ((Int, Int) -> Void)? = nil, more: String = "Show more", less: String = "Show less",
+    public init(parts: [PlanPart], cooled: Bool = false, onPart: ((Int) -> Void)? = nil, more: String = "Show more", less: String = "Show less",
                 doneFold: ((Int, String) -> String)? = nil) {
         self.parts = parts
         self.cooled = cooled
-        self.watching = watching
-        self.pictures = pictures
-        self.subWatching = subWatching
-        self.subPictures = subPictures
-        self.onPicture = onPicture
         self.onPart = onPart
-        self.onSubPicture = onSubPicture
         self.more = more
         self.less = less
         self.doneFold = doneFold
     }
-    #endif
 
     public var body: some View {
         let states = parts.map(partState)
@@ -228,7 +212,6 @@ public struct PhonePartsList: View {
                     Text(part.title).phone(ended ? .note : .strong, titleColor).lineLimit(1)
                     if part.updated { Text("Updated").phone(.caption, PhoneTone.blueOnFerb) }
                     Spacer(minLength: 0)
-                    picture(index, running: state == .running, title: part.title)
                 }
                 if let rich = part.rich {
                     // the part's own answer (PHN-733): rich text, white, past 8 lines folded to 3 with Show more (APP-725)
@@ -246,7 +229,7 @@ public struct PhonePartsList: View {
                 }
                 if !part.sub.isEmpty && (state == .waiting || state == .running) {
                     VStack(alignment: .leading, spacing: 2) {
-                        ForEach(Array(part.sub.enumerated()), id: \.offset) { j, step in nested(step, part: index, index: j) }
+                        ForEach(Array(part.sub.enumerated()), id: \.offset) { _, step in nested(step) }
                     }
                     .padding(.top, 2)
                 }
@@ -255,30 +238,13 @@ public struct PhonePartsList: View {
         .padding(.vertical, 10)
         .opacity(quiet ? 0.6 : 1)
         .contentShape(Rectangle())
-        .onTapGesture { if !watched(index) { onPart?(index) } }
+        .onTapGesture { onPart?(index) }
         .accessibilityElement(children: .combine)
     }
 
-    private func watched(_ i: Int) -> Bool {
-        #if canImport(UIKit)
-        return i < watching.count && watching[i]
-        #else
-        return false
-        #endif
-    }
-
-    @ViewBuilder private func picture(_ i: Int, running: Bool, title: String) -> some View {
-        #if canImport(UIKit)
-        if running && watched(i) {
-            LiveCircle(picture: i < pictures.count ? pictures[i] : nil, size: 26)
-                .pressable({ onPicture?(i) }, label: "Live preview of \(title)")
-        }
-        #endif
-    }
-
     /// A step a waiting part waits on (FERB.app's feeder lines, APP-895): a smaller mark, its name (bold while it
-    /// works), what it is doing, its own live picture while it works.
-    private func nested(_ step: PlanPart, part: Int, index j: Int) -> some View {
+    /// works), what it is doing. No live picture: the task's is in the work row (APP-1180).
+    private func nested(_ step: PlanPart) -> some View {
         let running = step.kind == .running
         return HStack(spacing: 8) {
             Group {
@@ -297,19 +263,9 @@ public struct PhonePartsList: View {
                 ShimmerText(line, .caption, color: step.kind == .asking ? PhoneTone.amber : PhoneTone.onFerbDim, live: running)
             }
             Spacer(minLength: 0)
-            subPicture(part, j, running: running, title: step.title)
         }
         .frame(minHeight: 26)
         .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder private func subPicture(_ i: Int, _ j: Int, running: Bool, title: String) -> some View {
-        #if canImport(UIKit)
-        if running, i < subWatching.count, j < subWatching[i].count, subWatching[i][j] {
-            LiveCircle(picture: i < subPictures.count && j < subPictures[i].count ? subPictures[i][j] : nil, size: 22)
-                .pressable({ onSubPicture?(i, j) }, label: "Live preview of \(title)")
-        }
-        #endif
     }
 }
 
@@ -346,15 +302,14 @@ struct NoteLine: View {
 /// One request on the phone (Kit+RPhone.swift `PhoneSlip`): FERB's dark card, radius 28, 16 inside; red-tinted when it
 /// failed as a whole, cooled blue while paused or once updated, never amber (the question on the composer carries the
 /// amber: one amber surface at a time). Its head: the count and track while it works, "Waiting for you" in amber, the
-/// tick when it ended well. `picture`: the live line's picture beside it while it works. `parts`: the request in parts,
-/// as the slip's body. `outcome`: what it came to. `foot`: the sites and the lines under it.
-public struct PhoneSlip<Picture: View, Parts: View, Outcome: View, Foot: View>: View {
+/// tick when it ended well. No live picture and no Stop on it: the work row under the chat has every running task's
+/// picture (APP-1180). `parts`: the request in parts, as the slip's body. `outcome`: what it came to. `foot`: the sites and the lines under it.
+public struct PhoneSlip<Parts: View, Outcome: View, Foot: View>: View {
     let title: String
     let state: SlipState
     var words: SlipWords
     var hasParts: Bool
     var partsNotDone: (Int, Int)?
-    var picture: Picture
     var parts: Parts
     var outcome: Outcome
     var foot: Foot
@@ -362,7 +317,7 @@ public struct PhoneSlip<Picture: View, Parts: View, Outcome: View, Foot: View>: 
     @Environment(\.ferbSurface) private var surface
 
     public init(_ title: String, state: SlipState, words: SlipWords = SlipWords(), hasParts: Bool = false, partsNotDone: (Int, Int)? = nil,
-                hasFoot: Bool = false, @ViewBuilder picture: () -> Picture, @ViewBuilder parts: () -> Parts,
+                hasFoot: Bool = false, @ViewBuilder parts: () -> Parts,
                 @ViewBuilder outcome: () -> Outcome, @ViewBuilder foot: () -> Foot) {
         self.title = title
         self.state = state
@@ -370,7 +325,6 @@ public struct PhoneSlip<Picture: View, Parts: View, Outcome: View, Foot: View>: 
         self.hasParts = hasParts
         self.partsNotDone = partsNotDone
         self.hasFoot = hasFoot
-        self.picture = picture()
         self.parts = parts()
         self.outcome = outcome()
         self.foot = foot()
@@ -452,7 +406,6 @@ public struct PhoneSlip<Picture: View, Parts: View, Outcome: View, Foot: View>: 
             HStack(spacing: 10) {
                 if let line, !line.trimmingCharacters(in: .whitespaces).isEmpty { PhoneLiveLine(line, color: dim) }
                 Spacer(minLength: 0)
-                picture
             }
             .frame(minHeight: 30)
             outcome

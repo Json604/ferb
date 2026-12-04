@@ -248,7 +248,6 @@ final class NotchModel: ObservableObject {
             paymentPictures.keep(Set(pendingApprovals.map(\.id)))    // GATE-579: an answered question's picture goes
             dockPressed = dockPressed.filter { id, _ in pendingApprovals.contains { $0.id == id } }
             refreshDock()
-            refreshPeek()
         }
     }
     /// Which waiting question is on the composer and how it stands against the draft (APP-1161: questions are answered
@@ -268,11 +267,6 @@ final class NotchModel: ObservableObject {
             if expanded { onBackgroundChange?(true) }
         }
     }
-    /// What the closed notch's peek shows (APP-1161: arrivals as a peek, the panel opening only when the owner opens it;
-    /// PeekModel.swift). Live state only.
-    @Published var peekItems: [PeekItem] = []
-    /// The peek's height as last measured, by its content.
-    var measuredPeek: (key: String, width: CGFloat, height: CGFloat)?
     /// A result's words at peek size, by its turn, kept while its answer is the same: the notch reads the peek's size
     /// on every frame (a drag, the spring), so its Markdown is read once, not once a frame.
     var peekWordsMade: [UUID: (answer: String, status: String, words: String)] = [:]
@@ -580,7 +574,7 @@ final class NotchModel: ObservableObject {
     /// pasted for one line can never show in, or be sent from, the next line's field.
     @Published var introTyped = ""
     var surfaceVisible: Bool {
-        expanded || compactPlanText != nil || introLine != nil || introPulsing || peekShows || voiceDropShows
+        expanded || compactPlanText != nil || introLine != nil || introPulsing || voiceDropShows
     }
     var compactPlanHeight: CGFloat {
         guard let compactPlanText else { return 0 }
@@ -725,7 +719,6 @@ final class NotchModel: ObservableObject {
         if !expanded, let height = introSurfaceHeight(introLine) { return CGSize(width: bodyWidth, height: height) }
         // the drop draws its own glass around the camera; the notch's backdrop stays the housing under it
         if voiceDropShows { return CGSize(width: handleWidth, height: cutoutHeight) }
-        if peekShows { return CGSize(width: Self.peekWidth, height: peekHeight) }
         if compactPlanText != nil && !bodyVisible { return CGSize(width: bodyWidth, height: compactPlanHeight) }
         if introPulsing && !expanded { return introPulseSize }
         return CGSize(width: expanded ? bodyWidth : handleWidth, height: cutoutHeight + (bodyVisible ? bodyHeight : 0))
@@ -733,7 +726,6 @@ final class NotchModel: ObservableObject {
     var panelSize: CGSize {
         if !expanded, let height = introSurfaceHeight(introLine) { return CGSize(width: bodyWidth + 16, height: height + 12) }
         if voiceDropShows { return Self.dropPanelSize }
-        if peekShows { return CGSize(width: Self.peekWidth + 16, height: peekHeight + 12) }
         if compactPlanText != nil && !bodyVisible { return CGSize(width: bodyWidth + 16, height: compactPlanHeight + 12) }
         if introPulsing && !expanded { return CGSize(width: introPulseSize.width + 16, height: introPulseSize.height + 12) }
         if expanded { return CGSize(width: bodyWidth + 16, height: cutoutHeight + (bodyVisible ? bodyHeight : 0) + 12) }
@@ -747,7 +739,6 @@ final class NotchModel: ObservableObject {
         if !expanded { openedByPress = false }
         session.expand()
         acknowledgement.dismiss()
-        clearPeek()                             // what the peek held is in the open chat now (APP-1161)
         if focus { onPresentationChange?(!keyboard); ownerOpened() } else { onBackgroundChange?(true) }
     }
 
@@ -799,20 +790,6 @@ final class NotchModel: ObservableObject {
         enlargedPicture = nil
         focusBeforeEnlarging = nil
     }
-
-    /// APP-891 (owner 2026-11-11: "shoudl we show in bothb places???"): a preview is shown once. The running rows of a
-    /// multi-part card whose live previews are on screen now, by their root task: while any is, the active-task strip
-    /// shows no picture of that task (its count and time stay); scrolled away or not showing, the strip shows it again.
-    @Published private(set) var rowPreviewsOnScreen: [String: Set<UUID>] = [:]
-
-    func rowPreview(_ id: UUID, task: String, onScreen: Bool) {
-        var shown = rowPreviewsOnScreen[task] ?? []
-        guard onScreen ? shown.insert(id).inserted : shown.remove(id) != nil else { return }
-        rowPreviewsOnScreen[task] = shown.isEmpty ? nil : shown
-    }
-
-    /// Whether a row of this task's card shows its live preview on screen now (APP-891).
-    func rowsShowPreview(of task: String) -> Bool { !(rowPreviewsOnScreen[task]?.isEmpty ?? true) }
 
     /// APP-889: the one picture shown larger now (a payment page, a row's or a task's live preview), by its key. It
     /// closes by its ✕, a click on it, a click outside it, or Esc, which closes it before anything else Esc does; the
@@ -1536,30 +1513,25 @@ final class NotchModel: ObservableObject {
         }
         if let target { requestScroll(target, .needsYou) }
         refreshDock()
-        announceAttention(key, item: approval.id, peek: .question(approval.id))
+        announceAttention(key, item: approval.id)
     }
 
-    /// Something waits on the owner (a question, an approval, FERB's own question): needs you plays, the camera edge
-    /// lights amber, and the closed notch peeks with it (APP-1161; `peek`, else a notice); the chat opens only when the
-    /// owner opens it. In window mode the window comes forward without focus as before (D22). `item` is what a banner
-    /// of it would name (an approval's id), so the two sound once.
-    func announceAttention(_ identity: String, item: String? = nil, peek arrival: PeekItem? = nil) {
+    /// Something waits on the owner (a question, an approval, FERB's own question): the notch opens at it without
+    /// taking focus, as before the redesign (the owner, 2026-12-04: "it used to open chat", APP-1181; APP-301, APP-571,
+    /// APP-720), the camera edge lights amber and needs you plays. `item` is what a banner of it would name (an
+    /// approval's id), so the two sound once.
+    func announceAttention(_ identity: String, item: String? = nil) {
         guard announcedAttentionIDs.insert(identity).inserted else { return }
         preferences.set(Array(announcedAttentionIDs), forKey: "FERBAnnouncedAttentionIDs")
-        if chatInWindow || !arrivalsPeek && !bodyVisible {
+        if !bodyVisible {
             showingTasks = false
             showingSources = false
             showingHistory = false
             showingActivity = false
             session.expand()
             acknowledgement.dismiss()
-            onAttentionArrival?()
-        } else if !bodyVisible {
-            // a pending hover-open stays the owner's: the peek doesn't cancel it
-            peek(arrival ?? .notice(identity))
-        } else {
-            onAttentionArrival?()                     // the open chat stays for it: a pending hover-out is cancelled
         }
+        onAttentionArrival?()                         // the open chat stays for it: a pending hover-out is cancelled
         attentionStartedAt = Date()
         showAttentionTrace()
         feedback.play(.needsYou, for: item ?? identity)
@@ -1608,41 +1580,19 @@ final class NotchModel: ObservableObject {
         expand()
     }
 
-    /// A scheduled result has a typed reminder card. Other task results peek out of the closed notch (APP-1161).
-    /// `turn`: the request it ends, when the caller knows it (else found by the event's task or request).
-    func presentResult(_ event: [String: Any], turn known: UUID? = nil) {
+    /// A scheduled result has a typed reminder card. Other task results open the chat (APP-1181).
+    func presentResult(_ event: [String: Any]) {
         if let card = CardLayout.above(ResultCard.list(event["cards"]) ?? []).first {
             presentReminder(card: card, text: event["display_text"] as? String
                 ?? event["answer"] as? String ?? event["summary"] as? String ?? event["text"] as? String ?? card.title ?? "Reminder")
         } else {
-            let status = event["status"] as? String ?? "done"
-            presentTerminalAnswer(turn: known ?? resultTurn(event), failed: status == "failed")
+            presentTerminalAnswer()
         }
     }
 
-    /// The turn an outcome or a reply ends: by its task, else by its request, else the session's own result's.
-    private func resultTurn(_ event: [String: Any]) -> UUID? {
-        let task = event["task_id"] as? String ?? ""
-        if !task.isEmpty, let turn = shownArchive.turns.last(where: { $0.backendTaskID == task }) { return turn.id }
-        if let request = event["request_id"] as? String, !request.isEmpty,
-           let turn = shownArchive.turn(requestID: request) { return turn.id }
-        if let receipt = session.result, !task.isEmpty, receipt.backendTaskID == task { return receipt.id }
-        return nil
-    }
-
-    /// A fresh result: in the notch it peeks out of the closed housing (APP-1161), in window mode the window comes
-    /// forward (D22); never taking focus. `turn`: the request it ends, `failed` when it couldn't finish.
-    func presentTerminalAnswer(turn: UUID? = nil, failed: Bool = false) {
-        if !chatInWindow, arrivalsPeek || bodyVisible {
-            if bodyVisible { onAttentionArrival?() }      // the open chat stays for it: a pending hover-out is cancelled
-            else if let turn { peek(.result(turn, failed: failed)) }
-            attentionStartedAt = Date()
-            followsToday = true
-            selectedDay = Date()
-            onBackgroundChange?(true)
-            onStatusChange?()
-            return
-        }
+    /// A fresh result opens the chat at today without taking focus, as before the redesign (APP-1181); in window mode
+    /// the window comes forward (D22).
+    func presentTerminalAnswer() {
         showingTasks = false
         showingSources = false
         showingHistory = false
@@ -1657,18 +1607,9 @@ final class NotchModel: ObservableObject {
         onStatusChange?()
     }
 
-    /// The first streamed answer chunk is visible attention, but keeps the owner's active app and keyboard focus: in
-    /// the notch the answer peeks as it streams (APP-1161), in window mode the window comes forward (D22).
-    func presentIncomingAnswer(turn: UUID? = nil) {
-        if !chatInWindow, arrivalsPeek || bodyVisible {
-            if bodyVisible { onAttentionArrival?() }      // the open chat stays for it: a pending hover-out is cancelled
-            else if let turn { peek(.result(turn, failed: false)) }
-            attentionStartedAt = Date()
-            showAttentionTrace()                          // the camera edge glows as before (APP-1161 keeps it)
-            onBackgroundChange?(true)
-            onStatusChange?()
-            return
-        }
+    /// The first streamed answer chunk is visible attention, but keeps the owner's active app and keyboard focus: the
+    /// chat opens as before the redesign (APP-1181).
+    func presentIncomingAnswer() {
         showingTasks = false
         showingSources = false
         showingHistory = false

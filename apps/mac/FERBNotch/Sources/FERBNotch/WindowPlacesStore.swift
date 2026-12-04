@@ -30,4 +30,40 @@ extension FERBWindowStore {
         await loadMemory()
         return true
     }
+
+    // MARK: History's search
+
+    /// Rows per call while History's search reads every request (`tasks.list`'s most per call).
+    static let searchPage = 200
+
+    /// Every request FERB has, for History's search: the list already read when it is whole, else every page of
+    /// `tasks.list` once, `searchPage` at a time, newest first. Kept in `everything` until the window closes; a failed
+    /// call leaves it unread (the problem line says why) and the next search reads again.
+    func readEverything() async {
+        guard everything == nil, !readingEverything else { return }
+        if !moreTasks && !tasks.isEmpty {
+            everything = tasks
+            return
+        }
+        readingEverything = true
+        defer { readingEverything = false }
+        var rows: [TaskHistoryRow] = []
+        var params: [String: Any] = ["limit": Self.searchPage]
+        while true {
+            guard let reply = await ask("tasks.list", params) else { return }
+            let page = (reply["tasks"] as? [[String: Any]] ?? []).compactMap(TaskHistoryRow.init)
+            rows += page
+            guard reply["more"] as? Bool == true, let last = page.last, !last.createdAtText.isEmpty else { break }
+            params["before"] = last.createdAtText
+        }
+        everything = rows
+    }
+
+    /// Everything read before, brought up to date by a fresh first page of the list (newest first by when each was
+    /// asked): the page's rows as they are now, then the older rows kept. With no more pages the page is everything.
+    static func freshened(_ kept: [TaskHistoryRow], by page: [TaskHistoryRow], more: Bool) -> [TaskHistoryRow] {
+        guard more, let last = page.last else { return page }
+        let fresh = Set(page.map(\.id))
+        return page + kept.filter { !fresh.contains($0.id) && $0.createdAtText < last.createdAtText }
+    }
 }

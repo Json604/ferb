@@ -120,19 +120,10 @@ public struct TaskCard: View {
     var status: String? = nil
     var footer: String? = nil
     var footerLines: [String] = []
-    /// Not from the lab (kb PHN-726): which parts show their own live picture (FERB.app's RowPreview), its picture once
-    /// one came, and what a tap on it does.
-    var watching: [Bool] = []
-    var pictures: [UIImage?] = []
-    var onPicture: ((Int) -> Void)? = nil
     @Environment(\.onFerb) private var onFerb
 
     public init(headline: String, progress: String, parts: [PlanPart], watchTitle: String = "Watch live", stopTitle: String = "Stop",
-                onWatch: (() -> Void)? = nil, onStop: (() -> Void)? = nil, status: String? = nil, footer: String? = nil, footerLines: [String] = [],
-                watching: [Bool] = [], pictures: [UIImage?] = [], onPicture: ((Int) -> Void)? = nil) {
-        self.watching = watching
-        self.pictures = pictures
-        self.onPicture = onPicture
+                onWatch: (() -> Void)? = nil, onStop: (() -> Void)? = nil, status: String? = nil, footer: String? = nil, footerLines: [String] = []) {
         self.status = status
         self.footer = footer
         self.footerLines = footerLines
@@ -153,8 +144,8 @@ public struct TaskCard: View {
                 Text(progress).phone(.note, CardInk(onFerb).secondary).monospacedDigit()
             }
             .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 4)
-            ForEach(Array(parts.enumerated()), id: \.offset) { i, p in
-                part(p, watching: i < watching.count && watching[i], picture: i < pictures.count ? pictures[i] : nil, index: i)
+            ForEach(Array(parts.enumerated()), id: \.offset) { _, p in
+                part(p)
                     .background(p.kind == .running ? CardInk(onFerb).fill : .clear, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
             if let status {
@@ -179,7 +170,7 @@ public struct TaskCard: View {
         .background(CardInk(onFerb).card, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 
-    private func part(_ p: PlanPart, watching: Bool = false, picture: UIImage? = nil, index: Int = 0) -> some View {
+    private func part(_ p: PlanPart) -> some View {
         let (kind, title) = (p.kind, p.title)
         return HStack(alignment: .top, spacing: 12) {
             Mark(kind: kind)
@@ -204,16 +195,6 @@ public struct TaskCard: View {
                 }
             }
             Spacer(minLength: 0)
-            if watching {
-                // the row's own live picture (FERB.app's RowPreview: 22 points, the amber ring, no dot)
-                Button { onPicture?(index) } label: {
-                    Group { if let picture { Image(uiImage: picture).resizable().scaledToFill() } else { Ink.darkFill } }
-                        .frame(width: 26, height: 26).clipShape(Circle())
-                        .overlay(Circle().stroke(Ink.amber.opacity(0.65), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Live preview of \(title)")
-            }
         }
         .padding(10)
         .accessibilityElement(children: .combine)

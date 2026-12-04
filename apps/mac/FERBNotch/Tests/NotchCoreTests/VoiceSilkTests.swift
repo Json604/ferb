@@ -142,7 +142,7 @@ final class VoiceSilkTests: XCTestCase {
         func place(held: Bool, open: Bool, window: Bool = false, notch: Bool = true, tour: Bool = false) -> ListeningPlace {
             ListeningPlace.choose(held: held, open: open, inWindow: window, inHardwareNotch: notch, tour: tour)
         }
-        XCTAssertEqual(place(held: true, open: false), .drop)
+        XCTAssertEqual(place(held: true, open: false), .panel, "a closed notch opens on the listening panel (APP-1179)")
         XCTAssertEqual(place(held: true, open: false, notch: false), .panel, "a pill has no housing to grow from")
         XCTAssertEqual(place(held: true, open: false, window: true), .panel)
         XCTAssertEqual(place(held: true, open: true), .composer)
@@ -193,27 +193,24 @@ final class VoiceSilkTests: XCTestCase {
         XCTAssertLessThan(first, 1.6 / 255, "the haze above the sheets fades out; it doesn't end at an edge")
     }
 
-    /// Holding the keys with the notch closed shows the drop and keeps the chat closed; letting go opens it with the
-    /// words in the composer.
-    // decision: APP-1161, APP-1172
-    func testTheDropShowsWhileTheKeysAreHeldAndTheChatOpensAfter() throws {
+    /// Holding the keys with the notch closed opens it on the listening panel, as before the redesign (the owner,
+    /// 2026-12-04: "why not like before??? why this weird ass looking oval"); letting go puts the words in the composer.
+    // decision: APP-1172, APP-1179
+    func testTheKeysHeldWithTheNotchClosedOpenTheListeningPanel() throws {
         let microphone = HeldVoice()
-        let model = NotchModel(rpc: ScriptedRPC(), preferences: scratchDefaults("VoiceDrop"), microphone: microphone)
+        let model = NotchModel(rpc: ScriptedRPC(), preferences: scratchDefaults("VoicePanel"), microphone: microphone)
         model.isNotchDocked = true
         model.hasHardwareNotch = true
         XCTAssertFalse(model.expanded)
         model.beginHeldVoice()
-        XCTAssertEqual(model.listeningPlace, .drop)
-        XCTAssertTrue(model.voiceDropShows)
-        XCTAssertFalse(model.expanded, "the chat stays closed while the keys are held")
-        XCTAssertTrue(model.surfaceVisible)
+        XCTAssertEqual(model.listeningPlace, .panel)
+        XCTAssertFalse(model.voiceDropShows, "no drop at the camera")
+        XCTAssertTrue(model.surfaceVisible, "the notch comes for the listening")
         microphone.frames?(SpokenSample.signal(at: SpokenSample.Moment.phrase).frames.reversed())
         XCTAssertGreaterThan(model.voiceSignal.signal.now.level, 0)
         microphone.update?("remind me to call Sam")
         model.finishHeldVoice()
         microphone.completion?(.success("remind me to call Sam"))
-        XCTAssertFalse(model.voiceDropShows)
-        XCTAssertTrue(model.expanded, "letting go opens the chat with the words")
         XCTAssertEqual(model.session.draft, "remind me to call Sam")
     }
 

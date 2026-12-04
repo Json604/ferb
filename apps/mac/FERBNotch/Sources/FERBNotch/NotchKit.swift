@@ -126,61 +126,13 @@ struct QueueStepper: View {
 
 // MARK: - The closed notch's peek
 
-/// What a peek's head says at its right.
-enum PeekMark: Equatable {
-    case asks, done, failed
-    case word(String)
-}
-
-/// The head of a peek: which request this is, and where it stands.
-struct PeekHead: View {
-    let title: String
-    let mark: PeekMark
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            Text(title).ink(.caption, .faint).lineLimit(1)
-            Spacer(minLength: Space.s)
-            ZStack(alignment: .trailing) {
-                switch mark {
-                case .asks: Text("Needs you").ink(.caption, weight: .medium, color: Lamp.amber).transition(.swap)
-                case .done: Tick(size: 11, color: Lamp.green, drawsIn: false).transition(.swap)
-                case .failed: Text("Couldn’t finish").ink(.caption, weight: .medium, color: Lamp.redSoft).transition(.swap)
-                case .word(let words): Text(words).ink(.caption, .dim).transition(.swap)
-                }
-            }
-        }
-        .animation(Motion.quick, value: mark)
-    }
-}
-
-/// The foot of a peek when more than one thing waits: how many more, in words, and the way to see them all.
-struct PeekMore: View {
-    let words: String
-    let open: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            Hairline()
-            HStack(spacing: Space.s) {
-                Text(words).ink(.caption, .faint).lineLimit(1)
-                Spacer(minLength: Space.s)
-                Button("Open FERB", action: open).buttonStyle(.ferb(.quiet, compact: true))
-            }
-        }
-        .padding(.top, 2)
-    }
-}
-
-/// The closed notch saying one line: the acknowledgement or the plan (APP-1145, six seconds, APP-624). The amber lamp
-/// heads it, breathing, so the line reads as FERB at work and never as frozen text.
+/// The closed notch saying one line: the acknowledgement or the plan (APP-1145, six seconds, APP-624), its words alone:
+/// no lamp before them (the owner, 2026-12-04: "remove the dot from there", APP-1180).
 struct NotchSays: View {
     let words: String
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            LampDot(Lamp.amber, size: 6, glow: true, breathing: true)
-                .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1.5 }
             Text(words).ink(.body).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }

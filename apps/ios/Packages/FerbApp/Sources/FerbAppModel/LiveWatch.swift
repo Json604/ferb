@@ -47,13 +47,9 @@ public final class LiveWatch {
     public var showing: Bool { view != nil }
 
     @discardableResult
-    public func start(_ taskId: String, worker: String? = nil) -> Task<Void, Never> {
+    public func start(_ taskId: String) -> Task<Void, Never> {
         let api = self.api
-        // a step's own picture (a card row's short view, kb PHN-726) comes at the row's pace
-        return begin(taskId) { sink in
-            if let worker { await api.watchStepThumbnail(taskId: taskId, worker: worker, everyMs: Thumbnails.everyMs, sink: sink) }
-            else { await api.watchLive(taskId: taskId, sink: sink) }
-        }
+        return begin(taskId) { sink in await api.watchLive(taskId: taskId, sink: sink) }
     }
 
     private func begin(_ id: String, _ ask: @escaping @MainActor (PreviewSink) async -> Outcome<Live>) -> Task<Void, Never> {

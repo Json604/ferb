@@ -93,7 +93,7 @@ enum MessageTextAttributes {
             if intent?.contains(.emphasized) == true { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
             var result: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
             if intent?.contains(.strikethrough) == true { result[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-            if intent?.contains(.code) == true { result[.backgroundColor] = NSColor.white.withAlphaComponent(0.06) }
+            // code in a message is its monospaced face alone, never a highlight behind it (the owner, 2026-12-04, APP-1181)
             return result
         }
         guard markdown else { return NSAttributedString(string: source, attributes: attributes()) }

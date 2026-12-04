@@ -63,8 +63,8 @@ import kotlin.math.min
 // and the list springs back and nothing happens. iPhone's HoldPull.swift is the same.
 
 object HoldPull {
-    /** How long he holds once pulled far enough (the owner: "1-2 seconds"). */
-    const val HOLD_MS = 1_500L
+    /** How long he holds once pulled far enough (the owner, 2026-12-04: "change the earlier message timer to 0.8 seconds", PHN-866). */
+    const val HOLD_MS = 800L
 
     /** How far the list comes down before the hold starts. */
     val reach: Dp = 72.dp

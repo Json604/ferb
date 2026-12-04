@@ -122,8 +122,8 @@ fun richText(blocks: List<RichBlock>, look: RichLook, tail: List<Pair<String, Bo
             val style = SpanStyle(
                 fontWeight = if (r.bold || bold) FontWeight.SemiBold else null,
                 fontStyle = if (r.italic) FontStyle.Italic else null,
+                // inline code keeps its monospaced face and no fill behind it (APP-1181); a fenced block keeps its own
                 fontFamily = if (r.code) FontFamily.Monospace else null,
-                background = if (r.code) look.codeFill else Color.Unspecified,
                 textDecoration = if (r.strike) TextDecoration.LineThrough else null,
             )
             val link = r.link

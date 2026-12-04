@@ -136,7 +136,7 @@ sealed interface Sheet {
     data class Live(val taskId: String) : Sheet
 
     /** A running task's short view (kb PHN-725; FERB.app's TaskShortView): its picture, title and line, Watch live, Stop. */
-    data class Task(val taskId: String, val worker: String? = null) : Sheet
+    data class Task(val taskId: String) : Sheet
 
     /** The review of what FERB learned (MEM-485: the day's note's Review): the list, as the Mac's To check. */
     data object Review : Sheet
@@ -586,13 +586,6 @@ class FerbViewModel(
     val thumbnails = com.ferb.app.model.Thumbnails(viewModelScope, api)
     private val workRowShows = MutableStateFlow<List<String>>(emptyList())
 
-    /** The card rows on screen with their own pictures, by row (kb PHN-726; FERB.app's RowPreview): their keys. */
-    private val rowPictureKeys = MutableStateFlow<Map<String, List<String>>>(emptyMap())
-
-    /** The tasks whose card rows show their pictures now: the work row leaves their circles out (APP-891). */
-    val tasksWithRowPictures: StateFlow<Set<String>> = rowPictureKeys.map { m -> m.values.flatten().mapTo(HashSet()) { it.substringBefore('\u001F') } }
-        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptySet())
-
     /** Key places' files the owner opened in another app: they go when he is back in FERB (PHN-11). */
     private val openedKeyFiles = HashSet<String>()
 
@@ -628,14 +621,9 @@ class FerbViewModel(
             hiddenBoxes.map { it.isNotEmpty() }.collect { _mustSecure.value = it }
         }
         viewModelScope.launch {
-            // the work row's pictures: while it shows, the app unlocked and in front, and the path carries pictures
-            // the rows' own pictures first, then the work row's for the tasks no row shows (APP-891); at most 4
-            val wanted = combine(workRowShows, rowPictureKeys) { ids, rows ->
-                val r = rows.values.flatten()
-                val taken = r.mapTo(HashSet()) { it.substringBefore('\u001F') }
-                r + ids.filter { it !in taken }
-            }
-            combine(wanted, session.locked, session.front, api.link) { keys, locked, front, l ->
+            // the work row's pictures: while it shows, the app unlocked and in front, and the path carries pictures; the
+            // only live pictures in the chat, a request's slip shows none (APP-1180)
+            combine(workRowShows, session.locked, session.front, api.link) { keys, locked, front, l ->
                 val bulk = l?.phase == LinkPhase.ONLINE && l.bulkAllowed && l.path != LinkPath.PUBLIC_RELAY
                 if (!locked && front && bulk) keys else emptyList()
             }.distinctUntilChanged().collect { thumbnails.show(it) }
@@ -2491,11 +2479,11 @@ class FerbViewModel(
     }
 
     /** A running task's short view (kb PHN-725): its larger picture comes from the same live preview as Watch live. */
-    fun showTask(taskId: String?, worker: String? = null) {
+    fun showTask(taskId: String?) {
         if (taskId == null) return
-        _sheet.value = Sheet.Task(taskId, worker)
+        _sheet.value = Sheet.Task(taskId)
         val l = api.link.value
-        if (l?.path != LinkPath.PUBLIC_RELAY && !(l?.phase == LinkPhase.ONLINE && !l.bulkAllowed)) live.start(taskId, worker)
+        if (l?.path != LinkPath.PUBLIC_RELAY && !(l?.phase == LinkPhase.ONLINE && !l.bulkAllowed)) live.start(taskId)
     }
 
     /** The work row is on screen with these tasks' pictures (empty: it went): kb PHN-725. */
@@ -2523,11 +2511,6 @@ class FerbViewModel(
         dismissedAlerts.add(id)
         showAlerts(_ui.value.status)
         viewModelScope.launch { api.dismissAlert(id) }
-    }
-
-    /** A card on screen with its rows' pictures ([keys]: Thumbnails.key of task and step); empty: it went (kb PHN-726). */
-    fun rowPictures(row: String, keys: List<String>) {
-        rowPictureKeys.update { m -> if (keys.isEmpty()) m - row else m + (row to keys) }
     }
 
     /** The Mac's window closed under the preview: unlock (one prompt) and watch again. */

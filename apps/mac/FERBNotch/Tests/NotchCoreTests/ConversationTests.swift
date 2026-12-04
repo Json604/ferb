@@ -22,9 +22,7 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(restored.turns.last?.answer, "Hello again!")
     }
 
-    // A task's end peeks out of the closed notch (APP-1161, superseding APP-301's and APP-571's opening by itself),
-    // without asking for the keyboard.
-    // decision: APP-571, APP-301, APP-1161
+    // decision: APP-571, APP-301, APP-1181
     @MainActor func testTaskCompletionOpensTheClosedChatWithoutRequestingKeyboardFocus() {
         let model = NotchModel(preferences: scratchDefaults())
         model.session.draft = "Find notes"
@@ -36,12 +34,11 @@ final class ConversationTests: XCTestCase {
         var foregroundRequests = 0
         model.onPresentationChange = { _ in foregroundRequests += 1 }
         model.receiveOutcome(["task_id": "task-1", "status": "done", "answer": "Found them"])
-        XCTAssertFalse(model.bodyVisible)
-        XCTAssertEqual(model.peekItem?.turnID, id)
+        XCTAssertTrue(model.bodyVisible)
         XCTAssertEqual(foregroundRequests, 0)
     }
 
-    // decision: APP-571, APP-1161
+    // decision: APP-571
     @MainActor func testReplyOpensCollapsedPanelAndPersistsOnlyOnce() {
         let defaults = scratchDefaults()
         let model = NotchModel(preferences: defaults)
@@ -54,8 +51,7 @@ final class ConversationTests: XCTestCase {
         model.onBackgroundChange = { _ in backgroundChanges += 1 }
         model.receiveChatEvent(["type": "reply", "text": "Hi"], localID: id)
         model.receiveChatEvent(["type": "reply", "text": "Hi"], localID: id)
-        XCTAssertFalse(model.bodyVisible, "it peeks; the chat opens only when the owner opens it (APP-1161)")
-        XCTAssertEqual(model.peekItems.count, 1)
+        XCTAssertTrue(model.bodyVisible)
         XCTAssertEqual(model.conversation.turns.count, 1)
         XCTAssertEqual(model.conversation.turns.first?.answer, "Hi")
         XCTAssertEqual(model.session.draft, "")

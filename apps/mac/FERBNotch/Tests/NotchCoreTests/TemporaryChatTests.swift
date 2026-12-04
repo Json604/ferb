@@ -460,7 +460,7 @@ final class TemporaryChatTests: XCTestCase {
         XCTAssertEqual(model.workRowText, "1 active task")
         XCTAssertEqual(model.taskItems.map(\.id), ["task-temp"], "only its own task, in its row and on View tasks")
         XCTAssertEqual(model.taskItems.first?.title, "Book it")
-        let pictured = model.taskItems.filter { $0.isUnderway && !model.rowsShowPreview(of: $0.backendID ?? $0.id) }
+        let pictured = model.taskItems.filter(\.isUnderway)
         XCTAssertEqual(pictured.map(\.id), ["task-temp"], "its round live picture by the row")
         XCTAssertEqual(model.preview(for: try XCTUnwrap(pictured.first)).taskID, "task-temp")
         XCTAssertEqual(model.makeTaskList(.saved).rows.map(\.id), ["task-saved"], "still not the saved chat's work")

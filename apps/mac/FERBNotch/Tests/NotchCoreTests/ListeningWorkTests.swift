@@ -196,12 +196,11 @@ final class ListeningWorkTests: XCTestCase {
         XCTAssertEqual(field.selectedRange(), NSRange(location: 5, length: 0), "words added after: the end")
     }
 
-    /// Owner 2026-12-04: "on keypress of dictation the notch isnt coming for the listen". The voice chord with the notch
-    /// closed in the hardware notch shows the drop below the housing (VOICE.md, APP-1172); the window's shape was the
-    /// housing's outline alone, so the drop was drawn outside it and never seen. The window takes it in now, and the
-    /// previous app keeps the keyboard (APP-552).
-    // decision: APP-1172, APP-552, APP-971
-    func testTheChordFromAClosedNotchShowsTheDrop() throws {
+    /// Owner 2026-12-04: "on keypress of dictation the notch isnt coming for the listen", then "why not like before???
+    /// why this weird ass looking oval": the voice chord with the notch closed shows the notch with the listening panel,
+    /// and the previous app keeps the keyboard (APP-552).
+    // decision: APP-552, APP-1179
+    func testTheChordFromAClosedNotchShowsTheListeningPanel() throws {
         _ = NSApplication.shared
         guard NSScreen.screens.first != nil else { throw XCTSkip("Needs a display") }
         let defaults = scratchDefaults("ListeningChord")
@@ -212,30 +211,20 @@ final class ListeningWorkTests: XCTestCase {
         coordinator.hoverWait = { _ in }
         addTeardownBlock { coordinator.tearDown() }
         coordinator.updateScreen()
-        guard model.isNotchDocked, model.hasHardwareNotch else { throw XCTSkip("Needs a display with a camera housing") }
         let backdrop = coordinator.presentation.backdrop
         XCTAssertFalse(model.expanded)
         model.beginHeldVoice()                          // what the held right Command + Option call (PanelCoordinator)
         let window = try XCTUnwrap(backdrop.window)
         settle(window, 0.6)
-        XCTAssertTrue(model.voiceDropShows)
+        XCTAssertEqual(model.listeningPlace, .panel)
+        XCTAssertFalse(model.voiceDropShows)
         XCTAssertTrue(window.isVisible, "the notch comes for the listening")
-        XCTAssertEqual(window.frame.width, NotchModel.dropPanelSize.width, accuracy: 1)
-        XCTAssertEqual(window.frame.height, NotchModel.dropPanelSize.height, accuracy: 1)
-        // the window's shape (the backdrop's mask image, when there is one) takes in the drop's middle, below the housing
-        let middle = CGPoint(x: backdrop.bounds.midX, y: model.cutoutHeight + 40)
-        if let mask = backdrop.maskImage, let image = mask.cgImage(forProposedRect: nil, context: nil, hints: nil) {
-            let bitmap = NSBitmapImageRep(cgImage: image)
-            let alpha = bitmap.colorAt(x: Int(middle.x * CGFloat(bitmap.pixelsWide) / mask.size.width),
-                                       y: Int(middle.y * CGFloat(bitmap.pixelsHigh) / mask.size.height))?.alphaComponent ?? 0
-            XCTAssertGreaterThan(alpha, 0.5, "the drop is inside the window's shape")
-        }
+        XCTAssertGreaterThan(window.frame.height, model.cutoutHeight + 20, "the panel shows below the housing")
         XCTAssertFalse(window.isKeyWindow, "the previous app keeps the keyboard")
         model.finishHeldVoice()
         microphone.completion?(.success("remind me"))
         settle(window, 0.6)
-        XCTAssertTrue(model.expanded, "letting go opens the chat with the words")
-        XCTAssertNotNil(backdrop.maskImage, "the chat has its outline as the window's shape again")
+        XCTAssertEqual(model.session.draft, "remind me")
     }
 
     private func views<T: NSView>(_ type: T.Type, in root: NSView) -> [T] {

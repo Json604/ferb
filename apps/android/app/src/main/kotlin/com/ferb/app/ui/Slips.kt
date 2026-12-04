@@ -4,8 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -17,14 +15,11 @@ import com.ferb.app.FerbViewModel
 import com.ferb.app.R
 import com.ferb.app.Sheet
 import com.ferb.app.model.ChatRow
-import com.ferb.app.model.Thumbnails
 import com.ferb.design.PhoneInk
 import com.ferb.design.PhoneTone
-import com.ferb.design.components.PartPicture
 import com.ferb.design.components.PhonePartsList
 import com.ferb.design.components.PhoneSlip
 import com.ferb.design.components.PhoneText
-import com.ferb.design.components.PreviewCircle
 import com.ferb.design.components.SitesChip
 import com.ferb.design.components.SlipState
 import com.ferb.design.components.SlipWords
@@ -33,43 +28,16 @@ import com.ferb.design.components.replySwipe
 
 /**
  * A request as one slip (the owner's redesign, kb APP-1161; re.phone.request, re.phone.parts): its name and where it
- * stands at its head, its parts or its live line with the task's own live picture while it works (asked for while the
- * slip is on screen, so the work row above the composer leaves it out, APP-891), what it came to (FERB's words, the
- * cards and files, each drawn as the chat draws them, straight on the slip), the small lines under it, and the sites at
- * its foot (one site and "+N", APP-700). A tap on a running part opens its task's short view, where Watch live and Stop
- * are; no buttons in the slip (PHN-737).
+ * stands at its head, its parts or its live line while it works, what it came to (FERB's words, the cards and files,
+ * each drawn as the chat draws them, straight on the slip), the small lines under it, and the sites at its foot (one site
+ * and "+N", APP-700). No live picture on it: every running task's is in the work row under the chat (APP-1180). A tap on
+ * a running part opens its task's short view, where Watch live and Stop are; no buttons in the slip (PHN-737).
  */
 @Composable
 internal fun SlipView(vm: FerbViewModel, today: Long, olderLoading: Boolean, row: ChatRow.Slip, host: Host) {
     val s = row.slip
     val req = s.request
     val card = s.task
-    val live = s.state is SlipState.Working || s.state is SlipState.Asks || s.state is SlipState.Paused
-    // the pictures this slip shows: each running part's own step (FERB.app's RowPreview.watch) or, for one part, the task's
-    val keys = remember(req.taskId, card?.watch, live) {
-        val task = req.taskId
-        when {
-            task == null || !live -> emptyList()
-            card != null -> card.watch.map { step -> step?.let { Thumbnails.key(task, it) } }
-            else -> listOf(Thumbnails.key(task))
-        }
-    }
-    val subKeys = remember(req.taskId, card?.subWatch) {
-        val task = req.taskId
-        card?.subWatch.orEmpty().map { steps -> steps.map { step -> if (step != null && task != null) Thumbnails.key(task, step) else null } }
-    }
-    // while the slip is on screen its task is in sight: the work row leaves it out (APP-891), and its pictures are asked for
-    val wanted = remember(keys, subKeys, req.taskId, live) {
-        val k = (keys + subKeys.flatten()).filterNotNull().distinct()
-        if (k.isEmpty() && live && req.taskId != null) listOf(Thumbnails.key(req.taskId!!)) else k
-    }
-    DisposableEffect(row.key, wanted) {
-        vm.rowPictures(row.key, wanted)
-        onDispose { vm.rowPictures(row.key, emptyList()) }
-    }
-    val all = vm.thumbnails.pictures.collectAsState()
-    val pictures by remember(keys) { derivedStateOf { keys.map { k -> k?.let { all.value[it] } } } }
-    val subPictures by remember(subKeys) { derivedStateOf { subKeys.map { ks -> ks.map { k -> k?.let { all.value[it] } } } } }
     val words = SlipWords(
         waiting = stringResource(R.string.tasks_waiting), paused = stringResource(R.string.slip_paused),
         updated = stringResource(R.string.slip_updated), failed = stringResource(R.string.slip_failed),
@@ -85,17 +53,10 @@ internal fun SlipView(vm: FerbViewModel, today: Long, olderLoading: Boolean, row
     val quote = remember(s.outcome) { s.outcome.firstNotNullOfOrNull { com.ferb.app.model.ChatModel.quoteOf(it) } }
     PhoneSlip(
         req.title, s.state, Modifier.replyOnSlip(vm, quote).testTag("slip:${req.entry}"), words,
-        picture = if (card == null && req.taskId != null && s.state is SlipState.Working) ({
-            PreviewCircle(pictures.firstOrNull(), onClick = { vm.showTask(req.taskId) })
-        }) else null,
         parts = card?.let { c -> {
             PhonePartsList(
                 c.parts, cooled = s.state is SlipState.Paused,
-                pictures = c.parts.indices.map { i -> PartPicture(keys.getOrNull(i) != null, pictures.getOrNull(i)) },
-                onPicture = { i -> vm.showTask(c.taskId, c.watch.getOrNull(i)) },
                 onPart = { vm.showTask(c.taskId) },
-                subPictures = subKeys.mapIndexed { i, ks -> ks.mapIndexed { j, k -> PartPicture(k != null, subPictures.getOrNull(i)?.getOrNull(j)) } },
-                onSubPicture = { i, j -> vm.showTask(c.taskId, c.subWatch.getOrNull(i)?.getOrNull(j)) },
                 more = stringResource(R.string.show_more), less = stringResource(R.string.show_less), doneFold = doneFold,
             )
         } },

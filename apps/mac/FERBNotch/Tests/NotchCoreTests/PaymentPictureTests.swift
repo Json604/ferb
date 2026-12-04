@@ -87,7 +87,7 @@ final class PaymentPictureTests: XCTestCase {
     /// Owner 2026-11-11: "the image enlarged but theres no lcose button". One enlarged picture at a time; a second click
     /// (on the small picture or the larger one, the ✕) makes it small; Esc in the chat window makes it small before it
     /// hides the window, and the keyboard focus goes back to the field that had it.
-    // decision: APP-889, APP-828, APP-888
+    // decision: APP-889, APP-828
     func testAnEnlargedPictureClosesByClickOrEscFirstAndFocusGoesBack() {
         let model = NotchModel(rpc: ScriptedRPC(), preferences: scratchDefaults())
         let panel = ChatWindowPanel(contentRect: CGRect(x: 0, y: 0, width: 300, height: 200),

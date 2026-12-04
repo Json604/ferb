@@ -38,6 +38,12 @@ final class HoldPullTests: XCTestCase {
         for _ in 0..<50 { await Task.yield() }
     }
 
+    /// Owner 2026-12-04: "change the earlier message timer to 0.8 seconds".
+    // decision: PHN-866
+    func testTheHoldIsEightTenthsOfASecond() {
+        XCTAssertEqual(HoldPull.hold, 0.8)
+    }
+
     // decision: PHN-698, PHN-865
     func testHeldUntilTheRingFillsAndLetGoItOpensOnce() async {
         var opened = 0

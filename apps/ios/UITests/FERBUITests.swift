@@ -236,10 +236,10 @@ final class FERBUITests: XCTestCase {
         pull(hold: 0.1)
         sleep(1)
         XCTAssertEqual(opened.label, "opened-0", "let go at once: nothing")
-        pull(hold: 0.75)
+        pull(hold: 0.3)
         sleep(1)
         XCTAssertEqual(opened.label, "opened-0", "let go before the ring filled: nothing")
-        pull(hold: 2.2)
+        pull(hold: 1.6)
         expect(opened, "opened-1")
         shoot(app, "hold-pull-opened")
     }

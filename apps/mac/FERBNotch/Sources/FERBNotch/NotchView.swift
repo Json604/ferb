@@ -22,13 +22,13 @@ struct NotchView: View {
                         .frame(height: presentation.size.height, alignment: .top)
                 } else if model.compactContent == .pulse {
                     Color.clear.frame(height: presentation.size.height)
-                } else if !peekCovers, case .reminder(let card, let text)? = model.compactContent {
+                } else if case .reminder(let card, let text)? = model.compactContent {
                     // Its buttons (Done; a timer's Stop and Repeat, APP-762) take their own clicks; anywhere else opens
                     // today's chat as before (APP-622, APP-624)
                     ReminderArrivalSurface(card: card, text: text, model: model)
                         .padding(.top, model.isNotchDocked ? model.cutoutHeight : 0)
                         .frame(height: presentation.size.height, alignment: .top)
-                } else if !peekCovers, case .plan(let text)? = model.compactContent {
+                } else if case .plan(let text)? = model.compactContent {
                     // The acknowledgement, then the plan, six seconds each (APP-1145, APP-624): one line out of the
                     // housing headed by the breathing lamp (re.notch.closed)
                     ScrollView {
@@ -51,22 +51,10 @@ struct NotchView: View {
                     bodyContent
                 }
             }
-            // APP-1161's peek lies over the chat, which stays mounted under it, hidden: opening from a peek opens the
-            // chat that is already there instead of building it during the opening spring (APP-800, APP-557)
-            .opacity(peekCovers ? 0 : 1)
-            .allowsHitTesting(!peekCovers)
-            .accessibilityHidden(peekCovers)
             // Keep the full body mounted without letting its minimum height
             // recenter the header when AppKit trims the canvas after a fold.
             .fixedSize(horizontal: false, vertical: true)
             .frame(width: model.bodyWidth, height: presentation.size.height, alignment: .top)
-            .overlay(alignment: .top) {
-                // a question or a result peeks out of the closed housing; the chat opens only when he opens it
-                if peekCovers, let item = model.peekItem {
-                    PeekSurface(model: model, item: item)
-                        .frame(height: presentation.size.height, alignment: .top)
-                }
-            }
             .opacity(presentation.expansion)
             .mask(alignment: .top) {
                 NotchSurfaceShape(expansion: presentation.expansion, docked: model.isNotchDocked)
@@ -111,13 +99,6 @@ struct NotchView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("FERB notch")
-    }
-
-    /// A peek shows over the closed notch: the tour's line and its pulse come before it, as they always did.
-    private var peekCovers: Bool {
-        guard model.peekShows, model.peekItem != nil else { return false }
-        if case .intro(_)? = model.compactContent { return false }
-        return model.compactContent != .pulse
     }
 
     /// The chat body while the notch holds the chat; while the sticky window holds it (APP-745) the notch mounts none.

@@ -20,15 +20,12 @@ public enum RequestSamples {
         }
     }
 
-    public static func slip(_ title: String, _ state: SlipState, parts: [PlanPart] = [], sites: [String] = [], picture: Bool = false,
+    public static func slip(_ title: String, _ state: SlipState, parts: [PlanPart] = [], sites: [String] = [],
                             outcome: AnyView? = nil, foot: [String] = []) -> some View {
         let done = parts.filter { $0.kind == .done }.count
         let notDone: (Int, Int)? = state == .done && !parts.isEmpty && done < parts.count ? (done, parts.count) : nil
         return PhoneSlip(title, state: state, hasParts: !parts.isEmpty, partsNotDone: notDone, hasFoot: !sites.isEmpty || !foot.isEmpty) {
-            if picture { LiveCircle(stand: 30) }
-        } parts: {
-            PhonePartsList(parts: parts, cooled: { if case .paused = state { return true } else { return false } }(),
-                           watching: parts.map { $0.kind == .running }, pictures: parts.map { _ in nil })
+            PhonePartsList(parts: parts, cooled: { if case .paused = state { return true } else { return false } }())
         } outcome: {
             if let outcome { outcome }
         } foot: {
@@ -89,7 +86,7 @@ public enum RequestSamples {
         chat {
             OwnerBubble(ask)
             slip("A table for Thursday", .working(done: 1, total: 4, line: "Comparing three places near the office"),
-                 sites: Array(sites.prefix(3)), picture: true)
+                 sites: Array(sites.prefix(3)))
         } foot: {
             PhoneComposer(placeholder: "Ask anything…", onStop: {})
         }

@@ -4,8 +4,8 @@ import FerbKit
 
 /// APP-894 (owner 2026-11-11: "3 or more than three steops in a single ask. tehn show it liek teh row"): a single ask's
 /// steps, drawn in its request's slip (APP-1161, re.request): the slip's head carries the task's name, "2 of 4" and
-/// the track; here a line per step: a tick, greyed, when done; the running step with its live line and its own small
-/// live preview (APP-888, shown once: APP-891); an empty circle for a step not started; a stopped, failed or won't-run
+/// the track; here a line per step: a tick, greyed, when done; the running step with its live line (its live picture is
+/// in the work row, APP-1180); an empty circle for a step not started; a stopped, failed or won't-run
 /// step in the parts' looks (ORCH-532, ORCH-613). Once the task ended the slip folds them to "4 steps" at its foot,
 /// which opens them again (the same expansion key as before).
 struct StepChecklistView: View {
@@ -20,8 +20,7 @@ struct StepChecklistView: View {
         let lines = Self.lines(checklist, live: live, model: model)
         VStack(alignment: .leading, spacing: 7) {
             ForEach(lines) { line in
-                ChecklistLineView(line: line, task: checklist.taskID, model: model,
-                                  preview: running && !turn.preview && line.isRunning)
+                ChecklistLineView(line: line, task: checklist.taskID, model: model)
             }
         }
         .padding(.vertical, 2)
@@ -55,12 +54,11 @@ struct StepChecklistView: View {
 }
 
 /// One step's line (APP-894, APP-895; the kit's StepList row): its mark, its words (the planner's label, else its goal's
-/// first clause, cut), what it is doing or how it ended, and its live preview while it runs. Read as "<label>, <state>".
+/// first clause, cut), what it is doing or how it ended. Read as "<label>, <state>".
 struct ChecklistLineView: View {
     let line: ChecklistLine
     let task: String
     @ObservedObject var model: NotchModel
-    var preview: Bool
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
@@ -77,11 +75,7 @@ struct ChecklistLineView: View {
             }
             .layoutPriority(1)
             Spacer(minLength: 0)
-            if preview, !line.step.stepTaskID.isEmpty {
-                RowPreview(model: model, preview: model.preview(task: task, worker: line.step.stepTaskID),
-                           label: line.step.label, task: task)
-                    .alignmentGuide(.firstTextBaseline) { $0[.top] + 12 }
-            }
+            // no live picture in a card: the pictures are in the work row at the chat's foot (the owner, 2026-12-04, APP-1180)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(line.step.label + ", " + line.stateName + (line.isRunning ? line.words.map { ": " + $0 } ?? "" : ""))

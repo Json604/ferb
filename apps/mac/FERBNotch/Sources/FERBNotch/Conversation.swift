@@ -93,19 +93,15 @@ extension NotchModel {
         if !isSelected {
             guard let work = workSessions[id], work.activeTaskID != nil else { return }
             session = work
-            // what shows is the window's: an arrival in the frame peeks or not by the chat as the owner sees it, never
-            // by the snapshot's own (APP-1161)
-            if foreground.isExpanded { session.expand() } else { session.collapse() }
         }
         defer {
             if session.activeTaskID != nil { workSessions[id] = session }
             else { workSessions.removeValue(forKey: id) }
             if !isSelected { session = foreground }
             session.draft = foreground.draft
-            // Presentation belongs to the window, never a background work snapshot. An arrival during the frame opens
-            // the chat only where arrivals still open it (window mode, the tour); in the notch it peeks (APP-1161).
-            let arrivalOpens = attentionBefore != attentionStartedAt && (chatInWindow || introLine != nil || tourRunning)
-            if foreground.isExpanded || arrivalOpens { session.expand() } else { session.collapse() }
+            // Presentation belongs to the window, never a background work snapshot: an arrival during the frame opens
+            // the chat, as before the redesign (APP-1181)
+            if foreground.isExpanded || attentionBefore != attentionStartedAt { session.expand() } else { session.collapse() }
             onBackgroundChange?(true)
         }
         action()

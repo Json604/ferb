@@ -836,3 +836,19 @@ kind = "build"
 status = "open"
 why = "APP-1161: his lab ~/Desktop/ferb-ui-redesign, gaps closed on 2026-12-03; a plan per part first (tokens, Settings, window, first run, phones, then the request card and the rest), each superseding the decisions it replaces as it lands."
 decisions = ["APP-1161"]
+
+[T-1370]
+title = "History's search through the engine: best matches by words and meaning, then every match in batches"
+area = "app"
+kind = "build"
+status = "open"
+why = "APP-1182: the app reads every page and filters on each keystroke today; chat_fts and recall_vectors already hold the redacted words and the local meaning vectors; an older result must open (WindowRequest looks only in loaded pages)."
+decisions = ["APP-1182"]
+
+[T-1371]
+title = "Today's and History's finished tiles: the thing's picture and the sites' real icons"
+area = "app"
+kind = "build"
+status = "open"
+why = "APP-1183: the tiles show neither; Favicon draws a lettered stand-in. Needs where the sites and the thing come from (the result's cards and steps) and how a site's own icon is fetched and kept, maybe through the extension."
+decisions = ["APP-1183"]

@@ -12,8 +12,9 @@ import UIKit
 // same.
 
 public enum HoldPull {
-    /// How long he holds once pulled far enough (the owner: "1-2 seconds").
-    public static let hold: TimeInterval = 1.5
+    /// How long he holds once pulled far enough (the owner, 2026-12-04: "change the earlier message timer to 0.8
+    /// seconds", PHN-866).
+    public static let hold: TimeInterval = 0.8
     /// How far the list comes down before the hold starts.
     public static let reach: CGFloat = 72
     /// Eased back to under this share of `reach`, the hold starts over.

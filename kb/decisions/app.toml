@@ -3440,11 +3440,12 @@ live = ["LIVE-877"]
 title = "Each running row of a multi-part card shows its own step's live preview"
 by = "owner"
 date = 2026-11-11
-status = "active"
+status = "superseded"
+superseded_by = "APP-1180"
 words = "when there are two separete tasks ina single req, they get a single previw box only, shoud we add one to each in their rows as they start streaming??? cause mamy steps can be aprallel too. see if mechanism for this exists and its just a UI fix"
 rule = "Refines APP-403. A row of a multi-part card whose step is working (starting, running, retrying, checking) shows a small round live preview of that step (tasks.preview with its step task id, DMN-404) beside its label; a click shows it larger in a popover hidden from screen sharing (APP-406). Live only while the chat shows and isn't stepped aside (APP-407). The active-task line keeps its one picture: the step that acted last (the daemon's default)."
 why = "The daemon already kept a surface per step (DMN-404) and FERB.app's TaskPreview already took a step; only the rows didn't ask. Parallel rows share the task's one capture in turn (DMN-584), so two rows never double the capture work."
-paths = ["ui/mac/FERBNotch/Sources/FERBNotch/TurnCardView.swift::RowPreview", "ui/mac/FERBNotch/Sources/FERBNotch/TaskPreview.swift::TaskPreview"]
+paths = ["ui/mac/FERBNotch/Sources/FERBNotch/TurnCardView.swift", "ui/mac/FERBNotch/Sources/FERBNotch/TaskPreview.swift::TaskPreview"]
 live = ["LIVE-900"]
 
 [APP-889]
@@ -3456,7 +3457,7 @@ words = "the image enlarged but theres no lcose button"
 words_source = "Owner 2026-11-11, live on build 202611102239: the payment card \"Pay INR 72.05?\" in the chat window; the checkout picture enlarged and nothing showed how to make it small again."
 rule = "Refines APP-828 and APP-888. A picture FERB shows small (the payment page in its card, a row's live preview) shows larger on a click, in a popover hidden from screen sharing, with a ✕ in its top corner. A click on the larger picture, its ✕, a click outside it or Esc makes it small again; Esc does that first, before it hides the chat or closes the notch. One picture is enlarged at a time, and the keyboard focus goes back to the view that had it (the card's box, the chat field). The payment page in its card is at most 180 points tall, so it never reads as enlarged in the wide chat window."
 why = "The popover had no visible way back: a click outside it was the only one, and nothing said so."
-paths = ["ui/mac/FERBNotch/Sources/FERBNotch/VisualComponents.swift::EnlargeablePicture", "ui/mac/FERBNotch/Sources/FERBNotch/NotchModel.swift::NotchModel.closeEnlargedPicture", "ui/mac/FERBNotch/Sources/FERBNotch/PaymentPicture.swift::PaymentPictureView", "ui/mac/FERBNotch/Sources/FERBNotch/TurnCardView.swift::RowPreview", "ui/mac/FERBNotch/Sources/FERBNotch/ChatWindow.swift::ChatWindowPanel", "ui/mac/FERBNotch/Sources/FERBNotch/PanelCoordinator.swift"]
+paths = ["ui/mac/FERBNotch/Sources/FERBNotch/VisualComponents.swift::EnlargeablePicture", "ui/mac/FERBNotch/Sources/FERBNotch/NotchModel.swift::NotchModel.closeEnlargedPicture", "ui/mac/FERBNotch/Sources/FERBNotch/PaymentPicture.swift::PaymentPictureView", "ui/mac/FERBNotch/Sources/FERBNotch/TurnCardView.swift", "ui/mac/FERBNotch/Sources/FERBNotch/ChatWindow.swift::ChatWindowPanel", "ui/mac/FERBNotch/Sources/FERBNotch/PanelCoordinator.swift"]
 live = ["LIVE-902"]
 
 [APP-890]
@@ -3475,12 +3476,13 @@ live = ["LIVE-903"]
 title = "A live preview is shown once: on-screen card rows take the active-task strip's place for their task"
 by = "owner"
 date = 2026-11-11
-status = "active"
+status = "superseded"
+superseded_by = "APP-1180"
 words = "is this redundantness ok??? does this pose high system load??? shoudl we show in bothb places???"
 words_source = "Owner 2026-11-11, live on build 202611102239: a two-part card's two row pictures and the same task's picture again by \"2 active tasks · 2:44\"."
 rule = "Refines APP-888. While a running row of a task's multi-part card shows its live picture on screen in the open chat (inside the transcript's view, the chat showing and not stepped aside), the round pictures by \"N active tasks\" leave that task out; the count and the time still count it. Scrolled away, the chat closed or the rows no longer running, the strip shows it again. Single tasks keep their strip picture. \"N active tasks\" counts tasks, not parts."
 why = "Measured with the daemon's real TaskPreviews (249 ms captures, the owner's 11:42-11:47 average): the strip's copy adds no capture (one capture per task, shared) but 51% more preview requests (9.3 to 14.1 a second) and 45% more frames sent and decoded (2.8 to 4.1 a second)."
-paths = ["ui/mac/FERBNotch/Sources/FERBNotch/TaskActivityBubble.swift::TaskActivityBubble", "ui/mac/FERBNotch/Sources/FERBNotch/TurnCardView.swift::RowPreview", "ui/mac/FERBNotch/Sources/FERBNotch/NotchModel.swift::NotchModel.rowPreview", "ui/mac/FERBNotch/Sources/FERBNotch/TaskPreview.swift::OnScreenReader"]
+paths = ["ui/mac/FERBNotch/Sources/FERBNotch/TaskActivityBubble.swift::TaskActivityBubble", "ui/mac/FERBNotch/Sources/FERBNotch/TurnCardView.swift", "ui/mac/FERBNotch/Sources/FERBNotch/NotchModel.swift", "ui/mac/FERBNotch/Sources/FERBNotch/TaskPreview.swift"]
 live = ["LIVE-904"]
 
 [APP-892]
@@ -3707,12 +3709,13 @@ untestable = "How it reads in the owner's chat is the live check; FoldClipTests 
 title = "A card row's live picture opens the main picture's short view and its own window"
 by = "owner"
 date = 2026-11-14
-status = "active"
+status = "superseded"
+superseded_by = "APP-1180"
 words = "i want these row live preview circles to expand the same as the below main one, currently they just open the expanded view, no window to extract them and keep seeing. i want it added there too"
 words_source = "Owner 2026-11-14, with a screenshot of a three-row research card whose running rows each had their round live picture, above \"2 active tasks · 3:26\" and its round picture."
 rule = "Refines APP-888, APP-889, APP-890 and APP-898. A click on a running card row's or checklist line's round picture opens the same short view as the round picture by \"N active tasks\" (TaskShortView: the larger picture, which enlarges on a click, the row's label, what that step is doing now, Detach activity), showing that step's picture (tasks.preview with its step task id). Its Detach activity opens a window of its own for that step (a TaskActivityPanel, APP-898: hidden from capture, a second one beside the task's, the same step's again brings it forward, closed by its ✕ or when its task ends)."
 why = "The row's picture only enlarged (APP-889), with no way to keep watching that step in a window as the main picture allows."
-paths = ["ui/mac/FERBNotch/Sources/FERBNotch/TurnCardView.swift::RowPreview", "ui/mac/FERBNotch/Sources/FERBNotch/TaskActivityBubble.swift::TaskShortView", "ui/mac/FERBNotch/Sources/FERBNotch/TaskActivityBubble.swift::PreviewSubject", "ui/mac/FERBNotch/Sources/FERBNotch/TaskActivityBubble.swift::DetachedTaskActivityView", "ui/mac/FERBNotch/Sources/FERBNotch/PanelCoordinator.swift"]
+paths = ["ui/mac/FERBNotch/Sources/FERBNotch/TurnCardView.swift", "ui/mac/FERBNotch/Sources/FERBNotch/TaskActivityBubble.swift::TaskShortView", "ui/mac/FERBNotch/Sources/FERBNotch/TaskActivityBubble.swift::PreviewSubject", "ui/mac/FERBNotch/Sources/FERBNotch/TaskActivityBubble.swift::DetachedTaskActivityView", "ui/mac/FERBNotch/Sources/FERBNotch/PanelCoordinator.swift"]
 untestable = "The popover and the window on the owner's screen are the live check; the tests check the subject, the step's picture and the windows."
 
 [APP-913]
@@ -5089,7 +5092,7 @@ date = 2026-12-03
 status = "active"
 words = "yeah they're all good BUT what is notch not openeing by itself??? / here the redesign is better / ok then lets not show them"
 words_source = "Owner 2026-12-03 on his redesign lab (~/Desktop/ferb-ui-redesign): the departures listed to him, the peek against APP-720, and lock-screen words, answers, the live picture and card digits."
-rule = "Approved for when the redesign is carried in: questions on the composer, answering on Home, the island and Live Activity (without the parts below), several site icons, no Remembered card, the AI tab, Settings as tabs, and arrivals as a peek from the closed notch, the panel opening only when he opens it (APP-720's opening goes). Kept: no money, deletion or account words or answers and no live picture on the lock screen, island or shade (PHN-422, PHN-854, PHN-454); a card shows its saved name, never digits (ORCH-321). Each decision a part replaces is marked superseded as it lands (T-1369)."
+rule = "Approved for when the redesign is carried in: questions on the composer, answering on Home, the island and Live Activity (without the parts below), several site icons, no Remembered card, the AI tab, Settings as tabs, and, until APP-1181 took it back, arrivals as a peek from the closed notch. Kept: no money, deletion or account words or answers and no live picture on the lock screen, island or shade (PHN-422, PHN-854, PHN-454); a card shows its saved name, never digits (ORCH-321). Each decision a part replaces is marked superseded as it lands (T-1369)."
 paths = ["apps/mac/FERBNotch", "apps/ios", "apps/android"]
 
 [APP-1162]
@@ -5194,7 +5197,7 @@ status = "active"
 supersedes = ["APP-674"]
 words = "ok its final / fuck that rule / why not the center be the main starter / show the silk behind the text attached to bottom or whatever side the text box is"
 words_source = "Owner 2026-12-03 in his redesign lab's research/VOICE.md: Silk final; APP-674 (the old meter's rule) dropped; Silk's first version corrected."
-rule = "Supersedes APP-674. Silk shows that FERB hears him: sheer sheets of light, every sound born at the centre and running outward, halves mirrored, drawn only from the microphone (loudness and six bands), still in silence, no idle animation. In the listening panel; behind the words on the bottom edge of the Mac composer, a question's field and the phones' composer (PHN-643's ring goes); with the notch closed and the keys held, as the drop at the camera, the chat opening when they are let go (narrows APP-552's \"voice opens at once\" there)."
+rule = "Supersedes APP-674. Silk shows that FERB hears him: sheer sheets of light, every sound born at the centre and running outward, halves mirrored, drawn only from the microphone (loudness and six bands), still in silence, no idle animation. In the listening panel; behind the words on the bottom edge of the Mac composer, a question's field and the phones' composer (PHN-643's ring goes); with the notch closed and the keys held, in the listening panel (APP-1179: no drop at the camera)."
 why = "He disliked the bars and chose Silk after several rounds; VOICE.md is the spec. Pearl, the drop for a closed notch and the ring's replacement were the design agent's picks, standing when he said \"ok its final\". The numbers are not tuned by ear yet."
 paths = ["apps/mac/FERBNotch/Sources/FerbKit/VoiceSilk.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ListeningPlace.swift", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/Voice/VoiceSilk.swift", "apps/android/design/src/main/kotlin/com/ferb/design/voice/Silk.kt"]
 
@@ -5263,3 +5266,55 @@ words_source = "Owner 2026-12-04; the second words, after he was told iOS cannot
 rule = "Refines APP-566 (the system volume is FERB's to lower only while it listens) and replaces PHN-643's music pausing. Mac: half a second after the start cue, the default output plays at 30% of its volume until listening ends (finish, cancel, failure, closing, quit; a crash's note restores it at the next launch); an output that appears meanwhile is lowered too, a volume he sets himself stands, the end cue plays after the volume is back. Android: a transient audio focus that lets others duck. iPhone: play-and-record with duckOthers. Nothing is paused or muted."
 why = "Music or a video playing while he dictates competes with his voice; he wants it quieter, never stopped."
 paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ListeningDuck.swift", "apps/android/app/src/main/kotlin/com/ferb/app/AndroidSpeech.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/AppleSpeech.swift"]
+
+[APP-1179]
+title = "The voice keys held with the notch closed open the listening panel, as before; no drop at the camera"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "this new mac listen box looks shit as hell. why not like before??? why this wierd ass looking oval shit?"
+words_source = "Owner 2026-12-04, after the drop at the camera (APP-1172) first showed on his Mac (build 202612040104)."
+rule = "Narrows APP-1172. Right Command + Option held with the notch closed opens the notch on the listening panel, as before the redesign (Silk in it, the heard words, the previous app keeping the keyboard, APP-552); the drop at the camera is not drawn anywhere. Held with the chat open, and the composer's own microphone, stay in the composer."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ListeningPlace.swift"]
+
+[APP-1180]
+title = "No live picture or Stop on a request's card; pictures in the work row; no dot on the notch's line"
+by = "owner"
+date = 2026-12-04
+status = "active"
+supersedes = ["APP-888", "APP-891", "APP-912", "PHN-731"]
+words = "remove this stop button, i didnt knew it was in teh redesign i shipped. damn its not correct at all.  and how did the vidoe circle ended up in the task box??? wasnt it below in the redesgin too??? / it shodnt be in the task circle. / alsi in the ack text taht arrives at notch, remove hte dot from there"
+words_source = "Owner 2026-12-04 with a screenshot of a running request's card in the Mac chat (its round picture beside the live line, Stop at its foot)."
+rule = "On the Mac and both phones a request's card (slip) shows no live picture: not on its live line, its parts or its step lines. The round pictures stand only by the work row at the chat's foot, one for every running task (two, then +N, APP-900), whatever the cards show. The card has no Stop of its own (it narrows the redesign's re.notch.stop); a request is stopped from Tasks (Stop task) or by asking. The closed notch's one line (the acknowledgement and the plan, APP-1145) is its words alone, with no lamp before them."
+why = "His redesign lab drew a circle both in the card and in the row below, and Stop on the card; he wants the pictures only below and no Stop on the card."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/RequestSlip.swift", "apps/mac/FERBNotch/Sources/FERBNotch/TaskActivityBubble.swift", "apps/mac/FERBNotch/Sources/FERBNotch/TurnCardView.swift", "apps/mac/FERBNotch/Sources/FERBNotch/NotchKit.swift"]
+
+[APP-1181]
+title = "Questions and results open the chat again, no peek; no highlight behind inline code"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "WTF is this now??? it used to open chat, not this shit - fix this / ive noticed this highlighting in messages, what is this??? why its there?? FIX."
+words_source = "Owner 2026-12-04 with screenshots: a finished request's peek out of the closed notch, and a message whose inline code (file paths, `at`) sat on grey boxes."
+rule = "Narrows APP-1161: its arrivals as a peek go. A question, FERB's question in words, a reply and a task's end open the chat by themselves without taking focus, as APP-301, APP-571 and APP-720 say; the camera edge, the sounds, reminder arrivals, the acknowledgement and plan line and the ears stay. Inline code in a message, on the Mac and both phones, is its monospaced face alone, with nothing drawn behind it; code blocks are unchanged."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/NotchModel.swift", "apps/mac/FERBNotch/Sources/FERBNotch/NativeMessageText.swift", "apps/android/design/src/main/kotlin/com/ferb/design/components/Rich.kt", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/Parity.swift"]
+
+[APP-1182]
+title = "History's search: best matches by words and meaning, then every mention newest first, in batches"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "search online for a better memeory search system with large/small whatever size. shodl we use here our keyword+sematic search or what? keep lazy loading, keep showing as arrives, some limits to not crash due to an endless loop etcetc / Both (Recommended) / Use these (Recommended) / OK as shown"
+words_source = "Owner 2026-12-04 on History search, then his answers to three questions: the kind, the limits (50 a batch, 0.3 s, cancel per keystroke, 2 characters) and the counts and dates wording."
+rule = "For APP-1161. History's search box searches what he asked and what came back, on the Mac (local only: the conversation's keyword index and FERB's own meaning vectors, no model provider call). First up to about ten best matches by words and meaning together, then every request with his words, newest first, loading 50 at a time as he scrolls, each batch shown as it arrives and stopped after 0.3 s with what it found (scrolling goes on from there). Each keystroke cancels the search before it; it starts from 2 characters. It matches only text FERB shows (redacted)."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/WindowPages.swift", "apps/mac/FERBNotch/Sources/FERBNotch/WindowPlacesStore.swift"]
+
+[APP-1183]
+title = "Today's finished tiles show the thing and the sites' own icons, as the redesign draws them"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "but i want this, i think we can fetch it. it'll require ext update maybe or idk whatever i want this feature"
+words_source = "Owner 2026-12-04, on the finding that Today's finished-task tiles have no picture of the thing and no site icons (the lab's CameBackTile)."
+rule = "For APP-1161. A tile under Today's \"came back\" shows the thing the request came to (a booking, a letter sent, a receipt, a document, a brief, a reminder, a picture found, as the lab's ThingGlyph) and the icons of the sites FERB used (up to three, the lab's FaviconStack), each site's real icon rather than a lettered stand-in; History's rows the same."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/WindowToday.swift"]

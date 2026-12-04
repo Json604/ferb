@@ -318,11 +318,6 @@ class FakePhone : PhoneApi {
     /** The work row's pictures asked for, by task, and their sinks (kb PHN-725). */
     val thumbnails = LinkedHashMap<String, PreviewSink>()
     var thumbnailsStopped = 0
-    override suspend fun watchStepThumbnail(taskId: String, worker: String, everyMs: Long, sink: PreviewSink): Outcome<Live> {
-        calls += "step-thumbnail:$taskId:$worker:$everyMs"
-        thumbnails[com.ferb.app.model.Thumbnails.key(taskId, worker)] = sink
-        return Outcome.Ok(Live { thumbnailsStopped++ })
-    }
     override suspend fun watchThumbnail(taskId: String, everyMs: Long, sink: PreviewSink): Outcome<Live> {
         calls += "thumbnail:$taskId:$everyMs"
         thumbnails[taskId] = sink

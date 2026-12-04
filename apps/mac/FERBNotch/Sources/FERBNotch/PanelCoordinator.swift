@@ -1491,8 +1491,6 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
         presentation.compactSize = isDocked ? cutoutFrame.size : CGSize(width: 58, height: 30)
         // the listening drop hangs below the housing, outside the surface: the window's shape must take it in
         presentation.backdrop.drawsOutsideSurface = notchSurfaceVisible && model.voiceDropShows
-        // the chat shows: what the peek held is in it now (APP-1161), however it was opened
-        if notchBodyVisible { model.clearPeek() }
         model.noteTextPresentation(expanded: model.surfaceVisible)
         let wasExpanded = presentedExpanded
         presentedExpanded = notchSurfaceVisible
@@ -1788,8 +1786,7 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
     }
 
     private func beginInteraction() {
-        if model.peekShows { model.openPeek(model.peekItem) }      // the owner reached for FERB: the peek's item opens
-        else if model.compactPlanText != nil {
+        if model.compactPlanText != nil {
             if model.compactReminderCard != nil { model.openReminderChat() }
             else { model.expand() }
         }
@@ -1866,12 +1863,6 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
         indicatorRestTask?.cancel()
         indicatorRestTask = nil
         setIndicatorResting(false)
-        // APP-1161: the peek stays while the pointer is over it, so its answers can be pressed: a question's peek opens
-        // nothing on hover; a result's opens the chat at it, as a reminder arrival does (APP-624)
-        if let item = model.peekItem, model.peekShows {
-            if item.kind != .question && item.kind != .followUp { model.openPeek(item) }
-            return
-        }
         if model.compactPlanText != nil && model.compactReminderCard != nil {
             model.openReminderChat()
             return
@@ -1925,7 +1916,7 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
 
     /// The notch is in front of the owner: open, not stepped back, and the displays awake.
     private var notchShowing: Bool {
-        (model.bodyVisible || model.compactPlanText != nil || model.peekShows || model.voiceDropShows) && !model.isYielded
+        (model.bodyVisible || model.compactPlanText != nil || model.voiceDropShows) && !model.isYielded
             && !screensAsleep
     }
 
@@ -1963,7 +1954,7 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
         // A timer's countdown, or (docked only) the ears that say FERB works or a question waits (re.notch.closed)
         let timer = model.soonestTimer() != nil
         guard timer || (isDocked && model.closedEars != nil), !model.expanded, model.compactContent == nil,
-              !model.peekShows, !model.voiceDropShows, !model.isYielded,
+              !model.voiceDropShows, !model.isYielded,
               !screensAsleep, !pillHidden, indicatorDragPointer == nil, dockingRevision == nil, geometry != nil
         else { return nil }
         let ear = Self.timerEarWidth

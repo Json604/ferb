@@ -4,9 +4,7 @@ import XCTest
 
 @MainActor
 final class AttentionReconciliationTests: XCTestCase {
-    // A new question peeks out of the closed notch once (APP-1161, superseding APP-301's and APP-571's opening by
-    // itself), without focus; polling and a relaunch never bring it again.
-    // decision: APP-301, APP-571, APP-1161
+    // decision: APP-301, APP-571, APP-1181
     func testNewApprovalRevealsOnceWithoutRequestingFocusAcrossPollingAndRelaunch() async {
         let rpc = AttentionRPC()
         let preferences = scratchDefaults()
@@ -15,40 +13,34 @@ final class AttentionReconciliationTests: XCTestCase {
         var focus = 0
         model.onPresentationChange = { _ in focus += 1 }
         model.receiveBusEvent(["topic": "approval.requested", "data": approval])
-        XCTAssertFalse(model.bodyVisible, "the chat opens only when the owner opens it")
-        XCTAssertEqual(model.peekItem?.approvalID, "new-question")
+        XCTAssertTrue(model.bodyVisible)
         XCTAssertTrue(model.attentionTraceVisible)
         XCTAssertEqual(focus, 0)
         let started = model.attentionStartedAt
-        model.clearPeek()                                  // the owner opened and closed it
+        model.collapse()
         rpc.status = ["approvals": [approval]]
         await model.refreshDaemonStatus()
         XCTAssertFalse(model.bodyVisible)
-        XCTAssertFalse(model.peekShows, "polling never brings it again")
         XCTAssertEqual(model.attentionStartedAt, started)
         let restored = NotchModel(rpc: rpc, preferences: preferences)
         await restored.refreshDaemonStatus()
         XCTAssertFalse(restored.bodyVisible)
-        XCTAssertFalse(restored.peekShows)
         XCTAssertFalse(restored.attentionTraceVisible)
     }
 
-    // In both chats alike: the saved one and the temporary one (APP-1126). FERB's question in words peeks out of the
-    // closed notch (APP-1161); the chat opens only when the owner opens it.
-    // decision: APP-301, APP-1126, APP-1161
+    // In both chats alike: the saved one and the temporary one (APP-1126).
+    // decision: APP-301, APP-1126, APP-1181
     func testNewFollowupRevealsButOrdinaryReplyStaysQuiet() {
         for source in bothChats {
             let (model, _, _) = chatModel(source, "Followup")
             let local = model.sendFromComposer("Question")
             model.collapse()
             model.receiveChatEvent(["type": "clarify", "text": "Which app?"], localID: local)
-            XCTAssertFalse(model.bodyVisible, "\(source)")
-            XCTAssertEqual(model.peekItem?.kind, .followUp, "\(source)")
+            XCTAssertTrue(model.bodyVisible, "\(source)")
             XCTAssertTrue(model.attentionTraceVisible, "\(source)")
-            model.clearPeek()
+            model.collapse()
             model.receiveChatEvent(["type": "clarify", "text": "Which app?"], localID: local)
             XCTAssertFalse(model.bodyVisible, "\(source)")
-            XCTAssertNotEqual(model.peekItem?.kind, .followUp, "\(source): announced once")
             model.disconnectDaemon()
         }
     }

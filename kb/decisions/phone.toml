@@ -3572,7 +3572,8 @@ why = "The phone drew live state only inside a card of parts; a one-part task ha
 title = "A card row's own live picture on the phone as on the Mac"
 by = "owner"
 date = 2026-11-18
-status = "active"
+status = "superseded"
+superseded_by = "APP-1180"
 words = "liek in mac, feed is in this row, its no liek in phone, its in the main circle only, shoudlnt it be in the row too??? is it missed in code or what??"
 words_source = "Owner 2026-11-18 on the Android build of 03:08, with a Mac screenshot of a card whose running row ends in its own round picture (relayed by the coordinator)."
 rule = "Each running part of a card shows its own round live picture at its row's end, as FERB.app's RowPreview does."
@@ -3626,7 +3627,7 @@ title = "The work row above the message box"
 by = "agent"
 date = 2026-11-18
 status = "active"
-rule = "For PHN-730. In the phones' chat only, never on Home (PHN-864), and only while running work is out of sight: spinner, \"1 active task · 0:42 · 1 paused\", the first two tasks' round pictures, +N, View tasks (FERB.app's WorkRowView). Its line is LiveView.current: the stream's newest step line, summary or Checking the result, else Starting task…; its time from the plan. A circle opens the short view: picture, title, line, Watch live, Stop."
+rule = "For PHN-730. In the phones' chat only, never on Home (PHN-864), and whenever a task runs (APP-1180; it was only while running work was out of sight): spinner, \"1 active task · 0:42 · 1 paused\", the first two tasks' round pictures, +N, View tasks (FERB.app's WorkRowView). Its line is LiveView.current: the stream's newest step line, summary or Checking the result, else Starting task…; its time from the plan. A circle opens the short view: picture, title, line, Watch live, Stop."
 why = "FERB.app's running box is its work row, not a transcript row; the stream already carries the line."
 
 [PHN-726]
@@ -3634,7 +3635,7 @@ title = "Live pictures on the chat: their rules and their cost"
 by = "agent"
 date = 2026-11-18
 status = "active"
-rule = "For PHN-730, PHN-731. A picture is asked only while its row is on screen, the app unlocked and in front, on a direct path or his own relay: one at most every 2 s (watch_thumbnail, watch_step_thumbnail), at most 4 at once, decoded to 128 px in memory, never stored. A part shows its step's picture while that step starts, runs, retries or is checked; then its task has no work-row circle (APP-891)."
+rule = "For PHN-730. A picture is asked only while its row is on screen, the app unlocked and in front, on a direct path or his own relay: one at most every 2 s (watch_thumbnail), at most 4 at once, decoded to 128 px in memory, never stored. Pictures stand only in the work row, one per running task (APP-1180)."
 why = "The Mac's rules (APP-403, APP-891) at a phone's cost: a full window JPEG every 2 s per picture at most, repeats left out by the Mac."
 
 [PHN-727]
@@ -4671,6 +4672,16 @@ date = 2026-12-04
 status = "active"
 words = "also in phone apps, i dont wantthe earlier message button to be always there, it should be like a scroll down adn hold for 1-2 seconds ot go back. the animation like in chatgpt app to open new chat and in whatsapp too. BUT today box stays as is - no change. just do this for earlier messages. reference: ref1.mp4 ref2.mp4 (both in desktop)"
 words_source = "Owner 2026-12-04 with screen recordings of WhatsApp and the ChatGPT app."
-rule = "For PHN-698. Today's chat on both phones has no Earlier messages button at its top. Pulled down past its top and held 1.5 s, a ring fills under the pull with \"Earlier messages\" beneath it; full, it turns into the arrow with a light haptic and letting go opens the earlier days; let go early or eased back, it springs back and nothing opens. Reduce Motion fills it in steps. With TalkBack or VoiceOver on, the row stays at the top. Today's way back and the home page's link are unchanged."
+rule = "For PHN-698. Today's chat on both phones has no Earlier messages button at its top. Pulled down past its top and held (0.8 s, PHN-866), a ring fills under the pull with \"Earlier messages\" beneath it; full, it turns into the arrow with a light haptic and letting go opens the earlier days; let go early or eased back, it springs back and nothing opens. Reduce Motion fills it in steps. With TalkBack or VoiceOver on, the row stays at the top. Today's way back and the home page's link are unchanged."
 why = "A button always at the top of today's chat was in the way; WhatsApp and ChatGPT use a held pull for the same kind of move."
 paths = ["apps/android/design/src/main/kotlin/com/ferb/design/components/HoldPull.kt", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/HoldPull.swift", "apps/android/app/src/main/kotlin/com/ferb/app/ui/Main.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Tabs.swift"]
+
+[PHN-866]
+title = "Today's chat starts at the top again; the held pull for earlier messages is 0.8 s"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "i dont understand the so much empty sapce above, why is it even there???? why not just normla like before?? laso change the esarlier message timer to 0.8 seconds"
+words_source = "Owner 2026-12-04 on the moto after build 564ee481: a short chat sat at the bottom of the screen under empty sky."
+rule = "For PHN-865 and APP-1161. On both phones a chat shorter than the screen starts at the top under the tabs, as before the redesign; a longer one still opens at its newest message and follows new ones. The held pull's time is 0.8 s (PHN-865 had 1.5 s)."
+paths = ["apps/android/app/src/main/kotlin/com/ferb/app/ui/Main.kt", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/ChatList.swift", "apps/android/design/src/main/kotlin/com/ferb/design/components/HoldPull.kt", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/HoldPull.swift"]

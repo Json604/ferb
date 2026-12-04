@@ -498,7 +498,7 @@ extension NotchModel {
         if applied, event["type"] as? String == "clarify", conversation.turns.contains(where: { $0.id == localID && $0.status == "done" }) {
             followsToday = true
             selectedDay = Date()
-            announceAttention("followup:" + localID.uuidString, peek: .followUp(localID))
+            announceAttention("followup:" + localID.uuidString)
         }
     }
 
@@ -571,7 +571,7 @@ extension NotchModel {
             let delta = event["text"] as? String ?? ""
             if !delta.isEmpty, conversation.turns.first(where: { $0.id == localID })?.answer.isEmpty ?? true {
                 requestScroll(TranscriptTarget.answer(turn: localID), .answer)
-                presentIncomingAnswer(turn: localID)
+                presentIncomingAnswer()
             }
             conversation.append(id: localID, delta: delta)
         case "reply_abort":
@@ -587,7 +587,7 @@ extension NotchModel {
             // FERB's question (clarify) sounds as its follow-up's needs you (receiveChatEvent), never as a completion.
             if event["type"] as? String == "reply", let sound = SoundPolicy.outcomeSound(status) { feedback.play(sound) }
             requestScroll(TranscriptTarget.answer(turn: localID), event["type"] as? String == "clarify" ? .needsYou : .answer)
-            presentResult(event, turn: localID)
+            presentResult(event)
             recordAnswer(announce: true, displayText: event["display_text"] as? String)
             // A planner turn that ended on a usage limit or a sign-in problem offers another AI service (ORCH-315).
             conversation.offerRuntimeSwitch(id: localID, RuntimeSwitch(event["runtime_switch"]))
@@ -609,7 +609,7 @@ extension NotchModel {
             saveConversation()
             session.requireAttention(message)
             requestScroll(TranscriptTarget.answer(turn: localID), .answer)
-            presentTerminalAnswer(turn: localID, failed: true)
+            presentTerminalAnswer()
             promptError = message
             feedback.play(.error)
             onBackgroundChange?(true)
@@ -653,7 +653,7 @@ extension NotchModel {
             saveConversation()
             if let sound = SoundPolicy.outcomeSound(status) { feedback.play(sound) }
             requestScroll(TranscriptTarget.answer(turn: localID), type == "clarify" ? .needsYou : .answer)
-            presentResult(event, turn: localID)
+            presentResult(event)
             return true
         case "outcome":
             receiveOutcome(event, in: chatSource)

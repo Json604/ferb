@@ -73,9 +73,9 @@ import com.ferb.design.rememberReducedMotion
 // A request is one object (the owner's redesign, kb APP-1161; ~/Desktop/ferb-ui-redesign re.phone.request,
 // re.phone.parts; Kit+RPhone.swift PhoneSlip, Kit+RPhoneGaps.swift PhonePartsList): one slip on FERB's dark surface per
 // request, its head the request's name with the count of steps done and the step track while it works (or one word for
-// where it stands), its body the live line with its picture while it works, its parts each with its glyph and line, and
-// what it came to when it ends; FERB's sites at its foot. A waiting slip stays dark: the amber is on the composer, where
-// the question is answered.
+// where it stands), its body the live line while it works, its parts each with its glyph and line, and what it came to
+// when it ends; FERB's sites at its foot. No live picture on it: every running task's is in the work row under the chat
+// (APP-1180). A waiting slip stays dark: the amber is on the composer, where the question is answered.
 
 /** Where a request stands (FerbKit Rethought.swift `SlipState`). */
 @Immutable
@@ -201,27 +201,20 @@ fun PartGlyph(state: PartState, modifier: Modifier = Modifier) {
     }
 }
 
-/** A part's picture and its tap, from the app (a running part's own live picture, kb PHN-726, PHN-731). */
-@Immutable
-data class PartPicture(val watching: Boolean, val image: ImageBitmap?)
-
 /**
  * The parts inside a slip (Kit+RPhoneGaps.swift `PhonePartsList`): a glyph, a title and a line each, hairlines between
  * them, no box or fill behind any part and no buttons (PHN-737). A part that ended shows its answer under its title
  * (PHN-733), a long one folded to three lines with Show more (APP-725, APP-1147); a waiting part the steps it waits on
  * that no part answers (APP-895). [cooled]: the slip is paused, and the parts not held or done dim. With many parts the
- * ones done fold into one line at the top, so the parts still moving stay in sight.
+ * ones done fold into one line at the top, so the parts still moving stay in sight. No live picture in a part or a step's
+ * line: every running task's picture is in the work row under the chat (APP-1180).
  */
 @Composable
 fun PhonePartsList(
     parts: List<PlanPart>,
     modifier: Modifier = Modifier,
     cooled: Boolean = false,
-    pictures: List<PartPicture> = emptyList(),
-    onPicture: ((Int) -> Unit)? = null,
     onPart: ((Int) -> Unit)? = null,
-    subPictures: List<List<PartPicture>> = emptyList(),
-    onSubPicture: ((Int, Int) -> Unit)? = null,
     more: String = "Show more",
     less: String = "Show less",
     doneFold: ((Int, String) -> String)? = null,
@@ -244,8 +237,7 @@ fun PhonePartsList(
             if (foldDone && states[i] == PartState.DONE) return@forEachIndexed
             if (!first) Box(Modifier.fillMaxWidth().padding(start = 26.dp).height(1.dp).background(Color.White.copy(alpha = 0.1f)))
             first = false
-            PartRow(part, states[i], cooled, pictures.getOrNull(i), onPicture?.let { { it(i) } }, onPart?.let { { it(i) } },
-                subPictures.getOrNull(i).orEmpty(), onSubPicture?.let { f -> { j: Int -> f(i, j) } }, more, less)
+            PartRow(part, states[i], cooled, onPart?.let { { it(i) } }, more, less)
         }
     }
 }
@@ -255,11 +247,7 @@ private fun PartRow(
     part: PlanPart,
     state: PartState,
     cooled: Boolean,
-    picture: PartPicture?,
-    onPicture: (() -> Unit)?,
     onTap: (() -> Unit)?,
-    subPictures: List<PartPicture>,
-    onSub: ((Int) -> Unit)?,
     more: String,
     less: String,
 ) {
@@ -278,7 +266,7 @@ private fun PartRow(
     }
     Row(
         Modifier.fillMaxWidth().padding(vertical = 10.dp).alpha(if (quiet) 0.6f else 1f)
-            .pressable(if (picture?.watching == true) null else onTap, label = part.title),
+            .pressable(onTap, label = part.title),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         PartGlyph(state, Modifier.padding(top = 3.dp))
@@ -287,9 +275,6 @@ private fun PartRow(
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     PhoneText(part.title, if (ended) PhoneInk.NOTE else PhoneInk.STRONG, titleColor, Modifier.weight(1f, fill = false), maxLines = 1)
                     if (part.updated) PhoneText("Updated", PhoneInk.CAPTION, PhoneTone.blueOnFerb)
-                }
-                if (picture?.watching == true && state == PartState.RUNNING) {
-                    PreviewCircle(picture.image, Modifier.padding(start = 8.dp), size = 26.dp, label = "Live picture of ${part.title}", onClick = onPicture)
                 }
             }
             part.rich?.let { rich ->
@@ -307,7 +292,7 @@ private fun PartRow(
             }
             if (part.sub.isNotEmpty() && (state == PartState.WAITING || state == PartState.RUNNING)) {
                 Column(Modifier.padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    part.sub.forEachIndexed { j, s -> NestedStep(s, subPictures.getOrNull(j), onSub?.let { { it(j) } }) }
+                    part.sub.forEach { s -> NestedStep(s) }
                 }
             }
         }
@@ -332,9 +317,9 @@ private fun NoteLine(n: PartNote) {
     BasicText(text, style = FerbType.role(PhoneInk.NOTE, PhoneTone.onFerbDim))
 }
 
-/** A step a waiting part waits on (FERB.app's feeder lines, APP-895): a smaller mark, its name, what it is doing, its picture. */
+/** A step a waiting part waits on (FERB.app's feeder lines, APP-895): a smaller mark, its name, what it is doing. */
 @Composable
-private fun NestedStep(step: PlanPart, picture: PartPicture?, onPicture: (() -> Unit)?) {
+private fun NestedStep(step: PlanPart) {
     val running = step.kind == MarkKind.RUNNING
     Row(Modifier.fillMaxWidth().heightIn(min = 26.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -354,7 +339,6 @@ private fun NestedStep(step: PlanPart, picture: PartPicture?, onPicture: (() -> 
                 PhoneText(it, PhoneInk.CAPTION, if (step.kind == MarkKind.ASKING) PhoneTone.amber else PhoneTone.onFerbDim, Modifier.weight(1f, fill = false), maxLines = 1)
             }
         }
-        if (picture?.watching == true && running) PreviewCircle(picture.image, size = 22.dp, label = "Live picture of ${step.title}", onClick = onPicture)
     }
 }
 
@@ -362,8 +346,8 @@ private fun NestedStep(step: PlanPart, picture: PartPicture?, onPicture: (() -> 
  * One request on the phone (Kit+RPhone.swift `PhoneSlip`): FERB's dark card, radius 28, 16 inside; red-tinted when it
  * failed as a whole, cooled blue while paused or once updated, never amber (the question on the composer carries the
  * amber, one amber surface at a time). [head] words: the count and track while it works, "Waiting for you" in amber,
- * the tick when it ended well. [live]: the live line's picture beside it while it works. [parts]: the request in parts,
- * as the slip's body. [outcome]: what it came to. [foot]: the sites (and the like) at its foot.
+ * the tick when it ended well. No live picture and no Stop on it: the work row under the chat has every running task's
+ * picture (APP-1180). [parts]: the request in parts, as the slip's body. [outcome]: what it came to. [foot]: the sites (and the like) at its foot.
  */
 @Composable
 fun PhoneSlip(
@@ -371,7 +355,6 @@ fun PhoneSlip(
     state: SlipState,
     modifier: Modifier = Modifier,
     words: SlipWords = SlipWords(),
-    picture: (@Composable () -> Unit)? = null,
     parts: (@Composable () -> Unit)? = null,
     partsNotDone: Pair<Int, Int>? = null,
     foot: (@Composable RowScope.() -> Unit)? = null,
@@ -403,7 +386,6 @@ fun PhoneSlip(
                 state is SlipState.Working -> Row(Modifier.fillMaxWidth().heightIn(min = 30.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { state.line?.takeIf { it.isNotBlank() }?.let { PhoneLiveLine(it, color = dim) } }
-                    picture?.invoke()
                 }
                 state is SlipState.Paused -> {
                     BasicText(buildAnnotatedString {

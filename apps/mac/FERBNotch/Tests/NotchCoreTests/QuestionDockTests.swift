@@ -320,7 +320,7 @@ final class QuestionDockModelTests: XCTestCase {
 /// Arrivals as a peek from the closed notch (APP-1161, superseding APP-720's opening by itself): a question or a result
 /// comes out of the housing; the chat opens only when the owner opens it.
 @MainActor
-final class NotchPeekTests: XCTestCase {
+final class NotchArrivalTests: XCTestCase {
     private func makeModel(_ rpc: ScriptedRPC = ScriptedRPC()) -> NotchModel {
         let model = NotchModel(rpc: rpc, preferences: scratchDefaults("ferb-notch-peek"))
         model.onPresentationChange = { _ in }
@@ -328,118 +328,53 @@ final class NotchPeekTests: XCTestCase {
         return model
     }
 
-    /// APP-798 with the redesign's peek: a press in another FERB window (dragging Settings by its title bar) while a
-    /// question peeks changes no presentation, so nothing reorders FERB's windows during the press; the peek stays.
-    // decision: APP-798, APP-1161
-    func testAPressInAnotherFERBWindowLeavesAPeekAndReordersNothing() {
-        let model = makeModel()
-        var changes = 0
-        model.onPresentationChange = { _ in changes += 1 }
-        model.receiveBusEvent(["topic": "approval.requested", "data": [
-            "approval_id": "q-hold", "kind": "owner_question", "capability": "owner.ask", "from_task": true,
-            "reason": "Hold the table at 8:30?", "options": ["Hold it", "Find another place"]]])
-        XCTAssertTrue(model.peekShows)
-        changes = 0
-        model.pressedInAnotherFERBWindow()
-        XCTAssertEqual(changes, 0, "no presentation change during the press")
-        XCTAssertTrue(model.peekShows, "the peek stays until he hovers or opens it")
-        model.disconnectDaemon()
-    }
-
-    // decision: APP-1161
-    func testAQuestionPeeksAndTheNotchStaysClosedUntilTheOwnerOpensIt() {
+    /// Owner 2026-12-04, on the redesign's peek: "it used to open chat, not this shit - fix this". A question opens the
+    /// chat by itself, at the question on the composer, without taking focus; needs you sounds and the camera edge lights.
+    // decision: APP-1181, APP-301, APP-571
+    func testAQuestionOpensTheChatWithoutTakingFocus() {
         let model = makeModel()
         let sounds = FakeSoundPlayer()
         model.feedback.player = sounds
-        var arrivals = 0
+        var arrivals = 0, focused = 0
         model.onAttentionArrival = { arrivals += 1 }
+        model.onPresentationChange = { _ in focused += 1 }
         model.receiveBusEvent(["topic": "approval.requested", "data": [
             "approval_id": "q-hold", "kind": "owner_question", "capability": "owner.ask", "from_task": true,
             "reason": "Hold the table at 8:30?", "options": ["Hold it", "Find another place"]]])
-        XCTAssertFalse(model.expanded, "the chat doesn't open by itself")
-        XCTAssertTrue(model.peekShows)
-        XCTAssertEqual(model.peekItem?.approvalID, "q-hold")
-        XCTAssertTrue(model.surfaceVisible)
-        XCTAssertEqual(model.surfaceSize.width, NotchModel.peekWidth)
-        XCTAssertEqual(sounds.played, [.needsYou], "needs you still sounds")
-        XCTAssertTrue(model.attentionTraceVisible, "the camera edge still lights")
-        XCTAssertEqual(arrivals, 0, "a peek leaves a hover the owner began alone")
-        // the owner opens it: the question is on the composer, the peek is gone
-        model.openPeek(model.peekItem)
-        XCTAssertTrue(model.expanded)
-        XCTAssertFalse(model.peekShows)
+        XCTAssertTrue(model.expanded, "the chat opens by itself")
         XCTAssertEqual(model.dockedQuestion?.id, "q-hold")
+        XCTAssertEqual(sounds.played, [.needsYou])
+        XCTAssertTrue(model.attentionTraceVisible, "the camera edge lights")
+        XCTAssertEqual(arrivals, 1)
+        XCTAssertEqual(focused, 0, "never the keyboard")
         model.disconnectDaemon()
     }
 
-    // decision: APP-1161
-    func testAPaymentIsNeverAnsweredFromThePeek() async throws {
-        let rpc = ScriptedRPC()
-        let model = makeModel(rpc)
-        model.receiveBusEvent(["topic": "approval.requested", "data": [
-            "approval_id": "q-pay", "kind": "owner_question", "capability": "ferb.confirm", "corrects": true,
-            "reason": "FERB: pay", "summary": "Pay $84.20?", "options": ["Yes", "No"]]])
-        let question = try XCTUnwrap(model.pendingApprovals.first)
-        model.answerFromPeek(question, index: 0)
-        try await Task.sleep(for: .milliseconds(80))
-        XCTAssertFalse(rpc.calls.contains { $0.0 == "chat.approve" }, "Pay is pressed only on the composer")
-        XCTAssertTrue(model.expanded, "the peek's only way on is to open the chat at it")
-        XCTAssertEqual(model.dockedQuestion?.id, "q-pay")
-        model.disconnectDaemon()
-    }
-
-    // decision: APP-1161
-    func testAnsweredElsewhereThePeekFoldsAway() {
-        let model = makeModel()
-        model.receiveBusEvent(["topic": "approval.requested", "data": [
-            "approval_id": "q-1", "kind": "owner_question", "capability": "owner.ask", "from_task": true,
-            "reason": "?", "options": ["Yes", "No"]]])
-        XCTAssertTrue(model.peekShows)
-        model.receiveBusEvent(["topic": "approval.resolved", "data": ["approval_id": "q-1"]])
-        XCTAssertFalse(model.peekShows)
-        XCTAssertFalse(model.surfaceVisible)
-        model.disconnectDaemon()
-    }
-
-    // decision: APP-1161
-    func testInWindowModeAQuestionStillBringsTheWindowForward() {
+    // decision: APP-1181, APP-1161
+    func testInWindowModeAQuestionBringsTheWindowForward() {
         let model = makeModel()
         model.chatInWindow = true
         model.receiveBusEvent(["topic": "approval.requested", "data": [
             "approval_id": "q-w", "kind": "owner_question", "capability": "owner.ask", "from_task": true,
             "reason": "?", "options": ["Yes", "No"]]])
         XCTAssertTrue(model.expanded, "the window comes forward without focus (D22)")
-        XCTAssertFalse(model.peekShows)
         model.disconnectDaemon()
     }
 
-    // An earlier request's answer, after the owner asked something else and closed the notch, peeks too: what shows
-    // is the window's, never a set-aside request's own snapshot.
-    // decision: APP-1161
-    func testAnEarlierRequestsAnswerPeeksAfterTheOwnerAskedAgain() {
+    /// An earlier request's answer, after the owner asked something else and closed the notch, opens the chat too.
+    // decision: APP-1181
+    func testAnEarlierRequestsAnswerOpensTheChatAfterTheOwnerAskedAgain() {
         for source in bothChats {
-            let (model, _, _) = chatModel(source, "EarlierPeeks")
+            let (model, _, _) = chatModel(source, "EarlierOpens")
             model.expand(focus: false)
             let first = model.sendFromComposer("First")
             let second = model.sendFromComposer("Second")
             XCTAssertNotEqual(first, second, "\(source)")
             model.collapse()
             model.receiveChatEvent(["type": "reply", "text": "One", "status": "done"], localID: first)
-            XCTAssertFalse(model.bodyVisible, "\(source)")
-            XCTAssertEqual(model.peekItem, .result(first, failed: false), "\(source)")
+            XCTAssertTrue(model.bodyVisible, "\(source)")
             model.disconnectDaemon()
         }
-    }
-
-    // decision: APP-1161
-    func testAQuestionComesBeforeAResultAndTheFootSaysWhatElseWaits() {
-        let model = makeModel()
-        let turn = UUID()
-        model.peekItems = [.result(turn, failed: false), .question("q-x")]
-        XCTAssertEqual(model.peekItem?.kind, .question)
-        XCTAssertNotNil(model.peekMoreWords(after: .question("q-x")))
-        model.clearPeek()
-        XCTAssertNil(model.peekItem)
     }
 }
 

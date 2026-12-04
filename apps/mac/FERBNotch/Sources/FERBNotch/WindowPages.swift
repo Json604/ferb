@@ -32,9 +32,44 @@ enum HistoryDays {
     }
 }
 
+/// What History's search finds: the requests that ended with what he typed at the start of a word (any case, any
+/// accents: "lease" finds "Lease" and "leases", never "please"), in what he asked (its name and words) or what came
+/// back (FERB's answer), newest first by when each ended.
+enum HistorySearch {
+    static func found(_ query: String, in rows: [TaskHistoryRow]) -> [TaskHistoryRow] {
+        let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return [] }
+        return rows.filter { row in
+            !PlaceRequest.isOngoing(row)
+                && [row.name, row.goal, row.answer].contains { range(of: words, in: $0) != nil }
+        }
+        .sorted { (PlaceRequest.ended($0) ?? .distantPast) > (PlaceRequest.ended($1) ?? .distantPast) }
+    }
+
+    /// Where the words first stand at the start of a word in the text.
+    static func range(of words: String, in text: String) -> Range<String.Index>? {
+        var from = text.startIndex
+        while from < text.endIndex,
+              let found = text.range(of: words, options: [.caseInsensitive, .diacriticInsensitive], range: from..<text.endIndex) {
+            if found.lowerBound == text.startIndex || !isWordPart(text[text.index(before: found.lowerBound)]) { return found }
+            from = text.index(after: found.lowerBound)
+        }
+        return nil
+    }
+
+    private static func isWordPart(_ c: Character) -> Bool { c.isLetter || c.isNumber }
+
+    /// The results' heading: "Four found, newest first".
+    static func heading(_ count: Int) -> String {
+        let number = PlaceCount.words(count)
+        return number.prefix(1).uppercased() + number.dropFirst() + " found, newest first"
+    }
+}
+
 /// History: a ledger of what ended, one line each (its name, what came of it, when), by day; one opens its page. Refresh
-/// reads the list again; Show older tasks reads the next page (`tasks.list` `before`). The lab's search is left out:
-/// FERB has no call that finds requests by their words (`data.search` finds rows of the store's tables).
+/// reads the list again; Show older tasks reads the next page (`tasks.list` `before`). Search is at the top (the lab's
+/// SearchBox): it reads every request once (`FERBWindowStore.readEverything`) and finds his words in what he asked and
+/// what came back; while it reads, a calm line and the rows' shapes; nothing found says what was searched.
 struct HistoryBoard: View {
     @ObservedObject var store: FERBWindowStore
     @ObservedObject var selection: FERBWindowSelection
@@ -51,12 +86,16 @@ struct HistoryBoard: View {
 
     private var days: [HistoryDays.Day] { HistoryDays.group(store.tasks, now: now) }
     private var loading: Bool { store.answeredAt[.today] == nil && store.tasks.isEmpty && store.problem == nil }
+    private var query: String { store.historySearch.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         PlacePage("History", "Everything FERB did, by day. Open one to see its whole story.", trailing: { refresh }) {
             VStack(alignment: .leading, spacing: Space.l) {
+                HistorySearchBox(text: $store.historySearch, searching: !query.isEmpty && store.readingEverything)
                 WindowNotes(store: store)
-                if loading {
+                if !query.isEmpty {
+                    searchResults
+                } else if loading {
                     ForEach(0..<2, id: \.self) { index in
                         PlaceLoadingShelf(title: [190, 140][index]) {
                             ForEach(0..<3, id: \.self) { row in skeletonRow(row) }
@@ -99,6 +138,38 @@ struct HistoryBoard: View {
             }
             .animation(Motion.move, value: days.map(\.id))
         }
+        .task(id: query.isEmpty) { if !query.isEmpty { await store.readEverything() } }
+    }
+
+    /// The search's own states (the lab's Searching, Results and Nothing found).
+    @ViewBuilder private var searchResults: some View {
+        if let everything = store.everything {
+            let found = HistorySearch.found(query, in: everything)
+            if found.isEmpty {
+                PlaceEmptyCard("Nothing FERB did mentions “\(query)”",
+                               "Try another word, a site’s name, or a person. History searches what you asked and what came back, not your files.") {
+                    Button("Clear the search") { store.historySearch = "" }.buttonStyle(.ferb(.regular, compact: true))
+                }
+                .transition(.arrive)
+            } else {
+                VStack(alignment: .leading, spacing: Space.s) {
+                    PlaceShelfHead(HistorySearch.heading(found.count))
+                    PlaceLedger {
+                        ForEach(found) { row in
+                            HistoryRow(row: row, match: query, time: { PlaceTime.short($0, now: now) }) {
+                                withAnimation(Motion.enter) {
+                                    selection.opened = OpenedRequest(taskID: row.id, from: .history)
+                                }
+                            }
+                        }
+                    }
+                }
+                .transition(.arrive)
+            }
+        } else if store.readingEverything {
+            LiveLine("Looking through everything FERB did", tone: .faint).padding(.leading, Space.xs)
+            PlaceLedger { ForEach(0..<3, id: \.self) { row in skeletonRow(row) } }
+        }
     }
 
     /// Today's Refresh, kept: the list is read again.
@@ -107,6 +178,7 @@ struct HistoryBoard: View {
             refreshing = true
             Task {
                 await store.loadTasks()
+                if !query.isEmpty { await store.readEverything() }
                 refreshing = false
             }
         } label: {
@@ -129,9 +201,12 @@ struct HistoryBoard: View {
 }
 
 /// One thing FERB did: its name, what came of it in one line (red when it couldn't, quiet when the owner stopped it),
-/// and when it ended. A click opens its page.
+/// and when it ended. A click opens its page. Found by a search, the words found are set in bold (the lab's DoneRow:
+/// never marked, the highlighter's mark means "kept") and the time is its day ("Today", "Tue", "24 Nov").
 struct HistoryRow: View {
     let row: TaskHistoryRow
+    var match: String?
+    var time: (Date) -> String = { PlaceTime.clock($0) }
     let open: () -> Void
 
     var body: some View {
@@ -139,12 +214,12 @@ struct HistoryRow: View {
         Button(action: open) {
             HStack(spacing: Space.m) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(row.name.isEmpty ? row.id : row.name).ink(.strong).lineLimit(1)
-                    Text(end.words).ink(.note, color: end.color).lineLimit(1)
+                    found(row.name.isEmpty ? row.id : row.name, role: .strong, color: Tone.text, bold: true)
+                    found(end.words, role: .note, color: end.color, bold: end.color == Tone.textDim)
                 }
                 Spacer(minLength: Space.s)
                 if let at = PlaceRequest.ended(row) {
-                    Text(PlaceTime.clock(at)).ink(.caption, .faint).monospacedDigit().frame(minWidth: 44, alignment: .trailing)
+                    Text(time(at)).ink(.caption, .faint).monospacedDigit().frame(minWidth: 44, alignment: .trailing)
                 }
             }
             .padding(.vertical, Space.s)
@@ -153,6 +228,54 @@ struct HistoryRow: View {
         .buttonStyle(SinkOnly())
         .pointingHand()
         .accessibilityLabel((row.name.isEmpty ? row.id : row.name) + ", " + end.words)
+    }
+
+    /// The text with what the search found set in bold, in the title and in a line that came out plainly (as the
+    /// lab's: a couldn't or a stopped line stays as it is).
+    private func found(_ text: String, role: Ink, color: Color, bold: Bool) -> some View {
+        var words = AttributedString(text)
+        if bold, let match, let at = HistorySearch.range(of: match, in: text),
+           let start = AttributedString.Index(at.lowerBound, within: words),
+           let end = AttributedString.Index(at.upperBound, within: words) {
+            words[start..<end].font = .system(size: role.size, weight: .bold)
+            words[start..<end].foregroundColor = Tone.text
+        }
+        return Text(words).font(role.font).tracking(role.tracking).foregroundStyle(color).lineLimit(1)
+    }
+}
+
+/// History's search box (the lab's SearchBox, Kit+RWindow.swift): the soft field with its glass, the words typed, and
+/// while searching the spinner at its end; with words in it, a blue edge and the clear ×. Esc clears it too.
+struct HistorySearchBox: View {
+    @Binding var text: String
+    var searching = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: Space.s) {
+            Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium)).foregroundStyle(Tone.textFaint)
+            TextField("", text: $text, prompt: Text("Search everything FERB did").foregroundColor(Tone.textFaint))
+                .textFieldStyle(.plain)
+                .font(Ink.body.font)
+                .foregroundStyle(Tone.text)
+                .focused($focused)
+                .onExitCommand { text = "" }
+                .accessibilityLabel("Search everything FERB did")
+            if searching { Spinner(size: 10, color: Tone.textDim).transition(.opacity) }
+            if !text.isEmpty {
+                IconButton("xmark", label: "Clear the search", size: 18, filled: true) { text = "" }
+                    .transition(.opacity)
+            }
+        }
+        .padding(.leading, Space.s + 2)
+        .padding(.trailing, Space.xs + 1)
+        .frame(height: Metric.control + 2)
+        .background(text.isEmpty ? Tone.fill1 : Tone.fill2, in: Radius.shape(Radius.control))
+        .overlay(Radius.shape(Radius.control).strokeBorder(Lamp.blue.opacity(text.isEmpty ? 0 : 0.7), lineWidth: 1.5))
+        .contentShape(Rectangle())
+        .onTapGesture { focused = true }
+        .animation(Motion.quick, value: searching)
+        .animation(Motion.hover, value: text.isEmpty)
     }
 }
 

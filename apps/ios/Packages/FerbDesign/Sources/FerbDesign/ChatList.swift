@@ -479,7 +479,7 @@ public struct FollowingList<Value: Equatable, Rows: View, Over: View>: View {
                     .padding(padding)
                 }
                 .scrollPosition(id: $scroll.topKey, anchor: .top)
-                .defaultScrollAnchor(.bottom)
+                .modifier(StartsAtTopOpensAtEnd())
                 .scrollDismissesKeyboard(.interactively)
                 .mask(ListFade(top: fade))
                 // follow the end while he is at it: a new row, a reply that grows as it streams, his own message always;
@@ -542,5 +542,21 @@ private struct PullProbe: ViewModifier {
     let state: HoldPullState?
     func body(content: Content) -> some View {
         if let state { content.holdPull(state) } else { content }
+    }
+}
+
+/// A chat shorter than its screen starts at the top, as before the redesign (the owner, 2026-12-04: "why not just
+/// normal like before", PHN-866); a longer one still opens at its end and keeps it in view as it grows. iOS 17 has only
+/// the one anchor for both, and keeps the end.
+private struct StartsAtTopOpensAtEnd: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18, macOS 15, *) {
+            content
+                .defaultScrollAnchor(.top, for: .alignment)
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        } else {
+            content.defaultScrollAnchor(.bottom)
+        }
     }
 }

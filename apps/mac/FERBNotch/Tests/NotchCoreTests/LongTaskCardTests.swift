@@ -105,33 +105,12 @@ final class LongTaskCardTests: XCTestCase {
         XCTAssertEqual(shown.kind, .stopped)
         XCTAssertNotEqual(shown.kind, .failed)
         XCTAssertFalse(shown.spinner)
-        XCTAssertTrue(order.isSettled)                                       // no live preview watches it
-        XCTAssertNil(RowPreview.watch(order, shown))
+        XCTAssertTrue(order.isSettled)
         let card = TurnCard(["request_id": "R", "done": 0, "total": 2, "rows": []], taskID: "T")!
         let line = CardStatusLine.text(card: card, displays: [shown, RowDisplay(kind: .running, spinner: true)])
         let pieces = line.components(separatedBy: " · ")
         XCTAssertEqual(pieces.count, 3)                                      // done, stopped by you, running
         XCTAssertTrue(pieces[1].hasPrefix("1"))
-    }
-
-    /// Owner 2026-11-11 (two row pictures and the same task's picture again by "2 active tasks"): "is this redundantness
-    /// ok??? ... shoudl we show in bothb places???". A preview is shown once: while a row of the task's card shows its
-    /// picture on screen, the strip leaves that task out; when the last such row leaves the screen it is back.
-    // decision: APP-891, APP-888
-    func testAPreviewIsShownOnceRowsOnScreenTakeTheStripsPlace() {
-        let model = makeModel()
-        let first = UUID(), second = UUID()
-        XCTAssertFalse(model.rowsShowPreview(of: "T"))
-        model.rowPreview(first, task: "T", onScreen: true)
-        model.rowPreview(second, task: "T", onScreen: true)
-        XCTAssertTrue(model.rowsShowPreview(of: "T"))
-        XCTAssertFalse(model.rowsShowPreview(of: "other"))               // another task keeps its strip picture
-        model.rowPreview(first, task: "T", onScreen: false)
-        XCTAssertTrue(model.rowsShowPreview(of: "T"))                    // one row still shows it
-        model.rowPreview(second, task: "T", onScreen: false)             // scrolled away, or the row stopped running
-        XCTAssertFalse(model.rowsShowPreview(of: "T"))
-        XCTAssertTrue(model.rowPreviewsOnScreen.isEmpty)
-        XCTAssertFalse(OnScreenReader.Reader().onScreen)                 // in no window: not on screen
     }
 
     /// Owner 2026-11-11: "in the extracted preview box, there is every log shoein in a scroll windo, lets keep it like
@@ -279,7 +258,7 @@ final class LongTaskCardTests: XCTestCase {
         XCTAssertFalse(mine.ownerScrolledRecently(at: t0.addingTimeInterval(0.2)))
     }
 
-    // decision: APP-720
+    // decision: APP-720, APP-1181
     func testAnArrivalScrollsToItsTopUnlessTheOwnerJustScrolledThenAPill() {
         var follow = TranscriptFollow()
         let below: ClosedRange<CGFloat> = 500...800
@@ -327,28 +306,26 @@ final class LongTaskCardTests: XCTestCase {
         XCTAssertEqual(TranscriptPill.merged(both, above).reason, .needsYou)  // a question outranks a fill
     }
 
-    // A row's question targets its row; the closed notch peeks (APP-1161, superseding APP-720's opening), so the
-    // request lands without animating when the owner opens the chat.
-    // decision: APP-720, APP-1161
+    // decision: APP-720, APP-1181
     func testArrivalsNameTheirItem() {
         let model = makeModel()
         let id = begin("mail and leads", in: model)
         model.receiveChatEvent(plan(), localID: id)
         model.collapse()
+        // a row's question targets its row; FERB opens the notch, so the request lands without animating
         model.receiveBusEvent(["topic": "approval.requested", "data": ["approval_id": "A1", "task_id": "T.step.leads",
                                                                        "options": ["Yes", "No"], "reason": "Use it?"]])
         XCTAssertEqual(model.scrollRequest?.target, TranscriptTarget.row(turn: id, part: "leads"))
         XCTAssertEqual(model.scrollRequest?.reason, .needsYou)
         XCTAssertEqual(model.scrollRequest?.revealing, true)
-        XCTAssertFalse(model.expanded)
-        XCTAssertEqual(model.peekItem?.approvalID, "A1")
-        // a quiet fill names its row (the chat still closed: it lands without animating too)
+        XCTAssertTrue(model.expanded)
+        // a quiet fill names its row
         model.receiveBusEvent(["topic": "task.part", "data": ["type": "part", "task_id": "T", "request_id": "R",
                                                               "part": "mail", "state": "done", "text": "Three mails.",
                                                               "seq": "2026-11-05T10:01:00+00:00"]])
         XCTAssertEqual(model.scrollRequest?.reason, .quietFill)
         XCTAssertEqual(model.scrollRequest?.target, TranscriptTarget.row(turn: id, part: "mail"))
-        XCTAssertEqual(model.scrollRequest?.revealing, true)
+        XCTAssertEqual(model.scrollRequest?.revealing, false)
         // the task's end targets the card's footer, above the bottom
         model.receiveChatEvent(["type": "outcome", "request_id": "R", "task_id": "T", "status": "done",
                                 "answer": "2 of 2 done", "card": ["request_id": "R", "done": 2, "total": 2,
@@ -392,39 +369,5 @@ final class LongTaskCardTests: XCTestCase {
 
     private func turn(_ id: UUID, _ model: NotchModel) -> ConversationTurn {
         model.conversation.turns.first { $0.id == id }!
-    }
-
-    /// Owner 2026-11-11: "when there are two separete tasks ina single req, they get a single previw box only, shoud we
-    /// add one to each in their rows as they start streaming???". Each working row watches its own step (its step task
-    /// id); a waiting, settled or answered-at-once row has none; the row's picture asks the daemon for that step only.
-    // decision: APP-888, DMN-404
-    func testEachWorkingRowWatchesItsOwnStep() throws {
-        let book = row("book"), compare = row("compare"), rows = [book, compare]
-        func shown(_ r: CardRow, _ status: String) -> String? {
-            RowPreview.watch(r, RowDisplay.make(row: r, steps: [r.step!: step(status)], rows: rows, live: true))
-        }
-        XCTAssertEqual(shown(book, "running"), "T.step.book")
-        XCTAssertEqual(shown(compare, "retrying"), "T.step.compare")
-        XCTAssertNil(shown(book, "waiting"))
-        XCTAssertNil(shown(row("done", state: "done"), "running"))
-        XCTAssertNil(RowPreview.watch(CardRow(["part": "d", "state": "done", "direct": true], taskID: "T")!,
-                                      RowDisplay(kind: .running)))
-
-        let rpc = ScriptedRPC()
-        rpc.replies["tasks.preview"] = ["state": "working", "line": "Working in the browser", "worker": "T.step.compare"]
-        let model = NotchModel(rpc: rpc, preferences: scratchDefaults())
-        model.expand()
-        let host = NSHostingView(rootView: RowPreview(model: model, preview: model.preview(task: "T", worker: "T.step.compare"),
-                                                      label: "Compare"))
-        host.frame = CGRect(x: 0, y: 0, width: 40, height: 40)
-        host.layoutSubtreeIfNeeded()
-        let deadline = Date().addingTimeInterval(3)
-        while !rpc.calls.contains(where: { $0.0 == "tasks.preview" }), Date() < deadline {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
-        }
-        let asked = try XCTUnwrap(rpc.calls.first { $0.0 == "tasks.preview" })
-        XCTAssertEqual(asked.1["task_id"] as? String, "T")
-        XCTAssertEqual(asked.1["worker"] as? String, "T.step.compare")
-        model.preview(task: "T", worker: "T.step.compare").stop()
     }
 }

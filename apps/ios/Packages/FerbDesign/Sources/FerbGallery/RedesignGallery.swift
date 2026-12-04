@@ -31,9 +31,9 @@ public enum RedesignGallery {
                   rich: c == .done ? RichBlock.plain("Sent at 4:05 PM, with prices and links.") : nil)]
     }
 
-    static func slip(_ title: String, _ state: SlipState, parts: [PlanPart] = [], sites: [String] = [], picture: Bool = false,
+    static func slip(_ title: String, _ state: SlipState, parts: [PlanPart] = [], sites: [String] = [],
                      outcome: AnyView? = nil, foot: [String] = []) -> some View {
-        RequestSamples.slip(title, state, parts: parts, sites: sites, picture: picture, outcome: outcome, foot: foot)
+        RequestSamples.slip(title, state, parts: parts, sites: sites, outcome: outcome, foot: foot)
     }
 
     static func question(phase: ActionPhase = .idle) -> some View { RequestSamples.question(phase: phase) }
@@ -91,7 +91,7 @@ public enum RedesignGallery {
                 chat {
                     OwnerBubble(ask)
                     slip("A table for Thursday", .working(done: 1, total: 4, line: "Comparing three places near the office"),
-                         sites: ["lanternkitchen.example", "tablemap.example", "cityeats.example"], picture: true)
+                         sites: ["lanternkitchen.example", "tablemap.example", "cityeats.example"])
                 } foot: {
                     PhoneComposer(placeholder: "Ask anything…", onStop: {})
                 }

@@ -230,7 +230,7 @@ struct Composer: View {
     var toast = false
     /// The question the box carries (the chat's; Home answers in its own shelf), with its place among those waiting.
     var dock: (Question, Int, Int)? = nil
-    /// The running work row shows above the box (its tasks are out of sight, phonechat.workrow).
+    /// The running work row shows above the box while anything runs (phonechat.workrow; every task's circle, APP-1180).
     var workRow = true
     /// What the box's Stop does while FERB works (nil: no Stop): it opens the running task's short view, whose Stop asks
     /// first; with several running, the Tasks tab (the redesign's composer; the same on Android).
@@ -483,8 +483,6 @@ struct ChatView: View {
     @State private var tallest: CGFloat = 0
     /// The alert toast's height while one shows: the chat's end keeps that room (kb APP-1152).
     @State private var toastHeight: CGFloat = 0
-    /// He is at the chat's end (its newest slips in view): the work row then says only what the chat doesn't show.
-    @State private var atEnd = true
     /// The pull and hold at the top of today's chat that opens the earlier days (the owner, 2026-12-04).
     @State private var pull = HoldPullState()
     /// VoiceOver can't feel for a pull: it keeps the way to earlier days as a row at today's top.
@@ -590,8 +588,6 @@ struct ChatView: View {
                                       }
                                       .padding(.horizontal, 16).padding(.bottom, 8)
                                       .frame(maxHeight: .infinity, alignment: .bottom)
-                                  Color.clear.frame(width: 0, height: 0)
-                                      .onChange(of: s.atEnd, initial: true) { _, end in atEnd = end }
                               }) {
                     ForEach(rows) { row in
                         // each row gets only what it draws: a streamed word re-evaluates its own row (kb PHN-714)
@@ -617,7 +613,7 @@ struct ChatView: View {
                 }
             }
             Composer(model: model, placeholder: L.s("chat_placeholder"), picking: picking, dock: dock,
-                     workRow: showsWorkRow(rows, temporary: temporary != nil), onStop: earlier ? nil : stopAction(temporary: temporary != nil))
+                     workRow: showsWorkRow(temporary: temporary != nil), onStop: earlier ? nil : stopAction(temporary: temporary != nil))
                 .padding(.horizontal, 16).padding(.bottom, insets.bottom + 8)
         }
         .animation(FerbMotion.item.animation, value: statusLine?.0)
@@ -635,13 +631,10 @@ struct ChatView: View {
         return nil
     }
 
-    /// The running work row shows while the work it names is out of sight (phonechat.workrow): he scrolled away from the
-    /// chat's newest slips, or a task runs that this chat holds no slip for (started elsewhere, a schedule's run).
-    private func showsWorkRow(_ rows: [ChatRow], temporary: Bool) -> Bool {
-        guard let r = temporary ? model.temporaryRunning : model.ui.running else { return false }
-        if !atEnd { return true }
-        let slips = Set(rows.compactMap { row -> String? in if case .slip(_, let s) = row { return s.request.taskId } else { return nil } })
-        return r.tasks.contains { t in t.taskId.map { !slips.contains($0) } ?? true }
+    /// The running work row shows while anything runs, its slip in sight or not: the slips carry no live picture, so the
+    /// work row's circles are where every running task is seen (APP-1180).
+    private func showsWorkRow(temporary: Bool) -> Bool {
+        (temporary ? model.temporaryRunning : model.ui.running) != nil
     }
 
     /// The composer's Stop while FERB works: one running task opens its short view (its Stop asks first), several the
@@ -800,9 +793,9 @@ struct ChatRowView: View {
 }
 
 /// One request as one slip (the redesign's re.phone.request, re.phone.parts; kb APP-1161): its name, where it stands,
-/// its parts or its live line with its picture, what it came to, the sites and the small lines at its foot. Its pictures
-/// are asked for while it shows (FERB.app's RowPreview, the work row's own rules: unlocked, in front, not on the shared
-/// relay); a part's picture opens its short view, a running part with no picture its task's (Watch live and Stop).
+/// its parts or its live line, what it came to, the sites and the small lines at its foot. No live picture on it: every
+/// running task's is in the work row under the chat (APP-1180); a tap on a part opens its task's short view (Watch live
+/// and Stop are there).
 struct SlipView: View {
     @Bindable var model: AppModel
     let slip: SlipRow
@@ -812,13 +805,6 @@ struct SlipView: View {
 
     var body: some View {
         let t = slip.anyTask
-        let taskId = slip.request.taskId ?? t?.taskId
-        // each running part's own live picture (kb PHN-726), and each running step's under a waiting part (APP-895)
-        let keys = (slip.task.flatMap { c in c.taskId.map { task in c.watch.map { $0.map { Thumbnails.key(task, $0) } } } }) ?? []
-        let subKeys = (slip.task.flatMap { c in c.taskId.map { task in c.subWatch.map { $0.map { $0.map { Thumbnails.key(task, $0) } } } } }) ?? []
-        // the request's own picture while one part works (its live line's, the work row's picture)
-        let own = slip.task == nil && slip.state.isWorking ? taskId : nil
-        let wanted = keys.compactMap { $0 } + subKeys.flatMap { $0.compactMap { $0 } } + [own].compactMap { $0 }
         let sites = slip.outcome.flatMap { row -> [String] in if case .answer(_, let a) = row { return a.sites } else { return [] } }
         let parts = slip.task?.parts ?? []
         // the head of a finished request whose parts are not all done: "1 of 3 done" (the parts done by their kind,
@@ -828,18 +814,9 @@ struct SlipView: View {
                   hasParts: slip.task != nil,
                   partsNotDone: slip.state == .done && slip.task != nil && done < parts.count ? (done, parts.count) : nil,
                   hasFoot: !sites.isEmpty || !slip.foot.isEmpty) {
-            if let own { LiveCircle(picture: model.thumbnails.pictures[own]).pressable({ model.showTask(own, worker: nil) }, label: L.s("work_view_tasks")) }
-        } parts: {
             if let c = slip.task {
                 PhonePartsList(parts: c.parts, cooled: { if case .paused = slip.state { return true } else { return false } }(),
-                               watching: keys.map { $0 != nil }, pictures: keys.map { $0.flatMap { model.thumbnails.pictures[$0] } },
-                               subWatching: subKeys.map { $0.map { $0 != nil } },
-                               subPictures: subKeys.map { $0.map { $0.flatMap { model.thumbnails.pictures[$0] } } },
-                               onPicture: { i in if i < c.watch.count { model.showTask(c.taskId, worker: c.watch[i]) } },
-                               onPart: { _ in model.showTask(c.taskId, worker: nil) },
-                               onSubPicture: { i, j in
-                                   if i < c.subWatch.count, j < c.subWatch[i].count { model.showTask(c.taskId, worker: c.subWatch[i][j]) }
-                               },
+                               onPart: { _ in model.showTask(c.taskId) },
                                more: L.s("show_more"), less: L.s("show_less"),
                                doneFold: { n, titles in L.s("slip_done_fold", n, titles) })
             }
@@ -863,9 +840,6 @@ struct SlipView: View {
             }
         }
         .environment(\.inSlip, true)
-        .onAppear { model.rowPictures(slip.request.entry, wanted) }
-        .onChange(of: wanted) { _, now in model.rowPictures(slip.request.entry, now) }
-        .onDisappear { model.rowPictures(slip.request.entry, []) }
     }
 
     /// The slip's words from the catalog.
@@ -884,9 +858,7 @@ struct TaskSlip: View {
     var body: some View {
         let state: SlipState = task.live ? .working(done: task.done, total: task.total, line: task.status) : .done
         PhoneSlip(task.headline, state: state, words: SlipView.words, hasParts: true) {
-            EmptyView()
-        } parts: {
-            PhonePartsList(parts: task.parts, onPart: { _ in model.showTask(task.taskId, worker: nil) },
+            PhonePartsList(parts: task.parts, onPart: { _ in model.showTask(task.taskId) },
                            more: L.s("show_more"), less: L.s("show_less"))
         } outcome: {
             EmptyView()
@@ -1289,17 +1261,16 @@ struct AlertToastView: View {
 }
 
 /// The work row above the message box (kb PHN-725; FERB.app ChatBody.swift WorkRowView): "1 active task" (no time), the
-/// round live pictures of the first two tasks, "+N", "View tasks". A picture opens the task's short view. Its pictures
-/// are asked for only while it is on screen (the model adds the rest: unlocked, in front, not on the shared relay).
+/// round live pictures of the first two tasks, "+N", "View tasks": every running task has its circle here, its slip in
+/// the chat none (APP-1180). A picture opens the task's short view. Its pictures are asked for only while it is on
+/// screen (the model adds the rest: unlocked, in front, not on the shared relay).
 struct WorkRowFor: View {
     @Bindable var model: AppModel
     let r: RunningUi
     var body: some View {
-        // a task whose card rows show their own pictures has no circle here (APP-891: a picture shows once)
-        let shown = r.tasks.filter { $0.taskId.map { !model.tasksWithRowPictures.contains($0) } ?? true }
-        let ids = Array(shown.compactMap(\.taskId).prefix(2))
+        let ids = Array(r.tasks.compactMap(\.taskId).prefix(2))
         ActiveWorkRow(words: r.words, running: r.running,
-                tasks: shown.map { t in WorkTask(id: t.entry, title: t.title, line: t.line, waiting: t.waiting, paused: t.paused,
+                tasks: r.tasks.map { t in WorkTask(id: t.entry, title: t.title, line: t.line, waiting: t.waiting, paused: t.paused,
                                                     picture: t.taskId.flatMap { model.thumbnails.pictures[$0] }) },
                 viewTasks: L.s("work_view_tasks"),
                 onPicture: { w in model.showTask(r.tasks.first { $0.entry == w.id }?.taskId) },

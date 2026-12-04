@@ -53,7 +53,7 @@ class ScreenGuardTest {
     /** Every kind of sheet FERB slides up (FerbViewModel's Sheet), the big live views among them. */
     private val everySheet: List<Sheet?> = listOf(
         null, Sheet.Relay, Sheet.Profile, Sheet.Forget, Sheet.TypeCode, Sheet.Scan, Sheet.OwnRelay, Sheet.Notifications,
-        Sheet.Help, Sheet.StopAll, Sheet.Settings, Sheet.Days("2026-11-23"), Sheet.Live("t-1"), Sheet.Task("t-1", "t-1.s1"),
+        Sheet.Help, Sheet.StopAll, Sheet.Settings, Sheet.Days("2026-11-23"), Sheet.Live("t-1"), Sheet.Task("t-1"),
         Sheet.Sites("r1"), Sheet.Voice(SpeechKind.ON_DEVICE), Sheet.Location("loc-1"), Sheet.City,
         Sheet.CantNotify(NotifyBlocker.entries.first()), Sheet.Connection, Sheet.Insomnia, Sheet.Camera,
     )

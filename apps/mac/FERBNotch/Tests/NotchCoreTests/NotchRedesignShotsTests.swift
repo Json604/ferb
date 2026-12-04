@@ -359,43 +359,7 @@ final class NotchRedesignShotsTests: XCTestCase {
 
     // MARK: Mac · Notch, closed
 
-    func testTheClosedNotchPeeks() throws {
-        let question = model("peek-question")
-        var archive = ConversationArchive()
-        task(&archive, Self.table, task: "T1", name: "A table for Thursday")
-        question.savedConversation = archive
-        question.runningTasks["T1"] = "A table for Thursday"
-        ask(question, ["approval_id": "q-hold", "kind": "owner_question", "capability": "owner.ask", "from_task": true,
-                       "task_id": "T1", "reason": "Lantern Kitchen has 8:30, not 8. Hold the table at 8:30?",
-                       "why": "The 8:00 tables are taken. 8:30 is by the window, and nothing is paid.",
-                       "options": ["Hold it", "Find another place"]])
-        try closed(question, "re.notch.peek--a-question")
-
-        let payment = model("peek-payment")
-        payment.savedConversation = archive
-        ask(payment, ["approval_id": "q-pay", "kind": "owner_question", "capability": "ferb.confirm", "corrects": true,
-                      "task_id": "T1", "reason": "FERB: pay", "summary": "Pay $84.20 to Northgrid Energy?",
-                      "detail": "Money leaves your account. Yes covers only this payment.",
-                      "options": ["Yes", "No"], "labels": ["Pay $84.20", "Don’t pay"]])
-        try closed(payment, "re.notch.peek--a-payment")
-
-        let result = model("peek-result")
-        var done = ConversationArchive()
-        let turn = task(&done, Self.table, task: "T1", name: "A table for Thursday")
-        done.finish(id: turn, answer: "Booked: Lantern Kitchen, Thursday at 8:00 PM, a table for four under your name.",
-                    status: "done", artifacts: [])
-        result.savedConversation = done
-        result.peek(.result(turn, failed: false))
-        try closed(result, "re.notch.peek--a-result")
-
-        let failed = model("peek-failed")
-        var bill = ConversationArchive()
-        let billTurn = task(&bill, "Pay this month’s electricity bill.", task: "T5", name: "The electricity bill")
-        bill.finish(id: billTurn, answer: "Northgrid’s payment page didn’t load, so nothing was paid.", status: "failed", artifacts: [])
-        failed.savedConversation = bill
-        failed.peek(.result(billTurn, failed: true))
-        try closed(failed, "re.notch.peek--couldn’t")
-
+    func testTheClosedNotch() throws {
         let plan = model("closed-plan")
         plan.acknowledgement.show("Four parts: Monday’s brief, the electricity bill, the supplier call, then Sam.")
         try closed(plan, "re.notch.closed--plan")
@@ -410,13 +374,6 @@ final class NotchRedesignShotsTests: XCTestCase {
         try piece(TimerActivityView(model: ears, gap: 185, height: 32)
             .frame(width: 185 + 2 * (PanelCoordinator.timerEarWidth + TimerActivityView.shoulder(height: 32)), height: 32),
                   "re.notch.closed--working")
-
-        let two = model("peek-two")
-        two.savedConversation = done
-        two.peek(.result(turn, failed: false))
-        ask(two, ["approval_id": "q-lease", "kind": "owner_question", "capability": "owner.ask", "from_task": true,
-                  "reason": "Ask the landlord in writing now?", "options": ["Yes", "Not yet"]])
-        try closed(two, "re.notch.closed.two--a-question-and-a-result")
     }
 
     // MARK: Mac · Results, Memory, Arrivals and alerts

@@ -328,6 +328,20 @@ final class WindowPlacesShotsTests: XCTestCase {
         world = await self.world("history-loading")
         world.store.answeredAt = [:]
         try draw("re.window.history--loading", world) { HistoryBoard(store: world.store, selection: world.selection) }
+
+        // Search: while it reads, then what it found, then nothing found (the lab's Searching, Results, Nothing found)
+        let lease = task("h0", "done", "The lease, in short", answer: "A sign outside needs the landlord’s OK",
+                         asked: at(9, 40), ended: at(9, 52))
+        world = await self.world("history-search", tasks: [lease] + earlier)
+        world.store.historySearch = "lease"
+        world.store.readingEverything = true
+        try draw("re.window.history--searching", world) { HistoryBoard(store: world.store, selection: world.selection) }
+        world.store.readingEverything = false
+        await world.store.readEverything()
+        XCTAssertEqual(HistorySearch.found("lease", in: world.store.everything ?? []).map(\.id), ["h0", "h4"])
+        try draw("re.window.history--results", world) { HistoryBoard(store: world.store, selection: world.selection) }
+        world.store.historySearch = "passport"
+        try draw("re.window.history--nothing-found", world) { HistoryBoard(store: world.store, selection: world.selection) }
     }
 
     // MARK: Week ahead

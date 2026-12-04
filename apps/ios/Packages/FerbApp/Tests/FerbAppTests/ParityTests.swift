@@ -180,17 +180,19 @@ final class ParityTests: XCTestCase {
     func testThePicturesComeAtTheirPaceForAtMostFourAndStopWhenTheyGo() async throws {
         let phone = FakePhone()
         let pics = Thumbnails(api: phone)
-        // the work row's two and the card rows' pictures together: at most Thumbnails.most (4) at once
-        pics.show(["t1", "t2", Thumbnails.key("t3", "t3.s1"), "t4", "t5"])
+        // at most Thumbnails.most (4) at once
+        pics.show(["t1", "t2", "t3", "t4", "t5"])
         for _ in 0..<50 where phone.thumbnails.count < 4 { try await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertEqual(Set(phone.calls.filter { $0.contains("thumbnail") }),
-                       ["thumbnail:t1:2000", "thumbnail:t2:2000", "step-thumbnail:t3:t3.s1:2000", "thumbnail:t4:2000"])
+                       ["thumbnail:t1:2000", "thumbnail:t2:2000", "thumbnail:t3:2000", "thumbnail:t4:2000"])
         pics.show([])
         XCTAssertTrue(pics.pictures.isEmpty)
     }
 
-    // decision: PHN-726
-    func testARunningRowShowsItsStepsPictureAndTheWorkRowLeavesItsCircleOut() throws {
+    /// A request's slip shows no live picture, its parts none either: the work row has the circle of every running task,
+    /// the one whose slip is on screen too (the owner, 2026-12-04).
+    // decision: APP-1180
+    func testARunningPartShowsNoPictureAndTheWorkRowHasItsTasksCircle() async throws {
         let card: [String: Any] = ["request_id": "r1", "task_id": "t-1", "total": 2,
                                    "rows": [["part": "a", "label": "Review source materials", "state": "working", "step": "s1", "step_task_id": "t-1.s1"],
                                             ["part": "b", "label": "Write the summary", "state": "working", "step": "s2", "step_task_id": "t-1.s2"]]]
@@ -202,16 +204,22 @@ final class ParityTests: XCTestCase {
                            rows: [LiveRow(id: "a", kind: "retrying", words: "Trying again (attempt 2) · reading", spinner: true, until: nil),
                                   LiveRow(id: "b", kind: "waiting", words: "Waiting for Review source materials", spinner: false, until: nil)],
                            checklist: [], openQuestions: [], current: "Reading", cardLine: "0 of 2 done · 1 running · 1 waiting")]
-        let task = try XCTUnwrap(ChatModel.rows(v).compactMap { if case .task(let t) = $0 { return t } else { return nil } }.first)
-        XCTAssertEqual(task.watch, ["t-1.s1", nil], "only the part whose step works shows a picture")
+        let rows = ChatModel.rows(v)
+        let task = try XCTUnwrap(rows.compactMap { if case .task(let t) = $0 { return t } else { return nil } }.first)
         XCTAssertEqual(task.status, "0 of 2 done · 1 running · 1 waiting")
+        XCTAssertEqual(task.parts.map(\.kind), [.running, .waiting])
+        // the task whose slip the chat shows is in the work row, and its circle is the one picture asked for
+        let r = try XCTUnwrap(RunningModel.of(v))
+        XCTAssertEqual(r.tasks.compactMap(\.taskId), ["t-1"])
         let rig = Rig()
         defer { rig.tearDown() }
+        rig.session.unlocked()
+        rig.session.foreground(true)
+        rig.phone.link = FakePhone.status()
         let m = rig.model()
-        m.rowPictures(task.key, [Thumbnails.key("t-1", "t-1.s1")])
-        XCTAssertEqual(m.tasksWithRowPictures, ["t-1"], "the work row leaves this task's circle out (APP-891)")
-        m.rowPictures(task.key, [])
-        XCTAssertTrue(m.tasksWithRowPictures.isEmpty)
+        m.workRowShown(r.tasks.compactMap(\.taskId))
+        await eventually("the work row's circle") { rig.phone.calls.contains("thumbnail:t-1:2000") }
+        XCTAssertEqual(rig.phone.calls.filter { $0.contains("thumbnail") }, ["thumbnail:t-1:2000"])
     }
 
     /// Every sheet and page follows the owner's Block screenshots switch (owner 2026-11-23): Watch live, a task's short
@@ -223,8 +231,7 @@ final class ParityTests: XCTestCase {
         defer { rig.tearDown() }
         let m = rig.model()
         let every: [AppSheet] = [.relay, .profile, .forget, .typeCode, .scan, .ownRelay, .notifications, .help, .stopAll, .settings,
-                                 .connection, .days(key: "k"), .live(taskId: "t-1"), .task(taskId: "t-1", worker: nil),
-                                 .task(taskId: "t-1", worker: "t-1.s1"), .sites(row: "r"), .voice(.onDevice), .location(requestId: "l"), .city,
+                                 .connection, .days(key: "k"), .live(taskId: "t-1"), .task(taskId: "t-1"), .sites(row: "r"), .voice(.onDevice), .location(requestId: "l"), .city,
                                  .background, .insomnia, .camera]
         for on in [true, false] {
             m.blockScreenshots(on)
@@ -338,12 +345,12 @@ final class ParityTests: XCTestCase {
                 PlanPart(kind: .done, title: "Open your three desks", detail: "3 pages read"),
                 PlanPart(kind: .running, title: "Compare price and delivery", detail: "Reading the Flexispot page"),
                 PlanPart(kind: .waiting, title: "Put the cheapest in your cart", detail: "Waiting for Compare price and delivery"),
-            ], status: "1 of 3 done · 1 running · 1 waiting", watching: [false, true, false], pictures: [nil, pic, nil]).ferbSurface()
+            ], status: "1 of 3 done · 1 running · 1 waiting").ferbSurface()
         }, "work-and-sites", height: 1000)
     }
 
     /// FERB.app's card: amber while it asks, the steps a waiting row waits on under it, the connection line (no time).
-    // decision: PHN-736, PHN-737, APP-1156
+    // decision: PHN-736, PHN-737, APP-1156, APP-1180
     func testACardAsksInAmberShowsItsWaitingRowsStepsAndTheConnectionLine() throws {
         let card: [String: Any] = ["request_id": "r1", "task_id": "t-1", "total": 1,
                                    "plan": [["id": "s1", "label": "Read the notes", "step_task_id": "t-1.s1"],
@@ -361,8 +368,8 @@ final class ParityTests: XCTestCase {
         let t = try XCTUnwrap(rows.compactMap { if case .task(let t) = $0 { return t } else { return nil } }.first)
         XCTAssertEqual(t.tint, .asking)
         XCTAssertEqual(t.parts.first?.sub.map(\.title), ["Read the notes"])
-        // the running step shows its own picture (FERB.app's feederLines)
-        XCTAssertEqual(t.subWatch, [["t-1.s1"]])
+        // the running step shows as running, with no picture of its own (APP-1180)
+        XCTAssertEqual(t.parts.first?.sub.map(\.kind), [.running])
         let live = rows.compactMap { if case .line(let k, let t, _, let l) = $0, k.hasSuffix(":line") { return l ? t : nil } else { return nil } }
         XCTAssertEqual(live, ["Reconnected to the service"])
     }
@@ -445,10 +452,10 @@ final class ParityTests: XCTestCase {
         }, "waiting-and-planning-line", height: 520)
     }
 
-    /// Two rows waiting on the same running step: its picture shows under the first only (FERB.app's feederLines,
-    /// APP-891's once), a step that ended shows none, and each keeps its own mark.
-    // decision: PHN-736, PHN-737, PHN-851
-    func testAStepTwoRowsWaitOnShowsItsPictureOnceAndAnEndedStepNone() throws {
+    /// Two rows waiting on the same running step: it shows under each with its own mark, a step that ended too, and no
+    /// line carries a live picture (the work row has the task's, APP-1180).
+    // decision: PHN-736, PHN-737, PHN-851, APP-1180
+    func testAStepTwoRowsWaitOnShowsUnderEachWithItsMark() throws {
         let card: [String: Any] = ["request_id": "r1", "task_id": "t-1", "total": 2,
                                    "plan": [["id": "s1", "label": "Read the notes", "step_task_id": "t-1.s1"],
                                             ["id": "s0", "label": "Open the folder", "step_task_id": "t-1.s0"],
@@ -469,7 +476,7 @@ final class ParityTests: XCTestCase {
         v.live = [lv]
         let t = try XCTUnwrap(ChatModel.rows(v).compactMap { if case .task(let t) = $0 { return t } else { return nil } }.first)
         XCTAssertEqual(t.parts.map { $0.sub.map(\.kind) }, [[.done, .running], [.running]])
-        XCTAssertEqual(t.subWatch, [[nil, "t-1.s1"], [nil]])
+        XCTAssertEqual(t.parts.map { $0.sub.map(\.title) }, [["Open the folder", "Read the notes"], ["Read the notes"]])
     }
 
     /// A reply still coming says so; the work row also counts the Mac's tasks started elsewhere.
@@ -525,8 +532,7 @@ final class ParityTests: XCTestCase {
                 PlanPart(kind: .waiting, title: "Draft the email", detail: "Waiting for Review source materials",
                          sub: [PlanPart(kind: .running, title: "Find the contact", detail: "Searching the address book")]),
                 PlanPart(kind: .waiting, title: "Send it to the team", detail: "Waiting for Draft the email"),
-            ], status: "0 of 3 done · 1 running · 2 waiting", watching: [true, false, false], pictures: [nil, nil, nil],
-               subWatching: [[], [true], []])
+            ], status: "0 of 3 done · 1 running · 2 waiting")
             PartsCard(headline: "Book the dentist", progress: "1 of 2", parts: [
                 PlanPart(kind: .done, title: "Find a free slot", rich: words("Tuesday at 10 is free.")),
                 PlanPart(kind: .asking, title: "Book it", detail: "Needs you", tone: .amber),

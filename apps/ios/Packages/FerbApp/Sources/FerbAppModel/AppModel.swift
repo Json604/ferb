@@ -36,7 +36,7 @@ public enum AppSheet: Equatable, Sendable {
     case days(key: String)
     case live(taskId: String)
     /// A running task's short view (kb PHN-725; FERB.app's TaskShortView): its picture, title, line, Watch live, Stop.
-    case task(taskId: String, worker: String?)
+    case task(taskId: String)
     /// The sites a task contacted (FERB.app's "Sites visited"), by the chat row that has them.
     case sites(row: String)
     /// The words before the owner's first use of speaking to FERB, for this phone's kind of recognition (PHN-604).
@@ -2626,39 +2626,25 @@ public final class AppModel {
     }
 
     /// A running task's short view (kb PHN-725): its larger picture comes from the same live preview as Watch live.
-    public func showTask(_ taskId: String?, worker: String? = nil) {
+    public func showTask(_ taskId: String?) {
         guard let taskId else { return }
-        sheet = .task(taskId: taskId, worker: worker)
+        sheet = .task(taskId: taskId)
         let l = api.link
-        if !(l?.path == .publicRelay || (l?.phase == .online && l?.bulkAllowed == false)) { live.start(taskId, worker: worker) }
+        if !(l?.path == .publicRelay || (l?.phase == .online && l?.bulkAllowed == false)) { live.start(taskId) }
     }
 
-    /// The card rows on screen with their own pictures, by row (kb PHN-726; FERB.app's RowPreview): their keys.
-    @ObservationIgnored private var rowPictureKeys: [String: [String]] = [:]
-    /// The tasks whose card rows show their pictures now: the work row leaves their circles out (APP-891).
-    public private(set) var tasksWithRowPictures: Set<String> = []
-
-    /// The work row is on screen with these tasks' pictures (empty: it went), kb PHN-725.
+    /// The work row is on screen with these tasks' pictures (empty: it went), kb PHN-725. Its circles are the only live
+    /// pictures in the chat: a request's slip shows none (APP-1180).
     public func workRowShown(_ ids: [String]) {
         workRowIds = ids
         updatePictures()
     }
 
-    /// A card on screen with its rows' pictures (`keys`, Thumbnails.key of task and step); empty: it went (kb PHN-726).
-    public func rowPictures(_ row: String, _ keys: [String]) {
-        rowPictureKeys[row] = keys.isEmpty ? nil : keys
-        updatePictures()
-    }
-
     /// Asks for the pictures on screen: only while the app is unlocked and in front and the path carries pictures.
     private func updatePictures() {
-        let rows = rowPictureKeys.values.flatMap { $0 }
-        let taken = Set(rows.compactMap { $0.split(separator: "\u{1F}").first.map(String.init) })
-        if taken != tasksWithRowPictures { tasksWithRowPictures = taken }
         let l = api.link
         let bulk = l?.phase == .online && l?.bulkAllowed == true && l?.path != .publicRelay
-        let want = rows + workRowIds.filter { !taken.contains($0) }
-        thumbnails.show(!session.locked && session.front && bulk ? want : [])
+        thumbnails.show(!session.locked && session.front && bulk ? workRowIds : [])
     }
 
     /// The Mac's window closed under the preview: unlock (one prompt) and watch again.

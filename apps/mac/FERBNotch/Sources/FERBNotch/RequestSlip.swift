@@ -188,12 +188,9 @@ struct RequestSlip: View {
                 SlipFoot(steps: turn.card == nil ? stepsLine(checklistKey, ended: stepsEnded) : nil) {
                     EmptyView()
                 } trailing: {
-                    if let task = turn.backendTaskID, model.isRunning(task: task), !turn.preview {
-                        // The Stop sits on the request it stops (re.notch.stop), through the same task.stop as Tasks'
-                        ActionButton("Stop", phase: model.stoppingTaskIDs.contains(task) ? .working("Stopping") : .idle,
-                                     rank: .quiet, compact: true) { model.stopTurn(turn.id) }
-                            .help("Stop this request")
-                    }
+                    // no Stop on the card (the owner, 2026-12-04: "remove this stop button", APP-1180): a request is
+                    // stopped from Tasks or by asking
+                    EmptyView()
                 }
             }
         }
@@ -255,7 +252,6 @@ private struct SlipStepLines: View {
     @ObservedObject var model: NotchModel
 
     var body: some View {
-        let running = model.isRunning(task: checklist.taskID)
         let lines = StepChecklistView.lines(checklist, live: true, model: model)
             .filter { $0.isRunning || $0.kind == .needsYou || $0.kind == .waiting }
         VStack(alignment: .leading, spacing: Space.xs) {
@@ -268,10 +264,7 @@ private struct SlipStepLines: View {
                             .ink(.caption, color: line.kind == .needsYou ? Lamp.amber : Tone.textFaint).lineLimit(1)
                     }
                     Spacer(minLength: 0)
-                    if running, !turn.preview, line.isRunning, !line.step.stepTaskID.isEmpty {
-                        RowPreview(model: model, preview: model.preview(task: checklist.taskID, worker: line.step.stepTaskID),
-                                   label: line.step.label, task: checklist.taskID)
-                    }
+                    // no live picture in a card: the pictures are in the work row at the chat's foot (the owner, 2026-12-04, APP-1180)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(line.step.label + ", " + line.stateName)
@@ -292,9 +285,7 @@ private struct SlipLiveLine: View {
         HStack(spacing: Space.s) {
             LiveLineView(progress: live)
             Spacer(minLength: 0)
-            if let task = turn.backendTaskID, model.isRunning(task: task), !turn.preview {
-                RowPreview(model: model, preview: model.preview(task: task), label: NotchModel.slipTitle(turn), task: task)
-            }
+            // no live picture in a card: the pictures are in the work row at the chat's foot (the owner, 2026-12-04, APP-1180)
         }
     }
 }

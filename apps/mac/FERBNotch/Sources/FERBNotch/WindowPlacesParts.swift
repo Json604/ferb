@@ -195,6 +195,20 @@ enum PlaceTime {
         return "on " + day(date, now: now, calendar: calendar) + " at " + clock(date)
     }
 
+    /// A found row's day, short (the lab's History results): "Today", a weekday within the week ("Tue"), else "24 Nov"
+    /// (and the year when it isn't this year).
+    static func short(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        if calendar.isDate(date, inSameDayAs: now) { return "Today" }
+        let today = calendar.startOfDay(for: now)
+        if let weekAgo = calendar.date(byAdding: .day, value: -6, to: today), date >= weekAgo, date < today {
+            return date.formatted(.dateTime.weekday(.abbreviated))
+        }
+        if calendar.isDate(date, equalTo: now, toGranularity: .year) {
+            return date.formatted(.dateTime.day().month(.abbreviated))
+        }
+        return date.formatted(.dateTime.day().month(.abbreviated).year())
+    }
+
     /// History's day heading: "Yesterday · Wednesday 2 December", else the day.
     static func heading(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         if let before = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: before) {

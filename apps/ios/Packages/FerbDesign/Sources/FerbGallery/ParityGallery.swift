@@ -43,7 +43,7 @@ public enum ParityGallery {
         out.append(("re.phone.request--answered", noon {
             chatPage {
                 OwnerBubble(RequestSamples.ask)
-                RequestSamples.slip("A table for Thursday", .working(done: 2, total: 4, line: "Holding the table"), sites: RequestSamples.sites, picture: true)
+                RequestSamples.slip("A table for Thursday", .working(done: 2, total: 4, line: "Holding the table"), sites: RequestSamples.sites)
             } foot: {
                 AskDock(answered: "Hold it", answeredWords: "You answered:") { EmptyView() } field: {
                     PhoneComposer(placeholder: "Ask anything…", onStop: {}, docked: true)

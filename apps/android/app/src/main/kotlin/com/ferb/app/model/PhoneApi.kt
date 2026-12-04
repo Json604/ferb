@@ -175,9 +175,6 @@ interface PhoneApi {
     /** The work row's small live picture (kb PHN-725): the same preview at most every [everyMs] (never under 2 s). */
     suspend fun watchThumbnail(taskId: String, everyMs: Long, sink: PreviewSink): Outcome<Live>
 
-    /** A card row's own small live picture (kb PHN-726; FERB.app's RowPreview): one step's preview ([worker]). */
-    suspend fun watchStepThumbnail(taskId: String, worker: String, everyMs: Long, sink: PreviewSink): Outcome<Live>
-
     suspend fun settings(): Outcome<List<SettingValue>>
     suspend fun setSetting(key: String, valueJson: String, signer: Signer): Outcome<String>
     /** One saved secret's value for its card (`secrets.show`, kb GATE-634): signed by [signer]; held only while it shows. */
@@ -334,8 +331,6 @@ class LibraryPhone(private val phone: FerbPhone) : PhoneApi {
     override suspend fun watchThumbnail(taskId: String, everyMs: Long, sink: PreviewSink): Outcome<Live> =
         phone.call { m -> m.watchThumbnail(taskId, everyMs.toULong(), sink).let { p -> Live { runCatching { p.stop() } } } }
 
-    override suspend fun watchStepThumbnail(taskId: String, worker: String, everyMs: Long, sink: PreviewSink): Outcome<Live> =
-        phone.call { m -> m.watchStepThumbnail(taskId, worker, everyMs.toULong(), sink).let { p -> Live { runCatching { p.stop() } } } }
     override suspend fun settings() = phone.call { it.settings() }
     override suspend fun setSetting(key: String, valueJson: String, signer: Signer) = phone.call { it.setSetting(key, valueJson, signer) }
     override suspend fun showSecret(place: String, name: String, signer: Signer) = phone.call { it.showSecret(place, name, signer) }

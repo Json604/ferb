@@ -136,14 +136,13 @@ struct TurnCardView: View {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 if index > 0 { Hairline() }
                 CardRowView(row: row, display: displays[index], questions: questions[row.part] ?? [], turnID: turn.id,
-                            model: model, watch: running && !turn.preview ? RowPreview.watch(row, displays[index]) : nil)
+                            model: model)
                     .transcriptAnchor(TranscriptTarget.row(turn: turn.id, part: row.part))
                 if let lines = feeders[row.part], !lines.isEmpty {
-                    // APP-895: the steps this row waits on that answer no row, each with its own line and preview
+                    // APP-895: the steps this row waits on that answer no row, each with its own line
                     VStack(alignment: .leading, spacing: 5) {
-                        ForEach(lines, id: \.line.id) { item in
-                            ChecklistLineView(line: item.line, task: card.taskID, model: model,
-                                              preview: running && !turn.preview && item.preview)
+                        ForEach(lines) { line in
+                            ChecklistLineView(line: line, task: card.taskID, model: model)
                         }
                     }
                     .padding(.leading, 19).padding(.bottom, Space.s).padding(.top, -3)
@@ -158,20 +157,17 @@ struct TurnCardView: View {
     }
 
     /// APP-895 (owner 2026-11-12: "did you not fix the one row each having its own preview circle???"): under a row
-    /// still waiting, the steps it waits on that answer no row, as checklist lines; a step shared by two rows shows its
-    /// preview under the first only (APP-891: a preview shows once).
-    private func feederLines(_ rows: [CardRow], _ displays: [RowDisplay], live: Bool)
-        -> [String: [(line: ChecklistLine, preview: Bool)]] {
+    /// still waiting, the steps it waits on that answer no row, as checklist lines.
+    private func feederLines(_ rows: [CardRow], _ displays: [RowDisplay], live: Bool) -> [String: [ChecklistLine]] {
         guard live else { return [:] }
-        var shown = Set<String>(), out: [String: [(line: ChecklistLine, preview: Bool)]] = [:]
+        var out: [String: [ChecklistLine]] = [:]
         for (index, row) in rows.enumerated() where displays[index].kind == .waiting {
             out[row.part] = card.feeders(of: row).map { step in
-                let line = ChecklistLine.make(step: step, state: card.steps[step.id], ended: nil, live: true,
+                ChecklistLine.make(step: step, state: card.steps[step.id], ended: nil, live: true,
                                               liveLine: model.stepLive[step.stepTaskID],
                                               asking: StepChecklistView.asks(model.pendingApprovals, step.stepTaskID),
                                               loop: StepChecklistView.round(card.steps[step.id],
                                                                             model.standingWork[card.taskID]))
-                return (line, line.isRunning && shown.insert(step.id).inserted)
             }
         }
         return out
@@ -221,8 +217,6 @@ struct CardRowView: View {
     let questions: [DaemonApproval]
     let turnID: UUID
     @ObservedObject var model: NotchModel
-    /// APP-888: the step task id whose live preview this row shows while its step works; nil: none.
-    var watch: String?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
@@ -232,11 +226,7 @@ struct CardRowView: View {
                 content
             }
             Spacer(minLength: 0)
-            if let watch {
-                RowPreview(model: model, preview: model.preview(task: row.taskID, worker: watch), label: row.label,
-                           task: row.taskID)
-                    .alignmentGuide(.firstTextBaseline) { $0[.top] + 12 }
-            }
+            // no live picture in a card: the pictures are in the work row at the chat's foot (the owner, 2026-12-04, APP-1180)
         }
         .padding(.vertical, Space.s)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -398,64 +388,5 @@ struct AnswerLinesView: View {
         if note != nil || !lines.isEmpty {
             NativeMessageText(MarkdownTextAttributes.annotations(note: note, lines: lines))
         }
-    }
-}
-
-
-/// APP-888 (owner 2026-11-11: "shoud we add one to each in their rows as they start streaming???"): a running row of a
-/// multi-part card shows its own step's live preview (`tasks.preview` with the row's step task id, DMN-404), the same
-/// round picture as the active-task line's, smaller. Live only while the chat shows and isn't stepped aside (APP-407).
-/// The active-task line's picture stays: it shows the step that acted last (the daemon's default). APP-912 (owner
-/// 2026-11-14: "i want these row live preview circles to expand the same as the below main one"): a click opens the
-/// main picture's own short view (TaskShortView, hidden from screen sharing, APP-406) for this step, with its Detach
-/// activity window.
-struct RowPreview: View {
-    @ObservedObject var model: NotchModel
-    let preview: TaskPreview
-    let label: String
-    /// The task whose strip picture this row stands for while it is on screen (APP-891).
-    var task: String = ""
-    @State private var id = UUID()
-    @State private var onScreen = false
-    @State private var open = false
-
-    /// The step task id a row watches: one whose step is working now (starting, running, retrying, checking).
-    static func watch(_ row: CardRow, _ display: RowDisplay) -> String? {
-        guard let step = row.stepTaskID, !step.isEmpty, !row.direct, !row.isSettled,
-              [.starting, .running, .retrying, .checking, .working].contains(display.kind) else { return nil }
-        return step
-    }
-
-    /// The step this picture shows, as the short view and its window take it.
-    var subject: PreviewSubject { PreviewSubject(taskID: preview.taskID, step: preview.worker, label: label) }
-
-    var body: some View {
-        Button { open = true } label: {
-            // The kit's round live picture (APP-900): 27 points, an amber outline and a small amber dot
-            TaskVideoView(preview: preview, compact: true, active: model.expanded && !model.isYielded)
-                .frame(width: Metric.previewCircle, height: Metric.previewCircle)
-                .background(.black)
-                .clipShape(Circle())
-                .overlay(Circle().strokeBorder(Lamp.amber, lineWidth: 1.5))
-                .overlay(alignment: .bottomTrailing) {
-                    Circle().fill(Lamp.amber).frame(width: 6, height: 6).overlay(Circle().stroke(.black, lineWidth: 1.5))
-                }
-        }
-        .buttonStyle(.plain)
-        .help(label)
-        .accessibilityLabel("Live preview of " + label)
-        .accessibilityHint("Shows it larger")
-        .popover(isPresented: $open, arrowEdge: .bottom) {
-            TaskShortView(model: model, subject: subject) { open = false }
-                .background(TaskPreviewWindow(model: model, hidesFromCapture: true))
-        }
-        .onChange(of: model.previewDismissalRevision) { _, _ in open = false }
-        .onChange(of: model.expanded) { _, expanded in if !expanded { open = false } }
-        // APP-891: while this row's picture is on screen in the open chat, the active-task strip leaves its task out
-        .background(OnScreenReader { visible in onScreen = visible })
-        .onChange(of: onScreen && model.expanded && !model.isYielded, initial: true) { _, shown in
-            model.rowPreview(id, task: task, onScreen: shown)
-        }
-        .onDisappear { model.rowPreview(id, task: task, onScreen: false) }
     }
 }

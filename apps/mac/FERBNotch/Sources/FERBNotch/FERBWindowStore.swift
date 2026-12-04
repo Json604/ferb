@@ -77,6 +77,12 @@ final class FERBWindowStore: ObservableObject {
 
     @Published var tasks: [TaskHistoryRow] = []
     @Published var moreTasks = false
+    /// History's search (the redesign's re.window.history): the words in its box, kept while a request found by it is
+    /// open; and every request FERB has, read once for a search (nil until then), kept current by each fresh read of
+    /// the list (`loadTasks`). WindowPlacesStore.swift reads it.
+    @Published var historySearch = ""
+    @Published var everything: [TaskHistoryRow]?
+    @Published var readingEverything = false
     @Published var schedules: [ScheduleRow] = []
     @Published var reminders: [ReminderRow] = []
     @Published var notices: [NoticeRow] = []
@@ -173,6 +179,7 @@ final class FERBWindowStore: ObservableObject {
         let rows = (reply["tasks"] as? [[String: Any]] ?? []).compactMap(TaskHistoryRow.init)
         tasks = more ? tasks + rows : rows
         moreTasks = reply["more"] as? Bool ?? false
+        if !more, let kept = everything { everything = Self.freshened(kept, by: rows, more: moreTasks) }
     }
 
     func loadStopState() async {

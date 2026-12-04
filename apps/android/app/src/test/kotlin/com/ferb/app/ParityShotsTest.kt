@@ -220,7 +220,7 @@ class ParityShotsTest {
         shoot("task-short-view.png")
     }
 
-    // decision: PHN-726
+    // decision: PHN-726, APP-1180
     @Test
     fun a_card_of_parts_running_and_ended() {
         val rows = listOf(
@@ -300,8 +300,7 @@ class ParityShotsTest {
                 PlanPart(MarkKind.WAITING, "Draft the email", "Waiting for Review source materials",
                     sub = listOf(PlanPart(MarkKind.RUNNING, "Find the contact", "Searching the address book"))),
                 PlanPart(MarkKind.WAITING, "Send it to the team", "Waiting for Draft the email"),
-            ), status = "0 of 3 done · 1 running · 2 waiting", watch = listOf("t-1.s1", null, null),
-                subWatch = listOf(emptyList(), listOf("t-1.s2a"), emptyList())),
+            ), status = "0 of 3 done · 1 running · 2 waiting"),
             ChatRow.Task("ask", "t-2", "Book the dentist", 1, 2, listOf(
                 PlanPart(MarkKind.DONE, "Find a free slot", rich = listOf(com.ferb.design.components.RichBlock.Paragraph(listOf(com.ferb.design.components.RichRun("Tuesday at 10 is free."))))),
                 PlanPart(MarkKind.ASKING, "Book it", "Needs you", tone = com.ferb.design.components.PartTone.AMBER),
@@ -345,9 +344,11 @@ class ParityShotsTest {
     }
 
     /** A part that waits on steps no part answers: each step a compact line under the part's label, the working one
-     *  bold with its own picture, its label kept whole before its words are cut (FERB.app's feeder lines, APP-895). */
+     *  bold, its label kept whole before its words are cut (FERB.app's feeder lines, APP-895); no live picture on a
+     *  part or a step (APP-1180). */
     // decision: PHN-737
     // decision: PHN-851
+    // decision: APP-1180
     @Test
     fun a_waiting_part_shows_its_steps_as_compact_lines_under_it() {
         val card = ChatRow.Task("nested", "t-1", "Microsoft outreach email", 0, 3, listOf(
@@ -357,8 +358,7 @@ class ParityShotsTest {
                 PlanPart(MarkKind.RUNNING, "Look up everyone on the outreach list", "Searching the address book for each name"),
                 PlanPart(MarkKind.WAITING, "Check the team's calendar"))),
             PlanPart(MarkKind.WAITING, "Send it to the team", "Waiting for Draft the email"),
-        ), status = "0 of 3 done · 2 running · 2 waiting", watch = listOf("t-1.s1", null, null),
-            subWatch = listOf(emptyList(), listOf(null, "t-1.s2a", null), emptyList()))
+        ), status = "0 of 3 done · 2 running · 2 waiting")
         compose.setContent { Frame(base.copy(rows = listOf(ChatRow.Owner("m", "Write the Microsoft outreach email", emptyList(), null), card))) }
         shoot("card-nested-steps.png")
     }

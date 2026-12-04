@@ -520,27 +520,24 @@ internal fun NoteToast(text: String, kind: com.ferb.app.model.NoteKind, onDismis
 
 /**
  * The work row above the message box (kb PHN-725; FERB.app ChatBody.swift WorkRowView): "1 active task · 0:42", the
- * round live pictures of the first two tasks, "+N" and "View tasks". A picture opens the task's short view; "+N" and
- * "View tasks" the Tasks tab. Its pictures are asked for only while it is on screen (the view model adds the rest of
- * the rules: unlocked, in front, not on the shared relay).
+ * round live pictures of the first two tasks, "+N" and "View tasks": every running task has its circle here, its slip in
+ * the chat none (APP-1180). A picture opens the task's short view; "+N" and "View tasks" the Tasks tab. Its pictures are
+ * asked for only while it is on screen (the view model adds the rest of the rules: unlocked, in front, not on the shared
+ * relay).
  */
 @Composable
 private fun WorkRowFor(vm: FerbViewModel, r: com.ferb.app.model.RunningUi) {
     val pictures by vm.thumbnails.pictures.collectAsState()
-    // a task whose card rows show their own pictures has no circle here (APP-891: a picture shows once)
-    val taken by vm.tasksWithRowPictures.collectAsState()
-    val shown = remember(r.tasks, taken) { r.tasks.filter { t -> t.taskId == null || t.taskId !in taken } }
-    val ids = remember(shown) { shown.mapNotNull { it.taskId }.take(2) }
+    val ids = remember(r.tasks) { r.tasks.mapNotNull { it.taskId }.take(2) }
     DisposableEffect(ids) {
         vm.workRowShown(ids)
         onDispose { vm.workRowShown(emptyList()) }
     }
-    // the row sits above the composer while running work is out of sight (the redesign's phonechat.workrow): a task whose
-    // slip is on screen is in sight there
-    if (shown.isEmpty()) return
+    // the row sits above the composer while anything runs, its slip in sight or not: the slips carry no live picture
+    if (r.tasks.isEmpty()) return
     ActiveWorkRow(
         r.words, r.running,
-        shown.map { t -> WorkTask(t.entry, t.title, t.line, t.waiting, t.paused, t.taskId?.let { pictures[it] }) },
+        r.tasks.map { t -> WorkTask(t.entry, t.title, t.line, t.waiting, t.paused, t.taskId?.let { pictures[it] }) },
         onPicture = { w -> vm.showTask(r.tasks.firstOrNull { it.entry == w.key }?.taskId) },
         onMore = { vm.choose(PhoneTab.TASKS) },
         onViewTasks = { vm.choose(PhoneTab.TASKS) },
@@ -711,11 +708,11 @@ private fun ChatOf(vm: FerbViewModel, ui: UiState, temporary: com.ferb.app.Tempo
                 // the rows come down under the strip's fade, which stays where it is
                 Modifier.fillMaxSize().holdPull(pull).skyStripFade().holdPullContent(pull).testTag("chat-list"),
                 state = list,
-                // with the way to today always there, the end keeps room for it (kb PHN-698); the conversation is anchored
-                // to its newest row, and keeps the sun's strip under the tab bar clear (the redesign's chat page: 40 above
-                // its first row, the rows fading into it)
+                // with the way to today always there, the end keeps room for it (kb PHN-698); a short chat starts at the
+                // top as before the redesign (the owner, 2026-12-04: "why not just normal like before", PHN-866), and
+                // keeps the sun's strip under the tab bar clear (40 above its first row, the rows fading into it)
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 40.dp + 16.dp, bottom = (if (earlier) 64.dp else 12.dp) + room),
-                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 // a row that arrives fades in where it lands, the others glide (kb PHN-624); a row that was there already
                 // is drawn at once, whatever the list does (kb PHN-670)
@@ -838,37 +835,16 @@ private fun ChatRowView(vm: FerbViewModel, today: Long, olderLoading: Boolean, r
 }
 
 /**
- * A card of parts (FERB.app's TurnCardView): each part's answer, its own live picture while its step works (kb PHN-726,
- * asked for while the card is on screen), Watch live and Stop. A picture that arrives changes only this card.
+ * A card of parts (FERB.app's TurnCardView): each part's answer, no live picture (every running task's is in the work
+ * row, APP-1180) and no buttons (kb PHN-737): a running part opens its task's short view (Watch live and Stop are
+ * there), and View tasks is under the chat.
  */
 @Composable
 private fun TaskRow(vm: FerbViewModel, row: ChatRow.Task) {
-    val keys = remember(row.taskId, row.watch) {
-        row.watch.map { step -> if (step != null && row.taskId != null) com.ferb.app.model.Thumbnails.key(row.taskId, step) else null }
-    }
-    // a nested step's own picture (FERB.app's feeder lines)
-    val subKeys = remember(row.taskId, row.subWatch) {
-        row.subWatch.map { steps -> steps.map { step -> if (step != null && row.taskId != null) com.ferb.app.model.Thumbnails.key(row.taskId, step) else null } }
-    }
-    val wanted = remember(keys, subKeys) { (keys + subKeys.flatten()).filterNotNull().distinct() }
-    DisposableEffect(row.key, wanted) {
-        vm.rowPictures(row.key, wanted)
-        onDispose { vm.rowPictures(row.key, emptyList()) }
-    }
-    // only this card's pictures are read: another task's picture arriving never recomposes it
-    val all = vm.thumbnails.pictures.collectAsState()
-    val pictures by remember(keys) { androidx.compose.runtime.derivedStateOf { keys.map { k -> k?.let { all.value[it] } } } }
-    val subPictures by remember(subKeys) { androidx.compose.runtime.derivedStateOf { subKeys.map { ks -> ks.map { k -> k?.let { all.value[it] } } } } }
-    // FERB.app's card (kb PHN-737): no buttons in it; a part's picture opens its short view, a running part with no
-    // picture its task's (Watch live and Stop are there), and View tasks is under the chat
     com.ferb.design.components.PartsCard(
         row.headline, stringResource(R.string.progress, row.done, row.total), row.parts,
         tint = row.tint, status = row.status, footer = row.footer, footerLines = row.footerLines,
-        watching = keys.map { it != null }, pictures = pictures,
-        onPicture = { i -> vm.showTask(row.taskId, row.watch.getOrNull(i)) },
         onPart = { vm.showTask(row.taskId) },
-        subWatching = subKeys.map { ks -> ks.map { it != null } }, subPictures = subPictures,
-        onSubPicture = { i, j -> vm.showTask(row.taskId, row.subWatch.getOrNull(i)?.getOrNull(j)) },
         more = stringResource(R.string.show_more), less = stringResource(R.string.show_less),
     )
 }
