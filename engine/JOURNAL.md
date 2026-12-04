@@ -20445,3 +20445,44 @@ starting a task has no card (the planner's own exposures stay on the turn). `kep
 save may have widened to a whole clause of his message. `used` reads every stored result that has such a card on
 each `memory.list {said: true}` (one scan of `task_result_cards` per opening of the Memory page; grows with the
 results kept; not measured). A result from before this build has no card, so its memories show no `used`.
+
+## 2026-12-04 · 372 · Carry on by a button, the stop's facts on ping, a running row's line, a card's part, a schedule's fix (APP-1192; ORCH-815..819)
+
+Third engine piece for APP-1192 (agent e1). No model call is added (one is removed: a carry-on's turn calls no
+planner), nothing a model receives changes, no new method, table or migration.
+
+- **Carry on (ORCH-815).** `chat.send` takes `carry_on: <task id>` (`flow/chat.rs`): refused before the ack when the
+  request is running or restarting, FERB keeps no task for it in that chat, it did not end `cancelled` or
+  `done_with_gaps`, or the message is a temporary chat's (`flow/carry_on.rs can_carry_on`). Accepted, the request id
+  is kept in `Live.carry_on` until the turn decides; `turn.rs choose` asks `carried_on` first: for a turn whose one
+  message is the carry-on it journals `chat.carry_on` and returns code's own choice (`control: continue`, no new goal,
+  no task), so `control` → `resume_ended` runs as for the planner's continue: the saved goal and plan reopened under
+  the same task id. A carry-on merged with another message, or one that answered FERB's own question, is read by the
+  planner as words. `tasks.list {task_id}` adds `can_carry_on: true`.
+- **The stop's facts (ORCH-816).** ferbd's `ping` (now composed in `compose/rpc.rs`, the same four members first) adds
+  `stopped_at` and `stopped_tasks` while the stop is on: the newest `stop.engaged` journal row's time and the root
+  tasks cancelled with "FERB was stopped" since the last `stop.lifted` (`stop_facts`). Nothing new is written.
+- **A running row (ORCH-817).** `chat.status` `running[]` adds `line` (`runs.last_step`'s line, redacted) and `steps`
+  (the checklist's count); a running `tasks.list` row adds `line`.
+- **A card's part (ORCH-818).** `card_facts`: a link or payment card gets `part` when every recorded visit on its
+  site was made by one part's steps; a file card when exactly one part's step reported the path among its artifacts.
+- **A schedule's fix (ORCH-819).** `schedules.list` rows add `fix`: the `fix` of the latest finished run's stored
+  outcome when that run failed.
+
+**New words** (refusals of `chat.send {carry_on}`, the RPC's error; in the ledger for the owner): "carry_on must be a
+request's id", "A temporary chat can't carry a request on.", "That request is still running.", "FERB has nothing kept
+to carry that request on from.", "That request wasn't stopped part-way, so there is nothing to carry on."
+
+**Named differences in the replays (ENG-17).** The running row's new members reach seven recorded `chat.status`
+replies: `line` "asking you" in `confirm_yes`, `confirm_no`, `confirm_stop_pending`, and `steps` {0, 2} in
+`worker_question_answered` (the two-step checklist APP-1159 already names); and three of the later recordings:
+`line` in `correct_pending_check` and `route_question`, `steps` in `ask_step`. Rows of `FIXES` in both replays.
+
+**Tests.** `ferb-supervisor tests/carry_on.rs`: the recorded `stop_by_task_stop` scenario with a test's own
+`chat.send {carry_on}` after it (one planner call in all, the worker called again, the same task no longer
+cancelled, `chat.carry_on` journaled); `can_carry_on` and the refusals; `stop_facts` on invented rows.
+**Unverified.** Nothing live. `ping`'s own reply is compiled only (its reader is tested). ORCH-817, ORCH-818 and
+ORCH-819 have no focused test (T-1376): the running row is checked only by the four recorded replies above, a
+card's `part` and a schedule's `fix` only compile. A carry-on of a request that ended `done_with_gaps` is the same
+path but was not driven. The questions waiting at a stop are not counted. Carrying on is offered by status alone: a
+request stopped days ago whose pages have changed is carried on as it was planned.

@@ -36,6 +36,7 @@ pub mod attention;
 pub mod browse;
 pub mod card;
 pub mod card_facts;
+pub mod carry_on;
 pub mod chat;
 // stage 2: the chat as entries, projected from the frames and events (entries) and kept (chat_log)
 pub mod chat_log;
@@ -1232,6 +1233,8 @@ pub struct Live {
     pub live_lines: BTreeSet<String>,
     /// ORCH-809: tree id -> the sites its calls have reached so far, in order (trail.rs); gone when the tree ends.
     pub sites_reached: HashMap<String, Vec<String>>,
+    /// ORCH-815: request id -> the task its message carries on, from its `chat.send` until its turn decides.
+    pub carry_on: HashMap<String, String>,
     /// supervisor.py `_sleeping` (ORCH-598): tree id -> its worker's sleep or wait while it lasts (steps.rs).
     pub sleeping: HashMap<String, Map<String, Value>>,
     /// supervisor.py:1177 `_pauses`: tree id -> its pause, until resumed (owner_wait.rs).
