@@ -2411,6 +2411,43 @@ public final class AppModel {
         }
     }
 
+    // MARK: What his messages' files are on the Mac (APP-1189)
+
+    /// What each of his messages' files is on the Mac, by its path: asked once per path while the app runs.
+    public private(set) var given: [String: GivenThing] = [:]
+    /// A small picture of each of his messages' pictures, by path, newest kept (never on the public relays: the Mac
+    /// refuses it there).
+    public private(set) var givenPictures: [String: Data] = [:]
+    @ObservationIgnored private var givenAsked = Set<String>()
+    @ObservationIgnored private var givenPictureOrder: [String] = []
+    /// The most paths one ask takes (the Mac's `phone.things` takes 24), and the small pictures kept at once.
+    public static let givenMost = 24
+    public static let givenPicturesKept = 40
+
+    /// Asks the Mac what these files are (when a message with them is drawn): each path once; one not answered (locked,
+    /// offline) is asked again the next time it is drawn. Never asks for the fingerprint: the tiles show their names
+    /// till the phone is unlocked.
+    @discardableResult
+    public func askGiven(_ paths: [String]) -> Task<Void, Never>? {
+        let new = Array(paths.filter { $0.hasPrefix("/") && givenAsked.insert($0).inserted }.prefix(Self.givenMost))
+        guard !new.isEmpty else { return nil }
+        return Task { @MainActor [self] in
+            switch await api.givenThings(paths: new) {
+            case .ok(let things):
+                for t in things { given[t.path] = t }
+                for t in things where t.kind == "picture" {
+                    guard case .ok(let jpeg) = await api.givenPicture(path: t.path) else { continue }
+                    givenPictures[t.path] = jpeg
+                    givenPictureOrder.removeAll { $0 == t.path }
+                    givenPictureOrder.append(t.path)
+                    while givenPictureOrder.count > Self.givenPicturesKept { givenPictures[givenPictureOrder.removeFirst()] = nil }
+                }
+            case .failed:
+                givenAsked.subtract(new)
+            }
+        }
+    }
+
     /// The Mac's recent files: made by FERB, fetched or sent by this phone (T-1211).
     @discardableResult
     public func loadRecent() -> Task<Void, Never> {

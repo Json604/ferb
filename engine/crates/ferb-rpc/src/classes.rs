@@ -465,6 +465,8 @@ pub const PHONE_METHODS: &[PhoneMethod] = &[
     .locked(Locked::Allowed),
     private("phone.recent", "the files FERB made and this phone fetched or sent (PHN-113); key places are left out"),
     private("phone.search", "file names under a folder the phone may browse (PHN-113); never contents, key places left out"),
+    private("phone.things", "what a message's files are (APP-1189): name, kind, size, pages; key places say only closed"),
+    private("phone.thing_picture", "a small picture of a message's picture (APP-1189); never on the public relays"),
     // ---- FERB.app's Settings → Phone: the link's state is the Mac owner's side (PHN-106), except what PHN-419 gives a
     //      second phone
     private(

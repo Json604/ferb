@@ -13,10 +13,10 @@ use crate::error::{FerbError, guard, guard_or};
 use crate::link::{Link, LinkInner};
 use crate::records::{
     Attachment, CameraFrame, Cancelled, Conv, ConversationInfo, DeviceReport, Fetched, Folder,
-    FoundFiles, GroupStarted, Insomnia, InsomniaEnded, InsomniaStarted, LinkState, LocationFix,
-    MacInfo, MacLocked, MemoryReview, OlderState, OutboxItem, PhoneStatus, PreviewFrame,
-    RecentFiles, ReplyQuote, ScreenUse, ScreenUseEnd, SettingValue, TaskPage, TemporaryChat,
-    TranscriptView, Tree, Uploaded,
+    FoundFiles, GivenThing, GroupStarted, Insomnia, InsomniaEnded, InsomniaStarted, LinkState,
+    LocationFix, MacInfo, MacLocked, MemoryReview, OlderState, OutboxItem, PhoneStatus,
+    PreviewFrame, RecentFiles, ReplyQuote, ScreenUse, ScreenUseEnd, SettingValue, TaskPage,
+    TemporaryChat, TranscriptView, Tree, Uploaded,
 };
 
 fn signer_of(s: Arc<dyn Signer>) -> Arc<dyn ferb_mobile::Signer> {
@@ -933,6 +933,25 @@ impl Mobile {
     /// (needs the unlock). Network.
     pub fn recent_files(&self, limit: u32) -> Result<RecentFiles, FerbError> {
         guard(|| Ok(self.core()?.recent_files(limit)?.conv()))
+    }
+
+    /// What a message's files are on the Mac: name, kind, size, a PDF's pages; a key place only `closed` (APP-1189;
+    /// needs the unlock; at most 24 paths). Network.
+    pub fn given_things(&self, paths: Vec<String>) -> Result<Vec<GivenThing>, FerbError> {
+        guard(|| {
+            Ok(self
+                .core()?
+                .given_things(&paths)?
+                .into_iter()
+                .map(Conv::conv)
+                .collect())
+        })
+    }
+
+    /// A small picture (JPEG bytes) of one of a message's pictures on the Mac (APP-1189; needs the unlock). Refused
+    /// on the public relays: the tile shows its shape there. Network.
+    pub fn given_picture(&self, path: String) -> Result<Vec<u8>, FerbError> {
+        guard(|| Ok(self.core()?.given_picture(&path)?))
     }
 
     /// Finds files and folders whose names hold `query` under `path` on the Mac (`~` when none); never by contents;

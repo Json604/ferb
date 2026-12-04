@@ -58,7 +58,8 @@ public struct CardLine: Equatable, Sendable {
 
 /// One row of the chat, top to bottom. `key` is stable across reads (an entry id and a part).
 public enum ChatRow: Equatable, Identifiable {
-    /// The owner's words (from this phone, the Mac or another device: drawn alike, as the Mac does, APP-916).
+    /// The owner's words (from this phone, the Mac or another device: drawn alike, as the Mac does, APP-916). `files`:
+    /// their whole paths on the Mac, what the Mac is asked about them (APP-1189); drawn by their names.
     case owner(key: String, text: String, files: [String], note: String?)
     /// FERB's words in a black bubble.
     case ferb(key: String, text: String)
@@ -379,7 +380,7 @@ public enum ChatModel {
     private static func turn(_ t: TurnItem, _ live: LiveView?, merged: String?, questionBelow: Bool, _ out: inout [ChatRow]) {
         let e = t.entry
         if t.from == "owner", let words = t.words {
-            out.append(.owner(key: e, text: words.text, files: words.files.map(fileName), note: words.hiddenNotice))
+            out.append(.owner(key: e, text: words.text, files: words.files, note: words.hiddenNotice))
         } else if let goal = t.goal {
             out.append(.line(key: "\(e):goal", text: goal.isEmpty ? "A task from earlier" : goal, quotes: []))
         }

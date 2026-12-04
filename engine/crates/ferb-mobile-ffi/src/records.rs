@@ -1609,6 +1609,20 @@ mirror! {
 }
 
 mirror! {
+    /// What one of a message's files is on the Mac (APP-1189): `kind` "picture", "video", "folder" or "document" ("" when
+    /// `closed`, a key place, or `gone`); a PDF's `pages`.
+    GivenThing from ferb_mobile::GivenThing {
+        path: String,
+        name: String,
+        kind: String,
+        size: u64,
+        pages: Option<u32>,
+        closed: bool,
+        gone: bool,
+    }
+}
+
+mirror! {
     /// The Mac's recent files for this phone; `skipped`: key places and files gone, left out.
     RecentFiles from ferb_mobile::RecentFiles {
         files: Vec<FoundFile>,

@@ -6,6 +6,7 @@
 // and callbacks are parameters (Android's names, kb PHN-509) whose defaults draw the lab's sample.
 
 import SwiftUI
+import UIKit
 
 // MARK: The conversation (MobileScreens.swift ChatPage, Conversation.swift)
 
@@ -29,6 +30,88 @@ public struct OwnerBubble: View {
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, 60)
+    }
+}
+
+/// One thing riding with a message he sent (APP-1189): its name and second line, and what it is; a picture's own small
+/// picture from the Mac, else its soft shape.
+public struct SentThing: Equatable {
+    public let name: String
+    public let detail: String
+    public let picture: Bool
+    public let video: Bool
+    public let image: Data?
+    public init(name: String, detail: String, picture: Bool = false, video: Bool = false, image: Data? = nil) {
+        self.name = name
+        self.detail = detail
+        self.picture = picture
+        self.video = video
+        self.image = image
+    }
+}
+
+/// His message with what he gave (the redesign's PhoneThingBubble, APP-1189): one white bubble 256 wide, his pictures
+/// and videos a block (one alone 240 × 160, else squares two across), every other thing a grey tile the bubble's
+/// width, then his words. Android: ChatList.kt `SentThingsBubble`.
+public struct SentThingsBubble: View {
+    let text: String
+    let things: [SentThing]
+    var quote: QuoteShown? = nil
+    public init(_ text: String, things: [SentThing], quote: QuoteShown? = nil) {
+        self.text = text
+        self.things = things
+        self.quote = quote
+    }
+
+    public var body: some View {
+        let shape = UnevenRoundedRectangle(topLeadingRadius: PhoneRadius.inner, bottomLeadingRadius: PhoneRadius.inner,
+                                           bottomTrailingRadius: PhoneRadius.tail, topTrailingRadius: PhoneRadius.inner, style: .continuous)
+        let pictures = things.filter { $0.picture || $0.video }
+        let others = things.filter { !$0.picture && !$0.video }
+        VStack(alignment: .trailing, spacing: 4) {
+            if let quote { SentQuote(quote) }
+            VStack(alignment: .leading, spacing: 8) {
+                if !pictures.isEmpty {
+                    let alone = pictures.count == 1
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(alone ? 240 : 117), spacing: 6), count: alone ? 1 : 2),
+                              alignment: .leading, spacing: 6) {
+                        ForEach(Array(pictures.enumerated()), id: \.offset) { _, p in
+                            SentPicture(thing: p).frame(width: alone ? 240 : 117, height: alone ? 160 : 117)
+                                .clipShape(PhoneRadius.shape(PhoneRadius.chip))
+                        }
+                    }
+                }
+                ForEach(Array(others.enumerated()), id: \.offset) { _, o in AttachmentChip(o.name, detail: o.detail, owner: true) }
+                if !text.isEmpty {
+                    Text(text).phone(.body, .black).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 6).padding(.bottom, 3)
+                }
+            }
+            .padding(8)
+            .frame(width: 256, alignment: .leading)
+            .background(Ink.white, in: shape)
+            .modifier(Quotable(shape: shape))
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
+/// A picture or a video in his message: its own small picture, else a soft shape; a video has its play mark.
+private struct SentPicture: View {
+    let thing: SentThing
+    var body: some View {
+        ZStack {
+            PhoneTone.paperFill
+            if let data = thing.image, let image = UIImage(data: data) {
+                Image(uiImage: image).resizable().scaledToFill()
+            }
+            if thing.video {
+                Image(systemName: "play.fill").font(.system(size: 14)).foregroundStyle(.white)
+                    .frame(width: 34, height: 34).background(.black.opacity(0.45), in: Circle())
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(thing.name)
     }
 }
 

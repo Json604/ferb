@@ -352,6 +352,36 @@ class LabCompareShotsTest {
         shoot("sheet-stop-everything-noon")
     }
 
+    // ---- re.given on the phone: what he gives FERB, as the things they are ----------------------------------------
+
+    /** A picture's bytes as the Mac sends them (a small PNG of one colour). */
+    private fun picture(argb: Int): ByteArray {
+        val b = android.graphics.Bitmap.createBitmap(48, 32, android.graphics.Bitmap.Config.ARGB_8888)
+        b.eraseColor(argb)
+        return java.io.ByteArrayOutputStream().also { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+
+    // decision: APP-1189, PHN-868
+    @Test
+    fun given_things_sent() {
+        val paths = listOf("/Users/o/Desktop/room one.jpg", "/Users/o/Desktop/room two.jpg", "/Users/o/Desktop/Site visit.pdf",
+            "/Users/o/Desktop/old notes.txt")
+        phone.things = mapOf(
+            paths[0] to com.ferb.mobile.GivenThing(paths[0], "room one.jpg", "picture", 812_000uL, null, false, false),
+            paths[1] to com.ferb.mobile.GivenThing(paths[1], "room two.jpg", "picture", 904_000uL, null, false, false),
+            paths[2] to com.ferb.mobile.GivenThing(paths[2], "Site visit.pdf", "document", 2_100_000uL, 12u, false, false),
+            paths[3] to com.ferb.mobile.GivenThing(paths[3], "old notes.txt", "", 0uL, null, false, true),
+        )
+        phone.pictures = mapOf(paths[0] to picture(0xFF8FA9C4.toInt()), paths[1] to picture(0xFFC9B48A.toInt()))
+        val rows = listOf(ChatRow.Owner("o1", "Everything from the site visit. Which room fits twelve?", paths.map { it.substringAfterLast('/') },
+            null, paths = paths))
+        compose.setContent { Frame(noon, base.copy(rows = rows)) }
+        // the row asks the Mac as it is drawn
+        compose.waitUntil(10_000) { vm.givenPictures.value.size == 2 }
+        shoot("given-things-sent-noon")
+        org.junit.Assert.assertEquals(listOf("things:4", "picture", "picture"), phone.calls.filter { it.startsWith("things") || it == "picture" })
+    }
+
     // ---- phonechat: the chat's parts ---------------------------------------------------------------------------
 
     // decision: APP-1161

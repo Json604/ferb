@@ -258,6 +258,18 @@ pub fn register(server: &Server, p: Parts) -> Phones {
             made_files: Some(made_files(p.db.clone())),
             hook: None,
             temporary_files: p.temporary_files.clone(),
+            // APP-1189: what a message's things look like on the phone (ImageIO and PDFKit, as fs.look draws them)
+            thing_picture: Some(Arc::new(|bytes: &[u8], edge: u32| {
+                crate::native::picture(bytes, edge)
+                    .ok()
+                    .map(|(jpeg, _)| jpeg)
+            })),
+            pdf_pages: Some(Arc::new(|bytes: &[u8]| {
+                crate::native::pdf_page(bytes, 1, 64)
+                    .ok()
+                    .and_then(|(_, facts)| facts.get("pages").and_then(serde_json::Value::as_u64))
+                    .map(|n| n as u32)
+            })),
         },
         FileLimits::default(),
     );

@@ -154,7 +154,17 @@ pub struct FileSeams {
     /// Where a temporary chat's attachments are moved at send (ferb-core `temporary::FILES_FOLDER` in the account's
     /// own temporary folder; ORCH-717): the supervisor deletes it when the chat ends and at every start.
     pub temporary_files: PathBuf,
+    /// APP-1189: a small picture of a picture's bytes, its longest edge at most this many pixels (ImageIO in the
+    /// daemon; `None`: no pictures offered, `phone.thing_picture` says so).
+    pub thing_picture: Option<Arc<ThingPicture>>,
+    /// APP-1189: a PDF's page count from its bytes (PDFKit in the daemon; `None`: not counted).
+    pub pdf_pages: Option<Arc<PdfPages>>,
 }
+
+/// A picture's bytes to a small JPEG, its longest edge at most the number given; `None` when they aren't a picture.
+pub type ThingPicture = dyn Fn(&[u8], u32) -> Option<Vec<u8>> + Send + Sync;
+/// A PDF's bytes to its page count; `None` when it can't be read (locked, not a PDF).
+pub type PdfPages = dyn Fn(&[u8]) -> Option<u32> + Send + Sync;
 
 impl FileSeams {
     /// The system's free space: `statvfs`'s blocks available to the owner times the fragment size.

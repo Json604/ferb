@@ -368,6 +368,67 @@ fun AttachmentChip(
     }
 }
 
+/** One thing riding with a message he sent (APP-1189): its name and second line, and what it is. */
+data class SentThing(
+    val name: String,
+    val detail: String,
+    val picture: Boolean = false,
+    val video: Boolean = false,
+    /** A picture's own small picture (from the Mac); null: its soft shape stands in. */
+    val image: androidx.compose.ui.graphics.ImageBitmap? = null,
+)
+
+/**
+ * His message with what he gave (the redesign's PhoneThingBubble, APP-1189): one white bubble, 256 wide, his
+ * pictures and videos a block (one alone 240 × 160, else squares two across), every other thing a grey tile the
+ * bubble's width, then his words.
+ */
+@Composable
+fun SentThingsBubble(text: String, things: List<SentThing>, modifier: Modifier = Modifier, bubble: Modifier = Modifier) {
+    val pictures = things.filter { it.picture || it.video }
+    val others = things.filter { !it.picture && !it.video }
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        Column(
+            bubble.width(256.dp).background(Ink.white, OwnerBubbleShape).padding(8.dp)
+                .semantics(mergeDescendants = true) { contentDescription = "You: $text" },
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (pictures.isNotEmpty()) {
+                val alone = pictures.size == 1
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (row in pictures.chunked(if (alone) 1 else 2)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (p in row) SentPicture(p, if (alone) 240.dp else 117.dp, if (alone) 160.dp else 117.dp)
+                        }
+                    }
+                }
+            }
+            for (o in others) AttachmentChip(o.name, o.detail, onPaper = true)
+            if (text.isNotEmpty()) {
+                PhoneText(text, com.ferb.design.PhoneInk.BODY, Ink.black, lineSpacing = 2f,
+                    modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 3.dp))
+            }
+        }
+    }
+}
+
+/** A picture or a video in his message: its own small picture, else a soft shape; a video has its play mark. */
+@Composable
+private fun SentPicture(thing: SentThing, width: androidx.compose.ui.unit.Dp, height: androidx.compose.ui.unit.Dp) {
+    val shape = RoundedCornerShape(com.ferb.design.PhoneRadius.chip)
+    Box(Modifier.size(width, height).clip(shape).background(com.ferb.design.PhoneTone.paperFill, shape)
+        .semantics { contentDescription = thing.name }, contentAlignment = Alignment.Center) {
+        thing.image?.let {
+            androidx.compose.foundation.Image(it, null, Modifier.size(width, height), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        }
+        if (thing.video) {
+            Box(Modifier.size(34.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape), contentAlignment = Alignment.Center) {
+                FerbIcon(FerbIcons.play, 14f, Ink.white)
+            }
+        }
+    }
+}
+
 /**
  * The things in the message box (the redesign's PhoneGivenTray): one row above his words that runs past the edge and
  * fades there, never widening the page.

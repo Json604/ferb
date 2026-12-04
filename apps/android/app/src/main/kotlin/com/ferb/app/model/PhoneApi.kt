@@ -29,6 +29,7 @@ import com.ferb.mobile.PhoneStatus
 import com.ferb.mobile.ScreenUse
 import com.ferb.mobile.ScreenUseEnd
 import com.ferb.mobile.PreviewSink
+import com.ferb.mobile.GivenThing
 import com.ferb.mobile.RecentFiles
 import com.ferb.mobile.SecretInput
 import com.ferb.mobile.SettingValue
@@ -160,6 +161,10 @@ interface PhoneApi {
     /** The Mac's recent files for this phone and a search of names (both need the Mac's unlock). */
     suspend fun recentFiles(limit: Int): Outcome<RecentFiles>
     suspend fun searchFiles(query: String, path: String?, after: String? = null): Outcome<FoundFiles>
+
+    /** What a message's files are on the Mac, and a small picture of one of its pictures (APP-1189; need the unlock). */
+    suspend fun givenThings(paths: List<String>): Outcome<List<GivenThing>>
+    suspend fun givenPicture(path: String): Outcome<ByteArray>
 
 
     /** The phone's own facts (T-1214, SENSE-420): sent when changed and on each new connection; memory only. */
@@ -322,6 +327,8 @@ class LibraryPhone(private val phone: FerbPhone) : PhoneApi {
         phone.call { it.fetchTaskFile(id, taskId, index.toULong(), saveTo, listener) }
     override suspend fun recentFiles(limit: Int) = phone.call { it.recentFiles(limit.toUInt()) }
     override suspend fun searchFiles(query: String, path: String?, after: String?) = phone.call { it.searchFiles(query, path, after) }
+    override suspend fun givenThings(paths: List<String>) = phone.call { it.givenThings(paths) }
+    override suspend fun givenPicture(path: String) = phone.call { it.givenPicture(path) }
     override suspend fun reportDevice(report: DeviceReport) = phone.call { it.reportDevice(report) }
     override suspend fun locationWanted() = phone.call { it.locationWanted() }
     override suspend fun answerLocation(requestId: String, fix: LocationFix?, whyNot: String?) = phone.call { it.answerLocation(requestId, fix, whyNot) }

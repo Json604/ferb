@@ -89,6 +89,9 @@ public protocol PhoneApi: AnyObject {
     func fetchTaskFile(id: String, taskId: String, index: UInt64, saveTo: String, listener: TransferListener) async -> Outcome<Fetched>
     /// The Mac's recent files for this phone and a search of names (both need the Mac's unlock).
     func recentFiles(limit: Int) async -> Outcome<RecentFiles>
+    /// What a message's files are on the Mac, and a small picture of one of its pictures (APP-1189; need the unlock).
+    func givenThings(paths: [String]) async -> Outcome<[GivenThing]>
+    func givenPicture(path: String) async -> Outcome<Data>
     func searchFiles(query: String, path: String?, after: String?) async -> Outcome<FoundFiles>
 
     /// The phone's own facts (T-1214, SENSE-420): sent when changed and on each new connection; memory only.
@@ -260,6 +263,8 @@ public final class LibraryPhone: PhoneApi {
         await phone.call { try $0.fetchTaskFile(id: id, taskId: taskId, index: index, saveTo: saveTo, listener: listener) }
     }
     public func recentFiles(limit: Int) async -> Outcome<RecentFiles> { await phone.call { try $0.recentFiles(limit: UInt32(limit)) } }
+    public func givenThings(paths: [String]) async -> Outcome<[GivenThing]> { await phone.call { try $0.givenThings(paths: paths) } }
+    public func givenPicture(path: String) async -> Outcome<Data> { await phone.call { try $0.givenPicture(path: path) } }
     public func searchFiles(query: String, path: String?, after: String?) async -> Outcome<FoundFiles> { await phone.call { try $0.searchFiles(query: query, path: path, after: after) } }
     public func reportDevice(_ report: DeviceReport) async -> Outcome<Bool> { await phone.call { try $0.reportDevice(report: report) } }
     public func locationWanted() async -> Outcome<String?> { await phone.call { try $0.locationWanted() } }

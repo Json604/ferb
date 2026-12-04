@@ -20280,3 +20280,37 @@ card, and the Tasks tab's earlier row is a one-line preview that opens the chat.
 and approved). **Unverified.** Not live: the installed build doesn't have it. A request from before the chat's entries
 (ENG-12's import) has no `message` entry bound to its task and keeps showing the goal. New wording: "Not finished" and
 "Couldn’t finish" for a part with no text (shown to the owner with the picture).
+
+## 2026-12-04 · 368 · The phones show what he gave as the things they are (APP-1189, PHN-868)
+
+APP-1189's first step: a message's files on both phones drawn as the redesign's PhoneThingBubble (one white bubble,
+256 wide: pictures and videos a block, one alone 240 × 160, else squares two across; every other file a grey tile;
+then his words), where they were a line of name per file under the bubble. The phone's chat entries carry only the
+files' paths, so the phone asks the Mac (PHN-868, an agent's ruling):
+
+- `phone.things {paths}` (ferb-daemon `phone/find.rs`, at most 24): each file's name, kind (`picture`, `video`,
+  `folder`, `document`, from its name), size and a PDF's pages (PDFKit through a new `FileSeams::pdf_pages`), judged
+  by `look` as `phone.recent` is: a key place, a hard-linked file or FERB's own data says only `closed`, a missing file
+  `gone`; a PDF's bytes are read through `open_for_phone`, the same open every fetch uses, at most 64 MB.
+- `phone.thing_picture {path}`: a picture's JPEG, its longest edge at most 480 px (ImageIO through
+  `FileSeams::thing_picture`, `native::picture`), only for a picture, never for a closed place. It is in ferb-link's
+  `role::PICTURES`, so the link refuses it on the public relays (ORCH-807's "no pic on shared relay"); the tile draws
+  its soft shape there.
+- Both private (the unlock), in `PHONE_OWN`, auth and classes (`fixtures/phone/classes.json` written again from
+  classes.rs: two private methods, 47 → 49). ferb-mobile `Device::given_things`, `given_picture`; the FFI's `GivenThing`.
+- Android (`FerbViewModel.askGiven`, `Main.kt SentMessage`, design `SentThingsBubble`) and iPhone (`AppModel.askGiven`,
+  `Tabs.swift sentThing`, FerbDesign `SentThingsBubble`): each path asked once per run as its message is drawn, again
+  after a failure (locked, offline); never a fingerprint prompt for it; the newest 40 small pictures kept in memory.
+  The iPhone's owner row now keeps the files' whole paths (drawn by their names).
+
+Words (shown to the owner with the pictures, approved): "No longer on your Mac" for a missing file (the Mac's
+"This file is no longer available." was cut on the iPhone), "Folder", "1 page" / "12 pages" before the size; "On your
+Mac" (an existing string) for a closed place. Cost: one `phone.things` call per message with files when first drawn
+per run, plus one picture call per picture (about 20 to 60 KB each), only over a direct path or his own relay.
+
+**Tests.** `phone_files.rs::a_message_s_things_are_their_kinds_sizes_and_pages_and_key_places_stay_closed`; ferb-rpc's
+classes table; the link's suite; Android `LabCompareShotsTest.given_things_sent` and the iPhone's
+`ChatPiecesTests.testHisMessageShowsWhatHeGaveAsTheThings` (pictures recorded after viewing). **Unverified.** Nothing
+live on a phone. No video length or frame (a video is its shape with the play mark), no folder count; a picture refused
+on the public relay is not asked again until the app starts again; ImageIO and PDFKit are reached only through stand-ins
+in the tests.

@@ -65,6 +65,7 @@ pub const SECRET_KINDS: &[&str] = &["owner_login_code", "owner_admin_password", 
 /// on the public relays (kb PHN-444). Structure only: what the method returns, never what it shows.
 pub const PICTURES: &[&str] = &[
     "insomnia.camera",
+    "phone.thing_picture",
     "questions.picture",
     "seen.image",
     "tasks.preview",

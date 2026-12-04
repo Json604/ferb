@@ -74,6 +74,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.selects.select
+import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -2250,6 +2251,42 @@ class FerbViewModel(
         }
     }
 
+    // ---- what his messages' files are on the Mac (APP-1189) ------------------------------------------------------
+
+    private val _given = MutableStateFlow<Map<String, com.ferb.mobile.GivenThing>>(emptyMap())
+    /** What each of his messages' files is on the Mac, by its path: asked once per path while the app runs. */
+    val given: StateFlow<Map<String, com.ferb.mobile.GivenThing>> = _given
+    private val _givenPictures = MutableStateFlow<Map<String, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap())
+    /** A small picture of each of his messages' pictures, by path (never on the public relays: the Mac refuses it). */
+    val givenPictures: StateFlow<Map<String, androidx.compose.ui.graphics.ImageBitmap>> = _givenPictures
+    private val givenAsked = mutableSetOf<String>()
+
+    /**
+     * Asks the Mac what these files are (when a message with them is drawn): each path once; one not answered (locked,
+     * offline) is asked again the next time it is drawn. Never asks for the fingerprint: the tiles show their names till
+     * the phone is unlocked.
+     */
+    fun askGiven(paths: List<String>) {
+        val new = paths.filter { it.startsWith("/") && givenAsked.add(it) }.take(GIVEN_MOST)
+        if (new.isEmpty()) return
+        viewModelScope.launch {
+            when (val r = withContext(io) { api.givenThings(new) }) {
+                is Outcome.Ok -> {
+                    _given.update { it + r.value.associateBy { t -> t.path } }
+                    for (t in r.value.filter { it.kind == "picture" }) {
+                        val bytes = (withContext(io) { api.givenPicture(t.path) } as? Outcome.Ok)?.value ?: continue
+                        val image = withContext(io) {
+                            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                        } ?: continue
+                        // the newest pictures are kept; a message scrolled far back asks again when shown
+                        _givenPictures.update { (it + (t.path to image)).entries.toList().takeLast(GIVEN_PICTURES_KEPT).associate { e -> e.key to e.value } }
+                    }
+                }
+                is Outcome.Failed -> givenAsked.removeAll(new.toSet())
+            }
+        }
+    }
+
     /** The Mac's recent files: made by FERB, fetched or sent by this phone (T-1211). */
     fun loadRecent() = busy("recent") {
         when (val r = unlocker.run { api.recentFiles(RECENT_FILES) }) {
@@ -2976,6 +3013,10 @@ class FerbViewModel(
 
         /** How many recent files the Files tab asks for. */
         const val RECENT_FILES = 20
+        /** The most paths one ask about a message's files takes (the Mac's `phone.things` takes 24). */
+        const val GIVEN_MOST = 24
+        /** His messages' small pictures kept in memory at once (about 0.5 MB each). */
+        const val GIVEN_PICTURES_KEPT = 40
 
         /** The exact fix's bound: the Mac waits 60 s for the answer; the owner's yes and the fix share that. */
         const val EXACT_WAIT_MS = 20_000L

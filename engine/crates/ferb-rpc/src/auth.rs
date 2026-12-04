@@ -214,6 +214,9 @@ pub const METHODS: &[Method] = &[
     m("phone.rename", &[Role::Cli], true),
     m("phone.search", &[], false),
     m("phone.session_end", &[], false),
+    // APP-1189: what a message's things are, and a small picture of one
+    m("phone.thing_picture", &[], false),
+    m("phone.things", &[], false),
     m("phone.tree", &[], false),
     m("phone.unlock", &[], false),
     // PHN-649: the unlock the phone's lock key signed in the opening prompt before the link was up
@@ -489,7 +492,13 @@ pub const PHONE_FILES: [&str; 7] = [
 /// device record (its time zone, city, battery; and the one precise fix the owner said Yes to), the Mac's recent files
 /// (what FERB made, what this phone fetched or sent) and a search of file names. No local role may call them; the
 /// phone gate admits them by their rows, and the phone area judges every path as `PHONE_FILES` does.
-pub const PHONE_OWN: [&str; 3] = ["phone.device_report", "phone.recent", "phone.search"];
+pub const PHONE_OWN: [&str; 5] = [
+    "phone.device_report",
+    "phone.recent",
+    "phone.search",
+    "phone.thing_picture",
+    "phone.things",
+];
 
 /// HAND-730, PHN-857: terminal sessions on the phone: the owner's own shells in real PTYs (a Mac tab's held by the tab,
 /// a phone's by FERB's service), listed and served by FERB's service. No local

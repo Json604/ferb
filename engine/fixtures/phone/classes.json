@@ -1,7 +1,7 @@
 {
   "counts": {
     "plain": 70,
-    "private": 47,
+    "private": 49,
     "sensitive": 56,
     "never": 31
   },
@@ -1115,6 +1115,24 @@
       "refused_params": [],
       "owner_to_confirm": false,
       "why": "the phone session's own call: the daemon's phone gate answers it and checks the proof it carries (PHN-124)"
+    },
+    "phone.thing_picture": {
+      "class": "private",
+      "locked": "refused",
+      "stream": false,
+      "on_mac_screen": false,
+      "refused_params": [],
+      "owner_to_confirm": false,
+      "why": "a small picture of a message's picture (APP-1189); never on the public relays"
+    },
+    "phone.things": {
+      "class": "private",
+      "locked": "refused",
+      "stream": false,
+      "on_mac_screen": false,
+      "refused_params": [],
+      "owner_to_confirm": false,
+      "why": "what a message's files are (APP-1189): name, kind, size, pages; key places say only closed"
     },
     "phone.tree": {
       "class": "private",

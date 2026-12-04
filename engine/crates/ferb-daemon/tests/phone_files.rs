@@ -175,6 +175,13 @@ async fn fx_made(
                 }
             })),
             temporary_files: temporary.clone(),
+            // a stand-in picture: the bytes' length and the edge asked for, so a test sees what was drawn
+            thing_picture: Some(Arc::new(|bytes: &[u8], edge: u32| {
+                Some(format!("picture of {} bytes at {edge}", bytes.len()).into_bytes())
+            })),
+            pdf_pages: Some(Arc::new(|bytes: &[u8]| {
+                bytes.starts_with(b"%PDF").then_some(3)
+            })),
         },
         limits,
     );
@@ -2060,4 +2067,90 @@ async fn a_listing_and_a_search_load_more_a_page_at_a_time() {
         .0,
         code::BAD_REQUEST
     );
+}
+
+/// What a message's things are on the phone (APP-1189): each file's name, kind, size and a PDF's pages; a key place or
+/// FERB's own data says only `closed` (nothing of it read), a file no longer there `gone`; and a picture's small
+/// picture, drawn only for a picture, never for a key place.
+// decision: APP-1189
+// decision: PHN-868
+// decision: PHN-482
+#[tokio::test]
+async fn a_message_s_things_are_their_kinds_sizes_and_pages_and_key_places_stay_closed() {
+    let f = plain_fx().await;
+    for (rel, body) in [
+        ("docs/photo.PNG", &b"PNG"[..]),
+        ("docs/report.pdf", &b"%PDF-1.7 three pages"[..]),
+        ("docs/clip.mov", &b"MOV"[..]),
+    ] {
+        std::fs::write(f.home.join(rel), body).unwrap();
+    }
+    let key = f.s(FILE_ENTRIES[0].trim_start_matches("~/"));
+    let mut c = f.open("s1").await;
+    let paths = [
+        f.s("docs/photo.PNG"),
+        f.s("docs/report.pdf"),
+        f.s("docs/clip.mov"),
+        f.s("docs"),
+        f.s("docs/gone.txt"),
+        key.clone(),
+        f.s(".ferb/ferb.db"),
+    ];
+    let got = c.ok("phone.things", json!({"paths": paths})).await;
+    let things = got["things"].as_array().unwrap();
+    assert_eq!(things.len(), 7, "{got}");
+    let kinds: Vec<&str> = things
+        .iter()
+        .map(|t| t["kind"].as_str().unwrap_or("-"))
+        .collect();
+    assert_eq!(
+        kinds,
+        ["picture", "document", "video", "folder", "-", "-", "-"]
+    );
+    assert_eq!(things[0]["size"], 3);
+    assert_eq!(things[1]["pages"], 3);
+    assert_eq!(things[4]["gone"], true);
+    assert_eq!(things[5]["closed"], true);
+    assert_eq!(things[6]["closed"], true);
+    for (t, p) in things.iter().zip(&paths) {
+        assert_eq!(
+            t["path"].as_str(),
+            Some(p.as_str()),
+            "found by the path it was asked by"
+        );
+    }
+    assert!(
+        things[5].get("size").is_none(),
+        "nothing said of a key place but its name"
+    );
+    let too_many: Vec<String> = (0..25).map(|n| f.s(&format!("docs/{n}"))).collect();
+    let refused = c
+        .call("phone.things", json!({"paths": too_many}), None)
+        .await;
+    assert!(refused.is_err());
+
+    let picture = c
+        .ok(
+            "phone.thing_picture",
+            json!({"path": f.s("docs/photo.PNG")}),
+        )
+        .await;
+
+    let jpeg = base64::engine::general_purpose::STANDARD
+        .decode(picture["jpeg"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(jpeg, b"picture of 3 bytes at 480");
+    let not_a_picture = c
+        .call(
+            "phone.thing_picture",
+            json!({"path": f.s("docs/plain.txt")}),
+            None,
+        )
+        .await;
+    assert_eq!(not_a_picture.map_err(|e| e.0), Err(code::NOT_A_FILE));
+    let closed = c
+        .call("phone.thing_picture", json!({"path": key}), None)
+        .await;
+    assert_eq!(closed.map_err(|e| e.0), Err(code::FILE_NOT_ALLOWED));
+    assert!(!audit_text(&f.w).contains(std::str::from_utf8(SECRET).unwrap()));
 }

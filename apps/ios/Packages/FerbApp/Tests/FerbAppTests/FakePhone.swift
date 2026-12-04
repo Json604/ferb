@@ -339,6 +339,16 @@ final class FakePhone: PhoneApi {
     }
     @ObservationIgnored var recent = RecentFiles(files: [], skipped: 0)
     func recentFiles(limit: Int) async -> Outcome<RecentFiles> { calls.append("recent"); return .ok(recent) }
+    @ObservationIgnored var things: [String: GivenThing] = [:]
+    @ObservationIgnored var pictures: [String: Data] = [:]
+    func givenThings(paths: [String]) async -> Outcome<[GivenThing]> {
+        calls.append("things:\(paths.count)")
+        return .ok(paths.compactMap { things[$0] })
+    }
+    func givenPicture(path: String) async -> Outcome<Data> {
+        calls.append("picture")
+        return pictures[path].map { .ok($0) } ?? .failed(.Refused(detail: "not a picture", linkCode: nil))
+    }
     var found: FoundFiles?
     func searchFiles(query: String, path: String?, after: String?) async -> Outcome<FoundFiles> {
         if let after {

@@ -696,17 +696,43 @@ struct ChatRowView: View {
             .bubbleReply(reply?.quote.map { q in BubbleReply(label: L.s("reply_action")) { model.reply(to: q) } }, lit: lit)
     }
 
+    /// One of his message's files as its tile shows it: its kind from the Mac (else from its name), its second line as
+    /// FERB.app's tile says it, a picture's own small picture.
+    private func sentThing(_ path: String) -> SentThing {
+        let name = ChatModel.fileName(path)
+        let t = model.given[path]
+        let ext = (name as NSString).pathExtension.lowercased()
+        let kind = t.flatMap { $0.kind.isEmpty ? nil : $0.kind }
+            ?? (["jpg", "jpeg", "png", "heic", "heif", "gif", "webp", "tif", "tiff", "bmp"].contains(ext) ? "picture"
+                : ["mov", "mp4", "m4v", "avi", "mkv", "webm"].contains(ext) ? "video" : "document")
+        let shown = t?.gone != true && t?.closed != true
+        return SentThing(name: name, detail: Self.givenDetail(t), picture: shown && kind == "picture",
+                         video: shown && kind == "video", image: model.givenPictures[path])
+    }
+
+    /// "12 pages · 2.1 MB", its size, "Folder", or that it is gone (Android's Main.kt `givenDetail`).
+    static func givenDetail(_ t: GivenThing?) -> String {
+        guard let t else { return "" }
+        if t.gone { return L.s("given_gone") }
+        if t.closed { return L.s("attach_on_mac") }
+        if t.kind == "folder" { return L.s("given_folder") }
+        let size = ByteCountFormatter.string(fromByteCount: Int64(t.size), countStyle: .file)
+        return [t.pages.map { L.plural("given_pages", Int($0)) }, size].compactMap { $0 }.joined(separator: " · ")
+    }
+
     @ViewBuilder private var content: some View {
         switch row {
         case .owner(_, let text, let files, let note):
             VStack(alignment: .trailing, spacing: 6) {
-                OwnerBubble(text, quote: reply?.quoting.map { quoteShown($0, model: model) })
-                // the files that went with it, a line each under his words (Android's Main.kt, the same)
-                ForEach(files, id: \.self) { f in
-                    HStack(spacing: 6) {
-                        FileIcon(name: f, width: 18)
-                        Text(f).font(.system(size: 13.5, weight: .medium)).foregroundStyle(ink.low).lineLimit(1)
-                    }
+                let quote = reply?.quoting.map { quoteShown($0, model: model) }
+                if files.isEmpty {
+                    OwnerBubble(text, quote: quote)
+                } else {
+                    // what he gave, as the things they are (APP-1189, the redesign's PhoneThingBubble): what each file
+                    // is comes from the Mac, asked as the row is drawn; till then each shows its name (Android's
+                    // Main.kt `SentMessage`, the same)
+                    SentThingsBubble(text, things: files.map { sentThing($0) }, quote: quote)
+                        .task(id: files) { model.askGiven(files) }
                 }
                 if let note { StatusChip(note) }
             }

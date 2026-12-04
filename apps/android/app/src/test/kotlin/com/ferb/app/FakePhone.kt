@@ -26,6 +26,7 @@ import com.ferb.mobile.OlderState
 import com.ferb.mobile.OutboxItem
 import com.ferb.mobile.PhoneStatus
 import com.ferb.mobile.PreviewSink
+import com.ferb.mobile.GivenThing
 import com.ferb.mobile.RecentFiles
 import com.ferb.mobile.SecretInput
 import com.ferb.mobile.SettingValue
@@ -291,6 +292,16 @@ class FakePhone : PhoneApi {
         return Outcome.Ok(Fetched("f", saveTo, bytes.size.toULong(), bytes.size.toULong()))
     }
     override suspend fun recentFiles(limit: Int): Outcome<RecentFiles> { calls += "recent:$limit"; return recent }
+    var things: Map<String, GivenThing> = emptyMap()
+    var pictures: Map<String, ByteArray> = emptyMap()
+    override suspend fun givenThings(paths: List<String>): Outcome<List<GivenThing>> {
+        calls += "things:${paths.size}"
+        return Outcome.Ok(paths.mapNotNull { things[it] })
+    }
+    override suspend fun givenPicture(path: String): Outcome<ByteArray> {
+        calls += "picture"
+        return pictures[path]?.let { Outcome.Ok(it) } ?: Outcome.Failed(FerbException.Refused("not a picture", null))
+    }
     override suspend fun searchFiles(query: String, path: String?, after: String?): Outcome<FoundFiles> {
         if (after != null) {
             calls += "search-more:$query:$after"

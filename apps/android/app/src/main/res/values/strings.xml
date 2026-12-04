@@ -181,6 +181,13 @@
     <string name="place_desktop">Desktop</string>
     <string name="place_documents">Documents</string>
     <string name="place_downloads">Downloads</string>
+    <!-- APP-1189: a thing in his sent message, its second line (FERB.app's words) -->
+    <string name="given_gone">No longer on your Mac</string>
+    <string name="given_folder">Folder</string>
+    <plurals name="given_pages">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
     <string name="files_places">Places</string>
     <string name="files_recent">Recent</string>
     <string name="recent_made">Made by FERB, %1$s</string>

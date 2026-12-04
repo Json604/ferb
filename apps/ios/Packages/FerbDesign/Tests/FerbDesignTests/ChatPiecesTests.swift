@@ -24,6 +24,36 @@ final class ChatPiecesTests: XCTestCase {
         Snapshot.assert(view, size: PhoneInsets.labSize, path: "components/chat-pieces-night.png")
     }
 
+    /// A picture's bytes as the Mac sends them (a small PNG of one colour).
+    private func picture(_ color: UIColor) -> Data {
+        UIGraphicsImageRenderer(size: CGSize(width: 48, height: 32)).image { c in
+            color.setFill()
+            c.fill(CGRect(x: 0, y: 0, width: 48, height: 32))
+        }.pngData()!
+    }
+
+    // decision: APP-1189
+    /// His message with what he gave, as the things they are (the redesign's PhoneThingBubble; Android's
+    /// LabCompareShotsTest `given_things_sent`, the same): two pictures as a block, a PDF's pages and size, a file gone.
+    func testHisMessageShowsWhatHeGaveAsTheThings() {
+        let things = [
+            SentThing(name: "room one.jpg", detail: "", picture: true, image: picture(UIColor(red: 0.56, green: 0.66, blue: 0.77, alpha: 1))),
+            SentThing(name: "room two.jpg", detail: "", picture: true, image: picture(UIColor(red: 0.79, green: 0.71, blue: 0.54, alpha: 1))),
+            SentThing(name: "Site visit.pdf", detail: "12 pages · 2.1 MB"),
+            SentThing(name: "old notes.txt", detail: "No longer on your Mac"),
+        ]
+        let view = PhoneScreen(moment: .lab(12.5), glide: false) {
+            VStack {
+                SentThingsBubble("Everything from the site visit. Which room fits twelve?", things: things)
+                Spacer()
+            }
+            .padding(.top, 120).padding(.horizontal, 16)
+        }
+        .frame(width: PhoneInsets.labSize.width, height: PhoneInsets.labSize.height)
+        .stillMotion()
+        Snapshot.assert(view, size: PhoneInsets.labSize, path: "components/given-things-sent-noon.png")
+    }
+
     // decision: PHN-626
     func testANewDaysHomeScreenOffersTheEarlierMessages() {
         let view = PhoneScreen(moment: .lab(22.5), glide: false) {

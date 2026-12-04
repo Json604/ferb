@@ -4695,3 +4695,11 @@ words = "make the earlier message scroll adn hold even more sensative so its eas
 words_source = "Owner 2026-12-04, after the 0.8 s hold (PHN-866) on the moto."
 rule = "For PHN-865, PHN-866. On both phones a short pull past today's top already brings the mark out and starts the hold, and a scroll or fling that reaches the top shows the mark for a moment as the list springs back, so the way to earlier messages is seen without looking for it. The hold stays 0.8 s."
 paths = ["apps/android/design/src/main/kotlin/com/ferb/design/components/HoldPull.kt", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/HoldPull.swift"]
+
+[PHN-868]
+title = "A phone asks the Mac what his message's files are: phone.things and phone.thing_picture"
+by = "agent"
+date = 2026-12-04
+status = "active"
+rule = "For APP-1189, ORCH-807. phone.things {paths} (at most 24) says each file's name, kind (picture, video, folder, document), size and a PDF's pages, judged as phone.recent is: a key place or FERB's own data only closed, a missing file gone. phone.thing_picture {path} is a JPEG at most 480 px of a picture, a picture class the link refuses on the public relays. Both private (the unlock). Each phone asks once per path per run."
+paths = ["engine/crates/ferb-daemon/src/phone/find.rs", "engine/crates/ferb-mobile/src/device.rs", "apps/android/app/src/main/kotlin/com/ferb/app/ui/Main.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Tabs.swift"]

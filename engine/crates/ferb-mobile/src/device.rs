@@ -178,6 +178,22 @@ pub struct RecentFiles {
     pub skipped: u64,
 }
 
+/// What one of a message's files is on the Mac (`phone.things`, APP-1189), found by the path it was asked by.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GivenThing {
+    pub path: String,
+    pub name: String,
+    /// "picture", "video", "folder" or "document"; "" when it is closed or gone.
+    pub kind: String,
+    pub size: u64,
+    /// A PDF's pages, when the Mac could count them.
+    pub pages: Option<u32>,
+    /// A key place or FERB's own data: nothing of it is said but its name.
+    pub closed: bool,
+    /// No longer on the Mac.
+    pub gone: bool,
+}
+
 /// A search of file names on the Mac (`phone.search`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FoundFiles {
@@ -325,6 +341,44 @@ impl Mobile {
             files: list(&v),
             skipped: v["skipped"].as_u64().unwrap_or(0),
         })
+    }
+
+    /// What a message's files are on the Mac: each one's name, kind, size and a PDF's pages, a key place only
+    /// `closed` (`phone.things`, APP-1189; needs the unlock; at most 24 paths). A listing: it crosses any path.
+    pub fn given_things(&self, paths: &[String]) -> MobileResult<Vec<GivenThing>> {
+        let t = self.shared.transport_online()?;
+        let v = Shared::call(&t, "phone.things", json!({"paths": paths}))?;
+        let text = |x: &Value, k: &str| x[k].as_str().unwrap_or_default().to_string();
+        Ok(v["things"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|x| GivenThing {
+                path: text(x, "path"),
+                name: text(x, "name"),
+                kind: text(x, "kind"),
+                size: x["size"].as_u64().unwrap_or(0),
+                pages: x["pages"].as_u64().map(|n| n as u32),
+                closed: x["closed"].as_bool().unwrap_or(false),
+                gone: x["gone"].as_bool().unwrap_or(false),
+            })
+            .collect())
+    }
+
+    /// A small picture (JPEG bytes) of one of a message's pictures on the Mac (`phone.thing_picture`, APP-1189;
+    /// needs the unlock). A picture: refused on the public relays, where the tile shows its shape instead.
+    pub fn given_picture(&self, path: &str) -> MobileResult<Vec<u8>> {
+        use base64::Engine as _;
+        let t = self.shared.transport_online()?;
+        let v = Shared::call(&t, "phone.thing_picture", json!({"path": path}))?;
+        base64::engine::general_purpose::STANDARD
+            .decode(v["jpeg"].as_str().unwrap_or_default())
+            .map_err(|_| {
+                crate::api::MobileError::new(
+                    crate::api::ErrorCode::Refused,
+                    "The Mac sent a picture the phone couldn’t read.",
+                )
+            })
     }
 
     /// Finds files and folders whose names hold `query` under `path` on the Mac (`~` when none), never by their

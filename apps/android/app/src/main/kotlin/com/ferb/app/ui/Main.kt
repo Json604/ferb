@@ -849,6 +849,48 @@ private fun TaskRow(vm: FerbViewModel, row: ChatRow.Task) {
     )
 }
 
+/**
+ * His message with what he gave, as the things they are (APP-1189, the redesign's PhoneThingBubble): what each file is
+ * comes from the Mac (`phone.things`), a picture's own small picture too where the path allows it; till then each shows
+ * its name.
+ */
+@Composable
+private fun SentMessage(vm: FerbViewModel, row: ChatRow.Owner, bubble: Modifier) {
+    val given by vm.given.collectAsState()
+    val pictures by vm.givenPictures.collectAsState()
+    LaunchedEffect(row.paths) { vm.askGiven(row.paths) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val things = row.files.mapIndexed { i, name ->
+        val path = row.paths.getOrNull(i)
+        val t = path?.let { given[it] }
+        val kind = t?.kind?.takeIf { it.isNotEmpty() } ?: when (com.ferb.design.components.FileKind.of(name)) {
+            com.ferb.design.components.FileKind.IMAGE -> "picture"
+            com.ferb.design.components.FileKind.VIDEO -> "video"
+            else -> "document"
+        }
+        com.ferb.design.components.SentThing(
+            name = name,
+            detail = givenDetail(context, t),
+            picture = kind == "picture" && t?.gone != true && t?.closed != true,
+            video = kind == "video" && t?.gone != true && t?.closed != true,
+            image = path?.let { pictures[it] },
+        )
+    }
+    com.ferb.design.components.SentThingsBubble(row.text, things, bubble = bubble)
+}
+
+/** A thing's second line, as FERB.app's tile says it: "12 pages · 2.1 MB", its size, "Folder", or that it is gone. */
+internal fun givenDetail(context: android.content.Context, t: com.ferb.mobile.GivenThing?): String = when {
+    t == null -> ""
+    t.gone -> context.getString(R.string.given_gone)
+    t.closed -> context.getString(R.string.attach_on_mac)
+    t.kind == "folder" -> context.getString(R.string.given_folder)
+    else -> listOfNotNull(
+        t.pages?.let { context.resources.getQuantityString(R.plurals.given_pages, it.toInt(), it.toInt()) },
+        android.text.format.Formatter.formatShortFileSize(context, t.size.toLong()),
+    ).joinToString(" · ")
+}
+
 @Composable
 internal fun ChatRowContent(vm: FerbViewModel, today: Long, olderLoading: Boolean, row: ChatRow, host: Host) {
     val ink = LocalSkyInk.current
@@ -856,11 +898,9 @@ internal fun ChatRowContent(vm: FerbViewModel, today: Long, olderLoading: Boolea
         is ChatRow.Owner -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             // what his message quotes, above it; a tap shows the quoted message (kb APP-1146)
             row.replyTo?.let { q -> SentQuoteFor(vm, q) }
-            OwnerBubble(row.text, bubble = Modifier.replyOn(vm, row.quote, com.ferb.design.components.OwnerBubbleShape, owner = true))
-            for (f in row.files) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                FileIcon(f, 18.dp)
-                PhoneText(f, 13.5f, FerbType.Medium, ink.low, maxLines = 1)
-            }
+            val bubble = Modifier.replyOn(vm, row.quote, com.ferb.design.components.OwnerBubbleShape, owner = true)
+            if (row.files.isEmpty()) OwnerBubble(row.text, bubble = bubble)
+            else SentMessage(vm, row, bubble)
             row.note?.let { PhoneText(it, 13.5f, FerbType.Medium, ink.low, Modifier.padding(horizontal = 6.dp)) }
         }
         is ChatRow.Ferb -> FerbBubble(row.text)

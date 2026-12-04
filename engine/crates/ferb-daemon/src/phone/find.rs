@@ -1,5 +1,5 @@
 //! Finding the Mac's files from a paired phone (kb T-1211): its recent files (`phone.recent`) and a search of file
-//! names (`phone.search`). Both are listings: names, sizes and times, never a file's content; both private (the unlock
+//! names (`phone.search`); and what a message's files are (`phone.things`, `phone.thing_picture`, APP-1189). Both are listings: names, sizes and times, never a file's content; both private (the unlock
 //! window, PHN-125), and both judged by the very lists every phone file call is (PHN-482): FERB's own data never
 //! shows, and a key place (FERB's never-read list, PHN-131's places, key files by name, a file with more than one name)
 //! is left out and counted, so a phone learns nothing of what lies inside one without its fingerprint, folder by
@@ -334,11 +334,155 @@ fn search(inner: &Inner, session: &Session, params: &Params) -> Result<Params, R
     Ok(out)
 }
 
+/// The most files one `phone.things` asks about (a message's things; FERB.app's composer takes no more at once).
+const THINGS_MOST: usize = 24;
+/// The longest edge of a thing's picture on the phone, in pixels: its largest tile (240 points) at twice the points.
+const THING_PICTURE_EDGE: u32 = 480;
+/// The largest file read for its picture or its page count; a bigger one is shown by its name and size only.
+const THING_READ_MOST: u64 = 64 << 20;
+
+/// What a given thing is, from its name (a structural fact: the kind of file, as FERB.app's tiles read it).
+fn thing_kind(name: &str, dir: bool) -> &'static str {
+    if dir {
+        return "folder";
+    }
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "jpg" | "jpeg" | "png" | "heic" | "heif" | "gif" | "webp" | "tif" | "tiff" | "bmp" => {
+            "picture"
+        }
+        "mov" | "mp4" | "m4v" | "avi" | "mkv" | "webm" => "video",
+        _ => "document",
+    }
+}
+
+/// The bytes of a thing the listing showed, through the same open every phone fetch uses (judged again as it opens);
+/// `None` past [`THING_READ_MOST`] or when it can't be opened.
+fn thing_bytes(
+    inner: &Inner,
+    a: &Area,
+    session: &Session,
+    path: &str,
+    method: &str,
+) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let phone = phone_of(session);
+    let o = open_for_phone(inner, a, &phone, method, path, false).ok()?;
+    if o.meta.len() > THING_READ_MOST {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(o.meta.len() as usize);
+    (&o.file)
+        .take(THING_READ_MOST + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() as u64 <= THING_READ_MOST).then_some(bytes)
+}
+
+/// `phone.things {paths}` (APP-1189): what each file of a message is, as FERB.app's tiles show it: its name, kind
+/// (`picture`, `video`, `folder`, `document`), size and, for a PDF, its pages. A listing: judged as `phone.recent`
+/// is, a key place or FERB's own data says only `closed` and a file no longer there `gone`; never a file's content.
+fn things(inner: &Inner, session: &Session, params: &Params) -> Result<Params, Refusal> {
+    let a = area(inner)?;
+    let paths: Vec<String> = match params.get("paths") {
+        Some(Value::Array(p)) if p.len() <= THINGS_MOST && p.iter().all(Value::is_string) => p
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect(),
+        _ => {
+            return Err(bad(&format!(
+                "paths: up to {THINGS_MOST} whole paths of files"
+            )))
+        }
+    };
+    let mut out = Vec::new();
+    for path in paths {
+        let name = ppath::name(&path);
+        if !path.starts_with('/') {
+            out.push(json!({"path": path, "name": name, "gone": true}));
+            continue;
+        }
+        match look(a, &path) {
+            Seen::Shown(mut v) => {
+                let dir = v["dir"].as_bool().unwrap_or(false);
+                let kind = thing_kind(v["name"].as_str().unwrap_or_default(), dir);
+                v["kind"] = json!(kind);
+                v["path"] = json!(path); // the phone asked by this path: it finds its answer by it
+                let pdf = name.to_ascii_lowercase().ends_with(".pdf");
+                if let (true, Some(pages)) = (pdf, &a.seams.pdf_pages) {
+                    let real = v["path"].as_str().unwrap_or_default().to_string();
+                    if let Some(n) = thing_bytes(inner, a, session, &real, "phone.things")
+                        .and_then(|b| pages(&b))
+                    {
+                        v["pages"] = json!(n);
+                    }
+                }
+                out.push(v);
+            }
+            Seen::Closed => out.push(json!({"path": path, "name": name, "closed": true})),
+            Seen::Gone => out.push(json!({"path": path, "name": name, "gone": true})),
+        }
+    }
+    let mut reply = Params::new();
+    reply.insert("things".into(), Value::Array(out));
+    Ok(reply)
+}
+
+/// `phone.thing_picture {path}` (APP-1189): a picture of a message's thing as a small JPEG (`jpeg`, base64), its
+/// longest edge at most [`THING_PICTURE_EDGE`] pixels. A picture: never on the public relays (the link refuses it
+/// there, ORCH-807's "no pic on shared relay"); judged as every fetch is.
+fn thing_picture(inner: &Inner, session: &Session, params: &Params) -> Result<Params, Refusal> {
+    use base64::Engine as _;
+    let a = area(inner)?;
+    let path = path_param(params, false)?;
+    let not_one = || {
+        refused(
+            phone_gate::NOT_A_FILE,
+            "That isn't a picture FERB can show.",
+        )
+    };
+    match look(a, &path) {
+        Seen::Shown(v)
+            if thing_kind(v["name"].as_str().unwrap_or_default(), false) == "picture" => {}
+        Seen::Closed => {
+            return Err(refused(
+                phone_gate::FILE_NOT_ALLOWED,
+                "That file is in a place FERB keeps closed.",
+            ))
+        }
+        Seen::Gone => {
+            return Err(refused(
+                phone_gate::NOT_FOUND,
+                "That file is no longer there.",
+            ))
+        }
+        Seen::Shown(_) => return Err(not_one()),
+    }
+    let draw = a.seams.thing_picture.clone().ok_or_else(not_one)?;
+    let jpeg = thing_bytes(inner, a, session, &path, "phone.read")
+        .and_then(|b| draw(&b, THING_PICTURE_EDGE))
+        .ok_or_else(not_one)?;
+    let mut reply = Params::new();
+    reply.insert(
+        "jpeg".into(),
+        json!(base64::engine::general_purpose::STANDARD.encode(jpeg)),
+    );
+    Ok(reply)
+}
+
 type Find = fn(&Inner, &Session, &Params) -> Result<Params, Refusal>;
 
 /// Registers `phone.recent` and `phone.search` (each walks the disk: off the runtime's threads).
 pub(crate) fn register(phones: &Phones, server: &Server) {
-    let finds: [(&str, Find); 2] = [("phone.recent", recent), ("phone.search", search)];
+    let finds: [(&str, Find); 4] = [
+        ("phone.recent", recent),
+        ("phone.search", search),
+        ("phone.things", things),
+        ("phone.thing_picture", thing_picture),
+    ];
     for (name, f) in finds {
         let inner: Arc<Inner> = phones.inner.clone();
         server.register_unary(name, move |s: Session, p: Params| {
