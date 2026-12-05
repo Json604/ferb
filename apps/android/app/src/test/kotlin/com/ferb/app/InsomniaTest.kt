@@ -491,6 +491,19 @@ class InsomniaTest {
         assertEquals("Your Mac is asleep; this goes when it wakes.", context.getString(R.string.outbox_mac_asleep))
     }
 
+    /** The owner, 2026-12-05: a message simply going says nothing; only a wait he should know of has its line. */
+    // decision: PHN-401
+    @Test
+    fun a_waiting_message_says_so_only_when_the_mac_is_asleep_out_of_reach_or_the_phone_locked() {
+        assertFalse("sending", MacAsleep.waitShown("sending", null, asleep = false, lost = false))
+        assertFalse("sending, even out of reach", MacAsleep.waitShown("sending", null, asleep = true, lost = true))
+        assertFalse("the link only connecting", MacAsleep.waitShown("waiting", "link", asleep = false, lost = false))
+        assertTrue("out of reach", MacAsleep.waitShown("waiting", "link", asleep = false, lost = true))
+        assertTrue("asleep", MacAsleep.waitShown("waiting", "link", asleep = true, lost = false))
+        assertTrue("the phone's unlock", MacAsleep.waitShown("waiting", "unlock", asleep = false, lost = false))
+        assertFalse("failed says Not sent", MacAsleep.waitShown("failed", null, asleep = true, lost = true))
+    }
+
     /** The Mac asleep in a brief Power Nap wake, insomnia mode off: its own words under the tabs while it is so, and a
      *  message waiting for it says it goes when the Mac wakes; nothing from a Mac that doesn't say or a removed link. */
     // decision: SENSE-430

@@ -162,19 +162,11 @@ struct ConversationTranscript: View {
             if case let .turn(turn, _) = entry, (turn.steers ?? []).isEmpty == false { return turn.backendTaskID }
             return nil
         })
-        var shown = entries.filter { entry in
+        let shown = entries.filter { entry in
             if case let .turn(turn, _) = entry, let lead = turn.steeredInto { return !leads.contains(lead) }
             return true
         }
-        // RQ-G21: a long day folds its earlier requests into one line until it is opened
-        var fold: [TranscriptRow] = []
-        let earlier = model.earlierToday
-        if earlier.requests > 0 && !model.expandedText.isOpen(NotchModel.earlierTodayFold) {
-            let ids = Set(earlier.ids)
-            shown.removeAll { ids.contains($0.id) }
-            fold = [.earlierToday(earlier.requests)]
-        }
-        return [.top] + (self.earlier.loading ? [.loader] : []) + fold
+        return [.top] + (earlier.loading ? [.loader] : [])
             + shown.flatMap { entry -> [TranscriptRow] in
                 [.entry(entry, hidden: moved[entry.id] ?? [])]
                     + answers.filter { $0.afterEntry == entry.id }.map { TranscriptRow.answer($0) }
@@ -342,7 +334,6 @@ struct ConversationTranscript: View {
         switch row {
         case .top, .bottom: return AnyView(Color.clear)
         case .loader: return AnyView(EarlierLoader())
-        case let .earlierToday(requests): return AnyView(EarlierTodayLine(requests: requests, model: model))
         case let .question(question):
             return AnyView(ApprovalView(model: model, approval: question)
                 .frame(maxWidth: ChatSide.width, alignment: .leading)
@@ -1186,27 +1177,6 @@ struct KeptLines: View {
             text.addAttribute(.backgroundColor, value: NSColor.white.withAlphaComponent(0.26), range: span)
         }
         return text
-    }
-}
-
-/// RQ-G21 (re.notch.finished "A long day"): the day's earlier requests folded into one line that opens on a click.
-struct EarlierTodayLine: View {
-    let requests: Int
-    @ObservedObject var model: NotchModel
-
-    var body: some View {
-        Button { model.expandedText.toggle(NotchModel.earlierTodayFold) } label: {
-            HStack(spacing: Space.s) {
-                Text(EarlierToday.line(requests)).ink(.caption, .faint)
-                Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold)).foregroundStyle(Tone.textFaint)
-                Spacer()
-            }
-            .padding(.leading, Space.xs)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .pointingHand()
-        .accessibilityHint("Shows the requests from earlier today")
     }
 }
 

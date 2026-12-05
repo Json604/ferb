@@ -192,8 +192,9 @@ final class ChatWindowController: NSObject, NSWindowDelegate, WindowDragOwner {
         panel.onClose = { [weak self] in self?.onClose?() }
         panel.onEscapeFirst = { [weak model] in
             guard let model else { return false }
-            // APP-889, APP-1144, then the composer's quote (a reply), then the docked question's safe answer (APP-1161)
-            return model.closeEnlargedPicture() || model.closeShownPaste() || model.dropReplyQuote()
+            // a file open in the chat's box, APP-889, APP-1144, then the composer's quote (a reply), then the docked
+            // question's safe answer (APP-1161)
+            return model.closeFileViewer() || model.closeEnlargedPicture() || model.closeShownPaste() || model.dropReplyQuote()
                 || model.dockEscape()
         }
         controls.close = { [weak self] in self?.onClose?() }
@@ -544,7 +545,9 @@ struct ChatWindowView: View {
         .preferredColorScheme(.dark)
         .onDrop(of: ChatFileDrop.types, delegate: ChatFileDrop(session: model.drops))
         .onExitCommand {   // APP-889, the reply's quote, then the docked question's safe answer (APP-1161)
-            if !model.closeEnlargedPicture() && !model.dropReplyQuote() && !model.dockEscape() { controls.close() }
+            if !model.closeFileViewer() && !model.closeEnlargedPicture() && !model.dropReplyQuote() && !model.dockEscape() {
+                controls.close()
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("FERB window")

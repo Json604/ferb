@@ -34,15 +34,16 @@ final class LongChatScaleTests: XCTestCase {
         model.conversation = try Self.archive(turns: 120, day: Date())
         await settle(host)
         let scroll = try XCTUnwrap(scrollView(in: host))
-        // today's ended requests fold under "N earlier today" but the last few (RQ-G21)
-        XCTAssertGreaterThan(model.earlierToday.requests, 100, "a long day opens folded")
-        // the oldest turn's card footer, folded away and not built: the fold opens and the transcript reaches it
-        // through its entry
+        // today's chat holds every request it has, none folded under a line (the owner, 2026-12-05: "the chat showed
+        // all the messages, it never collapsed them")
+        let rows = try XCTUnwrap(scroll.documentView as? NSTableView, "the transcript's list").numberOfRows
+        XCTAssertGreaterThan(model.visibleEntries.count, 10)
+        XCTAssertGreaterThanOrEqual(rows, model.visibleEntries.count, "every entry shown is a row of today's chat")
+        // the oldest turn's card footer, not built: the transcript reaches it through its entry
         let oldest = try XCTUnwrap(model.visibleEntries.first(where: {
             if case let .turn(turn, _) = $0 { return turn.card != nil } else { return false } }))
         model.requestScroll(TranscriptTarget.footer(turn: oldest.id), .needsYou)
         for _ in 0..<6 { await settle(host) }
-        XCTAssertTrue(model.expandedText.isOpen(NotchModel.earlierTodayFold), "the fold opened for it")
         let height = scroll.documentView?.frame.height ?? 0
         XCTAssertGreaterThan(height, 2000, "the whole day is in the list now")
         XCTAssertLessThan(scroll.contentView.bounds.minY, height / 4, "the view moved up to the oldest card, near the top")

@@ -5,7 +5,7 @@ import SwiftUI
 
 // Files FERB made or moved, answers shown whole (a table, a list), and pictures (APP-1192, the redesign's
 // re.thing.files, .answers, .pictures and re.given.answers). A file's first verb is Open, in FERB's own viewer (owner,
-// 2026-12-05), and Show in Finder its second (the lab over APP-1215); a file moved since says so at once with Find it. The context menu and the drag-out stay
+// 2026-12-05), and Show in Finder its second (the lab over APP-1222); a file moved since says so at once with Find it. The context menu and the drag-out stay
 // every file's own (APP-573, FileCardMenu).
 
 // MARK: - Files
@@ -58,6 +58,8 @@ struct FileThing: View {
     @ObservedObject private var undos = ResultUndo.shared
     @ObservedObject private var facts = GivenFileFacts.shared
     @StateObject private var card = FileCardState()
+    /// The place this card opens its file in (the FERB window's page; nil, the chat).
+    @Environment(\.fileViewerSpot) private var viewerSpot
     @StateObject private var finder = FileFinder()
     @Environment(\.cardsLive) private var live
 
@@ -127,7 +129,7 @@ struct FileThing: View {
         return place
     }
 
-    func open() { card.open(url, with: model) }
+    func open() { card.open(url, with: model, in: viewerSpot) }
 }
 
 /// Several files FERB made: one thing, their pages fanned, how many and the folder, then each file by name and length,
@@ -169,6 +171,8 @@ private struct FileLine: View {
     @ObservedObject var model: NotchModel
     @ObservedObject private var facts = GivenFileFacts.shared
     @StateObject private var card = FileCardState()
+    /// The place this card opens its file in (the FERB window's page; nil, the chat).
+    @Environment(\.fileViewerSpot) private var viewerSpot
 
     var body: some View {
         Hoverable(radius: Radius.chip, rest: .clear) { _ in
@@ -185,7 +189,7 @@ private struct FileLine: View {
             .padding(.horizontal, Space.s)
             .padding(.vertical, 5)
         }
-        .onTapGesture { card.open(url, with: model) }
+        .onTapGesture { card.open(url, with: model, in: viewerSpot) }
         .modifier(FileCardMenu(url: url, model: model, card: card))
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("Open \(url.lastPathComponent)")
@@ -199,8 +203,10 @@ struct AnswerFile: View {
     @ObservedObject var model: NotchModel
     @ObservedObject private var facts = GivenFileFacts.shared
     @StateObject private var card = FileCardState()
+    /// The place this card opens its file in (the FERB window's page; nil, the chat).
+    @Environment(\.fileViewerSpot) private var viewerSpot
 
-    func open() { card.open(url, with: model) }
+    func open() { card.open(url, with: model, in: viewerSpot) }
 
     var body: some View {
         let gone = card.unavailable || facts.facts(url)?.missing == true
@@ -527,6 +533,7 @@ struct PicturesThing: View {
     @Environment(\.requestName) private var requestName
     @Environment(\.inSlip) private var inSlip
     @Environment(\.cardsLive) private var live
+    @Environment(\.fileViewerSpot) private var viewerSpot
     @ObservedObject private var shown = ShownPictures.shared
 
     var body: some View {
@@ -621,7 +628,7 @@ struct PicturesThing: View {
 
     private func open(_ path: String) {
         let url = URL(fileURLWithPath: path)
-        model.openFile(url)
+        model.openFile(url, in: viewerSpot)
     }
 
     private func openAll(_ paths: [String]) {

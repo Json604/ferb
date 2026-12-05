@@ -330,7 +330,8 @@ func nameOf(_ path: String) -> String {
 func groups(_ all: [FileTransfer]) -> [[FileTransfer]] {
     var out: [[FileTransfer]] = []
     var seen: Set<String> = []
-    for t in all {
+    // a file fetched for the chat's viewer is shown there, never here (the owner, 2026-12-05)
+    for t in all where !t.viewer {
         if let b = t.batch {
             if seen.insert(b).inserted { out.append(all.filter { $0.batch == b }) }
         } else {

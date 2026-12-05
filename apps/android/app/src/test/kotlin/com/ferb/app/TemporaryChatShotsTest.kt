@@ -30,7 +30,7 @@ import java.io.File
 
 /**
  * The temporary chat drawn by the chat's own screen (APP-1126, PHN-837), at the smallest common Android width (360 dp)
- * and the lab's (412 dp): the banner, its turns, and his message on its way as the chat draws his outbox ("Sending…").
+ * and the lab's (412 dp): the banner, its turns, and his message on its way as the chat draws his outbox (nothing under it).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

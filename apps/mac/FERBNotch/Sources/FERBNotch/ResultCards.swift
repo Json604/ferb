@@ -716,14 +716,16 @@ struct LinkCardsRow: View {
 }
 
 /// A file the task made: its icon and name; a click opens it in FERB's viewer. The name is selectable, and the
-/// context menu and drag-out are every file card's own (FileCardMenu, APP-1215).
+/// context menu and drag-out are every file card's own (FileCardMenu, APP-1222).
 struct FileChip: View {
     let url: URL
     @ObservedObject var model: NotchModel
     @StateObject private var card = FileCardState()
+    /// The place this card opens its file in (the FERB window's page; nil, the chat).
+    @Environment(\.fileViewerSpot) private var viewerSpot
     @ObservedObject private var facts = GivenFileFacts.shared
     @State private var hovered = false
-    func open() { card.open(url, with: model) }
+    func open() { card.open(url, with: model, in: viewerSpot) }
     /// NC-G52 (re.notch.trouble "A file that’s gone"): moved or deleted since, said on the chip without a click.
     private var gone: Bool { card.unavailable || facts.facts(url)?.missing == true }
 

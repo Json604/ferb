@@ -1000,6 +1000,8 @@ public final class AppModel {
                 default: break
                 }
                 review.locked()
+                // the viewer closes with the lock: the fetched files it shows go now (PHN-11, PHN-515)
+                viewer = nil
                 transfers.locked()
                 outgoing.locked()
                 ui.files = FilesUi()
@@ -2609,6 +2611,11 @@ public final class AppModel {
         }
     }
 
+    // MARK: The chat's viewer (the owner, 2026-12-05; Viewer.swift)
+
+    /// What the chat's viewer has open, if anything: a box over the chat's own place, never a new screen.
+    public internal(set) var viewer: ViewerState?
+
     // MARK: What his messages' files are on the Mac (APP-1189)
 
     /// What each of his messages' files is on the Mac, by its path: asked once per path while the app runs.
@@ -3250,6 +3257,7 @@ public final class AppModel {
             tab = .chat
             earlier = false
             presented = []
+            viewer = nil
             transfers.clear()
             outgoing.clear()
             composerQuote = nil

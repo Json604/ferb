@@ -93,16 +93,15 @@ public enum ParityGallery {
         out.append(("re.phone.given--sent-with-files", noon {
             chatPage {
                 FilesMessage(files: [(name: "Lease agreement.pdf", detail: "2.1 MB", thumbnail: nil), (name: "Site plan.pdf", detail: "640 KB", thumbnail: nil)],
-                             text: "Everything from the site visit. Which room fits twelve?", status: "Sending to your Mac · 62%", bad: false,
-                             actions: [("Cancel", {})], quiet: ["Cancel"], working: true, fraction: 0.62)
+                             text: "Everything from the site visit. Which room fits twelve?", status: nil, bad: false, actions: [],
+                             upload: .init(fractions: [nil, 0.62], words: { "Sending to your Mac · \(Int($0 * 100))%" }, stopLabel: "Cancel", stop: {}))
             } foot: {
                 PhoneComposer(placeholder: "Ask anything…")
             }
         }))
         out.append(("phonechat.owner--on-its-way", noon {
             chatPage {
-                OwnerBubble("Book a cab to the airport for 6 am").opacity(0.75)
-                HStack(spacing: 7) { StatusChip("Sending…", mark: .working) }.frame(maxWidth: .infinity, alignment: .trailing)
+                OwnerBubble("Book a cab to the airport for 6 am")
             } foot: { PhoneComposer(placeholder: "Ask anything…") }
         }))
         out.append(("phonechat.workrow--out-of-sight", noon {

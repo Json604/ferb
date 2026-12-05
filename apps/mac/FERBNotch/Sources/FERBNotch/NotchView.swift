@@ -117,7 +117,7 @@ struct NotchView: View {
         .ignoresSafeArea()
         .onDrop(of: ChatFileDrop.types, delegate: ChatFileDrop(session: model.drops))
         .onExitCommand {   // APP-889, then the composer's quote (a reply), then the docked question's safe answer
-            if !model.closeEnlargedPicture() && !model.dropReplyQuote() && !model.dockEscape() {
+            if !model.closeFileViewer() && !model.closeEnlargedPicture() && !model.dropReplyQuote() && !model.dockEscape() {
                 model.collapse(keyboard: true)
             }
         }

@@ -113,7 +113,13 @@ public enum Requests {
             }
             let aboveKeys: Set<String> = [e, e + ":goal", e + ":merged", e + ":picking"]
             out.append(contentsOf: mine.filter { aboveKeys.contains($0.key) })
-            out.append(slip(req, mine.filter { !aboveKeys.contains($0.key) }))
+            // a request whose answer went below (APP-580) is no slip: its rows as the chat drew them before the redesign,
+            // "Answered below" one quiet line under his words, never a box holding only that (the owner, 2026-12-05)
+            if mine.contains(where: { $0.key == e + ":below" }) {
+                out.append(contentsOf: mine.filter { !aboveKeys.contains($0.key) })
+            } else {
+                out.append(slip(req, mine.filter { !aboveKeys.contains($0.key) }))
+            }
         }
         return out
     }

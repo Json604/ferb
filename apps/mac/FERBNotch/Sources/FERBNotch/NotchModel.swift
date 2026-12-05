@@ -493,8 +493,8 @@ final class NotchModel: ObservableObject {
         let hold: (String) -> Void
     }
     var textOpening: TextOpening?
-    /// Opens a report file the owner asked to view, in FERB's viewer; tests replace it.
-    var openReportFile: (URL) -> Void = { FileViewer.shared.show($0) }
+    /// Opens a report file the owner asked to view, in FERB's viewer over the chat; tests replace it.
+    lazy var openReportFile: (URL) -> Void = { [unowned self] in self.viewInFERB($0, self.fileViewer) }
 
     init(rpc: DaemonRPCTransport = DaemonRPC(), preferences: UserDefaults = .standard, microphone: VoiceCapturing? = nil) {
         // While FERB listens the Mac's other sound is lowered, never paused, and put back after (owner, 2026-12-04)
@@ -574,9 +574,11 @@ final class NotchModel: ObservableObject {
     var onAttentionArrival: (() -> Void)?
     var onOpenDocument: ((URL) -> Void)?
     var onQuickLook: ((URL) -> Void)?
-    /// Where a file card's click, its menu's Reveal in Finder and a link's click go (APP-1215; a file's click is FERB's
-    /// viewer since the owner's word of 2026-12-05); tests record them instead.
-    var viewInFERB: (URL) -> Void = { FileViewer.shared.show($0) }
+    /// The chat's place for an open file: the box over the chat, in the notch or the sticky window (FileViewerSpot).
+    let fileViewer = FileViewerSpot()
+    /// Where a file card's click, its menu's Reveal in Finder and a link's click go (APP-1222; a file's click is FERB's
+    /// viewer since the owner's word of 2026-12-05, in the place it was clicked in); tests record them instead.
+    var viewInFERB: (URL, FileViewerSpot) -> Void = { url, spot in spot.show(url) }
     var revealInFinder: ([URL]) -> Void = { HandOff.reveal($0) }
     var openURL: (URL) -> Void = { HandOff.open($0) }
     /// Copy path / Copy link write here; tests use a private pasteboard.
@@ -1656,20 +1658,22 @@ final class NotchModel: ObservableObject {
         withDocument { revealInFinder([$0]) }
     }
 
-    /// A file card's click (owner, 2026-12-05, superseding APP-1215's Finder click): the file in FERB's own viewer; a
-    /// folder, which has no viewer, shown in Finder. The unpinned notch steps away as for Quick Look (APP-558). False
-    /// when it is gone (the card says so).
+    /// A file card's click (owner, 2026-12-05, superseding APP-1222's Finder click): the file in FERB's own viewer, a
+    /// box inside the place it was clicked in (`spot`: a FERB window page's; nil, the chat's), so the notch stays open,
+    /// unmoved; a folder, which has no viewer, shown in Finder. False when it is gone (the card says so).
     @discardableResult
-    func openFile(_ url: URL) -> Bool {
+    func openFile(_ url: URL, in spot: FileViewerSpot? = nil) -> Bool {
         guard url.isFileURL, FileManager.default.fileExists(atPath: url.path) else { return false }
         if FileViewKind.isFolder(url) {
             revealInFinder([url])
         } else {
-            viewInFERB(url)
-            if !chatInWindow { dismissAutomatically() }
+            viewInFERB(url, spot ?? fileViewer)
         }
         return true
     }
+
+    /// Esc's first step in the chat: the open file's box closes. False when none is open.
+    func closeFileViewer() -> Bool { fileViewer.close() }
 
     /// The menu's Reveal in Finder: the file shown in Finder, selected. False when it is gone (the card says so).
     @discardableResult

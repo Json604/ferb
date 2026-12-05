@@ -446,7 +446,10 @@ data class SentThing(
  * bubble's width, then his words.
  */
 @Composable
-fun SentThingsBubble(text: String, things: List<SentThing>, modifier: Modifier = Modifier, bubble: Modifier = Modifier) {
+fun SentThingsBubble(text: String, things: List<SentThing>, modifier: Modifier = Modifier, bubble: Modifier = Modifier,
+                     onThing: ((Int) -> Unit)? = null) {
+    // a tap on a thing opens it in the chat's viewer: [onThing] with its place in [things] (owner, 2026-12-05)
+    val tap: (SentThing) -> (() -> Unit)? = { t -> onThing?.let { f -> { f(things.indexOf(t)) } } }
     val pictures = things.filter { it.picture || it.video }
     val others = things.filter { !it.picture && !it.video }
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
@@ -460,12 +463,13 @@ fun SentThingsBubble(text: String, things: List<SentThing>, modifier: Modifier =
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (row in pictures.chunked(if (alone) 1 else 2)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (p in row) SentPicture(p, if (alone) 240.dp else 117.dp, if (alone) 160.dp else 117.dp)
+                            for (p in row) SentPicture(p, if (alone) 240.dp else 117.dp, if (alone) 160.dp else 117.dp, tap(p))
                         }
                     }
                 }
             }
-            for (o in others) AttachmentChip(o.name, o.detail, onPaper = true, link = o.link, reading = o.reading, pasted = o.pasted)
+            for (o in others) AttachmentChip(o.name, o.detail, Modifier.pressable(tap(o), label = o.name), onPaper = true, link = o.link,
+                reading = o.reading, pasted = o.pasted)
             if (text.isNotEmpty()) {
                 PhoneText(text, com.ferb.design.PhoneInk.BODY, Ink.black, lineSpacing = 2f,
                     modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 3.dp))
@@ -520,9 +524,9 @@ private fun GivenPasteFace(name: String, detail: String, onPaper: Boolean) {
 
 /** A picture or a video in his message: its own small picture, else a soft shape; a video has its play mark. */
 @Composable
-private fun SentPicture(thing: SentThing, width: androidx.compose.ui.unit.Dp, height: androidx.compose.ui.unit.Dp) {
+private fun SentPicture(thing: SentThing, width: androidx.compose.ui.unit.Dp, height: androidx.compose.ui.unit.Dp, onClick: (() -> Unit)? = null) {
     val shape = RoundedCornerShape(com.ferb.design.PhoneRadius.chip)
-    Box(Modifier.size(width, height).clip(shape).background(com.ferb.design.PhoneTone.paperFill, shape)
+    Box(Modifier.size(width, height).pressable(onClick, label = thing.name).clip(shape).background(com.ferb.design.PhoneTone.paperFill, shape)
         .semantics { contentDescription = thing.name }, contentAlignment = Alignment.Center) {
         thing.image?.let {
             androidx.compose.foundation.Image(it, null, Modifier.size(width, height), contentScale = androidx.compose.ui.layout.ContentScale.Crop)

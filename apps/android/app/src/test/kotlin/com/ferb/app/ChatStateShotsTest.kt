@@ -114,6 +114,59 @@ class ChatStateShotsTest {
     }
 
     /**
+     * The owner, 2026-12-05: "i dont want the sending ro any other actiivity loader boxbox under my messages". A message
+     * on its way (sending, or waiting while the link connects) draws no line under it and is at full colour, saying
+     * "Sending…" to TalkBack only; the phone's unlock still says it waits, with Cancel; a failed one says "Not sent".
+     */
+    // decision: PHN-401
+    // decision: PHN-895
+    @Test
+    fun a_message_on_its_way_draws_nothing_under_it_and_is_not_dimmed() {
+        val sending = ChatRow.Outbox("o:1", OutboxItem("1", "Move the call to 4", "2026-01-02T10:00:00+00:00", "sending", null, null, false, emptyList()))
+        var ui by androidx.compose.runtime.mutableStateOf(base.copy(conversation = "c1", rows = listOf(sending)))
+        var window: android.view.View? = null
+        compose.setContent { window = androidx.compose.ui.platform.LocalView.current.rootView; Frame(ui, hour = 12.5) }
+        // the sky keeps moving: frames by hand, as the shots do; with the clock held, a state write reaches the
+        // composition once its snapshot is applied
+        compose.mainClock.autoAdvance = false
+        fun settle() {
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            repeat(40) { compose.mainClock.advanceTimeByFrame() }
+        }
+        fun nothingUnder() {
+            settle()
+            compose.onNodeWithTag("outbox-status", useUnmergedTree = true).assertDoesNotExist()
+            compose.onNodeWithText("Sending…", useUnmergedTree = true).assertDoesNotExist()
+            compose.onNodeWithText("Cancel", useUnmergedTree = true).assertDoesNotExist()
+            compose.onNode(androidx.compose.ui.test.hasStateDescription("Sending…")).assertExists()
+            // full colour: the bubble's white is white, not the sky through a dimmed bubble (it was at 70 %)
+            // read from the window as it stands on this frame (KeyboardTest's way: a capture that waits for idle never comes)
+            val r = compose.onNodeWithTag("outbox-bubble").fetchSemanticsNode().boundsInWindow
+            val view = window!!
+            val bmp = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+            view.draw(android.graphics.Canvas(bmp))
+            val edge = bmp.getPixel(r.right.toInt() - 6, ((r.top + r.bottom) / 2).toInt())
+            org.junit.Assert.assertEquals("the bubble's edge is white: ${Integer.toHexString(edge)}", 0xFFFFFFFF.toInt(), edge)
+        }
+        nothingUnder()
+        // waiting while the link only connects: still nothing
+        ui = ui.copy(link = FakePhone.status(com.ferb.mobile.LinkPhase.CONNECTING),
+            rows = listOf(sending.copy(item = sending.item.copy(state = "waiting", waitingFor = "link"))))
+        nothingUnder()
+        // the phone's unlock: its words with Cancel
+        ui = ui.copy(rows = listOf(sending.copy(item = sending.item.copy(state = "waiting", waitingFor = "unlock"))))
+        settle()
+        compose.onNodeWithText("Waiting for you to unlock").assertExists()
+        compose.onNodeWithText("Cancel").assertExists()
+        // not sent: its words with Remove and Try again
+        ui = ui.copy(rows = listOf(sending.copy(item = sending.item.copy(state = "failed", reason = "refused"))))
+        settle()
+        compose.onNodeWithText("Not sent").assertExists()
+        compose.onNodeWithText("Remove").assertExists()
+        compose.onNodeWithTag("outbox-retry").assertExists()
+    }
+
+    /**
      * While FERB works out its reply, the dots alone (kb APP-1156); a hand-off's ack with its planning line under it, its
      * words only, no time. The rows in the order ChatModel gives them (ShownTest `the_dots_alone_while_ferb_works_out_its_reply`).
      */

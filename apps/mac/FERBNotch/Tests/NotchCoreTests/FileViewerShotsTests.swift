@@ -8,7 +8,8 @@ import FerbKit
 @testable import FERBNotch
 @testable import NotchCore
 
-/// FERB's file viewer as FERB.app draws it, for the owner (FERB_VIEWER_SHOTS names a folder; nothing is compared).
+/// FERB's file viewer as FERB.app draws it, for the owner (FERB_VIEWER_SHOTS names a folder; nothing is compared): the
+/// box over the notch's chat, one kind of file at a time, and over a page of the FERB window.
 @MainActor
 final class FileViewerShotsTests: XCTestCase {
     private var folder: URL!
@@ -26,70 +27,70 @@ final class FileViewerShotsTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: made) }
     }
 
-    private func model() -> NotchModel {
+    /// The notch's model with a short chat behind the box: he asked, FERB answered with the file.
+    private func model(_ file: URL) -> NotchModel {
         let model = NotchModel(rpc: ScriptedRPC(), preferences: scratchDefaults("ferb-viewer"))
         model.onPresentationChange = { _ in }
         model.onBackgroundChange = { _ in }
+        model.isNotchDocked = true
+        model.hasHardwareNotch = true
+        model.handleWidth = 185
+        model.cutoutHeight = 32
+        model.availableSurfaceSize = CGSize(width: 1400, height: 900)
+        var archive = ConversationArchive()
+        let id = UUID()
+        archive.begin(id: id, request: "Find the file from this afternoon.", sources: [],
+                      date: Date().addingTimeInterval(-300))
+        archive.finish(id: id, answer: "Here it is.", status: "done", artifacts: [file])
+        model.savedConversation = archive
         return model
     }
 
-    private func write(_ view: NSView, _ name: String) throws {
-        for _ in 0..<8 {
-            view.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        }
-        let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds), name)
-        view.cacheDisplay(in: view.bounds, to: rep)
-        let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
-        try png.write(to: folder.appendingPathComponent(name + ".png"))
+    // MARK: Drawing
+
+    /// The open notch with `file` open in its chat's box. A PDF's pages, a video's frame and Quick Look's preview are
+    /// drawn by the window server, which `cacheDisplay` never sees, so the notch is shown in a borderless window placed
+    /// far off every display (it never takes focus, shows on no screen and is ordered out at once) and the window
+    /// server's own picture of that window is written.
+    private func notch(_ file: URL, _ name: String, wait: TimeInterval = 0.6,
+                       prepare: (FileViewerContent) -> Void = { _ in }) throws {
+        let model = model(file)
+        model.expand()
+        XCTAssertTrue(model.openFile(file))
+        let content = try XCTUnwrap(model.fileViewer.content)
+        let presentation = NotchPresentation()
+        let size = CGSize(width: model.bodyWidth, height: model.cutoutHeight + model.bodyHeight)
+        let canvas = CGSize(width: size.width + 16, height: size.height + 12)
+        presentation.backdrop.frame = CGRect(origin: .zero, size: canvas)
+        let root = NotchView(model: model, presentation: presentation).environment(\.colorScheme, .dark)
+            .background(Tone.ink1)                // the notch's glass as Reduce Transparency draws it (off screen, no blur)
+        try shoot(root, size: canvas, name: name, wait: wait, content: content) {
+            presentation.present(size: size, expanded: true, animate: false) {}
+        } prepare: { prepare(content) }
     }
 
-    /// A file a task made, as its card in a reply (the click's result is said under it: the card can't draw Finder).
-    func testAFileCard() throws {
-        let url = files.appendingPathComponent("Afternoon brief.pdf")
-        try Data("%PDF-1.4\n".utf8).write(to: url)
-        let card = VStack(alignment: .leading, spacing: 10) {
-            HStack { FileChip(url: url, model: model()); Spacer() }
-            Text("(test note, not drawn by FERB) A click on this card opens it in FERB's viewer (NotchModel.openFile)")
-                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
-        }
-        .padding(16).frame(width: 420, alignment: .leading)
-        let host = NSHostingView(rootView: card.background(Color.black))
-        host.frame = CGRect(origin: .zero, size: host.fittingSize)
-        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.contentView = host
-        try write(host, "card--file-chip")
-        withExtendedLifetime(window) {}
-    }
-
-    // MARK: The viewer, one kind at a time
-
-    private let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
-
-    /// The viewer's window for a file. A PDF's pages, a video's frame and Quick Look's preview are drawn by the window
-    /// server, which `cacheDisplay` never sees, so the viewer's content is shown in a borderless window placed far off
-    /// every display (it never takes focus, shows on no screen and is ordered out at once) and the window server's own
-    /// picture of that window is written.
-    private func viewer(_ url: URL, _ name: String, wait: TimeInterval = 0.6,
-                        prepare: (FileViewerContent) -> Void = { _ in }) throws {
-        let (panel, content) = FileViewer.make(url, screen: screen)
-        let view = try XCTUnwrap(panel.contentView)
-        panel.contentView = NSView()
-        let size = panel.frame.size
+    private func shoot<V: View>(_ root: V, size: CGSize, name: String, wait: TimeInterval, content: FileViewerContent,
+                                setUp: () -> Void, prepare: () -> Void) throws {
+        let host = NSHostingView(rootView: root)
+        host.sizingOptions = []
+        host.appearance = NSAppearance(named: .darkAqua)
         let shown = NSWindow(contentRect: CGRect(x: -20_000, y: -20_000, width: size.width, height: size.height),
                              styleMask: .borderless, backing: .buffered, defer: false)
         shown.appearance = NSAppearance(named: .darkAqua)
         shown.backgroundColor = .black
-        shown.contentView = view
+        shown.contentView = host
+        setUp()
         shown.orderFrontRegardless()
         defer { shown.orderOut(nil); content.tearDown() }
-        view.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        prepare(content)
+        for _ in 0..<6 {
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        prepare()
         RunLoop.main.run(until: Date().addingTimeInterval(wait))
+        // the box is in the chat, inside the notch's window, never a window of its own
+        XCTAssertFalse(NSApp.windows.contains { $0 !== shown && $0.isVisible && $0.frame.origin.x > -10_000 }, name)
         try writeWindow(shown, name)
-        withExtendedLifetime(panel) {}
     }
 
     /// The pointer resting in the middle of `view`, told to every tracking area under it.
@@ -124,6 +125,8 @@ final class FileViewerShotsTests: XCTestCase {
         try png.write(to: folder.appendingPathComponent(name + ".png"))
     }
 
+    // MARK: Files
+
     private func picture(_ size: CGSize) -> NSImage {
         NSImage(size: size, flipped: false) { rect in
             NSGradient(colors: [NSColor(red: 0.98, green: 0.62, blue: 0.32, alpha: 1),
@@ -152,17 +155,7 @@ final class FileViewerShotsTests: XCTestCase {
         return url
     }
 
-    func testAPictureZoomedIn() throws {
-        let url = try png(picture(CGSize(width: 1600, height: 1000)), "Lake trail.png")
-        try viewer(url, "viewer--picture-fitted")
-        try viewer(url, "viewer--picture-zoomed") { content in
-            let scroll = content.view as! PictureScrollView
-            scroll.setMagnification(1.0, centeredAt: CGPoint(x: 1100, y: 720))
-            content.zoom(in: true)
-        }
-    }
-
-    func testAPDFPage() throws {
+    private func pdf() throws -> URL {
         let url = files.appendingPathComponent("Afternoon brief.pdf")
         var box = CGRect(x: 0, y: 0, width: 612, height: 792)
         let context = try XCTUnwrap(CGContext(url as CFURL, mediaBox: &box, nil))
@@ -188,14 +181,41 @@ final class FileViewerShotsTests: XCTestCase {
             context.endPDFPage()
         }
         context.closePDF()
-        try viewer(url, "viewer--pdf-page")
+        return url
+    }
+
+    // MARK: The notch's chat, one kind at a time
+
+    func testAPictureInTheNotch() throws {
+        let url = try png(picture(CGSize(width: 1600, height: 1000)), "Lake trail.png")
+        try notch(url, "notch--picture")
+    }
+
+    func testAPDFInTheNotch() throws {
+        try notch(try pdf(), "notch--pdf")
+    }
+
+    func testATextFileInTheNotch() throws {
+        let url = files.appendingPathComponent("Packing list.txt")
+        try """
+        Packing list for the weekend
+
+        - Rain jacket and the warm hat
+        - Two books (the one about bridges, and the novel Sam lent me)
+        - Charger, headphones, the small speaker
+        - Trail snacks: almonds, dried apricots, dark chocolate
+        - Swimming things, in case the lake is warm enough
+
+        Before leaving: water the plants, take the bins out, leave a key with the neighbours.
+        """.write(to: url, atomically: true, encoding: .utf8)
+        try notch(url, "notch--text")
     }
 
     // synchronous: AVFoundation answers on the main queue, which a nested run loop inside an async test never drains
-    func testAVideosFirstFrameWithItsControls() throws {
+    func testAVideoInTheNotch() throws {
         let url = files.appendingPathComponent("Harbour at dusk.mov")
         try makeVideo(url)
-        try viewer(url, "viewer--video", wait: 2) { content in
+        try notch(url, "notch--video", wait: 2) { content in
             let player = (content.view as? AVPlayerView)?.player
             for _ in 0..<60 where player?.currentItem?.status != .readyToPlay {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.05))
@@ -211,6 +231,30 @@ final class FileViewerShotsTests: XCTestCase {
             self.hover(content.view)
             RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         }
+    }
+
+    func testAKindNothingElseShowsInTheNotch() throws {
+        let url = files.appendingPathComponent("Studio session.ferbmix")
+        try Data((0..<4096).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ 7) }).write(to: url)
+        try notch(url, "notch--unknown-kind")
+    }
+
+    // MARK: The FERB window
+
+    func testAPDFOverAWindowPage() throws {
+        let url = try pdf()
+        let store = FERBWindowStore(rpc: ScriptedRPC())
+        let selection = FERBWindowSelection()
+        selection.place = WindowPlace(section: .history)
+        let actions = FERBAppActions(feedback: SoundFeedback(), cursor: CursorController(makePanels: false))
+        let size = CGSize(width: 1020, height: 760)
+        let root = FERBWindowView(store: store, selection: selection, actions: actions)
+            .frame(width: size.width, height: size.height)
+            .background(Tone.ink1)
+            .environment(\.colorScheme, .dark)
+        store.open(url)
+        let content = try XCTUnwrap(store.viewer.content)
+        try shoot(root, size: size, name: "window--pdf", wait: 0.6, content: content, setUp: {}, prepare: {})
     }
 
     /// A two-second movie of invented frames.
@@ -247,51 +291,5 @@ final class FileViewerShotsTests: XCTestCase {
         writer.finishWriting { finished.signal() }
         finished.wait()
         XCTAssertEqual(writer.status, .completed, "\(String(describing: writer.error))")
-    }
-
-    func testATextFile() throws {
-        let url = files.appendingPathComponent("Packing list.txt")
-        try """
-        Packing list for the weekend
-
-        - Rain jacket and the warm hat
-        - Two books (the one about bridges, and the novel Sam lent me)
-        - Charger, headphones, the small speaker
-        - Trail snacks: almonds, dried apricots, dark chocolate
-        - Swimming things, in case the lake is warm enough
-
-        Before leaving: water the plants, take the bins out, leave a key with the neighbours.
-        """.write(to: url, atomically: true, encoding: .utf8)
-        try viewer(url, "viewer--text")
-    }
-
-    func testACodeFile() throws {
-        let url = files.appendingPathComponent("rates.py")
-        try """
-        import json
-        from datetime import date
-
-
-        def monthly_total(readings: list[dict]) -> float:
-            \"\"\"Adds up a month of meter readings, in kWh, at the day's rate.\"\"\"
-            total = 0.0
-            for reading in readings:
-                rate = 0.32 if reading["peak"] else 0.18
-                total += reading["kwh"] * rate
-            return round(total, 2)
-
-
-        if __name__ == "__main__":
-            with open("readings.json") as file:
-                readings = json.load(file)
-            print(f"{date.today():%B}: {monthly_total(readings):.2f}")
-        """.write(to: url, atomically: true, encoding: .utf8)
-        try viewer(url, "viewer--code")
-    }
-
-    func testAKindNothingElseShows() throws {
-        let url = files.appendingPathComponent("Studio session.ferbmix")
-        try Data((0..<4096).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ 7) }).write(to: url)
-        try viewer(url, "viewer--unknown-kind")
     }
 }

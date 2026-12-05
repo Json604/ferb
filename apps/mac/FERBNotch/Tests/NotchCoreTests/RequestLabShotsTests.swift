@@ -342,7 +342,7 @@ final class RequestLabShotsTests: XCTestCase {
         try open(picking, "re.notch.slip--picking-up")
     }
 
-    // MARK: A long day (RQ-G21)
+    // MARK: A long day: every request shown, never folded (the owner, 2026-12-05)
 
     func testALongDay() throws {
         let day = model("long-day")
@@ -369,14 +369,15 @@ final class RequestLabShotsTests: XCTestCase {
             archive.finish(id: id, answer: item.2, status: offset == 2 ? "failed" : "done", artifacts: [])
         }
         day.savedConversation = archive
-        XCTAssertEqual(day.earlierToday.requests, 6)
+        // tall enough to show the whole day at once
+        day.preferredTranscriptHeight = 1600
+        day.availableSurfaceSize = CGSize(width: 1400, height: 2200)
         try open(day, "re.notch.finished--a-long-day")
         // a short day: every request in full, whatever follows it (the owner, 2026-12-05, no fold to its outcome)
         let short = model("short-day")
         var three = ConversationArchive()
         three.turns = Array(archive.turns.suffix(4))
         short.savedConversation = three
-        XCTAssertEqual(short.earlierToday.requests, 0)
         try open(short, "re.notch.finished--short-day-in-full")
     }
 

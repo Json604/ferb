@@ -695,6 +695,9 @@ struct ChatView: View {
                     pull.onOpen = { [model] in model.openChat() }
                 }
             }
+            // a thing tapped in the chat opens here, a rounded box the chat's own size, over the chat only (the owner,
+            // 2026-12-05): never a new screen or another app
+            .overlay { ChatViewerHost(model: model) }
             // "Ask anything…" when nothing is said, "Add to this" in a conversation (phonechat.composer, APP-555)
             Composer(model: model, placeholder: rows.isEmpty ? "Ask anything…" : L.s("chat_placeholder"), picking: picking, dock: dock,
                      workRow: showsWorkRow(temporary: temporary != nil), onStop: earlier ? nil : stopAction(temporary: temporary != nil))
@@ -805,6 +808,24 @@ struct ChatRowView: View {
 
     private func givenPiece(_ part: GivenPart) -> GivenPiece { FerbAppUI.givenPiece(part.kind, model: model) }
 
+    /// One of his message's files in the chat's viewer, by its path on the Mac; a folder doesn't open.
+    private func viewing(_ path: String) -> Viewing? {
+        let t = model.given[path]
+        if t?.kind == "folder" { return nil }
+        return .macFile(path: path, name: ChatModel.fileName(path), size: Int64(t?.size ?? 0), closed: t?.closed ?? false, gone: t?.gone ?? false)
+    }
+
+    /// A paste or an address he gave, in the chat's viewer: the paste's whole words, the address's page.
+    static func viewing(_ part: GivenPart, in text: String) -> Viewing {
+        switch part.kind {
+        case .link(let url, let site): return .link(url: url, name: site)
+        case .paste(let first, _):
+            let u = Array(text.utf16)
+            let words = part.at.upperBound <= u.count ? String(decoding: u[part.at], as: UTF16.self) : first
+            return .pasted(text: words, name: first)
+        }
+    }
+
     /// "12 pages · 2.1 MB", its size, "Folder", or that it is gone (Android's Main.kt `givenDetail`).
     static func givenDetail(_ t: GivenThing?) -> String {
         guard let t else { return "" }
@@ -828,8 +849,11 @@ struct ChatRowView: View {
                     // Main.kt `SentMessage`, the same). A paste or an address is its tile, its words out of the text
                     // (e3 §10d); an address's page is asked of the Mac as it is drawn (§10e)
                     let urls = given.compactMap { if case .link(let url, _) = $0.kind { return url } else { return nil } }
+                    // a tap on any of them opens it in the chat's viewer (the owner, 2026-12-05)
                     SentThingsBubble(GivenPart.words(text, without: given), things: files.map { sentThing($0) },
-                                     pieces: given.map { givenPiece($0) }, quote: quote)
+                                     pieces: given.map { givenPiece($0) }, quote: quote,
+                                     onThing: { i in if let v = viewing(files[i]) { model.view(v) } },
+                                     onPiece: { i in model.view(Self.viewing(given[i], in: text)) })
                         .task(id: files) { model.askGiven(files) }
                         .task(id: urls) { model.askLinkPages(urls) }
                 }
@@ -839,6 +863,11 @@ struct ChatRowView: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
         case .ferb(_, let text):
             if inSlip { Text(text).phone(.body, .white).fixedSize(horizontal: false, vertical: true) } else { FerbBubble(text) }
+        // "Answered below" (APP-580): one quiet grey line straight on the sky, as before the redesign and as FERB.app's
+        // faint caption; never on a capsule (the owner, 2026-12-05)
+        case .line(let key, let text, _, _) where key.hasSuffix(":below"):
+            Text(text).type(14.5, .medium, ink.low)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
         case .line(_, let text, let quotes, let live):
             VStack(alignment: .leading, spacing: 4) {
                 // the turn's live line: one line of its words, as FERB.app's LiveLineView, no time (kb APP-1156)
@@ -1018,14 +1047,13 @@ struct TaskSlip: View {
                hint: L.s("reply_show"), onTap: { model.showQuoted(q) })
 }
 
-/// A file a finished task made, on its result card (Android's TaskFileRow): a tap fetches it (by the task and its
-/// place, never by a path read in the chat), the row says how far it got, and once here a tap opens it.
+/// A file a finished task made, on its result card (Android's TaskFileRow): a tap opens it in the chat's viewer, which
+/// fetches it (by the task and its place, never by a path read in the chat; PHN-535); the row says how far it got.
 struct TaskFileRow: View {
     @Bindable var model: AppModel
     let line: CardLine
     let taskId: String
     let index: Int
-    @State private var showing: URL?
 
     var body: some View {
         let t = model.transfers.ofTask(taskId, index: UInt64(index))
@@ -1040,15 +1068,7 @@ struct TaskFileRow: View {
         let paused = L.s("tr_card_paused")
         let cut = paused.firstIndex(of: ".") ?? paused.endIndex
         TaskFileLine(name: line.title, state: state, pausedWords: (String(paused[..<cut]), String(paused[cut...])))
-            .pressable({
-                guard let t else { model.fetchTaskFile(taskId, index: index, name: line.title); return }
-                switch t.phase {
-                case .done: showing = URL(fileURLWithPath: t.local); model.handedOut(t.key)
-                case .running: break
-                default: model.transfers.resume(t.key)
-                }
-            }, label: line.title)
-            .ferbFullScreenCover(item: $showing) { url in QuickLookView(url: url) { showing = nil } }
+            .pressable({ model.view(.taskFile(taskId: taskId, index: index, name: line.title, detail: line.detail)) }, label: line.title)
     }
 
     /// "1.1 of 2.5 MB": what came of the whole, the unit said once (phonechat.answers).
@@ -1065,33 +1085,34 @@ struct TaskFileRow: View {
 
 extension URL: @retroactive Identifiable { public var id: String { absoluteString } }
 
-/// A message in the outbox (PHN-401; the redesign's phonechat.owner): his bubble at once, a little dim until it is sent,
-/// and under it on FERB's small dark capsule what it waits for (the spinner while it goes), with the one thing he can do
-/// about it: Cancel, or Remove and the red-soft words when it failed.
+/// A message in the outbox (PHN-401; the redesign's phonechat.owner): his bubble at full colour at once, with nothing
+/// under it while it goes (the owner, 2026-12-05: no sending line, no spinner, no dimming). A wait he should know of says
+/// so on FERB's small dark capsule with Cancel: the phone's unlock, the Mac asleep or out of reach for the can't-reach
+/// time (MacAsleep.waitShown). Not sent: the red-soft words with Remove and Try again.
 struct OutboxRow: View {
     @Bindable var model: AppModel
     let item: OutboxItem
 
     var body: some View {
         let failed = item.state == "failed"
-        let sending = item.state == "sending"
+        let asleep = MacAsleep.waiting(model.ui.status, model.ui.link, lost: model.ui.linkLost)
+        let waits = MacAsleep.waitShown(item.state, waitingFor: item.waitingFor, asleep: asleep, lost: model.ui.linkLost)
         // never the refusal's raw words (ORCH-789): "Not sent", and Try again beside Remove (APP-1165)
         let status: String = failed ? L.s("outbox_not_sent")
-            : sending ? L.s("outbox_sending")
             // the Mac asleep (insomnia mode was on, APP-981, or it said so, SENSE-430) says so; else what it waits for
-            : L.s(MacAsleep.waitingLine(item.waitingFor, asleep: MacAsleep.waiting(model.ui.status, model.ui.link, lost: model.ui.linkLost)))
+            : L.s(MacAsleep.waitingLine(item.waitingFor, asleep: asleep))
         VStack(alignment: .trailing, spacing: 6) {
-            // the quote keeps the sent message's colour: only the waiting words are dimmed (owner, 2026-11-28)
-            OwnerBubble(item.text, quote: item.replyTo.map { quoteShown($0, model: model) }, dim: !failed)
-            let asleep = !failed && !sending && MacAsleep.waiting(model.ui.status, model.ui.link, lost: model.ui.linkLost)
-            let chip = HStack(spacing: 7) {
-                Text(status).phone(.status, failed ? Lamps.redSoft : PhoneTone.onFerbDim).fixedSize(horizontal: false, vertical: true)
-                if sending { Spin(size: 11, color: PhoneTone.onFerbDim) }
-            }
-            .padding(.horizontal, 12).padding(.vertical, 7)
-            .ferbBackground(radius: 16)
-            .frame(maxWidth: 260, alignment: .trailing)
-            .accessibilityAddTraits(.updatesFrequently)
+            // on its way it says so to VoiceOver only; nothing is drawn for it
+            OwnerBubble(item.text, quote: item.replyTo.map { quoteShown($0, model: model) })
+                .modifier(GoingValue(going: failed || waits ? nil : L.s("outbox_sending")))
+                .accessibilityIdentifier("outbox-bubble")
+            // its words on FERB's small dark capsule, no spinner (the lab's OwnerJourney)
+            let chip = Text(status).phone(.status, failed ? Lamps.redSoft : PhoneTone.onFerbDim).fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .ferbBackground(radius: 16)
+                .frame(maxWidth: 260, alignment: .trailing)
+                .accessibilityAddTraits(.updatesFrequently)
+                .accessibilityIdentifier("outbox-status")
             let remove = MiniPill(L.s(failed ? "outbox_remove" : "outbox_cancel")) { _ = model.ask(.removeUnsent(id: item.id)) }
             // the redesign's phonechat.owner (OwnerJourney): failed and asleep stack their line above what he can do,
             // Remove before Try again; waiting keeps Cancel beside its line
@@ -1107,13 +1128,10 @@ struct OutboxRow: View {
                     }
                 }
                 .transition(.arrive)
-            } else if asleep {
+            } else if waits && asleep && item.waitingFor != "unlock" {
                 VStack(alignment: .trailing, spacing: 6) { chip; remove }.transition(.arrive)
-            } else {
-                HStack(spacing: 6) {
-                    chip
-                    if !sending { remove }
-                }
+            } else if waits {
+                HStack(spacing: 6) { chip; remove }.transition(.arrive)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -1347,12 +1365,14 @@ struct WithFilesRow: View {
     var body: some View {
         // not sent, for whatever reason, in the lab's amber (re.phone.given, Files not sent)
         let bad = m.phase == .failed || m.phase == .closed || m.phase == .stopped
-        let status: String = {
+        let asleep = MacAsleep.waiting(model.ui.status, model.ui.link, lost: model.ui.linkLost)
+        // while it simply goes (its files uploading, then the message itself, or the link still connecting) nothing is
+        // said under it: each file going carries its own ring (the owner, 2026-12-05); only a problem has a line
+        let status: String? = {
             switch m.phase {
-            case .uploading: return L.s("send_progress", Int(m.fraction * 100))
-            case .sending: return L.s("outbox_sending")
+            case .uploading, .sending: return nil
             case .waitingLink:
-                return L.s(MacAsleep.waitingLine(nil, asleep: MacAsleep.waiting(model.ui.status, model.ui.link, lost: model.ui.linkLost)))
+                return asleep || model.ui.linkLost ? L.s(MacAsleep.waitingLine(nil, asleep: asleep)) : nil
             case .waitingPath: return m.note.map(\.text) ?? L.s("send_waiting_path")
             case .stopped: return L.s("send_stopped")
             case .locked: return L.s("send_locked")
@@ -1362,8 +1382,7 @@ struct WithFilesRow: View {
         }()
         var actions: [(String, () -> Void)] = []
         switch m.phase {
-        case .uploading: actions = [(L.s("outbox_cancel"), { model.stopSending(m.id) })]
-        case .sending: break
+        case .uploading, .sending: break
         case .waitingPath:
             if !m.text.trimmingCharacters(in: .whitespaces).isEmpty { actions.append((L.s("send_text_only"), { model.sendTextOnly(m.id) })) }
             actions.append((L.s("outbox_remove"), { _ = model.ask(.removeSending(id: m.id)) }))
@@ -1372,14 +1391,25 @@ struct WithFilesRow: View {
         case .failed:
             if m.note?.key != "send_files_gone" { actions.append((L.s("send_try_again"), { model.retrySending(m.id) })) }
             actions.append((L.s("outbox_remove"), { _ = model.ask(.removeSending(id: m.id)) }))
-        case .waitingLink, .locked: actions = [(L.s("outbox_remove"), { _ = model.ask(.removeSending(id: m.id)) })]
+        case .waitingLink, .locked: if status != nil { actions = [(L.s("outbox_remove"), { _ = model.ask(.removeSending(id: m.id)) })] }
         }
+        // a file still going: its ring on its own tile, how far its own bytes are (the whole message's share before its
+        // transfer is listed); a tap stops the message. One already on the Mac has none.
+        let moving = model.transfers.list
+        let upload: FilesMessage.Upload? = m.phase != .uploading ? nil : FilesMessage.Upload(
+            fractions: m.chips.map { c in c.onMac ? nil : (moving.first { $0.key == "\(m.id).\(c.key)" }?.fraction ?? m.fraction) },
+            words: { L.s("send_progress", Int($0 * 100)) }, stopLabel: L.s("outbox_cancel"), stop: { model.stopSending(m.id) })
         // each file as its tile said it in the box: a PDF's pages and size (re.phone.given, "12 pages · 2.1 MB")
         return FilesMessage(files: m.chips.map { (name: $0.name, detail: Thumbnail.detail($0.path, $0.name, size: $0.size),
                                                     thumbnail: Thumbnail.of($0.path, $0.name)) },
-                            text: m.text, status: m.phase == .uploading ? L.s("send_progress", Int(m.fraction * 100)) : status, bad: bad,
+                            text: m.text, status: status, bad: bad,
                             actions: actions, quiet: [L.s("outbox_remove"), L.s("outbox_cancel")], quote: m.replyTo.map { quoteShown($0, model: model) },
-                            working: m.phase == .sending || m.phase == .uploading, fraction: m.phase == .uploading ? m.fraction : nil)
+                            upload: upload, going: status == nil && m.phase != .uploading ? L.s("outbox_sending") : nil,
+                            // the phone's own copy opens in the chat's viewer (the owner, 2026-12-05)
+                            onFile: { i in
+                                let c = m.chips[i]
+                                model.view(.held(path: c.path, name: c.name, size: c.size))
+                            })
             .accessibilityIdentifier("sending")
     }
 }
@@ -1695,10 +1725,12 @@ struct AnswerRow: View {
                     // answer"): only those the Mac still holds; a picture of a window on the Mac stays out of screenshots
                     ForEach(a.pictures) { p in
                         if let data = model.answerPictures[p.id] {
+                            // a tap opens it in the chat's viewer, zoomable (the owner, 2026-12-05)
+                            let open = { (id: String) in model.view(.picture(id: id, name: p.name, window: p.window)) }
                             if p.window {
-                                AnswerPictures([(p.id, data, p.name)]).screenshotShielded()
+                                AnswerPictures([(p.id, data, p.name)], onTap: open).screenshotShielded()
                             } else {
-                                AnswerPictures([(p.id, data, p.name)])
+                                AnswerPictures([(p.id, data, p.name)], onTap: open)
                             }
                         }
                     }

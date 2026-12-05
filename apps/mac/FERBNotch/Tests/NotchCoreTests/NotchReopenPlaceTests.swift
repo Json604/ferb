@@ -24,8 +24,6 @@ final class NotchReopenPlaceTests: XCTestCase {
         NotchDocking.save(true, in: defaults)
         let model = NotchModel(rpc: ScriptedRPC(), preferences: defaults)
         model.conversation = try TranscriptScrollProbeTests.archive(day: Date(), entries: 40)
-        // the day's earlier requests open (a long chat, not "N earlier today" folded, RQ-G21)
-        model.expandedText.toggle(NotchModel.earlierTodayFold)
         let coordinator = PanelCoordinator(model: model, defaults: defaults, windows: { [] })
         coordinator.updateScreen()
         return Harness(model: model, coordinator: coordinator)

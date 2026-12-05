@@ -72,9 +72,11 @@ final class FERBWindowStore: ObservableObject {
 
     let rpc: DaemonRPCTransport
     let records = TaskRecordFiles()
-    /// Opens a file the owner asked to see (a task's record, the diagnostic file's View File) in FERB's viewer; tests
-    /// replace it.
-    var open: (URL) -> Void = { FileViewer.shared.show($0) }
+    /// The window's place for an open file: a box over the page it was opened from (FileViewerSpot).
+    let viewer = FileViewerSpot()
+    /// Opens a file the owner asked to see (a task's record, the diagnostic file's View File) in FERB's viewer, over
+    /// the page; tests replace it.
+    lazy var open: (URL) -> Void = { [unowned self] in self.viewer.show($0) }
 
     @Published var tasks: [TaskHistoryRow] = []
     @Published var moreTasks = false

@@ -138,15 +138,6 @@ extension NotchModel {
         carryOn(taskID: task, words: "Do the rest")
     }
 
-    /// RQ-G21: the requests folded under "N earlier today" on today's chat (shown folded once the line opens).
-    var earlierToday: (ids: [UUID], requests: Int) {
-        guard viewingToday, !inTemporaryChat else { return ([], 0) }
-        return EarlierToday.folded(visibleEntries)
-    }
-
-    /// The earlier-today fold's place in `expandedText` (not a preference).
-    static let earlierTodayFold = "earlier-today"
-
     /// RQ-G2 (e1 §2): `task.site` comes once per host and only while FERB.app listens, so after a (re)connect or lost
     /// events each running task's sites so far are read from its row (`tasks.list {task_id, trail: true}`'s
     /// `sites_so_far`, in the order reached), filed by task as the event is (the event names only the task).

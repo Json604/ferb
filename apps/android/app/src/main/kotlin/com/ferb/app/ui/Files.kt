@@ -103,7 +103,8 @@ import java.util.Date
 fun Files(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, waiting: PhoneTab?, onTab: (PhoneTab) -> Unit, onProfile: () -> Unit, host: Host) {
     // a message's own files show with the message in the chat, not here (kb PHN-691)
     val moving by vm.transfers.list.collectAsState()
-    val transfers = remember(moving) { moving.filterNot { it.message } }
+    // and what the chat's viewer fetched shows in the viewer (owner, 2026-12-05)
+    val transfers = remember(moving) { moving.filterNot { it.message || it.viewer } }
     val batches by vm.transfers.batches.collectAsState()
     val folder = ui.files.folder
     val search = ui.files.search

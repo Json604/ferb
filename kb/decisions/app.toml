@@ -5585,7 +5585,8 @@ paths = ["apps/mac/FERBNotch/Sources/FERBNotch"]
 title = "A finished request is never folded to one line; only a long answer folds, behind Show more"
 by = "owner"
 date = 2026-12-05
-status = "active"
+status = "superseded"
+superseded_by = "APP-1221"
 words = "if there was a show more why is this new needed?? care to exaplina dn not confuse with this b1,b2,c1,c2..... shit??? / Remove it"
 words_source = "Owner 2026-12-05, on the fold the lab-gap build added (RQ-G21: a finished request shrinking to one line once another follows), then choosing Remove it."
 rule = "Refines APP-1192 for RQ-G21's per-request fold. A finished request shows as before the lab-gap build: his message, the card whole whatever follows it, an answer longer than the chat folding behind its own Show more (APP-725), answered-below as APP-580. The earlier-today line (EarlierToday) stays."
@@ -5645,7 +5646,8 @@ paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ChatBody.swift", "apps/mac/FERBNo
 title = "A click on a file anywhere in FERB opens it in FERB's own viewer; Finder stays in the menu"
 by = "owner"
 date = 2026-12-05
-status = "active"
+status = "superseded"
+superseded_by = "APP-1222"
 supersedes = ["APP-715"]
 words = "i want an in app asset opening, zoom interact etcet eveyrhgin from video, image, text and to doc / ok / Yes, as shown"
 words_source = "Owner 2026-12-05 (item 5), then ok to the viewer replacing Finder on click, then the fix lab's viewer (Open all kept opening their apps)."
@@ -5681,3 +5683,45 @@ words = "yeah add it, BUT keep it an exapnadble line so we're not flooded with t
 words_source = "Owner 2026-12-05 on the fix lab's memory line (his item 2), then on the lab's after picture."
 rule = "Under an answer, only memories its work relied on (ORCH-831). None: nothing. One: one line, \"Because you said\" for his own words (origin owner_stated), else \"Because FERB noticed\", cut to a line and whole on a click, with Change. Several: one \"Used N memories\" line that opens each in place."
 paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Tabs.swift", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/Shown.swift", "apps/android/app/src/main/kotlin/com/ferb/app/ui/Main.kt", "apps/android/app/src/main/kotlin/com/ferb/app/model/Shown.kt"]
+
+[APP-1219]
+title = "A file drag over the closed notch opens nothing until the drop, whatever the hover setting"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "so i like this drop box, BUT when i dragged it to that, why tf did it open chat??? why not just take teh files and then open chat when tehy're dropped there????"
+words_source = "Owner 2026-12-05, on a recording of a file dragged onto the closed notch with hover on."
+rule = "Refines APP-1199. While a file drag is under way, hover never opens the chat: the drop place takes the drag, and only the drop opens the chat with the things in the composer."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/PanelCoordinator.swift"]
+
+[APP-1220]
+title = "Every name card waiting in the composer is one width; pictures and videos keep the lab's frames"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "the same card size i said isnt done, they're all diff"
+words_source = "Owner 2026-12-05, with a screenshot of four folder cards of four widths in the Mac composer."
+rule = "Refines APP-1194. Each thing waiting in the composer with a name (file, document, folder, link, kind, long paste, arriving or gone) is one 176-point card, the lab's fixed name-card width, its name cut to fit. A picture stays the lab's square and a video its frame."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/GivenThings.swift", "apps/mac/FERBNotch/Sources/FERBNotch/GivenKindsViews.swift"]
+
+[APP-1221]
+title = "Today's chat shows every request: no per-request fold and no earlier-today fold"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "there was button at hte top that siad: \"2 earlier messages from today\" - why was is it even there??? i mever said to add aht, the chat showed all the messages, it never collapsed them"
+words_source = "Owner 2026-12-05, on the Mac's Today."
+rule = "Supersedes APP-1209. A finished request shows as before the lab-gap build: his message, the card whole whatever follows it, an answer longer than the chat behind its own Show more (APP-725), answered-below as APP-580. Today folds nothing: RQ-G21's earlier-today line is gone."
+supersedes = ["APP-1209"]
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift", "apps/mac/FERBNotch/Sources/FERBNotch/TranscriptList.swift", "apps/mac/FERBNotch/Sources/FERBNotch/RequestSlip.swift"]
+
+[APP-1222]
+title = "A file opens in a rounded box inside the chat or page it was clicked in, never a window"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "i dont like the preview that opens of ferb's own asset viewer. its like a separte window. i want a smooth curved box on teh chat view only, whatever size the chat is - inside it. not this another shit."
+words_source = "Owner 2026-12-05, after using APP-1215's viewer window on the installed build."
+rule = "Supersedes APP-1215. FERB's viewer is a rounded box over the chat (notch or window) or the FERB window's page it opened from, at that place's size; × , Esc or a click beside it closes it; the header keeps zoom, Open in <app>, Show in Finder, Share. APP-1215's other rules stand."
+supersedes = ["APP-1215"]
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/FileViewer.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ChatBody.swift"]

@@ -277,6 +277,12 @@ struct FERBWindowView: View {
             }
             .animation(Motion.enter, value: selection.section)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // a file opened on a page shows over the page, in its box (FileViewerSpot); another page closes it
+            .environment(\.fileViewerSpot, store.viewer)
+            .fileViewer(store.viewer, inset: EdgeInsets(top: Space.l, leading: Space.l, bottom: Space.l, trailing: Space.l),
+                        dim: 0.45)
+            .onChange(of: selection.section) { _, _ in store.viewer.close() }
+            .onDisappear { store.viewer.close() }
             .task(id: selection.section) { await store.refresh(selection.section ?? .today) }
             .onPreferenceChange(PlaceConfirmingKey.self) { confirming = $0 }
         }

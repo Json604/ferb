@@ -626,11 +626,11 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
         panel.collectionBehavior = Self.overlayBehavior
         panel.animationBehavior = .none
-        // APP-889: Esc first makes an enlarged picture small again; APP-1144: then closes a pasted text's editor; then
-        // drops the composer's quote (a reply)
+        // Esc first closes a file open in the chat's box (FileViewerSpot); APP-889: then makes an enlarged picture small
+        // again; APP-1144: then closes a pasted text's editor; then drops the composer's quote (a reply)
         panel.onEscape = { [weak self] in
             // ... then the question on the composer takes its safe answer (APP-1161, QuestionDock)
-            guard let self, !self.model.closeEnlargedPicture(), !self.model.closeShownPaste(),
+            guard let self, !self.model.closeFileViewer(), !self.model.closeEnlargedPicture(), !self.model.closeShownPaste(),
                   !self.model.dropReplyQuote(), !self.model.dockEscape() else { return }
             self.model.collapse(keyboard: true)
         }
@@ -1896,8 +1896,9 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
             model.openReminderChat()
             return
         }
-        // In window mode hover never opens the window; a press on the notch or pill does (APP-746).
-        guard model.hoverOpensChat, !model.chatInWindow,
+        // In window mode hover never opens the window; a press on the notch or pill does (APP-746). A file drag
+        // reaching the notch isn't a hover: the drop place takes it and the drop opens the chat (APP-1219).
+        guard model.hoverOpensChat, !model.chatInWindow, !fileDragActive, model.dropWell == nil,
               !model.expanded else { return }
         hoverTask = Task { [weak self, hoverWait] in
             do { try await hoverWait(.milliseconds(100)) } catch { return }

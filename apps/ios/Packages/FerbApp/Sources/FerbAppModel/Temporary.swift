@@ -29,7 +29,7 @@ public struct TemporaryShown: Equatable {
     }
 
     /// From the library's answer (FERB's words already laid out off the main actor, LibraryPhone.laidOut). `sending`:
-    /// his message on its way, drawn as the chat draws his outbox (at the end, "Sending…"; APP-1126).
+    /// his message on its way, drawn as the chat draws his outbox (his bubble at the end, nothing under it; APP-1126).
     public init(_ t: TemporaryChat, sending: OutboxItem? = nil) {
         var tasks = Set<String>()
         for item in t.transcript.items { if case .turn(let turn) = item, let id = turn.taskId { tasks.insert(id) } }

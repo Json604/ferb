@@ -270,26 +270,42 @@ public struct MiniPill: View {
 }
 
 /// A message he sent with files, as the chat shows it while it is held on the phone (kb PHN-691; the redesign's
-/// PhoneGivenBubble): one white bubble, a document a tile each, the pictures in a row, his words under them, a little dim
-/// while it goes; then a bar that glides while it uploads (`fraction`), how it stands on FERB's small capsule (`status`,
-/// red-soft when it failed: `bad`; the spinner while it goes: `working`), and what he can do (`actions`: a label and its
-/// tap; the `quiet` ones, Cancel and Remove, on FERB's grey, the way on in white). Android: Main.kt `SendingRow`.
+/// PhoneGivenBubble): one white bubble at full colour, a document a tile each, the pictures in a row, his words under
+/// them. While it simply goes nothing is said under it (the owner, 2026-12-05): each file still going carries its own
+/// ring (`upload`; a tap stops it) and VoiceOver hears `going`. A problem says how it stands on FERB's small capsule
+/// (`status`, red-soft when it failed: `bad`) with what he can do (`actions`: a label and its tap; the `quiet` ones,
+/// Cancel and Remove, on FERB's grey, the way on in white). Android: Main.kt `WithFilesRow`.
 public struct FilesMessage: View {
+    /// Its files going to the Mac: how far each is (in `files`' order; nil: already there, no ring), the ring's words
+    /// for VoiceOver for a share, and the stop with its label.
+    public struct Upload {
+        public var fractions: [Double?]
+        public var words: (Double) -> String
+        public var stopLabel: String
+        public var stop: () -> Void
+        public init(fractions: [Double?], words: @escaping (Double) -> String, stopLabel: String, stop: @escaping () -> Void) {
+            self.fractions = fractions; self.words = words; self.stopLabel = stopLabel; self.stop = stop
+        }
+    }
+
     let files: [(name: String, detail: String, thumbnail: Image?)]
     let text: String
-    let status: String
+    let status: String?
     let bad: Bool
     let actions: [(String, () -> Void)]
     var quiet: Set<String>
     /// The message it quotes (kb APP-1146), drawn above it.
     var quote: QuoteShown? = nil
-    var working = false
-    var fraction: Double? = nil
-    var progressWords: String? = nil
+    var upload: Upload? = nil
+    var going: String? = nil
+    /// A tap on one of its files (by its place in `files`): the chat's viewer (the owner, 2026-12-05).
+    var onFile: ((Int) -> Void)? = nil
     @Environment(\.ferbSurface) private var surface
 
-    public init(files: [(name: String, detail: String, thumbnail: Image?)], text: String, status: String, bad: Bool, actions: [(String, () -> Void)],
-                quiet: Set<String> = [], quote: QuoteShown? = nil, working: Bool = false, fraction: Double? = nil, progressWords: String? = nil) {
+    public init(files: [(name: String, detail: String, thumbnail: Image?)], text: String, status: String?, bad: Bool, actions: [(String, () -> Void)],
+                quiet: Set<String> = [], quote: QuoteShown? = nil, upload: Upload? = nil, going: String? = nil,
+                onFile: ((Int) -> Void)? = nil) {
+        self.onFile = onFile
         self.quote = quote
         self.files = files
         self.text = text
@@ -297,9 +313,20 @@ public struct FilesMessage: View {
         self.bad = bad
         self.actions = actions
         self.quiet = quiet
-        self.working = working
-        self.fraction = fraction
-        self.progressWords = progressWords
+        self.upload = upload
+        self.going = going
+    }
+
+    /// The `i`th file's ring, when it is still going.
+    @ViewBuilder private func ring(_ i: Int, picture: Bool) -> some View {
+        if let upload, i < upload.fractions.count, let f = upload.fractions[i] {
+            if picture {
+                UploadRing(f, label: upload.words(f), stopLabel: upload.stopLabel, stop: upload.stop)
+            } else {
+                UploadRing(f, label: upload.words(f), stopLabel: upload.stopLabel, onPicture: false, stop: upload.stop)
+                    .padding(.trailing, 12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+            }
+        }
     }
 
     private static func isPicture(_ name: String) -> Bool {
@@ -307,22 +334,26 @@ public struct FilesMessage: View {
     }
 
     public var body: some View {
-        let shown = Array(files.prefix(4))
-        let pictures = shown.filter { Self.isPicture($0.name) }
-        let documents = shown.filter { !Self.isPicture($0.name) }
+        let shown = Array(files.prefix(4).enumerated())
+        // a picture is drawn as one once its small picture is read; till then (or if it can't be) it is a page on its own
+        // line like a document, its ring at the line's end clear of its name (Android: Main.kt WithFilesRow, the same)
+        let pictures = shown.filter { Self.isPicture($0.element.name) && $0.element.thumbnail != nil }
+        let documents = shown.filter { !(Self.isPicture($0.element.name) && $0.element.thumbnail != nil) }
         let shape = UnevenRoundedRectangle(topLeadingRadius: PhoneRadius.inner, bottomLeadingRadius: PhoneRadius.inner,
                                            bottomTrailingRadius: PhoneRadius.tail, topTrailingRadius: PhoneRadius.inner, style: .continuous)
         VStack(alignment: .trailing, spacing: 6) {
             VStack(alignment: .leading, spacing: 8) {
                 // the quote inside the bubble above what goes with it (phonechat.reply)
                 if let quote { SentQuote(quote).padding(.horizontal, 8).padding(.top, 3) }
-                ForEach(Array(documents.enumerated()), id: \.offset) { _, f in
-                    AttachmentChip(f.name, detail: f.detail, owner: true)
+                ForEach(documents, id: \.offset) { i, f in
+                    AttachmentChip(f.name, detail: f.detail, owner: true).pressable(onFile.map { o in { o(i) } }, label: f.name)
+                        .overlay { ring(i, picture: false) }
                 }
                 if !pictures.isEmpty {
                     HStack(spacing: 6) {
-                        ForEach(Array(pictures.enumerated()), id: \.offset) { _, f in
-                            AttachmentChip(f.name, detail: f.detail, thumbnail: f.thumbnail, owner: true)
+                        ForEach(pictures, id: \.offset) { i, f in
+                            AttachmentChip(f.name, detail: f.detail, thumbnail: f.thumbnail, owner: true).pressable(onFile.map { o in { o(i) } }, label: f.name)
+                                .overlay { ring(i, picture: f.thumbnail != nil) }
                         }
                     }
                 }
@@ -334,22 +365,16 @@ public struct FilesMessage: View {
             }
             .padding(8)
             .background(Ink.white, in: shape)
-            .opacity(bad ? 0.75 : 0.85)
+            .modifier(GoingValue(going: going))
             .frame(maxWidth: .infinity, alignment: .trailing)
-            if let fraction {
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.18))
-                    Capsule().fill(.white).frame(width: max(4, 150 * min(max(fraction, 0), 1)))
-                }
-                .frame(width: 150, height: 4)
-                .animation(KitMotion.progress, value: fraction)
-                .accessibilityHidden(true)
+            // a problem, as the lab's PhoneSendingBubble marks it: not sent in amber with its lamp, waiting plain
+            // (re.phone.given, Files waiting / not sent)
+            if let status {
+                StatusChip(status, mark: bad ? .attention : .info)
+                    .frame(maxWidth: 300, alignment: .trailing)
+                    .accessibilityAddTraits(.updatesFrequently)
+                    .accessibilityIdentifier("sending-status")
             }
-            // how it stands, as the lab's PhoneSendingBubble marks it: going with its spinner, not sent in amber with its
-            // lamp, waiting plain (re.phone.given, Files on their way / waiting / not sent)
-            StatusChip(status, mark: bad ? .attention : (working ? .working : .info))
-                .frame(maxWidth: 300, alignment: .trailing)
-                .accessibilityAddTraits(.updatesFrequently)
             if !actions.isEmpty {
                 HStack(spacing: 6) {
                     ForEach(Array(actions.enumerated()), id: \.offset) { _, a in

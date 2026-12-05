@@ -35,6 +35,14 @@ object MacAsleep {
     /** Why FERB's lid helper isn't on, in the Mac's plain words (none when nothing is wrong, or an older Mac). */
     fun helperProblem(i: Insomnia?): String? = i?.helper?.problem?.takeIf { it.isNotBlank() }
 
+    /**
+     * Whether a message in the outbox says it waits (the owner, 2026-12-05): never while it simply goes (sending, or
+     * waiting while the link connects); only for the phone's unlock, the Mac asleep ([asleep]: [waiting]) or out of reach
+     * for the can't-reach time ([lost]). A failed one says "Not sent" instead.
+     */
+    fun waitShown(state: String, waitingFor: String?, asleep: Boolean, lost: Boolean): Boolean =
+        state == "waiting" && (waitingFor == "unlock" || asleep || lost)
+
     /** What a message waiting for the Mac says: the phone's unlock, the Mac asleep, or today's "Waiting for your Mac". */
     fun waitingLine(waitingFor: String?, asleep: Boolean): Int = when {
         waitingFor == "unlock" -> R.string.outbox_waiting_unlock

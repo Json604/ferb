@@ -418,6 +418,45 @@ final class GivenShotsTests: XCTestCase {
         try open(sent, "re.given.kinds--any-mix,-one-row")
     }
 
+    // MARK: re.given (things waiting in the composer: every name card one width, a picture its square)
+
+    func testThingsWaitingAreOneWidth() throws {
+        let f = try files()
+        let dir = f.photo.deletingLastPathComponent()
+        // four invented folders whose names and lines are of different lengths
+        let folders = try [("Site photos", 24), ("Receipts", 8), ("Venue plans for Thursday night", 120), ("Menus", 3)].map { name, count in
+            let folder = dir.appendingPathComponent(name, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            for n in 0..<count { try Data(repeating: 4, count: 30_000 * (n % 5 + 1)).write(to: folder.appendingPathComponent("f\(n).jpg")) }
+            return folder
+        }
+        for url in folders + [f.pdf, f.photo] { GivenFileFacts.shared.load(url) }
+        let until = Date().addingTimeInterval(10)
+        while Date() < until, (folders + [f.pdf]).contains(where: { GivenFileFacts.shared.facts($0) == nil }) {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+
+        let four = model("one-width-folders")
+        answered(four)
+        four.session.attach(folders)
+        four.session.draft = "Tidy these for Thursday."
+        try open(four, "re.given--four-folders")
+
+        let mix = model("one-width-mix")
+        answered(mix)
+        mix.session.attach([folders[2], f.pdf, f.photo])
+        holdLink(mix, .unread)
+        mix.session.draft = "Book this place for Thursday at 8 and check the lease allows a sign outside."
+        try open(mix, "re.given--a-folder,-a-pdf,-a-picture-and-a-link")
+
+        // each row whole, wide enough that nothing scrolls out of sight
+        for (model, name) in [(four, "re.given--four-folders,-the-whole-row"), (mix, "re.given--a-mix,-the-whole-row")] {
+            let row = ComposerThingRow(model: model).frame(width: 860).padding(12)
+                .background(Tone.fill1, in: Radius.shape(Radius.surface)).frame(width: 900, height: 110)
+            try draw(row, size: CGSize(width: 900, height: 110), name: name) {}
+        }
+    }
+
     // MARK: re.notch.trouble (a message sent while FERB can't be reached)
 
     func testAMessageWaitsForFERB() throws {

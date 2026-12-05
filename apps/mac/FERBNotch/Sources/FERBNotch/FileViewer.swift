@@ -9,14 +9,16 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 // FERB's own file viewer (owner, 2026-12-05: "i want an in app asset opening, zoom interact etcet eveyrhgin from video,
-// image, text and to doc"; he agreed it replaces APP-1215's "a click shows it in Finder" everywhere in FERB.app, Show
-// in Finder staying in the right-click menu). A click on any file in FERB.app opens it here, in a window of its own: a
-// picture fits and zooms (pinch, double-click, Command +/−/0) and pans; a video or a sound plays with AVKit's controls;
-// a PDF scrolls, zooms and its text selects and copies; text and code select and scroll, code in a monospaced face;
-// anything else is Quick Look's own preview inside the window. Every viewer has the file's name, Open in <its app>,
-// Show in Finder, Share and Done (Esc). It opens only on his click and takes no focus otherwise (rule 10). Its head is the
-// redesign lab's look at a thing before sending (re.given.open, `LookHead`: the name, what it is, Done); the lab draws
-// that look in place above the composer's row and no window, so the window keeps FERB's black and the kit's controls.
+// image, text and to doc"; he agreed it replaces APP-1222's "a click shows it in Finder" everywhere in FERB.app, Show
+// in Finder staying in the right-click menu). A click on any file in FERB.app opens it here, and since his next word
+// ("i dont like the preview that opens of ferb's own asset viewer. its like a separte window. i want a smooth curved box
+// on teh chat view only, whatever size the chat is - inside it") in no window: a rounded box over the chat (or the FERB
+// window's page) it was clicked in, at that place's size (FileViewerSpot). A picture fits and zooms (pinch,
+// double-click, Command +/−/0) and pans; a video or a sound plays with AVKit's controls; a PDF scrolls, zooms and its
+// text selects and copies; text and code select and scroll, code in a monospaced face; anything else is Quick Look's
+// own preview. Every box has the file's name, Open in <its app>, Show in Finder, Share and × (Esc, or a click beside
+// it). It opens only on his click and takes no focus (rule 10). Its head is the redesign lab's look at a thing before
+// sending (re.given.open, `LookHead`: the name, what it is, the way back), which the lab also draws in place.
 
 /// What a file is, for the view it opens in.
 enum FileViewKind: Equatable {
@@ -89,7 +91,7 @@ protocol FileZooming: AnyObject {
     var zoomPercent: Int { get }
     var onZoomChange: (() -> Void)? { get set }
     func zoom(in: Bool)
-    /// Back to how it opened: fitted to the window, or the text's own size.
+    /// Back to how it opened: fitted to the box, or the text's own size.
     func zoomReset()
 }
 
@@ -99,8 +101,6 @@ final class FileViewerContent: ObservableObject {
     let url: URL
     private(set) var kind: FileViewKind
     private(set) var view: NSView!
-    /// The size the window opens at, for this file.
-    private(set) var idealSize = CGSize(width: 820, height: 640)
     private(set) var zoomer: FileZooming?
     @Published private(set) var zoomPercent: Int?
     @Published private(set) var detail = ""
@@ -110,13 +110,14 @@ final class FileViewerContent: ObservableObject {
     private var length: String?
     private var observers: [NSObjectProtocol] = []
 
-    init(url: URL) {
+    /// `quickLook` lends the place's one Quick Look preview, for a file the views below can't show.
+    init(url: URL, quickLook: () -> QLPreviewView? = { nil }) {
         self.url = url
         kind = FileViewKind(url)
         appName = NSWorkspace.shared.urlForApplication(toOpen: url).map {
             FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "")
         }
-        view = build()
+        view = build(quickLook: quickLook)
         if let zoomer {
             zoomer.onZoomChange = { [weak self] in self?.zoomPercent = self?.zoomer?.zoomPercent }
             zoomPercent = zoomer.zoomPercent
@@ -151,22 +152,25 @@ final class FileViewerContent: ObservableObject {
     func zoom(in bigger: Bool) { zoomer?.zoom(in: bigger) }
     func zoomReset() { zoomer?.zoomReset() }
 
-    /// The window closed: a playing video stops.
+    /// The chat it is in folded away: a playing video or sound stops where it is.
+    func pause() { player?.pause() }
+
+    /// The box closed: a playing video stops and lets its file go.
     func tearDown() {
         player?.pause()
         (view as? AVPlayerView)?.player = nil
         player = nil
+        (view as? QuickLookView)?.release()
     }
 
     // MARK: Building the view
 
-    private func build() -> NSView {
+    private func build(quickLook: () -> QLPreviewView?) -> NSView {
         switch kind {
         case .picture:
             if let image = NSImage(contentsOf: url), image.isValid, image.size.width > 0 {
                 let view = PictureScrollView(image: image)
                 zoomer = view
-                idealSize = CGSize(width: max(480, image.size.width), height: max(360, image.size.height + 52))
                 return view
             }
         case .pdf:
@@ -178,10 +182,6 @@ final class FileViewerContent: ObservableObject {
                 view.autoScales = true
                 view.backgroundColor = NSColor(white: 0.06, alpha: 1)
                 zoomer = view
-                if let page = document.page(at: 0) {
-                    let box = page.bounds(for: .cropBox)
-                    idealSize = CGSize(width: max(820, box.width + 160), height: max(560, box.height + 120))
-                }
                 return view
             }
         case .video, .audio:
@@ -192,20 +192,17 @@ final class FileViewerContent: ObservableObject {
             view.controlsStyle = .inline
             view.showsFullScreenToggleButton = kind == .video
             view.videoGravity = .resizeAspect
-            idealSize = kind == .video ? CGSize(width: 900, height: 560) : CGSize(width: 560, height: 320)
             return view
         case .text(let code):
             if let text = Self.readText(url) {
                 let view = TextScrollView(text: text, code: code)
                 zoomer = view
-                idealSize = CGSize(width: code ? 900 : 760, height: 720)
                 return view
             }
         case .richText:
             if let text = try? NSAttributedString(url: url, options: [:], documentAttributes: nil) {
                 let view = TextScrollView(rich: text)
                 zoomer = view
-                idealSize = CGSize(width: 760, height: 760)
                 return view
             }
         case .other:
@@ -213,7 +210,7 @@ final class FileViewerContent: ObservableObject {
         }
         // what the views above couldn't read, and every other kind: Quick Look's preview
         kind = .other
-        return QuickLookView(url: url)
+        return QuickLookView(url: url, preview: quickLook())
     }
 
     static func readText(_ url: URL) -> String? {
@@ -252,142 +249,115 @@ final class FileViewerContent: ObservableObject {
     }
 }
 
-// MARK: - The window
+// MARK: - Where it opens
 
-/// The viewer's window: titled so it is one of FERB's own windows (the sticky window steps back behind it, APP-749),
-/// a panel that takes the keyboard without making FERB the active app, as FERB's other windows do.
-final class FileViewerPanel: NSPanel {
-    var onCommand: ((FileViewerCommand) -> Void)?
-
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { true }
-
-    /// Esc closes, whatever inside has the keyboard (a text view would take it as its own).
-    override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, event.keyCode == 53,
-           event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .function]).isEmpty {
-            onCommand?(.close)
-            return
-        }
-        super.sendEvent(event)
-    }
-
-    /// The viewer's Command keys reach it although FERB isn't the active app: ⌘W closes, ⌘+ ⌘− ⌘0 zoom, ⌘C ⌘A copy
-    /// and select in the text or page.
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if let command = FileViewerCommand(event) {
-            onCommand?(command)
-            return true
-        }
-        if super.performKeyEquivalent(with: event) { return true }
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad])
-        if flags == .command, let key = event.charactersIgnoringModifiers?.lowercased() {
-            let action: Selector? = key == "c" ? #selector(NSText.copy(_:)) : key == "a" ? #selector(NSText.selectAll(_:)) : nil
-            if let action, let responder = firstResponder, responder.tryToPerform(action, with: self) { return true }
-        }
-        return false
-    }
-}
-
-enum FileViewerCommand: Equatable {
-    case close, zoomIn, zoomOut, zoomReset
-
-    init?(_ event: NSEvent) {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .shift])
-        guard flags == .command, let key = event.charactersIgnoringModifiers else { return nil }
-        switch key.lowercased() {
-        case "w": self = .close
-        case "=", "+": self = .zoomIn
-        case "-", "_": self = .zoomOut
-        case "0": self = .zoomReset
-        default: return nil
-        }
-    }
-}
-
-/// Opens the viewer for a file, one window per file (a second click brings its window forward).
+/// The place a file opens in (owner, 2026-12-05: "i want a smooth curved box on teh chat view only, whatever size the
+/// chat is - inside it", replacing the viewer's own window): the chat holds one (`NotchModel.fileViewer`, shown by the
+/// notch or the sticky window, whichever holds the chat) and the FERB window's pages hold one
+/// (`FERBWindowStore.viewer`). What is open shows as a rounded box over that place's own frame, so nothing resizes,
+/// moves or takes the keyboard when it opens. A card finds its place through `\.fileViewerSpot`; with none it is the
+/// chat's.
 @MainActor
-final class FileViewer: NSObject, NSWindowDelegate {
-    static let shared = FileViewer()
-    private(set) var windows: [URL: (panel: FileViewerPanel, content: FileViewerContent)] = [:]
-    /// How FERB shows its windows on the owner's Space (APP-796); tests stand in their own.
-    var present: (NSWindow) -> Void = { AppWindowPresentation.show($0) }
+final class FileViewerSpot: ObservableObject {
+    @Published private(set) var content: FileViewerContent?
+    /// Quick Look's one preview in this place, made when a file first needs it and lent to every other file it shows.
+    /// FERB never closes it: closing a Quick Look before it had activated aborted the app (APP-715's crash).
+    private var quickLook: QLPreviewView?
 
+    nonisolated init() {}
+
+    /// Opens `url` here; the same file again leaves it as it is.
     func show(_ url: URL) {
         let url = url.standardizedFileURL
-        if let open = windows[url] {
-            present(open.panel)
-            return
-        }
-        let (panel, content) = Self.make(url)
-        panel.delegate = self
-        windows[url] = (panel, content)
-        present(panel)
+        guard content?.url != url else { return }
+        content?.tearDown()
+        let opened = FileViewerContent(url: url, quickLook: { [unowned self] in self.sharedQuickLook() })
+        withAnimation(Motion.panel) { content = opened }
     }
 
-    /// The window and its content for one file, sized for it within the screen showing.
-    static func make(_ url: URL, screen: CGRect? = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame)
-        -> (FileViewerPanel, FileViewerContent) {
-        let content = FileViewerContent(url: url)
-        let room = screen ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let ideal = content.idealSize
-        let scale = min(1, room.width * 0.8 / ideal.width, room.height * 0.85 / ideal.height)
-        let size = CGSize(width: max(640, ideal.width * scale), height: max(360, ideal.height * scale))
-        let panel = FileViewerPanel(contentRect: CGRect(origin: .zero, size: size),
-                                    styleMask: [.titled, .closable, .resizable, .fullSizeContentView, .nonactivatingPanel],
-                                    backing: .buffered, defer: false)
-        panel.title = content.name
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
-        panel.titlebarSeparatorStyle = .none
-        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            panel.standardWindowButton(button)?.isHidden = true
-        }
-        panel.isFloatingPanel = false
-        panel.hidesOnDeactivate = false
-        panel.becomesKeyOnlyIfNeeded = false
-        panel.isReleasedWhenClosed = false
-        panel.appearance = NSAppearance(named: .darkAqua)
-        panel.backgroundColor = .black
-        panel.minSize = CGSize(width: 560, height: 300)
-        panel.onCommand = { [weak panel, weak content] command in
-            switch command {
-            case .close: panel?.close()
-            case .zoomIn: content?.zoom(in: true)
-            case .zoomOut: content?.zoom(in: false)
-            case .zoomReset: content?.zoomReset()
-            }
-        }
-        panel.contentView = NSHostingView(rootView: FileViewerView(content: content, close: { [weak panel] in
-            panel?.close()
-        }))
-        panel.setFrame(CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2,
-                              width: size.width, height: size.height), display: false)
-        return (panel, content)
+    /// ×, Esc or a click beside the box. False when nothing was open (Esc goes on to what it did before).
+    @discardableResult
+    func close() -> Bool {
+        guard let open = content else { return false }
+        open.tearDown()
+        withAnimation(Motion.exit) { content = nil }
+        return true
     }
 
-    func windowWillClose(_ notification: Notification) {
-        guard let panel = notification.object as? FileViewerPanel,
-              let entry = windows.first(where: { $0.value.panel === panel }) else { return }
-        entry.value.content.tearDown()
-        windows[entry.key] = nil
+    /// The place folded away (the notch closed): what plays stops, and the file stays open for his return.
+    func pause() { content?.pause() }
+
+    private func sharedQuickLook() -> QLPreviewView? {
+        if quickLook == nil {
+            quickLook = QLPreviewView(frame: CGRect(x: 0, y: 0, width: 600, height: 400), style: .normal)
+            quickLook?.shouldCloseWithWindow = false
+        }
+        return quickLook
     }
 }
 
-// MARK: - What the window draws
+private struct FileViewerSpotKey: EnvironmentKey { static let defaultValue: FileViewerSpot? = nil }
+extension EnvironmentValues {
+    /// Where a file clicked in this view opens: the FERB window's pages set theirs; nil is the chat's.
+    var fileViewerSpot: FileViewerSpot? {
+        get { self[FileViewerSpotKey.self] }
+        set { self[FileViewerSpotKey.self] = newValue }
+    }
+}
 
-struct FileViewerView: View {
+extension View {
+    /// The place's open file, drawn over this view's own frame (the chat's, a page's). `inset` keeps the box off the
+    /// place's edges and `dim` darkens what shows around it (a page's words, which would otherwise read as part of the
+    /// box); the room around the box closes it on a click.
+    func fileViewer(_ spot: FileViewerSpot, inset: EdgeInsets = EdgeInsets(), dim: Double = 0) -> some View {
+        overlay { FileViewerLayer(spot: spot, inset: inset, dim: dim) }
+    }
+}
+
+struct FileViewerLayer: View {
+    @ObservedObject var spot: FileViewerSpot
+    var inset = EdgeInsets()
+    var dim: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            if let content = spot.content {
+                // the place around the box: a click there closes it (the notch's margins beside the chat count)
+                Color.black.opacity(dim).contentShape(Rectangle())
+                    .padding(dim > 0 ? 0 : -Space.xl)
+                    .onTapGesture { spot.close() }
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+                FileViewerBox(content: content, close: { spot.close() })
+                    .padding(inset)
+                    .id(content.url)
+                    // it grows out of the chat where it stands with the panel's spring and leaves faster than it came
+                    // (FileViewerSpot); with Reduce Motion it only fades
+                    .transition(reduceMotion ? .opacity : .asymmetric(
+                        insertion: .scale(scale: 0.96).combined(with: .opacity),
+                        removal: .scale(scale: 0.98).combined(with: .opacity)))
+            }
+        }
+    }
+}
+
+/// The box: the lab's look head (re.given.open, `LookHead`: the name, what it is, the way back) over the file's own
+/// view, on the notch's black glass, its corners the chat cards' scaled up to the box's size.
+struct FileViewerBox: View {
     @ObservedObject var content: FileViewerContent
     let close: () -> Void
 
-    static let headerHeight: CGFloat = 52
+    /// The chat's card corner (Radius.surface, 14) scaled up for a box the chat's whole size.
+    static let radius: CGFloat = 20
+    static let headerHeight: CGFloat = 44
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Hairline()
             ZStack {
-                FileViewerBody(view: content.view)
+                FileViewerBody(view: content.view, radius: Self.radius)
                 if content.kind == .audio {
                     // a sound has no picture: its file's icon above the player's controls
                     Image(nsImage: NSWorkspace.shared.icon(forFile: content.url.path)).resizable().scaledToFit()
@@ -395,51 +365,68 @@ struct FileViewerView: View {
                 }
             }
         }
-        .background(Color.black)
-        .ignoresSafeArea()
+        .background {
+            // the notch's black glass: black at the top, FERB's ink a breath lighter below
+            Radius.shape(Self.radius)
+                .fill(LinearGradient(colors: [.black, Tone.ink0], startPoint: .top, endPoint: .bottom))
+        }
+        .clipShape(Radius.shape(Self.radius))
+        .contentShape(Radius.shape(Self.radius))
         .environment(\.colorScheme, .dark)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(content.name)
     }
 
     private var header: some View {
         HStack(spacing: Space.s) {
-            // the lab's look head (re.given.open, `LookHead`): the name, then what it is, on one line; the name gives
-            // way first, the controls always show whole
+            // the lab's look head: the name, then what it is, on one line; the name gives way first, the controls
+            // always show whole
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                 Text(content.name).ink(.strong).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                 if !content.detail.isEmpty {
-                    Text(content.detail).ink(.caption, .faint).lineLimit(1).truncationMode(.tail)
+                    // what it is gives way before its name does, whole or not at all
+                    ViewThatFits(in: .horizontal) {
+                        Text(content.detail).ink(.caption, .faint).lineLimit(1).fixedSize()
+                        Color.clear.frame(width: 0, height: 0)
+                    }
+                    .layoutPriority(-1)
                 }
             }
-            Spacer(minLength: Space.m)
+            .layoutPriority(-1)
+            Spacer(minLength: Space.xs)
             if let percent = content.zoomPercent {
-                HStack(spacing: 2) {
+                HStack(spacing: 0) {
                     IconButton("minus", label: "Zoom out · ⌘−", size: 24) { content.zoom(in: false) }
+                        .keyboardShortcut("-", modifiers: .command)
                     Button { content.zoomReset() } label: {
-                        Text("\(percent)%").ink(.caption, .dim).monospacedDigit().frame(minWidth: 40)
+                        Text("\(percent)%").ink(.caption, .dim).monospacedDigit().frame(minWidth: 38)
                     }
                     .buttonStyle(.plain)
+                    .keyboardShortcut("0", modifiers: .command)
                     .help("Back to the start · ⌘0")
                     .accessibilityLabel("Zoom \(percent) percent. Back to the start")
                     IconButton("plus", label: "Zoom in · ⌘+", size: 24) { content.zoom(in: true) }
+                        .keyboardShortcut("=", modifiers: .command)
                 }
                 .fixedSize()
             }
-            if let app = content.appName {
-                Button("Open in \(app)") { HandOff.open(content.url) }.buttonStyle(.ferb(.regular, compact: true))
-                    .fixedSize()
+            // APP-1222's ways on, as quiet round buttons: its app, Finder, Share; then the way back
+            HStack(spacing: 2) {
+                if let app = content.appName {
+                    IconButton("arrow.up.forward.app", label: "Open in \(app)", size: 26) { HandOff.open(content.url) }
+                }
+                IconButton("folder", label: "Show in Finder", size: 26) { HandOff.reveal([content.url]) }
+                IconButton("square.and.arrow.up", label: "Share", size: 26) { share() }
+                    .background(ShareAnchor(content: content))
+                IconButton("xmark", label: "Close · Esc", size: 26, action: close)
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityLabel("Close \(content.name)")
             }
-            Button("Show in Finder") { HandOff.reveal([content.url]) }.buttonStyle(.ferb(.quiet, compact: true))
-                .fixedSize()
-            IconButton("square.and.arrow.up", label: "Share", size: 26) { share() }
-                .background(ShareAnchor(content: content))
-            // the lab's Done; Esc does the same
-            Button("Done", action: close).buttonStyle(.ferb(.quiet, compact: true)).fixedSize()
-                .help("Done · Esc")
-                .accessibilityLabel("Close \(content.name)")
+            .fixedSize()
         }
-        .padding(.horizontal, Space.l)
+        .padding(.leading, Space.l)
+        .padding(.trailing, Space.s)
         .frame(height: Self.headerHeight)
-        .background(WindowDragArea())
     }
 
     private func share() {
@@ -460,16 +447,36 @@ private struct ShareAnchor: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) { content.shareAnchor = view }
 }
 
-/// The file's own view, made once by its content.
+/// The file's own view, made once by its content, in a carrier whose layer rounds the box's lower corners: SwiftUI's
+/// clip doesn't reach into AppKit's own drawing (a PDF's pages, a video, Quick Look).
 private struct FileViewerBody: NSViewRepresentable {
     let view: NSView
-    func makeNSView(context: Context) -> NSView { view }
-    func updateNSView(_ view: NSView, context: Context) {}
+    let radius: CGFloat
+
+    func makeNSView(context: Context) -> NSView {
+        let carrier = NSView()
+        carrier.wantsLayer = true
+        carrier.layer?.cornerRadius = radius
+        carrier.layer?.cornerCurve = .continuous
+        carrier.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]   // the lower two
+        carrier.layer?.masksToBounds = true
+        view.frame = carrier.bounds
+        view.autoresizingMask = [.width, .height]
+        carrier.addSubview(view)
+        return carrier
+    }
+
+    func updateNSView(_ carrier: NSView, context: Context) {
+        if view.superview !== carrier {
+            view.frame = carrier.bounds
+            carrier.addSubview(view)
+        }
+    }
 }
 
 // MARK: - A picture: fits, zooms and pans
 
-/// Keeps the picture in the middle while it is smaller than the window.
+/// Keeps the picture in the middle while it is smaller than the box.
 final class CenteringClipView: NSClipView {
     override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
         var rect = super.constrainBoundsRect(proposedBounds)
@@ -481,8 +488,8 @@ final class CenteringClipView: NSClipView {
 }
 
 /// The picture at its own size inside a scroll view that magnifies: a pinch or Command +/− zooms, a double-click
-/// zooms in where he clicked (or back to fit), a drag or a scroll pans. It opens fitted to the window and keeps
-/// fitting as the window resizes until he zooms.
+/// zooms in where he clicked (or back to fit), a drag or a scroll pans. It opens fitted to the box and keeps
+/// fitting as the box resizes until he zooms.
 final class PictureScrollView: NSScrollView, FileZooming {
     let image: NSImage
     private let picture: PictureView
@@ -731,23 +738,29 @@ final class TextScrollView: NSScrollView, FileZooming {
 
 // MARK: - Anything else
 
-/// Quick Look's own preview of the file inside the window. It is made once with the window and closes with it
-/// (`shouldCloseWithWindow`); FERB never closes it itself, so it can't be torn down before Quick Look activated it
-/// (the crash behind APP-1215, a hover popover closing an unactivated QLPreviewView).
+/// Quick Look's own preview of the file, in the box. The preview is the place's one (FileViewerSpot), lent to this file
+/// while it is open and never closed by FERB (APP-715's crash: a Quick Look closed before it activated).
 final class QuickLookView: NSView {
     let url: URL
     private(set) var preview: QLPreviewView?
 
-    init(url: URL) {
+    init(url: URL, preview: QLPreviewView?) {
         self.url = url
         super.init(frame: CGRect(x: 0, y: 0, width: 600, height: 400))
-        if let preview = QLPreviewView(frame: bounds, style: .normal) {
+        if let preview {
+            preview.removeFromSuperview()
+            preview.frame = bounds
             preview.autoresizingMask = [.width, .height]
-            preview.shouldCloseWithWindow = true
             preview.previewItem = url as NSURL
             addSubview(preview)
             self.preview = preview
         }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// The box closed: the preview lets the file go, while no other file has borrowed it since.
+    func release() {
+        guard let preview, preview.superview === self else { return }
+        preview.previewItem = nil
+    }
 }

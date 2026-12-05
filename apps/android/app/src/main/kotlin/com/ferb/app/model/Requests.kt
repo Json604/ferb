@@ -102,7 +102,10 @@ object Requests {
             out.addAll(above)
             // the plan's own "Picking up …" sentence, a grey line before the slip (FERB.app's ChatLine)
             req.pickingUp?.let { out.add(ChatRow.Line("$entry:picking-up", it)) }
-            out.add(slip(req, mine - above.toSet()))
+            // a request whose answer went below (APP-580) is no slip: its rows as the chat drew them before the redesign,
+            // "Answered below" one quiet line under his words, never a box holding only that (the owner, 2026-12-05)
+            if (mine.any { it.key == "$entry:below" }) out.addAll(mine - above.toSet())
+            else out.add(slip(req, mine - above.toSet()))
         }
         return out
     }

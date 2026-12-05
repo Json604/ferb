@@ -70,18 +70,25 @@ public struct SentThingsBubble: View {
     let things: [SentThing]
     var pieces: [GivenPiece] = []
     var quote: QuoteShown? = nil
-    public init(_ text: String, things: [SentThing], pieces: [GivenPiece] = [], quote: QuoteShown? = nil) {
+    /// A tap on a thing (by its place in `things`) or a piece (in `pieces`): the chat's viewer (the owner, 2026-12-05).
+    var onThing: ((Int) -> Void)? = nil
+    var onPiece: ((Int) -> Void)? = nil
+    public init(_ text: String, things: [SentThing], pieces: [GivenPiece] = [], quote: QuoteShown? = nil,
+                onThing: ((Int) -> Void)? = nil, onPiece: ((Int) -> Void)? = nil) {
         self.text = text
         self.things = things
         self.pieces = pieces
         self.quote = quote
+        self.onThing = onThing
+        self.onPiece = onPiece
     }
 
     public var body: some View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: PhoneRadius.inner, bottomLeadingRadius: PhoneRadius.inner,
                                            bottomTrailingRadius: PhoneRadius.tail, topTrailingRadius: PhoneRadius.inner, style: .continuous)
-        let pictures = things.filter { $0.picture || $0.video }
-        let others = things.filter { !$0.picture && !$0.video }
+        let all = Array(things.enumerated())
+        let pictures = all.filter { $0.element.picture || $0.element.video }
+        let others = all.filter { !$0.element.picture && !$0.element.video }
         VStack(alignment: .trailing, spacing: 4) {
             VStack(alignment: .leading, spacing: 8) {
                 if let quote { SentQuote(quote).padding(.horizontal, 6).padding(.top, 3) }
@@ -89,15 +96,18 @@ public struct SentThingsBubble: View {
                     let alone = pictures.count == 1
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(alone ? 240 : 117), spacing: 6), count: alone ? 1 : 2),
                               alignment: .leading, spacing: 6) {
-                        ForEach(Array(pictures.enumerated()), id: \.offset) { _, p in
+                        ForEach(pictures, id: \.offset) { i, p in
                             SentPicture(thing: p).frame(width: alone ? 240 : 117, height: alone ? 160 : 117)
                                 .clipShape(PhoneRadius.shape(PhoneRadius.chip))
+                                .pressable(onThing.map { o in { o(i) } }, label: p.name)
                         }
                     }
                 }
                 // an address or a paste before the documents, as the lab's "Several things" lists them
-                ForEach(Array(pieces.enumerated()), id: \.offset) { _, p in GivenPieceTile(piece: p) }
-                ForEach(Array(others.enumerated()), id: \.offset) { _, o in AttachmentChip(o.name, detail: o.detail, owner: true) }
+                ForEach(Array(pieces.enumerated()), id: \.offset) { i, p in GivenPieceTile(piece: p).pressable(onPiece.map { o in { o(i) } }) }
+                ForEach(others, id: \.offset) { i, o in
+                    AttachmentChip(o.name, detail: o.detail, owner: true).pressable(onThing.map { t in { t(i) } }, label: o.name)
+                }
                 if !text.isEmpty {
                     Text(text).phone(.body, .black).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 6).padding(.bottom, 3)
@@ -182,8 +192,11 @@ public struct GivenPieceTile: View {
 /// whose bytes are in hand; one that can't come is not drawn.
 public struct AnswerPictures: View {
     let pictures: [(id: String, image: UIImage, name: String)]
-    public init(_ pictures: [(id: String, data: Data, name: String)]) {
+    /// A tap on a picture (by its id): the chat's viewer (the owner, 2026-12-05).
+    var onTap: ((String) -> Void)?
+    public init(_ pictures: [(id: String, data: Data, name: String)], onTap: ((String) -> Void)? = nil) {
         self.pictures = pictures.compactMap { p in UIImage(data: p.data).map { (p.id, $0, p.name) } }
+        self.onTap = onTap
     }
     public var body: some View {
         ForEach(pictures, id: \.id) { p in
@@ -193,6 +206,7 @@ public struct AnswerPictures: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityAddTraits(.isImage)
                 .accessibilityLabel(p.name)
+                .pressable(onTap.map { t in { t(p.id) } }, label: p.name)
         }
     }
 }

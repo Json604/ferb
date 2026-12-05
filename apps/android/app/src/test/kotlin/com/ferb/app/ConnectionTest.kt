@@ -223,7 +223,17 @@ class ConnectionTest {
             compose.waitForIdle()
             compose.onNodeWithText("reach your Mac", substring = true).assertDoesNotExist()
             compose.onNodeWithTag("status-line").assertDoesNotExist()
-            if (state.rows.isNotEmpty()) compose.onNodeWithText("Waiting for your Mac").assertExists()
+            // while the view model's link only connects his message simply goes, nothing under it (the owner, 2026-12-05)
+            compose.onNodeWithText("Waiting for your Mac").assertDoesNotExist()
         }
+        // past the can't-reach point (the row reads the view model's own link): it says it waits, with Cancel
+        phone.link.value = FakePhone.status(LinkPhase.WAITING)
+        open()
+        seconds(FerbViewModel.LINK_LOST_AFTER_MS / 1000 + 1)
+        assertTrue(vm.ui.value.linkLost)
+        ui = ui.copy(link = vm.ui.value.link, linkLost = true, rows = listOf(waiting))
+        compose.waitForIdle()
+        compose.onNodeWithText("Waiting for your Mac").assertExists()
+        compose.onNodeWithText("Cancel").assertExists()
     }
 }

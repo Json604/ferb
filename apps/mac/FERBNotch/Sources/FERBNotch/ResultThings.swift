@@ -587,6 +587,7 @@ struct ReceiptThing: View {
     let card: ResultCard
     var model: NotchModel?
     @Environment(\.cardsLive) private var live
+    @Environment(\.fileViewerSpot) private var viewerSpot
 
     var body: some View {
         let refund = card.type == "refund"
@@ -599,7 +600,7 @@ struct ReceiptThing: View {
                     Verb("Their email") { model.openURL(email) }
                 } else if !refund, let receipt = card.facts.receipt ?? card.facts.url {
                     Verb("Receipt") {
-                        if receipt.hasPrefix("/") { model.openFile(URL(fileURLWithPath: receipt)) }
+                        if receipt.hasPrefix("/") { model.openFile(URL(fileURLWithPath: receipt), in: viewerSpot) }
                         else if let url = URL(string: receipt), url.scheme == "https" { model.openURL(url) }
                     }
                 }

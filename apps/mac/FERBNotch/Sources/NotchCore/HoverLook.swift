@@ -3,7 +3,7 @@ import Foundation
 /// One hover look for everything in the chat a click acts on (APP-753, owner 2026-11-06: "they are not changing color
 /// on hover - they shoudl adn also if its a link"): file cards, the sites row and its link text, its "+N" box and the
 /// links inside answers. Pure values; the views draw them (CardHover, MessageTextView). Nothing opens on hover
-/// (APP-1215): only colour changes, and a link shows the pointing hand.
+/// (APP-1222): only colour changes, and a link shows the pointing hand.
 public enum HoverLook {
     /// The white fill a card or chip shows over FERB's black glass, at rest and under the pointer.
     public static func fill(hovered: Bool) -> Double { hovered ? 0.17 : 0.08 }

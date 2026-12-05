@@ -97,7 +97,7 @@ final class RequestCardShotsTests: XCTestCase {
 
     // MARK: Finished with a long answer, another request after it: whole, never folded to its outcome
 
-    // decision: APP-1209
+    // decision: APP-1221
     func testFinishedLongAnswerThenAnotherRequest() throws {
         let day = model("long-then-another")
         var archive = ConversationArchive()
@@ -201,7 +201,6 @@ final class RequestCardShotsTests: XCTestCase {
         day.savedConversation = EntryFold.archive(json: rows)
         day.preferredTranscriptHeight = 1400
         day.availableSurfaceSize = CGSize(width: 1400, height: 2000)
-        day.expandedText.toggle(NotchModel.earlierTodayFold)
         try open(day, "answered-below-from-the-entries")
     }
 

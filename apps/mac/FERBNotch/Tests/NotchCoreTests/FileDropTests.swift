@@ -377,7 +377,7 @@ final class FileDragRoutingTests: XCTestCase {
 
     /// FERB as it runs (overlay attached, monitors' callers driven by hand), hover off, closed, with a file on a scratch
     /// drag pasteboard. Nothing here calls a drop target's `entered`: only the pointer moves.
-    private func dragHarness(notchless: Bool, host: ChatHost) throws -> DragHarness {
+    private func dragHarness(notchless: Bool, host: ChatHost, hover: Bool = false) throws -> DragHarness {
         _ = NSApplication.shared
         guard let screen = NSScreen.screens.first else { throw XCTSkip("Needs a display") }
         let defaults = scratchDefaults()
@@ -387,7 +387,7 @@ final class FileDragRoutingTests: XCTestCase {
         }
         defaults.set(host.rawValue, forKey: ChatHost.defaultsKey)
         let model = NotchModel(rpc: ScriptedRPC(), preferences: defaults)
-        model.setHoverEnabled(false)
+        model.setHoverEnabled(hover)
         model.drops.wait = { _ in }
         let coordinator = PanelCoordinator(model: model, defaults: defaults, overlaySpace: NotchOverlaySpace(),
                                            windows: { [] })
@@ -429,6 +429,27 @@ final class FileDragRoutingTests: XCTestCase {
         buttonDown = false
         await h.coordinator.fileDragWatch?.value
         XCTAssertFalse(h.coordinator.fileDragActive)
+    }
+
+    /// Owner, 2026-12-05, on a recording of a drag onto the closed notch with hover on: "so i like this drop box, BUT
+    /// when i dragged it to that, why tf did it open chat??? why not just take teh files and then open chat when tehy're
+    /// dropped there????". The drag reaching the notch read as a hover and opened the chat; now only the drop place
+    /// comes, and the drop opens the chat with the files in the composer.
+    // decision: APP-1219, APP-1199
+    func testWithHoverOnAFileDragOverTheClosedNotchOpensNothingUntilTheDrop() async throws {
+        let h = try dragHarness(notchless: false, host: .notch, hover: true)
+        defer { h.coordinator.tearDown() }
+        h.coordinator.noticeDragPasteboard()
+        XCTAssertTrue(h.coordinator.fileDragActive)
+        dragMove(h, to: h.top)
+        await h.coordinator.hoverTask?.value
+        await h.model.drops.springTask?.value
+        XCTAssertFalse(h.model.bodyVisible, "the drag over the notch opened the chat as a hover")
+        XCTAssertTrue(h.model.showsDropWell, "the drop place didn't come")
+        XCTAssertTrue(h.model.drops.drop(h.board))
+        XCTAssertTrue(h.model.bodyVisible, "the drop didn't open the chat")
+        XCTAssertEqual(h.model.session.attachments.count, 1)
+        await endDrag(h)
     }
 
     /// Owner, 2026-11-09: "drag n drop not wrokign in his ferb - btw works fine in mine in both notch adn window" (a

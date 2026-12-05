@@ -42,10 +42,12 @@ public struct FileTransfer: Equatable, Identifiable, Sendable {
     public var macPlace: String? = nil
     /// A file of a message he sent with files (kb PHN-691): its batch is the message; shown with it, never on the Files tab.
     public var message: Bool = false
+    /// A file fetched for the chat's viewer (the owner, 2026-12-05): shown in the viewer, never on the Files tab.
+    public var viewer: Bool = false
 
     public init(key: String, way: Way, name: String, local: String, macPath: String? = nil, done: Int64 = 0, total: Int64 = 0,
                 phase: Phase = .running, keyPlace: Bool = false, uploadId: String? = nil, problem: Note? = nil, batch: String? = nil,
-                forChat: Bool = false, rel: String? = nil, task: TaskFile? = nil, message: Bool = false) {
+                forChat: Bool = false, rel: String? = nil, task: TaskFile? = nil, message: Bool = false, viewer: Bool = false) {
         self.key = key
         self.way = way
         self.name = name
@@ -62,6 +64,7 @@ public struct FileTransfer: Equatable, Identifiable, Sendable {
         self.rel = rel
         self.task = task
         self.message = message
+        self.viewer = viewer
     }
 
     public var id: String { key }
@@ -148,14 +151,14 @@ public final class Transfers {
 
     /// Fetches a file of the Mac; a key place's file asks for Face ID / Touch ID up front (PHN-121).
     @discardableResult
-    public func fetch(_ macPath: String, name: String, size: Int64, keyPlace: Bool) -> String {
+    public func fetch(_ macPath: String, name: String, size: Int64, keyPlace: Bool, viewer: Bool = false) -> String {
         if let existing = list.first(where: { $0.way == .fetch && $0.batch == nil && $0.macPath == macPath && $0.phase != .failed }) {
             if existing.phase == .paused || existing.phase == .waitingPath { resume(existing.key) }
             return existing.key
         }
         let key = "f\(next())-\(uptimeNanos())"
         let file = local.fetchTarget(key, name)
-        list.append(FileTransfer(key: key, way: .fetch, name: name, local: file.path, macPath: macPath, total: size, keyPlace: keyPlace))
+        list.append(FileTransfer(key: key, way: .fetch, name: name, local: file.path, macPath: macPath, total: size, keyPlace: keyPlace, viewer: viewer))
         runFetch(key)
         return key
     }
@@ -163,7 +166,7 @@ public final class Transfers {
     /// A finished task's own file (its result card): the Mac names it from the task's record by its place among the
     /// outcome's files, so the phone never sends a path it read in the chat. Kb PHN-535.
     @discardableResult
-    public func fetchTaskFile(_ taskId: String, index: UInt64, name: String) -> String {
+    public func fetchTaskFile(_ taskId: String, index: UInt64, name: String, viewer: Bool = false) -> String {
         let task = TaskFile(taskId: taskId, index: index)
         if let existing = list.first(where: { $0.task == task && $0.phase != .failed }) {
             if existing.phase == .paused || existing.phase == .waitingPath { resume(existing.key) }
@@ -171,7 +174,7 @@ public final class Transfers {
         }
         let key = "t\(next())-\(uptimeNanos())"
         let file = local.fetchTarget(key, name)
-        list.append(FileTransfer(key: key, way: .fetch, name: name, local: file.path, task: task))
+        list.append(FileTransfer(key: key, way: .fetch, name: name, local: file.path, task: task, viewer: viewer))
         runFetch(key)
         return key
     }

@@ -245,7 +245,9 @@ class BothChatsTest {
     // decision: APP-1126, PHN-837, PHN-628
     @Test fun his_message_is_his_outbox_row_at_the_end_in_the_temporary_chat() {
         val vm = hisMessageIsHisOutboxRowAtTheEnd(Source.TEMPORARY)
-        compose.onNodeWithText("Sending…").assertIsDisplayed()
+        // on its way: nothing drawn under it, "Sending…" to TalkBack only (the owner, 2026-12-05)
+        compose.onNodeWithText("Sending…", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNode(androidx.compose.ui.test.hasStateDescription("Sending…")).assertExists()
         assertTrue("never the phone's outbox", phone.outbox.isEmpty())
         // the Mac's chat holds it before the send's answer comes (its rev moved): one row of it, the Mac's
         val many = (1..30).map { said("e$it", "Message number $it.") }
@@ -256,7 +258,7 @@ class BothChatsTest {
         assertEquals(listOf("m1"), his.map { it.key })
         phone.temporaryGate!!.complete(Unit)
         compose.waitForIdle()
-        compose.onNodeWithText("Sending…").assertDoesNotExist()
+        compose.onNode(androidx.compose.ui.test.hasStateDescription("Sending…")).assertDoesNotExist()
         compose.onNodeWithText("what is 2+2").assertIsDisplayed()
     }
 

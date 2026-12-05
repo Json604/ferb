@@ -527,6 +527,9 @@ class FerbViewModel(
     val settings: StateFlow<PhoneSettings> = _settings.asStateFlow()
     private val _sheet = MutableStateFlow<Sheet?>(null)
     val sheet: StateFlow<Sheet?> = _sheet.asStateFlow()
+    private val _viewer = MutableStateFlow<com.ferb.app.model.ViewerState?>(null)
+    /** What is open in the chat's viewer, if anything (see [view]). */
+    val viewer: StateFlow<com.ferb.app.model.ViewerState?> = _viewer
 
     /** The question boxes with a hidden input's field on screen now: the screen stays out of screenshots (PHN-110). */
     private val hiddenBoxes = MutableStateFlow<Set<String>>(emptySet())
@@ -817,6 +820,8 @@ class FerbViewModel(
                         _sheet.value is Sheet.Location || _sheet.value is Sheet.Camera || _sheet.value is Sheet.Insomnia) _sheet.value = null
                     _review.value = null
                     _unticked.value = emptySet()
+                    // the chat's viewer closes with the lock: its fetched file goes with the rest (PHN-15, PHN-515)
+                    _viewer.value = null
                     transfers.locked()
                     outgoing.locked()
                     _ui.update { it.copy(files = FilesUi(), settings = null, macTasks = null) }
@@ -1113,7 +1118,7 @@ class FerbViewModel(
     }
 
     /**
-     * His message in the temporary chat while it goes to the Mac: drawn as the chat draws his outbox ("Sending…", at the
+     * His message in the temporary chat while it goes to the Mac: drawn as the chat draws his outbox (his bubble at the
      * end, the list going to it) until the Mac's chat holds it. [before]: how many of his messages with these words the
      * chat held when he sent it.
      */
@@ -2451,13 +2456,13 @@ class FerbViewModel(
     /**
      * Asks the Mac for a pasted address's page (when a message with it is drawn), once per address while the app runs;
      * one not answered (locked, offline) is asked again the next time it is drawn. Never asks for the fingerprint: the
-     * tile shows the address till then. The page's own picture is not kept (the phone's tile draws none).
+     * tile shows the address till then. The page's own picture is kept for the chat's viewer (the tile draws none).
      */
     fun askLinkPage(url: String) {
         if (url.isEmpty() || !linksAsked.add(url)) return
         viewModelScope.launch {
             when (val r = withContext(io) { api.linkPage(url) }) {
-                is Outcome.Ok -> _linkPages.update { it + (url to LinkTile(r.value.copy(picture = null))) }
+                is Outcome.Ok -> _linkPages.update { it + (url to LinkTile(r.value)) }
                 is Outcome.Failed -> { linksAsked.remove(url); _linkPages.update { it + (url to LinkTile(failed = true)) } }
             }
         }
@@ -2484,6 +2489,63 @@ class FerbViewModel(
                 is Outcome.Failed -> if (r.error is FerbException.Offline || r.error is FerbException.NeedsUnlock) picturesAsked.remove(id)
             }
         }
+    }
+
+    // ---- the chat's viewer (the owner, 2026-12-05: "a smooth curved box on the chat view only ... inside it") -------
+
+    /**
+     * His tap on a thing in the chat: it opens in the chat's viewer. A file the viewer draws is fetched from the Mac as
+     * the Files tab fetches (by its path, a key place's with its own fingerprint, PHN-121; a task's by its task and
+     * place, PHN-535); one it can't draw is fetched only when he asks for Open with.
+     */
+    fun view(what: com.ferb.app.model.Viewing) {
+        closeViewer()
+        _viewer.value = when (what) {
+            is com.ferb.app.model.Viewing.Picture -> { askPicture(what.id); com.ferb.app.model.ViewerState(what) }
+            is com.ferb.app.model.Viewing.Link -> { askLinkPage(what.url); com.ferb.app.model.ViewerState(what) }
+            is com.ferb.app.model.Viewing.MacFile ->
+                if (!what.gone && com.ferb.app.model.ViewKind.of(what.name).draws) viewerFetch(what) else com.ferb.app.model.ViewerState(what)
+            is com.ferb.app.model.Viewing.TaskFile -> {
+                val had = transfers.ofTask(what.taskId, what.index.toLong())?.takeIf { it.phase != Phase.FAILED }
+                if (had != null || com.ferb.app.model.ViewKind.of(what.name).draws) viewerFetch(what) else com.ferb.app.model.ViewerState(what)
+            }
+            else -> com.ferb.app.model.ViewerState(what)
+        }
+    }
+
+    /** Its bytes, for Open with (a kind the viewer doesn't draw) or once more after a fetch that failed. */
+    fun viewerFetch() {
+        val s = _viewer.value ?: return
+        val t = s.key?.let { k -> transfers.list.value.firstOrNull { it.key == k } }
+        when {
+            t == null -> _viewer.value = viewerFetch(s.what)
+            t.phase == Phase.FAILED -> { transfers.remove(t.key); _viewer.value = viewerFetch(s.what) }
+            t.phase == Phase.PAUSED || t.phase == Phase.WAITING_PATH -> transfers.resume(t.key)
+        }
+    }
+
+    private fun viewerFetch(what: com.ferb.app.model.Viewing): com.ferb.app.model.ViewerState = when (what) {
+        is com.ferb.app.model.Viewing.MacFile -> {
+            val had = transfers.list.value.any { it.way == com.ferb.app.model.Way.FETCH && it.batch == null && it.macPath == what.path && it.phase != Phase.FAILED }
+            com.ferb.app.model.ViewerState(what, transfers.fetch(what.path, what.name, what.size, what.closed, viewer = true), started = !had)
+        }
+        is com.ferb.app.model.Viewing.TaskFile -> {
+            val had = transfers.ofTask(what.taskId, what.index.toLong())?.takeIf { it.phase != Phase.FAILED }
+            com.ferb.app.model.ViewerState(what, transfers.fetchTaskFile(what.taskId, what.index.toLong(), what.name), started = had == null)
+        }
+        else -> com.ferb.app.model.ViewerState(what)
+    }
+
+    /**
+     * The viewer closes (×, a swipe down, a tap beside it, Back): a key place's copy goes now (PHN-11), and a fetch it
+     * started that hasn't finished stops and goes; a finished one stays in the app's cache like any fetched file
+     * (gone at the lock, PHN-515).
+     */
+    fun closeViewer() {
+        val s = _viewer.value ?: return
+        _viewer.value = null
+        val t = s.key?.let { k -> transfers.list.value.firstOrNull { it.key == k } } ?: return
+        if (t.keyPlace || (s.started && t.phase != Phase.DONE)) transfers.remove(t.key)
     }
 
     /** The Mac's recent files: made by FERB, fetched or sent by this phone (T-1211). */

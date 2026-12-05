@@ -55,6 +55,8 @@ data class Transfer(
     val macPlace: String? = null,
     /** A file of a message he sent with files (kb PHN-691): its batch is the message; shown with it, never on the Files tab. */
     val message: Boolean = false,
+    /** Fetched for the chat's viewer (owner, 2026-12-05): shown there, never on the Files tab. */
+    val viewer: Boolean = false,
 ) {
     val fraction: Float get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
 }
@@ -116,14 +118,14 @@ class Transfers(
     // ---- fetching ---------------------------------------------------------------------------------------------------
 
     /** Fetches a file of the Mac; a key place's file asks for the fingerprint up front (PHN-121). */
-    fun fetch(macPath: String, name: String, size: Long, keyPlace: Boolean): String {
+    fun fetch(macPath: String, name: String, size: Long, keyPlace: Boolean, viewer: Boolean = false): String {
         _list.value.firstOrNull { it.way == Way.FETCH && it.batch == null && it.macPath == macPath && it.phase != Phase.FAILED }?.let { existing ->
             if (existing.phase == Phase.PAUSED || existing.phase == Phase.WAITING_PATH) resume(existing.key)
             return existing.key
         }
         val key = "f${n.incrementAndGet()}-${System.nanoTime()}"
         val file = local.fetchTarget(key, name)
-        _list.update { it + Transfer(key, Way.FETCH, name, file.path, macPath, total = size, keyPlace = keyPlace) }
+        _list.update { it + Transfer(key, Way.FETCH, name, file.path, macPath, total = size, keyPlace = keyPlace, viewer = viewer) }
         runFetch(key)
         return key
     }

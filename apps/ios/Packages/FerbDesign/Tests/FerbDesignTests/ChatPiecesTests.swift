@@ -154,7 +154,8 @@ final class ChatPiecesTests: XCTestCase {
         let view = PhoneScreen(moment: .lab(22.5), glide: false) {
             VStack(spacing: 18) {
                 FilesMessage(files: [(name: "IMG_2041.jpg", detail: "3.2 MB", thumbnail: nil), (name: "IMG_2042.jpg", detail: "2.9 MB", thumbnail: nil)],
-                             text: "Here are the photos from the site", status: "Sending to your Mac · 44%", bad: false, actions: [("Cancel", {})], quiet: ["Cancel"], working: true, fraction: 0.44)
+                             text: "Here are the photos from the site", status: nil, bad: false, actions: [],
+                             upload: .init(fractions: [nil, 0.44], words: { "Sending to your Mac · \(Int($0 * 100))%" }, stopLabel: "Cancel", stop: {}))
                 FilesMessage(files: [(name: "Lease agreement.pdf", detail: "1.1 MB", thumbnail: nil)], text: "And the lease",
                              status: "Files wait for a direct connection or your own relay", bad: false,
                              actions: [("Send text only", {}), ("Remove", {})], quiet: ["Remove"])

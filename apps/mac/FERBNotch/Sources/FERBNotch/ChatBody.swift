@@ -32,6 +32,13 @@ struct ChatBodyView: View {
             .id(contentID)
             .transition(contentTransition)
             .animation(animates ? Motion.quick : nil, value: contentID)
+            // a file opened in the chat: a rounded box over the chat's own frame, at whatever size the chat is, so the
+            // notch or the sticky window never resizes for it (FileViewerSpot)
+            .fileViewer(model.fileViewer)
+            // while it is open the composer under it takes no typing; closed, the composer has the keys back as before
+            .onReceive(model.fileViewer.$content.map { $0 != nil }.removeDuplicates().dropFirst()) { open in
+                if open { composerFocused = false } else { focusInput() }
+            }
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
                 if model.followsToday {
                     model.selectedDay = Calendar.current.startOfDay(for: Date())
@@ -47,7 +54,12 @@ struct ChatBodyView: View {
                 }
             }
             .onChange(of: model.composerHeight) { _, _ in model.composerChanged() }
-            .onChange(of: model.bodyVisible) { _, visible in if !visible { composerFocused = false } }
+            .onChange(of: model.bodyVisible) { _, visible in
+                if !visible {
+                    composerFocused = false
+                    model.fileViewer.pause()           // the chat folded away: what plays in its box stops
+                }
+            }
             .panelIsKey(panelKey)
     }
 

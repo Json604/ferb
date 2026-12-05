@@ -1,10 +1,12 @@
 import AppKit
+import SwiftUI
 import UniformTypeIdentifiers
 import XCTest
 @testable import FERBNotch
 
-/// FERB's own file viewer (owner, 2026-12-05: a click on a file opens it in FERB, superseding APP-1215's Finder click):
-/// each kind gets its view, one window per file, Esc closes, a picture zooms and comes back to fit.
+/// FERB's own file viewer (owner, 2026-12-05: a click on a file opens it in FERB, superseding APP-1222's Finder click):
+/// each kind gets its view, it opens inside the chat or page it was clicked in and never in a window, Esc closes it,
+/// a picture zooms and comes back to fit.
 @MainActor
 final class FileViewerTests: XCTestCase {
     private var folder: URL!
@@ -16,7 +18,7 @@ final class FileViewerTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: made) }
     }
 
-    // decision: APP-1215
+    // decision: APP-1222
     func testEachKindOfFileGetsItsView() {
         let text = { true }, binary = { false }
         let table: [(UTType?, FileViewKind)] = [
@@ -38,26 +40,60 @@ final class FileViewerTests: XCTestCase {
         XCTAssertFalse(FileViewKind.looksLikeText(Data([0x50, 0x4B, 0x03, 0x00, 0x14])))
     }
 
-    func testOneWindowPerFileAndEscClosesIt() throws {
+    // decision: APP-1222
+    /// Owner, 2026-12-05 ("i want a smooth curved box on teh chat view only, whatever size the chat is - inside it"):
+    /// a file opened from the chat goes into the chat's own state and is drawn inside the chat's frame, never in a
+    /// window of its own; the same file again keeps it; Esc's first step closes it and the next Esc goes on as before.
+    func testOpeningAFilePutsItInTheChatNotAWindow() throws {
         let url = folder.appendingPathComponent("notes.txt")
         try Data("one line".utf8).write(to: url)
-        let viewer = FileViewer()
-        var presented: [NSWindow] = []
-        viewer.present = { presented.append($0) }          // never ordered front
-        viewer.show(url)
-        viewer.show(url)
-        XCTAssertEqual(presented.count, 2)
-        XCTAssertTrue(presented[0] === presented[1])
-        XCTAssertEqual(viewer.windows.count, 1)
-        let panel = try XCTUnwrap(presented.first as? FileViewerPanel)
-        XCTAssertTrue(panel.styleMask.contains(.titled))      // one of FERB's own windows: the sticky window steps back
-        let text = try XCTUnwrap(viewer.windows.values.first?.content.view as? TextScrollView)
-        XCTAssertEqual(text.text, "one line")
-        let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                                                    windowNumber: panel.windowNumber, context: nil, characters: "\u{1b}",
-                                                    charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
-        panel.sendEvent(escape)
-        XCTAssertTrue(viewer.windows.isEmpty)
+        let model = NotchModel(preferences: scratchDefaults())
+        let windows = NSApp.windows.count
+        XCTAssertTrue(model.openFile(url))
+        XCTAssertEqual(model.fileViewer.content?.url, url.standardizedFileURL)
+        XCTAssertEqual(NSApp.windows.count, windows)
+        let content = try XCTUnwrap(model.fileViewer.content)
+        XCTAssertEqual((content.view as? TextScrollView)?.text, "one line")
+        model.openFile(url)
+        XCTAssertTrue(model.fileViewer.content === content)
+        XCTAssertTrue(model.closeFileViewer())
+        XCTAssertNil(model.fileViewer.content)
+        XCTAssertFalse(model.closeFileViewer())
+
+        // the chat draws it inside its own frame: the chat is the same size with it open, and the file's view is in it
+        let chat = NSHostingView(rootView: ChatBodyView(model: model, animates: false).frame(width: 390, height: 420))
+        chat.frame = CGRect(x: 0, y: 0, width: 390, height: 420)
+        let window = NSWindow(contentRect: chat.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.contentView = chat
+        chat.layoutSubtreeIfNeeded()
+        let before = chat.fittingSize
+        model.openFile(url)
+        let opened = try XCTUnwrap(model.fileViewer.content)
+        for _ in 0..<3 { chat.layoutSubtreeIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        XCTAssertEqual(chat.fittingSize, before)
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        XCTAssertTrue(all(chat).contains { $0 === opened.view })
+        XCTAssertEqual(NSApp.windows.count, windows + 1)          // only the test's own window
+        model.closeFileViewer()
+        withExtendedLifetime(window) {}
+    }
+
+    // decision: APP-1222
+    /// A card on a FERB window page opens its file over that page (its `\.fileViewerSpot`), not over the chat; the
+    /// window's own opens (a task's record, View File) go there too.
+    func testACardOnAWindowPageOpensOverThePage() throws {
+        let url = folder.appendingPathComponent("brief.md")
+        try Data("# Brief".utf8).write(to: url)
+        let model = NotchModel(preferences: scratchDefaults())
+        let page = FileViewerSpot()
+        FileCardState().open(url, with: model, in: page)
+        XCTAssertEqual(page.content?.url, url.standardizedFileURL)
+        XCTAssertNil(model.fileViewer.content)
+        let store = FERBWindowStore(rpc: ScriptedRPC())
+        store.open(url)
+        XCTAssertEqual(store.viewer.content?.url, url.standardizedFileURL)
+        XCTAssertTrue(page.close())
+        XCTAssertTrue(store.viewer.close())
     }
 
     func testAPictureZoomsAndComesBackToFit() throws {
@@ -77,16 +113,5 @@ final class FileViewerTests: XCTestCase {
         XCTAssertGreaterThan(view.zoomPercent, 25)             // zoomed in by him: a resize keeps it
         view.zoomReset()
         XCTAssertEqual(view.zoomPercent, 50)                   // back to fit, at the new size
-        XCTAssertEqual(FileViewerCommand(try key("=", .command)), .zoomIn)
-        XCTAssertEqual(FileViewerCommand(try key("-", .command)), .zoomOut)
-        XCTAssertEqual(FileViewerCommand(try key("0", .command)), .zoomReset)
-        XCTAssertEqual(FileViewerCommand(try key("w", .command)), .close)
-        XCTAssertNil(FileViewerCommand(try key("c", .command)))
-    }
-
-    private func key(_ characters: String, _ flags: NSEvent.ModifierFlags) throws -> NSEvent {
-        try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
-                                       context: nil, characters: characters, charactersIgnoringModifiers: characters,
-                                       isARepeat: false, keyCode: 0))
     }
 }

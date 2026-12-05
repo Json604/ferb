@@ -3,10 +3,10 @@ import NotchCore
 import FerbKit
 import SwiftUI
 
-// File cards and links in the chat (APP-1215, owner 2026-11-05): nothing opens on hover; a click opens the file in
-// FERB's own viewer (owner, 2026-12-05, superseding APP-1215's Finder click: FileViewer) or the link in the browser; the
+// File cards and links in the chat (APP-1222, owner 2026-11-05): nothing opens on hover; a click opens the file in
+// FERB's own viewer (owner, 2026-12-05, superseding APP-1222's Finder click: FileViewer) or the link in the browser; the
 // name can be selected and copied; Reveal in Finder stays in the menu. The cards themselves hold no Quick Look view: the
-// viewer's preview lives in its own window, made and closed with it, so a closing popover can't tear one down.
+// viewer's one preview belongs to the place the box opens in and is never closed (FileViewerSpot).
 
 /// One action a file card or link offers in its context menu, shared by SwiftUI's menu and the name's own.
 struct CardAction: Identifiable {
@@ -35,8 +35,10 @@ struct CardAction: Identifiable {
 final class FileCardState: ObservableObject {
     static let unavailableLine = "This file is no longer available."
     @Published private(set) var unavailable = false
-    /// A click: the file in FERB's viewer.
-    func open(_ url: URL, with model: NotchModel) { unavailable = !model.openFile(url) }
+    /// A click: the file in FERB's viewer, inside the place the card is in (`spot`, the card's `\.fileViewerSpot`).
+    func open(_ url: URL, with model: NotchModel, in spot: FileViewerSpot? = nil) {
+        unavailable = !model.openFile(url, in: spot)
+    }
     /// The menu's Reveal in Finder.
     func reveal(_ url: URL, with model: NotchModel) { unavailable = !model.revealFile(url) }
 }
@@ -193,8 +195,10 @@ struct ArtifactRow: View {
     let url: URL
     @ObservedObject var model: NotchModel
     @StateObject private var card = FileCardState()
+    /// The place this card opens its file in (the FERB window's page; nil, the chat).
+    @Environment(\.fileViewerSpot) private var viewerSpot
     @State private var hovered = false
-    func open() { card.open(url, with: model) }
+    func open() { card.open(url, with: model, in: viewerSpot) }
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Button(action: open) {

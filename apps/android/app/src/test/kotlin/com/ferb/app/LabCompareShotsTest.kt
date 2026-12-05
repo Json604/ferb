@@ -623,6 +623,19 @@ class LabCompareShotsTest {
     fun files_going() = sendingShot(noon, com.ferb.app.model.SendPhase.UPLOADING, "files-going-noon", "re.phone.given--files-on-their-way-going",
         done = 3_300_000)
 
+    /** One photo going at 40 %: its ring on its own picture, nothing under the message (the owner, 2026-12-05). */
+    // decision: PHN-691
+    @Test
+    fun a_photo_going() {
+        val going = com.ferb.app.model.Sending("m1", "The sign by the door", listOf(boxed("IMG_2041.jpeg", 3_200_000, 0xFFC9A27A.toInt())), emptyList(),
+            com.ferb.app.model.SendPhase.UPLOADING, done = 1_280_000, total = 3_200_000)
+        vm.outgoing.setForTest(emptyList(), listOf(going))
+        compose.setContent { Frame(noon, base.copy(conversation = "c1", rows = listOf(brief))) }
+        compose.onNodeWithTag("upload-ring").assertExists()
+        compose.onNodeWithTag("sending-status").assertDoesNotExist()
+        shoot("photo-going-noon")
+    }
+
     // decision: PHN-691
     @Test
     fun files_there_the_message_goes() = sendingShot(noon, com.ferb.app.model.SendPhase.SENDING, "files-sending-noon", "re.phone.given--files-on-their-way-sending")

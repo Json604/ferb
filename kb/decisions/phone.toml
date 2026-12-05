@@ -4902,3 +4902,33 @@ date = 2026-12-05
 status = "active"
 rule = "For PHN-891, PHN-890. ferb-mobile reads ferb_rpc::classes::called (the one table the Mac's phone gate reads, now a dependency of ferb-mobile): undo and put_back sign only a sensitive call and ask the signer nothing otherwise; undo_needs_signature(id) and CardUndo.signed give the apps the one fact to draw the mark from. No app repeats the rule."
 paths = ["engine/crates/ferb-mobile/src/remote.rs", "engine/crates/ferb-mobile/src/fold/model.rs", "engine/crates/ferb-mobile/Cargo.toml", "engine/crates/ferb-mobile-ffi/src/records.rs", "engine/crates/ferb-mobile-ffi/src/shown.rs"]
+
+[PHN-893]
+title = "On the phones an answer that went below leaves a plain \"Answered below\" line, as before the redesign"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "what is this answered below bulshit box doing here??? i like what was there originally befire redesign - this is just ocnfusing. mind oyu this is what i noticed only in my phone not on mac"
+words_source = "Owner 2026-12-05, with a screenshot of his moto's chat."
+rule = "Refines APP-1161 and APP-580 on both phones. A request whose answer went below is not gathered into a slip: its own rows show (FERB's plan words if any), then \"Answered below\" as plain text on the sky, no capsule or box. The answer below keeps its quote."
+paths = ["apps/android/app/src/main/kotlin/com/ferb/app/model/Requests.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/Requests.swift"]
+
+[PHN-894]
+title = "On the phones a tap on anything in the chat opens it in a rounded box inside the chat"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "the smae viewer in phone apps too, currently i cant. i wanna see evey sent/attached all"
+words_source = "Owner 2026-12-05, asking for the Mac's in-chat viewer (APP-1222) on the phones."
+rule = "Refines PHN-517 for the chat. His sent things, things in the composer, FERB's pictures and task files open in a rounded box over the chat: pictures zoom, video plays, PDFs page, text, a link's page; other kinds offer Open with. Fetched as the Files tab fetches; PHN-11 and PHN-515 apply."
+paths = ["apps/android/app/src/main/kotlin/com/ferb/app/ui/Viewer.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/ChatViewer.swift"]
+
+[PHN-895]
+title = "A message on its way from the phone draws nothing under it and is never dimmed"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "i dont want the sending ro any other actiivity loader box under my messages sent thoruhg my phone - PLEASE REMOVE THAT. / i dont want the dimming adn spinner but a quick error message if req to show then good / Progress on the file only"
+words_source = "Owner 2026-12-05, then his answers on what still shows."
+rule = "Refines PHN-401, PHN-691, PHN-756. Going: no line, spinner or dimming. A real wait (Mac asleep, out of reach past 10 s, the phone's unlock) says so quietly with Cancel; a failure says Not sent with Try again and Remove. Files going: a ring on each file, a tap stops it."
+paths = ["apps/android/app/src/main/kotlin/com/ferb/app/ui/Main.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Tabs.swift"]

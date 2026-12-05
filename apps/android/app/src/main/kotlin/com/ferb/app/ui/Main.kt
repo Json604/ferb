@@ -53,13 +53,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.ferb.app.VoicePress
 import com.ferb.app.FerbViewModel
@@ -378,7 +378,11 @@ internal fun Composer(vm: FerbViewModel, draft: String, placeholder: String, mod
                                 com.ferb.design.components.SentThing(h.text.trim(),
                                     if (n == 1) stringResource(R.string.given_pasted_line) else stringResource(R.string.given_pasted_lines, n), pasted = n)
                             }
-                            AttachmentChip(t.name, t.detail, link = t.link, reading = t.reading, pasted = t.pasted,
+                            // a tap opens it in the chat's viewer (owner, 2026-12-05): a link's page, a paste's whole words
+                            val what = if (h.link != null) com.ferb.app.model.Viewing.Link(h.link, t.name.ifEmpty { h.link })
+                                else com.ferb.app.model.Viewing.Pasted(h.text, t.detail)
+                            AttachmentChip(t.name, t.detail, Modifier.pressable({ vm.view(what) }, label = t.link ?: t.detail),
+                                link = t.link, reading = t.reading, pasted = t.pasted,
                                 removeLabel = stringResource(R.string.attach_remove, t.link ?: h.text.trim().take(40)), onRemove = { vm.unhold(h.id) })
                         }
                         for (c in chips) {
@@ -387,6 +391,7 @@ internal fun Composer(vm: FerbViewModel, draft: String, placeholder: String, mod
                             val look = rememberGivenLook(c.path, c.name)
                             val size = android.text.format.Formatter.formatShortFileSize(context, c.size)
                             AttachmentChip(c.name, look.pages?.let { n -> pluralStringResource(R.plurals.given_pages_size, n, n, size) } ?: size,
+                                Modifier.pressable(if (c.arriving != null) null else ({ vm.view(com.ferb.app.model.Viewing.Held(c.path, c.name, c.size)) }), label = c.name),
                                 thumbnail = look.picture, video = look.video, length = look.length, arriving = c.arriving,
                                 removeLabel = stringResource(R.string.attach_remove, c.name), onRemove = { vm.unpick(c.key) })
                         }
@@ -798,6 +803,8 @@ private fun ChatOf(vm: FerbViewModel, ui: UiState, temporary: com.ferb.app.Tempo
             // FERB's alerts float over the chat's foot as a toast (kb APP-1109), with room of their own (kb APP-1152)
             AlertToast(vm, ui, Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
                 .onSizeChanged { if (it.height > 0) toastHeight = it.height })
+            // a thing he tapped, open in the chat's own box over the chat (owner, 2026-12-05)
+            ChatViewer(vm, host)
           }
         }
         // an empty temporary chat's composer says "Ask anything…" (the lab's phonechat.temporary · Empty)
@@ -971,7 +978,25 @@ private fun SentMessage(vm: FerbViewModel, row: ChatRow.Owner, bubble: Modifier)
         }
     }
     val text = remember(row.text, row.given) { com.ferb.app.model.GivenWords.rest(row.text, row.given) }
-    com.ferb.design.components.SentThingsBubble(text, files + pasted, bubble = bubble)
+    // a tap on any of them opens it in the chat's viewer (owner, 2026-12-05): a file by its path on the Mac (a folder
+    // doesn't open), a paste's whole words, a link's page
+    val opens = row.files.mapIndexed { i, name ->
+        val path = row.paths.getOrNull(i)
+        val t = path?.let { given[it] }
+        val g = path?.let { sent[it] }
+        if (path == null || t?.kind == "folder" || g?.fileKind == "folder") null
+        else com.ferb.app.model.Viewing.MacFile(path, name, size = t?.size?.toLong() ?: g?.size ?: 0, pages = t?.pages?.toInt(),
+            closed = t?.closed == true, gone = t?.gone ?: g?.gone ?: false)
+    } + row.given.filter { it.kind == "paste" || it.kind == "link" }.mapNotNull { g ->
+        val words = com.ferb.app.model.GivenWords.pasted(g, row.text) ?: return@mapNotNull null
+        if (g.kind == "paste") com.ferb.app.model.GivenWords.lines(g, words).let { n ->
+            com.ferb.app.model.Viewing.Pasted(words.trim(),
+                if (n == 1) stringResource(R.string.given_pasted_line) else stringResource(R.string.given_pasted_lines, n))
+        }
+        else (g.url ?: words.trim()).let { url -> com.ferb.app.model.Viewing.Link(url, links[url]?.page?.title ?: shortAddress(url)) }
+    }
+    com.ferb.design.components.SentThingsBubble(text, files + pasted, bubble = bubble,
+        onThing = { i -> opens.getOrNull(i)?.let { vm.view(it) } })
 }
 
 /**
@@ -1036,7 +1061,11 @@ internal fun ChatRowContent(vm: FerbViewModel, today: Long, olderLoading: Boolea
             row.note?.let { com.ferb.design.components.StatusChip(it) }
         }
         is ChatRow.Ferb -> FerbBubble(row.text)
-        is ChatRow.Line -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // "Answered below" (APP-580): one quiet grey line straight on the sky, as before the redesign and as FERB.app's
+        // faint caption; never on a capsule (the owner, 2026-12-05)
+        is ChatRow.Line -> if (row.key.endsWith(":below")) {
+            PhoneText(row.text, 14.5f, FerbType.Medium, ink.low, Modifier.fillMaxWidth().padding(horizontal = 6.dp))
+        } else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             // every line on the lab's StatusChip (phonechat.lines): the live line in code's words (its new words rise in;
             // no spinner after them, APP-1186), the small grey words, "Delivered, with parts not done" amber with its lamp
             com.ferb.design.components.StatusChip(row.text, tone = if (row.small && row.amber) com.ferb.design.components.ChipTone.AMBER
@@ -1256,8 +1285,10 @@ private fun AnswerPicture(vm: FerbViewModel, p: com.ferb.app.model.PictureShown)
     val pictures by vm.shownPictures.collectAsState()
     LaunchedEffect(p.id) { vm.askPicture(p.id) }
     val image = pictures[p.id] ?: return
+    // a tap opens it whole in the chat's viewer (owner, 2026-12-05)
     androidx.compose.foundation.Image(image, p.label.ifEmpty { null },
-        Modifier.fillMaxWidth().height(170.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(com.ferb.design.PhoneRadius.chip)),
+        Modifier.fillMaxWidth().height(170.dp).pressable({ vm.view(com.ferb.app.model.Viewing.Picture(p.id, p.label)) }, label = p.label.ifEmpty { null })
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(com.ferb.design.PhoneRadius.chip)),
         contentScale = androidx.compose.ui.layout.ContentScale.Crop)
 }
 
@@ -1320,53 +1351,46 @@ private fun TaskFileRow(vm: FerbViewModel, c: CardLine, host: Host) {
         t.phase == Phase.RUNNING -> com.ferb.design.components.FileState.Getting(fraction, stringResource(R.string.tr_card_amount, size(t.done), size(t.total)))
         else -> com.ferb.design.components.FileState.Paused(fraction, stringResource(R.string.tr_card_paused_word), stringResource(R.string.tr_card_paused_rest))
     }
-    com.ferb.design.components.TaskFileLine(c.title, state, Modifier.padding(horizontal = 16.dp), onClick = {
-        when {
-            t == null -> vm.fetchTaskFile(c.taskId!!, c.index!!, c.title)
-            t.phase == Phase.DONE -> host.handOut(t.key, java.io.File(t.local), t.name, share = false)
-            t.phase != Phase.RUNNING -> vm.transfers.resume(t.key)
-        }
+    // a tap opens it in the chat's viewer, which brings it from the Mac (owner, 2026-12-05); the row says how far it got
+    com.ferb.design.components.TaskFileLine(c.title, state, Modifier.padding(horizontal = 16.dp).testTag("task-file:${c.taskId}:${c.index}"), onClick = {
+        vm.view(com.ferb.app.model.Viewing.TaskFile(c.taskId!!, c.index!!, c.title, c.detail))
     })
 }
 
-/** A message in the outbox (PHN-401): the owner's bubble, faded until it is sent, with what it waits for and Cancel. */
+/**
+ * A message in the outbox (PHN-401): the owner's bubble at full colour at once, with nothing under it while it goes
+ * (the owner, 2026-12-05: no sending line, no spinner, no dimming). A wait he should know of says so on one quiet line
+ * with Cancel: the phone's unlock, the Mac asleep or out of reach for the can't-reach time (MacAsleep.waitShown).
+ * Not sent: "Not sent" with Remove and Try again.
+ */
 @Composable
 private fun OutboxRow(vm: FerbViewModel, row: ChatRow.Outbox) {
     val o = row.item
-    val ink = LocalSkyInk.current
     val failed = o.state == "failed"
     val ui by vm.ui.collectAsState()
     // the Mac's or the link's own reason is raw text: the log has it, once per message, the row doesn't (ORCH-789)
     if (failed) LaunchedEffect(o.id, o.reason) { com.ferb.app.AppLog.i("not sent ${o.id}: ${o.reason.orEmpty().take(200)}") }
-    val status = when {
-        // Try again is beside it (APP-1165)
-        failed -> stringResource(R.string.outbox_not_sent)
-        o.state == "sending" -> stringResource(R.string.outbox_sending)
-        // the Mac asleep (insomnia mode was on, APP-981, or it said so, SENSE-430) says so; else what it waits for
-        else -> stringResource(com.ferb.app.model.MacAsleep.waitingLine(o.waitingFor, com.ferb.app.model.MacAsleep.waiting(ui.status, ui.link, ui.linkLost)))
-    }
-    // the lab's OwnerMessage and OwnerJourney: the bubble (dim while it goes or waits, its quote inside), then its words on
-    // the StatusChip and the one or two small things he can do about it (MiniPills)
-    val asleep = !failed && o.state != "sending" && com.ferb.app.model.MacAsleep.waiting(ui.status, ui.link, ui.linkLost)
+    val asleep = com.ferb.app.model.MacAsleep.waiting(ui.status, ui.link, ui.linkLost)
+    val waits = com.ferb.app.model.MacAsleep.waitShown(o.state, o.waitingFor, asleep, ui.linkLost)
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // the quote keeps the sent message's colour: only the waiting words are dimmed (owner, 2026-11-28)
-        Box(Modifier.alpha(if (failed) 1f else 0.7f)) { OwnerBubble(o.text, quote = o.replyTo?.let { q -> { SentQuoteFor(vm, q) } }) }
-        val chip: @Composable () -> Unit = {
-            com.ferb.design.components.StatusChip(status, Modifier.widthIn(max = 300.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                tone = when {
-                    failed -> com.ferb.design.components.ChipTone.RED
-                    o.state == "sending" -> com.ferb.design.components.ChipTone.WORKING
-                    else -> com.ferb.design.components.ChipTone.PLAIN
-                })
+        // on its way it says so to TalkBack only; nothing is drawn for it
+        val going = stringResource(R.string.outbox_sending)
+        OwnerBubble(o.text, Modifier.testTag("outbox-bubble").then(if (!failed && !waits) Modifier.semantics(mergeDescendants = true) { stateDescription = going } else Modifier),
+            quote = o.replyTo?.let { q -> { SentQuoteFor(vm, q) } })
+        // the lab's OwnerJourney: its words on the StatusChip (no spinner) and the small things he can do (MiniPills)
+        val chip: @Composable (String) -> Unit = { words ->
+            com.ferb.design.components.StatusChip(words, Modifier.widthIn(max = 300.dp).testTag("outbox-status").semantics { liveRegion = LiveRegionMode.Polite },
+                tone = if (failed) com.ferb.design.components.ChipTone.RED else com.ferb.design.components.ChipTone.PLAIN)
         }
         val remove: @Composable () -> Unit = {
-            if (o.state != "sending") com.ferb.design.components.MiniPill(stringResource(if (failed) R.string.outbox_remove else R.string.outbox_cancel),
+            com.ferb.design.components.MiniPill(stringResource(if (failed) R.string.outbox_remove else R.string.outbox_cancel),
                 onClick = { vm.ask(com.ferb.app.Ask.RemoveUnsent(o.id)) })
         }
         when {
             failed -> {
-                chip()
+                // Try again is beside it (APP-1165)
+                chip(stringResource(R.string.outbox_not_sent))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     remove()
                     // what the Mac didn't take goes again as a new message (APP-1165); its working state while it goes
@@ -1376,8 +1400,13 @@ private fun OutboxRow(vm: FerbViewModel, row: ChatRow.Outbox) {
                         onClick = { vm.retryOutbox(o) })
                 }
             }
-            asleep -> { chip(); remove() }
-            else -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { chip(); remove() }
+            // the Mac asleep (insomnia mode was on, APP-981, or it said so, SENSE-430) says so, its longer words above
+            // Cancel; else what it waits for, Cancel beside it
+            waits -> {
+                val words = stringResource(com.ferb.app.model.MacAsleep.waitingLine(o.waitingFor, asleep))
+                if (asleep && o.waitingFor != "unlock") { chip(words); remove() }
+                else Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { chip(words); remove() }
+            }
         }
     }
 }
@@ -1388,25 +1417,25 @@ private fun OutboxRow(vm: FerbViewModel, row: ChatRow.Outbox) {
  */
 @Composable
 private fun WithFilesRow(vm: FerbViewModel, m: Sending) {
-    val ink = LocalSkyInk.current
     val context = LocalContext.current
-    // not sent: amber with its lamp, the bubble at 0.75 (the lab's PhoneSendingBubble; "you stopped it" too)
+    // not sent: amber with its lamp (the lab's PhoneSendingBubble; "you stopped it" too)
     val bad = m.phase == SendPhase.FAILED || m.phase == SendPhase.CLOSED || m.phase == SendPhase.STOPPED
     val ui by vm.ui.collectAsState()
+    val asleep = com.ferb.app.model.MacAsleep.waiting(ui.status, ui.link, ui.linkLost)
+    // while it simply goes (its files uploading, then the message itself, or the link still connecting) nothing is said
+    // under it: each file going carries its own ring (the owner, 2026-12-05); only a problem has a line
     val status = when (m.phase) {
-        SendPhase.UPLOADING -> stringResource(R.string.send_progress, (m.fraction * 100).toInt())
-        SendPhase.SENDING -> stringResource(R.string.outbox_sending)
-        SendPhase.WAITING_LINK -> stringResource(com.ferb.app.model.MacAsleep.waitingLine(null, com.ferb.app.model.MacAsleep.waiting(ui.status, ui.link, ui.linkLost)))
+        SendPhase.UPLOADING, SendPhase.SENDING -> null
+        SendPhase.WAITING_LINK -> if (asleep || ui.linkLost) stringResource(com.ferb.app.model.MacAsleep.waitingLine(null, asleep)) else null
         SendPhase.WAITING_PATH -> m.note?.let { noteText(it) } ?: stringResource(R.string.send_waiting_path)
         SendPhase.STOPPED -> stringResource(R.string.send_stopped)
         SendPhase.LOCKED -> stringResource(R.string.send_locked)
         SendPhase.CLOSED -> stringResource(R.string.send_closed)
         SendPhase.FAILED -> stringResource(R.string.outbox_failed, m.note?.let { noteText(it) }.orEmpty())
     }
-    val actions = buildList {
+    val actions = if (status == null) emptyList() else buildList {
         when (m.phase) {
-            SendPhase.UPLOADING -> add(R.string.outbox_cancel to { vm.stopSending(m.id) })
-            SendPhase.SENDING -> Unit
+            SendPhase.UPLOADING, SendPhase.SENDING -> Unit
             SendPhase.WAITING_PATH -> {
                 if (m.text.isNotBlank()) add(R.string.send_text_only to { vm.sendTextOnly(m.id) })
                 add(R.string.outbox_remove to { vm.ask(com.ferb.app.Ask.RemoveSending(m.id)) })
@@ -1423,40 +1452,59 @@ private fun WithFilesRow(vm: FerbViewModel, m: Sending) {
         }
     }
     Column(Modifier.fillMaxWidth().testTag("sending"), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // the quote keeps the sent message's colour: only the waiting message is dimmed (owner, 2026-11-28)
         m.replyTo?.let { q -> SentQuoteFor(vm, q) }
+        // a file still going: its ring on its own tile, how far its own bytes are (the whole message's share before its
+        // transfer is listed); a tap stops the message. One already on the Mac has none.
+        val moving by vm.transfers.list.collectAsState()
+        val going = stringResource(R.string.outbox_sending)
+        val stop = stringResource(R.string.outbox_cancel)
+        val ring: @Composable androidx.compose.foundation.layout.BoxScope.(com.ferb.app.model.Chip, Boolean) -> Unit = { c, picture ->
+            if (m.phase == SendPhase.UPLOADING && !c.onMac) {
+                val f = moving.firstOrNull { it.key == "${m.id}.${c.key}" }?.fraction ?: m.fraction
+                com.ferb.design.components.UploadRing(f, stringResource(R.string.send_progress, (f * 100).toInt()), stop, { vm.stopSending(m.id) },
+                    if (picture) Modifier.matchParentSize().testTag("upload-ring") else Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).testTag("upload-ring"),
+                    onPicture = picture)
+            }
+        }
         // his message with its things (the redesign's PhoneGivenBubble): one white bubble, the pictures in a row, a document
-        // a line each, his words under them; a little dim while it goes
+        // a line each, his words under them; at full colour from the start (the owner, 2026-12-05: no dimming)
         Box(Modifier.fillMaxWidth().padding(start = 40.dp), contentAlignment = Alignment.CenterEnd) {
             Column(
-                Modifier.alpha(if (bad) 0.75f else 0.85f).background(Ink.white, com.ferb.design.components.OwnerBubbleShape).padding(8.dp),
+                Modifier.background(Ink.white, com.ferb.design.components.OwnerBubbleShape).padding(8.dp)
+                    .then(if (status == null) Modifier.semantics(mergeDescendants = true) { stateDescription = going } else Modifier),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val shown = m.chips
-                val pictures = shown.filter { isPicture(it.name) }
+                // a picture is drawn as one once its small picture is read; till then (or if it can't be) it is a page on
+                // its own line like a document, never a full-width tile in the pictures' row that hides the next
+                val thumbs = shown.map { c -> if (isPicture(c.name)) rememberThumbnail(c.path, c.name) else null }
+                val pictures = shown.filterIndexed { i, _ -> thumbs[i] != null }
                 for (c in shown - pictures.toSet()) {
                     // what the box said of it: a document's pages with its size (the phone's own copy)
                     val look = rememberGivenLook(c.path, c.name)
                     val size = android.text.format.Formatter.formatShortFileSize(context, c.size)
-                    AttachmentChip(c.name, look.pages?.let { n -> pluralStringResource(R.plurals.given_pages_size, n, n, size) } ?: size, onPaper = true)
+                    // a tap opens the phone's own copy in the chat's viewer (owner, 2026-12-05); its ring stops it
+                    Box {
+                        AttachmentChip(c.name, look.pages?.let { n -> pluralStringResource(R.plurals.given_pages_size, n, n, size) } ?: size,
+                            Modifier.pressable({ vm.view(com.ferb.app.model.Viewing.Held(c.path, c.name, c.size)) }, label = c.name), onPaper = true)
+                        ring(c, false)
+                    }
                 }
                 if (pictures.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (c in pictures) AttachmentChip(c.name, android.text.format.Formatter.formatShortFileSize(context, c.size), thumbnail = rememberThumbnail(c.path, c.name),
-                        onPaper = true)
+                    for (c in pictures) Box {
+                        AttachmentChip(c.name, android.text.format.Formatter.formatShortFileSize(context, c.size),
+                            Modifier.pressable({ vm.view(com.ferb.app.model.Viewing.Held(c.path, c.name, c.size)) }, label = c.name),
+                            thumbnail = thumbs[shown.indexOf(c)], onPaper = true)
+                        ring(c, true)
+                    }
                 }
                 if (m.text.isNotBlank()) PhoneText(m.text, com.ferb.design.PhoneInk.BODY, Ink.black, Modifier.padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 4.dp),
                     lineSpacing = 2f)
             }
         }
-        // a measured thing gets a bar that glides (the redesign's phonechat.files), its words on the status capsule, and
-        // what he can do under it, the one way on in white
-        if (m.phase == SendPhase.UPLOADING) com.ferb.design.components.MeasuredBar(m.fraction, Modifier.size(150.dp, 4.dp))
-        com.ferb.design.components.PhoneStatus(status, Modifier.padding(start = 40.dp),
-            mark = when {
-                m.phase == SendPhase.UPLOADING || m.phase == SendPhase.SENDING -> com.ferb.design.components.StatusMark.WORKING
-                bad -> com.ferb.design.components.StatusMark.ATTENTION
-                else -> com.ferb.design.components.StatusMark.NONE
-            })
+        // a problem: its words on the status capsule, and what he can do under it, the one way on in white
+        if (status != null) com.ferb.design.components.PhoneStatus(status, Modifier.padding(start = 40.dp).testTag("sending-status"),
+            mark = if (bad) com.ferb.design.components.StatusMark.ATTENTION else com.ferb.design.components.StatusMark.NONE)
         if (actions.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for ((label, act) in actions) {
                 val quiet = label == R.string.outbox_remove || label == R.string.outbox_cancel

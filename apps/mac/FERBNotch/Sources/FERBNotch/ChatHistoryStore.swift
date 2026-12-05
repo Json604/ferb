@@ -365,12 +365,6 @@ extension NotchModel {
     /// An item FERB brings forward in an entry not shown yet: the window opens down to it first.
     func revealForScroll(_ target: String) {
         guard !inTemporaryChat else { return }
-        // an entry folded under "N earlier today" (RQ-G21): the line opens, as a click on it would
-        let earlier = earlierToday
-        if earlier.requests > 0, !expandedText.isOpen(Self.earlierTodayFold),
-           let holder = TranscriptTarget.entry(holding: target, in: visibleEntries), earlier.ids.contains(holder) {
-            expandedText.toggle(Self.earlierTodayFold)
-        }
         let day = shownDay
         let all = conversation.transcript(on: day)
         guard let from = dayWindows[day]?.from,

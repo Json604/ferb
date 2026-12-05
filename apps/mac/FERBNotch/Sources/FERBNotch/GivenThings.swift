@@ -308,6 +308,8 @@ struct GivenFileTile: View {
     var onRemove: (() -> Void)? = nil
     @ObservedObject private var facts = GivenFileFacts.shared
     @StateObject private var card = FileCardState()
+    /// The place this card opens its file in (the FERB window's page; nil, the chat).
+    @Environment(\.fileViewerSpot) private var viewerSpot
     @State private var hovered = false
 
     private var kind: GivenFileKind { GivenFileKind(url) }
@@ -327,8 +329,14 @@ struct GivenFileTile: View {
         }
     }
     private var selected: Bool { onRemove != nil && model.shownFile == url }
+    /// In the composer every name card is one width (ComposerThingRow.nameCard); a picture keeps its square and a video
+    /// its frame. Once sent, each keeps the lab's own size.
+    private var nameWidth: CGFloat? {
+        guard onRemove != nil else { return nil }
+        return gone || !kind.isPicture ? ComposerThingRow.nameCard : nil
+    }
     func open() {
-        if opensInPlace { model.toggleShownFile(url) } else { card.open(url, with: model) }
+        if opensInPlace { model.toggleShownFile(url) } else { card.open(url, with: model, in: viewerSpot) }
     }
 
     var body: some View {
@@ -359,10 +367,11 @@ struct GivenFileTile: View {
             }
             .padding(.horizontal, Space.s).padding(.trailing, Space.xs)
             .frame(height: 52).frame(maxWidth: 236, alignment: .leading)
+            .frame(width: nameWidth, alignment: .leading)
             .background(onBlue ? Color.white.opacity(0.1) : Tone.fill1, in: Radius.shape(Radius.inner))
         } else {
             tile
-                .frame(height: 52)
+                .frame(width: nameWidth, height: 52, alignment: .leading)
                 .background(fill, in: Radius.shape(Radius.inner))
                 .clipShape(Radius.shape(Radius.inner))
                 .overlay { if hovered && onRemove == nil { Radius.shape(Radius.inner).fill(ink.opacity(0.08)) } }
@@ -471,7 +480,8 @@ struct GivenFileTile: View {
 }
 
 /// A long paste held in the composer (APP-935) as the lab draws it: its first words over two lines, then "Pasted text ·
-/// 48 lines", 176 wide; a click opens the whole text above the row to read and edit (APP-1143), lit while open.
+/// 48 lines", the composer's one name-card width (176, the lab's); a click opens the whole text above the row to read
+/// and edit (APP-1143), lit while open.
 struct HeldPasteTile: View {
     let paste: HeldPaste
     @ObservedObject var model: NotchModel
@@ -489,7 +499,7 @@ struct HeldPasteTile: View {
                 Text("Pasted text · \(paste.size)").ink(.micro, .faint).lineLimit(1)
             }
             .padding(.horizontal, Space.s)
-            .frame(width: 176, height: 52, alignment: .leading)
+            .frame(width: ComposerThingRow.nameCard, height: 52, alignment: .leading)
             .background(Tone.fill2, in: Radius.shape(Radius.inner))
             .overlay {
                 if model.shownPaste == paste.id || hovered { Radius.shape(Radius.inner).fill(Tone.text.opacity(0.12)) }
@@ -550,14 +560,14 @@ struct ArrivingFileTile: View {
                 lines(title, "Folder")
             }
             .padding(.horizontal, Space.s).padding(.trailing, Space.xs)
-            .frame(maxWidth: 210, alignment: .leading)
+            .frame(width: ComposerThingRow.nameCard, alignment: .leading)
         default:
             HStack(spacing: Space.s) {
                 PageGlyph(kind: short)
                 lines(title, short)
             }
             .padding(.horizontal, Space.s)
-            .frame(maxWidth: 190, alignment: .leading)
+            .frame(width: ComposerThingRow.nameCard, alignment: .leading)
         }
     }
 
@@ -585,6 +595,13 @@ private struct ArrivingBar: View {
 /// The things waiting to go with a message, in one row that scrolls sideways (the lab's `ThingTray`). When some are out
 /// of sight the row fades at its edge and says how many more there are.
 struct ComposerThingRow: View {
+    /// Every name card waiting here (a file, document, folder, link, long paste, kind, one arriving or one gone) is this
+    /// one width, its name and line cut to fit, so no two differ; a picture stays its square, a video its frame (owner,
+    /// 2026-12-05: "the same card size i said isnt done, they're all diff"). 176 is the lab's one fixed name-card
+    /// width (the kit's GivenView, a long paste); its link and document cards are at most 210 and 190 and shrink to
+    /// share the row.
+    static let nameCard: CGFloat = 176
+
     @ObservedObject var model: NotchModel
     @State private var frames: [Int: CGRect] = [:]
     @State private var visibleWidth: CGFloat = 0
@@ -725,23 +742,24 @@ struct SentThingsBubble<Quote: View>: View {
         }
     }
 
+    /// `width` wide, or as wide as the chat gives when that is less: a fixed width wider than a narrow chat (360) pushed
+    /// the whole turn past the chat's edges, FERB's reply under it cut off on the left (the owner, 2026-12-05: "what
+    /// happned with this box, why isnt it adjustign like all teh before???").
     private var block: some View {
-        let side = (width - 12) / 3
-        let cell = (width - 6) / 2
-        return VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 6) {
             if !pictures.isEmpty {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(side), spacing: 6), count: 3), alignment: .leading, spacing: 6) {
-                    ForEach(pictures, id: \.self) { PictureSquare(url: $0, side: side, model: model) }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), alignment: .leading, spacing: 6) {
+                    ForEach(pictures, id: \.self) { PictureSquare(url: $0, model: model) }
                 }
             }
             if !others.isEmpty || !given.isEmpty {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(cell), spacing: 6), count: 2), alignment: .leading, spacing: 6) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 2), alignment: .leading, spacing: 6) {
                     ForEach(others, id: \.self) { ThingCellTile(url: $0, model: model) }
                     ForEach(given, id: \.self) { SentGivenTile(item: $0, model: model, cell: true, sentAt: sentAt) }
                 }
             }
         }
-        .frame(width: width, alignment: .leading)
+        .frame(maxWidth: width, alignment: .leading)
     }
 }
 
@@ -752,9 +770,11 @@ private struct AlonePicture: View {
     @ObservedObject var model: NotchModel
     @ObservedObject private var facts = GivenFileFacts.shared
     @StateObject private var card = FileCardState()
+    /// The place this card opens its file in (the FERB window's page; nil, the chat).
+    @Environment(\.fileViewerSpot) private var viewerSpot
 
     var body: some View {
-        Button { card.open(url, with: model) } label: {
+        Button { card.open(url, with: model, in: viewerSpot) } label: {
             FileThumbnail(path: url.path, size: CGSize(width: 232, height: 164))
                 .overlay {
                     if GivenFileKind(url) == .video {
@@ -777,17 +797,19 @@ private struct AlonePicture: View {
     }
 }
 
-/// A picture in a sent message's grid: square, filling its cell (the lab's `PictureCell`).
+/// A picture in a sent message's grid: square, filling its cell (the lab's `PictureCell`), as wide as the cell is.
 private struct PictureSquare: View {
     let url: URL
-    let side: CGFloat
     @ObservedObject var model: NotchModel
     @ObservedObject private var facts = GivenFileFacts.shared
     @StateObject private var card = FileCardState()
+    /// The place this card opens its file in (the FERB window's page; nil, the chat).
+    @Environment(\.fileViewerSpot) private var viewerSpot
 
     var body: some View {
-        Button { card.open(url, with: model) } label: {
-            FileThumbnail(path: url.path, size: side, onBlue: true)
+        Button { card.open(url, with: model, in: viewerSpot) } label: {
+            Color.clear.aspectRatio(1, contentMode: .fit)
+                .overlay { GeometryReader { FileThumbnail(path: url.path, size: $0.size.width, onBlue: true) } }
                 .overlay {
                     if GivenFileKind(url) == .video {
                         Color.black.opacity(0.2)
@@ -816,9 +838,11 @@ private struct ThingCellTile: View {
     @ObservedObject var model: NotchModel
     @ObservedObject private var facts = GivenFileFacts.shared
     @StateObject private var card = FileCardState()
+    /// The place this card opens its file in (the FERB window's page; nil, the chat).
+    @Environment(\.fileViewerSpot) private var viewerSpot
 
     var body: some View {
-        Button { card.open(url, with: model) } label: {
+        Button { card.open(url, with: model, in: viewerSpot) } label: {
             Group {
                 switch GivenFileKind(url) {
                 case .picture:
@@ -883,6 +907,8 @@ private struct ThingCellTile: View {
 struct LinkFace: View {
     let url: String
     var onBlue = false
+    /// 200, the lab's; in the composer its one name-card width.
+    var width: CGFloat = 200
     @ObservedObject private var pages = GivenLinkPages.shared
 
     private var page: GivenLinkPages.Page { pages.page(url) }
@@ -916,7 +942,7 @@ struct LinkFace: View {
             }
         }
         .padding(.horizontal, Space.s)
-        .frame(width: 200, alignment: .leading)
+        .frame(width: width, alignment: .leading)
         .animation(Motion.quick, value: phase)
         .accessibilityElement(children: .combine)
     }
@@ -931,7 +957,7 @@ struct HeldLinkTile: View {
 
     var body: some View {
         Button { model.toggleShownPaste(paste.id) } label: {
-            LinkFace(url: paste.text)
+            LinkFace(url: paste.text, width: ComposerThingRow.nameCard)
                 .frame(height: 52)
                 .background(Tone.fill2, in: Radius.shape(Radius.inner))
                 .overlay {

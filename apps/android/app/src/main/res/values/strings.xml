@@ -815,4 +815,9 @@
     <string name="profile_paired_since">Since %1$s</string>
     <string name="cant_notify_turning_on">Turning on</string>
     <string name="stay_turn_off">Turn off</string>
+    <!-- the chat's viewer (the owner, 2026-12-05): a thing tapped in the chat opens in a box inside the chat -->
+    <string name="viewer_page_of">Page %1$d of %2$d</string>
+    <string name="viewer_open_page">Open page</string>
+    <string name="viewer_text_cut">The rest of this file is on your Mac.</string>
+    <string name="viewer_close">Close</string>
 </resources>

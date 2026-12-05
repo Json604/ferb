@@ -5,7 +5,7 @@ import XCTest
 @testable import FERBNotch
 @testable import NotchCore
 
-/// File cards and links in the chat (APP-1215, APP-716): a click opens the file in FERB's viewer (owner, 2026-12-05) or
+/// File cards and links in the chat (APP-1222, APP-716): a click opens the file in FERB's viewer (owner, 2026-12-05) or
 /// the link in the browser, the name is selectable, nothing opens on hover and the cards hold no Quick Look view.
 @MainActor
 final class FileCardTests: XCTestCase {
@@ -26,7 +26,7 @@ final class FileCardTests: XCTestCase {
     private func makeModel() -> NotchModel {
         let model = NotchModel(preferences: scratchDefaults())
         model.revealInFinder = { [unowned self] in self.revealed.append($0) }
-        model.viewInFERB = { [unowned self] in self.viewed.append($0) }
+        model.viewInFERB = { [unowned self] url, _ in self.viewed.append(url) }
         model.openURL = { [unowned self] in self.opened.append($0) }
         model.pasteboard = pasteboard
         model.onQuickLook = { _ in XCTFail("a click never opens Quick Look") }
@@ -58,7 +58,7 @@ final class FileCardTests: XCTestCase {
         try XCTUnwrap(views(in: hosting).compactMap { $0 as? SelectableNameView }.first { $0.string == text })
     }
 
-    // decision: APP-1215
+    // decision: APP-1222
     /// Every file card in chat (a reply's file, a task's file chip, a composer attachment) opens its file in FERB's
     /// viewer on a plain click (owner, 2026-12-05), and no card's view tree holds a QLPreviewView (crash 2026-11-05: a
     /// hover popover's QLPreviewView closed before Quick Look activated and aborted FERBNotch).
@@ -91,8 +91,8 @@ final class FileCardTests: XCTestCase {
         XCTAssertEqual(viewed.count, 3)
     }
 
-    // decision: APP-1215
-    // decision: APP-1215
+    // decision: APP-1222
+    // decision: APP-1222
     /// A file FERB made, shown as a thing in a request's slip or inside an answer (re.thing.files,
     /// re.given.answers): its Open is FERB's viewer too, and Show in Finder stays its own verb.
     func testAThingsOpenIsFERBsViewer() throws {
@@ -156,6 +156,54 @@ final class FileCardTests: XCTestCase {
         XCTAssertEqual(many - one, 14, accuracy: 0.5, "one: \(one), many: \(many)")
     }
 
+    // decision: APP-1194
+    /// Every name card waiting in the composer (a folder or document whatever its name's length, one that is gone, a
+    /// link, words that are a kind, a long paste) is one width; a picture stays its square (owner, 2026-12-05: "the
+    /// same card size i said isnt done, they're all diff").
+    // decision: APP-1220
+    func testEveryNameCardInTheComposerIsOneWidth() throws {
+        let folder = try scratchFile().deletingLastPathComponent()
+        func make(_ name: String, folder isFolder: Bool = false) throws -> URL {
+            let url = folder.appendingPathComponent(name, isDirectory: isFolder)
+            if isFolder { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
+            else { try Data(repeating: 1, count: 10).write(to: url) }
+            return url
+        }
+        let short = try make("Menus", folder: true)
+        let long = try make("Venue plans for Thursday night and the week after", folder: true)
+        let pdf = try make("Lease.pdf")
+        let gone = folder.appendingPathComponent("Moved away.pdf")
+        let picture = folder.appendingPathComponent("Beach.png")
+        let image = NSImage(size: CGSize(width: 40, height: 30), flipped: false) { rect in NSColor.orange.setFill(); rect.fill(); return true }
+        try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation))?.representation(using: .png, properties: [:]))
+            .write(to: picture)
+        let model = makeModel()
+        model.holdPaste("https://lanternkitchen.example/menus/autumn", at: 0)
+        model.heldLinks.insert(try XCTUnwrap(model.heldPastes.last).id)
+        model.holdPaste("+44 7700 900123", at: 0)
+        model.holdPaste(String(repeating: "A line of the pasted brief.\n", count: 40), at: 0)
+        // as the composer's row lays them out: each at its own ideal width (the row scrolls sideways)
+        func width(_ view: some View) -> CGFloat {
+            let hosting = NSHostingView(rootView: AnyView(view.fixedSize()))
+            hosting.layoutSubtreeIfNeeded()
+            return hosting.fittingSize.width
+        }
+        let remove = {}
+        // the gone one's face says so once its facts are read
+        GivenFileFacts.shared.load(gone)
+        let until = Date().addingTimeInterval(5)
+        while Date() < until, GivenFileFacts.shared.facts(gone) == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        XCTAssertEqual(GivenFileFacts.shared.facts(gone)?.missing, true)
+        var widths = [short, long, pdf, gone].map { width(GivenFileTile(url: $0, model: model, onRemove: remove)) }
+        let pastes = model.heldPastes
+        widths.append(width(HeldLinkTile(paste: try XCTUnwrap(pastes.first { model.heldLinks.contains($0.id) }), model: model)))
+        let number = try XCTUnwrap(pastes.first { GivenKind.shown($0.text) != nil && !model.heldLinks.contains($0.id) })
+        widths.append(width(HeldKindTile(paste: number, kind: try XCTUnwrap(GivenKind.shown(number.text)), model: model)))
+        widths.append(width(HeldPasteTile(paste: try XCTUnwrap(pastes.first { $0.text.hasPrefix("A line") }), model: model)))
+        XCTAssertEqual(Set(widths), [ComposerThingRow.nameCard], "\(widths)")
+        XCTAssertEqual(width(GivenFileTile(url: picture, model: model, onRemove: remove)), 52, "a picture stays its square")
+    }
+
     // decision: APP-716
     /// Selecting the name (a drag, a double-click) never opens; the menu copies the selection and the path, and its
     /// Reveal in Finder shows the file in Finder.
@@ -184,7 +232,7 @@ final class FileCardTests: XCTestCase {
         XCTAssertEqual(viewed, [url])
     }
 
-    // decision: APP-1215, APP-589
+    // decision: APP-1222, APP-589
     /// A site in the sites row opens its https page on click and copies its link; anything that isn't a plain host
     /// opens nothing.
     func testASiteOpensOnClickAndOnlyAPlainHostBecomesALink() throws {

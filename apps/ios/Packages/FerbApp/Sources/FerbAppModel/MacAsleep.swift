@@ -44,6 +44,13 @@ public enum MacAsleep {
         return FixShown.of(i?.lidFix, resend: nil)
     }
 
+    /// Whether a message in the outbox says it waits (the owner, 2026-12-05): never while it simply goes (sending, or
+    /// waiting while the link connects); only for the phone's unlock, the Mac asleep (`asleep`: `waiting`) or out of
+    /// reach for the can't-reach time (`lost`). A failed one says "Not sent" instead. Android: MacAsleep.waitShown.
+    public static func waitShown(_ state: String, waitingFor: String?, asleep: Bool, lost: Bool) -> Bool {
+        state == "waiting" && (waitingFor == "unlock" || asleep || lost)
+    }
+
     /// What a message waiting for the Mac says (a catalog key): the phone's unlock, the Mac asleep, or "Waiting for
     /// your Mac".
     public static func waitingLine(_ waitingFor: String?, asleep: Bool) -> String {

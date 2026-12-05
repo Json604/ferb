@@ -191,7 +191,7 @@ struct HeldKindTile: View {
     var body: some View {
         Button { model.toggleShownPaste(paste.id) } label: {
             GivenKindFace(kind: kind, text: paste.text)
-                .frame(height: 52)
+                .frame(width: ComposerThingRow.nameCard, height: 52, alignment: .leading)
                 .background(Tone.fill2, in: Radius.shape(Radius.inner))
                 .overlay {
                     if model.shownPaste == paste.id || hovered { Radius.shape(Radius.inner).fill(Tone.text.opacity(0.12)) }
