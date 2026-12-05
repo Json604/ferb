@@ -469,7 +469,7 @@ class FerbViewModel(
     /** How a short pause is waited (tests pass one that returns at once). */
     private val wait: suspend (Long) -> Unit = { delay(it) },
     /** Where the opening prompt's signature waits (its prompt blocks): never the main thread (tests: their own). */
-    private val io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
+    internal val io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
     /** The phone's steady clock in ms (the unlock statement's age, PHN-649). */
     private val steady: () -> Long = { android.os.SystemClock.elapsedRealtime() },
     /** FERB's account (kb PHN-827): signed out blocks everything after the lock; pairing carries its statement. */

@@ -861,14 +861,6 @@ status = "open"
 why = "ORCH-817, ORCH-818 and ORCH-819 (agent e1, 2026-12-04) are compiled and ride paths the replays cover, but no test reads a running row, ends a request with parts through card_facts, or lists a schedule whose last run failed."
 decisions = ["ORCH-817", "ORCH-818", "ORCH-819"]
 
-[T-1377]
-title = "Android's LabCompareShotsTest sometimes aborts its test JVM at the first native drawing"
-area = "phone"
-kind = "chore"
-status = "open"
-why = "Found 2026-12-05 in T-1373: Robolectric's JniConstants says `Class not found: java/nio/FloatBuffer` (or ShortBuffer), exit 134, at the class's first test. 1 of 6 runs alone, 7 of 14 full runs on a loaded Mac; a rerun passes. The class is T-1369's; no cause traced. It can fail the push gate."
-decisions = ["APP-1161"]
-
 [T-1378]
 title = "chat_replay's restart_with_open_question sometimes writes plan.answer before question.answered"
 area = "orchestration"

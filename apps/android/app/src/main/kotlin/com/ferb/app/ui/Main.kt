@@ -171,6 +171,12 @@ private enum class ChatPage { HOME, TODAY, EARLIER }
 /** The four tabs (Mobile.swift TopBar): chat (the home screen until a chat starts), tasks, files, the Mac. */
 @Composable
 fun Main(vm: FerbViewModel, ui: UiState, tab: PhoneTab, home: Boolean, insets: PhoneInsets, moment: SkyMoment, host: Host) {
+    // what the phone reads of a thing it holds is read where the view model works (LocalReading)
+    androidx.compose.runtime.CompositionLocalProvider(LocalReading provides vm.io) { MainBody(vm, ui, tab, home, insets, moment, host) }
+}
+
+@Composable
+private fun MainBody(vm: FerbViewModel, ui: UiState, tab: PhoneTab, home: Boolean, insets: PhoneInsets, moment: SkyMoment, host: Host) {
     val waiting = if (ui.questions.isNotEmpty() && tab != PhoneTab.TASKS) PhoneTab.TASKS else null
     val draft by vm.draft.collectAsState()
     val onTab: (PhoneTab) -> Unit = vm::choose
@@ -1450,7 +1456,10 @@ private fun Modifier.replyOn(vm: FerbViewModel, quote: com.ferb.mobile.ReplyQuot
 /** A photo by its name (the sent message lays pictures in a row). */
 private fun isPicture(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "webp", "heic", "heif", "gif", "bmp")
 
-/** A small picture of a photo in the phone's own copy, made off the main thread; null for other files. */
+/** Where a held thing's look is read: the view model's working threads (the phone's IO threads). A test's view model works on
+ *  the test's own thread, and so do these readers: Robolectric's native decoder uses the JNI environment of the thread
+ *  that loaded it, and called from another it aborts the test JVM at random ("Class not found: java/nio/…"). */
+internal val LocalReading = androidx.compose.runtime.staticCompositionLocalOf<kotlinx.coroutines.CoroutineDispatcher> { kotlinx.coroutines.Dispatchers.IO }
 /** What the phone reads of a thing it holds before it goes: a video's poster and length, a PDF's page count. */
 private class GivenLook(val picture: androidx.compose.ui.graphics.ImageBitmap? = null, val video: Boolean = false, val length: String? = null, val pages: Int? = null)
 
@@ -1458,8 +1467,9 @@ private class GivenLook(val picture: androidx.compose.ui.graphics.ImageBitmap? =
 private fun rememberGivenLook(path: String, name: String): GivenLook {
     val ext = remember(name) { name.substringAfterLast('.', "").lowercase() }
     val picture = rememberThumbnail(path, name)
+    val reading = LocalReading.current
     val read by androidx.compose.runtime.produceState(GivenLook(), path, ext) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        value = kotlinx.coroutines.withContext(reading) {
             runCatching {
                 when (ext) {
                     in setOf("mp4", "mov", "m4v", "3gp", "webm", "mkv") -> {
@@ -1483,12 +1493,14 @@ private fun rememberGivenLook(path: String, name: String): GivenLook {
     return if (picture != null) GivenLook(picture) else read
 }
 
+/** A small picture of a photo in the phone's own copy, made off the main thread; null for other files. */
 @Composable
 private fun rememberThumbnail(path: String, name: String): androidx.compose.ui.graphics.ImageBitmap? {
     val image = remember(name) { name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "webp", "heic", "heif", "gif", "bmp") }
+    val reading = LocalReading.current
     val bitmap by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, path, image) {
         if (!image) return@produceState
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        value = kotlinx.coroutines.withContext(reading) {
             runCatching {
                 val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 android.graphics.BitmapFactory.decodeFile(path, bounds)
