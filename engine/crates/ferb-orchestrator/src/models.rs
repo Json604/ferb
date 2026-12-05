@@ -558,6 +558,9 @@ pub struct WorkerReport {
     /// ORCH-822: what only the worker can say (a booking, an event it made, a call, a refund, its pick, a list, a
     /// picture's caption), each a `Py::Dict`; [] (and absent from a dump) otherwise. Not Python's.
     pub things: Vec<Py>,
+    /// ORCH-831: the memory items (their ids) the work or answer relied on; [] (and absent from a dump) otherwise. Not
+    /// Python's.
+    pub followed: Vec<String>,
 }
 
 /// ORCH-652: one stated success condition the worker couldn't meet: the condition's text as it was given, and why.

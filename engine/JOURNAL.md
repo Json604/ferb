@@ -21226,3 +21226,26 @@ NotificationTests (the plain No, previews hidden); Android's six link shots re-r
 tests, 0 failures; iPhone 363, 0 failures.
 
 **Unverified.** Nothing live. The phones' Show Previews read on a real iPhone; the Mac's link box drawn (no shot).
+
+## 2026-12-05 · 393 · A result names only the memories its work relied on (ORCH-831, superseding ORCH-814)
+
+**Why.** The owner, of the "From memory" list under every result: "why as this big asss list???". The list was every
+memory FERB's code had shown the request's workers or a worker had opened (ORCH-814), up to five, whether used or not
+(his private repo address under a question about a TV show). He agreed to a field in the worker's report naming the
+memories it relied on.
+
+- **The report.** Every worker report has `followed` after `things`: the item_id of each memory item FERB gave it that
+  the work or answer relied on, [] when none (`schemas::followed_schema`, its description the only instruction; about
+  190 bytes, roughly 50 cached tokens on every worker call). Parsed in validate.rs (`WorkerReport.followed`), kept from
+  a done report only (attempt.rs), stored with the step's output when not empty (tree.rs, both paths), and dumped only
+  when not empty, so a report without it dumps as Python's. `as_recorded` takes it out (`before_followed`), so the
+  frozen answer_schemas.json is unchanged.
+- **The card.** `used_memory(db, tree, followed)` keeps, in the report's order, only ids FERB really gave the request
+  (ORCH-814's exposures and memory.read calls), still kept and current, at most five; none named, no card.
+
+**Tests.** ferb-context parity `reports_name_the_memories_they_relied_on`; ferb-supervisor request_trail
+`the_memories_a_request_relied_on_are_the_ones_it_named_among_those_ferb_gave_it`. ferb-orchestrator and
+ferb-supervisor suites pass.
+
+**Unverified.** No real model has filled `followed` yet; how often a worker names one is unmeasured. The apps still draw
+the list as before (the one-line "Because you said" is being built and goes to the owner's lab first).

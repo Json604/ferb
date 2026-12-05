@@ -661,6 +661,7 @@ pub fn worker_schema(flags: WorkerFlags) -> Value {
         ("how", string()),
         ("gaps", report_gaps_schema()),
         ("things", things_schema()),
+        ("followed", followed_schema()),
     ];
     let [inputs, proposals, conversation, watch, loop_, parts] = flags.on();
     if inputs {
@@ -742,6 +743,19 @@ pub fn things_schema() -> Value {
         ("pick", string()),
     ]));
     schema["description"] = json!(THINGS_DESCRIPTION);
+    schema
+}
+
+/// ORCH-831 (not Python's): a report's `followed`: its description is the only instruction the worker gets about it.
+pub const FOLLOWED_DESCRIPTION: &str =
+    "The item_id of each memory item FERB gave you that your work or answer \
+actually followed or relied on; [] when none did.";
+
+/// ORCH-831 (not Python's): a report's `followed`, the memory items it relied on, by id; FERB shows the owner only
+/// those of them its code had shown or the worker opened.
+pub fn followed_schema() -> Value {
+    let mut schema = strings(None);
+    schema["description"] = json!(FOLLOWED_DESCRIPTION);
     schema
 }
 
@@ -1437,11 +1451,33 @@ pub fn new_task(answer: &Value) -> Option<&Value> {
 /// HAND-580's task `profiles` ([`before_profiles`]), MEM-454's verify `reading` ([`before_reading`]) and ORCH-761's
 /// wait `event` enum ([`before_wait_events`]). For the tests that compare FERB's schemas with the recorded ones.
 pub fn as_recorded(schema: &Value) -> Value {
-    before_things(&before_wait_events(&before_reading(&before_uploaded(
-        &before_profiles(&before_gaps(&before_left(&before_unconfirmed_short(
-            &before_owner_line(schema),
+    before_followed(&before_things(&before_wait_events(&before_reading(
+        &before_uploaded(&before_profiles(&before_gaps(&before_left(
+            &before_unconfirmed_short(&before_owner_line(schema)),
         )))),
     ))))
+}
+
+/// ORCH-831's deliberate change (ENG-17): a worker report's `followed` taken out, as Python built it; any other
+/// schema comes back as it is.
+pub fn before_followed(schema: &Value) -> Value {
+    let Some(props) = schema.get("properties").and_then(Value::as_object) else {
+        return schema.clone();
+    };
+    if !(props.contains_key("how") && props.contains_key("status"))
+        || !props.contains_key("followed")
+    {
+        return schema.clone();
+    }
+    let mut out = schema.clone();
+    let o = out.as_object_mut().expect("an object");
+    if let Some(Value::Object(p)) = o.get_mut("properties") {
+        p.shift_remove("followed");
+    }
+    if let Some(Value::Array(r)) = o.get_mut("required") {
+        r.retain(|v| v != "followed");
+    }
+    out
 }
 
 /// ORCH-822's deliberate change (ENG-17): a worker report's `things` taken out, as Python built it; any other schema

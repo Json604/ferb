@@ -926,7 +926,7 @@ pub fn said_of(st: &State, it: &Item) -> ferb_learning::Result<Option<Value>> {
     Ok(Some(said))
 }
 
-/// decision: MEM-492 — `used`, by memory id: the newest listed request whose result's `used_memory` card (ORCH-814)
+/// decision: MEM-492 — `used`, by memory id: the newest listed request whose result's `used_memory` card (ORCH-831)
 /// names the memory: `{task_id, name, at}`. One read of the results that have cards; a temporary chat's never.
 pub fn last_used(st: &State) -> ferb_learning::Result<std::collections::HashMap<String, Value>> {
     let rows = st.store.query(

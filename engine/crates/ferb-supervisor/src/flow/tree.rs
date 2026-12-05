@@ -1723,9 +1723,16 @@ impl Inner {
             output.extend(self.checked_record(tree));
             output.insert("steers_seen".into(), json!(revision));
             // decision: ORCH-822 — stored with the step only when its report named some
-            let things = tree.lock().things.clone();
+            let (things, followed) = {
+                let st = tree.lock();
+                (st.things.clone(), st.followed.clone())
+            };
             if !things.is_empty() {
                 output.insert("things".into(), Value::Array(things));
+            }
+            // decision: ORCH-831 — stored with the step only when its report named some
+            if !followed.is_empty() {
+                output.insert("followed".into(), json!(followed));
             }
             if declined {
                 output.insert("declined".into(), json!(true));
@@ -1865,9 +1872,15 @@ impl Inner {
                 output.extend(self.checked_record(&member));
                 output.insert("steers_seen".into(), json!(revision));
                 // decision: ORCH-822 — stored with the step only when its report named some
-                let things = member.lock().things.clone();
+                let (things, followed) = {
+                    let st = member.lock();
+                    (st.things.clone(), st.followed.clone())
+                };
                 if !things.is_empty() {
                     output.insert("things".into(), Value::Array(things));
+                }
+                if !followed.is_empty() {
+                    output.insert("followed".into(), json!(followed));
                 }
                 if declined {
                     output.insert("declined".into(), json!(true));

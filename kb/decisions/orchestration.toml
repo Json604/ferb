@@ -3524,7 +3524,8 @@ evidence = "ferb-supervisor tests/request_trail.rs one_day_of_history_is_the_req
 title = "A result says which memories the request had in hand: one used_memory card from FERB's records"
 by = "agent"
 date = 2026-12-04
-status = "active"
+status = "superseded"
+superseded_by = "ORCH-831"
 rule = "For APP-1192. A task's result cards may hold one `used_memory` card: `items` [{id, words, origin, kept_at}], the memories FERB's code showed the task's runs because they matched (the tree's context.exposure spans whose reference names an item), then the ones a worker opened by id (memory.read); each still active and current, each once, at most 5, words redacted. Read at the task's end; nothing new is stored. A reply without a task has none."
 why = "The lab shows the memory an answer used, to change or forget in place (RQ-G25, WN-G3). FERB already records what each run was shown."
 rejected = ["Writing task_memory_refs again: cleanup empties that table whole (ferb-store cleanup.rs EMPTIED); the spans and the stored cards hold the fact.", "Asking the worker which memory it used: a model's word, and a new field in what it receives."]
@@ -3694,3 +3695,14 @@ words_source = "Owner 2026-12-05 answering three questions in one line; keep ans
 rule = "ORCH-821's owner.show_image stays in FRONT_DIRECT, so the front door can show a picture in a quick reply or on its question; its catalog entry (about 2.1 KB, 525 tokens, in the cached part) rides every front-door call."
 paths = ["engine/crates/ferb-orchestrator/src/lookups.rs"]
 untestable = "A cost the owner accepted; the tool itself is tested under ORCH-821."
+
+[ORCH-831]
+title = "A result names only the memories its work relied on: the worker's report says which (followed)"
+by = "owner"
+date = 2026-12-05
+status = "active"
+supersedes = ["ORCH-814"]
+words = "why limit??? show still and ok"
+words_source = "Owner 2026-12-05; the ok answers: the worker's answer gains a field naming the memory it followed (about 60 cached tokens per worker call), add it?"
+rule = "Every worker report has `followed`: the item_id of each memory item FERB gave it that the work or answer relied on, [] when none. A result's used_memory card lists, in that order, only those FERB really gave the request (shown by code because they matched, or opened with memory.read), still kept and current, at most five; none named, no card. The apps show it as the redesign's one Because you said line."
+paths = ["engine/crates/ferb-context/src/schemas.rs", "engine/crates/ferb-orchestrator/src/validate.rs", "engine/crates/ferb-supervisor/src/flow/card_facts.rs", "engine/crates/ferb-supervisor/src/flow/attempt.rs", "engine/crates/ferb-supervisor/src/flow/tree.rs"]

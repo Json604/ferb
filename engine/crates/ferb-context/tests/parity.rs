@@ -1034,3 +1034,30 @@ fn reports_carry_what_only_the_worker_can_say() {
         assert!(shape::for_gemini(&w).is_ok());
     }
 }
+
+/// ORCH-831's named difference: every worker report has `followed` right after `things` (the memory items it relied
+/// on, by id; its description is its only instruction, required as every field is); the recorded schemas
+/// (answer_schemas.json) are FERB's without it. What it adds to every worker call stays small: under 260 bytes.
+// decision: ORCH-831
+#[test]
+fn reports_name_the_memories_they_relied_on() {
+    assert!(schemas::followed_schema().to_string().len() <= 260);
+    for bits in 0..64u8 {
+        let w = schemas::worker_schema(WorkerFlags::from_bits(bits));
+        let keys: Vec<&String> = w["properties"].as_object().unwrap().keys().collect();
+        let at = keys.iter().position(|k| *k == "things").unwrap();
+        assert_eq!(keys[at + 1], "followed");
+        assert!(w["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("followed")));
+        assert_eq!(
+            w["properties"]["followed"]["description"],
+            schemas::FOLLOWED_DESCRIPTION
+        );
+        let recorded = schemas::as_recorded(&w);
+        assert!(recorded["properties"].get("followed").is_none());
+        assert!(shape::for_anthropic(&w).is_ok(), "fits Anthropic's limits");
+        assert!(shape::for_gemini(&w).is_ok());
+    }
+}

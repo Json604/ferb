@@ -424,6 +424,7 @@ impl Inner {
         st.conversation_proposals.clear();
         st.part_updates.clear();
         st.things.clear();
+        st.followed.clear();
         st.watch_met = None;
         st.answer_settled = false;
         st.unchecked.clear();
@@ -1081,6 +1082,12 @@ impl Inner {
                 .filter(|u| matches!(u, Py::Dict(_)))
                 .map(Py::to_value)
                 .collect()
+        } else {
+            Vec::new()
+        };
+        // decision: ORCH-831 — the memory items a done report relied on
+        st.followed = if w.status == "done" {
+            w.followed.clone()
         } else {
             Vec::new()
         };

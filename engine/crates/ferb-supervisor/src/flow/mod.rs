@@ -1062,6 +1062,8 @@ pub struct TreeState {
     pub part_updates: Vec<Value>,
     /// ORCH-822: the `things` of this member's last done report.
     pub things: Vec<Value>,
+    /// ORCH-831: the memory items this member's last done report said it relied on.
+    pub followed: Vec<String>,
     pub answer_settled: bool,
     pub answer_unmarked: String,
     pub watch: bool,

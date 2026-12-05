@@ -625,9 +625,9 @@ fn shown(db: &ferb_store::Db, n: usize, task: &str, reference: &str) {
         .unwrap();
 }
 
-// decision: ORCH-814
+// decision: ORCH-831
 #[test]
-fn the_memories_a_request_had_in_hand_are_the_ones_ferb_showed_it_and_the_ones_it_opened() {
+fn the_memories_a_request_relied_on_are_the_ones_it_named_among_those_ferb_gave_it() {
     let w = support_control::world("plain_reply");
     let db = w.db.lock().unwrap();
     ended(&db, "tm", "done", json!({}));
@@ -688,24 +688,38 @@ fn the_memories_a_request_had_in_hand_are_the_ones_ferb_showed_it_and_the_ones_i
         json!({}),
         None,
     );
+    // the worker named five: one FERB never gave it, one shown to another request, one no longer kept
+    let followed: Vec<String> = [
+        "m-quiet",
+        "m-invented",
+        "m-else",
+        "m-office",
+        "m-gone",
+        "m-quiet",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
     assert_eq!(
-        used_memory(&db, "tm"),
+        used_memory(&db, "tm", &followed),
         vec![
-            (
-                "m-office".to_string(),
-                "the office is on Curtain Road".to_string(),
-                "owner_stated".to_string(),
-                "2026-11-12T09:00:00+00:00".to_string()
-            ),
             (
                 "m-quiet".to_string(),
                 "likes a quiet table".to_string(),
                 "inferred".to_string(),
                 "2026-11-12T09:00:00+00:00".to_string()
             ),
+            (
+                "m-office".to_string(),
+                "the office is on Curtain Road".to_string(),
+                "owner_stated".to_string(),
+                "2026-11-12T09:00:00+00:00".to_string()
+            ),
         ]
     );
-    assert!(used_memory(&db, "t-none").is_empty());
+    // shown but not relied on: nothing to say
+    assert!(used_memory(&db, "tm", &[]).is_empty());
+    assert!(used_memory(&db, "t-none", &followed).is_empty());
 }
 
 // decision: ORCH-822

@@ -195,11 +195,15 @@ fn download_hosts(db: &Db, tree_id: &str) -> Vec<(String, String)> {
     }
 }
 
-/// decision: ORCH-814 — the memories a request had in hand: the ones FERB's code showed its workers because they
-/// matched (each a `context.exposure` span of the tree whose `reference` names the item), then the ones a worker
-/// opened itself (a finished `memory.read` call); each still kept and current; at most [`USED_MOST`]. Rows: (id, the
-/// memory's words, its origin, when it was kept).
-pub fn used_memory(db: &Db, tree_id: &str) -> Vec<(String, String, String, String)> {
+/// decision: ORCH-831 — the memories a request relied on: of the ones its done steps named in `followed`, in that
+/// order, only those FERB really gave it (ORCH-814: shown by FERB's code because they matched, a `context.exposure`
+/// span of the tree whose `reference` names the item, or opened by a worker, a finished `memory.read` call); each
+/// still kept and current; at most [`USED_MOST`]. Rows: (id, the memory's words, its origin, when it was kept).
+pub fn used_memory(
+    db: &Db,
+    tree_id: &str,
+    followed: &[String],
+) -> Vec<(String, String, String, String)> {
     let mut ids: Vec<String> = Vec::new();
     let (where_, args) = ferb_orchestrator::cards::tree_args(tree_id);
     if let Ok(mut stmt) = db.conn().prepare(&format!(
@@ -229,7 +233,7 @@ pub fn used_memory(db: &Db, tree_id: &str) -> Vec<(String, String, String, Strin
         }
     }
     let mut out: Vec<(String, String, String, String)> = Vec::new();
-    for id in ids {
+    for id in followed.iter().filter(|f| ids.contains(f)).cloned() {
         if out.len() == USED_MOST || id.is_empty() || out.iter().any(|(have, ..)| *have == id) {
             continue;
         }
@@ -280,12 +284,11 @@ impl Inner {
         cards: Vec<Value>,
         visits: &[Visit],
     ) -> Vec<Value> {
-        let (from, moves, used, undo_moves, made) = {
+        let (from, moves, undo_moves, made) = {
             let db = self.db();
             (
                 download_hosts(&db, tree_id),
                 moved(&db, tree_id),
-                used_memory(&db, tree_id),
                 // decision: ORCH-825 — only while every one of them is where FERB left it and unwritten since (a
                 // file the request itself wrote after moving it would not go back whole)
                 ferb_orchestrator::undo::moves(&db, tree_id)
@@ -320,6 +323,29 @@ impl Inner {
                 .then_some(first)
         };
         let steps = self.plans(|p| p.steps(tree_id)).unwrap_or_default();
+        // decision: ORCH-831 — the memory items the request's done steps said they relied on
+        let followed: Vec<String> = steps
+            .iter()
+            .filter(|(_, state)| {
+                ferb_orchestrator::cards::DONE_STEP.contains(&state.status.as_str())
+            })
+            .flat_map(|(_, state)| {
+                state
+                    .output
+                    .get("followed")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let used = if followed.is_empty() {
+            Vec::new()
+        } else {
+            used_memory(&self.db(), tree_id, &followed)
+        };
         let made_by: Vec<(String, String)> = steps
             .iter()
             .filter_map(|(step, state)| {
@@ -428,7 +454,7 @@ impl Inner {
             out.push(card);
         }
         if !used.is_empty() {
-            // decision: ORCH-814 — what FERB had in hand from memory for this request, as one card
+            // decision: ORCH-831 — the memories this request relied on, as one card
             let items: Vec<Value> = used
                 .iter()
                 .map(|(id, words, origin, kept_at)| {

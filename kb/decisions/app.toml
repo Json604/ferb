@@ -5569,3 +5569,14 @@ words_source = "Owner 2026-12-05, to: Too big for FERB on attached files needs a
 rule = "A file he attaches goes whatever its size. FERB.app's files.check call (which no engine had) is removed; a file waiting in the composer is never marked too big or left out of the send."
 paths = ["apps/mac/FERBNotch/Sources/FERBNotch/NotchModel+Given.swift", "apps/mac/FERBNotch/Sources/FERBNotch/NotchModel.swift"]
 untestable = "The absence of a check."
+
+[APP-1208]
+title = "The FERB window shows a running task's picture as a still frame, never live"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "why limit??? show still and ok"
+words_source = "Owner 2026-12-05; show still answers: the window's live pictures would appear in a recording (APP-406 covers only popovers and the player): hide the window, or a still frame?"
+rule = "Refines APP-406. Where the main FERB window (Today's rows, a request's page) shows what a running task sees, it is one still frame, not a live picture. The popovers and the floating player stay live and hidden from sharing and recordings (APP-406)."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch"]
+untestable = "Built and tested with the window's change, in the commit that lands it."
