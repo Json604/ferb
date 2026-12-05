@@ -929,14 +929,13 @@ struct AnswerView: View {
                 let long = inSlip && !details && turn.status != "failed" && words.map {
                     LongAnswer.isLong($0, width: model.bodyWidth - 72, viewport: model.preferredTranscriptHeight)
                 } == true
-                // RQ-G5, T18 (re.sites "In an answer"): its links as the pages they are, never a raw address
-                let linked = words.map { AnswerLinks.split($0, titles: AnswerLinks.titles(cards)) }
-                let shown = linked.flatMap { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0.text }
-                let chips = linked?.chips ?? []
+                // its links stay in its words, each named as the page it is (APP-1234)
+                let linked = words.map { AnswerLinks.linked($0, titles: AnswerLinks.titles(cards)) }
+                let shown = linked.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
                 if long, let words {
                     LongAnswerThing(answer: LongAnswer(title: turn.taskName ?? turn.taskGoal ?? "FERB’s answer", words: words,
                                                        from: turn.sources.count == 1 ? turn.sources[0].lastPathComponent : nil))
-                } else if shown != nil || !chips.isEmpty {
+                } else if shown != nil {
                     FerbBubble(reply: model.bubbleReply(entryID: answerEntry, kind: "answer", owner: false,
                                                         text: turn.visibleAnswer)) {
                         VStack(alignment: .leading, spacing: Space.s) {
@@ -954,7 +953,6 @@ struct AnswerView: View {
                                     MarkdownContent(shown, note: split.note).equatable()
                                 }
                             }
-                            if !chips.isEmpty { AnswerSiteChips(chips: chips, model: model) }
                         }
                     }
                 }
@@ -1175,26 +1173,6 @@ struct KeptLines: View {
             text.addAttribute(.backgroundColor, value: NSColor.white.withAlphaComponent(0.26), range: span)
         }
         return text
-    }
-}
-
-/// RQ-G5, T18: the pages an answer links to, each its site's icon and the page's name (the kit's SiteChip); a click
-/// opens it.
-struct AnswerSiteChips: View {
-    let chips: [AnswerLinks.Chip]
-    @ObservedObject var model: NotchModel
-
-    var body: some View {
-        FlowRow(spacing: 6) {
-            ForEach(chips, id: \.url) { chip in
-                Button { if let url = URL(string: chip.url) { model.openURL(url) } } label: {
-                    SiteChip(chip.host, title: chip.title)
-                }
-                .buttonStyle(.plain)
-                .pointingHand()
-                .accessibilityLabel("Open \(chip.title ?? chip.host)")
-            }
-        }
     }
 }
 

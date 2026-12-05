@@ -113,6 +113,41 @@ final class ResultThingsShotsTests: XCTestCase {
 
     // MARK: re.thing.when
 
+    /// The owner's answer (2026-12-05 23:42): its sources, three on one patent site and two on one company's site, stay
+    /// in its text as links, each its own page (APP-1234); the sites row says 7 sites. In the chat at its narrowest and wide.
+    func testAnAnswersPagesFitAndAreEachTheirOwn() throws {
+        let answer = """
+        Here is what I found on electronic money patents and on AI in cancer care.
+
+        Sources:
+        - https://patents.google.com/patent/JP5788612B2/en
+        - https://patents.google.com/patent/US20140074691A1/en
+        - https://patents.google.com/patent/WO2013046437A1/en
+        - https://global.rakuten.com/corp/news/update/2024/0611_01.html
+        - https://global.rakuten.com/corp/innovation/ai-cancer/
+        - https://arxiv.org/abs/2411.11234
+        """
+        let cards: [[String: Any]] = [
+            ["type": "link", "host": "patents.google.com",
+             "title": "JP5788612B2 - Electronic money system, electronic value transfer method, portable terminal, and program"],
+            ["type": "link", "host": "global.rakuten.com",
+             "title": "Leveraging the Power of AI in the Treatment of Cancer | Rakuten Group, Inc."],
+            ["type": "link", "host": "arxiv.org", "title": "FocusMAE: Gallbladder Cancer Detection from Ultrasound Videos"],
+            ["type": "link", "host": "www.j-platpat.inpit.go.jp"], ["type": "link", "host": "en.wikipedia.org"],
+            ["type": "link", "host": "www.nature.com"], ["type": "link", "host": "www.google.com"]]
+        for (width, name) in [(360, "narrow"), (560, "wide")] as [(CGFloat, String)] {
+            var archive = ConversationArchive()
+            let id = UUID()
+            archive.begin(id: id, request: "Find the patents on electronic money transfer and what Rakuten does with AI in cancer care.",
+                          sources: [], date: Date().addingTimeInterval(-120))
+            archive.finish(id: id, answer: answer, status: "done", artifacts: [])
+            if let index = archive.turns.firstIndex(where: { $0.id == id }) {
+                archive.turns[index].cards = cards.compactMap { ResultCard($0) }
+            }
+            try shoot("re.sites--in-an-answer-\(name)", archive) { $0.resizePanel(width: width, transcriptHeight: 420) }
+        }
+    }
+
     func testWhen() throws {
         try shoot("re.thing.when--a-booking", request("Find a table for four on Thursday at 8, near the office, and book it.",
             name: "A table for Thursday", cards: [

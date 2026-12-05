@@ -1,16 +1,10 @@
 import Foundation
 
-/// RQ-G5, T18 (re.sites "In an answer"): a link in FERB's answer is the site's icon and the page's name, never a raw
-/// address. An address alone on its line (or a list item that is only one) leaves the words and becomes a chip under
-/// them; an address inside a sentence becomes the page's name, linked. A link already named in Markdown keeps its words.
-/// The page's name is the link card's `title` for a site FERB visited (e1 §1); a site it only mentioned shows its host.
+/// A link in FERB's answer stays in the answer's words where FERB wrote it (the owner, 2026-12-06, APP-1234: "ofc keep it
+/// in text. the lab overcomplicated many things and this is one of it"; it replaced the lab's chips under the answer).
+/// A bare address becomes the page's name, linked; a link already named in Markdown keeps its words. The page's name is
+/// the link card's `title` for a site FERB visited (e1 §1); a site it only mentioned shows its host.
 public enum AnswerLinks {
-    public struct Chip: Equatable {
-        public let host: String
-        public let title: String?
-        public let url: String
-    }
-
     /// The page names FERB has, by host (no "www."), from a turn's link cards.
     public static func titles(_ cards: [ResultCard]) -> [String: String] {
         var out: [String: String] = [:]
@@ -21,44 +15,37 @@ public enum AnswerLinks {
         return out
     }
 
-    public static func split(_ text: String, titles: [String: String]) -> (text: String, chips: [Chip]) {
-        guard text.contains("http://") || text.contains("https://") else { return (text, []) }
-        var chips: [Chip] = [], lines: [String] = [], fenced = false
-        func chip(_ url: String) -> Chip? {
+    /// A link card's page name is the name of one page of its site, and the card doesn't say which page. So it names a
+    /// link only when the answer links one page of that site; several pages of one site (three patents on one patent
+    /// site) are each their own short address. Giving each the site's one name drew the same page several times over,
+    /// each opening a different page (owner, 2026-12-05: "what happened here???").
+    public static func linked(_ text: String, titles: [String: String]) -> String {
+        guard text.contains("http://") || text.contains("https://") else { return text }
+        var lines: [String] = [], fenced = false
+        var pages: [String: Set<String>] = [:]
+        let ns = text as NSString
+        for match in address.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            let url = trimmedTail(ns.substring(with: match.range))
+            if let host = URL(string: url)?.host, !host.isEmpty { pages[bare(host), default: []].insert(page(url)) }
+        }
+        func name(_ url: String) -> String? {
             guard let host = URL(string: url)?.host, !host.isEmpty else { return nil }
-            return Chip(host: bare(host), title: titles[bare(host)], url: url)
+            let several = (pages[bare(host)]?.count ?? 0) > 1
+            return (several ? GivenLink.shortAddress(url) : titles[bare(host)]) ?? bare(host)
         }
         for line in text.components(separatedBy: "\n") {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix("```") { fenced.toggle(); lines.append(line); continue }
             if fenced { lines.append(line); continue }
-            if let url = alone(trimmed), let made = chip(url) {
-                if !chips.contains(where: { $0.url == made.url }) { chips.append(made) }
-                continue
-            }
-            lines.append(named(line, chip: chip))
+            lines.append(named(line, name: name))
         }
-        // a list or paragraph that ended in the moved addresses leaves no blank tail
-        while let last = lines.last, last.trimmingCharacters(in: .whitespaces).isEmpty { lines.removeLast() }
-        return (lines.joined(separator: "\n"), chips)
+        return lines.joined(separator: "\n")
     }
 
     private static let address = try! NSRegularExpression(pattern: #"https?://[^\s<>()\[\]"'`]+"#)
 
-    /// The address when the line is only one ("https://…", "- https://…", "<https://…>").
-    private static func alone(_ line: String) -> String? {
-        var rest = Substring(line)
-        for bullet in ["- ", "* ", "• "] where rest.hasPrefix(bullet) { rest = rest.dropFirst(bullet.count) }
-        var candidate = String(rest).trimmingCharacters(in: .whitespaces)
-        if candidate.hasPrefix("<"), candidate.hasSuffix(">") { candidate = String(candidate.dropFirst().dropLast()) }
-        candidate = trimmedTail(candidate)
-        let range = NSRange(candidate.startIndex..., in: candidate)
-        guard let match = address.firstMatch(in: candidate, range: range), match.range == range else { return nil }
-        return candidate
-    }
-
     /// Bare addresses in a line as the page's name, linked; Markdown links, autolinks and code spans as they are.
-    private static func named(_ line: String, chip: (String) -> Chip?) -> String {
+    private static func named(_ line: String, name: (String) -> String?) -> String {
         let ns = line as NSString
         var out = "", last = 0
         for match in address.matches(in: line, range: NSRange(location: 0, length: ns.length)) {
@@ -68,12 +55,21 @@ public enum AnswerLinks {
             if before.hasSuffix("](") || before.hasSuffix("<") || openCode { continue }
             let raw = ns.substring(with: match.range)
             let url = trimmedTail(raw)
-            guard let made = chip(url) else { continue }
+            guard let made = name(url) else { continue }
             out += ns.substring(with: NSRange(location: last, length: start - last))
-            out += "[\(made.title ?? made.host)](\(url))"
+            out += "[\(made)](\(url))"
             last = start + (url as NSString).length
         }
         return out + ns.substring(from: last)
+    }
+
+    /// The page an address names: no scheme, no "www.", no #part, no slash at the end, the host in lower case.
+    private static func page(_ url: String) -> String {
+        var rest = url.split(separator: "#", maxSplits: 1).first.map(String.init) ?? url
+        for scheme in ["https://", "http://"] where rest.lowercased().hasPrefix(scheme) { rest = String(rest.dropFirst(scheme.count)) }
+        while rest.hasSuffix("/") { rest.removeLast() }
+        guard let slash = rest.firstIndex(of: "/") else { return bare(rest) }
+        return bare(String(rest[..<slash])) + rest[slash...]
     }
 
     private static func trimmedTail(_ url: String) -> String {

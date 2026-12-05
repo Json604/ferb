@@ -4987,3 +4987,13 @@ words = "why not like mac???"
 words_source = "Owner 2026-12-05 on a screenshot of the Mac's Tasks list, after a task tapped in the phone's Tasks tab opened a previous day's chat."
 rule = "On Android and iPhone the Tasks tab draws each task as the Mac's TaskListView row does: its name, its state in its colour, Inspect that opens its details in place, Stop task while it runs, Answer request while a question waits. A tap never opens the chat or another day."
 paths = ["apps/android/app/src/main/kotlin/com/ferb/app/ui/Main.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Tabs.swift"]
+
+[PHN-901]
+title = "A table in a chat message on the phones draws as a real table, as on the Mac, never cut off"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "theres no table UI in phones??? FIX THIS TOOO"
+words_source = "Owner 2026-12-05 with a picture of an answer's comparison table on his Android phone: two loose columns, the second cut off and out of line."
+rule = "On Android and iPhone a Markdown table in a chat message has a header row, cells and lines as the Mac draws it; a row's cells share its height; a table wider than the message scrolls sideways inside it instead of being cut off."
+paths = ["apps/android/design/src/main/kotlin/com/ferb/design/components/Chat.kt", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/Lab/Mobile.swift"]

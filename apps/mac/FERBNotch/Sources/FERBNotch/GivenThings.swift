@@ -892,6 +892,9 @@ private struct ThingCellTile: View {
 /// A link's face, 200 wide (the lab's `MoreFace.link`): while FERB reads the page a grey square where the icon will be
 /// and a grey bar where the name will be, the site under them; then the site's icon and the page's name fade in; a
 /// link FERB didn't open (GATE-645: every pasted link now) shows the site's own icon and name, the address under it.
+/// `width` is the most it takes: given less (a cell of a sent message's block in a narrow chat) it narrows to the room
+/// it has, its name and address cut to fit, never running past its bubble (owner, 2026-12-05: "this box not adjusting
+/// acc to space - FIX THEM ALL").
 struct LinkFace: View {
     let url: String
     var onBlue = false
@@ -917,7 +920,7 @@ struct LinkFace: View {
             VStack(alignment: .leading, spacing: 1) {
                 ZStack(alignment: .leading) {
                     switch phase {
-                    case .reading: Skeleton(width: 118, height: 9).padding(.vertical, 3).transition(.swap)
+                    case .reading: Skeleton(height: 9).frame(maxWidth: 118).padding(.vertical, 3).transition(.swap)
                     case .read: Text(page.title ?? page.site).ink(.label, color: ink).lineLimit(1).transition(.swap)
                     case .unread: Text(page.site).ink(.label, color: ink).lineLimit(1).transition(.swap)
                     }
@@ -930,7 +933,7 @@ struct LinkFace: View {
             }
         }
         .padding(.horizontal, Space.s)
-        .frame(width: width, alignment: .leading)
+        .frame(idealWidth: width, maxWidth: width, alignment: .leading)
         .animation(Motion.quick, value: phase)
         .accessibilityElement(children: .combine)
     }

@@ -50,11 +50,20 @@ final class AnswerAfterPicturesTests: XCTestCase {
     /// reply, "nothing", "No action.".
     private func archive(words: String, files: [URL]) -> ConversationArchive {
         var pos = 0
+        // today's chat, whatever day the test runs (a fixed day left Today empty the day after)
+        let day: String = {
+            let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+            return f.string(from: Date())
+        }()
+        let noon: String = {
+            let f = ISO8601DateFormatter()
+            return f.string(from: Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date()) ?? Date())
+        }()
         func entry(_ kind: String, _ body: [String: Any], answers: String? = nil) -> [String: Any] {
             pos += 1
             var value: [String: Any] = ["id": "e\(pos)", "conversation_id": "c1", "pos": pos, "seq": pos, "rev": 1,
                                         "kind": kind, "state": "done", "request_id": "r\((pos + 1) / 2)",
-                                        "created_at": "2026-12-05T10:0\(pos):00Z", "day": "2026-12-05", "body": body]
+                                        "created_at": noon, "day": day, "body": body]
             if let answers { value["answers"] = answers; value["placement"] = "inline" }
             return value
         }

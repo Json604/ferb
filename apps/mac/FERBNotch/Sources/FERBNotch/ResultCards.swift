@@ -756,7 +756,9 @@ struct FileChip: View {
     }
 }
 
-/// Chips laid out left to right, wrapping to the next line.
+/// Chips laid out left to right, wrapping to the next line. A chip wider than the whole row (a page's long name)
+/// is given the row's width and cuts its words to fit, never running past the message (owner, 2026-12-05: "this box
+/// not adjusting acc to space - FIX THEM ALL").
 struct FlowRow: Layout {
     var spacing: CGFloat = 6
 
@@ -771,11 +773,18 @@ struct FlowRow: Layout {
         for row in arrange(subviews, width: bounds.width) {
             var x = bounds.minX
             for index in row.items {
-                let size = subviews[index].sizeThatFits(.unspecified)
+                let size = Self.size(subviews[index], within: bounds.width)
                 subviews[index].place(at: CGPoint(x: x, y: bounds.minY + row.y), proposal: ProposedViewSize(size))
                 x += size.width + spacing
             }
         }
+    }
+
+    /// A chip's own size, or, wider than the row, its size at the row's width.
+    private static func size(_ subview: LayoutSubview, within width: CGFloat) -> CGSize {
+        let own = subview.sizeThatFits(.unspecified)
+        guard width.isFinite, own.width > width else { return own }
+        return subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
     }
 
     private struct Row { var items: [Int] = []; var y: CGFloat = 0; var width: CGFloat = 0; var height: CGFloat = 0 }
@@ -783,7 +792,7 @@ struct FlowRow: Layout {
     private func arrange(_ subviews: Subviews, width: CGFloat) -> [Row] {
         var rows: [Row] = [Row()]
         for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
+            let size = Self.size(subviews[index], within: width)
             if !rows[rows.count - 1].items.isEmpty && rows[rows.count - 1].width + spacing + size.width > width {
                 let last = rows[rows.count - 1]
                 rows.append(Row(y: last.y + last.height + spacing))

@@ -3716,3 +3716,12 @@ words = "can we add two options in it: default one time view and if user says ta
 words_source = "Owner 2026-12-05, after a shown screen picture read 'no longer available' once FERB restarted; then his answers to how long, check questions' pictures, a Keep button."
 rule = "Refines ORCH-807's keeping; its other rules stand (no count limit, never on the shared relay). A shown picture stays one-time (memory only) unless his words ask or imply keeping it, read by FERB's agents, or he taps Keep on it while it is shown; a kept one, check pictures included, is stored on the Mac and goes with its message or chat."
 paths = ["engine/crates/ferb-gateway/src/shown.rs"]
+
+[ORCH-833]
+title = "When the Mac is under heavy load, FERB says once per task that it may be slower"
+by = "owner"
+date = 2026-12-04
+status = "active"
+words = "if yes then i did say you to add the alert taht if cpu is on high usage taht it says that you might feel it slower due to your current high usage of mac - only onceper task"
+words_source = "Owner 2026-12-04, about the busy-Mac warning on the work order's later list (owner 2026-12-03)."
+rule = "While a task runs and the Mac's processor is under heavy load, FERB tells the owner once in that task that it may feel slower because of the Mac's current high use. Not built yet (T-1384)."

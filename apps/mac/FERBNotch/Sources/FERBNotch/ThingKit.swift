@@ -664,12 +664,12 @@ struct Gallery: View {
 
     @ViewBuilder private func tile(_ index: Int, height: CGFloat) -> some View {
         if index < loaded, index < paths.count {
-            Hoverable(radius: Radius.chip, rest: .clear) { _ in
+            // the click is the tile's own button's: a tap put around Hoverable never got it
+            Hoverable(radius: Radius.chip, rest: .clear, action: { open(index) }) { _ in
                 GeometryReader { geo in
                     FileThumbnail(path: paths[index], size: geo.size).clipShape(Radius.shape(Radius.chip))
                 }
             }
-            .onTapGesture { open(index) }
             .transition(.opacity)
         } else {
             Skeleton(height: height, radius: Radius.chip)

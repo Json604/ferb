@@ -6,17 +6,17 @@ Before editing a file: `tools/kb/run kb show <file>`. Work: `tools/kb/run kb nex
 
 | Area | Title | Paths | Active decisions | Open tasks | Pending live checks |
 |---|---|---|---|---|---|
-| app | FERB.app (notch UI, intro, sounds) | `apps/mac`, `apps/AGENTS.md`, `apps/docs`, `apps/output`, `apps/.gitignore`, `demo` | 460 | 16 | 57 |
+| app | FERB.app (notch UI, intro, sounds) | `apps/mac`, `apps/AGENTS.md`, `apps/docs`, `apps/output`, `apps/.gitignore`, `demo` | 463 | 16 | 57 |
 | daemon | Daemon, setup and plumbing | `ferb/daemon`, `ferb/cli`, `ferb/device`, `ferb/core`, `ferb/trace`, `ferb/eval`, `ferb/bus.py`, `ferb/config.py`, `ferb/paths.py`, `ferb/registry.py`, `ferb/__init__.py`, `relay` | 118 | 7 | 11 |
 | engine | Rust engine (the rewrite) | `engine/*`, `engine/crates`, `engine/fixtures`, `engine/packaging` | 25 | 5 | 0 |
 | gateway | Gateway and safety | `ferb/policy`, `ferb/sanitize`, `engine/runtime/identity` | 151 | 4 | 66 |
-| hands | Hands (browser and Mac control) | `ferb/act`, `ferb/native_host`, `extension`, `extension-store` | 217 | 5 | 48 |
+| hands | Hands (browser and Mac control) | `ferb/act`, `ferb/native_host`, `extension`, `extension-store` | 217 | 6 | 48 |
 | memory | Memory and memory import | `engine/runtime/memory` | 114 | 8 | 12 |
-| orchestration | Orchestration | `ferb/orchestrator/*.py`, `engine/runtime/decide`, `ferb/clock` | 298 | 14 | 55 |
+| orchestration | Orchestration | `ferb/orchestrator/*.py`, `engine/runtime/decide`, `ferb/clock` | 299 | 16 | 55 |
 | perception | Perception | `ferb/sense` | 30 | 3 | 1 |
-| phone | Phone role, link and phone apps | `apps/android`, `apps/ios`, `engine/patches` | 443 | 10 | 27 |
+| phone | Phone role, link and phone apps | `apps/android`, `apps/ios`, `engine/patches` | 444 | 10 | 27 |
 | project | Project knowledge and tooling | `README.md`, `CLAUDE.md`, `AGENTS.md`, `HANDOFF.md`, `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, `.gitignore`, `kb`, `tools`, `spikes` | 17 | 5 | 0 |
-| prompts | Prompts and abilities | `engine/runtime/orchestrator/prompts`, `engine/runtime/abilities` | 90 | 3 | 12 |
+| prompts | Prompts and abilities | `engine/runtime/orchestrator/prompts`, `engine/runtime/abilities` | 90 | 4 | 12 |
 | release | Packaging and release | `scripts`, `assets`, `site`, `pyproject.toml`, `uv.lock`, `.python-version` | 37 | 9 | 7 |
 | runtimes | Model runtimes | `ferb/runtimes`, `package.json`, `package-lock.json` | 92 | 7 | 13 |
 | storage | Storage | `engine/runtime/store` | 38 | 4 | 4 |
@@ -33,6 +33,7 @@ Before editing a file: `tools/kb/run kb show <file>`. Work: `tools/kb/run kb nex
 - T-1325 (memory): How should FERB use what it knows of his sessions and other assistants to be proactive: which moments, how often at most, where, and what of the paused import and session tracking comes back (and how)?
 - T-1350 (orchestration): Should FERB show a task which browser profile a site worked in before, and how (when, what it says, how stale)?
 - T-1368 (memory): After the release: what should FERB keep from each task, when should it reuse it, and what should you see of it?
+- T-1380 (prompts): Build both: code shows a message that went into a task, and concierge.md keeps another subject as its own task and takes a message back out when you say it wasn't meant for that task?
 
 ## Terms
 

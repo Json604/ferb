@@ -15,8 +15,8 @@ import UniformTypeIdentifiers
 // ("i dont like the preview that opens of ferb's own asset viewer. its like a separte window. i want a smooth curved box
 // on teh chat view only, whatever size the chat is - inside it") in no window: a rounded box over the chat (or the FERB
 // window's page) it was clicked in, at that place's size (FileViewerSpot). A picture fits and zooms (pinch,
-// double-click, Command +/−/0) and pans; a video or a sound plays with AVKit's controls; a PDF scrolls, zooms and its
-// text selects and copies; text and code select and scroll, code in a monospaced face; anything else is Quick Look's
+// double-click, Command +/−/0) and pans; a video or a sound plays with FERB's bar under it (FileViewerPlayerBar); a
+// PDF scrolls, zooms and its text selects and copies; text and code select and scroll, code in a monospaced face; anything else is Quick Look's
 // own preview. Every box has the file's name, Open in <its app>, Show in Finder, Share and × (Esc, or a click beside
 // it). It opens only on his click and takes no focus (rule 10). Its head is the redesign lab's look at a thing before
 // sending (re.given.open, `LookHead`: the name, what it is, the way back). A file still waiting in the composer opens
@@ -109,7 +109,8 @@ final class FileViewerContent: ObservableObject {
     @Published private(set) var detail = ""
     let appName: String?
     weak var shareAnchor: NSView?
-    private var player: AVPlayer?
+    /// A video's or a sound's player and FERB's own bar for it (FileViewerPlayerBar), shown under it the whole time.
+    private(set) var playback: FilePlayback?
     private var length: String?
     private var observers: [NSObjectProtocol] = []
 
@@ -157,7 +158,7 @@ final class FileViewerContent: ObservableObject {
     func zoomReset() { zoomer?.zoomReset() }
 
     /// The chat it is in folded away: a playing video or sound stops where it is.
-    func pause() { player?.pause() }
+    func pause() { playback?.pause() }
 
     // MARK: Its picture while the box grows and shrinks (FileViewerGhost)
 
@@ -231,9 +232,9 @@ final class FileViewerContent: ObservableObject {
 
     /// The box closed: a playing video stops and lets its file go.
     func tearDown() {
-        player?.pause()
+        playback?.stop()
         (view as? AVPlayerView)?.player = nil
-        player = nil
+        playback = nil
         (view as? QuickLookView)?.release()
     }
 
@@ -259,12 +260,14 @@ final class FileViewerContent: ObservableObject {
                 return view
             }
         case .video, .audio:
+            // AVKit's own bar is off: it showed over the picture and hid by its own pointer rules, going as he reached
+            // for it (owner, 2026-12-05: "as soon as i take cursor to play the bottom media bar vanishes"). FERB's bar
+            // (FileViewerPlayerBar) sits under the picture, outside AVKit's view, and stays while the box is open.
             let player = AVPlayer(url: url)
-            self.player = player
+            playback = FilePlayback(player: player)
             let view = AVPlayerView()
             view.player = player
-            view.controlsStyle = .inline
-            view.showsFullScreenToggleButton = kind == .video
+            view.controlsStyle = .none
             view.videoGravity = .resizeAspect
             return view
         case .text(let code):
@@ -631,6 +634,8 @@ struct FileViewerGhost: View, Animatable {
         let width = max(1, mix(from.width, to.width)), height = max(1, mix(from.height, to.height))
         let radius = mix(Radius.inner, FileViewerBox.radius)
         let head = FileViewerBox.headerHeight * t
+        // a player's bar grows in under the picture as the head does above it, so the picture lands where it shows
+        let bar = content.playback == nil ? 0 : FileViewerBox.barHeight * t
         let inside = Self.clamp((t - 0.45) / 0.55)
         VStack(spacing: 0) {
             FileViewerHead(content: content)
@@ -641,10 +646,18 @@ struct FileViewerGhost: View, Animatable {
             Hairline().opacity(inside)
             ZStack {
                 content.bodyColor
-                look(CGSize(width: width, height: max(1, height - head)))
+                look(CGSize(width: width, height: max(1, height - head - bar)))
             }
-            .frame(width: width, height: max(1, height - head))
+            .frame(width: width, height: max(1, height - head - bar))
             .clipped()
+            if let playback = content.playback {
+                FileViewerPlayerBar(playback: playback)
+                    .frame(width: width, height: FileViewerBox.barHeight)
+                    .frame(width: width, height: bar, alignment: .top)
+                    .clipped()
+                    .opacity(inside)
+                    .allowsHitTesting(false)
+            }
         }
         .frame(width: width, height: height, alignment: .top)
         .background {
@@ -717,18 +730,26 @@ struct FileViewerBox: View {
     /// The chat's card corner (Radius.surface, 14) scaled up for a box the chat's whole size.
     static let radius: CGFloat = 20
     static let headerHeight: CGFloat = 44
+    /// A video's or a sound's bar (FileViewerPlayerBar), under its picture.
+    static let barHeight: CGFloat = 48
 
     var body: some View {
         VStack(spacing: 0) {
             FileViewerHead(content: content, close: close)
             Hairline()
             ZStack {
-                FileViewerBody(view: content.view, radius: Self.radius, shown: shown)
+                // under a player's bar the file's view has square lower corners: the bar's are the box's
+                FileViewerBody(view: content.view, radius: content.playback == nil ? Self.radius : 0, shown: shown)
                 if content.kind == .audio {
-                    // a sound has no picture: its file's icon above the player's controls
+                    // a sound has no picture: its file's icon
                     Image(nsImage: NSWorkspace.shared.icon(forFile: content.url.path)).resizable().scaledToFit()
-                        .frame(width: 96, height: 96).padding(.bottom, 60).allowsHitTesting(false)
+                        .frame(width: 96, height: 96).allowsHitTesting(false)
                 }
+            }
+            if let playback = content.playback {
+                FileViewerPlayerBar(playback: playback)
+                    .frame(height: Self.barHeight)
+                    .allowsHitTesting(shown)
             }
         }
         .background {
@@ -853,6 +874,165 @@ private struct FileViewerBody: NSViewRepresentable {
             carrier.addSubview(view)
         }
         carrier.alphaValue = shown ? 1 : 0
+    }
+}
+
+// MARK: - A video or a sound: FERB's bar
+
+/// A video's or a sound's player, as FERB's bar shows and drives it: playing or not, where it is, how long it is,
+/// whether its sound is off.
+@MainActor
+final class FilePlayback: ObservableObject {
+    let player: AVPlayer
+    /// Playing, or waiting to (a play he asked for counts at once).
+    @Published private(set) var playing = false
+    /// Where it is, in seconds.
+    @Published private(set) var time: Double = 0
+    /// How long it is, in seconds (0 until it is known).
+    @Published private(set) var duration: Double = 0
+    @Published private(set) var muted = false
+    /// While he drags the bar's place the player's own clock doesn't move it.
+    private var scrubbing = false
+    private var timeObserver: Any?
+    private var statusObservation: NSKeyValueObservation?
+
+    init(player: AVPlayer) {
+        self.player = player
+        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) {
+            [weak self] now in
+            MainActor.assumeIsolated {
+                guard let self, !self.scrubbing, now.seconds.isFinite else { return }
+                self.time = now.seconds
+            }
+        }
+        statusObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+            let paused = player.timeControlStatus == .paused
+            Task { @MainActor in self?.playing = !paused }
+        }
+        if let asset = player.currentItem?.asset {
+            Task { [weak self] in
+                guard let seconds = try? await asset.load(.duration).seconds, seconds.isFinite else { return }
+                self?.duration = seconds
+            }
+        }
+    }
+
+    /// Plays, or pauses; at the end it plays again from the start.
+    func toggle() {
+        if playing {
+            pause()
+            return
+        }
+        if duration > 0, time >= duration - 0.05 {
+            player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+            time = 0
+        }
+        playing = true
+        player.play()
+    }
+
+    func pause() {
+        playing = false
+        player.pause()
+    }
+
+    func toggleMute() {
+        muted.toggle()
+        player.isMuted = muted
+    }
+
+    /// Moves to `fraction` of the way through; while `dragging` the move is quick and loose, and on the drag's end
+    /// exact.
+    func seek(to fraction: Double, dragging: Bool = false) {
+        guard duration > 0 else { return }
+        scrubbing = dragging
+        time = min(max(fraction, 0), 1) * duration
+        let target = CMTime(seconds: time, preferredTimescale: 600)
+        let tolerance = dragging ? CMTime(seconds: 0.25, preferredTimescale: 600) : .zero
+        player.seek(to: target, toleranceBefore: tolerance, toleranceAfter: tolerance)
+    }
+
+    /// Five seconds on or back (the bar's place for VoiceOver).
+    func step(_ seconds: Double) {
+        guard duration > 0 else { return }
+        seek(to: (time + seconds) / duration)
+    }
+
+    /// The box closed: it stops and lets the file go.
+    func stop() {
+        player.pause()
+        playing = false
+        if let timeObserver { player.removeTimeObserver(timeObserver) }
+        timeObserver = nil
+        statusObservation?.invalidate()
+        statusObservation = nil
+    }
+}
+
+/// FERB's bar under a video or a sound (owner, 2026-12-05: "please fix the in app video player. its sooo hard to play
+/// it, as soon as i take cursor to play the bottom media bar vanishes"): play or pause, how far it is, its place to drag
+/// or click, how long it is, and its sound on or off. It sits under the picture, not over it, and shows the whole time
+/// the box is open: nothing about the pointer hides it.
+struct FileViewerPlayerBar: View {
+    @ObservedObject var playback: FilePlayback
+
+    var body: some View {
+        HStack(spacing: Space.s) {
+            IconButton(playback.playing ? "pause.fill" : "play.fill", label: playback.playing ? "Pause" : "Play",
+                       size: 32, filled: true) { playback.toggle() }
+            Text(FileViewerContent.length(playback.time)).ink(.caption, .dim).monospacedDigit().lineLimit(1).fixedSize()
+            FileViewerScrubber(playback: playback)
+            Text(FileViewerContent.length(playback.duration)).ink(.caption, .dim).monospacedDigit().lineLimit(1).fixedSize()
+            IconButton(playback.muted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                       label: playback.muted ? "Unmute" : "Mute", size: 28) { playback.toggleMute() }
+        }
+        .padding(.horizontal, Space.m)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// The bar's place: the part played filled in, a knob where it is; a click moves there and a drag moves with it.
+private struct FileViewerScrubber: View {
+    @ObservedObject var playback: FilePlayback
+    @State private var hovered = false
+    @State private var dragging = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = max(1, geo.size.width)
+            let played = playback.duration > 0 ? min(1, max(0, playback.time / playback.duration)) : 0
+            let knob: CGFloat = hovered || dragging ? 12 : 8
+            ZStack(alignment: .leading) {
+                Capsule().fill(Tone.fill3).frame(height: 4)
+                Capsule().fill(Tone.text).frame(width: width * played, height: 4)
+                Circle().fill(Tone.text).frame(width: knob, height: knob)
+                    .offset(x: min(max(0, width * played - knob / 2), width - knob))
+            }
+            .frame(width: width, height: geo.size.height)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { drag in
+                    dragging = true
+                    playback.seek(to: drag.location.x / width, dragging: true)
+                }
+                .onEnded { drag in
+                    dragging = false
+                    playback.seek(to: drag.location.x / width)
+                })
+        }
+        .frame(height: 24)
+        .onHover { hovered = $0 }
+        .animation(Motion.hover, value: hovered || dragging)
+        .accessibilityElement()
+        .accessibilityLabel("Position")
+        .accessibilityValue("\(FileViewerContent.length(playback.time)) of \(FileViewerContent.length(playback.duration))")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: playback.step(5)
+            case .decrement: playback.step(-5)
+            @unknown default: break
+            }
+        }
     }
 }
 

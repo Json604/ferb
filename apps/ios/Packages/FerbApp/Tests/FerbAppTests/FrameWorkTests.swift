@@ -14,8 +14,12 @@ final class FrameWorkTests: XCTestCase {
     override func setUp() async throws { rig = Rig() }
     override func tearDown() async throws { rig.tearDown() }
 
+    /// Today's first moments, so every line is today's whatever the hour (lines dated back from now were yesterday's
+    /// just after midnight, and Today had none).
+    private static let today = Calendar.current.startOfDay(for: Date()).timeIntervalSinceReferenceDate
+
     private func line(_ i: Int, _ text: String) -> Item {
-        .notice(notice: NoticeItem(entry: "e\(i)", at: Date().timeIntervalSinceReferenceDate - Double(5000 - i), legacy: false,
+        .notice(notice: NoticeItem(entry: "e\(i)", at: Self.today + 1 + Double(i) / 1_000, legacy: false,
                                    reference: "e\(i)", after: nil, text: text, quotes: [], cards: nil))
     }
 

@@ -5819,3 +5819,33 @@ words_source = "Owner 2026-12-05 on the Stay connected notification, then a pict
 rule = "Every FERB notification on Android sets its colour to the amber of the logo's dot (#F5AE4B), so Android draws the f. on an amber circle in the corner; no large icon. The logo's dark tile is not used there: Android lightens a dark circle on a dark shade."
 paths = ["apps/android/app/src/main/kotlin/com/ferb/app/Notifier.kt"]
 untestable = "How Android draws a notification's corner circle is the system's; checked live on the owner's phone. The colour is one constant, Notifier.MARK_TILE."
+
+[APP-1232]
+title = "On the Mac every box inside a chat message fits its space: tiles wrap or shrink, never cut off"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "this box not adjusting acc to space - FIX THEM ALL ... THESE ALL AER ISSUE SIN MAC, not in phones"
+words_source = "Owner 2026-12-05 on a picture of his message with a video tile and two link tiles, the second running past the bubble's edge."
+rule = "Attachment, link, picture and file tiles and other boxes inside a chat message wrap to the next row or shrink to the width the message has, in the notch and in window mode; none runs past its bubble."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ChatBody.swift"]
+
+[APP-1233]
+title = "The Mac's in-app video player keeps its controls while the pointer goes to them and is on them"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "please fix hte in app video player. its sooo hard to play it, as soon as i taek cursor to play the bottom media bar vanishes"
+words_source = "Owner 2026-12-05 on the installed FERB.app."
+rule = "In the viewer a video's play, pause and scrub controls stay shown while the pointer is in the viewer and on the controls, so he can always reach and use them."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ChatBody.swift"]
+
+[APP-1234]
+title = "A link in FERB's answer stays in its text where it was written, never a row of chips under it"
+by = "owner"
+date = 2026-12-06
+status = "active"
+words = "ofc keep it in text. the lab overcomplicated many things an dthis is one of it"
+words_source = "Owner 2026-12-06, asked whether the page chips under an answer (the lab's re.sites 'In an answer', built under APP-1192) should go and the addresses stay in the text."
+rule = "Overrides APP-1192 for the lab's re.sites 'In an answer' only: an address in FERB's answer stays in its line, linked and named as its own page (several pages of one site each show their own short address); nothing is moved into chips under the answer. The 'N sites' row at the foot is unchanged."
+paths = ["apps/mac/FERBNotch/Sources/NotchCore/AnswerLinks.swift"]

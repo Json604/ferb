@@ -372,11 +372,7 @@ struct RequestSlip: View {
                 // "N steps ›" (the owner, 2026-12-05: "REMOVE THIS COMPLETLY"). No Stop on the card (APP-1180), and no
                 // empty bar when there is nothing in it (the owner, 2026-12-04: "what is this empty space???"). A
                 // stopped request offers Do the rest at its right (re.notch.stop).
-                // a site the answer already shows as a link (RQ-G5) isn't said again at the foot
-                let linked = Set(AnswerLinks.split(turn.visibleAnswer,
-                                                   titles: AnswerLinks.titles((turn.receiptCards ?? []) + (turn.cards ?? [])))
-                                    .chips.map(\.host))
-                let sites = model.slipSites(turn).filter { !linked.contains($0) }
+                let sites = model.slipSites(turn)
                 // e1 §6: offered on a request that ended stopped part-way; FERB refuses the send when it can't
                 // (a thing left half done offers it on itself instead, as "Finish it": re.thing.failed)
                 let rest = stoppedPartWay && !finishesOnThing

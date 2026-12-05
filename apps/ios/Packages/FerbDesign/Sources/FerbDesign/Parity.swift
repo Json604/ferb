@@ -25,10 +25,17 @@ public enum RichBlock: Equatable, Sendable {
     case item(marker: String, level: Int, [RichRun])
     case quote([RichRun])
     case code(String, language: String)
-    case table(header: [[RichRun]], rows: [[[RichRun]]])
+    /// `align` per column from the Markdown's `:---:` markers (the library's "leading", "center", "trailing").
+    case table(header: [[RichRun]], rows: [[[RichRun]]], align: [CellAlign] = [])
     case divider
 
     public static func plain(_ text: String) -> [RichBlock] { [.paragraph([RichRun(text)])] }
+}
+
+/// A table column's alignment (FERB.app's MarkdownDocument.Alignment).
+public enum CellAlign: Equatable, Sendable {
+    case leading, center, trailing
+    public init(_ s: String) { self = s == "center" ? .center : (s == "trailing" ? .trailing : .leading) }
 }
 
 /// How the words look on their fill.
@@ -87,7 +94,7 @@ public func richText(_ blocks: [RichBlock], _ look: RichLook, tail: [(String, Bo
             c.foregroundColor = look.ink
             c.backgroundColor = look.codeFill
             out += c
-        case .table(let header, let rows):
+        case .table(let header, let rows, _):
             for (i, row) in ([header] + rows).enumerated() {
                 if i > 0 { out += plain("\n", size: look.size, color: look.ink) }
                 for (j, cell) in row.enumerated() {
@@ -1241,7 +1248,7 @@ public struct RichBlocksView: View {
                                 .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         case .list(let items): list(items)
                         case .code(let text, let language): code(text, language)
-                        case .table(let header, let rows): grid(header, rows)
+                        case .table(let header, let rows, let align): RichTableView(header: header, rows: rows, align: align, look: look)
                         }
                     }
                     if case .words = segments.last {} else if !tail.isEmpty {
@@ -1260,7 +1267,7 @@ public struct RichBlocksView: View {
     }
 
     private enum Segment {
-        case words([RichBlock]), list([(String, Int, [RichRun])]), code(String, String), table([[RichRun]], [[[RichRun]]])
+        case words([RichBlock]), list([(String, Int, [RichRun])]), code(String, String), table([[RichRun]], [[[RichRun]]], [CellAlign])
     }
 
     private var segments: [Segment] {
@@ -1274,7 +1281,7 @@ public struct RichBlocksView: View {
             case let .item(marker, level, r):
                 if !run.isEmpty { out.append(.words(run)); run = [] }
                 items.append((marker, level, r))
-            case let .table(h, r): flush(); out.append(.table(h, r))
+            case let .table(h, r, a): flush(); out.append(.table(h, r, a))
             case let .code(t, l): flush(); out.append(.code(t, l))
             default:
                 if !items.isEmpty { out.append(.list(items)); items = [] }
@@ -1312,30 +1319,232 @@ public struct RichBlocksView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(look.ink.opacity(0.08), in: PhoneRadius.shape(PhoneRadius.chip))
     }
+}
 
-    /// RichTable: the header in the dim ink, hairlines between rows, figures to the right; wider than its place, it
-    /// scrolls sideways (at most 12 columns and 200 rows reach here).
-    private func grid(_ header: [[RichRun]], _ rows: [[[RichRun]]]) -> some View {
-        let cellLook = RichLook(size: look.size - 2, ink: look.ink, dim: look.dim, link: look.link, codeFill: look.codeFill)
-        let headLook = RichLook(size: PhoneInk.caption.size, ink: look.dim, dim: look.dim, link: look.link, codeFill: look.codeFill)
-        return ScrollView(.horizontal, showsIndicators: false) {
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 7) {
-                GridRow {
-                    ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
-                        Text(richText([.paragraph(cell)], headLook)).fontWeight(.medium).frame(maxWidth: 220, alignment: .leading)
-                    }
-                }
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    Rectangle().fill(look.ink.opacity(0.12)).frame(height: 1).gridCellUnsizedAxes(.horizontal)
-                    GridRow {
-                        ForEach(Array(row.enumerated()), id: \.offset) { index, cell in
-                            Text(richText([.paragraph(cell)], cellLook)).monospacedDigit().frame(maxWidth: 220, alignment: index == 0 ? .leading : .trailing)
-                                .gridColumnAlignment(index == 0 ? .leading : .trailing)
-                        }
+/// How a table's columns share its place (kb PHN-901; Android's TableFit): `natural` each column's width on one line,
+/// `least` its longest word's, both with the cell's padding. When the natural widths fit, the columns grow in
+/// proportion until the table fills `available`, as FERB.app's table fills the message; when only the words fit, each
+/// column wraps, the room past the words going where the text is longest; otherwise the table keeps its natural widths,
+/// none past `cap`, and scrolls sideways. No column is narrower than `floor`.
+public enum TableFit {
+    public struct Fit: Equatable { public let widths: [CGFloat]; public let scrolls: Bool }
+
+    public static func widths(natural: [CGFloat], least: [CGFloat], available: CGFloat, floor: CGFloat, cap: CGFloat) -> Fit {
+        let most = natural.map { min(max($0, floor), max(floor, cap)) }
+        let words = least.enumerated().map { c, w in min(max(w, floor), most[c]) }
+        let sumMost = most.reduce(0, +), sumWords = words.reduce(0, +)
+        if most.isEmpty { return Fit(widths: [], scrolls: false) }
+        if sumMost <= available { return Fit(widths: most.map { $0 + (available - sumMost) * $0 / sumMost }, scrolls: false) }
+        if sumWords <= available {
+            let spare = available - sumWords, want = sumMost - sumWords
+            return Fit(widths: words.enumerated().map { c, w in w + spare * (most[c] - w) / want }, scrolls: false)
+        }
+        return Fit(widths: most, scrolls: true)
+    }
+
+    /// The narrowest the table can be with every column wrapping at its longest word: it fits when this does.
+    public static func leastWidth(natural: [CGFloat], least: [CGFloat], floor: CGFloat, cap: CGFloat) -> CGFloat {
+        least.enumerated().map { c, w in min(max(w, floor), min(max(natural[c], floor), max(floor, cap))) }.reduce(0, +)
+    }
+
+    /// The room around a cell's words, the narrowest and widest a column grows to (Android's the same).
+    public static let padX: CGFloat = 10, padY: CGFloat = 7, floor: CGFloat = 48, cap: CGFloat = 200
+}
+
+/// A table's cells in rows, each row as tall as its tallest cell, so a wrapped cell grows its whole row. The subviews
+/// are the cells row by row; `least` is each column's longest word with the cell's padding (SwiftUI's own narrowest
+/// text breaks inside words). `fit`: the columns share the width offered as `TableFit` says, and the table's own (ideal)
+/// width is its longest words', so `ViewThatFits` takes it whenever the words fit; otherwise each column keeps its
+/// natural width (none past the cap), for the table that scrolls.
+struct TableLayout: Layout {
+    let columns: Int
+    let fit: Bool
+    let least: [CGFloat]
+
+    /// The columns' widths and the rows' heights for a width offered (nil: the table's own).
+    func solve(_ offered: CGFloat?, _ subviews: Subviews) -> (widths: [CGFloat], heights: [CGFloat]) {
+        var natural = [CGFloat](repeating: 0, count: columns)
+        for (i, cell) in subviews.enumerated() { natural[i % columns] = max(natural[i % columns], ceil(cell.sizeThatFits(.unspecified).width)) }
+        let words = (0..<columns).map { $0 < least.count ? least[$0] : 0 }
+        let place: CGFloat = fit ? (offered ?? TableFit.leastWidth(natural: natural, least: words, floor: TableFit.floor, cap: TableFit.cap)) : 0
+        let widths = TableFit.widths(natural: natural, least: words, available: place, floor: TableFit.floor, cap: TableFit.cap).widths
+        var heights = [CGFloat](repeating: 0, count: (subviews.count + columns - 1) / columns)
+        for (i, cell) in subviews.enumerated() {
+            heights[i / columns] = max(heights[i / columns], cell.sizeThatFits(ProposedViewSize(width: widths[i % columns], height: nil)).height)
+        }
+        return (widths, heights)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard columns > 0, !subviews.isEmpty else { return .zero }
+        let s = solve(proposal.width.flatMap { $0.isFinite ? $0 : nil }, subviews)
+        return CGSize(width: s.widths.reduce(0, +), height: s.heights.reduce(0, +))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard columns > 0, !subviews.isEmpty else { return }
+        // solved again for the place it was given (a layout is asked its size more than once, for other widths)
+        let s = solve(fit ? bounds.width : nil, subviews)
+        var y = bounds.minY
+        for r in s.heights.indices {
+            var x = bounds.minX
+            for c in 0..<columns {
+                let i = r * columns + c
+                guard i < subviews.count else { break }
+                subviews[i].place(at: CGPoint(x: x, y: y), anchor: .topLeading,
+                                  proposal: ProposedViewSize(width: s.widths[c], height: s.heights[r]))
+                x += s.widths[c]
+            }
+            y += s.heights[r]
+        }
+    }
+
+    /// Each column's longest word as `cell` draws it (the header semibold, code monospaced), with the cell's padding.
+    static func least(_ rows: [[[RichRun]]], columns: Int, size: CGFloat) -> [CGFloat] {
+        var out = [CGFloat](repeating: 0, count: columns)
+        for (r, row) in rows.enumerated() {
+            for c in 0..<min(columns, row.count) {
+                for run in row[c] {
+                    let font = run.code ? UIFont.monospacedSystemFont(ofSize: size * 0.92, weight: .regular)
+                        : UIFont.systemFont(ofSize: size, weight: (run.bold || r == 0) ? .semibold : .regular)
+                    for word in run.text.split(whereSeparator: { $0.isWhitespace }) {
+                        let w = (String(word) as NSString).size(withAttributes: [.font: font]).width
+                        out[c] = max(out[c], ceil(w) + 2 * TableFit.padX)
                     }
                 }
             }
         }
+        return out
+    }
+}
+
+/// Drawn still (the pictures, which leave scroll views out): the wide table clipped at the place's edge, at its start,
+/// with the bar under it as the scroll view's would be.
+struct StillScrollLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 3 else { return .zero }
+        let table = subviews[0].sizeThatFits(.unspecified)
+        return CGSize(width: proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? table.width, height: table.height + 9)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 3 else { return }
+        let table = subviews[0].sizeThatFits(.unspecified)
+        subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(table))
+        let y = bounds.minY + table.height + 6
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: 3))
+        let thumb = max(24, bounds.width * min(1, bounds.width / max(table.width, 1)))
+        subviews[2].place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: ProposedViewSize(width: thumb, height: 3))
+    }
+}
+
+/// A table as FERB.app draws it (MarkdownContent.swift `table`, kb PHN-901): on a quiet well with the code box's corner,
+/// the header row semibold in the ink, the rows in the dim ink with even digits, a hairline between rows, each column
+/// aligned as its `:---:` marker says. It fills its place when its columns' words fit (wrapping long cells); when they
+/// can't it keeps its place's width and scrolls sideways, the edge it continues past fading out with a bar under it
+/// that shows where it is. At most 12 columns and 200 rows reach here (ferb-mobile `rich`).
+public struct RichTableView: View {
+    let header: [[RichRun]]
+    let rows: [[[RichRun]]]
+    let align: [CellAlign]
+    let look: RichLook
+    @Environment(\.stillMotion) private var still
+    @State private var available: CGFloat = 0
+    @State private var content: CGRect = .zero
+
+    public init(header: [[RichRun]], rows: [[[RichRun]]], align: [CellAlign], look: RichLook) {
+        self.header = header; self.rows = rows; self.align = align; self.look = look
+    }
+
+    private var columns: Int { header.count }
+    private var all: [[[RichRun]]] { [header] + rows }
+
+    public var body: some View {
+        if columns == 0 { EmptyView() } else {
+            ViewThatFits(in: .horizontal) {
+                table(fit: true)
+                scroller
+            }
+        }
+    }
+
+    @ViewBuilder private var scroller: some View {
+        if still != nil {
+            StillScrollLayout {
+                table(fit: false)
+                Capsule().fill(look.ink.opacity(0.10))
+                Capsule().fill(look.ink.opacity(0.40))
+            }
+            .clipped()
+            .mask(fade(start: false, end: true, bar: true))
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    table(fit: false)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("rich-table")) } action: { content = $0 }
+                }
+                .coordinateSpace(name: "rich-table")
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
+                .mask(fade(start: -content.minX > 0.5, end: available == 0 || content.maxX > available + 0.5, bar: false))
+                track
+            }
+        }
+    }
+
+    private func table(fit: Bool) -> some View {
+        let size = look.size - 1.5
+        let headLook = RichLook(size: size, ink: look.ink, dim: look.dim, link: look.link, codeFill: look.codeFill)
+        let bodyLook = RichLook(size: size, ink: look.dim, dim: look.dim, link: look.link, codeFill: look.codeFill)
+        return TableLayout(columns: columns, fit: fit, least: TableLayout.least(all, columns: columns, size: size)) {
+            ForEach(Array(all.enumerated()), id: \.offset) { r, row in
+                ForEach(0..<columns, id: \.self) { c in
+                    cell(c < row.count ? row[c] : [], look: r == 0 ? headLook : bodyLook, head: r == 0,
+                         align: c < align.count ? align[c] : .leading, line: r < all.count - 1)
+                }
+            }
+        }
+        .textSelection(.enabled)
+        .background(look.ink.opacity(0.08), in: PhoneRadius.shape(PhoneRadius.chip))
+    }
+
+    private func cell(_ runs: [RichRun], look cellLook: RichLook, head: Bool, align a: CellAlign, line: Bool) -> some View {
+        // the header semibold (richText draws a bold run semibold)
+        Text(richText([.paragraph(head ? runs.map { var r = $0; r.bold = true; return r } : runs)], cellLook))
+            .monospacedDigit()
+            .lineSpacing(2)
+            .multilineTextAlignment(a == .center ? .center : (a == .trailing ? .trailing : .leading))
+            .padding(.horizontal, TableFit.padX).padding(.vertical, TableFit.padY)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: a == .center ? .top : (a == .trailing ? .topTrailing : .topLeading))
+            .overlay(alignment: .bottom) {
+                if line { Rectangle().fill(look.ink.opacity(0.12)).frame(height: 1) }
+            }
+    }
+
+    /// The edge the table continues past fades out, so it reads as more to see, never as words cut off; with `bar` the
+    /// bar under it (its last 9 points) is not faded.
+    private func fade(start: Bool, end: Bool, bar: Bool) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                LinearGradient(colors: [start ? .clear : .black, .black], startPoint: .leading, endPoint: .trailing).frame(width: 28)
+                Rectangle()
+                LinearGradient(colors: [.black, end ? .clear : .black], startPoint: .leading, endPoint: .trailing).frame(width: 28)
+            }
+            if bar { Rectangle().frame(height: 9) }
+        }
+    }
+
+    /// A slim bar under a table that scrolls: how much of it shows and where.
+    private var track: some View {
+        GeometryReader { g in
+            let w = max(24, g.size.width * min(1, available / max(content.width, 1)))
+            let travel = max(content.width - available, 1)
+            let x = (g.size.width - w) * min(1, max(0, -content.minX / travel))
+            ZStack(alignment: .leading) {
+                Capsule().fill(look.ink.opacity(0.10))
+                Capsule().fill(look.ink.opacity(0.40)).frame(width: w).offset(x: x)
+            }
+        }
+        .frame(height: 3)
     }
 }
 

@@ -134,18 +134,22 @@ public struct FaviconStack: View {
     }
 }
 
-/// One site as a chip: its icon and its name. Opens the page.
+/// One site as a chip: its icon and its name. A click runs `action` (opening the page): the chip is a button of its
+/// own, so a button or a tap put around it never gets the click (owner, 2026-12-05: "nothing is happening on clicking
+/// on them").
 public struct SiteChip: View {
     public var site: String
     public var title: String?
+    public var action: () -> Void
 
-    public init(_ site: String, title: String? = nil) {
+    public init(_ site: String, title: String? = nil, action: @escaping () -> Void = {}) {
         self.site = site
         self.title = title
+        self.action = action
     }
 
     public var body: some View {
-        Hoverable(radius: Radius.chip) { _ in
+        Hoverable(radius: Radius.chip, action: action) { _ in
             HStack(spacing: 6) {
                 Favicon(site, size: 14)
                 Text(title ?? site).ink(.label).lineLimit(1)

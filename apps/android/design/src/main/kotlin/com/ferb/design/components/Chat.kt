@@ -205,8 +205,8 @@ fun TaskCard(
                     part.rich?.let { rich ->
                         // the part's own answer as FERB.app's row shows it: rich text, past 8 lines folded to 3
                         val look = RichLook(14.5f, ink.primary, ink.secondary, ink.link, ink.fill)
-                        val text = androidx.compose.runtime.remember(rich, ink.onFerb) { richText(rich, look) }
-                        RichWords(text, look, part.key, Fold.ROW, more = more, less = less, modifier = Modifier.padding(top = 2.dp))
+                        // a table in it draws as a table, as in every other message (kb PHN-901)
+                        androidx.compose.foundation.layout.Box(Modifier.padding(top = 2.dp)) { RichBlocks(rich, look, part.key, Fold.ROW, more = more, less = less) }
                     }
                     for (n in part.notes) {
                         androidx.compose.foundation.text.BasicText(androidx.compose.ui.text.buildAnnotatedString {

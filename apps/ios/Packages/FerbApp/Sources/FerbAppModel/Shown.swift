@@ -431,7 +431,8 @@ public enum Present {
         case .listItem(let marker, let level, let s): return .item(marker: marker, level: Int(level), runs(s))
         case .quote(let s): return .quote(runs(s))
         case .code(let text, let language): return .code(text, language: language)
-        case .table(let header, let rows, _): return .table(header: header.map { runs($0.spans) }, rows: rows.map { $0.cells.map { runs($0.spans) } })
+        case .table(let header, let rows, let align):
+            return .table(header: header.map { runs($0.spans) }, rows: rows.map { $0.cells.map { runs($0.spans) } }, align: align.map(CellAlign.init))
         case .divider: return .divider
         }
     }
@@ -481,7 +482,7 @@ public enum Present {
         guard let at = below.firstIndex(where: { if case .comparison = $0 { return true } else { return false } }),
               case let .comparison(_, _, _, _, reason) = below[at],
               let t = blocks.firstIndex(where: { if case .table = $0 { return true } else { return false } }),
-              case let .table(head, body) = blocks[t] else { return (blocks, below) }
+              case let .table(head, body, _) = blocks[t] else { return (blocks, below) }
         let text: ([FerbDesign.RichRun]) -> String = { $0.map(\.text).joined().trimmingCharacters(in: .whitespaces) }
         let header = head.map(text), rows = body.map { $0.map(text) }
         let pick = (picks.first ?? nil)?.lowercased().trimmingCharacters(in: .whitespaces)

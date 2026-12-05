@@ -93,26 +93,6 @@ final class FileViewerShotsTests: XCTestCase {
         try writeWindow(shown, name)
     }
 
-    /// The pointer resting in the middle of `view`, told to every tracking area under it.
-    private func hover(_ view: NSView) {
-        guard let window = view.window else { return }
-        let point = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
-        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
-        for (index, area) in all(view).flatMap(\.trackingAreas).enumerated() {
-            guard let owner = area.owner as? NSResponder else { continue }
-            if let entered = NSEvent.enterExitEvent(with: .mouseEntered, location: point, modifierFlags: [], timestamp: 0,
-                                                    windowNumber: window.windowNumber, context: nil, eventNumber: index,
-                                                    trackingNumber: 0, userData: nil) {
-                owner.mouseEntered(with: entered)
-            }
-            if let moved = NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [], timestamp: 0,
-                                              windowNumber: window.windowNumber, context: nil, eventNumber: index,
-                                              clickCount: 0, pressure: 0) {
-                owner.mouseMoved(with: moved)
-            }
-        }
-    }
-
     private typealias WindowImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
 
     /// The window server's picture of one of this test's own windows (no screen recording is involved).
@@ -221,15 +201,22 @@ final class FileViewerShotsTests: XCTestCase {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.05))
             }
             XCTAssertEqual(player?.currentItem?.status, .readyToPlay)
-            // AVKit builds its controls for a window on screen; this one is off every display, so they are asked for
-            // again here, then the pointer rests over the video as when he moves it there
-            if let video = content.view as? AVPlayerView {
-                video.controlsStyle = .none
-                video.controlsStyle = .inline
-                RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-            }
-            self.hover(content.view)
+            // FERB's bar under the picture shows with no pointer over it (APP-1233); a third of the way in
+            content.playback?.seek(to: 0.35)
             RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        }
+    }
+
+    // decision: APP-1233
+    func testAVideoInTheNotchWhilePlaying() throws {
+        let url = files.appendingPathComponent("Screen Recording 2026-12-05 at 11.42.07 AM.mov")
+        try writeTestMovie(to: url, seconds: 3)
+        try notch(url, "notch--video-playing", wait: 1.2) { content in
+            let player = (content.view as? AVPlayerView)?.player
+            for _ in 0..<60 where player?.currentItem?.status != .readyToPlay {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            }
+            content.playback?.toggle()
         }
     }
 

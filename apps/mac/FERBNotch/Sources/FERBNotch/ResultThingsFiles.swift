@@ -175,7 +175,8 @@ private struct FileLine: View {
     @Environment(\.fileViewerSpot) private var viewerSpot
 
     var body: some View {
-        Hoverable(radius: Radius.chip, rest: .clear) { _ in
+        // the click is the row's own button's: a tap put around Hoverable never got it, so a click opened nothing
+        Hoverable(radius: Radius.chip, rest: .clear, action: { card.open(url, with: model, in: viewerSpot) }) { _ in
             HStack(spacing: Space.s) {
                 Paper(label: nil, width: 13)
                 Text(url.lastPathComponent).ink(.note).lineLimit(1).truncationMode(.middle)
@@ -189,7 +190,6 @@ private struct FileLine: View {
             .padding(.horizontal, Space.s)
             .padding(.vertical, 5)
         }
-        .onTapGesture { card.open(url, with: model, in: viewerSpot) }
         .modifier(FileCardMenu(url: url, model: model, card: card))
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("Open \(url.lastPathComponent)")
@@ -682,7 +682,12 @@ struct PicturesThing: View {
                     .clipShape(Radius.shape(Radius.inner))
                     .onTapGesture { open(path) }
                 if let site = site(card) {
-                    HStack { SiteChip(site, title: card.title); Spacer(minLength: 0) }
+                    // where it came from opens on a click; a source that is no site (an app) is only its name
+                    HStack {
+                        SiteChip(site, title: card.title) { _ = model.openSite(site) }
+                            .allowsHitTesting(VisitedSites.link(site) != nil)
+                        Spacer(minLength: 0)
+                    }
                 } else if live, !video {
                     HStack(spacing: 6) { Button("Save") { save(path) }.buttonStyle(.ferb(.quiet, compact: true)) }
                 }

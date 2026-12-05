@@ -275,7 +275,8 @@ object Present {
         is com.ferb.mobile.RichBlock.ListItem -> RichBlock.Item(b.marker, b.level.toInt(), runs(b.spans))
         is com.ferb.mobile.RichBlock.Quote -> RichBlock.Quote(runs(b.spans))
         is com.ferb.mobile.RichBlock.Code -> RichBlock.Code(b.text, b.language)
-        is com.ferb.mobile.RichBlock.Table -> RichBlock.Table(b.header.map { runs(it.spans) }, b.rows.map { r -> r.cells.map { runs(it.spans) } })
+        is com.ferb.mobile.RichBlock.Table -> RichBlock.Table(b.header.map { runs(it.spans) }, b.rows.map { r -> r.cells.map { runs(it.spans) } },
+            b.align.map(com.ferb.design.components.CellAlign::of))
         com.ferb.mobile.RichBlock.Divider -> RichBlock.Divider
     }
 

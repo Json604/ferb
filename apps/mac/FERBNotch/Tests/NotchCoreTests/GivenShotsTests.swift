@@ -180,6 +180,33 @@ final class GivenShotsTests: XCTestCase {
         try open(paste, "re.given.sent--a-long-paste")
     }
 
+    /// His message from his picture (2026-12-05): a screen recording and two links, in the chat at its narrowest and at
+    /// a wide width; every tile inside his blue (APP-1232).
+    func testHisVideoAndTwoLinksFitTheBubble() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ferb-given-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let clip = dir.appendingPathComponent("Screen Recording 2026-12-05 at 11.42.07 AM.mov")
+        try writeTestMovie(to: clip, seconds: 3)
+        let youtube = MessageBoxesFitTests.youtube, x = MessageBoxesFitTests.x
+        GivenLinkPages.shared.set(youtube, GivenLinkPages.Page(phase: .unread, site: "www.youtube.com"))
+        GivenLinkPages.shared.set(x, GivenLinkPages.Page(phase: .unread, site: "x.com"))
+        for (width, name) in [(360, "narrow"), (640, "wide")] as [(CGFloat, String)] {
+            let model = model("fit-\(name)")
+            model.resizePanel(width: width, transcriptHeight: 300)
+            var archive = ConversationArchive()
+            let id = UUID()
+            archive.begin(id: id, request: youtube + "\n" + x, sources: [clip], date: Date().addingTimeInterval(-60))
+            archive.give(id: id, [.link(youtube), .link(x)])
+            model.savedConversation = archive
+            GivenFileFacts.shared.load(clip)
+            for _ in 0..<20 where GivenFileFacts.shared.facts(clip)?.length == nil {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            }
+            try open(model, "re.given.sent--video-and-two-links-\(name)")
+        }
+    }
+
     // MARK: re.given.open
 
     func testLookingBeforeSending() throws {

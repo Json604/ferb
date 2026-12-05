@@ -868,3 +868,36 @@ kind = "bug"
 status = "open"
 why = "Found 2026-12-05 in T-1373's full run: journal row 30 was plan.answer where Python has question.answered; 3 reruns alone and the gate's run pass. owner_wait.rs polls the question's state and journals plan.answer; ferbd's supervisor.rs journals question.answered after the state is set."
 decisions = ["ENG-3"]
+
+[T-1380]
+title = "Front door: a different request merged into a running task, then not seen as merged"
+area = "prompts"
+kind = "question"
+status = "open"
+why = "2026-12-05: a new request was steered into a running task as a correction; on his 'it's a different request' the front door's facts didn't show the merge, so it asked what it was. Owner: for the planner prompt discussion. Case and proposals: kb/local/front-door-context-examples.md #2."
+ask = "Build both: code shows a message that went into a task, and concierge.md keeps another subject as its own task and takes a message back out when you say it wasn't meant for that task?"
+decisions = ["PRM-397", "ORCH-776"]
+
+[T-1381]
+title = "The terminal session views and their control are unusable since a fix"
+area = "hands"
+kind = "bug"
+status = "open"
+why = "Owner 2026-12-04: 'the termnila UI and its control(its even wiered adn not usable now after you fixed somethign in it)'. Find which change broke it (git log on the terminal session views, HAND-730, PHN-857, journal 349, 351) before fixing. After the UI finalization."
+decisions = ["HAND-730", "PHN-857"]
+
+[T-1384]
+title = "Build ORCH-833: the once-per-task note that a busy Mac may make FERB slower"
+area = "orchestration"
+kind = "build"
+status = "open"
+why = "Owner decision ORCH-833 (2026-12-04). Show the exact words and how load is judged to the owner before it lands."
+decisions = ["ORCH-833"]
+
+[T-1385]
+title = "Per-phase timing inside tool calls and the Mac's load on every span in ferb trace"
+area = "orchestration"
+kind = "build"
+status = "open"
+why = "Owner 2026-12-04: the trace has only whole-call times (a 46 s PubMed open, cause unverified). Time each phase in a tool call (browser wake, extension connect, page load, read) and the Mac's load on each span, in ferb trace; to feed more steps in the live line."
+decisions = ["ORCH-833"]

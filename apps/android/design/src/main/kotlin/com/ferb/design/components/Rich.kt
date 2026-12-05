@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -20,7 +21,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -71,8 +75,18 @@ sealed interface RichBlock {
     data class Item(val marker: String, val level: Int, val runs: List<RichRun>) : RichBlock
     data class Quote(val runs: List<RichRun>) : RichBlock
     data class Code(val text: String, val language: String) : RichBlock
-    data class Table(val header: List<List<RichRun>>, val rows: List<List<List<RichRun>>>) : RichBlock
+    /** [align] per column from the Markdown's `:---:` markers (the library's "leading", "center", "trailing"). */
+    data class Table(val header: List<List<RichRun>>, val rows: List<List<List<RichRun>>>, val align: List<CellAlign> = emptyList()) : RichBlock
     data object Divider : RichBlock
+}
+
+/** A table column's alignment (FERB.app's MarkdownDocument.Alignment). */
+enum class CellAlign {
+    LEADING, CENTER, TRAILING;
+
+    companion object {
+        fun of(s: String): CellAlign = when (s) { "center" -> CENTER; "trailing" -> TRAILING; else -> LEADING }
+    }
 }
 
 /** Plain words as one paragraph (FERB's own lines that are no Markdown on the Mac either). */
@@ -364,20 +378,153 @@ object RichCache {
     private const val KEEP = 400
 }
 
-/** A table as a grid: the header row in semibold, hairlines between rows, sideways scrolling when wider than its place. */
-@Composable
-private fun TableGrid(t: RichBlock.Table, look: RichLook) {
-    val rows = remember(t) { listOf(t.header) + t.rows }
-    val columns = t.header.size
-    androidx.compose.foundation.layout.Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
-        for (c in 0 until columns) {
-            Column(Modifier.widthIn(min = 64.dp, max = 220.dp)) {
-                rows.forEachIndexed { r, row ->
-                    val text = remember(row, c, look) { richText(listOf(RichBlock.Paragraph(row.getOrElse(c) { emptyList() })), look) }
-                    BasicText(text, style = FerbType.style(look.size - 1f, if (r == 0) FerbType.Semibold else FerbType.Regular, look.ink),
-                        modifier = Modifier.padding(end = 14.dp, top = 4.dp, bottom = 4.dp))
-                }
+/**
+ * How a table's columns share its place (kb PHN-901): [natural] each column's width on one line, [least] its longest
+ * word's, both with the cell's padding. When the natural widths fit, the columns grow in proportion until the table fills
+ * [available], as FERB.app's table fills the message; when only the words fit, each column wraps, the room past the
+ * words going where the text is longest; otherwise the table keeps its natural widths, none past [cap], and scrolls
+ * sideways. No column is narrower than [floor].
+ */
+object TableFit {
+    data class Fit(val widths: List<Float>, val scrolls: Boolean)
+
+    fun widths(natural: List<Float>, least: List<Float>, available: Float, floor: Float, cap: Float): Fit {
+        val most = natural.map { it.coerceIn(floor, maxOf(floor, cap)) }
+        val words = least.mapIndexed { c, w -> w.coerceIn(floor, most[c]) }
+        val sumMost = most.sum()
+        val sumWords = words.sum()
+        return when {
+            most.isEmpty() -> Fit(emptyList(), false)
+            sumMost <= available -> Fit(most.map { it + (available - sumMost) * it / sumMost }, false)
+            sumWords <= available -> {
+                val spare = available - sumWords
+                val want = sumMost - sumWords
+                Fit(words.mapIndexed { c, w -> w + spare * (most[c] - w) / want }, false)
             }
+            else -> Fit(most, true)
         }
     }
+}
+
+/** A table's cells: the room around a cell's words, the narrowest and widest a column grows to. */
+private val CellPadX = 10.dp
+private val CellPadY = 7.dp
+private val ColumnFloor = 48.dp
+private val ColumnCap = 200.dp
+
+/**
+ * A table as FERB.app draws it (MarkdownContent.swift `table`, kb PHN-901): on a quiet well with the code box's corner,
+ * the header row semibold in the ink, the rows in the dim ink with even digits, a hairline between rows, each column
+ * aligned as its `:---:` marker says. A row is as tall as its tallest cell, so a wrapped cell grows its whole row. It
+ * fills the bubble when its columns fit (wrapping long cells); when they can't it keeps the bubble's width and scrolls
+ * sideways, the edge it continues past fading out with a bar under it that shows where it is.
+ */
+@Composable
+private fun TableGrid(t: RichBlock.Table, look: RichLook) {
+    val columns = t.header.size
+    if (columns == 0) return
+    val rows = remember(t) { listOf(t.header) + t.rows }
+    val textSize = look.size - 1.5f
+    val texts = remember(t, look) {
+        rows.map { row -> List(columns) { c -> richText(listOf(RichBlock.Paragraph(row.getOrElse(c) { emptyList() })), look) } }
+    }
+    val styles = remember(look, t) {
+        List(columns) { c ->
+            val align = when (t.align.getOrNull(c)) {
+                CellAlign.CENTER -> androidx.compose.ui.text.style.TextAlign.Center
+                CellAlign.TRAILING -> androidx.compose.ui.text.style.TextAlign.End
+                else -> androidx.compose.ui.text.style.TextAlign.Start
+            }
+            FerbType.style(textSize, FerbType.Semibold, look.ink).copy(textAlign = align, fontFeatureSettings = "tnum") to
+                FerbType.style(textSize, FerbType.Regular, look.dim).copy(textAlign = align, fontFeatureSettings = "tnum")
+        }
+    }
+    val line = look.ink.copy(alpha = 0.12f)
+    val scroll = androidx.compose.foundation.rememberScrollState()
+    val lines = remember { TableLines() }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // no bound (never in a bubble): the table keeps its natural widths
+        val available = if (constraints.hasBoundedWidth) constraints.maxWidth else 0
+        Column {
+            androidx.compose.foundation.layout.Box(Modifier.fadeEdges(scroll).horizontalScroll(scroll)) {
+                androidx.compose.ui.layout.Layout(
+                    content = {
+                        texts.forEachIndexed { r, row ->
+                            row.forEachIndexed { c, text ->
+                                BasicText(text, style = if (r == 0) styles[c].first else styles[c].second,
+                                    modifier = Modifier.padding(horizontal = CellPadX, vertical = CellPadY))
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .background(look.ink.copy(alpha = 0.08f), androidx.compose.foundation.shape.RoundedCornerShape(com.ferb.design.PhoneRadius.chip))
+                        .drawBehind {
+                            val h = 1.dp.toPx().coerceAtLeast(1f)
+                            for (y in lines.at) drawRect(line, androidx.compose.ui.geometry.Offset(0f, y - h), androidx.compose.ui.geometry.Size(size.width, h))
+                        },
+                ) { cells, _ ->
+                    val natural = FloatArray(columns)
+                    val least = FloatArray(columns)
+                    cells.forEachIndexed { i, m ->
+                        val c = i % columns
+                        natural[c] = maxOf(natural[c], m.maxIntrinsicWidth(Constraints.Infinity).toFloat())
+                        least[c] = maxOf(least[c], m.minIntrinsicWidth(Constraints.Infinity).toFloat())
+                    }
+                    val fit = TableFit.widths(natural.toList(), least.toList(), available.toFloat(), ColumnFloor.toPx(), ColumnCap.toPx())
+                    val widths = IntArray(columns) { fit.widths[it].toInt() }
+                    // filling: the last column takes what rounding left, so the table meets the bubble's edge exactly
+                    if (!fit.scrolls) widths[columns - 1] = (available - widths.sum() + widths[columns - 1]).coerceAtLeast(0)
+                    val placed = cells.mapIndexed { i, m -> m.measure(Constraints(minWidth = widths[i % columns], maxWidth = widths[i % columns])) }
+                    val heights = IntArray(rows.size) { r -> (0 until columns).maxOf { c -> placed[r * columns + c].height } }
+                    val tops = IntArray(rows.size)
+                    for (r in 1 until rows.size) tops[r] = tops[r - 1] + heights[r - 1]
+                    lines.at = FloatArray(rows.size - 1) { r -> (tops[r] + heights[r]).toFloat() }.toList()
+                    val width = widths.sum()
+                    layout(width, tops.last() + heights.last()) {
+                        var x = 0
+                        placed.forEachIndexed { i, p ->
+                            val c = i % columns
+                            if (c == 0) x = 0
+                            p.place(x, tops[i / columns])
+                            x += widths[c]
+                        }
+                    }
+                }
+            }
+            if (scroll.maxValue in 1 until Int.MAX_VALUE) ScrollTrack(scroll, look)
+        }
+    }
+}
+
+/** Where a table's hairlines fall, set by its layout and read when it draws. */
+private class TableLines { var at: List<Float> = emptyList() }
+
+/** The edge a sideways scroller continues past fades out, so it reads as more to see, never as words cut off. */
+private fun Modifier.fadeEdges(s: androidx.compose.foundation.ScrollState): Modifier =
+    graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        val f = 28.dp.toPx().coerceAtMost(size.width / 3)
+        if (s.value < s.maxValue) drawRect(
+            androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - f, endX = size.width),
+            topLeft = androidx.compose.ui.geometry.Offset(size.width - f, 0f), size = androidx.compose.ui.geometry.Size(f, size.height),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+        if (s.value > 0) drawRect(
+            androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = f),
+            size = androidx.compose.ui.geometry.Size(f, size.height), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+    }
+
+/** A slim bar under a table that scrolls: how much of it shows and where. */
+@Composable
+private fun ScrollTrack(s: androidx.compose.foundation.ScrollState, look: RichLook) {
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(top = 6.dp).height(3.dp).drawBehind {
+        val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2, size.height / 2)
+        drawRoundRect(look.ink.copy(alpha = 0.10f), cornerRadius = r)
+        val view = size.width
+        val part = view / (view + s.maxValue)
+        val w = (view * part).coerceAtLeast(24.dp.toPx()).coerceAtMost(view)
+        val x = (view - w) * s.value / s.maxValue.coerceAtLeast(1)
+        drawRoundRect(look.ink.copy(alpha = 0.40f), androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Size(w, size.height), r)
+    })
 }
