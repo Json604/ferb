@@ -400,12 +400,11 @@ class LabCompareShotsTest {
     private val brief = ChatRow.Ferb("f0", "Decide today: sign the lease by 5, and pick Tuesday or Wednesday for the supplier.")
     private val menu = "https://lanternkitchen.example/menus/autumn"
 
-    // decision: APP-1197, APP-1198
+    // decision: APP-1197
     @Test
     fun given_a_link_sent() {
         val text = "$menu\nWhat time do they close on Thursdays?"
-        phone.linkPages = mapOf(menu to com.ferb.mobile.LinkPage(menu, "lanternkitchen.example", true, "Lantern Kitchen · Menu",
-            "Squash, pears and slow bread.", null, null))
+        phone.linkPages = mapOf(menu to page(menu))
         val rows = listOf(brief, ChatRow.Owner("o1", text, emptyList(), null,
             given = listOf(given("link", start = 0, end = menu.length, site = "lanternkitchen.example", url = menu))))
         compose.setContent { Frame(night, base.copy(rows = rows)) }
@@ -429,13 +428,13 @@ class LabCompareShotsTest {
         ParityPictures.save(compose, "re.phone.given--a-long-paste")
     }
 
-    // decision: APP-1189, APP-1197, APP-1198
+    // decision: APP-1189, APP-1197
     @Test
     fun given_several_things_sent() {
         val paths = listOf("/Users/o/Desktop/Lease agreement.pdf", "/Users/o/Desktop/front.jpg")
         phone.things = mapOf(paths[1] to com.ferb.mobile.GivenThing(paths[1], "front.jpg", "picture", 812_000uL, null, false, false))
         phone.pictures = mapOf(paths[1] to picture(0xFF8FA9C4.toInt()))
-        phone.linkPages = mapOf(menu to com.ferb.mobile.LinkPage(menu, "lanternkitchen.example", true, "Lantern Kitchen · Menu", null, null, null))
+        phone.linkPages = mapOf(menu to page(menu))
         val words = "Book this place for Thursday at 8 and check the lease allows a sign outside."
         val text = "$menu $words"
         val rows = listOf(brief, ChatRow.Owner("o1", text, paths.map { it.substringAfterLast('/') }, null, paths = paths, given = listOf(
@@ -514,7 +513,8 @@ class LabCompareShotsTest {
     private val booked = ChatRow.Ferb("f0", "Booked. Lantern Kitchen, Thursday at 8 pm, a table for four.")
     private val morning = listOf(ChatRow.Owner("o0", "Morning brief", emptyList(), null), brief)
     private val autumn = "https://lanternkitchen.example/menus/autumn"
-    private fun page(title: String) = com.ferb.mobile.LinkPage(autumn, "lanternkitchen.example", true, title, null, null, null)
+    /** What the Mac answers for a pasted address (GATE-646): its site, never the page. */
+    private fun page(url: String = autumn) = com.ferb.mobile.LinkPage(url, "lanternkitchen.example", false, null, null, "not_opened", null)
 
     /** The box as he leaves it: [chips] picked, [pasted] put in its field (each through the field's own path), [typed]. */
     private fun box(moment: SkyMoment, rows: List<ChatRow>, chips: List<com.ferb.app.model.Chip>, pasted: List<String>, typed: String?, name: String,
@@ -529,17 +529,17 @@ class LabCompareShotsTest {
         ParityPictures.save(compose, lab)
     }
 
-    // decision: APP-934, APP-1198
+    // decision: APP-934
     @Test
     fun the_box_with_things() {
-        phone.linkPages = mapOf(autumn to page("Autumn menu"))
+        phone.linkPages = mapOf(autumn to page())
         box(noon, listOf(booked), listOf(boxed("IMG_2041.jpeg", 3_200_000, 0xFFC9A27A.toInt()), boxed("Lease agreement.pdf", 2_100_000)),
             listOf(autumn), "Check the lease allows a sign outside.", "box-with-things-noon", "re.given.phone--composer-with-things")
         // what he pasted is a tile, not words in the field; the field keeps only what he typed
         org.junit.Assert.assertEquals("Check the lease allows a sign outside.", vm.draft.value)
     }
 
-    // decision: APP-1198
+    // decision: GATE-645
     @Test
     fun a_link_while_its_page_is_read() {
         phone.linkWait = kotlinx.coroutines.CompletableDeferred()
@@ -547,17 +547,17 @@ class LabCompareShotsTest {
         phone.linkWait?.complete(Unit)
     }
 
-    // decision: APP-1198
+    // decision: GATE-645
     @Test
     fun a_link_once_its_page_is_read() {
-        phone.linkPages = mapOf(autumn to page("Autumn menu"))
+        phone.linkPages = mapOf(autumn to page())
         box(night, listOf(booked), emptyList(), listOf(autumn), "What’s on this for groups?", "box-link-read-night", "re.given.phone--pasting-a-link-read")
     }
 
-    // decision: APP-1198
+    // decision: GATE-645
     @Test
     fun a_link_in_the_box() {
-        phone.linkPages = mapOf(autumn to page("Lantern Kitchen · Menu"))
+        phone.linkPages = mapOf(autumn to page())
         box(noon, morning, emptyList(), listOf(autumn), null, "box-a-link-noon", "re.phone.given--a-link-composer")
     }
 
@@ -573,10 +573,10 @@ class LabCompareShotsTest {
             com.ferb.app.model.HeldPastes.expanded(vm.draft.value, vm.held.value))
     }
 
-    // decision: APP-934, APP-1198
+    // decision: APP-934
     @Test
     fun several_things_in_the_box() {
-        phone.linkPages = mapOf(autumn to page("Lantern Kitchen · Menu"))
+        phone.linkPages = mapOf(autumn to page())
         box(noon, morning, listOf(boxed("Lease agreement.pdf", 2_100_000), boxed("IMG_2041.jpeg", 3_200_000, 0xFFC9A27A.toInt())),
             listOf(autumn), "Book this place for Thursday at 8 and check the lease allows a sign outside.", "box-several-things-noon",
             "re.phone.given--several-things-composer")

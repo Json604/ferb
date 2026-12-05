@@ -105,6 +105,7 @@ public final class AppShell: ObservableObject {
             model.transfers.resumeAfterBackground()
             active = true
             model.setWindowReady(launch.promptOk)  // the unlock prompt by itself may show now (PHN-615), the mark settled (PHN-633)
+            Task { await model.readLockPreviews() }  // the lock-screen card follows Show Previews (PHN-422)
         case .background:
             active = false
             model.setWindowReady(false)

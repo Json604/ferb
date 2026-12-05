@@ -23,7 +23,7 @@ final class TaskListCacheTests: XCTestCase {
         model.conversation.bind(id: added, taskID: "book")
         assertFresh(model, "a turn added")
         XCTAssertEqual(model.taskItems.first?.backendID, "book")
-        XCTAssertEqual(model.taskItems.first?.status, "Status unavailable")
+        XCTAssertEqual(model.taskItems.first?.status, "Status unavailable")  // a turn with no status yet
 
         // The daemon starts it, then a second task this chat didn't send.
         model.receiveBusEvent(["topic": "task.created", "data": ["task_id": "book", "goal": "Book the table"]])

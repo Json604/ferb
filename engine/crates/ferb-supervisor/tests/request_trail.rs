@@ -846,6 +846,8 @@ fn what_only_the_worker_can_say_becomes_cards_marked_the_worker_s() {
     );
     assert_eq!(cards[0]["title"], "The menu board");
     assert_eq!(cards[0]["detail"], "Tonight's set menu on the wall.");
+    // the words on FERB's file card are the worker's, and the card says so
+    assert_eq!(cards[0]["by"], "worker");
     assert_eq!(
         cards[1],
         json!({"type": "send", "kind": "call", "recipient": "Lantern Kitchen", "app": "FaceTime",

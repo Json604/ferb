@@ -219,8 +219,8 @@ private struct Pickers: ViewModifier {
 // ---- the composer every page shares --------------------------------------------------------------------------------
 
 /// A paste or an address as its tile shows it (the redesign's re.given.phone "Pasting a link"): an address is a grey
-/// square and bar till the Mac says what its page is, then its page's name and site, or its site and that the page
-/// couldn't be read; while the Mac can't be asked, its site alone.
+/// square and bar till the Mac answers, then its site over its address (GATE-645: FERB never opens a pasted link to
+/// read its page); while the Mac can't be asked, its site alone.
 @MainActor func givenPiece(_ kind: GivenPart.Kind, model: AppModel) -> GivenPiece {
     switch kind {
     case .paste(let first, let lines):
@@ -230,9 +230,18 @@ private struct Pickers: ViewModifier {
             return .link(site: site, first: nil, second: site, reading: model.linkAsking(url))
         }
         let shownSite = page.site ?? site
-        if !page.read { return .link(site: shownSite, first: shownSite, second: L.s("given_link_unread"), reading: false) }
+        if !page.read { return .link(site: shownSite, first: shownSite, second: shortAddress(url), reading: false) }
         return .link(site: shownSite, first: page.title ?? shownSite, second: page.title == nil ? "" : shownSite, reading: false)
     }
+}
+
+/// An address as a link's tile writes it under its site: without "https://", "www." and a lone trailing slash.
+func shortAddress(_ url: String) -> String {
+    var rest = url.trimmingCharacters(in: .whitespacesAndNewlines)
+    for scheme in ["https://", "http://"] where rest.lowercased().hasPrefix(scheme) { rest = String(rest.dropFirst(scheme.count)) }
+    if rest.lowercased().hasPrefix("www.") { rest = String(rest.dropFirst(4)) }
+    if rest.hasSuffix("/") { rest.removeLast() }
+    return rest
 }
 
 /// The owner's draft and send (the redesign's phonechat.composer): + picks files that wait in the box as chips until he
@@ -1376,64 +1385,82 @@ struct WithFilesRow: View {
 }
 
 /// A small picture of a photo in the phone's own copy, made by ImageIO at thumbnail size; nil for other files or when
-/// the copy can't be read (kept per path, so it is made once).
-@MainActor
-enum Thumbnail {
-    private static var made: [String: Image] = [:]
-    private static var lengths: [String: String] = [:]
-    private static var pageCounts: [String: Int] = [:]
+/// the copy can't be read (kept per path, so it is made once). A video's frame and length and a PDF's pages are read
+/// off the main thread: the tile shows without them first and gains them when they are read (Observation redraws it).
+@MainActor @Observable
+final class Thumbnail {
+    private static let shared = Thumbnail()
+    private var made: [String: Image] = [:]
+    private var lengths: [String: String] = [:]
+    private var pageCounts: [String: Int] = [:]
+    @ObservationIgnored private var asked: Set<String> = []
     private static let kinds: Set<String> = ["jpg", "jpeg", "png", "heic", "heif", "gif", "webp", "bmp", "tiff"]
     private static let videos: Set<String> = ["mov", "mp4", "m4v"]
 
+    /// A CGImage handed from the reading task to the main actor.
+    private struct Picture: @unchecked Sendable { let cg: CGImage }
+
     static func isVideo(_ name: String) -> Bool { videos.contains((name as NSString).pathExtension.lowercased()) }
 
-    /// A video's length as the redesign's tile says it ("0:42", "1:02:05"); nil for anything else.
-    static func length(_ path: String, _ name: String) -> String? {
-        guard isVideo(name) else { return nil }
-        if let l = lengths[path] { return l }
-        let s = Int(CMTimeGetSeconds(AVURLAsset(url: URL(fileURLWithPath: path)).duration).rounded())
-        guard s > 0 else { return nil }
-        let l = s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
-        lengths[path] = l
-        return l
+    /// Reads `what` once per key off the main thread, then keeps it with `keep` on the main actor.
+    private static func once<T: Sendable>(_ key: String, _ what: @escaping @Sendable () -> T?, keep: @escaping @MainActor (T) -> Void) {
+        guard !shared.asked.contains(key) else { return }
+        shared.asked.insert(key)
+        Task.detached(priority: .utility) {
+            guard let got = what() else { return }
+            await MainActor.run { keep(got) }
+        }
     }
 
-    /// A document's detail as the redesign's tile says it: "12 pages · 2.1 MB" for a PDF, else its size.
+    /// A video's length as the redesign's tile says it ("0:42", "1:02:05"); nil for anything else, or until read.
+    static func length(_ path: String, _ name: String) -> String? {
+        guard isVideo(name) else { return nil }
+        if let l = shared.lengths[path] { return l }
+        once("length:" + path, {
+            let s = Int(CMTimeGetSeconds(AVURLAsset(url: URL(fileURLWithPath: path)).duration).rounded())
+            guard s > 0 else { return nil }
+            return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+        }, keep: { shared.lengths[path] = $0 })
+        return nil
+    }
+
+    /// A document's detail as the redesign's tile says it: "12 pages · 2.1 MB" for a PDF (its size until its pages are
+    /// counted), else its size.
     static func detail(_ path: String, _ name: String, size: Int64) -> String {
         let bytes = ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
         guard (name as NSString).pathExtension.lowercased() == "pdf" else { return bytes }
-        let n = pageCounts[path] ?? PDFDocument(url: URL(fileURLWithPath: path))?.pageCount ?? 0
-        pageCounts[path] = n
+        once("pages:" + path, { PDFDocument(url: URL(fileURLWithPath: path))?.pageCount ?? 0 },
+             keep: { shared.pageCounts[path] = $0 })
+        let n = shared.pageCounts[path] ?? 0
         return n > 0 ? "\(n) \(n == 1 ? "page" : "pages") · \(bytes)" : bytes
     }
 
     static func of(_ path: String, _ name: String) -> Image? {
-        if isVideo(name) { return poster(path) }
-        guard kinds.contains((name as NSString).pathExtension.lowercased()) else { return nil }
-        if let i = made[path] { return i }
+        let video = isVideo(name)
+        guard video || kinds.contains((name as NSString).pathExtension.lowercased()) else { return nil }
+        if let i = shared.made[path] { return i }
+        once("picture:" + path, { video ? poster(path) : still(path) }, keep: { shared.made[path] = Image(decorative: $0.cg, scale: 3) })
+        return nil
+    }
+
+    private nonisolated static func still(_ path: String) -> Picture? {
         guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
               let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
                                                                     kCGImageSourceThumbnailMaxPixelSize: 108,
                                                                     kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary)
         else { return nil }
-        let i = Image(decorative: cg, scale: 3)
-        made[path] = i
-        return i
+        return Picture(cg: cg)
     }
 
     /// A video's first frame, as its poster.
-    private static func poster(_ path: String) -> Image? {
-        if let i = made[path] { return i }
+    private nonisolated static func poster(_ path: String) -> Picture? {
         let g = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: path)))
         g.appliesPreferredTrackTransform = true
         g.maximumSize = CGSize(width: 312, height: 192)
         guard let cg = try? g.copyCGImage(at: .zero, actualTime: nil) else { return nil }
-        let i = Image(decorative: cg, scale: 3)
-        made[path] = i
-        return i
+        return Picture(cg: cg)
     }
 }
-
 
 /// FERB's alerts as the one toast (kb APP-1105, APP-1109; the redesign's phone.toast and phonechat.toasts; FERB.app
 /// ChatBody.swift AlertToastView; Android ui/Main.kt AlertToast): the newest one rises in with the amber lamp and its

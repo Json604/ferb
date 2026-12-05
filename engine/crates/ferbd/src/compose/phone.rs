@@ -138,6 +138,7 @@ impl Questions for GatewayQuestions {
                 from_task: false,
                 corrects: false,
                 exact: exact.into(),
+                shows_pictures: false,
                 event: OwnEvent::Publish,
             })
             .id

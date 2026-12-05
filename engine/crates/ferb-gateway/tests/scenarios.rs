@@ -3378,6 +3378,50 @@ fn a_payment_question_carries_its_facts_and_the_page_s_picture_while_it_is_open(
     }
 }
 
+/// GATE-644: a picture the task showed for its next question never sits beside FERB's own payment Yes, there or as
+/// the page's picture when FERB's own capture is read; it waits for the task's own question.
+// decision: GATE-644
+#[test]
+fn a_payment_question_shows_only_the_page_ferb_captured_never_what_the_task_showed() {
+    const SHOWN: &str = "SHOWN-BY-THE-TASK-55";
+    let mut sc = recorded("pay_press_changed_total_asks_again");
+    sc["tools"].as_array_mut().unwrap().push(
+        json!({"name": "probe.show", "kind": "read", "results": [
+        {"content": {"shown": true},
+         "shows": [{"bytes": SHOWN, "with": "question", "from": "window", "app": "Notes"}]}]}),
+    );
+    let rt = rt();
+    let root = root();
+    let mut r = build(&sc, &root);
+    setup(&mut r, &sc);
+    rt.block_on(r.call(
+        &json!({"do": "call", "tool": "probe.show", "grant": "task-1", "arguments": {}, "answers": []}),
+    ));
+    let got = rt.block_on(r.call(
+        &json!({"do": "call", "tool": "probe.tab", "grant": "task-1",
+        "arguments": {"tab": "t1", "effect": "pay", "destination": {"amount": 70, "currency": "₹"}},
+        "answers": [{"deny": true, "look": true, "take": true}]}),
+    ));
+    let q = r.asked_full.lock().unwrap()[0].clone();
+    assert_eq!(q["capability"], "ferb.confirm", "{q}");
+    let id = q["approval_id"].as_str().unwrap();
+    assert_eq!(
+        q["pictures"],
+        json!([{"id": format!("pic-{id}"), "from": "page"}]),
+        "{q}"
+    );
+    assert!(!got.to_string().contains(SHOWN), "{got}");
+    // the task's own next question still carries what it showed
+    let asked = rt.block_on(r.call(
+        &json!({"do": "call", "tool": "owner.ask", "grant": "task-1",
+        "arguments": {"question": "Is this the right one?", "options": ["Yes", "No"]},
+        "answers": [{"pick": 1, "look": true}]}),
+    ));
+    let pictures = r.asked_full.lock().unwrap()[1]["pictures"].clone();
+    assert_eq!(pictures.as_array().map(Vec::len), Some(1), "{pictures}");
+    assert!(asked["taken"].to_string().contains(SHOWN), "{asked}");
+}
+
 /// ORCH-806, ORCH-807, ORCH-821: a picture a tool shows for the asker's next question is on that question (and no
 /// other step's), goes when it is answered, and never enters the tool's result; one shown for the reply is a card of
 /// that task tree's result and stays readable.

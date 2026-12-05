@@ -49,6 +49,36 @@ final class NotificationTests: XCTestCase {
         XCTAssertTrue(planner.question(q(nil), lockedNow: false, quietly: false).buttons.isEmpty, "unknown needs: no buttons")
     }
 
+    #if os(iOS)
+    // decision: PHN-854
+    @MainActor
+    func testTheLockScreenCardLetsOnlyAPlainNoGoWithoutTheUnlock() {
+        let yesNo = LiveActivityShown.state(running: nil, questions: [q(needs(unlock: false))], hideChecks: false,
+                                            busy: [], bio: "Face ID")
+        XCTAssertEqual(yesNo?.answers, ["Yes", "No"])
+        XCTAssertEqual([yesNo?.goesAtOnce(0), yesNo?.goesAtOnce(1)], [false, true], "only the No goes at once")
+        let twoChoices = LiveActivityShown.state(running: nil, questions: [q(needs(unlock: false),
+                                                 options: ["Thursday", "Friday"])],
+                                                 hideChecks: false, busy: [], bio: "Face ID")
+        XCTAssertEqual(twoChoices?.answers.count, 2)
+        XCTAssertEqual([twoChoices?.goesAtOnce(0), twoChoices?.goesAtOnce(1)], [false, false],
+                       "neither is a plain No: both ask for the unlock")
+        XCTAssertFalse(LiveActivityShown.State(look: .asks, name: "x", answers: ["A", "B"]).goesAtOnce(1),
+                       "a card from an older build: nothing goes at once")
+    }
+
+    // decision: PHN-422
+    @MainActor
+    func testWithPreviewsHiddenTheLockScreenCardSaysOnlyThatFerbAsks() {
+        let hidden = LiveActivityShown.state(running: nil, questions: [q(needs(unlock: false))], hideChecks: false,
+                                             busy: [], bio: "Face ID", previews: false)
+        XCTAssertEqual(hidden?.look, .inApp)
+        XCTAssertEqual(hidden?.name, "FERB has a question")
+        XCTAssertNil(hidden?.question, "no question's words")
+        XCTAssertEqual(hidden?.answers, [], "no answers on the lock screen")
+    }
+    #endif
+
     // decision: PHN-422, PHN-504, PHN-126, PHN-110, PHN-573
     func testWordsLeaveThePrivateTheHeldAndFerbsChecksOnALockedPhone() {
         let secret = planner.question(q(needs(unlock: true, hidden: true), hidden: true), lockedNow: false, quietly: false)

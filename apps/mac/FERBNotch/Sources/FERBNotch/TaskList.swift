@@ -481,6 +481,8 @@ struct TaskListView: View {
                 .trimmingCharacters(in: .whitespaces)
             return why.map { $0.isEmpty ? "Couldn’t finish" : "Couldn’t finish: " + $0 } ?? "Couldn’t finish"
         case "stopped": return "Stopped by you"
+        // a request stopped (by him, by FERB's stop) or ended on his No: the engine stores each as cancelled
+        case "cancelled": return "Stopped"
         case "interrupted": return "Not finished"
         case "paused": return pausedWhy.map { "Paused: " + $0 } ?? "Paused"
         case "standing": return "Kept going"

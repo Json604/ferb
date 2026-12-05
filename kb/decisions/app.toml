@@ -5470,7 +5470,8 @@ evidence = "ferb-core given.rs tests (3); ferb-sanitize untrusted.rs paste_tests
 title = "given.link: the daemon reads a pasted address's page for its own title, description and picture"
 by = "agent"
 date = 2026-12-04
-status = "active"
+status = "superseded"
+superseded_by = "GATE-646"
 rule = "For APP-1192. given.link {url} (FERB.app's own; private for a phone) answers {url, site, read: true, title, summary, picture} from the page's own head, or {read: false, why}. The daemon fetches as sites.icon does (https, internet addresses only, no cookies or login, 512 KB, 8 s); never a model. An address shaped like a token is never fetched, so a one-time link is not used up. sites.icon also answers for a site he gave. On the shared relay the phone link answers with picture null (ORCH-807; ferb-link PICTURE_FIELDS)."
 why = "The lab draws a pasted link as its page before sending. The app must not fetch (rule 6's proxy and the private-address rules live in the daemon), and a preview must not spend a reset or share link."
 rejected = ["A model-written summary: no model call the owner didn't ask for (MEM-466).", "A list of query names (token, key, sig) to spot one-time links: a keyword list; the shape of the value is a structural fact.", "Fetching through the owner's browser: it would send his cookies."]
@@ -5557,3 +5558,14 @@ status = "active"
 rule = "For APP-1192; none is superseded whole. APP-736: as HAND-424 in APP-1205. APP-746: the window's place stands; the rise is the content's. APP-1162: the Insomnia card has no helper fix; its warning sheet keeps it. APP-1165, APP-1171: no fix button on the update-failed and not-FERB toasts, under the window's sidebar foot, or beside notes on the phones' Mac tab and Files. APP-1168: a repeating schedule has no Cancel beside its switch. PHN-621: press 0.97, 85%, 0.16 s. PHN-855: Today's question draws no task name line."
 why = "APP-1192 says an older decision is superseded where its change lands, but these changed only in part; marking a whole record superseded would leave the rest without a decision. Named in the agents' ledgers of 2026-12-04/05; the owner has not looked at them one by one."
 untestable = "A list of which parts of other records still hold; each part's behaviour is tested under APP-1192 where it was built."
+
+[APP-1207]
+title = "No size limit on what he gives FERB: the composer never marks a file too big"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "why limit???"
+words_source = "Owner 2026-12-05, to: Too big for FERB on attached files needs a size limit (the old 50 MB cap question). What limit, or no limit?"
+rule = "A file he attaches goes whatever its size. FERB.app's files.check call (which no engine had) is removed; a file waiting in the composer is never marked too big or left out of the send."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/NotchModel+Given.swift", "apps/mac/FERBNotch/Sources/FERBNotch/NotchModel.swift"]
+untestable = "The absence of a check."

@@ -180,34 +180,6 @@ final class GivenShotsTests: XCTestCase {
         try open(paste, "re.given.sent--a-long-paste")
     }
 
-    // MARK: re.given.many
-
-    func testThingsThatCantGo() throws {
-        let f = try files()
-        let big = model("many-too-big")
-        answered(big)
-        big.session.attach([f.photo, f.clip, f.pdf, f.folder])
-        big.fileProblems[f.clip] = "Too big for FERB to read · 3.2 GB"
-        big.session.draft = "Here’s everything for Thursday."
-        try open(big, "re.given.many--too-big")
-
-        let sketch = model("many-sketch")
-        answered(sketch)
-        sketch.session.attach([f.photo, f.sketch, f.pdf, f.folder])
-        sketch.fileProblems[f.sketch] = "FERB can’t open Sketch files"
-        sketch.session.draft = "Here’s everything for Thursday."
-        try open(sketch, "re.given.many--can’t-be-opened")
-
-        let without = model("many-without")
-        without.session.attach([f.photo, f.clip, f.pdf, f.sketch])
-        without.fileProblems[f.clip] = "Too big for FERB to read · 3.2 GB"
-        without.fileProblems[f.sketch] = "FERB can’t open Sketch files"
-        without.session.draft = "Here’s everything for Thursday."
-        without.startWork()
-        without.sendingTurns = []
-        try open(without, "re.given.many--sent-without-them")
-    }
-
     // MARK: re.given.open
 
     func testLookingBeforeSending() throws {

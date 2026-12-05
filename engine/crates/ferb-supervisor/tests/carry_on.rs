@@ -69,6 +69,60 @@ fn a_stopped_request_is_carried_on_by_a_button_without_a_planner_call() {
     assert_ne!(status, "cancelled");
 }
 
+/// A phone's outbox sends its carry-on again when the first acceptance didn't reach it: the retry gets that same
+/// acceptance, never "still running", and starts nothing more.
+// decision: ENG-14
+// decision: ORCH-815
+#[test]
+fn a_retried_carry_on_gets_its_first_acceptance_and_starts_nothing_more() {
+    let name = "stop_by_task_stop";
+    let (_, done) = support_control::scenario("one_step_task");
+    let more: Vec<Value> = done["model_calls"].as_array().unwrap()[1..].to_vec();
+    let mut w = support_control::world_with(name, |calls| calls.extend(more));
+    let first = w.daemon.supervise.lock().unwrap()[0].clone();
+    w.daemon.supervise.lock().unwrap().push(first);
+    let carry = send(
+        json!({"session_id": "s1", "text": "Carry on", "carry_on": TASK,
+                            "client_id": "phone-1", "submission_id": "sub-7"}),
+    );
+    let report = support_control::run_with(&mut w, name, |steps| {
+        steps.push(json!({"do": "stream", "conn": "again", "lines": [{"send": carry.clone()}]}));
+        steps.push(json!({"do": "stream_end", "conn": "again", "lines": []}));
+        steps.push(json!({"do": "stream", "conn": "retry", "lines": [{"send": carry.clone()}]}));
+        steps.push(json!({"do": "stream_end", "conn": "retry", "lines": []}));
+    });
+    let lines = |conn: &str| {
+        report
+            .streams
+            .iter()
+            .find(|(c, _)| c == conn)
+            .map(|(_, l)| l.join("\n"))
+            .unwrap_or_else(|| panic!("no stream {conn}"))
+    };
+    let request = |text: &str| {
+        text.lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .find_map(|v| {
+                let ack = &v["params"];
+                (ack["type"] == "ack").then(|| ack["request_id"].as_str().unwrap().to_string())
+            })
+    };
+    let retry = lines("retry");
+    assert!(!retry.contains("still running"), "{retry}");
+    assert_eq!(request(&retry), request(&lines("again")), "{retry}");
+    assert!(request(&retry).is_some(), "{retry}");
+    let db = w.db.lock().unwrap();
+    let carried: i64 = db
+        .conn()
+        .query_row(
+            "SELECT COUNT(*) FROM journal WHERE kind = 'chat.carry_on'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(carried, 1, "carried on once");
+}
+
 // decision: ORCH-815
 #[test]
 fn the_page_offers_it_for_a_stopped_request_and_ferb_refuses_what_it_cannot_carry_on() {

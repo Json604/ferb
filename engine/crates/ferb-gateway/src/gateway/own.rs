@@ -41,6 +41,10 @@ pub struct OwnQuestion {
     pub corrects: bool,
     /// GATE-566: the exact words the card shows under its summary, when code wrote them.
     pub exact: String,
+    /// ORCH-821, GATE-644: a task's or the front door's own question (the supervisor's asks) takes what its asker
+    /// showed with `owner.show_image {with: "question"}`; FERB's code questions (a deletion, a pairing, a memory's
+    /// Forget) never do.
+    pub shows_pictures: bool,
     /// What is published: [`OwnEvent::Publish`] (the default) publishes `approval.requested` as FERB's own questions
     /// always have; [`OwnEvent::Extend`] adds fields to it; [`OwnEvent::Quiet`] publishes nothing (the caller
     /// publishes its own, as the supervisor does with `question_kind` and the offer).
@@ -90,8 +94,13 @@ impl Gateway {
             ap.corrects = q.corrects;
             ap.exact = q.exact.clone();
             let id = ap.id.clone();
-            // ORCH-821: what its task (or the front door, for this request) showed for its next question
-            let pictures = i.shown.onto_question(&q.task_id, &q.request_id, &id);
+            // ORCH-821: what its task (or the front door, for this request) showed for its next question, only on that
+            // asker's own question (GATE-644)
+            let pictures = if q.shows_pictures {
+                i.shown.onto_question(&q.task_id, &q.request_id, &id)
+            } else {
+                Vec::new()
+            };
             let ap = i.approvals.get_mut(&id).expect("just asked");
             ap.pictures = pictures;
             ap.clone()

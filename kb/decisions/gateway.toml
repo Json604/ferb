@@ -1739,3 +1739,35 @@ why = "The redesign shows that FERB is using the screen in the question's place;
 rejected = ["A state that lasts from the Yes to the task's end: FERB does not hold the screen between calls, so the band would say what is not true.", "The lab's line that moving the pointer takes the screen back: true only of the until-back answer (GATE-615); the event carries no such promise.", "A field on chat.status: a use is one call long."]
 paths = ["engine/crates/ferb-gateway/src/gateway.rs", "engine/crates/ferb-core/src/bus.rs", "engine/crates/ferb-orchestrator/src/waits.rs"]
 evidence = "ferb-gateway scenarios.rs a_call_on_the_screen_in_front_says_so_while_it_runs_and_when_it_lets_go (the recorded foreground scenario); ferb-core tests/bus.rs. Not verified: FERB.app drawing it; a real foreground input; nothing live."
+
+[GATE-644]
+title = "FERB's own payment, send and delete questions show only the picture FERB's code captured"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "ok,ok and keep"
+words_source = "Owner 2026-12-05 answering three questions in one line; this is the second ok, to: The payment picture: FERB's own questions show only FERB's own capture, OK?"
+rule = "Refines ORCH-821. A picture a task or the front door showed with owner.show_image {with: question} goes only on that asker's own next question (owner.ask, a plan's ask, a check-in, the front door's question). FERB's own questions (the gateway's money, send and link confirmations, a deletion, a pairing, a memory's Forget) never take it, so questions.picture answers only with the surface FERB's code captured, or nothing."
+paths = ["engine/crates/ferb-gateway/src/gateway.rs", "engine/crates/ferb-gateway/src/gateway/own.rs", "engine/crates/ferb-supervisor/src/flow/daemon_seams.rs", "engine/crates/ferbd/src/compose/device.rs", "engine/crates/ferbd/src/compose/phone.rs"]
+
+[GATE-645]
+title = "A pasted link shows only its site's name and icon until he sends"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "ok,ok and keep"
+words_source = "Owner 2026-12-05, three answers in one line; the first ok, to: The pasted link: show only the site's name and icon until you send, OK?"
+rule = "Supersedes APP-1198's reading of the page before he sends. In the box a pasted address is its site's icon and name, the address under them; no page title, summary or picture. How it stays after sending: GATE-646."
+paths = ["engine/crates/ferbd/src/areas_c/links.rs", "apps/mac/FERBNotch/Sources/FERBNotch/GivenThings.swift", "apps/mac/FERBNotch/Sources/NotchCore/GivenItems.swift", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Tabs.swift", "apps/android/app/src/main/kotlin/com/ferb/app/ui/Main.kt"]
+
+[GATE-646]
+title = "Code never opens an address he pasted: given.link names its site and fetches nothing"
+by = "agent"
+date = 2026-12-05
+status = "active"
+supersedes = ["APP-1198", "PHN-883"]
+rule = "For GATE-645, after sending too. given.link {url} answers {url, site, read: false, why}: not_opened for an ordinary https address on the internet, else not_an_address, not_https or private_address; the site becomes one sites.icon answers for (the site's own icon, never the address). A worker opens the address only when the task needs it, through FERB's tools and their checks."
+why = "Opening it after sending uses it up just the same when he asked FERB to forward it (an invite, a sign-in link), and a GET can act (confirm, unsubscribe, approve). A token-shaped test of the address can't tell such links apart."
+rejected = ["Reading the page when he sends: the forwarded invite is used up before it arrives.", "Opening it in his browser: his sign-ins would act as him.", "Reading only addresses without a token-shaped part: one-time and acting links come in every shape."]
+paths = ["engine/crates/ferbd/src/areas_c/links.rs"]
+evidence = "ferbd links.rs a_pasted_address_is_never_opened_only_its_site_is_named. Not verified: the three apps' boxes drawn; nothing live."

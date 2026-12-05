@@ -813,6 +813,7 @@ fn ask_owner(p: &Parts) -> AskFn {
                 from_task: false,
                 corrects: false,
                 exact: String::new(),
+                shows_pictures: false,
                 event: ferb_gateway::gateway::OwnEvent::Publish,
             });
             let close = CloseOnDrop(Some((gw.clone(), ap.id.clone())));

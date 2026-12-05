@@ -478,3 +478,41 @@ fn task_records_through_the_binary() {
         "- milk\n"
     );
 }
+
+// A pasted address is never opened by code: given.link names its site and why it was not read, no title or picture.
+// decision: GATE-645
+// decision: GATE-646
+#[test]
+fn a_pasted_address_is_never_opened_only_its_site_is_named() {
+    for (url, site, why) in [
+        (
+            "https://news.example/2026/12/04/autumn-menus",
+            json!("news.example"),
+            "not_opened",
+        ),
+        (
+            "https://app.example/reset?token=Zk3vQ9xT7mB2nL5pR8sW",
+            json!("app.example"),
+            "not_opened",
+        ),
+        (
+            "http://lanternkitchen.example/menus",
+            json!("lanternkitchen.example"),
+            "not_https",
+        ),
+        ("https://192.168.1.10/admin", Value::Null, "private_address"),
+        ("https://localhost/x", Value::Null, "private_address"),
+        ("not an address", Value::Null, "not_an_address"),
+    ] {
+        let out = ferbd::areas_c::links::answer(url);
+        assert_eq!(
+            (&out["read"], &out["site"], &out["why"]),
+            (&json!(false), &site, &json!(why)),
+            "{url}"
+        );
+        assert!(
+            out.get("title").is_none() && out.get("picture").is_none(),
+            "{url}"
+        );
+    }
+}

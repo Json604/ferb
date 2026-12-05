@@ -914,7 +914,7 @@ fn the_mac_s_rows_carry_their_thing_and_sites_and_a_site_s_icon_is_a_picture() {
 
 /// A picture FERB showed comes by its id while the Mac holds it, never over the shared relay; a pasted address's page
 /// says its own title and summary (and has its picture off the shared relay), or why it wasn't read.
-// decision: PHN-881, PHN-883
+// decision: PHN-881
 #[test]
 fn a_shown_picture_and_a_pasted_page_come_from_the_mac() {
     let mac = FakeMac::new("C1");

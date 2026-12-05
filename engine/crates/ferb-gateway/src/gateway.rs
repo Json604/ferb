@@ -5421,12 +5421,8 @@ impl Gateway {
             } else if pays {
                 ap.picture = NOT_CAPTURED.into();
             }
-            // ORCH-821: what this task showed for its next question
-            let more =
-                lock(&self.inner)
-                    .shown
-                    .onto_question(&grant.task_id, &rec.request_id, &ap.id);
-            ap.pictures.extend(more);
+            // decision: GATE-644 — FERB's own money, send and link question shows only the surface code captured: what
+            // the task showed waits for the task's own next question, never sits beside this Yes
             let mut event = obj(json!({
                 "approval_id": ap.id, "capability": CONFIRM_ASK, "kind": "owner_question", "reason": text,
                 "options": options, "task_id": grant.task_id, "summary": ap.summary, "why": ap.why

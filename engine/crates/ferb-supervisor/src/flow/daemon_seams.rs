@@ -194,6 +194,7 @@ impl super::owner_wait::Questions for GatewayTaskQuestions {
                 from_task: ask.from_task,
                 corrects: ask.corrects,
                 exact: ask.exact.clone(),
+                shows_pictures: true,
                 event: ferb_gateway::gateway::OwnEvent::Quiet,
             })
             .id

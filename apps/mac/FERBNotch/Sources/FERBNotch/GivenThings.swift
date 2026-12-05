@@ -314,7 +314,6 @@ struct GivenFileTile: View {
     private var read: GivenFileFacts.Facts? { facts.facts(url) }
     private var gone: Bool { card.unavailable || read?.missing == true }
     /// Why it can't go (FERB's `files.check`), said on itself (re.given.many).
-    private var problem: String? { onRemove == nil ? nil : model.fileProblems[url] }
     private var fill: Color { onBlue ? .white.opacity(0.16) : Tone.fill2 }
     private var dim: Color { onBlue ? .white.opacity(0.75) : Tone.textFaint }
     private var ink: Color { onBlue ? .white : Tone.text }
@@ -349,13 +348,13 @@ struct GivenFileTile: View {
     }
 
     @ViewBuilder private var face: some View {
-        if gone || problem != nil {
+        if gone {
             // a thing that can't be shown or can't go: its picture stepped back, its name, and why in one line
             HStack(spacing: Space.s) {
                 thumb.opacity(0.5)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(url.lastPathComponent).ink(.label, color: onBlue ? dim : Tone.textDim).lineLimit(1).truncationMode(.middle)
-                    Text(problem ?? FileCardState.unavailableLine).ink(.caption, color: Lamp.redSoft).lineLimit(1)
+                    Text(FileCardState.unavailableLine).ink(.caption, color: Lamp.redSoft).lineLimit(1)
                 }
             }
             .padding(.horizontal, Space.s).padding(.trailing, Space.xs)
@@ -880,7 +879,7 @@ private struct ThingCellTile: View {
 
 /// A link's face, 200 wide (the lab's `MoreFace.link`): while FERB reads the page a grey square where the icon will be
 /// and a grey bar where the name will be, the site under them; then the site's icon and the page's name fade in; a
-/// page that couldn't be read keeps the site's name, a plain letter, and "Couldn’t read the page" under it.
+/// link FERB didn't open (GATE-645: every pasted link now) shows the site's own icon and name, the address under it.
 struct LinkFace: View {
     let url: String
     var onBlue = false
@@ -889,7 +888,6 @@ struct LinkFace: View {
     private var page: GivenLinkPages.Page { pages.page(url) }
     private var ink: Color { onBlue ? .white : Tone.text }
     private var dim: Color { onBlue ? .white.opacity(0.75) : Tone.textFaint }
-    private var well: Color { onBlue ? .white.opacity(0.18) : Tone.fill2 }
 
     var body: some View {
         let phase = page.phase
@@ -898,10 +896,7 @@ struct LinkFace: View {
                 switch phase {
                 case .reading: Skeleton(width: 28, height: 28, radius: 7).transition(.swap)
                 case .read: Favicon(page.site, size: 28).transition(.swap)
-                case .unread:
-                    Radius.shape(7).fill(well).frame(width: 28, height: 28)
-                        .overlay { Text(String(page.site.prefix(1)).uppercased()).ink(.label, weight: .semibold, color: dim) }
-                        .transition(.swap)
+                case .unread: Favicon(page.site, size: 28).transition(.swap)
                 }
             }
             .frame(width: 28, height: 28)
@@ -915,8 +910,8 @@ struct LinkFace: View {
                 }
                 .frame(height: 15, alignment: .leading)
                 ZStack(alignment: .leading) {
-                    Text(phase == .unread ? "Couldn’t read the page" : page.site).ink(.caption, color: dim).lineLimit(1)
-                        .id(phase == .unread).transition(.swap)
+                    Text(phase == .unread ? GivenLink.shortAddress(url) : page.site).ink(.caption, color: dim).lineLimit(1)
+                        .truncationMode(.middle).id(phase == .unread).transition(.swap)
                 }
             }
         }
@@ -1041,21 +1036,25 @@ struct LinkLookView: View {
         VStack(alignment: .leading, spacing: Space.s) {
             LookHead(title: page.title ?? page.site, detail: page.site) { model.closeShownPaste() }
             VStack(alignment: .leading, spacing: 0) {
-                Group {
-                    if let picture = page.picture {
-                        Image(nsImage: picture).resizable().aspectRatio(contentMode: .fill)
-                    } else {
-                        Rectangle().fill(Tone.fill2)
+                if page.phase != .unread {
+                    Group {
+                        if let picture = page.picture {
+                            Image(nsImage: picture).resizable().aspectRatio(contentMode: .fill)
+                        } else {
+                            Rectangle().fill(Tone.fill2)
+                        }
                     }
+                    .frame(height: 132).frame(maxWidth: .infinity).clipped()
                 }
-                .frame(height: 132).frame(maxWidth: .infinity).clipped()
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Favicon(page.site, size: 14)
                         Text(page.title ?? page.site).ink(.strong).lineLimit(1)
                     }
-                    Text(page.summary ?? (page.phase == .unread ? "Couldn’t read the page" : " ")).ink(.note, .dim)
-                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    // a link FERB didn't open (GATE-645): the whole address, to read and copy
+                    Text(page.summary ?? (page.phase == .unread ? paste.text : " ")).ink(.note, .dim)
+                        .lineLimit(page.phase == .unread ? 3 : 2).fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
                 .padding(Space.m)
                 .frame(maxWidth: .infinity, alignment: .leading)

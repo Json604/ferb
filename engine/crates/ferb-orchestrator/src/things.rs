@@ -171,6 +171,10 @@ pub fn cards(
                         && c.get("path").and_then(Value::as_str) == Some(path)
                 });
                 if let Some(Value::Object(file)) = file.filter(|_| !path.is_empty()) {
+                    // decision: ORCH-822 — the file is FERB's fact; the words on it are the worker's, and say so
+                    if !title.is_empty() || !detail.is_empty() {
+                        file.insert("by".into(), json!("worker"));
+                    }
                     put(file, "title", title);
                     put(file, "detail", detail);
                 }

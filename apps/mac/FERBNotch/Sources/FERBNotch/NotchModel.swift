@@ -432,8 +432,6 @@ final class NotchModel: ObservableObject {
     var liftWait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     /// How a waiting message's look for FERB's return passes (tests end it at once).
     var reconnectWait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
-    /// Why a file in the composer can't go (FERB's `files.check`): it says so on itself and stays behind (re.given.many).
-    @Published var fileProblems: [URL: String] = [:]
     /// A drag FERB can take is under way somewhere on the Mac: the closed notch grows a place to drop it (re.given.drop).
     @Published var dropWell: DropWellState?
     /// Pictures pasted or dropped with no file behind them and promised files, received where the background service
@@ -1147,11 +1145,8 @@ final class NotchModel: ObservableObject {
         if handleLocalNotchCommand(session.draft) { return }
         if sendDraftToDock() { return }
         // The bubble shows the words without leaked paste markers until the ack brings the daemon's text (APP-713)
-        // A file that can't go is left out and stays in the composer after sending (re.given.many "Sent without them")
-        let leftOut = session.attachments.filter { fileProblems[$0] != nil }
         begin(request: PasteMarkers.removed(from: whole.text), outgoing: outgoing, sources: goingFiles,
               keepComposer: false, replyTo: takeComposerQuote(), given: givenWithMessage)
-        if !leftOut.isEmpty { session.attach(leftOut) }
     }
 
     /// A message of the owner's that isn't the composer's (the suggestion they picked in the tour's Try beat): sent
@@ -1335,7 +1330,6 @@ final class NotchModel: ObservableObject {
     func attach(_ urls: [URL]) {
         guard canCompose else { return }
         session.attach(urls)
-        checkFiles(urls)
         session.edit()
         showingSources = false
         showingHistory = false
@@ -1518,7 +1512,6 @@ final class NotchModel: ObservableObject {
             selectedDay = Calendar.current.startOfDay(for: Date())
         }
         session.attach(files)
-        checkFiles(files)                 // too big or a kind FERB can't open: said on the thing (re.given.many)
         session.edit()
         session.expand()
         ownerOpened()
@@ -1647,7 +1640,6 @@ final class NotchModel: ObservableObject {
 
     func removeAttachment(_ url: URL) {
         session.removeAttachment(url)
-        fileProblems[url] = nil
         if shownFile == url { shownFile = nil }
         receivedFiles.discard(url)              // a pasted picture never sent is deleted (APP-933)
         onPresentationChange?(true)

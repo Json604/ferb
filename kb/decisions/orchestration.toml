@@ -3683,3 +3683,14 @@ rule = "Fixes ORCH-811 and ORCH-816. A request's stop words are its recorded out
 why = "Both readers looked at stop_reason, which a stop leaves empty: every real stop by the owner read as FERB's with no reason, a global stop had no stopped member (it ends failed) and ping counted none. The tests had used invented outcomes; the recorded scenario showed it."
 paths = ["engine/crates/ferb-supervisor/src/flow/history.rs", "engine/crates/ferb-supervisor/src/flow/carry_on.rs", "engine/crates/ferb-supervisor/src/flow/chat_rpc.rs"]
 evidence = "ferb-supervisor tests/request_trail.rs a_stopped_request_s_row_says_who_stopped_it_and_a_request_with_no_plan_is_one_trail_row, a_day_s_rows_say_how_each_request_stands (a recorded stop); tests/carry_on.rs ping_s_stop_facts_are_when_the_stop_was_engaged_and_the_requests_it_ended."
+
+[ORCH-830]
+title = "owner.show_image stays among the front door's tools, about 525 cached tokens per front-door call"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "ok,ok and keep"
+words_source = "Owner 2026-12-05 answering three questions in one line; keep answers: The worker's picture tool on the front door adds about 525 tokens to every message (cached): keep it, or workers only?"
+rule = "ORCH-821's owner.show_image stays in FRONT_DIRECT, so the front door can show a picture in a quick reply or on its question; its catalog entry (about 2.1 KB, 525 tokens, in the cached part) rides every front-door call."
+paths = ["engine/crates/ferb-orchestrator/src/lookups.rs"]
+untestable = "A cost the owner accepted; the tool itself is tested under ORCH-821."

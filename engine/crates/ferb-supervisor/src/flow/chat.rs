@@ -239,8 +239,21 @@ impl Inner {
         }
         // decision: ORCH-699 — a fresh message is the temporary chat's: its conversation and a request id that carries
         // the mark (ferb-core temporary), so every route reads the switch from the id
+        // decision: ENG-14 — a client's retry of a submission already accepted (same key, same words) gets that same
+        // acceptance below, never a refusal because its carry-on is now running, and starts nothing
+        let repeat = match (&params.client_id, &params.submission_id) {
+            (Some(c), Some(sub)) if params.carry_on.is_some() => {
+                let sha = ferb_store::chat_entries::text_sha256(&self.redact_text(&params.text));
+                let db = self.db();
+                matches!(
+                    ferb_store::chat_entries::check_submission(db.conn(), c, sub, &sha),
+                    Ok(ferb_store::chat_entries::Accept::Repeat(_))
+                )
+            }
+            _ => false,
+        };
         // decision: ORCH-815 — a carry-on is refused before anything is written when FERB can't carry that request on
-        if let Some(task_id) = &params.carry_on {
+        if let Some(task_id) = params.carry_on.as_ref().filter(|_| !repeat) {
             if params.fresh {
                 return Err(Refused(super::carry_on::CARRY_ON_TEMPORARY.into()));
             }
@@ -253,7 +266,7 @@ impl Inner {
         } else {
             (session, self.new_id())
         };
-        if let Some(task_id) = &params.carry_on {
+        if let Some(task_id) = params.carry_on.as_ref().filter(|_| !repeat) {
             self.live()
                 .carry_on
                 .insert(request_id.clone(), task_id.clone());

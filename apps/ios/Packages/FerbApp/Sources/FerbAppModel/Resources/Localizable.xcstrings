@@ -1751,17 +1751,6 @@
         }
       }
     },
-    "given_link_unread": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn’t read the page"
-          }
-        }
-      }
-    },
     "given_pages": {
       "extractionState": "manual",
       "localizations": {

@@ -976,7 +976,7 @@ private fun SentMessage(vm: FerbViewModel, row: ChatRow.Owner, bubble: Modifier)
 
 /**
  * A pasted address as its tile shows it, in the box and in his message: reading while the Mac is asked; the page's
- * title over its site once read; the site over "Couldn’t read the page" when it couldn't be; the address without its
+ * title over its site once read; the site over its address when the Mac didn't open it (GATE-645: every pasted link); the address without its
  * scheme over the site when the Mac couldn't be asked (locked, offline).
  */
 @Composable
@@ -986,10 +986,14 @@ internal fun linkThing(url: String, site: String?, tile: FerbViewModel.LinkTile?
     return when {
         tile == null -> com.ferb.design.components.SentThing("", host, link = host, reading = true)
         page == null -> com.ferb.design.components.SentThing(url.substringAfter("://"), host, link = host)
-        !page.read -> com.ferb.design.components.SentThing(page.site ?: host, stringResource(R.string.given_link_unread), link = page.site ?: host)
+        !page.read -> com.ferb.design.components.SentThing(page.site ?: host, shortAddress(url), link = page.site ?: host)
         else -> com.ferb.design.components.SentThing(page.title ?: page.site ?: host, page.site ?: host, link = page.site ?: host)
     }
 }
+
+/** An address as a link's tile writes it under its site: without its scheme, "www." and a lone trailing slash. */
+internal fun shortAddress(url: String): String =
+    url.trim().substringAfter("://").removePrefix("www.").removeSuffix("/")
 
 /** A thing's second line from what the Mac sent with the message (e3 §10d): its size, "Folder", or that it is gone. */
 internal fun givenDetail(context: android.content.Context, g: com.ferb.mobile.GivenItem): String = when {

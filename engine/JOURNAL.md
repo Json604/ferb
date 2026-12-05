@@ -21192,3 +21192,37 @@ asked; schedule, memory, files, made file signed; a bare kind prefix keeps the s
 
 **Unverified.** No phone app reads these yet; not against a real Mac. `engine/gate.sh portable` (iOS and Android
 targets) was not run for ferb-mobile's new dependency; ferb-link, which already depends on ferb-rpc, is checked by it.
+
+## 2026-12-05 · 392 · The lab-gap build's audit, first fixes: FERB's own questions, pasted links, the phone's lock screen, a retried Carry on (GATE-644..646, ORCH-830, APP-1207)
+
+**Why.** The owner stopped the lab-gap build (T-1373) and asked for a full audit of its 234 commits before anything
+else. The audit's safety findings and plain bugs are fixed here; the screens he named go to a lab first (APP-1191).
+
+- **FERB's own questions (GATE-644, owner).** A picture a task showed with `owner.show_image {with: question}` went
+  onto the next question of that task, the gateway's payment, send and link confirmations included, and
+  `questions.picture` fell back to it when no page was captured: the money question could show the task's picture
+  beside the Yes. Now only the asker's own questions take it (`OwnQuestion.shows_pictures`, set by the supervisor's
+  task questions; FERB's code questions never), and the confirm path attaches nothing.
+- **Pasted links (GATE-645 owner, GATE-646 agent; APP-1198 and PHN-883 superseded).** `given.link` fetched the
+  page of an address he pasted as soon as he pasted it. Opening an address can use up a one-time link (a sign-in, a
+  confirmation, an invite he asks FERB to forward) or act. It now never fetches: it answers the site and why the
+  page was not read (`not_opened`), before and after he sends. The Mac and both phones show the site's icon and
+  name with the shortened address. ferb-link's picture rule for a `given.link` answer stays (an older Mac's answer).
+- **The iPhone's lock-screen card (PHN-854's rule, PHN-422).** Its second button sent any answer without Face ID;
+  only a plain No does now (`goesAtOnce`). With Show Previews not Always, the card says only that FERB works or asks.
+- **A retried Carry on (ENG-14).** A phone's retry of an accepted carry-on (same client, submission, words) was
+  refused as still running; it gets its first acceptance and starts nothing.
+- **Smaller.** A worker's caption on a file card marks the card `by: worker` (ORCH-822); the Mac says "Stopped"
+  for a cancelled request, not "Status unavailable"; the iPhone reads video frames, lengths and PDF pages off the
+  main thread; FERB.app's `files.check` call (no engine had it) and its marks are gone: no file is too big
+  (APP-1207, owner). The front door keeps `owner.show_image` (ORCH-830, owner: about 525 cached tokens per call).
+- **Not changed.** Put it back on a reminder cancelled another way: the build's test shows it deliberate (the card
+  says Removed whoever removed it); a reviewer's finding, not a bug.
+
+**Tests.** ferb-gateway scenarios `a_payment_question_shows_only_the_page_ferb_captured_never_what_the_task_showed`;
+ferbd areas_c `a_pasted_address_is_never_opened_only_its_site_is_named`; ferb-supervisor carry_on
+`a_retried_carry_on_gets_its_first_acceptance_and_starts_nothing_more`, request_trail (the caption's mark); iPhone
+NotificationTests (the plain No, previews hidden); Android's six link shots re-recorded and looked at. Mac suite 1237
+tests, 0 failures; iPhone 363, 0 failures.
+
+**Unverified.** Nothing live. The phones' Show Previews read on a real iPhone; the Mac's link box drawn (no shot).

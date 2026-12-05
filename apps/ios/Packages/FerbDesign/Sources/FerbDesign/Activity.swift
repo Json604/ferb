@@ -46,13 +46,17 @@ public struct FerbActivityAttributes: ActivityAttributes {
         public var answers: [String]
         /// The words under the answers: what asks for the phone's unlock first (PHN-854).
         public var unlockNote: String?
+        /// PHN-854: which answers are a plain No, the only ones that go from the lock screen without the unlock; any
+        /// other answer opens it first. Missing (a card from an older build) counts as none.
+        public var goesAtOnce: [Bool]?
         /// Done: what was done ("Booked"); failed: why it couldn't.
         public var verb: String?
         public var sending: Bool
 
         public init(look: Look, taskId: String? = nil, name: String, step: Int? = nil, steps: Int? = nil, line: String? = nil,
                     sites: [String] = [], approvalId: String? = nil, question: String? = nil, why: String? = nil,
-                    answers: [String] = [], unlockNote: String? = nil, verb: String? = nil, sending: Bool = false) {
+                    answers: [String] = [], unlockNote: String? = nil, goesAtOnce: [Bool]? = nil, verb: String? = nil,
+                    sending: Bool = false) {
             self.look = look
             self.taskId = taskId
             self.name = name
@@ -65,6 +69,7 @@ public struct FerbActivityAttributes: ActivityAttributes {
             self.why = why
             self.answers = answers
             self.unlockNote = unlockNote
+            self.goesAtOnce = goesAtOnce
             self.verb = verb
             self.sending = sending
         }
@@ -74,6 +79,9 @@ public struct FerbActivityAttributes: ActivityAttributes {
             guard let step, let steps, steps > 0 else { return nil }
             return "\(min(step, steps)) of \(steps)"
         }
+
+        /// The answer at `index` goes without the phone's unlock: only a plain No (PHN-854).
+        public func goesAtOnce(_ index: Int) -> Bool { goesAtOnce.map { index < $0.count && $0[index] } ?? false }
     }
 }
 
@@ -209,9 +217,11 @@ public struct FerbLiveCard: View {
         if let id = state.approvalId, !state.answers.isEmpty {
             HStack(spacing: 8) {
                 ForEach(Array(state.answers.enumerated()), id: \.offset) { index, answer in
-                    if index == 0 {
+                    if !state.goesAtOnce(index) {
                         Button(intent: FerbActivityAnswer(approvalId: id, answer: answer)) {
-                            VerbPill(answer, look: .main, phase: state.sending ? .working("Saving it") : .idle, grows: true)
+                            VerbPill(answer, look: index == 0 ? .main : .quiet,
+                                     phase: index == 0 && state.sending ? .working("Saving it") : .idle, grows: index == 0)
+                                .opacity(index > 0 && state.sending ? 0.45 : 1)
                         }
                         .buttonStyle(.plain)
                     } else {
@@ -296,10 +306,14 @@ public struct FerbIslandExpanded: View {
                             VerbPill(state.answers[0], look: .main, phase: state.sending ? .working("Saving it") : .idle, grows: true)
                         }
                         .buttonStyle(.plain)
-                        Button(intent: FerbActivityDecline(approvalId: id, answer: state.answers[1])) {
-                            VerbPill(state.answers[1], look: .quiet).opacity(state.sending ? 0.45 : 1)
+                        let second = VerbPill(state.answers[1], look: .quiet).opacity(state.sending ? 0.45 : 1)
+                        if state.goesAtOnce(1) {
+                            Button(intent: FerbActivityDecline(approvalId: id, answer: state.answers[1])) { second }
+                                .buttonStyle(.plain)
+                        } else {
+                            Button(intent: FerbActivityAnswer(approvalId: id, answer: state.answers[1])) { second }
+                                .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                 } else {
                     HStack(spacing: 8) {

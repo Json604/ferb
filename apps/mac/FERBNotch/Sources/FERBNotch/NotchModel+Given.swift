@@ -82,41 +82,8 @@ extension NotchModel {
         onBackgroundChange?(true)
     }
 
-    /// The files that go with the message: not those FERB said it can't read.
-    var goingFiles: [URL] { session.attachments.filter { fileProblems[$0] == nil } }
-
-    /// Asks FERB, before anything is sent, whether it can read these files (`files.check`, e2's contract): a file too
-    /// big for it, or of a kind it can't open, says so on itself and is left out of the send. Without an answer (an
-    /// older FERB) every file goes, as before.
-    func checkFiles(_ urls: [URL]) {
-        let paths = urls.filter(\.isFileURL).map(\.path)
-        guard !paths.isEmpty else { return }
-        Task { @MainActor [weak self] in
-            guard let self, let reply = try? await self.rpc.call("files.check", params: ["paths": paths]),
-                  let files = reply["files"] as? [[String: Any]] else { return }
-            for file in files {
-                guard let path = file["path"] as? String, file["ok"] as? Bool == false else { continue }
-                let url = URL(fileURLWithPath: path)
-                guard self.session.attachments.contains(where: { $0.path == url.path }) else { continue }
-                let key = self.session.attachments.first { $0.path == url.path } ?? url
-                self.fileProblems[key] = Self.problem(file)
-            }
-        }
-    }
-
-    /// FERB's reason in the lab's words: “Too big for FERB to read · 3.2 GB”, “FERB can’t open Sketch files”.
-    static func problem(_ fact: [String: Any]) -> String? {
-        switch fact["why"] as? String {
-        case "too_big":
-            let size = (fact["size"] as? NSNumber).map { ByteCountFormatter.string(fromByteCount: $0.int64Value, countStyle: .file) }
-            return "Too big for FERB to read" + (size.map { " · \($0)" } ?? "")
-        case "cant_open":
-            let kind = (fact["kind"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "these"
-            return "FERB can’t open \(kind) files"
-        default:
-            return nil
-        }
-    }
+    /// The files that go with the message: every one he gave; no file is too big to give FERB (APP-1207).
+    var goingFiles: [URL] { session.attachments }
 
     /// The things that go with the message besides files, in the order he gave them: his links, long pastes and the
     /// words he gave as things (a place, a time, a number; drawn as their kind from their text, GivenKind).

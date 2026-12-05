@@ -440,10 +440,10 @@ async fn the_class_of_a_call_decides_what_the_mac_checks() {
     );
 }
 
-/// ORCH-807's other side: on the owner's own relay (a path that carries pictures) a pasted address's page arrives with
-/// its picture, so the shared relay's null is the rule and not a missing field.
+/// ORCH-807's other side: on the owner's own relay (a path that carries pictures) a given.link answer arrives with its
+/// picture, so the shared relay's null is the rule and not a missing field. Since GATE-646 FERB's own engine never reads
+/// a page; the rule stays for an answer that carries one.
 // decision: ORCH-807
-// decision: APP-1198
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pasted_page_s_picture_arrives_on_the_owner_s_own_relay() {
     let shared = Relay::start(None, None).await;

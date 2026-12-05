@@ -13,7 +13,13 @@ import Foundation
 public enum LiveActivityShown {
     public typealias State = FerbActivityAttributes.ContentState
 
-    public static func state(running: RunningUi?, questions: [Question], hideChecks: Bool, busy: Set<String>, bio: String) -> State? {
+    /// `previews`: the phone shows notification previews always (Settings, Notifications, Show Previews). Otherwise,
+    /// as Android's public version (PHN-422), the card says only that FERB works or asks: no task, line, site or words.
+    public static func state(running: RunningUi?, questions: [Question], hideChecks: Bool, busy: Set<String>, bio: String,
+                             previews: Bool = true) -> State? {
+        if let q = questions.first(where: { !$0.temporary }), !previews {
+            return State(look: .inApp, taskId: q.taskId, name: "FERB has a question", approvalId: q.approvalId)
+        }
         if let q = questions.first(where: { !$0.temporary }) {
             let words = NotificationPlanner.headline(q) ?? q.title ?? "FERB has a question"
             if q.hidden || q.held { return State(look: .inApp, taskId: q.taskId, name: words, approvalId: q.approvalId) }
@@ -27,11 +33,16 @@ public enum LiveActivityShown {
                     ? "\(first.label) asks for \(bio) first. \(second.label) goes at once." : nil
                 return State(look: .asks, taskId: q.taskId, name: words, approvalId: q.approvalId, question: words,
                              why: NotificationPlanner.detail(q), answers: [first.label, second.label], unlockNote: note,
+                             goesAtOnce: [first.input.plainNo, second.input.plainNo],
                              sending: busy.contains("answer:\(q.approvalId)"))
             }
             return State(look: .inApp, taskId: q.taskId, name: words, approvalId: q.approvalId, question: words)
         }
         guard let r = running, r.running, let t = r.tasks.first(where: { !$0.paused }) ?? r.tasks.first else { return nil }
+        if !previews {
+            return State(look: .running, taskId: t.taskId, name: "FERB is working", step: t.total.map { min((t.done ?? 0) + 1, $0) },
+                         steps: t.total)
+        }
         // the count says the step under way ("2 of 4"), and the sites reached so far (e3 §5, §6): none when not known
         return State(look: .running, taskId: t.taskId, name: t.title, step: t.total.map { min((t.done ?? 0) + 1, $0) }, steps: t.total,
                      line: t.line.isEmpty ? nil : t.line, sites: Array(t.sites.prefix(12)))

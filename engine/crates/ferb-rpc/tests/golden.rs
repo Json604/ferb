@@ -53,7 +53,7 @@ fn names(value: &Value) -> Vec<String> {
 // decision: APP-1182
 // decision: APP-1183
 // decision: ORCH-821
-// decision: APP-1198
+// decision: GATE-646
 #[test]
 fn the_method_table_is_python_s_plus_the_stage_2_additions() {
     use ferb_rpc::auth::{

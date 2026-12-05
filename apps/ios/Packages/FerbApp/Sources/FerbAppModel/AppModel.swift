@@ -3,6 +3,7 @@ import FerbDesign
 import FerbMobile
 import Foundation
 import Observation
+import UserNotifications
 
 /// What fills the screen: one at a time, nothing private before `main` (PHN-835). `signIn`: after the lock, before
 /// anything else, while no FERB account is signed in on this phone (kb PHN-827).
@@ -485,7 +486,17 @@ public final class AppModel {
     private func syncLiveActivity() {
         guard LiveActivityKeeper.enabled else { return }
         liveActivity.sync(LiveActivityShown.state(running: uiValue.running, questions: uiValue.questions,
-                                                  hideChecks: prefs.hideChecksOnLockScreen, busy: uiValue.busy, bio: L.bioWord()))
+                                                  hideChecks: prefs.hideChecksOnLockScreen, busy: uiValue.busy, bio: L.bioWord(),
+                                                  previews: lockPreviews))
+    }
+    /// The phone shows notification previews always (PHN-422): until read, it doesn't (the private card).
+    @ObservationIgnored private var lockPreviews = false
+    /// Reads the phone's Show Previews setting, as it may have changed while FERB was away; the card follows it.
+    public func readLockPreviews() async {
+        let shows = await UNUserNotificationCenter.current().notificationSettings().showPreviewsSetting == .always
+        guard shows != lockPreviews else { return }
+        lockPreviews = shows
+        syncLiveActivity()
     }
     /// The chat's rows as the library lays them out (ChatModel.rows), and each entry's calendar day (epoch days, the
     /// phone's zone: the day dividers, kb PHN-627): apart from [ui], so a streamed word changes only these.

@@ -34,6 +34,16 @@ public enum GivenLink {
         }
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
+
+    /// The address as the box writes it under the site (GATE-645: FERB never opens it to read a title): without
+    /// "https://" and "www.", and without a lone trailing slash.
+    public static func shortAddress(_ text: String) -> String {
+        var rest = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        for scheme in ["https://", "http://"] where rest.lowercased().hasPrefix(scheme) { rest = String(rest.dropFirst(scheme.count)) }
+        if rest.lowercased().hasPrefix("www.") { rest = String(rest.dropFirst(4)) }
+        if rest.hasSuffix("/") { rest.removeLast() }
+        return rest
+    }
 }
 
 extension ConversationTurn {
