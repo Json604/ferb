@@ -268,3 +268,60 @@ fn catalog_free(name: Option<&str>, recorded: &str) -> String {
         None => recorded.to_string(),
     }
 }
+
+/// decision: PRM-408 — every role whose instructions FERB assembles (the front door, the planner, the task architect,
+/// the worker, the checker, its re-check, the not-done router, the question router, the attention check) is told what
+/// the marks FERB's code writes in place of hidden text are ([redacted], [excluded]), so it can say plainly that FERB
+/// hid one, an earlier reply's included. The marks sit in the shared prefix, ahead of the role's own text and of every
+/// input that changes between calls (facts, live facts, the profile, the catalogs), so the sentence stays on the
+/// prompt cache (RUN-489). Checks the marks the redactor writes, not the wording.
+#[test]
+fn every_role_is_told_what_the_redaction_marks_are() {
+    use ferb_sanitize::{EXCLUDED, REDACTED};
+    const ROLES: [&str; 9] = [
+        "concierge.md",
+        "supervisor.md",
+        "architect.md",
+        "worker.md",
+        "verifier.md",
+        "recheck.md",
+        "not_done.md",
+        "question.md",
+        "attention.md",
+    ];
+    let plain = SystemInputs::default();
+    let rich = SystemInputs {
+        facts: "fact one".into(),
+        live_facts: "live fact".into(),
+        capabilities: "what is usable".into(),
+        identity_context: "the owner's card".into(),
+        standing_rules: Some("his standing rules".into()),
+        skills_line: "[]".into(),
+        abilities_line: "[]".into(),
+    };
+    let root = root();
+    let mut prefixes = Vec::new();
+    for name in ROLES {
+        for (inputs, live, roles) in [
+            (&plain, false, &[][..]),
+            (&rich, true, &["step", "converse"][..]),
+        ] {
+            let got = system(&root, Some(name), live, roles, inputs).unwrap();
+            let at = got
+                .find(EXCLUDED)
+                .unwrap_or_else(|| panic!("{name}: {EXCLUDED} is explained"));
+            assert!(
+                got[..at].contains(REDACTED),
+                "{name}: {REDACTED} is explained with {EXCLUDED}"
+            );
+            prefixes.push((name, got[..at].to_string()));
+        }
+    }
+    let first = &prefixes[0].1;
+    for (name, prefix) in &prefixes {
+        assert_eq!(
+            prefix, first,
+            "{name}: the marks are explained in the shared prefix, before anything per role or per call"
+        );
+    }
+}

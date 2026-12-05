@@ -21249,3 +21249,29 @@ ferb-supervisor suites pass.
 
 **Unverified.** No real model has filled `followed` yet; how often a worker names one is unmeasured. The apps still draw
 the list as before (the one-line "Because you said" is being built and goes to the owner's lab first).
+
+## 2026-12-05 · 394 · FERB's models know what the marks FERB's code writes are (PRM-408)
+
+**Why.** On 2026-12-04 FERB explained tokenization; its example after "next token:" was masked to [redacted] by the
+prose label rule (ferb-sanitize labels.rs), as stored and shown (ORCH-734). Asked about it, FERB called it "an
+accidental placeholder in my answer". The owner (2026-12-05): "its ok code redacted. its just that ferb shoild know
+that". The redaction is unchanged.
+
+- **The prompt.** interaction.md, the first part of every role's instructions (prompts.rs:97, PRM-315), gains "## Marks
+  FERB's code writes" after Trust: [redacted] is where FERB's code hid text that looked like a secret, [excluded] an
+  app or site the owner excluded; code writes them everywhere, FERB's own replies too; asked, FERB says so plainly.
+  375 characters (about 95 tokens) at the head of every system, so on the cache (RUN-489): the cached prefix resets
+  once for every role, then every call carries them cached. It reaches the front door, planner, architect, worker,
+  checker, re-check, not-done router, question router and attention check. The conversation fold (summary.md), the
+  decide measurements and the memory prompts don't take interaction.md and are unchanged. No per-entry flag: the
+  stored mark is itself the fact.
+- **Frozen fixtures.** prompt_changes.json names the change (PRM-408), so every recorded system is compared with it.
+- **Ceilings.** fixed_part's worker goes to 82,700 (78,794 now) and checker to 41,300 (39,346), each the size plus
+  about 5% (ORCH-721).
+
+**Tests.** ferb-supervisor prompts `every_role_is_told_what_the_redaction_marks_are`: the redactor's own marks in all
+nine roles' instructions, inside the byte-identical shared prefix; it fails without the section. The ferb-supervisor,
+ferb-context and ferb-worker suites pass; ferbd fixed_part, front_door_replay and chat_replay pass (chat_replay's
+stop_by_chat engine order failed once under load, as journal 233 records, and passed alone).
+
+**Unverified.** No real model was asked about a mark. The summary fold may still reword one.

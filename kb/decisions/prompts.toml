@@ -1181,3 +1181,13 @@ rule = "The lead asked: \"Result cards for bookings, events, calls, refunds and 
 why = "FERB's records don't hold a booking, a calendar event made in an app, a call's outcome, a refund or a list; only the worker can say them, and that changes what every worker call receives (a cost on every user)."
 paths = ["engine/crates/ferb-context/src/schemas.rs"]
 evidence = "ferb-context tests/parity.rs reports_carry_what_only_the_worker_can_say holds the member to the agreed size (1,620 bytes as sent)."
+
+[PRM-408]
+title = "Every role is told what [redacted] and [excluded] are: marks FERB's code writes, its own replies too"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "its ok code redacted. its just that ferb shoild know that, it was redacted casue it was shoiwng me an example of tokenization in autoregressive models"
+words_source = "Owner 2026-12-05, on FERB calling a [redacted] its code had put in its own tokenization answer (2026-12-04) \"an accidental placeholder in my answer\"."
+rule = "The redaction is unchanged. interaction.md, the shared first part of every role's instructions (PRM-315), says what the two marks are: [redacted] where FERB's code hid text that looked like a secret, [excluded] an app or site the owner excluded; code writes them everywhere, FERB's own replies too; asked, FERB says plainly that it hid it and why. Named in prompt_changes.json (ENG-17)."
+paths = ["engine/runtime/orchestrator/prompts/interaction.md"]

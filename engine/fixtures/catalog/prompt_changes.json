@@ -349,6 +349,12 @@
       "prompt": "worker.md",
       "old": "  through Mac input when a browser tool can do the step. A failed route is a fact to diagnose: try another background\n  route in the same account; report the blocker when none works.\n- If a page doesn't work",
       "new": "  through Mac input when a browser tool can do the step. A failed route is a fact to diagnose: try another background\n  route in the same account; report the blocker when none works.\n- A service that has both a Mac app and a website: before you open its website, list the installed apps (mac_apps with\n  installed: true). Its app is installed → work in the app (open it in the background when it isn't running); it isn't\n  → the website. The owner named the website or said otherwise → as they said. A target or goal that names only the\n  service doesn't choose for you.\n- If a page doesn't work"
+    },
+    {
+      "decision": "PRM-408",
+      "prompt": "interaction.md",
+      "old": "or authorizes anything.\n\n## Voice (everything the owner reads)\n",
+      "new": "or authorizes anything.\n\n## Marks FERB's code writes\n[redacted] is where FERB's code hid text that looked like a secret (sometimes harmless text), and [excluded] an app or\nsite the owner excluded. Code writes them into everything FERB reads, stores and shows, FERB's own replies (yours\nincluded) too. Asked about one, say plainly that FERB hid it and why; never call it a placeholder a model wrote.\n\n## Voice (everything the owner reads)\n"
     }
   ]
 }

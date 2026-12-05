@@ -5661,3 +5661,13 @@ words = "the other box is not clickbale. also i want it like this where on hover
 words_source = "Owner 2026-12-05 (item 1), the fix lab's note on the circles, and his choice on where a circle's short view opens."
 rule = "Refines APP-900. Each round picture by View tasks takes clicks only inside itself, so every circle opens its own task; hovering one lifts it to the front and shows the task's name at once in a label whose pointer touches that circle. A circle's short view keeps opening below the circles with its arrow."
 paths = ["apps/mac/FERBNotch/Sources/FERBNotch/TaskActivityBubble.swift", "apps/mac/FERBNotch/Sources/FERBNotch/TaskPreview.swift"]
+
+[APP-1217]
+title = "The notch's chat reopens exactly where he left it scrolled"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "btw the noth open close doesnt keep where it was scrolled till. fix thsi"
+words_source = "Owner 2026-12-05, on FERB.app's notch chat going back to the bottom after he closed and reopened the notch."
+rule = "Closing and opening the notch keeps the chat's place: the same rows at the same place (Today and a History day), also when the closed notch showed FERB's words, a reminder or the drop place meanwhile. Something new that arrived meanwhile shows as New message (APP-1148); at the end he reopens at the end with the newest."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift", "apps/mac/FERBNotch/Sources/FERBNotch/TranscriptList.swift", "apps/mac/FERBNotch/Sources/NotchCore/TranscriptFollow.swift"]

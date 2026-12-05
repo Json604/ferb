@@ -51,14 +51,21 @@ public enum TranscriptTarget {
     }
 }
 
-/// Where the transcript was when its host let go of it (the chat moving between the notch and the window, APP-745):
-/// following the newest, or the entry at the top of the view.
+/// Where the transcript was when its host let go of it (the chat moving between the notch and the window, APP-745, or
+/// the closed notch showing something else in its place): following the newest, or the entry at the top of the view.
 public struct TranscriptResume: Equatable, Sendable {
     public let following: Bool
     public let topEntry: String?
-    public init(following: Bool, topEntry: String?) {
+    /// How far the top entry's top stood below the view's top (negative: above it), when the same rows are to come back
+    /// at the same place; nil: the entry's top at the view's top.
+    public let offset: CGFloat?
+    /// The newest entry then: one newer when the chat shows again arrived while it was down.
+    public let newest: String?
+    public init(following: Bool, topEntry: String?, offset: CGFloat? = nil, newest: String? = nil) {
         self.following = following
         self.topEntry = topEntry
+        self.offset = offset
+        self.newest = newest
     }
 
     /// From the visible anchors (transcript coordinates): the first entry whose bottom is still in view.

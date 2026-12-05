@@ -23,7 +23,10 @@ use support::*;
 /// task architect, the planner's lookups with architect.md, 19,874 + 6 tools 10,096 = 29,970. Measured 2026-12-02 (the
 /// prompts restructured as one set, journal 344): planner 36,056 + 10,096 = 46,152; architect (its own text with three
 /// changes) 19,698 + 10,096 = 29,794, its ceiling that plus about 5%; worker 15,532 + 60,675 = 76,207; checker 18,317 +
-/// 19,847 = 38,164.
+/// 19,847 = 38,164. Measured 2026-12-05 (PRM-408: interaction.md's 375 characters on the marks FERB's code writes,
+/// in every role's shared prefix): worker 16,953 + 88 tools 61,841 = 78,794; checker 19,402 + 41 tools 19,944 =
+/// 39,346; their ceilings that plus about 5% (the planner 47,010, the architect 31,159 and the front door 59,782 stay
+/// under theirs).
 const ROLES: [(&str, &str, bool, &str, usize); 4] = [
     ("planner", "supervisor.md", false, "planner_lookups", 48_000),
     (
@@ -38,14 +41,14 @@ const ROLES: [(&str, &str, bool, &str, usize); 4] = [
         "worker.md",
         true,
         "worker_owner_all_scopes",
-        78_500,
+        82_700,
     ),
     (
         "checker",
         "verifier.md",
         true,
         "checker_owner_all_scopes",
-        39_000,
+        41_300,
     ),
 ];
 

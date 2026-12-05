@@ -56,6 +56,13 @@ private final class TranscriptPlace {
     var ferbScrolledAt = Date.distantPast
     let marks = AnchorMarks()
     lazy var list = TranscriptList(marks: marks)
+    /// Where the view was as the chat began to close (before the notch's spring moved it by parts of a point).
+    var closing: TranscriptList.Anchor?
+
+    /// Once the notch's spring is over (APP-557: 300 ms), the view exactly where `anchor` says, unless it went farther.
+    func settle(to anchor: TranscriptList.Anchor) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [self] in list.settle(to: anchor) }
+    }
 }
 
 /// What the control at the transcript's foot shows (APP-1148): whether the view is at the end, something new below,
@@ -224,6 +231,16 @@ struct ConversationTranscript: View {
             .onChange(of: answers) { old, new in if new.count > old.count { followNewest() } }
             .onChange(of: memoryImport == nil) { _, gone in if !gone { followNewest() } }
             .onChange(of: footRoom) { _, room in makeRoom(room) }
+            // The notch closing and opening again leaves the view where the owner had it, to the point (its spring
+            // moves it by parts of a point as it goes)
+            .onChange(of: model.bodyVisible) { _, visible in
+                if !visible {
+                    place.closing = place.list.mark()
+                } else if let anchor = place.closing {
+                    place.closing = nil
+                    place.settle(to: anchor)
+                }
+            }
             .onAppear {
                 // The control at the chat's foot answers for this transcript (APP-1148)
                 foot.reset()
@@ -241,7 +258,16 @@ struct ConversationTranscript: View {
                 } else if let resume, !resume.following, let top = resume.topEntry {
                     place.follow.resume(following: false)
                     place.follow.scrolledByFERB(at: Date(), settle: 0.3)
-                    place.list.reveal(top, holder: nil, anchor: .top, animated: false)
+                    if let offset = resume.offset {
+                        place.list.resume(top, offset: offset)
+                        place.settle(to: TranscriptList.Anchor(key: top, offset: offset, end: false))
+                    } else {
+                        place.list.reveal(top, holder: nil, anchor: .top, animated: false)
+                    }
+                    // what arrived below while the chat was down: "New message", as the follow rules show it (APP-1148)
+                    if let newest = resume.newest, entries.last.map({ TranscriptTarget.entry($0.id) }) != newest {
+                        foot.setUnseen(true)
+                    }
                 } else {
                     place.list.toEnd(animated: false)
                 }
@@ -250,10 +276,23 @@ struct ConversationTranscript: View {
             }
             .onDisappear {
                 if model.textOpening?.owner == ObjectIdentifier(place) { model.textOpening = nil }
-                // Only when the chat moved to the other host; a day, Tasks or history switch keeps today's behaviour.
-                guard model.chatInWindow != inWindow else { return }
-                model.transcriptResume = TranscriptResume(following: place.follow.following,
-                                                          topEntry: place.follow.following ? nil : place.list.topEntry())
+                // When the chat moved to the other host, or the closed notch shows something else in its place (FERB's
+                // words, a reminder, the drop place: NotchView mounts no chat body then) and the chat comes back as he
+                // left it, the same rows at the same place (owner 2026-12-05: "the noth open close doesnt keep where it
+                // was scrolled till"); a day, Tasks or history switch keeps today's behaviour.
+                let moved = model.chatInWindow != inWindow
+                guard moved || (!inWindow && !model.bodyVisible) else { return }
+                if moved {
+                    model.transcriptResume = TranscriptResume(following: place.follow.following,
+                                                              topEntry: place.follow.following ? nil : place.list.topEntry())
+                    return
+                }
+                // where it was as the notch began to close, before its spring moved it
+                let closing = place.closing.flatMap { anchor in anchor.end ? nil : anchor.key.map { ($0, anchor.offset) } }
+                let at = closing ?? place.list.topEntry().flatMap { key in place.list.offset(of: key).map { (key, $0) } }
+                model.transcriptResume = TranscriptResume(
+                    following: place.follow.following, topEntry: place.follow.following ? nil : at?.0,
+                    offset: at?.1, newest: entries.last.map { TranscriptTarget.entry($0.id) })
             }
     }
 

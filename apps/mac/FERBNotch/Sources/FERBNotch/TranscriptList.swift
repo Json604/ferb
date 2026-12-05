@@ -754,6 +754,45 @@ final class TranscriptList: NSObject, NSTableViewDataSource, NSTableViewDelegate
         }
     }
 
+    /// Where the row `key` stands: how far its top is below the view's top (negative: above it).
+    func offset(of key: String) -> CGFloat? {
+        index[key].map { table.rect(ofRow: $0).minY - clip.bounds.minY }
+    }
+
+    /// Where the view is now, to put it back exactly (`settle(to:)`): the end, or the first row in view and its place.
+    func mark() -> Anchor { currentAnchor() }
+
+    /// The view back exactly at `anchor` when it stands within a point or so of it. The notch's spring scales the chat
+    /// as it opens and closes, and AppKit lines the scaled view up with the display's pixels as it goes, moving it by
+    /// parts of a point each time (a point or more over an open and close); anything farther (the owner's scroll, FERB's
+    /// own) is left alone.
+    func settle(to anchor: Anchor) {
+        guard width > 0, adjusting == 0, !rows.isEmpty else { return }
+        let y = place(for: anchor)
+        guard abs(y - clip.bounds.minY) <= 1.5 else { return }
+        adjusting += 1
+        clip.setBoundsOrigin(CGPoint(x: 0, y: y))         // sideways too: the list never scrolls sideways
+        scroll.reflectScrolledClipView(clip)
+        table.needsLayout = true
+        adjusting -= 1
+        queueReport()
+    }
+
+    /// The same rows at the same place again (a list built anew for a chat shown again): the entry `key`'s top `offset`
+    /// below the view's top, now or once the list has its width; the end when that entry isn't in the list any more.
+    func resume(_ key: String, offset: CGFloat) {
+        guard width > 0 else {
+            pending = { [weak self] in self?.resume(key, offset: offset) }
+            return
+        }
+        guard let i = index[key] else { return toEnd(animated: false) }
+        if !isMeasured(i), measure(i) { noteHeights(IndexSet(integer: i)) }
+        // the rows it will show measured first, keeping the entry where it stood
+        set(prepare(CGPoint(x: 0, y: table.rect(ofRow: i).minY - offset)).y)
+        tileNow()
+        queueReport()
+    }
+
     var offset: CGFloat { clip.bounds.minY }
     var contentHeight: CGFloat { table.frame.height }
 
