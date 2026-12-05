@@ -21,6 +21,28 @@ final class MicrophoneTests: XCTestCase {
         XCTAssertNil(model.session.activeTaskID)
     }
 
+    /// Owner 2026-12-05: "when im done spaeking. the cursor is not on text - so i can tjsut press enter there". When
+    /// dictation he held ends with words left unsent, the presentation that follows takes keyboard focus (the panel
+    /// or window becomes key even though the held chord kept it from being key while he spoke); nothing heard, or
+    /// words sent on release, takes none.
+    // decision: APP-568
+    func testDictationThatLeavesWordsUnsentTakesTheKeyboard() {
+        for (heard, sendOnRelease, expected) in [("find my notes", false, true), ("", false, false),
+                                                 ("find my notes", true, false)] {
+            let mic = FakeMicrophone()
+            let preferences = scratchDefaults()
+            preferences.set(sendOnRelease, forKey: NotchModel.sendOnReleaseKey)
+            let model = NotchModel(preferences: preferences, microphone: mic)
+            var focusAsked: [Bool] = []
+            model.beginHeldVoice()
+            model.onPresentationChange = { [weak model] _ in focusAsked.append(model?.focusAfterVoice ?? false) }
+            model.finishHeldVoice()
+            mic.completion?(.success(heard))
+            XCTAssertEqual(focusAsked.contains(true), expected, "heard \"\(heard)\", send on release \(sendOnRelease)")
+            XCTAssertFalse(model.focusAfterVoice, "asked once")
+        }
+    }
+
     // decision: APP-568, APP-552
     func testCancelStopsRecorderAndRestoresSnapshot() {
         let mic = FakeMicrophone()

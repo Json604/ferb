@@ -114,8 +114,14 @@ object LiveUpdate {
                     .setProgress(t.done.coerceAtMost(t.total))
                     .setStyledByProgress(true))
             }
-            b.setRequestPromotedOngoing(true)
-            (if (t.asking) context.getString(R.string.live_update_answer) else count)?.let { b.setShortCriticalText(it) }
+            // the promoted chip came in Android 16's first update (36.1), not 16 itself: calling it on a 36.0 phone
+            // crashed the app at every Live Update (live, a moto g85 on 36.0, 2026-12-05)
+            if (android.os.Build.VERSION.SDK_INT_FULL >= android.os.Build.VERSION_CODES_FULL.BAKLAVA_1) {
+                b.setRequestPromotedOngoing(true)
+                (if (t.asking) context.getString(R.string.live_update_answer) else count)?.let { b.setShortCriticalText(it) }
+            } else {
+                count?.let { b.setSubText(it) }
+            }
         } else {
             if (t.total > 0) b.setProgress(t.total, t.done.coerceAtMost(t.total), false)
             count?.let { b.setSubText(it) }

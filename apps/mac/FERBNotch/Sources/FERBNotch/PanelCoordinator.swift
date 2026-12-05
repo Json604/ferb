@@ -1442,7 +1442,7 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
         }
         let window = ensureChatWindow()
         let opening = !window.isShown
-        let focus = requestFocus && !model.voiceIsHeld && (opening || window.panel.isKeyWindow)
+        let focus = requestFocus && !model.voiceIsHeld && (opening || window.panel.isKeyWindow || model.focusAfterVoice)
         if opening || arrivalPending || focus {
             Self.spacesLog.notice("""
                 Window \(opening ? "opens" : "comes forward", privacy: .public) (focus \(focus, privacy: .public), \
@@ -1606,7 +1606,8 @@ final class PanelCoordinator: NSObject, NSWindowDelegate, NSMenuDelegate, @preco
         if !notchBodyVisible {
             panel.makeFirstResponder(nil)
             panel.resignKey()
-        } else if requestFocus && !model.voiceIsHeld && !model.isYielded && (isOpening || panel.isKeyWindow) {
+        } else if requestFocus && !model.voiceIsHeld && !model.isYielded
+                    && (isOpening || panel.isKeyWindow || model.focusAfterVoice) {
             // The held voice chord leaves the current application's keyboard
             // focus intact until release. Background task updates also leave
             // focus with the user's active app, including after a Space change.

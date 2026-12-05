@@ -203,6 +203,10 @@ final class NotchModel: ObservableObject {
     let microphone: VoiceCapturing
     @Published var voiceTranscript = ""
     @Published var voiceFinishing = false
+    /// Dictation he started ended with his words in the composer, unsent: the chat takes keyboard focus once, so Return
+    /// sends them (owner 2026-12-05: "when im done spaeking. the cursor is not on text - so i can tjsut press enter
+    /// there"). A held chord leaves the other app's focus alone only while he holds it.
+    var focusAfterVoice = false
     /// The microphone is live: its first sound has come in (cards.voice, Getting ready until then).
     @Published var voiceReady = false
     /// Keeping the Mac working is being ended: the line's End says "Ending" (cards.insomnia).
@@ -1102,7 +1106,12 @@ final class NotchModel: ObservableObject {
                 }
             case .failure(let error): self.showVoiceProblem(error)       // with the pane that fixes it (APP-1165)
             }
+            if case .success(let text) = result, !send,
+               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                self.focusAfterVoice = true
+            }
             self.onPresentationChange?(true)
+            self.focusAfterVoice = false
             self.focusRequest = UUID()
             if send { self.startWork() }
         })

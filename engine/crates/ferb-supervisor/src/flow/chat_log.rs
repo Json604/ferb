@@ -865,6 +865,33 @@ impl Ctx<'_> {
                         _ => {}
                     }
                 }
+                // An answer to a question no entry holds yet, whose asking is held for its stream's end, is held
+                // after it: fed now it would be unrouted and the question, made at the end, would stay open on every
+                // client that reads the entries (seen live 2026-12-05: answered on the Mac, still asked on the phone)
+                if topic == "approval.resolved"
+                    && !fed
+                    && self.route(conn, &topic, &data)?.is_none()
+                {
+                    let id = data.get("approval_id").and_then(Value::as_str);
+                    let holder = id.and_then(|id| {
+                        self.st.held.iter().find_map(|(r, events)| {
+                            events
+                                .iter()
+                                .any(|(t, d)| {
+                                    t == "approval.requested"
+                                        && d.get("approval_id").and_then(Value::as_str) == Some(id)
+                                })
+                                .then(|| r.clone())
+                        })
+                    });
+                    if let Some(r) = holder {
+                        self.inner
+                            .chat_log
+                            .traced(|| json!({"held": {"topic": topic, "data": data}}));
+                        self.st.held.entry(r).or_default().push((topic, data));
+                        return Ok(());
+                    }
+                }
                 let data = if topic == "approval.resolved" {
                     answered(conn, &data)?
                 } else {
