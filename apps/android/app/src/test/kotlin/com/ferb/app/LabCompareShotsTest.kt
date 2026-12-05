@@ -3,6 +3,7 @@ package com.ferb.app
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -12,6 +13,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import org.junit.Assert.assertEquals
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import com.ferb.app.model.AnswerUi
@@ -782,6 +786,146 @@ class LabCompareShotsTest {
     fun kept_words_undone() {
         keptShot(com.ferb.mobile.UndoState("u-memory-m1", "undone", "Not kept", null), night, "memory-undone-night", "re.phone.memory--undone")
         compose.onNodeWithText("Not kept").assertExists()
+    }
+
+    /**
+     * "Morning brief" and FERB's answer with the memories it relied on (ORCH-831: usually none or one, at most five) in
+     * its `used_memory` card, laid out through the library as the app does; [open]: "Used N memories" pressed.
+     */
+    private fun memoryLineShot(memories: List<com.ferb.mobile.UsedMemory>, name: String, open: Boolean = false) {
+        memoryLine(memories)
+        if (open) compose.onNodeWithText("Used ${memories.size} memories").performClick()
+        compose.waitForIdle()
+        shoot(name)
+    }
+
+    private val hisMemory = com.ferb.mobile.UsedMemory("m-1", "keep morning briefs short, with decisions first", "owner_stated", null)
+    private val noticedMemory = com.ferb.mobile.UsedMemory("m-4", "you take calls at your desk most mornings", "observed", null)
+    /** One his, two FERB noticed. */
+    private val threeMemories = listOf(hisMemory,
+        com.ferb.mobile.UsedMemory("m-2", "Sam handles the venue", "inferred", null),
+        com.ferb.mobile.UsedMemory("m-3", "the supplier prefers calls before noon", "third_party", null))
+
+    /** The answer with [memories], its sheets as the view model opens them, signing allowed. */
+    private fun memoryLine(memories: List<com.ferb.mobile.UsedMemory>) {
+        vm.prompts = object : Prompts {
+            override fun signer(kind: com.ferb.core.KeyKind, why: com.ferb.app.model.Why) = FakeSigner(kind)
+            override suspend fun local() = true
+        }
+        val cards = if (memories.isEmpty()) emptyList() else listOf(workerBase.copy(kindOf = "used_memory", by = null, items = memories))
+        val answer = com.ferb.app.model.Present.answer(com.ferb.mobile.AnswerView(
+            "Decide today: sign the lease by 5, and pick Tuesday or Wednesday for the supplier.\n\nNothing else needs you.",
+            null, "done", false, emptyList(), null, null, cards, null, null), card = false, hidden = emptyList(), taskId = null)
+        val rows = listOf(ChatRow.Owner("o1", "Morning brief", emptyList(), null), ChatRow.Answer("o1:answer", answer))
+        compose.setContent {
+            val sheet = vm.sheet.collectAsState().value
+            Frame(noon, base.copy(rows = rows), sheet = sheet)
+        }
+        compose.waitForIdle()
+    }
+
+    // one of his own: "Because you said", one line, with Change
+    // decision: ORCH-831
+    // decision: APP-1218
+    @Test
+    fun memory_line_one_his() {
+        memoryLineShot(listOf(hisMemory), "memory-line-one-his-noon")
+        compose.onNodeWithText("Because you said", substring = true).assertExists()
+        compose.onNodeWithText("Change").assertExists()
+    }
+
+    // one FERB noticed is never said to be his words
+    // decision: ORCH-831
+    // decision: APP-1218
+    @Test
+    fun memory_line_one_noticed() {
+        memoryLineShot(listOf(noticedMemory), "memory-line-one-noticed-noon")
+        compose.onNodeWithText("Because FERB noticed", substring = true).assertExists()
+        compose.onAllNodesWithText("Because you said", substring = true).assertCountEquals(0)
+    }
+
+    // several: one quiet line, no memory shown until it is opened
+    // decision: ORCH-831
+    // decision: APP-1218
+    @Test
+    fun memory_line_three() {
+        memoryLineShot(threeMemories, "memory-line-three-noon")
+        compose.onNodeWithText("Used 3 memories").assertExists()
+        compose.onAllNodesWithText("Change").assertCountEquals(0)
+    }
+
+    // opened: each its own line with Change; pressed again, closed
+    // decision: ORCH-831
+    // decision: APP-1218
+    @Test
+    fun memory_line_three_opened() {
+        memoryLineShot(threeMemories, "memory-line-three-opened-noon", open = true)
+        compose.onAllNodesWithText("Change").assertCountEquals(3)
+        compose.onAllNodesWithText("Because FERB noticed", substring = true).assertCountEquals(2)
+        compose.mainClock.autoAdvance = true   // shoot() held the clock
+        compose.onNodeWithText("Used 3 memories").performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Change").assertCountEquals(0)
+    }
+
+    // decision: ORCH-831
+    // decision: APP-1218
+    @Test
+    fun memory_line_none() {
+        memoryLineShot(emptyList(), "memory-line-none-noon")
+        compose.onAllNodesWithText("Change").assertCountEquals(0)
+        compose.onAllNodesWithText("memories", substring = true).assertCountEquals(0)
+    }
+
+    // Change opens the memory as the lab's sheet (re.phone.memory "Changing it"): his words, Save, Forget this
+    // decision: ORCH-831, PHN-873
+    @Test
+    fun memory_change_opens_its_sheet() {
+        memoryLine(listOf(hisMemory))
+        compose.onNodeWithText("Change").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("What FERB keeps").assertExists()
+        shoot("memory-line-changing-noon")
+    }
+
+    // Forget this asks the Mac what would go and shows it first (re.phone.memory "Forget asks first", MEM-2)
+    // decision: ORCH-831, PHN-873
+    @Test
+    fun memory_forget_asks_first() {
+        memoryLine(listOf(hisMemory))
+        compose.onNodeWithText("Change").performClick()
+        compose.onNodeWithText("Forget this").performClick()
+        compose.waitUntil(5_000) { vm.memories.value.forgetting != null }
+        compose.waitForIdle()
+        compose.onNodeWithText("FERB deletes:").assertExists()
+        assertEquals(listOf("forgetMemory:m-1:false"), phone.calls.filter { it.startsWith("forgetMemory") })
+        shoot("memory-line-forget-asks-noon")
+    }
+
+    // Forget deletes it (signed) and its capsule goes; Save puts his words on the capsule
+    // decision: ORCH-831, PHN-873
+    @Test
+    fun memory_forgotten_and_changed() {
+        memoryLine(threeMemories)
+        compose.onNodeWithText("Used 3 memories").performClick()
+        compose.onAllNodesWithText("Change")[0].performClick()
+        compose.onNodeWithText("Forget this").performClick()
+        compose.waitUntil(5_000) { vm.memories.value.forgetting != null }
+        compose.onNodeWithText("Forget").performClick()
+        compose.waitUntil(5_000) { "m-1" in vm.memories.value.forgotten }
+        compose.waitForIdle()
+        assertEquals(null, vm.sheet.value)
+        // the line counts what is left, still open
+        compose.onNodeWithText("Used 2 memories").assertExists()
+        compose.onNodeWithText("Sam handles the venue", substring = true).assertExists()
+        compose.onAllNodesWithText("Change")[0].performClick()
+        compose.onNodeWithText("Sam handles the venue").performTextReplacement("Sam handles the venue and the caterer")
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(5_000) { vm.memories.value.words["m-2"] != null }
+        compose.waitForIdle()
+        compose.onNodeWithText("Sam handles the venue and the caterer", substring = true).assertExists()
+        assertEquals(listOf("forgetMemory:m-1:false", "forgetMemory:m-1:true", "editMemory:m-2:Sam handles the venue and the caterer"),
+            phone.calls.filter { it.startsWith("forgetMemory") || it.startsWith("editMemory") })
     }
 
     // ---- phonechat: the chat's parts ---------------------------------------------------------------------------

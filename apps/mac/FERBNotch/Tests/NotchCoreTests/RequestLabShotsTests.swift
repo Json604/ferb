@@ -382,6 +382,7 @@ final class RequestLabShotsTests: XCTestCase {
 
     // MARK: Memory used (RQ-G25)
 
+    // decision: APP-1218
     func testMemoryUsed() throws {
         let words = "keep morning briefs short, with decisions first"
         for (name, state) in [("used", nil), ("corrected", "corrected"), ("forgotten", "forgotten")] as [(String, String?)] {
@@ -396,6 +397,27 @@ final class RequestLabShotsTests: XCTestCase {
             used.savedConversation = chat
             try open(used, "re.memory.used--" + name)
         }
+        // ORCH-831: the memories the worker relied on, usually none or one, at most five. One: its line; more: one quiet
+        // "Used N memories" line that opens them (the owner, 2026-12-05: never a big list under every answer)
+        let his = AnswerMemory(id: "m-1", words: words, origin: "owner_stated")
+        let noticed = AnswerMemory(id: "m-4", words: "you take calls at your desk most mornings", origin: "observed")
+        let three = [his, AnswerMemory(id: "m-2", words: "Sam handles the venue", origin: "inferred"),
+                     AnswerMemory(id: "m-3", words: "the supplier prefers calls before noon", origin: "third_party")]
+        for (name, uses, opened) in [("one-his", [his], false), ("one-noticed", [noticed], false), ("three", three, false),
+                                     ("three-opened", three, true), ("none", [], false)] as [(String, [AnswerMemory], Bool)] {
+            let used = model("used-" + name)
+            var chat = ConversationArchive()
+            let id = UUID()
+            chat.begin(id: id, request: "Morning brief", sources: [], date: Date().addingTimeInterval(-60))
+            chat.finish(id: id, answer: "Decide today: sign the lease by 5, and pick Tuesday or Wednesday for the supplier.\n\nNothing else needs you.",
+                        status: "done", artifacts: [])
+            chat.turns[index(chat, id)].usedMemory = uses.isEmpty ? nil : uses
+            used.savedConversation = chat
+            if opened { used.expandedText.toggle(ExpansionState.key(turn: id, item: "memory")) }
+            try open(used, "memory-line--" + name)
+        }
+        // a click on the cut words shows them whole
+        try piece(UsedMemoryLine(use: his, model: model("used-whole"), whole: true), "memory-line--one-whole")
         let model = model("used-pieces")
         // e1 §8: a memory that isn't his own words is never said back as "you said"
         try piece(UsedMemoryLine(use: AnswerMemory(id: "m-2", words: "the office is on Curtain Road", origin: "inferred"),

@@ -378,6 +378,19 @@ class FakePhone : PhoneApi {
     override suspend fun undo(id: String, signer: Signer) = undoCall("undo", id, signer, com.ferb.mobile.UndoState(id, "undone", "Removed", null))
     override suspend fun putBack(id: String, signer: Signer) = undoCall("putBack", id, signer, com.ferb.mobile.UndoState(id, "can", null, null))
 
+    // a memory's Change (PHN-873): its words saved, or what Forget deletes (asked first), then gone; each signed
+    override suspend fun editMemory(id: String, content: String, signer: Signer): Outcome<Unit> {
+        signer.sign("memory.edit") ?: return Outcome.Failed(FerbException.NotSigned("Nothing was sent.", null))
+        calls += "editMemory:$id:$content"
+        return Outcome.Ok(Unit)
+    }
+    override suspend fun forgetMemory(id: String, confirm: Boolean, signer: Signer): Outcome<com.ferb.mobile.MemoryForget> {
+        signer.sign("memory.forget") ?: return Outcome.Failed(FerbException.NotSigned("Nothing was sent.", null))
+        calls += "forgetMemory:$id:$confirm"
+        return Outcome.Ok(com.ferb.mobile.MemoryForget(confirm, listOf("Keep morning briefs short, with decisions first.", "Its 1 earlier version",
+            "Where FERB learned it (your message on Thursday)"), "Your message stays in the chat."))
+    }
+
     override suspend fun setSetting(key: String, valueJson: String, signer: Signer): Outcome<String> {
         calls += "set:$key=$valueJson"
         val sig = signer.sign("settings.set") ?: return Outcome.Failed(FerbException.NotSigned("Nothing was sent.", null))

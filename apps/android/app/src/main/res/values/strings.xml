@@ -530,6 +530,25 @@
     <!-- under his bubble, what FERB kept from it (re.phone.memory "Marked", "In FERB's words"; APP-1192, AC-G25) -->
     <string name="kept_next_time">Kept for next time</string>
     <string name="kept_words">Kept: %1$s</string>
+    <!-- under an answer, what it relied on from memory (re.phone.memory "Used", "Changing it", "Forget asks first"; ORCH-831):
+         one memory says whose words it was; several are one "Used N memories" line that opens them (the owner, 2026-12-05) -->
+    <string name="because_you_said">Because you said\u0020</string>
+    <string name="because_ferb_noticed">Because FERB noticed\u0020</string>
+    <string name="memory_change">Change</string>
+    <string name="memory_used_n">Used %1$d memories</string>
+    <string name="memory_title">What FERB keeps</string>
+    <string name="memory_from_on">From what you said on %1$s.</string>
+    <string name="memory_from_today">From what you said today.</string>
+    <string name="memory_from_yesterday">From what you said yesterday.</string>
+    <string name="memory_save">Save</string>
+    <string name="memory_save_asks">Save asks for your fingerprint.</string>
+    <string name="memory_forget_this">Forget this</string>
+    <string name="memory_forget_title">Forget this?</string>
+    <string name="memory_deletes">FERB deletes:</string>
+    <string name="memory_forget_keeps">Your message stays in the chat. FERB won’t learn this again.</string>
+    <string name="memory_forget">Forget</string>
+    <string name="memory_keep_it">Keep it</string>
+    <string name="memory_forget_asks">Forget asks for your fingerprint.</string>
     <!-- insomnia mode (APP-980..APP-985): the contract's drafts; the owner reviews all wording before shipping -->
     <string name="insomnia_row">Keep my Mac working</string>
     <string name="insomnia_title">Keep your Mac working while you\'re away?</string>

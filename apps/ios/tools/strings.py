@@ -56,6 +56,9 @@ IOS = {
     "keys_row_detail": "Your Mac doesn't know %@ on this phone yet",
     "keys_registered": "Done. Your Mac can now ask for %@.",
     "question_yes_fingerprint": "Yes asks for %@.",
+    # the memory sheet (re.phone.memory "Changing it", "Forget asks first"): the phone's own kind
+    "memory_save_asks": "Save asks for %@.",
+    "memory_forget_asks": "Forget asks for %@.",
     "n_needs_fingerprint": "Needs %@. Tap to answer it in FERB.",
     "n_needs_fingerprint_title": "This one needs %@",
     # iOS can't blank the whole app in screenshots (no FLAG_SECURE): the switch keeps the pictures of the Mac out of
@@ -134,26 +137,11 @@ NEW = {
     "pick_files": "Files",
     # the notifications sheet's Continue while iOS asks (the redesign's phonemore.sheet.notifications, APP-1192)
     "sheet_asking_ios": "Asking iOS",
-    # memory on the phone (the redesign's re.phone.memory, APP-1192, IC-G35, IC-G36): the lab's words; the "From what
-    # you said …" line says the day the Mac gives (`UsedMemory.keptAt`), nothing when it gives none
-    "because_you_said": "Because you said ",
-    "memory_change": "Change",
-    "memory_title": "What FERB keeps",
-    "memory_from_on": "From what you said on %@.",
-    "memory_from_today": "From what you said today.",
-    "memory_from_yesterday": "From what you said yesterday.",
-    "memory_save": "Save",
-    "memory_save_asks": "Save asks for %@.",
-    "memory_forget_this": "Forget this",
-    "memory_forget_title": "Forget this?",
-    "memory_deletes": "FERB deletes:",
-    "memory_forget_keeps": "Your message stays in the chat. FERB won’t learn this again.",
-    "memory_forget": "Forget",
-    "memory_keep_it": "Keep it",
-    "memory_forget_asks": "Forget asks for %@.",
 }
 
 def unescape(text):
+    # Android's escapes: \' and \", and \uXXXX (a trailing space is written \u0020: aapt trims a bare one)
+    text = re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), text)
     return text.replace("\\'", "'").replace('\\"', '"')
 
 

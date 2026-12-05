@@ -992,8 +992,8 @@ struct AnswerView: View {
                 } else {
                     cardsView
                 }
-                // RQ-G25 (re.memory.used): what FERB remembered and had in hand for this answer, in his words
-                ForEach(turn.usedMemory ?? [], id: \.id) { use in UsedMemoryLine(use: use, model: model) }
+                // RQ-G25 (re.memory.used): what FERB relied on from memory for this answer (ORCH-831), as one line
+                UsedMemoryLines(turn: turn.id, uses: turn.usedMemory ?? [], model: model)
                 // a turn from before link cards; only plain hosts are sites (the line is a count today, "2 sites", as
                 // slipSites reads it)
                 let olderSites = VisitedSites(displayedSites).all.filter { VisitedSites.link($0) != nil }
@@ -1230,18 +1230,56 @@ struct AnswerSiteChips: View {
     }
 }
 
-/// RQ-G25 (re.memory.used): under an answer FERB gave with something it remembers, the memory in his words ("Because
-/// you said “…”") with Change; changed in place (Save, Forget this), forgotten only after he saw what goes.
+/// RQ-G25 (re.memory.used) with ORCH-831: the memories an answer relied on, kept to one small line under it (the owner,
+/// 2026-12-05: "keep it an expandable line so we're not flooded with the memory list"). One: the lab's line itself. More:
+/// one quiet "Used N memories" line with its chevron, which opens each in place as its own line with Change and closes
+/// again; open or closed is kept per answer (`expandedText`). None: nothing.
+struct UsedMemoryLines: View {
+    let turn: UUID
+    let uses: [AnswerMemory]
+    @ObservedObject var model: NotchModel
+
+    var body: some View {
+        if uses.count == 1, let use = uses.first {
+            UsedMemoryLine(use: use, model: model)
+        } else if uses.count > 1 {
+            let key = ExpansionState.key(turn: turn, item: "memory")
+            let open = model.expandedText.isOpen(key)
+            let words = "Used \(uses.count) memories"
+            Hoverable(radius: Radius.chip, rest: .clear, action: { withAnimation(Motion.move) { model.expandedText.toggle(key) } }) { hover in
+                HStack(spacing: 4) {
+                    Text(words).ink(.caption, hover ? .dim : .faint)
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(Tone.textFaint).rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .padding(.horizontal, 6)
+                .frame(height: 20)
+            }
+            .padding(.leading, Space.m - 6)   // its words under a line's, past the hover's own inset
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(words)
+            .accessibilityValue(open ? "Open" : "Closed")
+            if open {
+                ForEach(uses, id: \.id) { use in UsedMemoryLine(use: use, model: model) }
+            }
+        }
+    }
+}
+
+/// RQ-G25 (re.memory.used): under an answer FERB gave with something it remembers, the memory ("Because you said “…”",
+/// or "Because FERB noticed “…”" when they aren't his words) on one line with Change; changed in place (Save, Forget this), forgotten only after he saw what goes.
 struct UsedMemoryLine: View {
     let use: AnswerMemory
     @ObservedObject var model: NotchModel
     @State private var editing: String?
     @State private var forgetting: [String]?
     @State private var busy = false
+    @State private var whole: Bool
 
-    init(use: AnswerMemory, model: NotchModel, editing: String? = nil, forgetting: [String]? = nil) {
+    init(use: AnswerMemory, model: NotchModel, editing: String? = nil, forgetting: [String]? = nil, whole: Bool = false) {
         self.use = use
         self.model = model
+        _whole = State(initialValue: whole)
         _editing = State(initialValue: editing)
         _forgetting = State(initialValue: forgetting)
     }
@@ -1263,9 +1301,15 @@ struct UsedMemoryLine: View {
                 .padding(.leading, Space.m)
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                    // one line; a click on the words shows them whole (and cuts them again)
                     (Text(lead).foregroundColor(Tone.textFaint)
                         + Text("“\(use.words)”").foregroundColor(Tone.textDim))
-                        .font(Ink.caption.font).fixedSize(horizontal: false, vertical: true)
+                        .font(Ink.caption.font)
+                        .lineLimit(whole ? nil : 1).truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: whole)
+                        .contentShape(Rectangle())
+                        .onTapGesture { withAnimation(Motion.move) { whole.toggle() } }
+                        .pointingHand()
                     Spacer(minLength: 0)
                     Button("Change") { editing = use.words }.buttonStyle(.ferb(.quiet, compact: true))
                 }
@@ -1276,8 +1320,9 @@ struct UsedMemoryLine: View {
         .animation(Motion.move, value: forgetting != nil)
     }
 
-    /// "Because you said " for his own words (e1 §8 `origin` owner_stated); "From memory: " for what FERB worked out.
-    private var lead: String { use.saidByOwner ? "Because you said " : "From memory: " }
+    /// "Because you said " for his own words (e1 §8 `origin` owner_stated); "Because FERB noticed " for any other
+    /// origin (inferred, observed, third_party: the owner, 2026-12-05, "it noticed i wrote whatever, just state that").
+    private var lead: String { use.saidByOwner ? "Because you said " : "Because FERB noticed " }
 
     private var changeCard: some View {
         VStack(alignment: .leading, spacing: Space.s) {

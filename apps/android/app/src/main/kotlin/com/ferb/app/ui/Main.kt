@@ -1116,6 +1116,47 @@ private fun KeptCapsule(vm: FerbViewModel, kept: com.ferb.app.model.KeptMark) {
 }
 
 /**
+ * Under an answer, what it relied on from memory (ORCH-831), kept to one small line (the owner, 2026-12-05: "keep it an
+ * expandable line so we're not flooded with the memory list"). One: its capsule (re.phone.memory "Used"). More: one quiet
+ * "Used N memories" capsule with its chevron, which opens each in place as its own capsule with Change and closes again;
+ * open or closed is kept per answer. One he forgot here is left out; one he changed says his new words. None: nothing.
+ */
+@Composable
+private fun UsedCapsules(vm: FerbViewModel, key: String, used: List<com.ferb.app.model.UsedShown>) {
+    val m = vm.memories.collectAsState().value
+    val shown = used.filter { it.id !in m.forgotten }
+    if (shown.isEmpty()) return
+    if (shown.size == 1) return UsedCapsule(vm, shown[0], m.words[shown[0].id])
+    val open = key in m.open
+    val words = stringResource(R.string.memory_used_n, shown.size)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(end = 16.dp).background(com.ferb.design.LocalFerb.current, RoundedCornerShape(17.dp))
+                .pressable({ vm.toggleMemories(key) }, label = words).testTag("memory-used:$key")
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            PhoneText(words, com.ferb.design.PhoneInk.STATUS, com.ferb.design.PhoneTone.onFerbDim, maxLines = 1)
+            FerbIcon(if (open) FerbIcons.chevronUp else FerbIcons.chevronDown, 13f, com.ferb.design.PhoneTone.onFerbDim)
+        }
+        if (open) shown.forEach { u -> UsedCapsule(vm, u, m.words[u.id]) }
+    }
+}
+
+/**
+ * A memory under an answer (re.phone.memory "Used"): "Because you said “…”" for his own words, "Because FERB noticed “…”"
+ * for anything else, cut to one line (a tap on it shows it whole), with Change, which opens it as the "What FERB keeps"
+ * sheet; [changed] his words saved in place of FERB's.
+ */
+@Composable
+private fun UsedCapsule(vm: FerbViewModel, u: com.ferb.app.model.UsedShown, changed: String?, startWhole: Boolean = false) {
+    var whole by remember(u.id) { mutableStateOf(startWhole) }
+    val lead = stringResource(if (u.saidByOwner) R.string.because_you_said else R.string.because_ferb_noticed)
+    com.ferb.design.components.StatusCapsule("\u201C${changed ?: u.words}\u201D",
+        Modifier.padding(end = 16.dp).pressable({ whole = !whole }).testTag("memory:${u.id}"),
+        lead = lead, action = stringResource(R.string.memory_change), maxLines = if (whole) Int.MAX_VALUE else 1,
+        onAction = { vm.showMemory(u) })
+}
+
+/**
  * A result with the Mac's Undo (e3 §12a, PHN-890; the lab's re.phone.results "A reminder" and re.thing.undo): where it
  * stands is asked each time the card is drawn. `can`: the card, then Undo (the fingerprint's mark when it is signed), its own
  * progress while it runs. `undone`: the thing's place says the Mac's words with Put it back. `gone`: the card, no verb,
@@ -1190,6 +1231,8 @@ private fun AnswerRow(vm: FerbViewModel, row: ChatRow.Answer, host: Host) {
                 else UndoableCard(vm, c, a.belowUndo.getOrNull(i))
             }
         }
+        // what the answer relied on from memory (ORCH-831, re.phone.memory "Used"): one capsule, the rest behind "and N more"
+        if (a.used.isNotEmpty()) UsedCapsules(vm, row.key, a.used)
         // inside a request's slip the sites are at the slip's foot
         if (a.sites.isNotEmpty() && !com.ferb.design.components.LocalInSlip.current) SitesChip(a.sites, onOpen = { h -> com.ferb.app.model.Present.siteLink(h)?.let { runCatching { uri.openUri(it) } } },
             onAll = { vm.show(Sheet.Sites(row.key)) })

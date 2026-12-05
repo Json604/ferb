@@ -5671,3 +5671,13 @@ words = "btw the noth open close doesnt keep where it was scrolled till. fix ths
 words_source = "Owner 2026-12-05, on FERB.app's notch chat going back to the bottom after he closed and reopened the notch."
 rule = "Closing and opening the notch keeps the chat's place: the same rows at the same place (Today and a History day), also when the closed notch showed FERB's words, a reminder or the drop place meanwhile. Something new that arrived meanwhile shows as New message (APP-1148); at the end he reopens at the end with the newest."
 paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift", "apps/mac/FERBNotch/Sources/FERBNotch/TranscriptList.swift", "apps/mac/FERBNotch/Sources/NotchCore/TranscriptFollow.swift"]
+
+[APP-1218]
+title = "An answer's memories show as one folded line; what FERB noticed says so, on Mac and both phones"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "yeah add it, BUT keep it an exapnadble line so we're not flooded with the memeory list liek now. also show any emmeory - it noticed i wrote whatever, just state that clearly / i like this"
+words_source = "Owner 2026-12-05 on the fix lab's memory line (his item 2), then on the lab's after picture."
+rule = "Under an answer, only memories its work relied on (ORCH-831). None: nothing. One: one line, \"Because you said\" for his own words (origin owner_stated), else \"Because FERB noticed\", cut to a line and whole on a click, with Change. Several: one \"Used N memories\" line that opens each in place."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Tabs.swift", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/Shown.swift", "apps/android/app/src/main/kotlin/com/ferb/app/ui/Main.kt", "apps/android/app/src/main/kotlin/com/ferb/app/model/Shown.kt"]

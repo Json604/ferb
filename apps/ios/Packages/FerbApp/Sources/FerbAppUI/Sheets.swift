@@ -839,7 +839,7 @@ struct MemorySheet: View {
                     .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
                     .background(PhoneTone.paperFill, in: PhoneRadius.shape(PhoneRadius.inner))
                     .disabled(saving || forgetting)
-                if let from = Self.from(memory.keptAt) {
+                if memory.saidByOwner, let from = Self.from(memory.keptAt) {   // never "what you said" for what FERB noticed
                     Text(from).phone(.note, PhoneTone.onPaperDim).fixedSize(horizontal: false, vertical: true)
                 }
                 PhonePill(L.s("memory_save"), symbol: Words.bioSymbol, look: .black, phase: saving ? .working(L.s("memory_save")) : .idle) {

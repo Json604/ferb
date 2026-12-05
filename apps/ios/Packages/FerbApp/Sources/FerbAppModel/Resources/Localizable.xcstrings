@@ -287,6 +287,17 @@
         }
       }
     },
+    "because_ferb_noticed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Because FERB noticed "
+          }
+        }
+      }
+    },
     "because_you_said": {
       "extractionState": "manual",
       "localizations": {
@@ -2782,7 +2793,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "From what you said on %@."
+            "value": "From what you said on %1$@."
           }
         }
       }
@@ -2849,6 +2860,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "What FERB keeps"
+          }
+        }
+      }
+    },
+    "memory_used_n": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used %1$lld memories"
           }
         }
       }

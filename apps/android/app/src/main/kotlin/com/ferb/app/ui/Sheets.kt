@@ -232,6 +232,7 @@ fun Sheets(vm: FerbViewModel, ui: UiState, sheet: Sheet?, insets: PhoneInsets, h
         Sheet.DeleteAccount -> DeleteAccountSheet(vm, ui, insets)
         // the Mac's terminals, full screen on FERB's black (kb HAND-730, PHN-857)
         Sheet.Terminal -> TerminalScreen(vm, insets)
+        is Sheet.Memory -> MemorySheet(vm, ui, sheet.used, insets, close)
     }
 }
 
@@ -396,6 +397,74 @@ private fun ForgetSheet(vm: FerbViewModel, ui: UiState, insets: PhoneInsets, clo
     com.ferb.design.components.ConfirmSheet(stringResource(R.string.forget_title), stringResource(R.string.forget_text), stringResource(R.string.forget_yes),
         insets.bottom, close, icon = FerbIcons.link, phase = phase, problem = kept?.let { noteText(it) }, cancel = stringResource(R.string.cancel)) {
         vm.forget()
+    }
+}
+
+/**
+ * A memory an answer relied on, as the redesign draws it (re.phone.memory "Changing it" and "Forget asks first", IC-G36;
+ * the iPhone's MemorySheet): his words in a box he can change, the day he said them, Save (the fingerprint first:
+ * `editMemory`) and Forget this in red; Forget this asks the Mac what would go and shows it ("FERB deletes:", the Mac's
+ * list), then Forget (the fingerprint first) or Keep it.
+ */
+@Composable
+private fun MemorySheet(vm: FerbViewModel, ui: UiState, memory: com.ferb.app.model.UsedShown, insets: PhoneInsets, close: () -> Unit) {
+    val m = vm.memories.collectAsState().value
+    val saving = "memory-save" in ui.busy
+    val forgetting = "memory-forget" in ui.busy
+    val f = m.forgetting
+    if (f != null) {
+        com.ferb.design.components.PaperSheet(stringResource(R.string.memory_forget_title), insets.bottom, close) {
+            PhoneText(stringResource(R.string.memory_deletes), com.ferb.design.PhoneInk.STRONG, com.ferb.design.PhoneTone.onPaper)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (line in f.willDelete) PhoneText("\u2022 $line", com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onPaperDim)
+            }
+            PhoneText(stringResource(R.string.memory_forget_keeps), com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onPaperDim)
+            val forget = stringResource(R.string.memory_forget)
+            Pill(forget, kind = PillKind.RED, icon = FerbIcons.fingerprint,
+                phase = if (forgetting) com.ferb.design.components.ActionPhase.Working(forget) else com.ferb.design.components.ActionPhase.Idle,
+                onClick = { vm.forgetMemory(memory.id) })
+            Pill(stringResource(R.string.memory_keep_it), kind = PillKind.GREY, onClick = if (forgetting) null else ({ vm.keepMemory() }))
+            PhoneText(stringResource(R.string.memory_forget_asks), com.ferb.design.PhoneInk.CAPTION, com.ferb.design.PhoneTone.onPaperDim,
+                Modifier.fillMaxWidth(), align = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+    } else {
+        var words by androidx.compose.runtime.saveable.rememberSaveable(memory.id) { mutableStateOf(m.words[memory.id] ?: memory.words) }
+        val title = stringResource(R.string.memory_title)
+        com.ferb.design.components.PaperSheet(title, insets.bottom, close) {
+            Box(Modifier.fillMaxWidth().heightIn(min = 88.dp)
+                .background(com.ferb.design.PhoneTone.paperFill, RoundedCornerShape(com.ferb.design.PhoneRadius.inner)).padding(16.dp)) {
+                BasicTextField(words, { words = it }, Modifier.fillMaxWidth().semantics { contentDescription = title },
+                    enabled = !saving && !forgetting, textStyle = FerbType.role(com.ferb.design.PhoneInk.BODY, Ink.black), cursorBrush = SolidColor(Ink.black))
+            }
+            if (memory.saidByOwner) memoryFrom(memory.keptAt)?.let { PhoneText(it, com.ferb.design.PhoneInk.NOTE, com.ferb.design.PhoneTone.onPaperDim) }
+            val save = stringResource(R.string.memory_save)
+            Pill(save, kind = PillKind.BLACK, icon = FerbIcons.fingerprint,
+                phase = if (saving) com.ferb.design.components.ActionPhase.Working(save) else com.ferb.design.components.ActionPhase.Idle,
+                onClick = if (words.isBlank() || forgetting) null else ({ vm.saveMemory(memory.id, words) }))
+            PhoneText(stringResource(R.string.memory_save_asks), com.ferb.design.PhoneInk.CAPTION, com.ferb.design.PhoneTone.onPaperDim,
+                Modifier.fillMaxWidth(), align = androidx.compose.ui.text.style.TextAlign.Center)
+            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).pressable(if (saving || forgetting) null else ({ vm.forgetMemory(memory.id) })),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                PhoneText(stringResource(R.string.memory_forget_this), com.ferb.design.PhoneInk.STRONG, com.ferb.design.PhoneTone.red)
+                if (forgetting) com.ferb.design.components.Spinner(14.dp, com.ferb.design.PhoneTone.red)
+            }
+        }
+    }
+}
+
+/** "From what you said on Thursday.": the day a memory was kept, in the phone's words; null when the Mac gave none. */
+@Composable
+private fun memoryFrom(at: java.time.Instant?): String? {
+    if (at == null) return null
+    val zone = java.time.ZoneId.systemDefault()
+    val day = at.atZone(zone).toLocalDate()
+    val days = java.time.temporal.ChronoUnit.DAYS.between(day, java.time.LocalDate.now(zone))
+    val locale = java.util.Locale.getDefault()
+    return when {
+        days <= 0 -> stringResource(R.string.memory_from_today)
+        days == 1L -> stringResource(R.string.memory_from_yesterday)
+        days < 7 -> stringResource(R.string.memory_from_on, day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE", locale)))
+        else -> stringResource(R.string.memory_from_on, day.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", locale)))
     }
 }
 

@@ -120,6 +120,39 @@ final class IosChatLabShotsTests: XCTestCase {
         }
     }
 
+    /// The memories an answer relied on (ORCH-831: usually none or one, at most five), as one line under it: one as its
+    /// capsule ("Because you said" for his words, "Because FERB noticed" otherwise) with Change; more as one "Used N
+    /// memories" capsule that opens them in place (the owner, 2026-12-05).
+    // decision: APP-1218
+    func testMemoryLine() async throws {
+        try XCTSkipIf(folder == nil, "lab pictures only when FERB_LAB_SHOTS is set")
+        let m = rig.model()
+        func row(_ r: ChatRow) -> some View { ChatRowView(model: m, row: r, today: 0, olderLoading: false) }
+        let his = UsedShown(id: "m-1", words: "keep morning briefs short, with decisions first", origin: "owner_stated", keptAt: nil)
+        let noticed = UsedShown(id: "m-4", words: "you take calls at your desk most mornings", origin: "observed", keptAt: nil)
+        let three = [his, UsedShown(id: "m-2", words: "Sam handles the venue", origin: "inferred", keptAt: nil),
+                     UsedShown(id: "m-3", words: "the supplier prefers calls before noon", origin: "third_party", keptAt: nil)]
+        for (name, used) in [("one-his", [his]), ("one-noticed", [noticed]), ("three", three), ("three-opened", three),
+                             ("none", [])] as [(String, [UsedShown])] {
+            var ui = AnswerUi(bubble: true, blocks: Present.richNow("Decide today: sign the lease by 5, and pick Tuesday or Wednesday for the supplier.\n\nNothing else needs you."),
+                              copy: "", note: nil, lines: [], details: [], sites: [], above: [], below: [], pages: [], files: [], statusWords: nil)
+            ui.used = used
+            let key = "l-\(name):answer"
+            if name == "three-opened" { m.toggleMemories(key) }
+            write("memory-line--" + name) {
+                chat {
+                    row(.owner(key: "l-\(name)", text: "Morning brief", files: [], note: nil))
+                    row(.answer(key: key, ui: ui))
+                }
+            }
+        }
+        // a tap on the cut words shows them whole
+        write("memory-line--one-whole") { chat { UsedCapsule(model: m, used: his, whole: true) } }
+        // pressed again, the opened line closes
+        m.toggleMemories("l-three-opened:answer")
+        XCTAssertFalse(m.memoriesOpen.contains("l-three-opened:answer"))
+    }
+
     /// What he gave in his sent message and the pictures in FERB's answer (re.phone.given, re.given.phone; e3 §10c..e,
     /// IC-G1..3): a pasted address as its page's tile, a long paste as its slab, a document and a photo; a picture
     /// under FERB's words.

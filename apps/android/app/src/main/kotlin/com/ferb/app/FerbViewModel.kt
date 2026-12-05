@@ -179,6 +179,12 @@ sealed interface Sheet {
 
     /** Terminal (kb HAND-730, PHN-857): the Mac's terminal sessions, after the phone's own unlock (TerminalModel). */
     data object Terminal : Sheet
+
+    /**
+     * A memory an answer relied on, opened by its Change (re.phone.memory "Changing it", "Forget asks first"): his words
+     * to change (Save) or Forget this, which shows what would go first.
+     */
+    data class Memory(val used: com.ferb.app.model.UsedShown) : Sheet
 }
 
 /**
@@ -2906,6 +2912,60 @@ class FerbViewModel(
             is Outcome.Failed -> if (r.error !is FerbException.NotSigned) failed(r.error)
         }
     }
+
+    /**
+     * The memories under the answers (ORCH-831, re.phone.memory): the answers (by row key) whose "Used N memories" is open,
+     * the memories forgotten here (their capsule goes), the words he saved in place of FERB's (the capsule says them),
+     * and what Forget would delete once the Mac said so (null: the sheet shows the words).
+     */
+    data class Memories(val open: Set<String> = emptySet(), val forgotten: Set<String> = emptySet(),
+                        val words: Map<String, String> = emptyMap(), val forgetting: com.ferb.mobile.MemoryForget? = null)
+    private val _memories = MutableStateFlow(Memories())
+    val memories: StateFlow<Memories> = _memories.asStateFlow()
+
+    /** "Used N memories" under an answer: its memories open in place, each with its Change, or close again. */
+    fun toggleMemories(key: String) = _memories.update { it.copy(open = if (key in it.open) it.open - key else it.open + key) }
+
+    /** Change on a memory's capsule: its sheet with his words. */
+    fun showMemory(m: com.ferb.app.model.UsedShown) {
+        _memories.update { it.copy(forgetting = null) }
+        show(Sheet.Memory(m))
+    }
+
+    /** Save on the memory's sheet: his words in place of the memory (`memory.edit`, sensitive: the fingerprint first). */
+    fun saveMemory(id: String, words: String) = busy("memory-save", tap = true) {
+        val text = words.trim()
+        if (text.isEmpty()) return@busy
+        val signer = freshSigner(Why.YES) ?: return@busy
+        when (val r = unlocker.run { api.editMemory(id, text, signer()) }) {
+            is Outcome.Ok -> {
+                _memories.update { it.copy(words = it.words + (id to text)) }
+                if (_sheet.value is Sheet.Memory) show(null)
+            }
+            is Outcome.Failed -> if (r.error !is FerbException.NotSigned) failed(r.error)
+        }
+    }
+
+    /**
+     * Forget this, then Forget: the first press asks the Mac what would go (nothing is deleted), the second deletes it
+     * for good (`memory.forget`, sensitive: each signed, MEM-2).
+     */
+    fun forgetMemory(id: String) = busy("memory-forget", tap = true) {
+        val confirm = _memories.value.forgetting != null
+        val signer = freshSigner(Why.YES) ?: return@busy
+        when (val r = unlocker.run { api.forgetMemory(id, confirm, signer()) }) {
+            is Outcome.Ok -> if (confirm) {
+                _memories.update { it.copy(forgotten = it.forgotten + id, forgetting = null) }
+                if (_sheet.value is Sheet.Memory) show(null)
+            } else {
+                _memories.update { it.copy(forgetting = r.value) }
+            }
+            is Outcome.Failed -> if (r.error !is FerbException.NotSigned) failed(r.error)
+        }
+    }
+
+    /** Keep it, on the forget page: back to the memory's words. */
+    fun keepMemory() = _memories.update { it.copy(forgetting = null) }
 
     /** The request "How it went" shows (e3 §9b), read when it opens; null while it loads or when it failed. */
     private val _trail = MutableStateFlow<com.ferb.mobile.RequestPage?>(null)

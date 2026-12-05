@@ -295,7 +295,8 @@ fun PhoneStatus(words: String, modifier: Modifier = Modifier, mark: StatusMark =
 /**
  * Small words on FERB's dark capsule with at most one thing to do about them (Kit+RPhone.swift `StatusCapsule`,
  * PHN-660's size and place): [lead] in grey before [words] in white, or [words] in [tone]; the action's word in white
- * after them, with [actionIcon] before it when it asks for the phone's fingerprint first.
+ * after them, with [actionIcon] before it when it asks for the phone's fingerprint first. [maxLines] cuts the words
+ * with an ellipsis (all of them by default).
  */
 @Composable
 fun StatusCapsule(
@@ -305,6 +306,7 @@ fun StatusCapsule(
     action: String? = null,
     actionIcon: ImageVector? = null,
     tone: Color = PhoneTone.onFerbDim,
+    maxLines: Int = Int.MAX_VALUE,
     onAction: (() -> Unit)? = null,
 ) {
     Row(
@@ -317,7 +319,8 @@ fun StatusCapsule(
             pushStyle(androidx.compose.ui.text.SpanStyle(color = Color.White)); append(words); pop()
         } else androidx.compose.ui.text.AnnotatedString(words)
         androidx.compose.foundation.text.BasicText(text, Modifier.weight(1f, fill = false),
-            style = FerbType.role(PhoneInk.STATUS, if (lead != null) Color.White else tone))
+            style = FerbType.role(PhoneInk.STATUS, if (lead != null) Color.White else tone), maxLines = maxLines,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         if (action != null) {
             Row(Modifier.pressable(onAction, label = action), horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically) {

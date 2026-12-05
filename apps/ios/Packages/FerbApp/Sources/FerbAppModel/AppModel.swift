@@ -2454,6 +2454,14 @@ public final class AppModel {
     public private(set) var memoriesForgotten: Set<String> = []
     public private(set) var memoryWords: [String: String] = [:]
 
+    /// The answers (by row key) whose "Used N memories" line is open: each memory shows with Change (ORCH-831).
+    public private(set) var memoriesOpen: Set<String> = []
+
+    /// "Used N memories" pressed: its memories open in place, or close again.
+    public func toggleMemories(_ key: String) {
+        if memoriesOpen.contains(key) { memoriesOpen.remove(key) } else { memoriesOpen.insert(key) }
+    }
+
     public func showMemory(_ m: UsedShown) {
         forgetting = nil
         show(.memory(m))

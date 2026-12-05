@@ -47,7 +47,22 @@ data class AnswerUi(
     val belowUndo: List<UndoTarget?> = emptyList(),
     /** The pictures FERB shows under its words (contract e3 §10c, `AnswerShown.pictures`), in order; bytes by [PictureShown.id]. */
     val pictures: List<PictureShown> = emptyList(),
+    /**
+     * What the answer relied on from memory (the `used_memory` card, ORCH-831; re.phone.memory "Used"): one as its capsule
+     * ("Because you said" for his own words, "Because FERB noticed" for any other origin) with Change; several as one
+     * "Used N memories" line that opens them (the owner, 2026-12-05).
+     */
+    val used: List<UsedShown> = emptyList(),
 )
+
+/**
+ * A memory an answer relied on (PHN-874): the capsule's words and the sheet's; [origin] `owner_stated` is his own words
+ * ("Because you said"), anything else FERB noticed ("Because FERB noticed"); [keptAt] its day.
+ */
+data class UsedShown(val id: String, val words: String, val keptAt: Instant?, val origin: String? = "owner_stated") {
+    /** His own words, said back as "Because you said"; anything else is never said to be his. */
+    val saidByOwner: Boolean get() = origin == "owner_stated"
+}
 
 /** A picture FERB shows (e3 §10c): its id for `picture(id)` and what a screen reader says for it. */
 data class PictureShown(val id: String, val label: String)
@@ -216,6 +231,9 @@ object Present {
                 pictures = s.pictures.mapNotNull { p ->
                     p.id?.takeIf { it.isNotEmpty() }?.let { PictureShown(it, p.caption ?: p.name ?: p.site ?: "") }
                 },
+                used = s.below.filter { it.kindOf == "used_memory" }.flatMap { it.items }
+                    .filter { it.words.isNotBlank() }
+                    .map { UsedShown(it.id, it.words, time(it.keptAt), it.origin) },
             )
         }
 

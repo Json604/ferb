@@ -29,8 +29,9 @@ public struct AnswerUi: Equatable, Sendable {
     /// Each card's Undo, in the order of `above` and `below` (nil: that card has none), e3 §9f.
     public var aboveUndo: [UndoTarget?] = []
     public var belowUndo: [UndoTarget?] = []
-    /// What FERB had in hand from his own words for this answer (e3 §9a `used_memory`, the redesign's re.phone.memory
-    /// "Used"): one "Because you said" capsule each, with Change. Only his own words (`origin == owner_stated`).
+    /// What this answer relied on from memory (e3 §9a `used_memory`, ORCH-831; the redesign's re.phone.memory "Used"):
+    /// one memory as its capsule ("Because you said" for his own words, "Because FERB noticed" for any other origin)
+    /// with Change; several as one "Used N memories" line that opens them (the owner, 2026-12-05).
     public var used: [UsedShown] = []
     /// A link card's exact page by its site, so a site opens the page FERB read (e3 §9a `url`), not only the site.
     public var pageOf: [String: String] = [:]
@@ -48,13 +49,19 @@ public struct PictureShown: Equatable, Hashable, Sendable, Identifiable {
     public init(id: String, name: String, window: Bool) { self.id = id; self.name = name; self.window = window }
 }
 
-/// A memory FERB used, in his own words (e3 §9a `UsedMemory`): what the "Because you said" capsule and the "What FERB
-/// keeps" sheet show; `keptAt` when it was kept ("From what you said on Thursday.").
+/// A memory an answer relied on (e3 §9a `UsedMemory`): what its capsule and the "What FERB keeps" sheet show; `origin`
+/// `owner_stated` is his own words ("Because you said"), anything else FERB noticed ("Because FERB noticed"); `keptAt`
+/// when it was kept ("From what you said on Thursday.").
 public struct UsedShown: Equatable, Hashable, Sendable, Identifiable {
     public let id: String
     public let words: String
+    public let origin: String?
     public let keptAt: Date?
-    public init(id: String, words: String, keptAt: Date?) { self.id = id; self.words = words; self.keptAt = keptAt }
+    public init(id: String, words: String, origin: String? = "owner_stated", keptAt: Date?) {
+        self.id = id; self.words = words; self.origin = origin; self.keptAt = keptAt
+    }
+    /// His own words, said back as "Because you said"; anything else is never said to be his.
+    public var saidByOwner: Bool { origin == "owner_stated" }
 }
 
 /// The words FERB kept from his own message (e3 §9a: a note card's `kept`, marked at its first place in his words; the
@@ -343,8 +350,8 @@ public enum Present {
                 aboveUndo: s.above.compactMap { c in shown(c, words: nil).map { _ in UndoTarget.of(c) } },
                 belowUndo: s.below.compactMap { c in shown(c, words: nil).map { _ in UndoTarget.of(c) } },
                 used: s.below.filter { $0.kindOf == "used_memory" }.flatMap(\.items)
-                    .filter { $0.origin == "owner_stated" && !$0.words.isBlank }
-                    .map { UsedShown(id: $0.id, words: $0.words, keptAt: time($0.keptAt)) },
+                    .filter { !$0.words.isBlank }
+                    .map { UsedShown(id: $0.id, words: $0.words, origin: $0.origin, keptAt: time($0.keptAt)) },
                 pageOf: Dictionary((a.cards ?? []).filter { $0.kindOf == "link" }.compactMap { c in
                     c.host.flatMap { h in c.url.flatMap { u in webPage(u).map { _ in (h, u) } } }
                 }, uniquingKeysWith: { first, _ in first }),

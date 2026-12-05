@@ -182,6 +182,12 @@ interface PhoneApi {
     /** A card's Undo and its Put it back (e3 §12a, PHN-890): signed; the state now, or the Mac's sentence as a failure. */
     suspend fun undo(id: String, signer: Signer): Outcome<com.ferb.mobile.UndoState> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
     suspend fun putBack(id: String, signer: Signer): Outcome<com.ferb.mobile.UndoState> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
+    /**
+     * A memory an answer relied on, changed in his words or forgotten (PHN-873, `memory.edit` / `memory.forget`; both
+     * sensitive, signed): [forgetMemory] without [confirm] only says what would go; with it, it is gone.
+     */
+    suspend fun editMemory(id: String, content: String, signer: Signer): Outcome<Unit> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
+    suspend fun forgetMemory(id: String, confirm: Boolean, signer: Signer): Outcome<com.ferb.mobile.MemoryForget> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
     /** A pasted address's page as the Mac read it (e3 §10e, `given.link`; needs the unlock): title, site, picture. */
     suspend fun linkPage(url: String): Outcome<com.ferb.mobile.LinkPage> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
     /** A picture FERB shows (e3 §10c): its bytes, null once the Mac no longer holds it; refused on the shared relay. */
@@ -356,6 +362,8 @@ class LibraryPhone(private val phone: FerbPhone) : PhoneApi {
     override suspend fun undos(ids: List<String>) = phone.call { it.undos(ids) }
     override suspend fun undo(id: String, signer: Signer) = phone.call { it.undo(id, signer) }
     override suspend fun putBack(id: String, signer: Signer) = phone.call { it.putBack(id, signer) }
+    override suspend fun editMemory(id: String, content: String, signer: Signer) = phone.call { it.editMemory(id, content, signer) }
+    override suspend fun forgetMemory(id: String, confirm: Boolean, signer: Signer) = phone.call { it.forgetMemory(id, confirm, signer) }
     override suspend fun linkPage(url: String) = phone.call { it.linkPage(url) }
     override suspend fun picture(id: String) = phone.call { it.picture(id) }
     override suspend fun reportDevice(report: DeviceReport) = phone.call { it.reportDevice(report) }

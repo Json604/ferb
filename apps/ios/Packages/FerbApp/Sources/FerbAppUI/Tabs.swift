@@ -1596,16 +1596,62 @@ struct KeptCapsule: View {
     }
 }
 
-/// Under an answer, a memory of his own words FERB used for it (re.phone.memory "Used"): "Because you said “…”" with
-/// Change, which opens the memory as the "What FERB keeps" sheet. Gone once he forgot it here.
+/// Under an answer, what it relied on from memory (ORCH-831), kept to one small line (the owner, 2026-12-05: "keep it
+/// an expandable line so we're not flooded with the memory list"). One: its capsule (re.phone.memory "Used"). More: one
+/// quiet "Used N memories" capsule with its chevron, which opens each in place as its own capsule with Change and closes
+/// again; open or closed is kept per answer. One he forgot here is left out. None: nothing.
+struct UsedCapsules: View {
+    @Bindable var model: AppModel
+    let key: String
+    let used: [UsedShown]
+    @Environment(\.ferbSurface) private var surface
+    var body: some View {
+        let shown = used.filter { !model.memoriesForgotten.contains($0.id) }
+        if shown.count == 1, let one = shown.first {
+            UsedCapsule(model: model, used: one)
+        } else if shown.count > 1 {
+            let open = model.memoriesOpen.contains(key)
+            let words = L.s("memory_used_n", shown.count)
+            HStack {
+                HStack(spacing: 6) {
+                    Text(words).font(PhoneInk.status.font).foregroundColor(PhoneTone.onFerbDim)
+                    Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold)).foregroundStyle(PhoneTone.onFerbDim)
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(surface, in: PhoneRadius.shape(17))
+                .pressable({ withAnimation(KitMotion.move) { model.toggleMemories(key) } }, label: words)
+                .accessibilityIdentifier("memory-used:" + key)
+                Spacer(minLength: 16)
+            }
+            if open {
+                ForEach(shown) { u in UsedCapsule(model: model, used: u) }
+            }
+        }
+    }
+}
+
+/// Under an answer, a memory FERB used for it (re.phone.memory "Used"): "Because you said “…”" for his own words,
+/// "Because FERB noticed “…”" for anything else, cut to one line (a tap on it shows it whole), with Change, which opens
+/// the memory as the "What FERB keeps" sheet. Gone once he forgot it here.
 struct UsedCapsule: View {
     @Bindable var model: AppModel
     let used: UsedShown
+    @State private var whole: Bool
+    init(model: AppModel, used: UsedShown, whole: Bool = false) {
+        self.model = model
+        self.used = used
+        _whole = State(initialValue: whole)
+    }
     var body: some View {
         if !model.memoriesForgotten.contains(used.id) {
             HStack {
-                StatusCapsule("\u{201C}\(model.memoryWords[used.id] ?? used.words)\u{201D}", lead: L.s("because_you_said"),
+                StatusCapsule("\u{201C}\(model.memoryWords[used.id] ?? used.words)\u{201D}",
+                              lead: L.s(used.saidByOwner ? "because_you_said" : "because_ferb_noticed"),
                               action: L.s("memory_change"), onAction: { model.showMemory(used) })
+                    .lineLimit(whole ? nil : 1)
+                    .onTapGesture { withAnimation(KitMotion.move) { whole.toggle() } }
                     .accessibilityIdentifier("memory:" + used.id)
                 Spacer(minLength: 16)
             }
@@ -1670,7 +1716,7 @@ struct AnswerRow: View {
                     }
                 }.padding(.trailing, inSlip ? 0 : 28)
             }
-            ForEach(a.used) { u in UsedCapsule(model: model, used: u) }
+            UsedCapsules(model: model, key: key, used: a.used)
             if !a.sites.isEmpty && !inSlip {
                 // a site opens the exact page FERB read when the Mac named it (e3 §9a `url`), else the site
                 SitesChip(sites: a.sites, onOpen: { h in if let u = a.pageOf[h].flatMap(Present.webPage) ?? Present.siteLink(h) { openURL(u) } },
