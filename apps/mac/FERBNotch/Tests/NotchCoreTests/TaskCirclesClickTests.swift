@@ -157,11 +157,22 @@ final class TaskCirclesClickTests: XCTestCase {
         try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("task-circles--second-short-view-open.png"))
     }
 
+    /// "+N" is a third round bubble in the pictures' stack (owner, 2026-12-05: "no +x, i want a bubble to show +x - not
+    /// another number box"): 27 points, 6 over the second picture (42...69), and all of it opens the other tasks' list.
     // decision: APP-900
+    // decision: APP-1229
     func testPlusNOpensTheOtherTasks() throws {
-        let (_, panel) = try row([("t-a", "Compare three boiler quotes"), ("t-b", "A gift for Maya under $40"),
-                                  ("t-c", "Renew the parking permit")])
-        try click(panel, at: NSPoint(x: 66, y: 20))
-        XCTAssertEqual(popovers().count, 1, "+1 opens the other running tasks")
+        let (model, panel) = try row([("t-a", "Compare three boiler quotes"), ("t-b", "A gift for Maya under $40"),
+                                      ("t-c", "Renew the parking permit")])
+        // where it lies over the second picture, its middle, and near its far edge
+        for x in [45.0, 55, 66] {
+            try click(panel, at: NSPoint(x: x, y: 20))
+            XCTAssertEqual(popovers().count, 1, "x \(x): +1 opens the other running tasks")
+            model.dismissPreviewPopovers()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        }
+        // past the round bubble nothing opens: it is a circle the pictures' size, not a wider box
+        try click(panel, at: NSPoint(x: 74, y: 20))
+        XCTAssertEqual(popovers(), [], "past +1 nothing opens")
     }
 }

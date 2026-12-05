@@ -83,8 +83,9 @@ screenshots are re-recorded with `TEST_RUNNER_FERB_RECORD_SNAPSHOTS=1` (its READ
   A private answer never shows its value and hides from captures whatever the switch says (PHN-110). FERB covers itself
   in the app switcher always, presented windows included. The simulator doesn't honour the secure layer: a blank
   screenshot is checked on an iPhone. `-FERBUITestShield YES` (Debug, simulator) shows a plain and a shielded half.
-- **Speaking** (PHN-603..605): hold the microphone; Apple's recogniser with `requiresOnDeviceRecognition` where the
-  iPhone supports the language, else Apple's service after FERB's words; the words land in the message box.
+- **Speaking** (PHN-899, PHN-604, PHN-605): tap the microphone, the cross stops it, a minute at most; Apple's
+  recogniser with `requiresOnDeviceRecognition` where the iPhone supports the language, else Apple's service after
+  FERB's words; the words land in the message box.
 - **Background** (PHN-566): no Stay connected; see below (the words are the owner's question, kb T-1241).
 - **Terminal** (HAND-730, PHN-857; T-1367): the Mac tab's Terminal row opens the Mac's terminal sessions full screen
   after this phone's own Face ID / Touch ID (the Mac's signed `pty.open`, as a saved secret is shown). A session's
@@ -131,8 +132,9 @@ The This phone sheet says so where Android shows Stay connected.
      screenshot (side button + volume up) taken while Watch live shows the Mac comes out with the picture blank and the
      buttons drawn; This phone's screenshot row says "Pictures of your Mac stay out of screenshots, …". With the switch
      off, the same screenshot shows the picture.
-   - Speaking: hold the microphone in the message box; FERB's words first, then iOS's two questions; the words land in
-     the box, nothing is sent until Send; with Settings → Accessibility → VoiceOver on, double-tap and hold works.
+   - Speaking: tap the microphone in the message box; FERB's words first, then iOS's two questions; it listens through
+     pauses until the cross (or a minute); the words land in the box, nothing is sent until Send; with VoiceOver on the
+     button reads Start talking, then Stop talking.
    - This phone → Forget this Mac: the chat goes, pairing starts over.
    - Settings → Face ID → add an appearance: the chat shows the Update fingerprint card (chat still works; checks wait);
      on the Mac, Settings → Phone → Update fingerprint, scan its code from the card, the six digits match, the Mac's Yes:

@@ -70,7 +70,6 @@ import com.ferb.app.UiState
 import com.ferb.app.model.CardLine
 import com.ferb.app.model.ChatRow
 import com.ferb.app.model.Phase
-import com.ferb.app.model.WorkItem
 import com.ferb.design.FerbIcon
 import com.ferb.design.FerbIcons
 import com.ferb.design.FerbType
@@ -146,9 +145,6 @@ import com.ferb.design.screens.HomeTexts
 import com.ferb.design.screens.MacPage
 import com.ferb.design.screens.PhoneInsets
 import com.ferb.design.screens.paddingOverBottom
-import com.ferb.design.screens.TasksPage
-import com.ferb.design.screens.WorkGroup
-import com.ferb.design.screens.WorkRow
 import com.ferb.design.sky.SkyMoment
 import com.ferb.mobile.LinkPath
 import com.ferb.mobile.LinkPhase
@@ -202,7 +198,7 @@ private fun MainBody(vm: FerbViewModel, ui: UiState, tab: PhoneTab, home: Boolea
                 when (t) {
                     PhoneTab.CHAT -> if (p == ChatPage.HOME) HomeDay(vm, ui, draft, insets, moment, onTab, onProfile, host)
                     else Chat(vm, ui, draft, insets, waiting, onTab, onProfile, host)
-                    PhoneTab.TASKS -> Tasks(vm, ui, onTab, onProfile)
+                    PhoneTab.TASKS -> TasksTab(vm, ui, onTab, onProfile)
                     PhoneTab.FILES -> Files(vm, ui, insets, waiting, onTab, onProfile, host)
                     PhoneTab.MAC -> Mac(vm, ui, waiting, onTab, onProfile)
                 }
@@ -251,7 +247,7 @@ private fun MainBody(vm: FerbViewModel, ui: UiState, tab: PhoneTab, home: Boolea
 /**
  * The composer every page shares: the owner's draft and send; + picks files that wait in the box as chips until he
  * sends (kb PHN-690: nothing leaves the phone before Send; the cross takes one out), with files already on the Mac
- * from the Files tab beside them; the microphone, held, puts the owner's spoken words in the box (PHN-603).
+ * from the Files tab beside them; the microphone, tapped, puts the owner's spoken words in the box until its cross (PHN-899).
  */
 @Composable
 internal fun Composer(vm: FerbViewModel, draft: String, placeholder: String, modifier: Modifier, host: Host, running: com.ferb.app.model.RunningUi? = null,
@@ -306,6 +302,8 @@ internal fun Composer(vm: FerbViewModel, draft: String, placeholder: String, mod
             MicState.FINISHING -> stringResource(R.string.voice_finishing)
             MicState.IDLE -> null
         }
+        // the button's name for TalkBack: the cross stops listening (kb PHN-899)
+        val micLabel = stringResource(if (mic == MicState.READYING || mic == MicState.LISTENING) R.string.voice_stop else R.string.voice_speak)
         // what the microphone is doing is said inside the box (getting ready, listening, the last words with the spinner);
         // what it missed, on the lab's StatusChip above the box where he is looking (phonechat.voice)
         val missed by vm.voiceMissed.collectAsState()
@@ -350,9 +348,8 @@ internal fun Composer(vm: FerbViewModel, draft: String, placeholder: String, mod
                             }
                         },
                         onAttach = null, attach = false, surface = false,
-                        onMicDown = { if (vm.voicePress() == VoicePress.ASK_MICROPHONE) host.allowMicrophone(null) },
-                        onMicUp = { vm.voiceRelease() },
-                        listening = listening, listeningText = micText ?: stringResource(R.string.voice_listening), micLabel = stringResource(R.string.voice_speak),
+                        onMic = { if (vm.voiceTap() == VoicePress.ASK_MICROPHONE) host.allowMicrophone(null) },
+                        listening = listening, listeningText = micText ?: stringResource(R.string.voice_listening), micLabel = micLabel,
                         mic = mic, micLevel = level, voice = heard, focus = focus,
                     )
                 }
@@ -410,10 +407,10 @@ internal fun Composer(vm: FerbViewModel, draft: String, placeholder: String, mod
                 }
             },
             onAttach = { host.pickFiles(true) },
-            // hold to speak (PHN-603): the words land in the box while held and stay there; never sent by themselves
-            onMicDown = { if (vm.voicePress() == VoicePress.ASK_MICROPHONE) host.allowMicrophone(null) },
-            onMicUp = { vm.voiceRelease() },
-            listening = listening, listeningText = micText ?: stringResource(R.string.voice_listening), micLabel = stringResource(R.string.voice_speak),
+            // tap to talk (PHN-899): a tap starts, the cross stops; the words land in the box and stay there, never sent
+            // by themselves
+            onMic = { if (vm.voiceTap() == VoicePress.ASK_MICROPHONE) host.allowMicrophone(null) },
+            listening = listening, listeningText = micText ?: stringResource(R.string.voice_listening), micLabel = micLabel,
             mic = mic, micLevel = level, voice = heard, focus = focus,
             quote = quote?.let { q ->
                 {
@@ -587,10 +584,11 @@ internal fun NoteToast(text: String, kind: com.ferb.app.model.NoteKind, onDismis
 }
 
 /**
- * The work row above the message box (kb PHN-725; FERB.app ChatBody.swift WorkRowView): "1 active task · 0:42", the
- * round live pictures of the first two tasks, "+N" and "View tasks". A picture opens the task's short view; "+N" and
- * "View tasks" the Tasks tab. Its pictures are asked for only while it is on screen (the view model adds the rest of
- * the rules: unlocked, in front, not on the shared relay).
+ * The work row above the message box (kb PHN-725; FERB.app ChatBody.swift WorkRowView): "1 active task", the round
+ * live pictures of the first two tasks and "View tasks"; no "+N" (APP-1229). A picture opens over the chat its task's
+ * short view, or with more than one running the list of them all; only "View tasks" goes to the Tasks tab. Its
+ * pictures are asked for only while it is on screen, and while the list is open every listed task's (the view model
+ * adds the rest of the rules: unlocked, in front, not on the shared relay, at most four).
  */
 @Composable
 private fun WorkRowFor(vm: FerbViewModel, r: com.ferb.app.model.RunningUi) {
@@ -598,7 +596,10 @@ private fun WorkRowFor(vm: FerbViewModel, r: com.ferb.app.model.RunningUi) {
     // a task whose card rows show their own pictures has no circle here (APP-891: a picture shows once)
     val taken by vm.tasksWithRowPictures.collectAsState()
     val shown = remember(r.tasks, taken) { r.tasks.filter { t -> t.taskId == null || t.taskId !in taken } }
-    val ids = remember(shown) { shown.mapNotNull { it.taskId }.take(2) }
+    val listing = vm.sheet.collectAsState().value == com.ferb.app.Sheet.Running
+    val ids = remember(shown, r.tasks, listing) {
+        if (listing) r.tasks.mapNotNull { it.taskId }.take(com.ferb.app.model.Thumbnails.MOST) else shown.mapNotNull { it.taskId }.take(2)
+    }
     DisposableEffect(ids) {
         vm.workRowShown(ids)
         onDispose { vm.workRowShown(emptyList()) }
@@ -609,16 +610,11 @@ private fun WorkRowFor(vm: FerbViewModel, r: com.ferb.app.model.RunningUi) {
     ActiveWorkRow(
         r.words, r.running,
         shown.map { t -> WorkTask(t.entry, t.title, t.line, t.waiting, t.paused, t.taskId?.let { pictures[it] }) },
-        onPicture = { w -> vm.showTask(r.tasks.firstOrNull { it.entry == w.key }?.taskId) },
-        onMore = { vm.choose(PhoneTab.TASKS) },
+        onPicture = { w -> vm.workRowPicture(r, w.key) },
         onViewTasks = { vm.choose(PhoneTab.TASKS) },
         modifier = Modifier.padding(horizontal = 6.dp).testTag("work-row"),
         viewTasks = stringResource(R.string.work_view_tasks),
     )
-}
-
-private fun open(vm: FerbViewModel, item: WorkItem) {
-    if (item.approvalId != null) vm.goToQuestion(item.approvalId) else vm.openChat()
 }
 
 /** The temporary chat's dashed bubble for the chat tab's top bar: the same tap turns it on and off. */
@@ -1676,31 +1672,6 @@ private fun rememberThumbnail(path: String, name: String): androidx.compose.ui.g
         }
     }
     return bitmap
-}
-
-@Composable
-private fun Tasks(vm: FerbViewModel, ui: UiState, onTab: (PhoneTab) -> Unit, onProfile: () -> Unit) {
-    val w = ui.work
-    val asking = stringResource(R.string.question_default_title)
-    val groups = listOf(
-        stringResource(R.string.tasks_waiting) to w.waiting,
-        stringResource(R.string.tasks_running) to w.running,
-        stringResource(R.string.tasks_earlier) to w.earlier.take(30),
-    ).filter { it.second.isNotEmpty() }
-    val ink = LocalSkyInk.current
-    TasksPage(
-        groups.map { (label, items) ->
-            // the count names the step under way ("2 of 3" with one done), as the lab's TaskRow
-            WorkGroup(label, items.map { WorkRow(it.kind, it.title.ifEmpty { asking }, it.detail, it.progress?.let { (d, t) -> stringResource(R.string.progress, minOf(d + 1, t), t) },
-                progress = it.progress, paused = it.paused, pausedWord = stringResource(R.string.tr_paused)) })
-        },
-        waiting = null, onTab = onTab, onProfile = onProfile,
-        onRow = { g, r -> groups.getOrNull(g)?.second?.getOrNull(r)?.let { open(vm, it) } },
-        empty = { com.ferb.design.components.EmptySky(stringResource(R.string.tasks_empty)) },
-        // before the Mac's first word, rows in the shape of tasks; never "Nothing yet" while it is being reached
-        loading = w.isEmpty && ui.status == null && ui.link?.phase != LinkPhase.ONLINE && !ui.linkLost,
-        note = if (ui.linkLost && !w.isEmpty) stringResource(R.string.tasks_last_heard) else null,
-    )
 }
 
 @Composable

@@ -40,8 +40,9 @@ import com.ferb.design.Ink
 
 // The work row above the message box (kb PHN-725; FERB.app ChatBody.swift WorkRowView, TaskActivityBubble.swift):
 // "1 active task · 1 paused" (no time, APP-1156), the round live pictures of the first two tasks with their amber ring and dot,
-// "+N" for the rest, and "View tasks". A picture opens the task's short view: the larger picture, its title, what it
-// is doing now, and the way to watch it full screen or stop it.
+// and "View tasks"; no "+N" (APP-1229). A picture opens, over the chat, the task's short view (the larger picture, its
+// title, what it is doing now, and the way to watch it full screen or stop it) when one task runs, else the list of
+// every running task, each opening its short view. Only View tasks goes to the Tasks tab.
 
 /** One running task as the work row shows it. [picture]: its live picture while one is shown (in memory only). */
 @Immutable
@@ -70,17 +71,18 @@ data class WorkWords(val text: String) {
 
 /**
  * The work row (FERB.app's WorkRowView; the redesign's phonechat.workrow): on FERB's dark capsule so its words read on
- * every sky, the first two tasks' round live pictures overlapping, "+N" in its own small box (APP-753), a paused glyph
- * when nothing runs, the count in words (what is paused in soft blue) with the spinner after it, and View tasks, 44 to
- * hit. No time (APP-1156).
+ * every sky, the first two tasks' round live pictures overlapping, a paused glyph when nothing runs, the count in words
+ * (what is paused in soft blue) with the spinner after it, and View tasks, 44 to hit. No time (APP-1156). No "+N" (the
+ * owner, 2026-12-05, APP-1229: "also no +N, why its there??? i just meant click on 'View tasks' goes to the Tasks tab
+ * and the preview bubble opens its view/list"): the count in words says how many run.
  */
+// decision: APP-1229
 @Composable
 fun ActiveWorkRow(
     words: WorkWords,
     running: Boolean,
     tasks: List<WorkTask>,
     onPicture: (WorkTask) -> Unit,
-    onMore: () -> Unit,
     onViewTasks: () -> Unit,
     modifier: Modifier = Modifier,
     viewTasks: String = "View tasks",
@@ -96,12 +98,6 @@ fun ActiveWorkRow(
     ) {
         if (shown.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
             for (t in shown) PreviewCircle(t.picture, label = "Live preview of ${t.title}", onClick = { onPicture(t) })
-        }
-        if (tasks.size > 2) {
-            Box(Modifier.heightIn(min = 24.dp).background(com.ferb.design.PhoneTone.ferbFill, RoundedCornerShape(7.dp))
-                .pressable(onMore, label = "${tasks.size - 2} more running tasks").padding(horizontal = 7.dp), contentAlignment = Alignment.Center) {
-                PhoneText("+${tasks.size - 2}", 13f, FerbType.Semibold, Ink.white)
-            }
         }
         if (!running) PausedGlyph(15.dp)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -120,6 +116,35 @@ fun ActiveWorkRow(
             PhoneText(viewTasks, com.ferb.design.PhoneInk.LABEL, Ink.white, maxLines = 1)
         }
     }
+}
+
+/**
+ * Every running task, as the work row's picture opens them over the chat when more than one runs (APP-1229; FERB.app's
+ * list of the other tasks, TaskActivityBubble.otherTasks): rows straight on the sheet, a hairline between each two, each
+ * its round live picture, its name, what it does now (amber while it waits for him; nothing yet for a task started
+ * elsewhere) and the chevron; a tap opens its short view.
+ */
+// decision: APP-1229
+@Composable
+fun RunningTasksList(tasks: List<WorkTask>, onTask: (WorkTask) -> Unit, modifier: Modifier = Modifier) {
+    RowStack(tasks.map { t ->
+        @Composable {
+            Row(
+                Modifier.fillMaxWidth().pressable({ onTask(t) }, label = t.title).semantics(mergeDescendants = true) {}
+                    .heightIn(min = 56.dp).padding(vertical = 8.dp).testTag("running-task"),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PreviewCircle(t.picture, size = 30.dp, label = "Live preview of ${t.title}")
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    PhoneText(t.title, com.ferb.design.PhoneInk.STRONG, com.ferb.design.PhoneTone.onPaper, maxLines = 2)
+                    if (t.line.isNotEmpty()) PhoneText(t.line, com.ferb.design.PhoneInk.NOTE,
+                        if (t.waiting) com.ferb.design.PhoneTone.amberOnPaper else com.ferb.design.PhoneTone.onPaperDim, maxLines = 2)
+                }
+                PaperOpens()
+            }
+        }
+    }, modifier, inset = 44.dp)
 }
 
 /** A paused task's mark where a running one has its spinner (the lab's pause.circle, in FERB's dim ink). */

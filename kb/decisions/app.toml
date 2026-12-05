@@ -5788,3 +5788,34 @@ words = "these ticks and line sare not good. trace bakc the origianl we had beof
 words_source = "Owner 2026-12-05, of the redesigned card's ended parts (grey ticks, result sentences only, thin lines)."
 rule = "Refines APP-1225. On the Mac and both phones each part of a request is drawn as the card before the redesign (d9a2103d) drew it: its name small, grey and bold, its result or live words under it, no mark before it, a line across the card between parts, its live picture at the right. The redesign's card shell, APP-1224 and APP-1188 stand."
 paths = ["apps/mac/FERBNotch/Sources/FERBNotch/TurnCardView.swift"]
+
+[APP-1229]
+title = "Mac: +N is a round bubble in the picture stack; phones: no +N, a picture opens its view or the list"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "no +x, i want a bbuble to show +x - not another number box ... if clcked on =preview show that list ehre and only take to tkas if clicked on view tasks ... also no +N"
+words_source = "Owner 2026-12-05 on a screenshot of the Mac's work row and two phone screenshots (picture tap went to Tasks, a task there to a previous day); then 'yeah they work, go ahead' to the pictures."
+rule = "Refines APP-900. Mac: the extra running tasks are a round bubble the size of the pictures at the stack's end; its click opens the same list. Phones: no +N; a tap on the pictures opens over the chat that task's view (one running) or the list of running tasks (several), each opening its view. Only View tasks goes to the Tasks tab; the row never changes the day shown."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/TaskActivityBubble.swift", "apps/android/design/src/main/kotlin/com/ferb/design/components/Work.kt", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/Parity.swift"]
+
+[APP-1230]
+title = "Silk in the composer rises higher and the field no longer cuts it off, on the Mac and phones"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "the video will show that the silk border is there, expand the silk upwards more adn remove ht eborder"
+words_source = "Owner 2026-12-05 with a screen recording of dictation in the composer."
+rule = "While dictating in the composer Silk lies on the field's bottom edge, taller than before (Mac 30 pt, phones 36), and the field no longer clips it: its light thins away above and beside the field instead of stopping at a hard edge."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ChatBody.swift", "apps/android/design/src/main/kotlin/com/ferb/design/components/Chat.kt", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/Lab/Mobile.swift"]
+
+[APP-1231]
+title = "Android notifications paint the f.'s circle in the amber of FERB's logo"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "you didnt add teh ferb logo here?? ... i wnat the small f to be a real ferb icon, not add another big ferb icon on the side ... ohhh, you're soo wrong unc. see this"
+words_source = "Owner 2026-12-05 on the Stay connected notification, then a picture of Claude's app: its own colour behind its white mark in the corner circle."
+rule = "Every FERB notification on Android sets its colour to the amber of the logo's dot (#F5AE4B), so Android draws the f. on an amber circle in the corner; no large icon. The logo's dark tile is not used there: Android lightens a dark circle on a dark shade."
+paths = ["apps/android/app/src/main/kotlin/com/ferb/app/Notifier.kt"]
+untestable = "How Android draws a notification's corner circle is the system's; checked live on the owner's phone. The colour is one constant, Notifier.MARK_TILE."

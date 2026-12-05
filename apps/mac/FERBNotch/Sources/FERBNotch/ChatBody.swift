@@ -362,10 +362,11 @@ struct ChatBodyView: View {
         .frame(height: model.composerHeight - 6)
         .frame(minHeight: 36)
         .background(alignment: .bottom) {
-            ListeningSilk(listening: model.voiceSignal, height: 18, anchor: .bottom)
+            // taller and unclipped, its light thinning away above the field rather than stopping at the field's edge
+            // (owner 2026-12-05: "expand the silk upwards more and remove the border", APP-1230)
+            ListeningSilk(listening: model.voiceSignal, height: 30, anchor: .bottom)
                 .padding(.horizontal, 8)
                 .opacity(0.85)
-                .clipShape(Radius.shape(Radius.control))
         }
     }
 

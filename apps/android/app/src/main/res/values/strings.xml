@@ -156,26 +156,27 @@
     <string name="answer_needs_fingerprint">This answer needs your fingerprint, and this phone\'s fingerprints changed. Answer on your Mac, or turn fingerprint checks back on: in FERB on your Mac, Settings → Phone → Update fingerprint.</string>
 
     <!-- what isn't on the phone yet -->
-    <!-- Speaking to FERB (kb PHN-603..605): hold the microphone; the words land in the message box, never sent by themselves -->
+    <!-- Speaking to FERB (kb PHN-899, PHN-604, PHN-605): tap the microphone, the cross stops it; the words land in the message box, never sent by themselves -->
     <string name="voice_title">Speak to FERB</string>
-    <string name="voice_text_device">Hold the microphone while you speak, and let go when you\'re done. Your words appear in the message box, so you can check them before you send. They\'re turned into words on this phone: nothing is recorded or kept, and your voice never goes to your Mac.</string>
-    <string name="voice_text_service">Hold the microphone while you speak, and let go when you\'re done. Your words appear in the message box, so you can check them before you send. This phone turns speech into words with its own speech service (on most Android phones, Google\'s), which may send the sound of your voice to that service to do it. FERB records and keeps nothing, and your voice never goes to your Mac.</string>
+    <string name="voice_text_device">Tap the microphone and speak, then tap the cross when you\'re done (FERB stops listening by itself after a minute). Your words appear in the message box, so you can check them before you send. They\'re turned into words on this phone: nothing is recorded or kept, and your voice never goes to your Mac.</string>
+    <string name="voice_text_service">Tap the microphone and speak, then tap the cross when you\'re done (FERB stops listening by itself after a minute). Your words appear in the message box, so you can check them before you send. This phone turns speech into words with its own speech service (on most Android phones, Google\'s), which may send the sound of your voice to that service to do it. FERB records and keeps nothing, and your voice never goes to your Mac.</string>
     <string name="voice_ask_next">Android asks next whether FERB may use the microphone.</string>
     <string name="voice_continue">Continue</string>
-    <string name="voice_ready">Ready. Hold the microphone while you speak.</string>
-    <string name="voice_hold">Hold the microphone while you speak, then let go.</string>
+    <string name="voice_ready">Ready. Tap the microphone and speak.</string>
     <string name="voice_listening">Listening…</string>
-    <string name="voice_speak">Hold to speak</string>
+    <string name="voice_speak">Start talking</string>
+    <string name="voice_stop">Stop talking</string>
+    <string name="voice_limit">FERB stopped listening after a minute. Tap the microphone to go on.</string>
     <string name="voice_denied">The microphone is off for FERB, so it can\'t hear you. You can turn it on in Android\'s settings.</string>
     <string name="voice_unavailable">This phone has no speech recognition FERB can use. Type your message instead.</string>
     <string name="voice_getting_ready">Getting ready…</string>
     <string name="voice_finishing">Getting your last words…</string>
-    <string name="voice_no_speech">FERB didn\'t hear anything. Hold the microphone, wait for Listening…, then speak.</string>
+    <string name="voice_no_speech">FERB didn\'t hear anything. Tap the microphone, wait for Listening…, then speak.</string>
     <string name="voice_network">The phone\'s speech service can\'t be reached right now. Try again in a moment, or type your message.</string>
     <string name="voice_mic_busy">Another app is using the microphone. Close it and try again.</string>
     <string name="voice_busy">The phone\'s speech recognition is busy. Try again in a moment.</string>
     <string name="voice_language">This phone has no speech for your language on the phone itself yet. To keep it on the phone, add your language\'s offline speech in Android\'s settings, then try again.</string>
-    <string name="voice_failed">FERB didn\'t catch that. Hold the microphone and try again, or type your message.</string>
+    <string name="voice_failed">FERB didn\'t catch that. Tap the microphone and try again, or type your message.</string>
     <string name="not_on_shared_relay">Not on the shared relay. This waits until your phone reaches your Mac directly or through your own relay.</string>
     <string name="needs_pairing_again">This needs your fingerprint, and this phone\'s fingerprint key changed. Pair this phone again to do it here.</string>
     <string name="needs_fingerprint_update">This needs your fingerprint, and this phone\'s fingerprints changed. To do it here, turn fingerprint checks back on: in FERB on your Mac, Settings → Phone → Update fingerprint.</string>
@@ -363,6 +364,28 @@
     <string name="tasks_running">Running</string>
     <string name="tasks_earlier">Earlier</string>
     <string name="tasks_empty">Nothing yet. What you ask FERB to do shows here.</string>
+    <!-- the Tasks tab as FERB.app's Tasks list (kb PHN-900): its count line, a row's buttons and its state's words -->
+    <string name="tl_active">%1$d active</string>
+    <string name="tl_paused">%1$d paused</string>
+    <string name="tl_kept">%1$d kept going</string>
+    <string name="tl_inspect">Inspect</string>
+    <string name="tl_hide">Hide details</string>
+    <string name="tl_answer">Answer request</string>
+    <string name="tl_task">Task %1$s</string>
+    <string name="tl_no_task_yet">Waiting for FERB to assign this request a task.</string>
+    <string name="tl_sending">Sending request</string>
+    <string name="tl_needs_answer">Needs your answer</string>
+    <string name="tl_working">Working</string>
+    <string name="tl_done">Done</string>
+    <string name="tl_gaps">Delivered, with parts not done</string>
+    <string name="tl_failed">Couldn’t finish</string>
+    <string name="tl_failed_why">Couldn’t finish: %1$s</string>
+    <string name="tl_stopped_by_you">Stopped by you</string>
+    <string name="tl_stopped">Stopped</string>
+    <string name="tl_not_finished">Not finished</string>
+    <string name="tl_paused_why">Paused: %1$s</string>
+    <string name="tl_kept_going">Kept going</string>
+    <string name="tl_unknown">Status unavailable</string>
 
     <!-- the Mac tab -->
     <string name="mac_name">Your Mac</string>
@@ -478,7 +501,7 @@
     <string name="first_run_camera">Camera</string>
     <string name="first_run_camera_why">To scan the code on your Mac when you pair. Nothing is recorded.</string>
     <string name="first_run_microphone">Microphone</string>
-    <string name="first_run_microphone_why">So you can hold the microphone and speak to FERB. Nothing is recorded.</string>
+    <string name="first_run_microphone_why">So you can tap the microphone and speak to FERB. Nothing is recorded.</string>
     <string name="first_run_continue">Continue</string>
     <string name="first_run_not_now">Not now</string>
 

@@ -1614,7 +1614,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "So you can hold the microphone and speak to FERB. Nothing is recorded."
+            "value": "So you can tap the microphone and speak to FERB. Nothing is recorded."
           }
         }
       }
@@ -6706,6 +6706,237 @@
         }
       }
     },
+    "tl_active": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld active"
+          }
+        }
+      }
+    },
+    "tl_answer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Answer request"
+          }
+        }
+      }
+    },
+    "tl_done": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        }
+      }
+    },
+    "tl_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t finish"
+          }
+        }
+      }
+    },
+    "tl_failed_why": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t finish: %1$@"
+          }
+        }
+      }
+    },
+    "tl_gaps": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delivered, with parts not done"
+          }
+        }
+      }
+    },
+    "tl_hide": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide details"
+          }
+        }
+      }
+    },
+    "tl_inspect": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inspect"
+          }
+        }
+      }
+    },
+    "tl_kept": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld kept going"
+          }
+        }
+      }
+    },
+    "tl_kept_going": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kept going"
+          }
+        }
+      }
+    },
+    "tl_needs_answer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needs your answer"
+          }
+        }
+      }
+    },
+    "tl_no_task_yet": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for FERB to assign this request a task."
+          }
+        }
+      }
+    },
+    "tl_not_finished": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not finished"
+          }
+        }
+      }
+    },
+    "tl_paused": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld paused"
+          }
+        }
+      }
+    },
+    "tl_paused_why": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paused: %1$@"
+          }
+        }
+      }
+    },
+    "tl_sending": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending request"
+          }
+        }
+      }
+    },
+    "tl_stopped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped"
+          }
+        }
+      }
+    },
+    "tl_stopped_by_you": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped by you"
+          }
+        }
+      }
+    },
+    "tl_task": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Task %1$@"
+          }
+        }
+      }
+    },
+    "tl_unknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status unavailable"
+          }
+        }
+      }
+    },
+    "tl_working": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Working"
+          }
+        }
+      }
+    },
     "top_bar_more": {
       "extractionState": "manual",
       "localizations": {
@@ -7439,7 +7670,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "FERB didn't catch that. Hold the microphone and try again, or type your message."
+            "value": "FERB didn't catch that. Tap the microphone and try again, or type your message."
           }
         }
       }
@@ -7466,17 +7697,6 @@
         }
       }
     },
-    "voice_hold": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hold the microphone while you speak, then let go."
-          }
-        }
-      }
-    },
     "voice_language": {
       "extractionState": "manual",
       "localizations": {
@@ -7484,6 +7704,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "This iPhone has no speech for your language on the phone itself yet. Add it in Settings under General, Keyboard, Dictation Languages, then try again."
+          }
+        }
+      }
+    },
+    "voice_limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FERB stopped listening after a minute. Tap the microphone to go on."
           }
         }
       }
@@ -7527,7 +7758,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "FERB didn't hear anything. Hold the microphone, wait for Listening…, then speak."
+            "value": "FERB didn't hear anything. Tap the microphone, wait for Listening…, then speak."
           }
         }
       }
@@ -7538,7 +7769,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ready. Hold the microphone while you speak."
+            "value": "Ready. Tap the microphone and speak."
           }
         }
       }
@@ -7549,7 +7780,18 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hold to speak"
+            "value": "Start talking"
+          }
+        }
+      }
+    },
+    "voice_stop": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop talking"
           }
         }
       }
@@ -7560,7 +7802,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hold the microphone while you speak, and let go when you're done. Your words appear in the message box, so you can check them before you send. They're turned into words on this phone: nothing is recorded or kept, and your voice never goes to your Mac."
+            "value": "Tap the microphone and speak, then tap the cross when you're done (FERB stops listening by itself after a minute). Your words appear in the message box, so you can check them before you send. They're turned into words on this phone: nothing is recorded or kept, and your voice never goes to your Mac."
           }
         }
       }
@@ -7571,7 +7813,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hold the microphone while you speak, and let go when you're done. Your words appear in the message box, so you can check them before you send. This iPhone turns speech into words with Apple's speech recognition, which may send the sound of your voice to Apple to do it. FERB records and keeps nothing, and your voice never goes to your Mac."
+            "value": "Tap the microphone and speak, then tap the cross when you're done (FERB stops listening by itself after a minute). Your words appear in the message box, so you can check them before you send. This iPhone turns speech into words with Apple's speech recognition, which may send the sound of your voice to Apple to do it. FERB records and keeps nothing, and your voice never goes to your Mac."
           }
         }
       }

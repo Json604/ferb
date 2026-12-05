@@ -38,7 +38,7 @@ class StayConnectedService : Service() {
         app.notifier.channels()
         val tap = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val note = Notification.Builder(this, Notifier.CH_STAY)
-            .setSmallIcon(R.drawable.ic_stat_ferb)
+            .setSmallIcon(R.drawable.ic_stat_ferb).setColor(Notifier.MARK_TILE)
             .setContentTitle(getString(R.string.stay_title))
             .setContentText(getString(R.string.stay_text))
             .setOngoing(true)

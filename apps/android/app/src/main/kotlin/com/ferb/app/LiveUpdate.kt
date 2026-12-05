@@ -91,12 +91,12 @@ object LiveUpdate {
         val stop = PendingIntent.getBroadcast(context, "stop:${t.taskId}".hashCode(),
             Intent(context, StopReceiver::class.java).setAction(StopReceiver.ACTION).putExtra(StopReceiver.TASK, t.taskId),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val public = Notification.Builder(context, Notifier.CH_LIVE).setSmallIcon(R.drawable.ic_stat_ferb)
+        val public = Notification.Builder(context, Notifier.CH_LIVE).setSmallIcon(R.drawable.ic_stat_ferb).setColor(Notifier.MARK_TILE)
             .setContentTitle(context.getString(R.string.live_update_public))
             .apply { if (count != null) setContentText(count) }
             .build()
         val b = Notification.Builder(context, Notifier.CH_LIVE)
-            .setSmallIcon(R.drawable.ic_stat_ferb)
+            .setSmallIcon(R.drawable.ic_stat_ferb).setColor(Notifier.MARK_TILE)
             .setContentTitle(t.title)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

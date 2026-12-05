@@ -90,6 +90,22 @@ struct SheetsView: View {
                 try? await Task.sleep(for: .seconds(1.2))
                 if case .task(taskId, _)? = model.sheet { close() }
             }
+        // every running task, from a tap on the work row's picture when more than one runs (APP-1229; FERB.app's list
+        // behind +N): each row its live picture, name and line, opening its short view; it folds once nothing runs
+        case .running:
+            // the chat's own tasks: the temporary chat's while it is on, as its work row shows them
+            let tasks = (model.temporary != nil ? model.temporaryRunning : model.ui.running)?.tasks ?? []
+            LongSheet(L.s("tasks_running"), insets: insets, onDismiss: close) {
+                RunningTasksList(tasks: tasks.map { t in
+                    // its own picture, or (a task whose parts show theirs, APP-891) one of its parts'
+                    let picture = t.taskId.flatMap { id in
+                        model.thumbnails.pictures[id] ?? model.thumbnails.pictures.first { $0.key.hasPrefix(id + "\u{1F}") }?.value
+                    }
+                    return WorkTask(id: t.entry, title: t.title, line: t.line, waiting: t.waiting, paused: t.paused, picture: picture)
+                }) { w in model.showTask(tasks.first { $0.entry == w.id }?.taskId) }
+            }
+            .accessibilityIdentifier("running-tasks")
+            .task(id: tasks.isEmpty) { if tasks.isEmpty { close() } }
         case .review:
             ReviewSheet(model: model, insets: insets, close: close)
         case .terminal:

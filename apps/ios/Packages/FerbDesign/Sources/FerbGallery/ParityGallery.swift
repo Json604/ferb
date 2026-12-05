@@ -109,7 +109,7 @@ public enum ParityGallery {
                 OwnerBubble("What’s on my calendar today?")
                 FerbBubble("Two things: the design review at 4, and a call with the bank at 6:30.").frame(maxWidth: .infinity, alignment: .leading)
             } foot: {
-                ActiveWorkRow(words: .of(active: 1, paused: 0, kept: 0), running: true, tasks: [running], onPicture: { _ in }, onMore: {}, onViewTasks: {})
+                ActiveWorkRow(words: .of(active: 1, paused: 0, kept: 0), running: true, tasks: [running], onPicture: { _ in }, onViewTasks: {})
                 PhoneComposer(placeholder: "Ask anything…", onStop: {})
             }
         }))

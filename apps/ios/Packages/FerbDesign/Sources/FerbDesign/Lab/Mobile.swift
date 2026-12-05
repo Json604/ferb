@@ -630,11 +630,9 @@ public struct PhoneComposer: View {
     var text: Binding<String>?
     var onSend: (() -> Void)?
     var onAttach: (() -> Void)?
+    /// Tap to talk (kb PHN-899; Android's onMic): the microphone's tap starts listening, and while FERB gets ready or
+    /// listens the button is a cross whose tap stops it (`micLabel` says which).
     var onMic: (() -> Void)?
-    /// Hold to speak (kb PHN-603; Android's onMicDown/onMicUp): with `onMicDown` the microphone works while it is held,
-    /// `onMicUp` when the finger lifts or the touch is taken away; `onMic` is then unused.
-    var onMicDown: (() -> Void)?
-    var onMicUp: (() -> Void)?
     var listening = false
     var listeningText: String?
     var micLabel = "Speak"
@@ -658,13 +656,11 @@ public struct PhoneComposer: View {
     var attach = true
     /// The box sits under a docked question as one surface with it: its top corners are square.
     var docked = false
-    @GestureState private var held = false
     @Environment(\.ferbSurface) private var surface
     @Environment(\.stillMotion) private var still
 
     public init(placeholder: String = "Ask anything…", typed: String? = nil, text: Binding<String>? = nil,
-                onSend: (() -> Void)? = nil, onAttach: (() -> Void)? = nil, onMic: (() -> Void)? = nil,
-                onMicDown: (() -> Void)? = nil, onMicUp: (() -> Void)? = nil, listening: Bool = false,
+                onSend: (() -> Void)? = nil, onAttach: (() -> Void)? = nil, onMic: (() -> Void)? = nil, listening: Bool = false,
                 listeningText: String? = nil, micLabel: String = "Speak", micState: MicState? = nil, micLevel: Float = 0,
                 attachments: AnyView? = nil, focus: FocusState<Bool>.Binding? = nil, sendable: Bool = false,
                 onStop: (() -> Void)? = nil, stopLabel: String = "Stop", sendLabel: String = "Send", attach: Bool = true,
@@ -677,8 +673,6 @@ public struct PhoneComposer: View {
         self.onSend = onSend
         self.onAttach = onAttach
         self.onMic = onMic
-        self.onMicDown = onMicDown
-        self.onMicUp = onMicUp
         self.listening = listening
         self.listeningText = listeningText
         self.micLabel = micLabel
@@ -711,10 +705,17 @@ public struct PhoneComposer: View {
     }
 
     @ViewBuilder private var mic: some View {
-        // a lighter circle the moment the finger goes down (before FERB answers), then the state FERB says (PHN-642)
-        let shown: MicState = micState == .idle && held ? .readying : micState
+        // the state FERB says (PHN-642); getting ready and listening the button is the cross that stops it (PHN-899)
+        let shown = micState
         let voice = shown != .idle
-        let glyph = Image(systemName: voice ? "mic.fill" : "mic").font(.system(size: 19, weight: .medium))
+        let stops = shown == .readying || shown == .listening
+        let glyph = Group {
+            if stops {
+                Image(systemName: "xmark").font(.system(size: 16, weight: .semibold))
+            } else {
+                Image(systemName: voice ? "mic.fill" : "mic").font(.system(size: 19, weight: .medium))
+            }
+        }
             .foregroundStyle(voice ? Ink.black : Ink.white)
             .frame(width: PhoneMetric.composerButton, height: PhoneMetric.composerButton)
             // the circle sits behind the icon, so the composer's layout is the same in every state; while listening it
@@ -730,18 +731,8 @@ public struct PhoneComposer: View {
                 }
                 .animation(KitMotion.quick, value: shown)
             }
-        if let onMicDown {
-            glyph
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0)
-                    .updating($held) { _, state, _ in state = true })
-                .onChange(of: held) { _, now in if now { onMicDown() } else { onMicUp?() } }
-                .accessibilityElement()
-                .accessibilityLabel(Text(micLabel))
-                .accessibilityAddTraits(.isButton)
-        } else {
-            glyph.pressable(onMic, label: micLabel)
-        }
+        glyph.pressable(onMic, label: micLabel)
+            .accessibilityIdentifier(stops ? "mic-stop" : "mic")
     }
 
     public var body: some View {
@@ -755,16 +746,17 @@ public struct PhoneComposer: View {
         }
         .frame(height: text == nil && !tall ? PhoneMetric.composer : nil)
         .background {
-            // Silk on the box's bottom edge, behind the words (W = width − 52, H = 24, the whole at 85 %); the box clips it
+            // Silk on the box's bottom edge, behind the words (W = width − 52, the whole at 85 %), 36 tall and not
+            // clipped by the box: its light thins away above it (owner 2026-12-05: "expand the silk upwards more and
+            // remove the border", APP-1230)
             ZStack(alignment: .bottom) {
-                bottom.fill(surface)
+                bottom.fill(surface).clipShape(bottom)
                 if listening || micState == .listening {
-                    VoiceSilk(voice ?? .silent, height: 24, anchor: .bottom)
+                    VoiceSilk(voice ?? .silent, height: 36, anchor: .bottom)
                         .padding(.horizontal, 26)
                         .opacity(0.85)
                 }
             }
-            .clipShape(bottom)
         }
         .animation(KitMotion.quick, value: hasWords)
     }

@@ -1,9 +1,9 @@
 import FerbDesign
 import Foundation
 
-// Speaking to FERB from the phone (kb PHN-603..PHN-605): hold the microphone in the composer and speak; the words appear
-// in the message box as they are heard and stay there when the owner lets go, for him to check and send. Never sent by
-// itself. This file is the part with no iOS in it: FERB.app's own dictation model (NotchCore Dictation.swift, APP-673
+// Speaking to FERB from the phone (kb PHN-899, PHN-604, PHN-605): a tap on the microphone in the composer starts listening
+// and the button becomes a cross; the words appear in the message box as they are heard and stay there when he taps the
+// cross (or after a minute), for him to check and send. Never sent by itself. This file is the part with no iOS in it: FERB.app's own dictation model (NotchCore Dictation.swift, APP-673
 // and APP-675), and the controller that runs one dictation over the phone's recogniser. Android's twin is
 // model/Dictation.kt; both run apps/android/app/src/test/resources/dictation-cases.json.
 
@@ -93,7 +93,8 @@ public struct DictationTranscript: Equatable, Sendable {
 }
 
 /// One dictation's capture (APP-675): which recognition task takes the audio, and what happens when one ends. Only the
-/// owner ends a dictation; a task the recogniser ends while he still holds is replaced, and its words stay.
+/// owner ends a dictation (the cross) or the minute does (kb PHN-899); a task the recogniser ends while it still
+/// listens is replaced, and its words stay: a pause never ends it early.
 public struct DictationCapture: Equatable, Sendable {
     public enum Step: Equatable, Sendable {
         case keepListening
@@ -173,15 +174,16 @@ public protocol VoiceInput: AnyObject {
     func kind() -> SpeechKind
     /// A new recognition task (numbered by the capture) takes the microphone's sound.
     func startTask(kind: SpeechKind, task: Int, events: @escaping @MainActor (VoiceEvent) -> Void)
-    /// The owner let go: the current task stops taking sound and gives its last answer.
+    /// The owner tapped the cross (or the minute is up): the current task stops taking sound and gives its last answer.
     func finishAudio()
     /// Everything stops now; no more events.
     func stop()
 }
 
-/// One dictation from press to the words left in the message box (the Mac's Microphone.swift, its recogniser behind
-/// `VoiceInput`): `words` after each answer, `ended` once. After the owner lets go the last answer completes it, or what
-/// was said so far after `grace` seconds.
+/// One dictation from the tap to the words left in the message box (the Mac's Microphone.swift, its recogniser behind
+/// `VoiceInput`): `words` after each answer, `ended` once. It listens until the owner taps the cross or `limit` seconds
+/// have passed since the tap (kb PHN-899: a minute; `stopping` says the limit ended it), through the recogniser's own
+/// ends at a pause; then the last answer completes it, or what was said so far after `grace` seconds.
 @MainActor
 public final class Dictation {
     public enum End: Equatable, Sendable {
@@ -189,8 +191,11 @@ public final class Dictation {
         case failed(languageMissing: Bool, code: Int)
     }
 
-    /// How long the last answer may take after the owner lets go (the Mac's 2 s).
+    /// How long the last answer may take after the cross (the Mac's 2 s).
     public static let grace: TimeInterval = 2
+
+    /// The longest FERB listens after a tap on the microphone: a minute (the owner, kb PHN-899).
+    public static let limit: TimeInterval = 60
 
     private let input: VoiceInput
     private let kind: SpeechKind
@@ -200,6 +205,9 @@ public final class Dictation {
     private var capture = DictationCapture()
     private var over = false
     private var cancelGrace: (() -> Void)?
+    private var cancelLimit: (() -> Void)?
+    private let limitAfter: TimeInterval
+    private let stopping: () -> Void
     private var lastFailure: (languageMissing: Bool, code: Int)?
     /// The last failure was "no speech heard" (for its words, kb PHN-643).
     public private(set) var lastNoSpeech = false
@@ -210,14 +218,17 @@ public final class Dictation {
 
     public var text: String { capture.text }
     public var running: Bool { !over }
-    /// The owner let go and the last words are on their way (at most `grace`).
+    /// The owner tapped the cross (or the minute is up) and the last words are on their way (at most `grace`).
     public var finishing: Bool { capture.finishing }
 
     public init(input: VoiceInput, kind: SpeechKind, words: @escaping (String) -> Void, ended: @escaping (End) -> Void,
                 later: @escaping (TimeInterval, @escaping @MainActor () -> Void) -> (() -> Void),
                 ready: @escaping () -> Void = {}, level: @escaping (Float) -> Void = { _ in },
-                frames: @escaping ([VoiceFrame]) -> Void = { _ in }) {
+                frames: @escaping ([VoiceFrame]) -> Void = { _ in }, limit: TimeInterval = Dictation.limit,
+                stopping: @escaping () -> Void = {}) {
         self.frames = frames
+        self.limitAfter = limit
+        self.stopping = stopping
         self.input = input
         self.kind = kind
         self.words = words
@@ -227,7 +238,14 @@ public final class Dictation {
         self.level = level
     }
 
-    public func start() { startTask() }
+    public func start() {
+        cancelLimit = later(limitAfter) { [weak self] in
+            guard let self, !self.over, !self.capture.finishing else { return }
+            self.stopping()
+            self.finish()
+        }
+        startTask()
+    }
 
     private func startTask() {
         let task = capture.beginTask()
@@ -265,7 +283,7 @@ public final class Dictation {
         }
     }
 
-    /// The owner let go.
+    /// The owner tapped the cross.
     public func finish() {
         if over { return }
         if case .finished(let text) = capture.finish() { done(.words(text)); return }
@@ -283,6 +301,8 @@ public final class Dictation {
         over = true
         cancelGrace?()
         cancelGrace = nil
+        cancelLimit?()
+        cancelLimit = nil
         input.stop()
         ended(end)
     }

@@ -18,13 +18,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
@@ -34,10 +32,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -257,16 +252,15 @@ enum class MicState { IDLE, READYING, LISTENING, FINISHING }
  * Mobile.swift PhoneComposer: a black capsule with + and the send arrow. With [onValueChange] it is a working text
  * field; without it shows [typed] with the lab's caret, or the placeholder.
  *
- * Hold to speak (kb PHN-603): with [onMicDown] the microphone works while it is held: [onMicDown] when the finger goes
- * down, [onMicUp] when it lifts or the touch is taken away; [onMic] is then unused. While [listening] the microphone
- * sits in a white circle (the send button's) and an empty box reads [listeningText]. The defaults draw as before.
+ * Tap to talk (kb PHN-899): [onMic] is the microphone's tap, which starts listening, and, while FERB gets ready or
+ * listens, the button is a cross whose tap stops it ([micLabel] says which). While [listening] an empty box reads
+ * [listeningText]. The defaults draw as before.
  *
- * What the owner sees of the microphone (kb PHN-643): a lighter circle the moment the finger goes down (before FERB
- * answers), [mic] while FERB gets ready, listens and finishes. While it listens the microphone is filled ivory and
+ * What the owner sees of the microphone (kb PHN-643): [mic] while FERB gets ready (a lighter circle), listens and
+ * finishes. While it gets ready and listens the button is the cross on a filled ivory circle, and while it listens
  * Silk (the owner's final listening shape, 2026-12-03, [com.ferb.design.voice.Silk]) lies on the box's bottom edge
  * behind the words, drawn from [voice]: still in silence, moving only with his voice; the words heard show the newest
- * white and the rest ivory. [micLevel] is no longer drawn (the ring by its level is gone). A finger that slides off
- * the button keeps the microphone until it lifts.
+ * white and the rest ivory. [micLevel] is no longer drawn (the ring by its level is gone).
  */
 @Composable
 fun PhoneComposer(
@@ -277,8 +271,6 @@ fun PhoneComposer(
     onSend: (() -> Unit)? = {},
     onAttach: (() -> Unit)? = {},
     onMic: (() -> Unit)? = {},
-    onMicDown: (() -> Unit)? = null,
-    onMicUp: (() -> Unit)? = null,
     listening: Boolean = false,
     listeningText: String = placeholder,
     micLabel: String = "Speak",
@@ -311,14 +303,14 @@ fun PhoneComposer(
         Column(modifier.fillMaxWidth().background(ferb, RoundedCornerShape(com.ferb.design.PhoneRadius.card)).padding(top = 12.dp)) {
             if (quote != null) Box(Modifier.padding(horizontal = 12.dp).padding(bottom = if (attachments != null) 10.dp else 0.dp)) { quote() }
             if (attachments != null) Box(Modifier.padding(horizontal = 12.dp)) { attachments() }
-            ComposerRow(Modifier, placeholder, typed, onValueChange, onSend, onAttach, onMic, onMicDown, onMicUp, listening, listeningText, micLabel, mic, micLevel, focus,
+            ComposerRow(Modifier, placeholder, typed, onValueChange, onSend, onAttach, onMic, listening, listeningText, micLabel, mic, micLevel, focus,
                 canSend, onStop, stopLabel, voice = voice, shape = androidx.compose.ui.graphics.RectangleShape,
                 // with things in it one button: the arrow (PhoneGivenComposer: no microphone while things are in)
                 micShown = attachments == null)
         }
     } else {
         ComposerRow(if (surface) modifier.background(ferb, CircleShape) else modifier.padding(start = 10.dp), placeholder, typed, onValueChange, onSend,
-            if (attach) onAttach else null, onMic, onMicDown, onMicUp, listening, listeningText, micLabel, mic, micLevel, focus, canSend, onStop, stopLabel, attach,
+            if (attach) onAttach else null, onMic, listening, listeningText, micLabel, mic, micLevel, focus, canSend, onStop, stopLabel, attach,
             voice = voice, shape = if (surface) CircleShape else androidx.compose.ui.graphics.RectangleShape)
     }
 }
@@ -332,8 +324,6 @@ private fun ComposerRow(
     onSend: (() -> Unit)?,
     onAttach: (() -> Unit)?,
     onMic: (() -> Unit)?,
-    onMicDown: (() -> Unit)?,
-    onMicUp: (() -> Unit)?,
     listening: Boolean,
     listeningText: String,
     micLabel: String,
@@ -349,10 +339,12 @@ private fun ComposerRow(
     micShown: Boolean = true,
 ) {
     val silk = mic == MicState.LISTENING && voice != null
-    Box(modifier.fillMaxWidth().then(if (silk) Modifier.clip(shape) else Modifier)) {
-    // the voice as light on the box's bottom edge, behind the words (the composer width less 52, 24 tall: VOICE.md)
+    Box(modifier.fillMaxWidth()) {
+    // the voice as light on the box's bottom edge, behind the words (the composer width less 52: VOICE.md), 36 tall and
+    // not clipped by the box, its light thinning away above it (owner 2026-12-05: "expand the silk upwards more and
+    // remove the border", APP-1230)
     if (silk && voice != null) com.ferb.design.voice.Silk(voice, Modifier.align(Alignment.BottomCenter).padding(horizontal = 26.dp).fillMaxWidth()
-        .height(24.dp).testTag("silk"))
+        .height(36.dp).testTag("silk"))
     Row(
         Modifier.fillMaxWidth().heightIn(min = Phone.composerHeight).padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -383,22 +375,15 @@ private fun ComposerRow(
                 PhoneText(placeholder, com.ferb.design.PhoneInk.BODY, Ink.onDark, maxLines = 1)
             }
         }
-        if (!micShown) Unit
-        else if (onMicDown == null) {
-            Box(Modifier.size(Phone.composerButton).pressable(onMic, label = micLabel).semantics { contentDescription = micLabel }, contentAlignment = Alignment.Center) {
-                FerbIcon(FerbIcons.mic, 19f, Ink.white)
-            }
-        } else {
-            val down by rememberUpdatedState(onMicDown)
-            val up by rememberUpdatedState(onMicUp)
-            var pressed by remember { mutableStateOf(false) }
-            val shown = if (mic == MicState.IDLE && pressed) MicState.READYING else mic
-            val grow by animateFloatAsState(if (shown == MicState.IDLE) 1f else 1.12f, tween(120), label = "mic press")
+        if (micShown) {
+            // listening (or getting ready) the button is a cross that stops it (kb PHN-899)
+            val stops = mic == MicState.READYING || mic == MicState.LISTENING
+            val grow by animateFloatAsState(if (mic == MicState.IDLE) 1f else 1.12f, tween(120), label = "mic tap")
             Box(
-                // the circle and its ring are drawn behind the icon, so the composer's layout is the lab's in every state
+                // the circle is drawn behind the icon, so the composer's layout is the lab's in every state
                 Modifier.drawBehind {
                     val r = Phone.composerButton.toPx() / 2
-                    when (shown) {
+                    when (mic) {
                         MicState.IDLE -> Unit
                         MicState.READYING -> drawCircle(Ink.white.copy(alpha = 0.55f), radius = r * grow)
                         // filled ivory while it listens, never amber, and no ring: Silk shows the voice (VOICE.md)
@@ -407,23 +392,14 @@ private fun ComposerRow(
                     }
                 }
                     .size(Phone.composerButton)
+                    .pressable(onMic, label = micLabel)
                     .semantics { contentDescription = micLabel }
-                    .pointerInput(Unit) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            pressed = true
-                            down()
-                            // held until the finger lifts, wherever it slides; a gesture the system takes ends it too
-                            do {
-                                val event = awaitPointerEvent()
-                                event.changes.forEach { it.consume() }
-                            } while (event.changes.any { it.pressed })
-                            pressed = false
-                            up?.invoke()
-                        }
-                    },
+                    .testTag(if (stops) "mic-stop" else "mic"),
                 contentAlignment = Alignment.Center,
-            ) { FerbIcon(FerbIcons.mic, 19f, if (shown == MicState.IDLE) Ink.white else Ink.black) }
+            ) {
+                if (stops) FerbIcon(FerbIcons.close, 17f, Ink.black)
+                else FerbIcon(FerbIcons.mic, 19f, if (mic == MicState.IDLE) Ink.white else Ink.black)
+            }
         }
         // send while there is something to send; else Stop while FERB works (Phone.swift PhoneComposer)
         if (canSend) {

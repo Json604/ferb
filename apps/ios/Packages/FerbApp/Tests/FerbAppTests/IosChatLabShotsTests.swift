@@ -760,6 +760,19 @@ final class IosChatLabShotsTests: XCTestCase {
                 PhoneComposer(placeholder: "Add to this", listening: true, listeningText: "Getting your last words…", micState: .finishing)
             }
         }
+        // tap to talk (kb PHN-899): the microphone before the tap; listening, its button is the cross, Silk behind the words
+        write("tap.phone--idle", hour: 22.5) {
+            RequestSamples.chat { OwnerBubble("What’s on my calendar today?") } foot: {
+                PhoneComposer(placeholder: "Ask anything…", onMic: {}, micLabel: L.s("voice_speak"))
+            }
+        }
+        write("tap.phone--listening-with-the-cross", hour: 22.5) {
+            RequestSamples.chat { OwnerBubble("What’s on my calendar today?") } foot: {
+                PhoneComposer(placeholder: "Ask anything…", typed: SpokenSample.heard(at: SpokenSample.Moment.phrase), onMic: {},
+                              listening: true, listeningText: L.s("voice_listening"), micLabel: L.s("voice_stop"), micState: .listening,
+                              voice: SpokenSample.signal(at: SpokenSample.Moment.phrase))
+            }
+        }
     }
 }
 #endif

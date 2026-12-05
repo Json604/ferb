@@ -2423,7 +2423,8 @@ untestable = "An approval of words; strings.py --check keeps the iPhone catalog 
 title = "Speaking to FERB from the phone: hold to talk, as on the Mac"
 by = "owner"
 date = 2026-11-17
-status = "active"
+status = "superseded"
+superseded_by = "PHN-899"
 words = "yeah sure"
 words_source = "Owner 2026-11-17, to Q18: 'Speaking to FERB from the phone. Not built. Do you want it, and how: hold to talk like the Mac?'"
 rule = "Both phone apps let the owner speak a message by holding the microphone in the message box, as FERB.app's dictation works (PHN-605)."
@@ -4090,7 +4091,8 @@ live = ["LIVE-1186"]
 title = "A task that waits for the owner is under Waiting for you, once"
 by = "agent"
 date = 2026-11-23
-status = "active"
+status = "superseded"
+superseded_by = "PHN-900"
 rule = "Both phones' Tasks tab and home list: a task that waits for the owner (its status needs_user, or its live state needs_you) is listed under Waiting for you, never under Running, from the chat's transcript and from the Mac's own list alike. A task whose open question is already listed there is not listed a second time."
 why = "The owner's phone on 2026-11-23 showed two ChatGPT watch tasks asking him under Running, with only the review's question under Waiting for you."
 paths = ["apps/android/app/src/main/kotlin/com/ferb/app/model/Work.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/Work.swift"]
@@ -4952,3 +4954,36 @@ words = "the scrol and hold to see earlier in phones keep the same 'earlier mess
 words_source = "Owner 2026-12-05, of the held pull at the top of today's chat on both phones."
 rule = "Refines PHN-867. The mark's words follow the pull: \"Earlier messages\" while pulling, \"Keep holding\" while the ring fills, \"Let go to see them\" once it is full."
 paths = ["apps/android/design/src/main/kotlin/com/ferb/design/components/HoldPull.kt", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/HoldPull.swift"]
+
+[PHN-898]
+title = "Android dictation uses the phone's speech service first; the on-device recogniser only without one"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "Google's service (Recommended) / ok it works"
+words_source = "Owner 2026-12-05: Google's on-device engine on his moto returned nothing in 3 of 4 tries; asked which recogniser the phone should use; then tried the service build."
+rule = "Refines PHN-604 and PHN-652 on Android: hold or tap to talk uses the phone's own speech service (Google's on most phones) first, after FERB's words that it gets the sound of his voice; the on-device recogniser only where the phone has no service. The iPhone is unchanged."
+paths = ["apps/android/app/src/main/kotlin/com/ferb/app/AndroidSpeech.kt"]
+untestable = "Which recogniser a real phone offers and whether it hears him is a live check on the device; the order is one line in AndroidSpeech.kt kind()."
+
+[PHN-899]
+title = "On both phones the microphone is tap to talk: a tap starts, the cross stops, a minute at most"
+by = "owner"
+date = 2026-12-05
+status = "active"
+supersedes = ["PHN-603"]
+words = "but we drop hold to talk. its just tap to tuen it on and it turns to cross to tuen ot off - auto stop after a minute ig"
+words_source = "Owner 2026-12-05, after the moto's dictation worked again on the phone's speech service."
+rule = "On Android and iPhone a tap on the microphone starts listening and the button becomes a cross; a tap on the cross stops it and keeps the words heard in the box. Listening stops by itself after one minute. No hold to talk. The Mac's held keys are unchanged."
+paths = ["apps/android/app/src/main/kotlin/com/ferb/app/FerbViewModel.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/AppModel.swift"]
+
+[PHN-900]
+title = "The phones' Tasks tab is the Mac's Tasks list: name, state, Inspect, Stop task, Answer request"
+by = "owner"
+date = 2026-12-05
+status = "active"
+supersedes = ["PHN-802"]
+words = "why not like mac???"
+words_source = "Owner 2026-12-05 on a screenshot of the Mac's Tasks list, after a task tapped in the phone's Tasks tab opened a previous day's chat."
+rule = "On Android and iPhone the Tasks tab draws each task as the Mac's TaskListView row does: its name, its state in its colour, Inspect that opens its details in place, Stop task while it runs, Answer request while a question waits. A tap never opens the chat or another day."
+paths = ["apps/android/app/src/main/kotlin/com/ferb/app/ui/Main.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Tabs.swift"]

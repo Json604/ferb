@@ -170,6 +170,24 @@ fun Sheets(vm: FerbViewModel, ui: UiState, sheet: Sheet?, insets: PhoneInsets, h
                 )
             }
         }
+        // every running task, from a tap on the work row's picture when more than one runs (APP-1229; FERB.app's list
+        // behind +N): each row its live picture, name and line, opening its short view; it folds once nothing runs
+        Sheet.Running -> {
+            // the chat's own tasks: the temporary chat's while it is on, as its work row shows them
+            val tasks = (if (ui.temporary != null) ui.temporary.running else ui.running)?.tasks.orEmpty()
+            androidx.compose.runtime.LaunchedEffect(tasks.isEmpty()) { if (tasks.isEmpty()) close() }
+            val pictures by vm.thumbnails.pictures.collectAsState()
+            LongSheet(stringResource(R.string.tasks_running), insets.bottom, insets.top + 72.dp, close, Modifier.testTag("running-tasks")) {
+                com.ferb.design.components.RunningTasksList(
+                    tasks.map { t ->
+                        // its own picture, or (a task whose parts show theirs, APP-891) one of its parts'
+                        val picture = t.taskId?.let { id -> pictures[id] ?: pictures.entries.firstOrNull { it.key.startsWith(id + '\u001F') }?.value }
+                        com.ferb.design.components.WorkTask(t.entry, t.title, t.line, t.waiting, t.paused, picture)
+                    },
+                    onTask = { w -> vm.showTask(tasks.firstOrNull { it.entry == w.key }?.taskId) },
+                )
+            }
+        }
         Sheet.Review -> ReviewSheet(vm, ui, insets, close)
         // phonemore.sheet.sites: one row per site straight on the sheet, each opening in the browser with the arrow that
         // says it leaves FERB; a long list scrolls under a soft fade with the title kept. Each leads with the site's own icon

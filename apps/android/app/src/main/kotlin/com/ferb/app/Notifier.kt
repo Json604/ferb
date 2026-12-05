@@ -435,12 +435,12 @@ class Notifier(
         notify(keyOf(key), builder(channel, title, text, tap).build())
 
     private fun builder(channel: String, title: String, text: String, tap: PendingIntent, public: Int? = null): Notification.Builder {
-        val public = Notification.Builder(context, channel).setSmallIcon(R.drawable.ic_stat_ferb)
+        val public = Notification.Builder(context, channel).setSmallIcon(R.drawable.ic_stat_ferb).setColor(Notifier.MARK_TILE)
             .setContentTitle(context.getString(R.string.app_name))
             .setContentText(context.getString(public ?: if (channel == CH_DONE) R.string.n_public_done else R.string.n_public_question))
             .build()
         return Notification.Builder(context, channel)
-            .setSmallIcon(R.drawable.ic_stat_ferb)
+            .setSmallIcon(R.drawable.ic_stat_ferb).setColor(Notifier.MARK_TILE)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
@@ -501,6 +501,12 @@ class Notifier(
         const val CH_CHECKS = "checks"
         const val CH_DONE = "finished"
         const val CH_LINK = "connection"
+        /**
+         * The colour Android paints the f.'s circle in every notification's corner, as Claude's app paints its own
+         * colour there: the amber of FERB's logo dot (ic_launcher_foreground). Android redraws a small icon in one colour
+         * and lightens a dark circle on a dark shade, so the logo's dark tile shows grey there (owner 2026-12-05).
+         */
+        const val MARK_TILE = 0xFFF5AE4B.toInt()
         const val CH_STAY = "stay_connected"
         /** A running task's Live Update (re.phone.android): quiet, ongoing. */
         const val CH_LIVE = "working_now"

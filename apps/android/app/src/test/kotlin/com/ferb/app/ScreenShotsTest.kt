@@ -530,27 +530,31 @@ class ScreenShotsTest {
         compose.onNodeWithTag(PHONE).captureRoboImage("src/test/screenshots/scanner-live-$name.png", roborazziOptions = options)
     }
 
-    /** The microphone's states as the composer draws them (kb PHN-643): pressed or getting ready, listening loud, finishing. */
-    // decision: PHN-642, PHN-643
+    /**
+     * The microphone's states as the composer draws them (kb PHN-643): idle, getting ready and listening with the cross
+     * that stops it (kb PHN-899), finishing.
+     */
+    // decision: PHN-642, PHN-643, PHN-899
     @Test
     fun the_microphone_shows_what_it_is_doing() {
         val moment = labMoment(22.5)
         compose.setContent {
-            Box(Modifier.size(Phone.frameWidth, 440.dp).testTag(PHONE)) {
+            Box(Modifier.size(Phone.frameWidth, 520.dp).testTag(PHONE)) {
                 PhoneScreen(moment, insets = PhoneInsets.Lab, glide = false) {
                     androidx.compose.foundation.layout.Column(
                         Modifier.padding(16.dp),
                         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(28.dp),
                     ) {
                         for ((state, level) in listOf(
+                            com.ferb.design.components.MicState.IDLE to 0f,
                             com.ferb.design.components.MicState.READYING to 0f,
                             com.ferb.design.components.MicState.LISTENING to 0.2f,
                             com.ferb.design.components.MicState.LISTENING to 0.9f,
                             com.ferb.design.components.MicState.FINISHING to 0f,
                         )) {
                             com.ferb.design.components.PhoneComposer(
-                                Modifier, placeholder = "Ask FERB", typed = "", onValueChange = {}, onMicDown = {}, onMicUp = {},
-                                listening = true, listeningText = state.name, mic = state, micLevel = level,
+                                Modifier, placeholder = "Ask FERB", typed = "", onValueChange = {}, onMic = {},
+                                listening = state != com.ferb.design.components.MicState.IDLE, listeningText = state.name, mic = state, micLevel = level,
                             )
                         }
                     }

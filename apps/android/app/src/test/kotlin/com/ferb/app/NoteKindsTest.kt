@@ -22,7 +22,7 @@ class NoteKindsTest {
         assertEquals(NoteKind.PROBLEM, NoteKinds.of(R.string.err_offline))
         assertEquals(NoteKind.PROBLEM, NoteKinds.of(R.string.terminal_input_lost))
         assertEquals(NoteKind.PLAIN, NoteKinds.of(R.string.still_working))
-        assertEquals(NoteKind.PLAIN, NoteKinds.of(R.string.voice_hold))
+        assertEquals(NoteKind.PLAIN, NoteKinds.of(R.string.voice_limit))
         // the library's own failure in plain words is a problem too (APP-1165, ORCH-789)
         assertEquals(NoteKind.PROBLEM, NoteKinds.of(R.string.err_failed))
         // the parity brief's lists, and Stop everything's line with Let FERB work again (APP-1165)

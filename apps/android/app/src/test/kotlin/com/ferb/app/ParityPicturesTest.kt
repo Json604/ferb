@@ -303,7 +303,7 @@ class ParityPicturesTest {
 
     // ---- Silk, the voice in the composer (the owner's listening shape, 2026-12-03) ----------------------------------
 
-    private fun voiceScreen(time: Double, words: String) = compose.setContent {
+    private fun voiceScreen(time: Double, words: String, mic: com.ferb.design.components.MicState = com.ferb.design.components.MicState.LISTENING) = compose.setContent {
         Box(Modifier.size(Phone.frameWidth, Phone.frameHeight).testTag("phone")) {
             PhoneScreen(night, insets = PhoneInsets.Lab, glide = false, sheet = { LabAndroidChrome() }) {
                 androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
@@ -311,9 +311,10 @@ class ParityPicturesTest {
                     androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
                     com.ferb.design.components.PhoneComposer(
                         Modifier.paddingOverBottom(PhoneInsets.Lab, 8.dp, start = 12.dp, end = 12.dp),
-                        placeholder = "Ask anything…", typed = words, onValueChange = {}, listening = true,
-                        listeningText = "Listening…", mic = com.ferb.design.components.MicState.LISTENING,
-                        voice = com.ferb.design.voice.SpokenSample.signal(time), onMicDown = {}, onMicUp = {},
+                        placeholder = "Ask anything…", typed = words, onValueChange = {}, listening = mic != com.ferb.design.components.MicState.IDLE,
+                        listeningText = "Listening…", mic = mic,
+                        voice = com.ferb.design.voice.SpokenSample.signal(time), onMic = {},
+                        micLabel = if (mic == com.ferb.design.components.MicState.IDLE) "Start talking" else "Stop talking",
                     )
                 }
             }
@@ -326,6 +327,26 @@ class ParityPicturesTest {
         pictures()
         voiceScreen(0.5, "")
         save("phonechat.voice--listening")
+    }
+
+    /** Tap to talk (kb PHN-899): the microphone before the tap; listening, its button is the cross, Silk behind the words. */
+    // decision: PHN-899
+    @Test
+    fun the_composer_before_listening() {
+        pictures()
+        voiceScreen(0.5, "", com.ferb.design.components.MicState.IDLE)
+        save("tap.phone--idle")
+        compose.onNodeWithTag("mic").assertExists()
+    }
+
+    // decision: PHN-899
+    @Test
+    fun the_composer_while_listening_shows_the_cross() {
+        pictures()
+        val t = com.ferb.design.voice.SpokenSample.VOWEL
+        voiceScreen(t, com.ferb.design.voice.SpokenSample.heard(t))
+        save("tap.phone--listening-with-the-cross")
+        compose.onNodeWithTag("mic-stop").assertExists()
     }
 
     // decision: APP-1161, PHN-643

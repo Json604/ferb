@@ -139,6 +139,9 @@ sealed interface Sheet {
     /** A running task's short view (kb PHN-725; FERB.app's TaskShortView): its picture, title and line, Watch live, Stop. */
     data class Task(val taskId: String, val worker: String? = null) : Sheet
 
+    /** Every running task, each opening its short view: the work row's picture when more than one runs (APP-1229). */
+    data object Running : Sheet
+
     /** The review of what FERB learned (MEM-485: the day's note's Review): the list, as the Mac's To check. */
     data object Review : Sheet
 
@@ -212,7 +215,7 @@ data class SheetSaid(val at: String, val note: Note) {
     }
 }
 
-/** What pressing the microphone needs from the screen: nothing more, or Android's microphone question. */
+/** What a tap on the microphone needs from the screen: nothing more, or Android's microphone question. */
 enum class VoicePress { DONE, ASK_MICROPHONE }
 
 /**
@@ -468,7 +471,7 @@ class FerbViewModel(
     private val say: (Int) -> String = { "" },
     /** The location request was answered here: its notification goes. */
     private val locationAnswered: () -> Unit = {},
-    /** The phone's speech recogniser (PHN-603); null where there is none (most tests). */
+    /** The phone's speech recogniser (PHN-899); null where there is none (most tests). */
     private val voice: VoiceInput? = null,
     /** Android allowed FERB the microphone. */
     private val micAllowed: () -> Boolean = { false },
@@ -828,7 +831,7 @@ class FerbViewModel(
                     camera.stop()
                     // Terminal closes with the lock; the Mac ends its grant with the lock too (PHN-857)
                     terminal.locked()
-                    if (_sheet.value is Sheet.Live || _sheet.value is Sheet.Task || _sheet.value is Sheet.Settings || _sheet.value is Sheet.Days ||
+                    if (_sheet.value is Sheet.Live || _sheet.value is Sheet.Task || _sheet.value is Sheet.Running || _sheet.value is Sheet.Settings || _sheet.value is Sheet.Days ||
                         _sheet.value is Sheet.Location || _sheet.value is Sheet.Camera || _sheet.value is Sheet.Insomnia) _sheet.value = null
                     _review.value = null
                     _unticked.value = emptySet()
@@ -1813,14 +1816,13 @@ class FerbViewModel(
         _held.value = emptyList()
     }
 
-    // ---- speaking to FERB (kb PHN-603..PHN-605) ---------------------------------------------------------------------
+    // ---- speaking to FERB (kb PHN-899, PHN-604, PHN-605) ------------------------------------------------------------
 
     private var dictation: Dictation? = null
     private var spokenOnto = ""
-    private var pressedAt = 0L
     private val _listening = MutableStateFlow(false)
 
-    /** The owner holds the microphone and FERB is listening. */
+    /** FERB is listening: from the tap on the microphone until the last words are in the box. */
     val listening: StateFlow<Boolean> = _listening.asStateFlow()
     private val _mic = MutableStateFlow(com.ferb.design.components.MicState.IDLE)
 
@@ -1840,28 +1842,34 @@ class FerbViewModel(
     val voiceSignal: StateFlow<com.ferb.design.voice.VoiceSignal> = _voiceSignal.asStateFlow()
     private var partials = 0
     private var voiceStarted = 0L
-    private var released = false
+    /** The cross or the minute ended it (not leaving the app, the lock or typing). */
+    private var stopped = false
+    /** The minute ended it (kb PHN-899). */
+    private var limited = false
 
     /**
-     * The owner pressed the microphone. Before the first use of this phone's kind of recognition FERB says what happens
-     * to his voice (Sheet.Voice), then Android asks for the microphone; with both, FERB listens while he holds, and
-     * the words go into the message box after what is there. Nothing is recorded, stored or sent to the Mac; the words
-     * are never sent by themselves.
+     * A tap on the microphone (kb PHN-899: tap to talk, no holding): while FERB listens the button is a cross and the
+     * tap stops it ([voiceStop]); otherwise it starts listening. Before the first use of this phone's kind of
+     * recognition FERB says what happens to his voice (Sheet.Voice), then Android asks for the microphone; with both,
+     * FERB listens until the cross or a minute, through pauses, and the words go into the message box after what is
+     * there. Nothing is recorded, stored or sent to the Mac; the words are never sent by themselves.
      */
-    fun voicePress(): VoicePress {
-        // a new press while the last words are still on their way: those words are kept now and a new one starts
-        dictation?.takeIf { it.finishing }?.let { AppLog.i("voice: pressed while finishing; kept and started again"); it.cancel() }
+    fun voiceTap(): VoicePress {
+        val current = dictation
+        if (current != null && !current.finishing) { voiceStop(); return VoicePress.DONE }
+        // a new tap while the last words are still on their way: those words are kept now and a new one starts
+        current?.let { AppLog.i("voice: tapped while finishing; kept and started again"); it.cancel() }
         if (dictation != null || _ui.value.gate != Gate.MAIN || session.locked.value) return VoicePress.DONE
         val input = voice
         val kind = input?.kind() ?: SpeechKind.NONE
         if (input == null || kind == SpeechKind.NONE) { voiceMiss(R.string.voice_unavailable); return VoicePress.DONE }
         if (kind.name !in prefs.voiceTold) { show(Sheet.Voice(kind)); return VoicePress.DONE }
         if (!micAllowed()) return VoicePress.ASK_MICROPHONE
-        pressedAt = now()
         _voiceMissed.value = null
-        voiceStarted = pressedAt
+        voiceStarted = now()
         partials = 0
-        released = false
+        stopped = false
+        limited = false
         spokenOnto = draft.value
         voiceFeed.reset()
         _voiceSignal.value = com.ferb.design.voice.VoiceSignal.SILENT
@@ -1881,7 +1889,8 @@ class FerbViewModel(
                     _micLevel.value = it
                     voiceFeed.hear(it.toDouble())?.let { v -> _voiceSignal.value = v }
                 }
-            })
+            },
+            stopping = { AppLog.i("voice: a minute, stopping"); limited = true; finishing() })
         dictation = d
         d.start()
         return VoicePress.DONE
@@ -1901,18 +1910,22 @@ class FerbViewModel(
         missJob = viewModelScope.launch { kotlinx.coroutines.delay(Note.LAPSE_MS); _voiceMissed.value = null }
     }
 
-    /** The owner let go: the last words come, then they stay in the message box. A quick tap says to hold instead. */
-    fun voiceRelease() {
+    /**
+     * The owner tapped the cross: the recogniser gives its last words, then they stay in the message box. Before it was
+     * ready, with nothing heard, it just stops.
+     */
+    private fun voiceStop() {
         val d = dictation ?: return
-        if (now() - pressedAt < TAP_MS && d.text.isEmpty()) {
-            d.cancel()
-            voiceMiss(R.string.voice_hold)
-            return
-        }
+        if (_mic.value == com.ferb.design.components.MicState.READYING && d.text.isEmpty()) { d.cancel(); return }
+        finishing()
+        d.finish()
+    }
+
+    /** The cross or the minute: the last words are on their way (the spinner after them). */
+    private fun finishing() {
         _mic.value = com.ferb.design.components.MicState.FINISHING
         _micLevel.value = 0f
-        released = true
-        d.finish()
+        stopped = true
     }
 
     /** The owner read the words on Sheet.Voice and goes on: Android's microphone question next, if it isn't answered. */
@@ -1933,8 +1946,9 @@ class FerbViewModel(
             is Dictation.End.Words -> {
                 AppLog.i("voice end partials=$partials after ${now() - voiceStarted} ms")
                 saved["draft"] = joinSpoken(spokenOnto, end.text)
-                // held, and nothing was heard: said, never nothing (kb PHN-643)
-                if (end.text.isBlank() && released) voiceMiss(R.string.voice_no_speech)
+                // stopped, and nothing was heard: said, never nothing (kb PHN-643); the minute's end said too (PHN-899)
+                if (end.text.isBlank() && stopped) voiceMiss(R.string.voice_no_speech)
+                else if (limited) voiceMiss(R.string.voice_limit)
             }
             is Dictation.End.Failed -> {
                 AppLog.i("voice error code=${end.code} languageMissing=${end.languageMissing} after ${now() - voiceStarted} ms")
@@ -2887,6 +2901,17 @@ class FerbViewModel(
         if (l?.path != LinkPath.PUBLIC_RELAY && !(l?.phase == LinkPhase.ONLINE && !l.bulkAllowed)) live.start(taskId, worker)
     }
 
+    /**
+     * A tap on one of the work row's round pictures (APP-1229, the owner: "if clicked on preview show that list here and
+     * only take to tasks if clicked on view tasks"): over the chat, never another tab or day. One task running: its short
+     * view; more: the list of every running task, each opening its short view.
+     */
+    // decision: APP-1229
+    fun workRowPicture(running: com.ferb.app.model.RunningUi, entry: String) {
+        if (running.tasks.size > 1) show(Sheet.Running)
+        else showTask(running.tasks.firstOrNull { it.entry == entry }?.taskId ?: running.tasks.firstOrNull()?.taskId)
+    }
+
     /** The work row is on screen with these tasks' pictures (empty: it went): kb PHN-725. */
     fun workRowShown(taskIds: List<String>) { workRowShows.value = taskIds }
 
@@ -3521,9 +3546,6 @@ class FerbViewModel(
          */
         const val RECHECK_MS = 1_500L
         const val RECHECKS = 2
-
-        /** A press shorter than this that heard nothing is a tap: FERB says to hold the microphone instead. */
-        const val TAP_MS = 350L
 
         /** What was in the message box, then the spoken words (one space between). */
         fun joinSpoken(before: String, said: String): String = when {

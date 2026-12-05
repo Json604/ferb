@@ -26,6 +26,15 @@ data class WorkItem(
      * turn's answer cards; null while it runs and for a failure. Home's Came back draws its face.
      */
     val thing: com.ferb.mobile.Thing? = null,
+    /**
+     * Its state in the engine's word (working, needs_user, paused, standing, done, done_with_gaps, failed, stopped,
+     * cancelled, interrupted, ...): the Tasks tab says it in FERB.app's words (kb PHN-900). Empty when not known.
+     */
+    val status: String = "",
+    /** What FERB answered, whole and plain (its first line is [detail]); Inspect shows it (kb PHN-900). */
+    val answer: String = "",
+    /** What a running task did so far, one line each (its live step rows); Inspect lists them (kb PHN-900). */
+    val activity: List<String> = emptyList(),
 )
 
 data class Work(val waiting: List<WorkItem>, val running: List<WorkItem>, val earlier: List<WorkItem>) {
@@ -51,12 +60,21 @@ object WorkModel {
             val prog = progress(t)
             if (l != null || t.status == "working" || t.status == "needs_user") {
                 val detail = l?.line?.text ?: l?.activity ?: l?.rows?.firstOrNull { it.spinner }?.words ?: t.firstReply?.planLine ?: ""
-                place(WorkItem(if (l?.state == "needs_you" || t.status == "needs_user") MarkKind.ASKING else MarkKind.RUNNING, title(t), detail, prog, t.entry, taskId = t.taskId,
-                    paused = l?.state == "paused"), waiting, running)
+                val status = when (l?.state) {
+                    "paused" -> "paused"
+                    "sleeping" -> "standing"
+                    "needs_you" -> "needs_user"
+                    else -> if (t.status == "needs_user") "needs_user" else "working"
+                }
+                place(WorkItem(if (l?.state == "needs_you" || t.status == "needs_user") MarkKind.ASKING else MarkKind.RUNNING, title(t), detail, prog, t.entry, taskId = t.taskId ?: t.card?.taskId ?: t.checklist?.taskId,
+                    paused = l?.state == "paused", status = status,
+                    activity = l?.rows.orEmpty().mapNotNull { it.words?.takeIf(String::isNotBlank) }), waiting, running)
             } else if (t.status != "merged") {
                 val mark = ChatModel.markOf(t.status)
-                earlier.add(WorkItem(mark, title(t), said(t.answer?.let { ChatModel.plain(it.displayText ?: it.text) }.orEmpty(), mark), null, t.entry, taskId = t.taskId,
-                    thing = if (mark == MarkKind.DONE) runCatching { com.ferb.mobile.resultThing(t.answer?.cards.orEmpty()) }.getOrNull() else null))
+                val answer = t.answer?.let { ChatModel.plain(it.displayText ?: it.text) }.orEmpty()
+                earlier.add(WorkItem(mark, title(t), said(answer, mark), null, t.entry, taskId = t.taskId,
+                    thing = if (mark == MarkKind.DONE) runCatching { com.ferb.mobile.resultThing(t.answer?.cards.orEmpty()) }.getOrNull() else null,
+                    status = t.status, answer = answer.trim()))
             }
         }
         return Work(waiting, running, earlier)
@@ -72,6 +90,7 @@ object WorkModel {
     fun fromMac(rows: List<TaskRow>, waiting: List<WorkItem>, chat: Work, live: List<RunTask> = emptyList()): Work {
         val lines = live.filter { it.taskId != null }.associateBy { it.taskId }
         val entries = (chat.running + chat.earlier).filter { it.taskId != null }.associate { it.taskId to it.entry }
+        val did = (chat.waiting + chat.running).filter { it.taskId != null }.associate { it.taskId to it.activity }
         val waiting = waiting.toMutableList()
         val running = ArrayList<WorkItem>()
         val earlier = ArrayList<WorkItem>()
@@ -83,11 +102,13 @@ object WorkModel {
             if (!finished) {
                 val kind = if (mark == MarkKind.ASKING) MarkKind.ASKING else MarkKind.RUNNING
                 val now = lines[r.taskId]
+                val paused = r.status == "paused" || now?.paused == true
                 place(WorkItem(kind, title, now?.line?.takeIf { it.isNotEmpty() } ?: r.line.orEmpty(), progress, entries[r.taskId], taskId = r.taskId,
-                    paused = r.status == "paused" || now?.paused == true), waiting, running)
+                    paused = paused, status = if (paused) "paused" else r.status, activity = did[r.taskId].orEmpty()), waiting, running)
             } else {
-                earlier.add(WorkItem(mark, title, said(ChatModel.plain(r.answer), mark), null, entries[r.taskId], taskId = r.taskId,
-                    thing = r.thing.takeIf { mark == MarkKind.DONE }))
+                val answer = ChatModel.plain(r.answer)
+                earlier.add(WorkItem(mark, title, said(answer, mark), null, entries[r.taskId], taskId = r.taskId,
+                    thing = r.thing.takeIf { mark == MarkKind.DONE }, status = r.status, answer = answer.trim()))
             }
         }
         return Work(waiting, running, earlier)
@@ -116,6 +137,98 @@ object WorkModel {
     fun title(t: TurnItem): String = oneLine(t.taskName ?: t.words?.text ?: t.goal ?: "")
 
     fun oneLine(s: String): String = s.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim().let { if (it.length > 90) it.take(89) + "…" else it }
+}
+
+/** How a task's state reads in the Tasks tab, as FERB.app's TaskListView colours it (kb PHN-900). */
+enum class TaskTone { ASKS, GAPS, FAILED, PAUSED, RUNNING, DONE, OTHER }
+
+/** The Tasks tab's words for a task's state (strings.xml tl_*), FERB.app's TaskListView.status words. */
+data class TaskWords(
+    val sending: String = "Sending request",
+    val needsAnswer: String = "Needs your answer",
+    val working: String = "Working",
+    val done: String = "Done",
+    val gaps: String = "Delivered, with parts not done",
+    val failed: String = "Couldn’t finish",
+    val failedWhy: (String) -> String = { "Couldn’t finish: $it" },
+    val stoppedByYou: String = "Stopped by you",
+    val stopped: String = "Stopped",
+    val notFinished: String = "Not finished",
+    val paused: String = "Paused",
+    val pausedWhy: (String) -> String = { "Paused: $it" },
+    val keptGoing: String = "Kept going",
+    val unknown: String = "Status unavailable",
+)
+
+/**
+ * One task in the Tasks tab (kb PHN-900): its state in FERB.app's words and colour, whether it is still going (Stop
+ * task) and the question that waits on it (Answer request).
+ */
+data class TaskLine(val key: String, val item: WorkItem, val words: String, val tone: TaskTone, val ongoing: Boolean, val question: String?) {
+    /** The card's colour: amber asks, red couldn't, blue paused (FERB.app's TaskListView.tint). */
+    val tint: com.ferb.design.Tint get() = when (tone) {
+        TaskTone.ASKS -> com.ferb.design.Tint.ASKS
+        TaskTone.FAILED -> com.ferb.design.Tint.FAILED
+        TaskTone.PAUSED -> com.ferb.design.Tint.PAUSED
+        else -> com.ferb.design.Tint.NONE
+    }
+}
+
+/**
+ * The Tasks tab as FERB.app's Tasks list (TaskList.swift TaskListView; the owner, 2026-12-05, kb PHN-900: "why not like
+ * mac???"): one list, what runs first (a question waiting first among them), then what is paused or kept going, then
+ * the rest newest first; each task its name, its state in its colour, and what can be done about it.
+ */
+object TaskList {
+    data class Counts(val active: Int, val paused: Int, val kept: Int)
+
+    fun lines(work: Work, words: TaskWords = TaskWords(), earlierMost: Int = 30): List<TaskLine> {
+        val going = (work.waiting + work.running).map { line(it, words) }
+        val (ongoing, running) = going.partition { it.tone == TaskTone.PAUSED || it.item.status == "standing" }
+        val seen = HashSet<String>()
+        return (running + ongoing + work.earlier.take(earlierMost).map { line(it, words) }).filter { seen.add(it.key) }
+    }
+
+    fun counts(lines: List<TaskLine>) = Counts(
+        active = lines.count { it.ongoing && it.tone != TaskTone.PAUSED && it.item.status != "standing" },
+        paused = lines.count { it.tone == TaskTone.PAUSED },
+        kept = lines.count { it.item.status == "standing" },
+    )
+
+    private fun key(item: WorkItem) = item.taskId ?: item.approvalId?.let { "q:$it" } ?: item.entry?.let { "e:$it" } ?: "t:${item.title}"
+
+    private fun line(item: WorkItem, w: TaskWords): TaskLine {
+        val asks = item.kind == MarkKind.ASKING || item.status == "needs_user"
+        val going = item.kind == MarkKind.ASKING || item.kind == MarkKind.RUNNING
+        val (words, tone) = when {
+            asks -> w.needsAnswer to TaskTone.ASKS
+            going && item.taskId == null -> w.sending to TaskTone.RUNNING
+            item.paused || item.status == "paused" -> (item.detail.takeIf { it.isNotBlank() }?.let(w.pausedWhy) ?: w.paused) to TaskTone.PAUSED
+            item.status == "standing" -> item.detail.ifBlank { w.keptGoing } to TaskTone.OTHER
+            going -> item.detail.ifBlank { w.working } to TaskTone.RUNNING
+            else -> ended(item, w)
+        }
+        return TaskLine(key(item), item, words, tone, ongoing = going, question = item.approvalId)
+    }
+
+    /** An ended task's words (FERB.app's TaskListView.words). */
+    private fun ended(item: WorkItem, w: TaskWords): Pair<String, TaskTone> = when (item.status.ifEmpty {
+        // a row from before its status was kept: its mark says it
+        when (item.kind) { MarkKind.DONE -> "done"; MarkKind.FAILED -> "failed"; else -> "" }
+    }) {
+        "done" -> w.done to TaskTone.DONE
+        "done_unverified" -> w.done to TaskTone.OTHER
+        "done_with_gaps" -> w.gaps to TaskTone.GAPS
+        "failed" -> {
+            val why = item.answer.ifBlank { item.detail }.lineSequence().firstOrNull()?.trim().orEmpty()
+            (if (why.isEmpty()) w.failed else w.failedWhy(why)) to TaskTone.FAILED
+        }
+        "stopped" -> w.stoppedByYou to TaskTone.OTHER
+        "cancelled" -> w.stopped to TaskTone.OTHER
+        "interrupted" -> w.notFinished to TaskTone.OTHER
+        "standing" -> w.keptGoing to TaskTone.OTHER
+        else -> w.unknown to TaskTone.OTHER
+    }
 }
 
 /**

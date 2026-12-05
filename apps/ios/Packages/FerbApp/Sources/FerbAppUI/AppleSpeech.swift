@@ -7,8 +7,8 @@ import FerbDesign
 /// iPhone recognises the language on the phone itself (`supportsOnDeviceRecognition`) every request requires it
 /// (`requiresOnDeviceRecognition`) and nothing leaves the phone. Where it can't, Apple's speech service is used: it may
 /// send the sound of the voice to Apple. The owner is told which before his first use of each (`.voice`). The microphone
-/// runs only while he holds; its buffers go to the request in memory and nowhere else: nothing is written, kept or sent
-/// to the Mac.
+/// runs only from his tap to the cross (a minute at most, PHN-899); its buffers go to the request in memory and nowhere
+/// else: nothing is written, kept or sent to the Mac.
 @MainActor
 final class AppleSpeech: VoiceInput {
     private let engine = AVAudioEngine()

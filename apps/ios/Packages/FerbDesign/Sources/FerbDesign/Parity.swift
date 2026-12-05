@@ -725,23 +725,25 @@ public struct WorkWords: Equatable, Sendable {
 }
 
 /// The work row (Kit+PhoneChat.swift `PhoneWorkRow`; FERB.app's WorkRowView): on FERB's dark capsule so it reads on every
-/// sky, the round pictures of the first two tasks (their amber ring and dot, APP-900), "+N" in its own small box (APP-753),
-/// the count in words with the spinner after it (what is paused in soft blue, nothing turning when only paused work is
-/// left; no time, APP-1156), and View tasks, 44 points to hit.
+/// sky, the round pictures of the first two tasks (their amber ring and dot, APP-900), the count in words with the spinner
+/// after it (what is paused in soft blue, nothing turning when only paused work is left; no time, APP-1156), and View
+/// tasks, 44 points to hit. No "+N" (the owner, 2026-12-05, APP-1229: "also no +N, why its there??? i just meant click on
+/// 'View tasks' goes to the Tasks tab and the preview bubble opens its view/list"): a picture opens its task's short view
+/// or, with several running, the list of them all; the count in words says how many run.
+// decision: APP-1229
 public struct ActiveWorkRow: View {
     let words: WorkWords
     let running: Bool
     let tasks: [WorkTask]
     var onPicture: (WorkTask) -> Void
-    var onMore: () -> Void
     var onViewTasks: () -> Void
     var viewTasks = "View tasks"
     @Environment(\.ferbSurface) private var surface
 
     public init(words: WorkWords, running: Bool, tasks: [WorkTask], viewTasks: String = "View tasks",
-                onPicture: @escaping (WorkTask) -> Void, onMore: @escaping () -> Void, onViewTasks: @escaping () -> Void) {
+                onPicture: @escaping (WorkTask) -> Void, onViewTasks: @escaping () -> Void) {
         self.words = words; self.running = running; self.tasks = tasks; self.viewTasks = viewTasks
-        self.onPicture = onPicture; self.onMore = onMore; self.onViewTasks = onViewTasks
+        self.onPicture = onPicture; self.onViewTasks = onViewTasks
     }
 
     public var body: some View {
@@ -753,13 +755,6 @@ public struct ActiveWorkRow: View {
                             .accessibilityLabel("Live preview of \(t.title)")
                     }
                 }
-            }
-            if tasks.count > 2 {
-                Button(action: onMore) {
-                    Text("+\(tasks.count - 2)").font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
-                        .padding(.horizontal, 7).frame(minHeight: 24)
-                        .background(PhoneTone.ferbFill, in: PhoneRadius.shape(7))
-                }.buttonStyle(.plain)
             }
             if !running {
                 Image(systemName: "pause.circle").font(.system(size: 15, weight: .medium)).foregroundStyle(PhoneTone.onFerbDim)
@@ -785,6 +780,47 @@ public struct ActiveWorkRow: View {
         return pieces.enumerated().reduce(Text("")) { line, item in
             line + Text((item.offset > 0 ? " · " : "") + item.element)
                 .foregroundColor(item.element.contains("paused") ? CardTint.updated.phoneAccent : PhoneTone.onFerbDim)
+        }
+    }
+}
+
+/// Every running task, as the work row's picture opens them over the chat when more than one runs (APP-1229; FERB.app's
+/// list of the other tasks, TaskActivityBubble.otherTasks): rows straight on the sheet, a hairline between each two, each
+/// its round live picture, its name, what it does now (amber while it waits for him; nothing yet for a task started
+/// elsewhere) and the chevron; a tap opens its short view.
+// decision: APP-1229
+public struct RunningTasksList: View {
+    let tasks: [WorkTask]
+    var onTask: (WorkTask) -> Void
+
+    public init(tasks: [WorkTask], onTask: @escaping (WorkTask) -> Void) {
+        self.tasks = tasks
+        self.onTask = onTask
+    }
+
+    public var body: some View {
+        RowStack(inset: 44) {
+            ForEach(tasks) { t in
+                HStack(spacing: 14) {
+                    RoundPicture(task: t, size: PhoneMetric.previewCircle)
+                        .accessibilityLabel("Live preview of \(t.title)")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(t.title).phone(.strong, PhoneTone.onPaper).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        if !t.line.isEmpty {
+                            Text(t.line).phone(.note, t.waiting ? PhoneTone.amberOnPaper : PhoneTone.onPaperDim).lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    RowOpens()
+                }
+                .padding(.vertical, 8)
+                .frame(minHeight: 56)
+                .contentShape(Rectangle())
+                .pressable({ onTask(t) })
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("running-task")
+            }
         }
     }
 }

@@ -38,6 +38,8 @@ public enum AppSheet: Equatable, Sendable {
     case live(taskId: String)
     /// A running task's short view (kb PHN-725; FERB.app's TaskShortView): its picture, title, line, Watch live, Stop.
     case task(taskId: String, worker: String?)
+    /// Every running task, each opening its short view: the work row's picture when more than one runs (APP-1229).
+    case running
     /// The sites a task contacted (FERB.app's "Sites visited"), by the chat row that has them.
     case sites(row: String)
     /// "How it went" (re.phone.request, e3 §9b): each site FERB used for this request, what it took there, the one chosen.
@@ -590,17 +592,21 @@ public final class AppModel {
     @ObservationIgnored private let micAllowed: () -> Bool
     @ObservationIgnored private var dictation: Dictation?
     @ObservationIgnored private var spokenOnto = ""
-    @ObservationIgnored private var pressedAt = Date.distantPast
-    /// The owner holds the microphone and FERB is listening (PHN-603).
+    /// FERB is listening: from the tap on the microphone until the last words are in the box (PHN-899).
     public private(set) var listening = false
     /// What the microphone shows (kb PHN-643): getting ready, listening, finishing, or nothing.
     public private(set) var mic: MicState = .idle
     /// How loud the phone hears him while it listens, 0...1.
     public private(set) var micLevel: Float = 0
-    /// The last second of what the microphone hears while he holds it (Silk's frames and travel); silent otherwise.
+    /// The last second of what the microphone hears while it listens (Silk's frames and travel); silent otherwise.
     public private(set) var heardVoice: VoiceSignal = .silent
     @ObservationIgnored private var partials = 0
-    @ObservationIgnored private var released = false
+    /// The cross or the minute ended it (not leaving the app, the lock or typing).
+    @ObservationIgnored private var stopped = false
+    /// The minute ended it (kb PHN-899).
+    @ObservationIgnored private var limited = false
+    /// The longest one dictation listens (`Dictation.limit`; a test makes it short).
+    @ObservationIgnored public var listenLimit: TimeInterval = Dictation.limit
     @ObservationIgnored private var voiceStarted = Date.distantPast
     @ObservationIgnored private let box = PromptBox()
     @ObservationIgnored let unlocker: Unlocker
@@ -996,7 +1002,7 @@ public final class AppModel {
                 // Terminal closes with the lock (its grant ends there too, PHN-857)
                 terminal?.leave()
                 switch sheet {
-                case .live, .task, .settings, .days, .location, .camera, .insomnia, .terminal: sheet = nil
+                case .live, .task, .running, .settings, .days, .location, .camera, .insomnia, .terminal: sheet = nil
                 default: break
                 }
                 review.locked()
@@ -2037,10 +2043,7 @@ public final class AppModel {
     /// A held thing's ×: it and its words leave the box (the lab's ✕ drops it, APP-934).
     public func removeHeld(_ id: Int) { held.remove(id) }
 
-    // ---- speaking to FERB (kb PHN-603..PHN-605) ---------------------------------------------------------------------
-
-    /// A press shorter than this that heard nothing is a tap: FERB says to hold the microphone instead.
-    public static let tapTime: TimeInterval = 0.35
+    // ---- speaking to FERB (kb PHN-899, PHN-604, PHN-605) ------------------------------------------------------------
 
     /// What was in the message box, then the spoken words (one space between).
     public static func joinSpoken(_ before: String, _ said: String) -> String {
@@ -2049,23 +2052,25 @@ public final class AppModel {
         return String(before.reversed().drop(while: { $0.isWhitespace }).reversed()) + " " + said
     }
 
-    /// The owner pressed the microphone. Before the first use of this phone's kind of recognition FERB says what happens
-    /// to his voice (`.voice`), then iOS asks for the microphone and speech recognition; with both, FERB listens while
-    /// he holds, and the words go into the message box after what is there. Nothing is recorded, stored or sent to the
-    /// Mac; the words are never sent by themselves.
+    /// A tap on the microphone (kb PHN-899: tap to talk, no holding): while FERB listens the button is a cross and the
+    /// tap stops it; otherwise it starts listening. Before the first use of this phone's kind of recognition FERB says
+    /// what happens to his voice (`.voice`), then iOS asks for the microphone and speech recognition; with both, FERB
+    /// listens until the cross or a minute, through pauses, and the words go into the message box after what is there.
+    /// Nothing is recorded, stored or sent to the Mac; the words are never sent by themselves.
     @discardableResult
-    public func voicePress() -> VoicePress {
-        // a new press while the last words are still on their way: those words are kept now and a new one starts
-        if let d = dictation, d.finishing { AppLog.i("voice: pressed while finishing; kept and started again"); d.cancel() }
+    public func voiceTap() -> VoicePress {
+        if let d = dictation, !d.finishing { voiceStop(); return .done }
+        // a new tap while the last words are still on their way: those words are kept now and a new one starts
+        if let d = dictation { AppLog.i("voice: tapped while finishing; kept and started again"); d.cancel() }
         if dictation != nil || ui.gate != .main || session.locked { return .done }
         guard let input = voice, input.kind() != .none else { note(Note("voice_unavailable")); return .done }
         let kind = input.kind()
         if !prefs.voiceTold.contains(kind.rawValue) { show(.voice(kind)); return .done }
         if !micAllowed() { return .askMicrophone }
-        pressedAt = now()
         voiceStarted = Date()
         partials = 0
-        released = false
+        stopped = false
+        limited = false
         spokenOnto = draft
         listening = true
         heardVoice = .silent
@@ -2092,25 +2097,32 @@ public final class AppModel {
             // one update a block (20 ms) while he speaks: Silk redraws only when a frame arrives, never on a timer
             guard let self, self.mic == .listening else { return }
             self.heardVoice = self.heardVoice.adding(f)
+        }, limit: listenLimit, stopping: { [weak self] in
+            guard let self else { return }
+            AppLog.i("voice: a minute, stopping")
+            self.limited = true
+            self.finishing()
         })
         dictation = d
         d.start()
         return .done
     }
 
-    /// The owner let go: the last words come, then they stay in the message box. A quick tap says to hold instead.
-    public func voiceRelease() {
+    /// The owner tapped the cross: the recogniser gives its last words, then they stay in the message box. Before it was
+    /// ready, with nothing heard, it just stops.
+    private func voiceStop() {
         guard let d = dictation else { return }
-        if now().timeIntervalSince(pressedAt) < Self.tapTime && d.text.isEmpty {
-            d.cancel()
-            note(Note("voice_hold"))
-            return
-        }
+        if mic == .readying && d.text.isEmpty { d.cancel(); return }
+        finishing()
+        d.finish()
+    }
+
+    /// The cross or the minute: the last words are on their way (the spinner after them).
+    private func finishing() {
         mic = .finishing
         micLevel = 0
         heardVoice = .silent
-        released = true
-        d.finish()
+        stopped = true
     }
 
     /// The owner read the words on `.voice` and goes on: iOS's questions next, if they aren't answered.
@@ -2133,8 +2145,9 @@ public final class AppModel {
         case .words(let text):
             AppLog.i("voice end partials=\(partials) after \(ms(since: voiceStarted)) ms")
             draft = Self.joinSpoken(spokenOnto, text)
-            // held, and nothing was heard: said, never nothing (kb PHN-643)
-            if text.trimmingCharacters(in: .whitespaces).isEmpty && released { note(Note("voice_no_speech")) }
+            // stopped, and nothing was heard: said, never nothing (kb PHN-643); the minute's end said too (PHN-899)
+            if text.trimmingCharacters(in: .whitespaces).isEmpty && stopped { note(Note("voice_no_speech")) }
+            else if limited { note(Note("voice_limit")) }
         case .failed(let languageMissing, let code):
             AppLog.i("voice error code=\(code) languageMissing=\(languageMissing) after \(ms(since: voiceStarted)) ms")
             draft = spokenOnto
@@ -3040,6 +3053,15 @@ public final class AppModel {
         sheet = .task(taskId: taskId, worker: worker)
         let l = api.link
         if !(l?.path == .publicRelay || (l?.phase == .online && l?.bulkAllowed == false)) { live.start(taskId, worker: worker) }
+    }
+
+    /// A tap on one of the work row's round pictures (APP-1229, the owner: "if clicked on preview show that list here and
+    /// only take to tasks if clicked on view tasks"): over the chat, never another tab or day. One task running: its
+    /// short view; more: the list of every running task, each opening its short view.
+    // decision: APP-1229
+    public func workRowPicture(_ running: RunningUi, entry: String) {
+        if running.tasks.count > 1 { show(.running) }
+        else { showTask(running.tasks.first { $0.entry == entry }?.taskId ?? running.tasks.first?.taskId) }
     }
 
     /// The card rows on screen with their own pictures, by row (kb PHN-726; FERB.app's RowPreview): their keys.

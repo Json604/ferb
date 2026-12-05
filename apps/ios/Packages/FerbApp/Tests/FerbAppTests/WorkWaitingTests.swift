@@ -11,7 +11,7 @@ final class WorkWaitingTests: XCTestCase {
                 stepsDone: nil, stepsTotal: nil)
     }
 
-    // decision: PHN-802
+    // decision: PHN-900
     func testATaskWaitingForTheOwnerIsUnderWaitingOnce() {
         let asked = WorkItem(kind: .asking, title: "Renew the domain", detail: "Pay for another year?", approvalId: "ap-1", taskId: "t3")
         let w = WorkModel.fromMac([row("t1", "Bring in what ChatGPT knows", "needs_user"), row("t2", "Compare desks", "working"),

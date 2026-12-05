@@ -5,7 +5,7 @@ import FerbKit
 
 /// The running tasks by "N active tasks" (APP-900, superseding APP-899's ring: the owner kept the earlier circles, "i
 /// wnat previous with your approached + adn exapn list"): at most two round live pictures with their amber outline and
-/// dot, then a "+N" chip that opens the others as a plain list. A click on a picture shows its short view (the larger
+/// dot, then "+N" as a third round bubble in the same stack (APP-1229) that opens the others as a plain list. A click on a picture shows its short view (the larger
 /// picture, its line, Detach activity). Like a stack of faces in other apps (owner, 2026-12-05: "on hover its displays
 /// and taeks the clik to open it too"): the picture under the pointer comes to the front, lit as an open one is, with
 /// its task's name at once in a small label above it, and a click anywhere on any picture opens that task.
@@ -14,6 +14,8 @@ struct TaskActivityBubble: View {
     /// The task whose short view is open.
     @State private var openedTaskID: String?
     @State private var listOpen = false
+    /// The pointer is on "+N".
+    @State private var moreHovered = false
     /// The pictures the pointer is over (two at once where they overlap): the one in front is the one pointed at.
     @State private var pointerOver: Set<String>
 
@@ -49,34 +51,17 @@ struct TaskActivityBubble: View {
     private var pointed: String? { featured.last { pointerOver.contains($0.id) }?.id }
 
     var body: some View {
-        HStack(spacing: Space.s) {
-            // the kit's WorkRow: up to two round pictures laid over each other, then "+N" (APP-900)
-            HStack(spacing: -6) {
-                ForEach(featured) { item in
-                    let lifted = pointed == item.id || openedTaskID == item.id
-                    taskButton(item, lifted: lifted).zIndex(lifted ? 1 : 0)
-                }
+        // the kit's WorkRow: up to two round pictures laid over each other, then "+N" as one more round bubble of the
+        // same size at the stack's end (APP-900; APP-1229: "no +x, i want a bubble to show +x - not another number box")
+        HStack(spacing: -6) {
+            ForEach(featured) { item in
+                let lifted = pointed == item.id || openedTaskID == item.id
+                taskButton(item, lifted: lifted).zIndex(lifted ? 1 : 0)
             }
-            .animation(Motion.hover, value: pointed)
-            .animation(Motion.hover, value: openedTaskID)
-            if !remaining.isEmpty {
-                // re.notch.watch: "+N" on a capsule, lit while its panel is open
-                Button { withAnimation(Motion.quick) { listOpen.toggle() } } label: {
-                    Text("+\(remaining.count)").ink(.caption, weight: .medium, listOpen ? .primary : .dim).monospacedDigit()
-                        .padding(.horizontal, 6).frame(height: 20)
-                        .background(listOpen ? Tone.fill3 : Tone.fill1, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .pointingHand()
-                .help("Show the other running tasks")
-                .accessibilityLabel("\(remaining.count) more running \(remaining.count == 1 ? "task" : "tasks")")
-                .popover(isPresented: $listOpen, arrowEdge: .bottom) {
-                    otherTasks
-                        .background(TaskPreviewWindow(model: model, hidesFromCapture: true))   // APP-406
-                }
-            }
+            if !remaining.isEmpty { moreBubble }
         }
+        .animation(Motion.hover, value: pointed)
+        .animation(Motion.hover, value: openedTaskID)
         .onChange(of: activeTasks.map(\.id)) { _, ids in
             model.discardFinishedPreviews()
             if let openedTaskID, !ids.contains(openedTaskID) { self.openedTaskID = nil }
@@ -88,7 +73,7 @@ struct TaskActivityBubble: View {
             listOpen = false
         }
         .onChange(of: model.expanded) { _, expanded in
-            if !expanded { openedTaskID = nil; listOpen = false; pointerOver = [] }
+            if !expanded { openedTaskID = nil; listOpen = false; pointerOver = []; moreHovered = false }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Task activity")
@@ -122,6 +107,34 @@ struct TaskActivityBubble: View {
                 .background(TaskPreviewWindow(model: model, hidesFromCapture: true))
         }
         .accessibilityLabel(Self.label(item))
+    }
+
+    /// "+N" (APP-1229): the other running tasks as one more round bubble in the stack, the pictures' size, solid so the
+    /// picture under it never shows through, ringed in the notch's black as each face in a stack is; lit while the
+    /// pointer is on it or its list is open. A click opens the others as a plain list (APP-900).
+    // decision: APP-1229
+    private var moreBubble: some View {
+        let lit = listOpen || moreHovered
+        return Button { withAnimation(Motion.quick) { listOpen.toggle() } } label: {
+            Text("+\(remaining.count)").ink(.caption, weight: .medium, lit ? .primary : .dim).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .frame(width: Metric.previewCircle, height: Metric.previewCircle)
+                .background(Circle().fill(lit ? Tone.fill3 : Tone.fill1))
+                .background(Circle().fill(Tone.floating))
+                .overlay(Circle().strokeBorder(Color.black, lineWidth: 1.5))
+                // the whole round bubble takes the click, and nothing outside it
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .scaleEffect(lit ? 1.08 : 1)
+        .animation(Motion.hover, value: lit)
+        .ferbHover(pointing: true, label: "more running tasks") { moreHovered = $0 }
+        .help("Show the other running tasks")
+        .accessibilityLabel("\(remaining.count) more running \(remaining.count == 1 ? "task" : "tasks")")
+        .popover(isPresented: $listOpen, arrowEdge: .bottom) {
+            otherTasks
+                .background(TaskPreviewWindow(model: model, hidesFromCapture: true))   // APP-406
+        }
     }
 
     /// A running task's name over its round picture: one line in a small floating pill whose tail points down at the

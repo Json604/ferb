@@ -24,7 +24,7 @@ final class VoiceSilkTests: XCTestCase {
 
     /// The loudness is FERB's own, kept (VOICE.md "What is measured"): RMS of 20 ms blocks from −50 to −18 dBFS, 30 ms to
     /// rise and 300 ms to let go; it rises fast, falls slower, and settles to still.
-    // decision: APP-1161, APP-1172
+    // decision: APP-1161, APP-1172, APP-1230
     func testLoudnessRisesFastFallsSlowerAndSettlesToStill() {
         XCTAssertEqual([VoiceMeter.floor, VoiceMeter.ceiling], [-50, -18])
         XCTAssertEqual([VoiceMeter.attack, VoiceMeter.release], [0.03, 0.3])
@@ -42,7 +42,7 @@ final class VoiceSilkTests: XCTestCase {
 
     /// A quiet tone in one band lights that band and not the others (the lab's --voice-test): the shape can tell a
     /// vowel from an s.
-    // decision: APP-1161, APP-1172
+    // decision: APP-1161, APP-1172, APP-1230
     func testEachBandHearsItsOwnSound() {
         for (band, hertz) in [(0, 160.0), (1, 350), (2, 700), (3, 1_400), (4, 2_800), (5, 5_600)] {
             let meter = VoiceMeter(sampleRate: Self.rate)
@@ -58,7 +58,7 @@ final class VoiceSilkTests: XCTestCase {
     /// moves it, and the ripples run only as far as there has been voice ("it should move when voice comes"). The
     /// frames are shown at the pace they were spoken, one display frame at a time (VoicePlayout), on a clock the test
     /// moves.
-    // decision: APP-1161, APP-1172
+    // decision: APP-1161, APP-1172, APP-1230
     func testTheShapeIsStillInSilenceAndMovesWithTheVoice() {
         var now = 0.0
         let ticker = CountingTicker()
@@ -214,7 +214,7 @@ final class VoiceSilkTests: XCTestCase {
 
     /// The shapes draw off screen at the lab's sizes, for the owner to compare (FERB_REDESIGN_SHOTS): the panel's row,
     /// the composer's edge, the drop, in silence and while speaking.
-    // decision: APP-1161, APP-1172
+    // decision: APP-1161, APP-1172, APP-1230
     func testTheShapesDraw() throws {
         func draw<V: View>(_ view: V, _ size: CGSize, _ name: String) throws {
             let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height)
@@ -235,12 +235,13 @@ final class VoiceSilkTests: XCTestCase {
         for (name, signal) in moments {
             try draw(VoiceSilk(signal, height: 46).padding(.horizontal, 34 + 24), CGSize(width: 440, height: 120),
                      "voice.silk--\(name).png")
+            // the composer's field with Silk 30 tall and unclipped on its bottom edge (APP-1230)
             try draw(ZStack(alignment: .bottom) {
-                Color(white: 0.08)
-                VoiceSilk(signal, height: 18, anchor: .bottom).padding(.horizontal, 8).opacity(0.85)
+                Color(white: 0.08).clipShape(Radius.shape(Radius.control + 2))
+                VoiceSilk(signal, height: 30, anchor: .bottom).padding(.horizontal, 8).opacity(0.85)
                 Text("find my notes about the launch").ink(.body).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, Space.m).frame(maxHeight: .infinity)
-            }.clipShape(Radius.shape(Radius.control + 2)).padding(20), CGSize(width: 420, height: 78),
+            }.frame(height: 38).padding(.horizontal, 20).padding(.vertical, 40), CGSize(width: 420, height: 118),
                      "voice.places--\(name).png")
             try draw(VoiceDrop(signal), CGSize(width: 300, height: 150), "voice.drop--\(name).png")
         }

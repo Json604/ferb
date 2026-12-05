@@ -330,7 +330,7 @@ final class ParityTests: XCTestCase {
             SitesChip(sites: hosts, onOpen: { _ in }, onAll: {})
             ActiveWorkRow(words: r.words, running: true,
                           tasks: r.tasks.enumerated().map { i, t in WorkTask(id: t.entry, title: t.title, line: t.line, picture: i < 2 ? pic : nil) },
-                          onPicture: { _ in }, onMore: {}, onViewTasks: {})
+                          onPicture: { _ in }, onViewTasks: {})
             TaskShortView(task: WorkTask(id: "t-1", title: "Research automation detection", line: "Searching for extension detection"),
                           empty: nil, onWatch: {}, onStop: {})
                 .padding(16).background(.white, in: RoundedRectangle(cornerRadius: 28))

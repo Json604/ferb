@@ -13,7 +13,7 @@ import org.junit.Test
  * its open question is there already (owner 2026-11-23: two ChatGPT watches asking him were under Running).
  */
 class WorkWaitingTest {
-    // decision: PHN-802
+    // decision: PHN-900
     @Test
     fun a_task_waiting_for_the_owner_is_under_waiting_once() {
         val asked = WorkItem(MarkKind.ASKING, "Renew the domain", "Pay for another year?", approvalId = "ap-1", taskId = "t3")

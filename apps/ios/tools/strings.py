@@ -78,7 +78,7 @@ IOS = {
     "loc_why_denied": "Location wasn't allowed for FERB on the phone.",
     # speaking to FERB (kb PHN-604): Apple's speech recognition where the iPhone can't recognise the language itself;
     # iOS asks for the microphone and for speech recognition, two questions
-    "voice_text_service": "Hold the microphone while you speak, and let go when you're done. Your words appear in the message box, so you can check them before you send. This iPhone turns speech into words with Apple's speech recognition, which may send the sound of your voice to Apple to do it. FERB records and keeps nothing, and your voice never goes to your Mac.",
+    "voice_text_service": "Tap the microphone and speak, then tap the cross when you're done (FERB stops listening by itself after a minute). Your words appear in the message box, so you can check them before you send. This iPhone turns speech into words with Apple's speech recognition, which may send the sound of your voice to Apple to do it. FERB records and keeps nothing, and your voice never goes to your Mac.",
     "voice_ask_next": "iOS asks next whether FERB may use the microphone and speech recognition.",
     "voice_denied": "The microphone or speech recognition is off for FERB, so it can't hear you. You can turn them on in Settings.",
     "mac_needs_cancelled": "The unlock prompt was closed, so your Mac's chat is still locked.",

@@ -1,10 +1,11 @@
 package com.ferb.app.model
 
 /**
- * Speaking to FERB from the phone (kb PHN-603..PHN-605): hold the microphone in the composer and speak; the words appear
- * in the message box as they are heard and stay there when the owner lets go, for him to check and send. Never sent by
- * itself. This file is the part with no Android in it: FERB.app's own dictation model (NotchCore Dictation.swift,
- * APP-673 and APP-675) ported line for line, and the controller that runs one dictation over the phone's recogniser.
+ * Speaking to FERB from the phone (kb PHN-899, PHN-604, PHN-605): a tap on the microphone in the composer starts
+ * listening and the button becomes a cross; the words appear in the message box as they are heard and stay there when
+ * he taps the cross (or after a minute), for him to check and send. Never sent by itself. This file is the part with
+ * no Android in it: FERB.app's own dictation model (NotchCore Dictation.swift, APP-673 and APP-675) ported line for
+ * line, and the controller that runs one dictation over the phone's recogniser.
  * The iPhone's twin is FerbAppModel Dictation.swift; both run test resources dictation-cases.json.
  */
 
@@ -98,8 +99,9 @@ class DictationTranscript {
 
 /**
  * One dictation's capture (APP-675): which recognition task takes the audio, and what happens when one ends. Only the
- * owner ends a dictation (letting go, leaving the app, the lock); a task the recogniser ends while he still holds (its
- * final answer after a pause, "no speech", an error after it heard words) is replaced by a new one, and its words stay.
+ * owner ends a dictation (the cross, leaving the app, the lock) or the minute does (kb PHN-899); a task the recogniser
+ * ends while it still listens (its final answer after a pause, "no speech", an error after it heard words) is replaced
+ * by a new one, and its words stay: a pause never ends it early.
  */
 class DictationCapture {
     sealed interface Step {
@@ -144,7 +146,7 @@ class DictationCapture {
         return if (text.isEmpty()) Step.Failed else Step.Finished(text)
     }
 
-    /** The owner let go: the current task's last answer completes the dictation. */
+    /** The owner tapped the cross (or the minute is up): the current task's last answer completes the dictation. */
     fun finish(): Step {
         finishing = true
         return if (task == null) Step.Finished(text) else Step.KeepListening
@@ -192,7 +194,7 @@ interface VoiceInput {
     /** A new recognition task (numbered by the capture) takes the microphone; an earlier one is let go. */
     fun startTask(kind: SpeechKind, task: Int, events: (VoiceEvent) -> Unit)
 
-    /** The owner let go: the current task stops listening and gives its last answer. */
+    /** The owner tapped the cross (or the minute is up): the current task stops listening and gives its last answer. */
     fun finishAudio()
 
     /** Everything stops now; no more events. */
@@ -200,9 +202,11 @@ interface VoiceInput {
 }
 
 /**
- * One dictation from press to the words left in the message box (the Mac's Microphone.swift, its recogniser behind
+ * One dictation from the tap to the words left in the message box (the Mac's Microphone.swift, its recogniser behind
  * [VoiceInput]). [words] gets everything said so far after each answer; [ended] once, with the words or why there
- * are none. After the owner lets go the last answer completes it, or what was said so far after [graceMs].
+ * are none. It listens until the owner taps the cross or [limitMs] has passed since the tap (kb PHN-899: a minute;
+ * [stopping] says the limit ended it), through the recogniser's own ends at a pause; then the last answer completes
+ * it, or what was said so far after [graceMs].
  */
 class Dictation(
     private val input: VoiceInput,
@@ -216,6 +220,10 @@ class Dictation(
     private val ready: () -> Unit = {},
     /** How loud the microphone hears him, 0..1. */
     private val level: (Float) -> Unit = {},
+    /** The longest one dictation listens, from the tap. */
+    private val limitMs: Long = LIMIT_MS,
+    /** The limit was reached: the last words are on their way, as after the cross. */
+    private val stopping: () -> Unit = {},
 ) {
     sealed interface End {
         data class Words(val text: String) : End
@@ -226,14 +234,18 @@ class Dictation(
     private val capture = DictationCapture()
     private var over = false
     private var grace: (() -> Unit)? = null
+    private var limit: (() -> Unit)? = null
 
     val text: String get() = capture.text
     val running: Boolean get() = !over
 
-    /** The owner let go and the last words are on their way (at most [graceMs]). */
+    /** The owner tapped the cross (or the minute is up) and the last words are on their way (at most [graceMs]). */
     val finishing: Boolean get() = capture.finishing
 
-    fun start() = startTask()
+    fun start() {
+        limit = later(limitMs) { if (!over && !capture.finishing) { stopping(); finish() } }
+        startTask()
+    }
 
     private fun startTask() {
         val task = capture.beginTask()
@@ -257,7 +269,7 @@ class Dictation(
 
     private var lastFailure: VoiceEvent.Failed? = null
 
-    /** The owner let go. */
+    /** The owner tapped the cross. */
     fun finish() {
         if (over) return
         val step = capture.finish()
@@ -273,12 +285,17 @@ class Dictation(
         over = true
         grace?.invoke()
         grace = null
+        limit?.invoke()
+        limit = null
         input.stop()
         ended(end)
     }
 
     companion object {
-        /** How long the last answer may take after the owner lets go (the Mac's 2 s). */
+        /** How long the last answer may take after the cross (the Mac's 2 s). */
         const val GRACE_MS = 2_000L
+
+        /** The longest FERB listens after a tap on the microphone: a minute (the owner, kb PHN-899). */
+        const val LIMIT_MS = 60_000L
     }
 }

@@ -39,9 +39,13 @@ class AndroidSpeech(private val context: Context) : VoiceInput {
     /** The phone said on-device speech has no pack for this language: the service is used from now on. */
     var onDeviceMissing = false
 
+    /**
+     * The phone's own speech service first (the owner, 2026-12-05, PHN-897's sibling PHN-898: Google's on-device engine
+     * on his moto heard nothing in most tries); the on-device recogniser only where the phone has no service.
+     */
     override fun kind(): SpeechKind = when {
-        !onDeviceMissing && Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context) -> SpeechKind.ON_DEVICE
         SpeechRecognizer.isRecognitionAvailable(context) -> SpeechKind.SERVICE
+        !onDeviceMissing && Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context) -> SpeechKind.ON_DEVICE
         else -> SpeechKind.NONE
     }
 

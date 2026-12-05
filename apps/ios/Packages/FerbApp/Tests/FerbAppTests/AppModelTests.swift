@@ -542,7 +542,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(Note("pair_wrong_code").kind, .problem)
         XCTAssertEqual(Note("terminal_input_lost").kind, .problem)
         XCTAssertEqual(Note("still_working").kind, .plain)
-        XCTAssertEqual(Note("voice_hold").kind, .plain)
+        XCTAssertEqual(Note("voice_limit").kind, .plain)
     }
 
     // decision: PHN-442, PHN-302

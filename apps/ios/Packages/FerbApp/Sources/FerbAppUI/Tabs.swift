@@ -271,7 +271,7 @@ struct Composer: View {
     /// what he said for a moment, then the box returns (re.phone.request; Android's Main.kt, the same 2.5 s).
     @State private var answered: (id: String, label: String)?
 
-    /// Every hold-to-talk failure is said above the composer in FERB's words (phonechat.voice), the microphone off too:
+    /// Every line of the microphone (a failure, the minute’s end) is said above the composer (phonechat.voice), the mic off too:
     /// the lab draws no Settings button there, so none is offered (the lead's ruling for IC-G21: APP-1192 over APP-1165).
     static func voiceLine(_ n: Note) -> Bool { n.key.hasPrefix("voice_") && n.key != "voice_ready" }
 
@@ -368,13 +368,15 @@ struct Composer: View {
                           }
                       },
                       onAttach: { picking.ask(forChat: true) },
-                      onMicDown: {
-                          if model.voicePress() == .askMicrophone {
+                      // tap to talk (PHN-899): a tap starts, the cross stops; the words stay in the box, never sent
+                      onMic: {
+                          if model.voiceTap() == .askMicrophone {
                               Task { model.microphoneAnswered(await AppleSpeech.ask()) }
                           }
                       },
-                      onMicUp: { model.voiceRelease() }, listening: model.listening,
-                      listeningText: micText ?? L.s("voice_listening"), micLabel: L.s("voice_speak"),
+                      listening: model.listening,
+                      listeningText: micText ?? L.s("voice_listening"),
+                      micLabel: L.s(model.mic == .readying || model.mic == .listening ? "voice_stop" : "voice_speak"),
                       micState: model.mic, micLevel: model.micLevel,
                       // the message he replies to (kb APP-1146) and the box's files, inside the box above the words
                       attachments: !files && quote == nil ? nil : AnyView(VStack(spacing: 8) {
@@ -1179,32 +1181,11 @@ struct OutboxRow: View {
 
 // ---- tasks -----------------------------------------------------------------------------------------------------
 
+/// The Tasks tab: FERB.app's Tasks list (kb PHN-900; TaskList.swift).
 struct TasksView: View {
     @Bindable var model: AppModel
-    @Environment(\.skyInk) private var ink
 
-    var body: some View {
-        let w = model.ui.work
-        let asking = L.s("question_default_title")
-        let groups = [(L.s("tasks_waiting"), w.waiting), (L.s("tasks_running"), w.running), (L.s("tasks_earlier"), Array(w.earlier.prefix(30)))]
-            .filter { !$0.1.isEmpty }
-        let online = model.ui.link?.phase == .online
-        TasksPage(groups: groups.map { label, items in
-            WorkGroup(label: label, rows: items.map {
-                WorkRow(kind: $0.kind, title: $0.title.isEmpty ? asking : $0.title, detail: $0.detail,
-                        done: $0.progress?.done, total: $0.progress?.total, paused: $0.paused)
-            })
-        }, waiting: nil, onTab: { model.choose($0) }, onProfile: { model.show(.profile) },
-        onRow: { g, r in if g < groups.count, r < groups[g].1.count { open(model, groups[g].1[r]) } },
-        // the lab's EmptySky: the sky's own ink, in the middle of the page (phonemore.tasks, Empty)
-        empty: AnyView(EmptySky(L.s("tasks_empty"))),
-        waitingGroup: w.waiting.isEmpty ? nil : 0,
-        // the Mac's list on its way, nothing known yet: rows in the shape of tasks (never "Nothing yet" too early)
-        loading: online && model.ui.macTasks == nil && model.ui.conversation == nil,
-        // the Mac out of reach: the list is what the phone last heard, and says so (phonemore.tasks)
-        note: model.ui.linkLost && !groups.isEmpty ? L.s("tasks_last_heard") : nil,
-        count: { L.s("progress", $0, $1) }, pausedWord: L.s("slip_paused"))
-    }
+    var body: some View { TaskListTab(model: model) }
 }
 
 // ---- the Mac ---------------------------------------------------------------------------------------------------
@@ -1574,23 +1555,24 @@ struct AlertToastView: View {
 }
 
 /// The work row above the message box (kb PHN-725; FERB.app ChatBody.swift WorkRowView): "1 active task" (no time), the
-/// round live pictures of the first two tasks, "+N", "View tasks": a task whose parts show their own pictures in its slip
-/// on screen has no circle here (APP-891: a picture shows once); one ask's slip has none, so its circle is here
-/// (APP-1180). A picture opens the task's short view. Its pictures are asked for only while it is on screen (the model
-/// adds the rest: unlocked, in front, not on the shared relay).
+/// round live pictures of the first two tasks and "View tasks"; no "+N" (APP-1229). A task whose parts show their own
+/// pictures in its slip on screen has no circle here (APP-891: a picture shows once); one ask's slip has none, so its
+/// circle is here (APP-1180). A picture opens over the chat its task's short view, or with more than one running the list
+/// of them all; only "View tasks" goes to the Tasks tab. Its pictures are asked for only while it is on screen, and while
+/// the list is open every listed task's (the model adds the rest: unlocked, in front, not on the shared relay).
 struct WorkRowFor: View {
     @Bindable var model: AppModel
     let r: RunningUi
     var body: some View {
         // a task whose card rows show their own pictures has no circle here (APP-891: a picture shows once)
         let shown = r.tasks.filter { $0.taskId.map { !model.tasksWithRowPictures.contains($0) } ?? true }
-        let ids = Array(shown.compactMap(\.taskId).prefix(2))
+        let ids = model.sheet == .running ? Array(r.tasks.compactMap(\.taskId).prefix(4)) : Array(shown.compactMap(\.taskId).prefix(2))
         ActiveWorkRow(words: r.words, running: r.running,
                 tasks: shown.map { t in WorkTask(id: t.entry, title: t.title, line: t.line, waiting: t.waiting, paused: t.paused,
                                                     picture: t.taskId.flatMap { model.thumbnails.pictures[$0] }) },
                 viewTasks: L.s("work_view_tasks"),
-                onPicture: { w in model.showTask(r.tasks.first { $0.entry == w.id }?.taskId) },
-                onMore: { model.choose(.tasks) }, onViewTasks: { model.choose(.tasks) })
+                onPicture: { w in model.workRowPicture(r, entry: w.id) },
+                onViewTasks: { model.choose(.tasks) })
             .padding(.horizontal, 6)
             .onAppear { model.workRowShown(ids) }
             .onChange(of: ids) { _, now in model.workRowShown(now) }

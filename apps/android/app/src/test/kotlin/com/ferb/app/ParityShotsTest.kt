@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -211,6 +212,72 @@ class ParityShotsTest {
         vm.thumbnails.show(listOf("t-1", "t-2"))
         for (id in listOf("t-1", "t-2")) phone.thumbnails[id]?.frame(PreviewFrame(jpeg(), 1, "working", null, true, false, false, null))
         shoot("work-row-pictures.png")
+    }
+
+    /** The chat with the sheet the view model shows now, as MainActivity draws it: a tap's sheet comes up over it. */
+    @Composable
+    private fun LiveFrame(ui: UiState) {
+        val sheet by vm.sheet.collectAsState()
+        Frame(ui, sheet)
+    }
+
+    private fun three() = RunningUi(WorkWords.of(3, 0, 0), true, listOf(
+        RunTask("m1", "t-1", "Research automation detection", "Searching for extension detection", false, false),
+        RunTask("m2", "t-2", "Compare desk prices", "Reading the Flexispot page", false, false),
+        RunTask("mac:t-3", "t-3", "Renew the parking permit", "", true, false),
+    ))
+
+    private fun pictures(vararg ids: String) {
+        compose.waitForIdle()
+        for (id in ids) phone.thumbnails[id]?.frame(PreviewFrame(jpeg(), 1, "working", null, true, false, false, null))
+    }
+
+    /** One task running: its picture opens its short view over the chat; the tab and the day stay (APP-1229). */
+    // decision: APP-1229
+    @Test
+    fun one_running_tasks_picture_opens_its_short_view_in_place() {
+        compose.setContent { LiveFrame(base.copy(rows = emptyList(), running = running())) }
+        compose.onNodeWithContentDescription("Live preview of Research automation detection").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals(com.ferb.app.Sheet.Task("t-1"), vm.sheet.value)
+        org.junit.Assert.assertEquals(PhoneTab.CHAT, vm.tab.value)
+        org.junit.Assert.assertFalse("never another day's chat", vm.earlier.value)
+    }
+
+    /**
+     * Several running: the row has no "+N" (the owner, 2026-12-05: "also no +N, why its there???"); a picture opens the
+     * list of every running task over the chat, each opening its short view; only View tasks goes to the Tasks tab.
+     */
+    // decision: APP-1229
+    @Test
+    fun several_running_a_picture_opens_the_list_and_a_row_its_short_view() {
+        compose.setContent { LiveFrame(base.copy(rows = listOf(ChatRow.Owner("m0", "Three things at once", emptyList(), null)), running = three())) }
+        org.junit.Assert.assertEquals("no +N in the row", 0, compose.onAllNodesWithText("+1").fetchSemanticsNodes().size)
+        compose.onNodeWithContentDescription("Live preview of Compare desk prices").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals(com.ferb.app.Sheet.Running, vm.sheet.value)
+        org.junit.Assert.assertEquals(PhoneTab.CHAT, vm.tab.value)
+        org.junit.Assert.assertFalse(vm.earlier.value)
+        // each listed task with its picture (the view model asks for them while the list shows)
+        vm.thumbnails.show(listOf("t-1", "t-2", "t-3"))
+        pictures("t-1", "t-2")
+        shoot("work-row-list.png")
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithText("Renew the parking permit").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals(com.ferb.app.Sheet.Task("t-3"), vm.sheet.value)
+        org.junit.Assert.assertEquals(PhoneTab.CHAT, vm.tab.value)
+        org.junit.Assert.assertFalse(vm.earlier.value)
+    }
+
+    // decision: APP-1229
+    @Test
+    fun only_view_tasks_goes_to_the_tasks_tab() {
+        compose.setContent { LiveFrame(base.copy(rows = emptyList(), running = three())) }
+        compose.onNodeWithText("View tasks").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals(PhoneTab.TASKS, vm.tab.value)
+        org.junit.Assert.assertNull(vm.sheet.value)
     }
 
     // decision: PHN-725

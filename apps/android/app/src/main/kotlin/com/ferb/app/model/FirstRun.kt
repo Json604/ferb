@@ -3,7 +3,7 @@ package com.ferb.app.model
 /**
  * The first run's asks (owner kb PHN-635; PHN-636..639): once, after the first unlock, FERB asks the phone for what it
  * needs, from one page and one Continue: notifications, the city (coarse location, never fine, never in the
- * background), the camera (the pairing code moments later) and the microphone (hold to talk). An ask the phone already
+ * background), the camera (the pairing code moments later) and the microphone (tap to talk). An ask the phone already
  * allows, or one already answered or passed over, is never on the page; an update that adds an ask shows only it.
  * Pure: what the phone allows and what was asked come in, so the same rule runs on a phone and in the tests.
  */
