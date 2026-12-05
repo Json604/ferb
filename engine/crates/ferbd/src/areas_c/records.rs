@@ -53,6 +53,9 @@ pub fn register(server: &Server, d: &Deps) {
     unary(server, d, "pictures.get", |d, _s, p| {
         Box::pin(pictures_get(d, p))
     });
+    unary(server, d, "pictures.keep", |d, _s, p| {
+        Box::pin(pictures_keep(d, p))
+    });
     unary(server, d, "questions.picture", |d, _s, p| {
         Box::pin(questions_picture(d, p))
     });
@@ -587,18 +590,37 @@ async fn tasks_preview(d: Deps, s: Session, p: Params) -> Result<Map<String, Val
 }
 
 /// `pictures.get {id}` (ORCH-821): a picture FERB showed the owner, by the id a question's `pictures` or a reply's
-/// `picture` card names: `{id, image, mime}` (`image` base64), or `{}` once FERB no longer holds it (its question was
-/// answered or closed, its task ended, the daemon restarted). Read any number of times while held; never logged.
+/// `picture` card names: `{id, image, mime, kept}` (`image` base64), or `{}` once FERB no longer has it. A one-time
+/// picture (ORCH-832's default) goes when its question was answered or closed, its task ended or the daemon
+/// restarted; a kept one (`kept` true) stays with its turn, after a restart too. Read any number of times; never
+/// logged.
 async fn pictures_get(d: Deps, p: Params) -> Result<Map<String, Value>, HandlerError> {
     let id = ferb_daemon::shared::text(&p, "id");
-    match d.gateway.shown_picture(&id) {
-        Some((image, mime)) if !image.is_empty() => {
+    let gateway = d.gateway.clone();
+    let got = tokio::task::spawn_blocking(move || gateway.shown_picture(&id).map(|g| (id, g)))
+        .await
+        .map_err(|e| HandlerError::fault("RuntimeError", e.to_string()))?;
+    match got {
+        Some((id, (image, mime, kept))) if !image.is_empty() => {
             use base64::Engine;
-            ok(json!({"id": id, "mime": mime,
+            ok(json!({"id": id, "mime": mime, "kept": kept,
                 "image": base64::engine::general_purpose::STANDARD.encode(image)}))
         }
         _ => ok(json!({})),
     }
+}
+
+/// `pictures.keep {id}` (ORCH-832): the owner's Keep on a one-time picture while it is shown: stored on the Mac with
+/// its turn, as one his words asked to keep. `{id, kept: true}`; refused with his words once FERB no longer has it.
+async fn pictures_keep(d: Deps, p: Params) -> Result<Map<String, Value>, HandlerError> {
+    let id = ferb_daemon::shared::text(&p, "id");
+    let gateway = d.gateway.clone();
+    let wanted = id.clone();
+    tokio::task::spawn_blocking(move || gateway.keep_picture(&wanted))
+        .await
+        .map_err(|e| HandlerError::fault("RuntimeError", e.to_string()))?
+        .map_err(|why| HandlerError::refusal("Refused", why))?;
+    ok(json!({"id": id, "kept": true}))
 }
 
 /// `_question_picture` (rpc.py:238, FERB.app only; GATE-579): the payment question's picture; `{}` when there is

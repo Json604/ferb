@@ -1286,8 +1286,9 @@ private fun AnswerRow(vm: FerbViewModel, row: ChatRow.Answer, host: Host) {
                     com.ferb.design.components.RichBlocks(a.details, onBlack, row.key + ":full")
                 }
             }
-            // the pictures FERB shows, under its words (re.given.phone "In FERB's answer"); one the Mac no longer holds is
-            // its empty place with FERB.app's line, one it can't give here (the shared relay) is not drawn
+            // the pictures FERB shows, under its words (re.given.phone "In FERB's answer"); a one-time one the Mac no
+            // longer has is its empty place with FERB.app's line (ORCH-832), one it can't give here (the shared relay)
+            // is not drawn
             for (p in a.pictures) AnswerPicture(vm, p)
         }
         if (a.below.isNotEmpty()) Column(Modifier.padding(end = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1323,13 +1324,15 @@ private fun AnswerRow(vm: FerbViewModel, row: ChatRow.Answer, host: Host) {
 @Composable
 private fun AnswerPicture(vm: FerbViewModel, p: com.ferb.app.model.PictureShown) {
     val pictures by vm.shownPictures.collectAsState()
+    val oneTime by vm.oneTimePictures.collectAsState()
+    val keeping by vm.keepingPictures.collectAsState()
     val gone by vm.picturesGone.collectAsState()
     LaunchedEffect(p.id) { vm.askPicture(p.id) }
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(com.ferb.design.PhoneRadius.chip)
     val image = pictures[p.id] ?: run {
         if (p.id in gone) Column(Modifier.fillMaxWidth().testTag("picture-gone:${p.id}"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(Modifier.fillMaxWidth().height(170.dp).background(com.ferb.design.PhoneTone.ferbFill.copy(alpha = 0.6f), shape))
-            PhoneText(stringResource(R.string.answer_picture_gone), com.ferb.design.PhoneInk.CAPTION, com.ferb.design.PhoneTone.onFerbDim)
+            PhoneText(stringResource(R.string.picture_gone), com.ferb.design.PhoneInk.CAPTION, com.ferb.design.PhoneTone.onFerbDim)
         }
         return
     }
@@ -1341,6 +1344,15 @@ private fun AnswerPicture(vm: FerbViewModel, p: com.ferb.app.model.PictureShown)
             .pressable({ origins?.tap(key); vm.view(com.ferb.app.model.Viewing.Picture(p.id, p.label)) }, label = p.label.ifEmpty { null })
             .clip(shape),
         contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+    // ORCH-832: one-time (the Mac holds it only for now) until he keeps it; once kept the mark goes
+    if (p.id in oneTime) Row(Modifier.fillMaxWidth().testTag("picture-one-time:${p.id}"), verticalAlignment = Alignment.CenterVertically) {
+        PhoneText(stringResource(R.string.picture_one_time), com.ferb.design.PhoneInk.CAPTION, Ink.onDark, Modifier.weight(1f), maxLines = 1)
+        val keep = stringResource(R.string.picture_keep)
+        com.ferb.design.components.MiniPill(keep, Modifier.testTag("picture-keep:${p.id}"),
+            phase = if (p.id in keeping) com.ferb.design.components.ActionPhase.Working(stringResource(R.string.picture_keeping))
+            else com.ferb.design.components.ActionPhase.Idle,
+            onClick = { vm.keepPicture(p.id) })
+    }
 }
 
 /**

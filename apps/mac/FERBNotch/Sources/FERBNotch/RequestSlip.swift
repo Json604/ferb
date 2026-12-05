@@ -267,7 +267,8 @@ struct RequestSlip: View {
         let waitsForFERB = model.slipLive(turn) && model.connectionTroubleLine != nil
             && !model.sendingTurns.contains(turn.id)
         let stepLinesShown = turn.checklist != nil && turn.card == nil && !stepsEnded
-        return SlipCard(title: NotchModel.slipTitle(turn), tint: model.slipTint(mark, card: turn.card), progress: model.slipProgress(turn)) {
+        return SlipCard(title: NotchModel.slipTitle(turn), tint: model.slipTint(mark, card: turn.card), progress: model.slipProgress(turn),
+                        progressRuled: turn.card != nil) {
             // FERB's first words, at the card's top for its whole life (the owner, 2026-12-05: "it just vanished right
             // after this plan came - IT SHOULDNT"); code's lines under them only while it works
             FirstReplyView(turn: turn, model: model, planLines: model.slipLive(turn))

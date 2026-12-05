@@ -2025,11 +2025,13 @@ mirror! {
 }
 
 mirror! {
-    /// A picture FERB showed the owner (PHN-881, `pictures.get`): `mime` image/jpeg or image/png, and its bytes.
+    /// A picture FERB showed the owner (PHN-881, `pictures.get`): `mime` image/jpeg or image/png, and its bytes;
+    /// `kept` when it is stored on the Mac with its chat, else one-time (ORCH-832).
     Picture from ferb_mobile::Picture {
         mime: String,
         #[serde(skip_serializing)]
         bytes: Vec<u8>,
+        kept: bool,
     }
 }
 

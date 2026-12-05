@@ -43,6 +43,8 @@ struct ExactThingView: View {
     /// The payment page's small picture, when FERB captured it (GATE-579).
     var picture: AnyView? = nil
     var pictureProblem: String? = nil
+    /// ORCH-832: the picture's one-time mark with Keep, under the receipt while it is one-time.
+    var pictureMark: AnyView? = nil
     @State private var enlarged = false
     @State private var opened = false
 
@@ -105,6 +107,7 @@ struct ExactThingView: View {
                     .padding(.horizontal, Space.m).padding(.bottom, Space.m)
                     .transition(.arrive)
             }
+            if picture != nil, let pictureMark { pictureMark }
         }
         .animation(Motion.move, value: enlarged)
     }
@@ -399,14 +402,40 @@ struct QuestionPicture: View {
             if let problem = approval.pictureProblem {
                 Text(problem).ink(.caption, .faint).fixedSize(horizontal: false, vertical: true)
             } else {
-                HStack(spacing: 0) {
-                    PageThumbButton(large: enlarged) { enlarged.toggle() } content: {
-                        PaymentThumb(model: model, pictures: model.paymentPictures, approval: approval)
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    HStack(spacing: 0) {
+                        PageThumbButton(large: enlarged) { enlarged.toggle() } content: {
+                            PaymentThumb(model: model, pictures: model.paymentPictures, approval: approval)
+                        }
+                        if !enlarged { Spacer(minLength: 0) }
                     }
-                    if !enlarged { Spacer(minLength: 0) }
+                    QuestionPictureMark(pictures: model.paymentPictures, approval: approval)
+                        .frame(maxWidth: enlarged ? .infinity : 240, alignment: .leading)
                 }
             }
         }
         .animation(Motion.move, value: enlarged)
+    }
+}
+
+/// ORCH-832: a question's one-time picture: its "One-time" mark with Keep (check pictures too), gone once kept.
+struct QuestionPictureMark: View {
+    @ObservedObject var pictures: PaymentPictures
+    let approval: DaemonApproval
+    /// In a receipt's well: under a hairline, with the well's insets.
+    var inWell = false
+
+    var body: some View {
+        if pictures.isOneTime(approval) {
+            let mark = OneTimeMark(keeping: pictures.keeping.contains(approval.id)) { pictures.keepPicture(approval) }
+            if inWell {
+                VStack(spacing: 0) {
+                    Hairline()
+                    mark.padding(.horizontal, Space.m).padding(.vertical, Space.xs)
+                }
+            } else {
+                mark
+            }
+        }
     }
 }

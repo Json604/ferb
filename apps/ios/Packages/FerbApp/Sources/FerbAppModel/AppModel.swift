@@ -2732,9 +2732,6 @@ public final class AppModel {
     /// The pictures FERB shows in its answers, by id, newest kept; one that can't come on this path (the shared relay)
     /// is simply not drawn.
     public private(set) var answerPictures: [String: Data] = [:]
-    /// The pictures FERB showed that the Mac no longer holds (they live in its memory only, ORCH-807: its restart lost
-    /// them): the answer draws their place with the Mac's line, "This picture is no longer available."
-    public private(set) var picturesGone = Set<String>()
     @ObservationIgnored private var pictureAsked = Set<String>()
     @ObservationIgnored private var pictureOrder: [String] = []
 
@@ -2749,12 +2746,41 @@ public final class AppModel {
                 switch await api.picture(id: id) {
                 case .ok(let p?):
                     answerPictures[id] = p.bytes
+                    if !p.kept { oneTimePictures.insert(id) }
                     pictureOrder.removeAll { $0 == id }
                     pictureOrder.append(id)
                     while pictureOrder.count > Self.givenPicturesKept { answerPictures[pictureOrder.removeFirst()] = nil }
+                // ORCH-832: none from the Mac is a one-time picture that's gone (a kept one stays with its chat)
                 case .ok(nil): picturesGone.insert(id)
                 case .failed: pictureAsked.remove(id)
                 }
+            }
+        }
+    }
+
+    /// ORCH-832: the pictures FERB showed that the Mac holds only for now (one-time) until he keeps them; the Keeps on
+    /// their way; the one-time pictures the Mac no longer has (ORCH-807: memory only unless kept), drawn as their place
+    /// with the Mac's line, "This one-time picture is gone."
+    public private(set) var oneTimePictures = Set<String>()
+    public private(set) var keepingPictures = Set<String>()
+    public private(set) var picturesGone = Set<String>()
+
+    /// His Keep on a one-time picture while it shows (`pictures.keep`, ORCH-832): kept on the Mac with its chat, the
+    /// mark goes; refused (the Mac no longer has it), it is gone; not reached, Keep is there again.
+    @discardableResult
+    public func keepPicture(_ id: String) -> Task<Void, Never>? {
+        guard oneTimePictures.contains(id), keepingPictures.insert(id).inserted else { return nil }
+        return Task { @MainActor [self] in
+            let r = await api.keepPicture(id: id)
+            keepingPictures.remove(id)
+            switch r {
+            case .ok(true): oneTimePictures.remove(id)
+            case .ok(false): break
+            case .failed(.Refused):
+                oneTimePictures.remove(id)
+                answerPictures[id] = nil
+                picturesGone.insert(id)
+            case .failed: break
             }
         }
     }

@@ -242,6 +242,8 @@ impl Tool for ShowImage {
                 mime: "image/jpeg".into(),
                 facts,
                 on_question,
+                // decision: ORCH-832 — the agent's reading of his words: kept with its chat, else one-time
+                keep: args.get("keep").and_then(Value::as_bool).unwrap_or(false),
             });
             Ok(out)
         })

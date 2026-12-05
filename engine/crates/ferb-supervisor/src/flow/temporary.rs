@@ -474,16 +474,18 @@ impl Inner {
             .as_ref()
             .map(|c| c.requests.clone())
             .unwrap_or_default();
-        let result = {
+        let (forgotten, pictures) = {
             let db = self.db();
-            forget(db.conn(), &keep)
+            let forgotten = forget(db.conn(), &keep).map_err(|e| e.to_string());
+            // decision: ORCH-832 — a picture he kept in an ended temporary chat goes with that chat
+            let pictures = match db.path().parent() {
+                Some(home) => forget_pictures(db.conn(), home, &keep).map_err(|e| e.to_string()),
+                None => Ok(0),
+            };
+            (forgotten, pictures)
         };
-        if let Err(e) = result {
-            self.journal(
-                "temporary.forget_failed",
-                json!({"error": e.to_string()}),
-                None,
-            );
+        for e in [forgotten.err(), pictures.err()].into_iter().flatten() {
+            self.journal("temporary.forget_failed", json!({"error": e}), None);
         }
     }
 
@@ -503,6 +505,19 @@ impl Inner {
         block.origin = ferb_sanitize::origin::OWNER.to_string();
         block
     }
+}
+
+/// ORCH-832: the pictures kept in temporary chats that ended (every temporary request but those in `keep`, the chat
+/// on now): their files and rows. How many went.
+pub fn forget_pictures(
+    conn: &Connection,
+    home: &std::path::Path,
+    keep: &BTreeSet<String>,
+) -> ferb_store::Result<usize> {
+    let ended = ferb_store::kept_pictures::requests_where(conn, |r| {
+        temporary::is_request(r) && !keep.contains(r)
+    })?;
+    ferb_store::kept_pictures::remove_requests(conn, home, &ended)
 }
 
 /// The conversation rows a temporary chat's messages left in the journal (its messages, FERB's replies and questions,

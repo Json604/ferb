@@ -207,6 +207,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             GivenLinkPages.shared.reader = { url in try? await linkRPC.call("given.link", params: ["url": url]) }
             // a picture FERB showed him, by id (e2 §1 `pictures.get`)
             ShownPictures.shared.fetch = { id in try? await linkRPC.call("pictures.get", params: ["id": id]) }
+            // ORCH-832: his Keep on a one-time picture (a refusal: FERB no longer has it)
+            ShownPictures.shared.keepCall = { id in await ShownPictures.keep(id, rpc: linkRPC) }
             store.memoryReview = coordinator.model.memoryReview          // MEM-460: one review, chat and Memory page
             store.carryOnRequest = { [weak model = coordinator.model] task, words in model?.carryOn(taskID: task, words: words) }
             let settingsModels = SettingsModels(store: store, actions: actions)

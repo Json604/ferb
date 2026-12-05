@@ -471,14 +471,24 @@ struct ListThing: View {
 /// folder, emptied when the app first needs it, so the views that draw a file (and Open, Save) draw it too. A picture
 /// of a file on this Mac is that file. While it comes it is its shape; one FERB no longer holds (`{}`: the daemon
 /// restarted) says so, as a file that's gone does (re.notch.trouble).
+///
+/// ORCH-832: a shown picture is one-time unless he asked to keep it: the daemon's answer says which (`kept`, live: a
+/// Keep tapped since the card was stored counts). A one-time one carries a small "One-time" mark with Keep
+/// (`pictures.keep`); once kept the mark goes and it shows as any picture. A one-time one that's gone says so.
 @MainActor
 final class ShownPictures: ObservableObject {
     static let shared = ShownPictures()
     @Published private(set) var paths: [String: String] = [:]
     /// Pictures FERB no longer holds.
     @Published private(set) var gone: Set<String> = []
+    /// ORCH-832: the pictures FERB holds only for now (the daemon said `kept` false), until he keeps them.
+    @Published private(set) var oneTime: Set<String> = []
+    /// Keeps on their way to the daemon.
+    @Published private(set) var keeping: Set<String> = []
     /// The daemon's `pictures.get`; nil (a test, the lab) asks nothing.
     var fetch: ((String) async -> [String: Any]?)?
+    /// The daemon's `pictures.keep`: true kept, false FERB no longer has it, nil the daemon couldn't be asked.
+    var keepCall: ((String) async -> Bool?)?
     private var asked: Set<String> = []
 
     private lazy var folder: URL = {
@@ -509,18 +519,79 @@ final class ShownPictures: ObservableObject {
             let name = String(id.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "_" })
             let url = folder.appendingPathComponent(name + (reply["mime"] as? String == "image/png" ? ".png" : ".jpg"))
             guard (try? data.write(to: url, options: .atomic)) != nil else { return }
+            if reply["kept"] as? Bool != true { oneTime.insert(id) }
             paths[id] = url.path
         }
     }
 
-    /// For the shots: a picture as if FERB had handed it over.
-    func set(_ id: String, path: String) { paths[id] = path }
+    /// For the shots: a picture as if FERB had handed it over, one-time or kept.
+    func set(_ id: String, path: String, oneTime once: Bool = false) {
+        paths[id] = path
+        if once { oneTime.insert(id) } else { oneTime.remove(id) }
+    }
     /// For the shots: a picture FERB no longer holds.
     func setGone(_ id: String) { gone.insert(id) }
 
     func isGone(_ card: ResultCard) -> Bool { card.type == "picture" && path(card) == nil && card.id.map(gone.contains) == true }
 
-    static let goneLine = "This picture is no longer available."
+    /// ORCH-832: whether the card's picture is one FERB holds only for now.
+    func isOneTime(_ card: ResultCard) -> Bool { card.type == "picture" && card.id.map(oneTime.contains) == true }
+
+    /// His Keep (ORCH-832): stored on the Mac with its chat. Kept, the mark goes; FERB no longer having it, the
+    /// picture is gone; the daemon not answering, Keep is there again.
+    func keep(_ ids: [String]) {
+        let ids = ids.filter { oneTime.contains($0) && !keeping.contains($0) }
+        guard !ids.isEmpty, let keepCall else { return }
+        keeping.formUnion(ids)
+        Task {
+            for id in ids {
+                let kept = await keepCall(id)
+                keeping.remove(id)
+                switch kept {
+                case true?: oneTime.remove(id)
+                case false?: oneTime.remove(id); paths[id] = nil; gone.insert(id)
+                case nil: break
+                }
+            }
+        }
+    }
+
+    /// `pictures.keep` (ORCH-832) over `rpc`: true kept, false refused (FERB no longer has it), nil not answered.
+    static func keep(_ id: String, rpc: any DaemonRPCTransport) async -> Bool? {
+        do {
+            return try await rpc.call("pictures.keep", params: ["id": id])["kept"] as? Bool ?? false
+        } catch DaemonRPCError.remote(_, _) {
+            return false
+        } catch {
+            return nil
+        }
+    }
+
+    /// ORCH-832: every shown picture that's gone is a one-time one (a kept one stays with its chat).
+    static let goneLine = "This one-time picture is gone."
+    static let oneTimeLine = "One-time"
+    static let keepLabel = "Keep"
+    static let keepingLabel = "Keeping…"
+}
+
+/// ORCH-832: a one-time picture's mark: "One-time" and Keep, quiet, under the picture (and Keeping… while it goes).
+struct OneTimeMark: View {
+    let keeping: Bool
+    let keep: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "1.circle").font(.system(size: 11, weight: .medium)).foregroundStyle(Tone.textFaint)
+                .accessibilityHidden(true)
+            Text(ShownPictures.oneTimeLine).ink(.caption, .faint)
+            Spacer(minLength: 0)
+            Button(keeping ? ShownPictures.keepingLabel : ShownPictures.keepLabel, action: keep)
+                .buttonStyle(.ferb(.quiet, compact: true))
+                .disabled(keeping)
+                .help("Keep this picture with the chat")
+        }
+        .accessibilityElement(children: .contain)
+    }
 }
 
 /// When the answer is pictures FERB brought in (file cards of kind picture or video, e1 4b), the pictures: one across
@@ -540,7 +611,12 @@ struct PicturesThing: View {
         Group {
             if cards.count == 1, let card = cards.first {
                 if let path = shown.path(card) {
-                    one(card, path: path)
+                    VStack(alignment: .leading, spacing: Space.xs) {
+                        one(card, path: path)
+                        if shown.isOneTime(card), let id = card.id {
+                            OneTimeMark(keeping: shown.keeping.contains(id)) { shown.keep([id]) }
+                        }
+                    }
                 } else if shown.isGone(card) {
                     VStack(alignment: .leading, spacing: Space.xs) {
                         RoundedRectangle(cornerRadius: Radius.inner).fill(Tone.fill1).frame(height: 120).opacity(0.45)
@@ -550,7 +626,14 @@ struct PicturesThing: View {
                     PictureSkeleton()
                 }
             } else {
-                several
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    several
+                    // ORCH-832: one mark for the gallery's one-time pictures; Keep keeps them all
+                    let once = cards.filter(shown.isOneTime).compactMap(\.id)
+                    if !once.isEmpty {
+                        OneTimeMark(keeping: once.contains(where: shown.keeping.contains)) { shown.keep(once) }
+                    }
+                }
             }
         }
         .onAppear { cards.forEach(shown.load) }

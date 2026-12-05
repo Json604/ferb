@@ -2157,9 +2157,12 @@ async fn a_foreground_request_with_a_background_route_gets_that_route_first() {
 
 /// The Mac's clipboard as a stand-in: what it holds (each item's types and bytes), its change count, FERB's writes;
 /// it can hold a private item, refuse the files, or be written by someone else right after FERB's write.
+/// The clipboard's items: each item's types with their bytes.
+type Items = Vec<Vec<(String, Vec<u8>)>>;
+
 #[derive(Default)]
 struct Board {
-    state: Mutex<(i64, Vec<Vec<(String, Vec<u8>)>>, bool)>,
+    state: Mutex<(i64, Items, bool)>,
     files: Mutex<Vec<Vec<String>>>,
     refuse_files: AtomicBool,
     intrude: AtomicBool,

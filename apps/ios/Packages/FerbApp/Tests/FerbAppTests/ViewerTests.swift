@@ -131,7 +131,7 @@ final class ViewerTests: XCTestCase {
         XCTAssertTrue(phone.calls.contains("picture:pic-gone"))
         XCTAssertTrue(m.picturesGone.contains("pic-gone"))
         XCTAssertNil(m.answerPictures["pic-gone"])
-        XCTAssertEqual(L.s("answer_picture_gone"), "This picture is no longer available.")
+        XCTAssertEqual(L.s("picture_gone"), "This one-time picture is gone.")
         var ui = AnswerUi(bubble: true, blocks: Present.richNow("Here is the back room."),
                           copy: "", note: nil, lines: [], details: [], sites: [], above: [], below: [], pages: [], files: [], statusWords: nil)
         ui.pictures = [PictureShown(id: "pic-gone", name: "The back room", window: false)]

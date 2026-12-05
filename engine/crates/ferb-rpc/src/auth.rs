@@ -228,6 +228,8 @@ pub const METHODS: &[Method] = &[
     // ORCH-821: a picture FERB showed the owner (on a question or in a reply), by its id. Not Python's:
     // SHOWN_ADDITIONS.
     m("pictures.get", &[Role::Cli], true),
+    // ORCH-832: the owner's Keep on a one-time picture while it is shown. SHOWN_ADDITIONS.
+    m("pictures.keep", &[Role::Cli], true),
     m("ping", &[Role::Cli, Role::McpShim], false),
     // HAND-625: the owner's project folders in Settings, FERB.app's own. Not Python's: PROJECT_ADDITIONS.
     m("projects.list", &[Role::Cli], true),
@@ -358,9 +360,9 @@ pub const UNDO_ADDITIONS: [&str; 3] = ["results.put_back", "results.undo", "resu
 /// (private). Not Python's.
 pub const GIVEN_ADDITIONS: [&str; 1] = ["given.link"];
 
-/// ORCH-821: the pictures FERB shows the owner. FERB.app's own (`app_only`); a phone reaches it by class (private),
-/// never over the shared relay. Not Python's.
-pub const SHOWN_ADDITIONS: [&str; 1] = ["pictures.get"];
+/// ORCH-821: the pictures FERB shows the owner. FERB.app's own (`app_only`); a phone reaches them by class (the
+/// picture private, never over the shared relay; ORCH-832's Keep plain, it carries no picture). Not Python's.
+pub const SHOWN_ADDITIONS: [&str; 2] = ["pictures.get", "pictures.keep"];
 
 /// ORCH-699: the temporary chat's two calls, FERB.app's own (`app_only`); a phone reaches them by class. Not Python's.
 pub const TEMPORARY_ADDITIONS: [&str; 2] = ["chat.temporary.get", "chat.temporary.set"];

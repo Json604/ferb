@@ -868,11 +868,3 @@ kind = "bug"
 status = "open"
 why = "Found 2026-12-05 in T-1373's full run: journal row 30 was plan.answer where Python has question.answered; 3 reruns alone and the gate's run pass. owner_wait.rs polls the question's state and journals plan.answer; ferbd's supervisor.rs journals question.answered after the state is set."
 decisions = ["ENG-3"]
-
-[T-1379]
-title = "Build ORCH-832: one-time pictures by default, kept ones stored with their chat, a Keep button"
-area = "orchestration"
-kind = "build"
-status = "open"
-why = "Owner 2026-12-05. Engine: owner.show_image's keep, a Keep call, the store and its deletion with the message or chat; pictures.get serves kept ones. Mac and both phones: the one-time mark, Keep, the gone line."
-decisions = ["ORCH-832"]

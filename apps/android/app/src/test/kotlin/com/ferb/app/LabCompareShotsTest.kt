@@ -452,22 +452,80 @@ class LabCompareShotsTest {
         ParityPictures.save(compose, "re.phone.given--sent")
     }
 
-    // decision: ORCH-821
+    // decision: ORCH-821, ORCH-832
     @Test
     fun pictures_in_ferbs_answer() {
+        // kept (his words asked to keep it, or he tapped Keep): drawn as any picture, no mark
         phone.shown = mapOf("pic-a1" to picture(0xFF8C6B4F.toInt()))
+        phone.kept = setOf("pic-a1")
         val answer = AnswerUi(true, plainBlocks("This is the back room. It seats twelve and has its own door to the street."),
             "This is the back room.", null, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), null,
-            pictures = listOf(com.ferb.app.model.PictureShown("pic-a1", "The back room"), com.ferb.app.model.PictureShown("pic-gone", "")))
+            pictures = listOf(com.ferb.app.model.PictureShown("pic-a1", "The back room")))
         val rows = listOf(ChatRow.Owner("o1", "What does the back room look like?", emptyList(), null), ChatRow.Answer("o1:answer", answer))
         compose.setContent { Frame(noon, base.copy(rows = rows)) }
         compose.waitUntil(5_000) { vm.shownPictures.value.containsKey("pic-a1") }
-        // the one the Mac no longer holds is its place with FERB.app's line (the owner, 2026-12-05)
-        compose.waitUntil(5_000) { "pic-gone" in vm.picturesGone.value }
-        org.junit.Assert.assertFalse(vm.shownPictures.value.containsKey("pic-gone"))
-        compose.onNodeWithText("This picture is no longer available.").assertExists()
+        compose.onNodeWithTag("picture-one-time:pic-a1", useUnmergedTree = true).assertDoesNotExist()
         shoot("answer-pictures-noon")
         ParityPictures.save(compose, "re.given.phone--in-ferb’s-answer")
+    }
+
+    /** Runs what the main thread has queued (the fake Mac answers there), a few frames' worth. */
+    private fun settle() {
+        repeat(5) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.mainClock.advanceTimeBy(50)
+        }
+    }
+
+    // decision: ORCH-832
+    @Test
+    fun a_one_time_picture_carries_keep_until_kept() {
+        phone.shown = mapOf("pic-once" to picture(0xFF8C6B4F.toInt()))
+        val answer = AnswerUi(true, plainBlocks("This is the back room. It seats twelve and has its own door to the street."),
+            "This is the back room.", null, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), null,
+            pictures = listOf(com.ferb.app.model.PictureShown("pic-once", "The back room")))
+        val rows = listOf(ChatRow.Owner("o1", "What does the back room look like?", emptyList(), null), ChatRow.Answer("o1:answer", answer))
+        compose.setContent { Frame(noon, base.copy(rows = rows)) }
+        compose.waitUntil(5_000) { "pic-once" in vm.oneTimePictures.value }
+        compose.onNodeWithText("One-time").assertExists()
+        ParityPictures.save(compose, "re.given.phone--a-one-time-picture")
+        compose.onNodeWithTag("picture-keep:pic-once", useUnmergedTree = true).performClick()
+        settle()
+        org.junit.Assert.assertTrue("pic-once" !in vm.oneTimePictures.value && vm.keepingPictures.value.isEmpty())
+        org.junit.Assert.assertTrue("keep:pic-once" in phone.calls)
+        compose.onNodeWithTag("picture-one-time:pic-once", useUnmergedTree = true).assertDoesNotExist()
+        ParityPictures.save(compose, "re.given.phone--a-kept-picture")
+    }
+
+    // decision: ORCH-832
+    @Test
+    fun a_one_time_picture_the_mac_no_longer_has_says_so() {
+        // none comes back for it: its line, nothing drawn
+        val gone = AnswerUi(true, plainBlocks("This is the back room. It seats twelve and has its own door to the street."),
+            "This is the back room.", null, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), null,
+            pictures = listOf(com.ferb.app.model.PictureShown("pic-gone", "")))
+        val rows = listOf(ChatRow.Owner("o1", "What does the back room look like?", emptyList(), null), ChatRow.Answer("o1:answer", gone))
+        compose.setContent { Frame(noon, base.copy(rows = rows)) }
+        settle()
+        org.junit.Assert.assertTrue("pic-gone" in vm.picturesGone.value)
+        compose.onNodeWithText("This one-time picture is gone.").assertExists()
+        ParityPictures.save(compose, "re.given.phone--a-one-time-picture-gone")
+    }
+
+    // decision: ORCH-832
+    @Test
+    fun a_keep_the_mac_refuses_leaves_the_picture_gone() {
+        phone.shown = mapOf("pic-late" to picture(0xFF8C6B4F.toInt()))
+        phone.keepGone = true
+        vm.askPicture("pic-late")
+        settle()
+        org.junit.Assert.assertTrue("pic-late" in vm.oneTimePictures.value)
+        vm.keepPicture("pic-late")
+        settle()
+        org.junit.Assert.assertTrue("keep:pic-late" in phone.calls)
+        org.junit.Assert.assertTrue("pic-late" in vm.picturesGone.value)
+        org.junit.Assert.assertFalse(vm.shownPictures.value.containsKey("pic-late"))
+        org.junit.Assert.assertFalse("pic-late" in vm.oneTimePictures.value)
     }
 
     // decision: ORCH-822

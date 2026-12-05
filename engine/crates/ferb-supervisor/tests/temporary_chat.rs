@@ -1004,3 +1004,35 @@ fn a_message_in_the_temporary_chat_can_be_quoted() {
         "nothing dropped"
     );
 }
+
+/// ORCH-832: a picture he kept in a temporary chat goes with that chat when it ends; the chat on now keeps its own,
+/// and a kept chat's picture is never touched.
+// decision: ORCH-832
+// decision: ORCH-702
+#[test]
+fn a_picture_kept_in_a_temporary_chat_goes_when_that_chat_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = ferb_store::Db::open(dir.path().join("ferb.db")).unwrap();
+    db.migrate().unwrap();
+    for (id, request) in [
+        ("pic-ended", "temporary-r1"),
+        ("pic-on-now", "temporary-r2"),
+        ("pic-kept-chat", "r3"),
+    ] {
+        let k = ferb_store::kept_pictures::Kept {
+            id: id.into(),
+            request_id: request.into(),
+            task_id: String::new(),
+            approval_id: None,
+            mime: "image/jpeg".into(),
+        };
+        ferb_store::kept_pictures::keep(db.conn(), dir.path(), &k, b"kept", "now").unwrap();
+    }
+    let on_now = std::collections::BTreeSet::from(["temporary-r2".to_string()]);
+    let gone =
+        ferb_supervisor::flow::temporary::forget_pictures(db.conn(), dir.path(), &on_now).unwrap();
+    assert_eq!(gone, 1);
+    let pictures = dir.path().join("pictures");
+    assert!(!pictures.join("pic-ended").exists());
+    assert!(pictures.join("pic-on-now").exists() && pictures.join("pic-kept-chat").exists());
+}

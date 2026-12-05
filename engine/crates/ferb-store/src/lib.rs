@@ -15,6 +15,8 @@ pub mod chat_entries;
 pub mod chat_history;
 pub mod cleanup;
 pub mod data_view;
+/// The pictures the owner kept (migration 0074, ORCH-832).
+pub mod kept_pictures;
 mod migrate;
 /// Stage 3's paired phones and their audit (migration 0065, T-1202).
 pub mod phones;

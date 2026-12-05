@@ -798,9 +798,25 @@ impl Transport for FakeMac {
                 FakeMac::refuse_bulk(&st)?;
                 match p["id"].as_str() {
                     Some("pic-a1") => {
-                        json!({"id": "pic-a1", "mime": "image/png", "image": "iVBORw0KGgo="})
+                        json!({"id": "pic-a1", "mime": "image/png", "image": "iVBORw0KGgo=", "kept": false})
+                    }
+                    // ORCH-832: one he kept, stored on the Mac with its chat
+                    Some("pic-kept") => {
+                        json!({"id": "pic-kept", "mime": "image/png", "image": "iVBORw0KGgo=", "kept": true})
                     }
                     _ => json!({}),
+                }
+            }
+            "pictures.keep" => {
+                // ORCH-832: his Keep; it carries no picture, so any path
+                match p["id"].as_str() {
+                    Some("pic-a1") => json!({"id": "pic-a1", "kept": true}),
+                    _ => {
+                        return Err(LinkFailure::new(
+                            "failed",
+                            "FERB no longer has that picture.",
+                        ))
+                    }
                 }
             }
             "given.link" => {

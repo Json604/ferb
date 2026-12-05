@@ -218,7 +218,7 @@ final class QuestionShotsTests: XCTestCase {
     // MARK: The exact thing
 
     func testExact() throws {
-        for state in ["paying", "the-page-couldn’t-be-captured", "the-total-changed", "paying-now", "sending-an-email",
+        for state in ["paying", "a-one-time-page-picture", "the-page-couldn’t-be-captured", "the-total-changed", "paying-now", "sending-an-email",
                       "deleting-for-good", "running-a-command", "a-long-command"] {
             let m = model("exact-\(state)")
             var q = payment
@@ -270,9 +270,32 @@ final class QuestionShotsTests: XCTestCase {
             default:
                 world(m, Self.bill, task: "T5", name: "Pay the electricity bill")
             }
+            if state == "a-one-time-page-picture" {
+                // ORCH-832: FERB's own check picture, one-time until he keeps it: its mark with Keep under the receipt
+                q["picture"] = true
+                q["pictures"] = [["id": "pic-q-pay", "from": "page", "kept": false]]
+            }
             ask(m, q)
+            if state == "a-one-time-page-picture", let approval = DaemonApproval(q) {
+                m.paymentPictures.set(approval, image: Self.pagePicture())
+            }
             if state == "paying-now" { pressed(m, "q-pay", 0) }
             try open(m, "re.ask.exact--\(state)")
+        }
+    }
+
+    /// A payment page's picture, invented.
+    private static func pagePicture() -> NSImage {
+        NSImage(size: NSSize(width: 640, height: 480), flipped: false) { rect in
+            NSColor(white: 0.96, alpha: 1).setFill()
+            rect.fill()
+            NSColor(calibratedRed: 0.16, green: 0.42, blue: 0.85, alpha: 1).setFill()
+            NSRect(x: 0, y: 410, width: 640, height: 70).fill()
+            NSColor(white: 0.8, alpha: 1).setFill()
+            for row in 0..<5 { NSRect(x: 48, y: 330 - row * 56, width: 420 - row * 40, height: 22).fill() }
+            NSColor(calibratedRed: 0.1, green: 0.6, blue: 0.35, alpha: 1).setFill()
+            NSBezierPath(roundedRect: NSRect(x: 420, y: 40, width: 172, height: 54), xRadius: 10, yRadius: 10).fill()
+            return true
         }
     }
 

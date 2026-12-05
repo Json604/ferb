@@ -64,6 +64,10 @@ public struct DaemonApproval: Identifiable, Equatable {
     /// GATE-579, APP-828: a payment question whose page FERB captured when it asked: the card fetches that one-time
     /// picture by the question's id (`questions.picture`), kept in memory only while the question is open.
     public let hasPicture: Bool
+    /// ORCH-832: the id of the picture `questions.picture` answers (the first of `pictures`, else the payment page's
+    /// `pic-<question>`), for Keep; and whether it is kept already (else one-time, shown while the question is open).
+    public let pictureID: String?
+    public let pictureKept: Bool
     /// GATE-579: the line the card shows in the picture's place when the page couldn't be captured.
     public let pictureProblem: String?
     /// re.ask.*: the words each answer becomes while it goes ("Holding", "Paying"), one per option; "" or missing keeps
@@ -141,6 +145,11 @@ public struct DaemonApproval: Identifiable, Equatable {
         corrects = value["corrects"] as? Bool ?? false
         // e2 §1.1: a question's pictures; the first is what `questions.picture` answers
         hasPicture = value["picture"] as? Bool ?? false || !((value["pictures"] as? [Any]) ?? []).isEmpty
+        let first = (value["pictures"] as? [Any])?.first as? [String: Any]
+        let approvalID = value["approval_id"] as? String ?? ""
+        pictureID = (first?["id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            ?? (hasPicture && !approvalID.isEmpty ? "pic-\(approvalID)" : nil)
+        pictureKept = first?["kept"] as? Bool ?? false
         pictureProblem = (value["picture_problem"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         progressLabels = value["progress_labels"] as? [String] ?? []
         hint = (value["hint"] as? String).flatMap { $0.isEmpty ? nil : $0 }

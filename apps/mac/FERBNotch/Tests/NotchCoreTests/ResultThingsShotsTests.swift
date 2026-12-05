@@ -269,9 +269,15 @@ final class ResultThingsShotsTests: XCTestCase {
         // a picture FERB showed him (e2 §1: a `picture` card; its bytes by id, `pictures.get`), and one FERB no longer
         // holds: its shape
         let shown = try picture("Shown page.png", hue: 0.33)
+        // ORCH-832: kept (he asked to keep it, or tapped Keep): drawn as any picture
         ShownPictures.shared.set("pic-shot-1", path: shown.path)
         try shoot("re.thing.pictures--a-picture-ferb-showed", request("Show me the booking page before you pay.",
             name: "The booking page", cards: [["type": "picture", "id": "pic-shot-1", "from": "page",
+                                               "site": "lanternkitchen.example", "line": "The booking page, before paying"]]))
+        // ORCH-832: one-time (the default): its mark with Keep
+        ShownPictures.shared.set("pic-shot-once", path: shown.path, oneTime: true)
+        try shoot("re.thing.pictures--a-one-time-picture", request("Show me the booking page before you pay.",
+            name: "The booking page", cards: [["type": "picture", "id": "pic-shot-once", "from": "page",
                                                "site": "lanternkitchen.example", "line": "The booking page, before paying"]]))
         ShownPictures.shared.setGone("pic-shot-gone")
         try shoot("re.thing.pictures--a-picture-no-longer-held", request("Show me the booking page before you pay.",

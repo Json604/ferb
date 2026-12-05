@@ -504,6 +504,11 @@ async fn the_public_relay_carries_text_questions_and_stop_only() {
             "{m}"
         );
     }
+    // decision: ORCH-832 — a picture he kept is no different: its bytes never cross the shared relay
+    assert_eq!(
+        refused(p.call("pictures.get", json!({"id": "pic-kept-1"})).await),
+        errors::NEEDS_BETTER_PATH
+    );
     // decision: ORCH-807 — a pasted address's page crosses as its words; its picture's bytes never do
     let link = p
         .call(

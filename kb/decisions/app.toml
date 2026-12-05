@@ -5778,3 +5778,13 @@ words = "gotta fix this in app preview / i didnt wanted an abrupt open in both, 
 words_source = "Owner 2026-12-05, with pictures of the composer's file preview opening above the row, and of the abrupt viewer."
 rule = "Refines APP-1222. On the Mac a file attached in the composer opens in the in-chat viewer box; a link opens in the browser. On the Mac and both phones the viewer grows from the card or chip it was opened from, with rounded corners, and shrinks back to it; under Reduce Motion it cross-fades."
 paths = ["apps/mac/FERBNotch/Sources/FERBNotch/FileViewer.swift"]
+
+[APP-1228]
+title = "A request's parts are drawn as before the redesign: grey name over its words, lines across, no ticks"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "these ticks and line sare not good. trace bakc the origianl we had beofre redesign, it was raelly clean"
+words_source = "Owner 2026-12-05, of the redesigned card's ended parts (grey ticks, result sentences only, thin lines)."
+rule = "Refines APP-1225. On the Mac and both phones each part of a request is drawn as the card before the redesign (d9a2103d) drew it: its name small, grey and bold, its result or live words under it, no mark before it, a line across the card between parts, its live picture at the right. The redesign's card shell, APP-1224 and APP-1188 stand."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/TurnCardView.swift"]

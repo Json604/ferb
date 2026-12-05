@@ -190,6 +190,9 @@ struct SlipCard<Content: View, Foot: View>: View {
     /// While it works in steps or parts, how far it has got ("1 of 4 done · 2 running"), at its bottom as before the
     /// redesign (APP-1188); nil otherwise.
     var progress: String?
+    /// A request in parts: its progress line sits under a line across the card, right under the last part, as the old
+    /// card's status line did (TurnCardView at d9a2103d).
+    var progressRuled = false
     @ViewBuilder let content: Content
     @ViewBuilder let foot: Foot
 
@@ -202,6 +205,11 @@ struct SlipCard<Content: View, Foot: View>: View {
             if let progress {
                 Text(progress).ink(.caption, .faint).monospacedDigit().lineLimit(1).truncationMode(.tail)
                     .accessibilityLabel(progress)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, progressRuled ? 7 - Space.s : 0)
+                    .overlay(alignment: .top) {
+                        if progressRuled { PartLine().padding(.horizontal, -Space.m).offset(y: -Space.s) }
+                    }
             }
             foot
         }

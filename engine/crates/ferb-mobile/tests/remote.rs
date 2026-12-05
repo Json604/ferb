@@ -915,6 +915,7 @@ fn the_mac_s_rows_carry_their_thing_and_sites_and_a_site_s_icon_is_a_picture() {
 /// A picture FERB showed comes by its id while the Mac holds it, never over the shared relay; a pasted address's page
 /// says its own title and summary (and has its picture off the shared relay), or why it wasn't read.
 // decision: PHN-881
+// decision: ORCH-832
 #[test]
 fn a_shown_picture_and_a_pasted_page_come_from_the_mac() {
     let mac = FakeMac::new("C1");
@@ -926,6 +927,13 @@ fn a_shown_picture_and_a_pasted_page_come_from_the_mac() {
         ("image/png", b"\x89PNG\r\n\x1a\n".as_slice())
     );
     assert_eq!(mac.calls_of("pictures.get")[0], json!({"id": "pic-a1"}));
+    // decision: ORCH-832 — one-time unless kept; his Keep while it shows stores it with its chat
+    assert!(!p.kept);
+    assert!(m.picture("pic-kept").unwrap().unwrap().kept);
+    assert!(m.keep_picture("pic-a1").unwrap());
+    assert_eq!(mac.calls_of("pictures.keep")[0], json!({"id": "pic-a1"}));
+    assert!(m.keep_picture("pic-gone").is_err());
+    assert!(!m.keep_picture("  ").unwrap());
     // answered or the daemon stopped: no longer held
     assert_eq!(m.picture("pic-gone").unwrap(), None);
     assert_eq!(m.picture(" ").unwrap(), None);

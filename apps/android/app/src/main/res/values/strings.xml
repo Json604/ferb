@@ -823,6 +823,9 @@
     <string name="viewer_open_page">Open page</string>
     <string name="viewer_text_cut">The rest of this file is on your Mac.</string>
     <string name="viewer_close">Close</string>
-    <!-- a picture FERB showed that the Mac no longer holds (its daemon restarted; ORCH-807), the Mac's own words -->
-    <string name="answer_picture_gone">This picture is no longer available.</string>
+    <!-- a picture FERB showed is one-time unless he keeps it (ORCH-832) -->
+    <string name="picture_one_time">One-time</string>
+    <string name="picture_keep">Keep</string>
+    <string name="picture_keeping">Keeping…</string>
+    <string name="picture_gone">This one-time picture is gone.</string>
 </resources>

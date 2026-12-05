@@ -1,6 +1,6 @@
 {
   "counts": {
-    "plain": 71,
+    "plain": 72,
     "private": 51,
     "sensitive": 58,
     "never": 31
@@ -1187,6 +1187,15 @@
       "refused_params": [],
       "owner_to_confirm": false,
       "why": "a picture FERB showed the owner, on a question or in a reply (ORCH-821)"
+    },
+    "pictures.keep": {
+      "class": "plain",
+      "locked": "refused",
+      "stream": false,
+      "on_mac_screen": false,
+      "refused_params": [],
+      "owner_to_confirm": false,
+      "why": "keeps a picture FERB showed the owner with its chat (ORCH-832)"
     },
     "ping": {
       "class": "plain",

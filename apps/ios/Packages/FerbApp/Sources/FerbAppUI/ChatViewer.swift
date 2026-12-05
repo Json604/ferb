@@ -763,7 +763,7 @@ struct PictureGone: View {
         VStack(alignment: .leading, spacing: 6) {
             PhoneRadius.shape(PhoneRadius.chip).fill(PhoneTone.ferbFill.opacity(0.6))
                 .frame(maxWidth: .infinity).frame(height: 170)
-            Text(L.s("answer_picture_gone")).phone(.caption, PhoneTone.onFerbDim)
+            Text(L.s("picture_gone")).phone(.caption, PhoneTone.onFerbDim)
         }
         .accessibilityElement(children: .combine)
     }

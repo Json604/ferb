@@ -59,7 +59,9 @@ struct ResultCardsView: View {
     }
 
     var body: some View {
-        let pieces = pieces, links = CardLayout.links(cards)
+        // in a slip the links sit at its foot (LinkCardsRow draws nothing there): with nothing else this is no view, so
+        // it takes no room of the slip's
+        let pieces = pieces, links = inSlip ? [] : CardLayout.links(cards)
         if !pieces.isEmpty || !links.isEmpty {
             VStack(alignment: .leading, spacing: Space.s) {
                 if !pieces.isEmpty {

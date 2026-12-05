@@ -192,6 +192,8 @@ interface PhoneApi {
     suspend fun linkPage(url: String): Outcome<com.ferb.mobile.LinkPage> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
     /** A picture FERB shows (e3 §10c): its bytes, null once the Mac no longer holds it; refused on the shared relay. */
     suspend fun picture(id: String): Outcome<com.ferb.mobile.Picture?> = Outcome.Ok(null)
+    /** Keeps a one-time picture FERB showed on the Mac with its chat (ORCH-832, `pictures.keep`); refused once it is gone. */
+    suspend fun keepPicture(id: String): Outcome<Boolean> = Outcome.Failed(com.ferb.mobile.FerbException.Offline("No link.", null))
 
 
     /** The phone's own facts (T-1214, SENSE-420): sent when changed and on each new connection; memory only. */
@@ -369,6 +371,7 @@ class LibraryPhone(private val phone: FerbPhone) : PhoneApi {
     override suspend fun forgetMemory(id: String, confirm: Boolean, signer: Signer) = phone.call { it.forgetMemory(id, confirm, signer) }
     override suspend fun linkPage(url: String) = phone.call { it.linkPage(url) }
     override suspend fun picture(id: String) = phone.call { it.picture(id) }
+    override suspend fun keepPicture(id: String) = phone.call { it.keepPicture(id) }
     override suspend fun reportDevice(report: DeviceReport) = phone.call { it.reportDevice(report) }
     override suspend fun locationWanted() = phone.call { it.locationWanted() }
     override suspend fun answerLocation(requestId: String, fix: LocationFix?, whyNot: String?) = phone.call { it.answerLocation(requestId, fix, whyNot) }

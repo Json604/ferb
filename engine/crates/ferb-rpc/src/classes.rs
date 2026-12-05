@@ -250,6 +250,9 @@ pub const PHONE_METHODS: &[PhoneMethod] = &[
     private("timeline.get", "what FERB did, with its content"),
     private("questions.picture", "a question's picture, such as a payment page (PHN-403)"),
     private("pictures.get", "a picture FERB showed the owner, on a question or in a reply (ORCH-821)"),
+    // ORCH-832: it shows nothing and changes no protection, setting, memory or what FERB may do; it keeps a picture he
+    // is looking at with its chat, as the phone's own uploads are kept (the phone.put_ rows: plain)
+    plain("pictures.keep", "keeps a picture FERB showed the owner with its chat (ORCH-832)"),
     plain("results.ack", "marks a result seen"),
     plain("attention.ack", "marks a notice seen"),
     plain("notices.list", "FERB's notices"),

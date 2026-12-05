@@ -1766,9 +1766,9 @@ struct AnswerRow: View {
                         if details { RichBlocksView(a.details, look: .onBlack, key: key + ":full").transition(.arrive) }
                     }
                     // the pictures FERB shows, under its words (e3 §10c, the redesign's re.given.phone "In FERB’s
-                    // answer"): those the Mac still holds; one it no longer holds is its place with FERB.app's line
-                    // (ORCH-807), one that can't come here (the shared relay) is not drawn; a picture of a window on the
-                    // Mac stays out of screenshots
+                    // answer"): those the Mac holds; a picture of a window on the Mac stays out of screenshots; a
+                    // one-time one the Mac no longer has is its place with FERB.app's line (ORCH-832), one that can't
+                    // come here (the shared relay) is not drawn
                     ForEach(a.pictures) { p in
                         if let data = model.answerPictures[p.id] {
                             // a tap opens it in the chat's viewer, zoomable, grown out of it (the owner, 2026-12-05)
@@ -1781,6 +1781,17 @@ struct AnswerRow: View {
                                 AnswerPictures([(p.id, data, p.name)], onTap: open).viewerOrigin(from, radius: PhoneRadius.chip).screenshotShielded()
                             } else {
                                 AnswerPictures([(p.id, data, p.name)], onTap: open).viewerOrigin(from, radius: PhoneRadius.chip)
+                            }
+                            // ORCH-832: one-time (the Mac holds it only for now) until he keeps it; kept, the mark goes
+                            if model.oneTimePictures.contains(p.id) {
+                                HStack(spacing: 8) {
+                                    Text(L.s("picture_one_time")).phone(.caption, PhoneTone.onFerbDim).lineLimit(1)
+                                    Spacer(minLength: 0)
+                                    MiniPill(L.s("picture_keep"),
+                                             phase: model.keepingPictures.contains(p.id) ? .working(L.s("picture_keeping")) : .idle) {
+                                        model.keepPicture(p.id)
+                                    }
+                                }
                             }
                         } else if model.picturesGone.contains(p.id) {
                             PictureGone().accessibilityIdentifier("picture-gone:\(p.id)")

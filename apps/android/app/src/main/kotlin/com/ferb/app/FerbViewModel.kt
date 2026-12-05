@@ -2517,12 +2517,6 @@ class FerbViewModel(
     /** The pictures FERB showed in its answers, by id: only those the Mac gave (none while locked or on the shared relay). */
     val shownPictures: StateFlow<Map<String, androidx.compose.ui.graphics.ImageBitmap>> = _shownPictures
     private val picturesAsked = mutableSetOf<String>()
-    private val _picturesGone = MutableStateFlow<Set<String>>(emptySet())
-    /**
-     * The pictures FERB showed that the Mac no longer holds (they live in its memory only, ORCH-807: its restart lost
-     * them): the answer draws their place with the Mac's line, "This picture is no longer available."
-     */
-    val picturesGone: StateFlow<Set<String>> = _picturesGone
 
     /**
      * Asks the Mac for a picture FERB showed (when its answer is drawn), once per id; null (the Mac no longer holds it)
@@ -2534,11 +2528,47 @@ class FerbViewModel(
         viewModelScope.launch {
             when (val r = withContext(io) { api.picture(id) }) {
                 is Outcome.Ok -> {
-                    val p = r.value ?: run { _picturesGone.update { it + id }; return@launch }
+                    // ORCH-832: none from the Mac is a one-time picture that's gone (a kept one stays with its chat)
+                    val p = r.value ?: return@launch _picturesGone.update { it + id }
                     val image = withContext(io) { android.graphics.BitmapFactory.decodeByteArray(p.bytes, 0, p.bytes.size)?.asImageBitmap() } ?: return@launch
+                    if (!p.kept) _oneTimePictures.update { it + id }
                     _shownPictures.update { (it + (id to image)).entries.toList().takeLast(GIVEN_PICTURES_KEPT).associate { e -> e.key to e.value } }
                 }
                 is Outcome.Failed -> if (r.error is FerbException.Offline || r.error is FerbException.NeedsUnlock) picturesAsked.remove(id)
+            }
+        }
+    }
+
+    private val _oneTimePictures = MutableStateFlow<Set<String>>(emptySet())
+    /** ORCH-832: the pictures FERB showed that the Mac holds only for now (one-time), until he keeps them. */
+    val oneTimePictures: StateFlow<Set<String>> = _oneTimePictures
+    private val _keepingPictures = MutableStateFlow<Set<String>>(emptySet())
+    /** Keeps on their way to the Mac. */
+    val keepingPictures: StateFlow<Set<String>> = _keepingPictures
+    private val _picturesGone = MutableStateFlow<Set<String>>(emptySet())
+    /**
+     * One-time pictures the Mac no longer has (ORCH-807, ORCH-832: memory only unless kept): the answer draws their
+     * place with the Mac's line, "This one-time picture is gone."
+     */
+    val picturesGone: StateFlow<Set<String>> = _picturesGone
+
+    /**
+     * ORCH-832: his Keep on a one-time picture while it shows (`pictures.keep`): kept on the Mac with its chat, the mark
+     * goes; refused (the Mac no longer has it), it is gone; not reached, Keep is there again.
+     */
+    fun keepPicture(id: String) {
+        if (id !in _oneTimePictures.value || id in _keepingPictures.value) return
+        _keepingPictures.update { it + id }
+        viewModelScope.launch {
+            val r = withContext(io) { api.keepPicture(id) }
+            _keepingPictures.update { it - id }
+            when (r) {
+                is Outcome.Ok -> if (r.value) _oneTimePictures.update { it - id }
+                is Outcome.Failed -> if (r.error is FerbException.Refused) {
+                    _oneTimePictures.update { it - id }
+                    _shownPictures.update { it - id }
+                    _picturesGone.update { it + id }
+                }
             }
         }
     }

@@ -209,6 +209,8 @@ final class IosChatLabShotsTests: XCTestCase {
         }
         // a picture in FERB's answer (e3 §10c)
         rig.phone.shownPictures = ["pic-a1": picture(0xC9A27E, 0x5B4636)]
+        // kept (ORCH-832: his words asked to keep it, or he tapped Keep): drawn as any picture
+        rig.phone.keptPictures = ["pic-a1"]
         await m.askPictures(["pic-a1"])?.value
         var ui = AnswerUi(bubble: true, blocks: Present.richNow("This is the back room. It seats twelve and has its own door to the street."),
                           copy: "", note: nil, lines: [], details: [], sites: [], above: [], below: [], pages: [], files: [], statusWords: nil)
@@ -222,6 +224,22 @@ final class IosChatLabShotsTests: XCTestCase {
         }
         write("re.given.phone--in-ferb’s-answer") { answer() }
         write("re.given.phone--in-ferb’s-answer-night", hour: 22.5) { answer() }
+        // ORCH-832: one-time (the default) with Keep; kept after his tap; one the Mac no longer has
+        rig.phone.shownPictures["pic-once"] = picture(0xC9A27E, 0x5B4636)
+        await m.askPictures(["pic-once", "pic-gone"])?.value
+        func pictureAnswer(_ id: String) -> some View {
+            var u = shown
+            u.pictures = [PictureShown(id: id, name: "The back room", window: false)]
+            let answered = u
+            return chat {
+                OwnerBubble("What does the back room look like?")
+                row(.answer(key: "a1:answer", ui: answered))
+            }
+        }
+        write("re.given.phone--a-one-time-picture") { pictureAnswer("pic-once") }
+        await m.keepPicture("pic-once")?.value
+        write("re.given.phone--a-kept-picture") { pictureAnswer("pic-once") }
+        write("re.given.phone--a-one-time-picture-gone") { pictureAnswer("pic-gone") }
     }
 
     /// What he gives FERB in the message box and while its files go (re.phone.given, re.given.phone; IC-G1..IC-G5): the

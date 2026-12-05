@@ -558,11 +558,13 @@ impl Tool for SpecTool {
                             let mut facts = p.as_object().cloned().unwrap();
                             let bytes = facts.shift_remove("bytes").unwrap();
                             let with = facts.shift_remove("with");
+                            let keep = facts.shift_remove("keep");
                             ferb_gateway::shown::ShownPicture {
                                 bytes: bytes.as_str().unwrap().as_bytes().to_vec(),
                                 mime: "image/jpeg".into(),
                                 facts,
                                 on_question: with.is_some_and(|w| w == "question"),
+                                keep: keep.is_some_and(|k| k == true),
                             }
                         })
                         .collect()
@@ -1176,7 +1178,16 @@ impl Run {
             for p in &ap.pictures {
                 let id = p["id"].as_str().unwrap();
                 let got = self.gw.shown_picture(id);
-                taken.push(json!([id, got.map(|(b, _)| String::from_utf8(b).unwrap())]));
+                taken.push(json!([
+                    id,
+                    got.map(|(b, _, _)| String::from_utf8(b).unwrap())
+                ]));
+            }
+        }
+        if a.get("keep").is_some() {
+            // ORCH-832: his Keep on each of the question's pictures while it is open
+            for p in &ap.pictures {
+                self.gw.keep_picture(p["id"].as_str().unwrap()).unwrap();
             }
         }
         if a.get("take").is_some() {
@@ -3357,7 +3368,7 @@ fn a_payment_question_carries_its_facts_and_the_page_s_picture_while_it_is_open(
     let id = q["approval_id"].as_str().unwrap();
     assert_eq!(
         q["pictures"],
-        json!([{"id": format!("pic-{id}"), "from": "page"}]),
+        json!([{"id": format!("pic-{id}"), "from": "page", "kept": false}]),
         "{q}"
     );
     // read by id and by the question, twice each, while it was open
@@ -3407,7 +3418,7 @@ fn a_payment_question_shows_only_the_page_ferb_captured_never_what_the_task_show
     let id = q["approval_id"].as_str().unwrap();
     assert_eq!(
         q["pictures"],
-        json!([{"id": format!("pic-{id}"), "from": "page"}]),
+        json!([{"id": format!("pic-{id}"), "from": "page", "kept": false}]),
         "{q}"
     );
     assert!(!got.to_string().contains(SHOWN), "{got}");
@@ -3470,7 +3481,7 @@ fn a_shown_picture_is_on_the_asker_s_next_question_or_a_card_of_its_reply_and_ne
     let id = pictures[0]["id"].as_str().unwrap().to_string();
     assert_eq!(
         pictures[0],
-        json!({"id": id, "from": "window", "app": "Notes", "caption": "The draft as it stands"})
+        json!({"id": id, "from": "window", "app": "Notes", "caption": "The draft as it stands", "kept": false})
     );
     assert_eq!(asked["taken"], json!([[id, ASKED]]), "{asked}");
     assert!(r.gw.shown_picture(&id).is_none(), "gone with its answer");
@@ -3493,7 +3504,12 @@ fn a_shown_picture_is_on_the_asker_s_next_question_or_a_card_of_its_reply_and_ne
     let rid = cards[0]["id"].as_str().unwrap();
     assert_eq!(
         r.gw.shown_picture(rid),
-        Some((REPLY.as_bytes().to_vec(), "image/jpeg".to_string()))
+        Some((REPLY.as_bytes().to_vec(), "image/jpeg".to_string(), false))
+    );
+    assert_eq!(
+        cards[0]["kept"],
+        json!(false),
+        "one-time by default (ORCH-832)"
     );
     assert!(r.gw.shown_cards("task-2").is_empty());
     // no event, journal row or stored row holds a pixel
@@ -3508,6 +3524,125 @@ fn a_shown_picture_is_on_the_asker_s_next_question_or_a_card_of_its_reply_and_ne
             );
         }
     }
+}
+
+/// ORCH-832: a shown picture is one-time unless the agent read his words as keeping it (`keep`) or he kept it with
+/// Keep while it was shown; a kept one, a check's picture too, is a file of its own in FERB's data, served once memory
+/// no longer holds it, and its facts say `kept`. A one-time one leaves nothing on disk.
+// decision: ORCH-832
+// decision: ORCH-807
+#[test]
+fn a_kept_picture_is_stored_with_its_turn_and_a_one_time_one_is_not() {
+    const KEPT: &str = "KEPT-PIXELS-43";
+    const TAPPED: &str = "TAPPED-PIXELS-44";
+    const ONCE: &str = "ONCE-PIXELS-45";
+    let sc = json!({
+        "name": "kept_pictures",
+        "tools": [{"name": "probe.show", "kind": "read", "results": [
+            {"content": {"shown": true},
+             "shows": [{"bytes": KEPT, "with": "reply", "from": "file", "name": "plan.png", "keep": true}]},
+            {"content": {"shown": true},
+             "shows": [{"bytes": TAPPED, "with": "question", "from": "window", "app": "Notes"}]},
+            {"content": {"shown": true},
+             "shows": [{"bytes": ONCE, "with": "question", "from": "window", "app": "Notes"}]}
+        ]}],
+        "tool_schemas": {},
+        "requests": [{"id": "req-1", "words": "show me the plan and keep it"}],
+        "tasks": [{"id": "task-1", "worker": "w1"}]
+    });
+    let rt = rt();
+    let root = root();
+    let mut r = build(&sc, &root);
+    setup(&mut r, &sc);
+    // FERB's data, where ferb.db is (r.home is the owner's)
+    let home = r.db.lock().unwrap().path().parent().unwrap().to_path_buf();
+    let kept_file = |id: &str| home.join("pictures").join(id);
+    // kept by the agent's reading of his words: a card that says so, and a file of its own
+    rt.block_on(
+        r.call(&json!({"do": "call", "tool": "probe.show", "arguments": {}, "answers": []})),
+    );
+    let cards = r.gw.shown_cards("task-1");
+    assert_eq!(cards[0]["kept"], json!(true), "{cards:?}");
+    let kid = cards[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(std::fs::read(kept_file(&kid)).unwrap(), KEPT.as_bytes());
+    assert_eq!(
+        r.gw.shown_picture(&kid),
+        Some((KEPT.as_bytes().to_vec(), "image/jpeg".to_string(), true))
+    );
+    // kept by his Keep while the question shows it: served after the answer, which drops a one-time one
+    rt.block_on(
+        r.call(&json!({"do": "call", "tool": "probe.show", "arguments": {}, "answers": []})),
+    );
+    rt.block_on(r.call(&json!({"do": "call", "tool": "owner.ask",
+        "arguments": {"question": "Send this draft?", "options": ["Send", "Not yet"]},
+        "answers": [{"look": true, "keep": true, "pick": 1}]})));
+    let q = r.asked_full.lock().unwrap()[0].clone();
+    let tid = q["pictures"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        q["pictures"][0]["kept"],
+        json!(false),
+        "one-time when asked: {q}"
+    );
+    assert_eq!(
+        r.gw.shown_picture(&tid),
+        Some((TAPPED.as_bytes().to_vec(), "image/jpeg".to_string(), true)),
+        "kept, from the store once its question ended"
+    );
+    // a one-time one is gone with its answer and Keep can't bring it back
+    rt.block_on(
+        r.call(&json!({"do": "call", "tool": "probe.show", "arguments": {}, "answers": []})),
+    );
+    rt.block_on(r.call(&json!({"do": "call", "tool": "owner.ask",
+        "arguments": {"question": "And this one?", "options": ["Yes", "No"]},
+        "answers": [{"look": true, "pick": 1}]})));
+    let q = r.asked_full.lock().unwrap()[1].clone();
+    let oid = q["pictures"][0]["id"].as_str().unwrap().to_string();
+    assert!(r.gw.shown_picture(&oid).is_none());
+    assert!(r.gw.keep_picture(&oid).is_err());
+    assert!(!kept_file(&oid).exists());
+    // the store holds which turn each came from, never a pixel; the one-time picture is in no file
+    {
+        let db = r.db.lock().unwrap();
+        let rows: Vec<(String, String)> = db
+            .conn()
+            .prepare("SELECT id, request_id FROM kept_pictures ORDER BY kept_at, id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert!(rows.iter().all(|(_, req)| req == "req-1"), "{rows:?}");
+    }
+    for (path, bytes) in every_file(&home) {
+        assert!(
+            !bytes.windows(ONCE.len()).any(|w| w == ONCE.as_bytes()),
+            "{path} holds a one-time picture"
+        );
+        if !path.contains("/pictures/") {
+            for pixels in [KEPT, TAPPED] {
+                assert!(
+                    !bytes.windows(pixels.len()).any(|w| w == pixels.as_bytes()),
+                    "{path} holds a kept picture outside its own file"
+                );
+            }
+        }
+    }
+    let events = serde_json::to_string(&*r.events.lock().unwrap()).unwrap();
+    let journal = serde_json::to_string(&*r.journal.lock().unwrap()).unwrap();
+    for pixels in [KEPT, TAPPED, ONCE] {
+        assert!(!events.contains(pixels) && !journal.contains(pixels));
+    }
+    // it goes with its turn
+    {
+        let db = r.db.lock().unwrap();
+        let gone =
+            ferb_store::kept_pictures::remove_requests(db.conn(), &home, &["req-1".to_string()])
+                .unwrap();
+        assert_eq!(gone, 2);
+    }
+    assert!(!kept_file(&kid).exists() && !kept_file(&tid).exists());
+    assert!(r.gw.shown_picture(&tid).is_none());
 }
 
 /// GATE-641: an answer says where it was given: this Mac unless the phone's gate named a phone for that question

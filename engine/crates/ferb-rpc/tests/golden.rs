@@ -205,11 +205,32 @@ fn the_method_table_is_python_s_plus_the_stage_2_additions() {
             METHODS.iter().filter(|m| m.app_only).count()
         ),
         (
-            // and 3: a result's Undo, Put it back and their state (DMN-627)
-            106 + 6 + 2 + 7 + 1 + 2 + 1 + 5 + 7 + 1 + 2 + 8 + 8 + 2 + 3 + 1 + 1 + 1 + 2 + 2 + 3,
+            // and 3: a result's Undo, Put it back and their state (DMN-627); and 1: Keep on a shown picture (ORCH-832)
+            106 + 6 + 2 + 7 + 1 + 2 + 1 + 5 + 7 + 1 + 2 + 8 + 8 + 2 + 3 + 1 + 1 + 1 + 2 + 2 + 3 + 1,
             3,
             0,
-            20 + 6 + 2 + 7 + 4 + 1 + 2 + 1 + 5 + 7 + 1 + 2 + 8 + 2 + 3 + 5 + 1 + 1 + 1 + 2 + 2 + 3
+            20 + 6
+                + 2
+                + 7
+                + 4
+                + 1
+                + 2
+                + 1
+                + 5
+                + 7
+                + 1
+                + 2
+                + 8
+                + 2
+                + 3
+                + 5
+                + 1
+                + 1
+                + 1
+                + 2
+                + 2
+                + 3
+                + 1
         )
     );
     let mut sorted: Vec<&str> = METHODS.iter().map(|m| m.name).collect();

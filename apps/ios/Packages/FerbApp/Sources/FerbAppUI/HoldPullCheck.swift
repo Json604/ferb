@@ -17,7 +17,7 @@ struct HoldPullCheckPage: View {
                     .padding(.top, 60)
                 FollowingList(end: ListEnd(key: "r6", mine: false, value: 6), keys: (1...6).map { "r\($0)" },
                               padding: EdgeInsets(top: 16, leading: 16, bottom: 12, trailing: 16),
-                              pull: (pull, "Earlier messages"), jump: { _ in nil }, over: { _ in EmptyView() }) {
+                              pull: (pull, "Earlier messages", "Keep holding", "Let go to see them"), jump: { _ in nil }, over: { _ in EmptyView() }) {
                     ForEach(1...6, id: \.self) { i in
                         Text("Today line \(i).").foregroundStyle(.white).frame(maxWidth: .infinity, alignment: .leading).id("r\(i)")
                     }

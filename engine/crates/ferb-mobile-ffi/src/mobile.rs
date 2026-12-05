@@ -969,6 +969,13 @@ impl Mobile {
         guard(|| Ok(self.core()?.picture(&id)?.map(Conv::conv)))
     }
 
+    /// His Keep on a one-time picture FERB showed, while it is shown (`pictures.keep`, ORCH-832): stored on the Mac with
+    /// its chat from now on. True once kept; the Mac's words when it no longer has the picture. Needs the unlock.
+    /// Network.
+    pub fn keep_picture(&self, id: String) -> Result<bool, FerbError> {
+        guard(|| Ok(self.core()?.keep_picture(&id)?))
+    }
+
     /// What the page at an address the owner pasted says of itself, as the Mac read it (`given.link`, PHN-883): its
     /// title and summary, or why it wasn't read. Needs the unlock. Network.
     pub fn link_page(&self, url: String) -> Result<LinkPage, FerbError> {

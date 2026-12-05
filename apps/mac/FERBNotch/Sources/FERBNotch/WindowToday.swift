@@ -496,7 +496,10 @@ struct TodayQuestion: View {
                 ExactThingView(thing: thing, picture: approval.hasPicture
                                    ? AnyView(PaymentThumb(model: notch, pictures: notch.paymentPictures, approval: approval))
                                    : nil,
-                               pictureProblem: approval.pictureProblem)
+                               pictureProblem: approval.pictureProblem,
+                               pictureMark: approval.hasPicture
+                                   ? AnyView(QuestionPictureMark(pictures: notch.paymentPictures, approval: approval, inWell: true))
+                                   : nil)
             } else {
                 CodeBox(line.text)
             }

@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import com.ferb.design.FerbIcon
 import com.ferb.design.FerbIcons
 import com.ferb.design.FerbType
+import com.ferb.design.Ink
 import com.ferb.design.KitMotion
 import com.ferb.design.Lamp
 import com.ferb.design.LocalFerb
@@ -206,10 +207,14 @@ fun PartGlyph(state: PartState, modifier: Modifier = Modifier) {
 data class PartPicture(val watching: Boolean, val image: ImageBitmap?)
 
 /**
- * The parts inside a slip (Kit+RPhoneGaps.swift `PhonePartsList`): a glyph, a title and a line each, hairlines between
- * them, no box or fill behind any part and no buttons (PHN-737). A part that ended shows its answer under its title
- * (PHN-733), a long one folded to three lines with Show more (APP-725, APP-1147); a waiting part the steps it waits on
- * that no part answers (APP-895). [cooled]: the slip is paused, and the parts not held or done dim. With many parts the
+ * The parts inside a slip, as the phone's card of a request in parts drew them before the redesign (PartsCard.kt at
+ * d9a2103d, kb PHN-737; the owner, 2026-12-05: "these ticks and lines are not good. trace back the original we had
+ * before redesign, it was really clean"): no box or fill behind any part and no buttons. A part that runs or waits is
+ * one line: a thin grey spinner or a small hollow circle, its name, its state words in the quieter ink (each cut with
+ * "…"), its own round picture at the far right; the steps a waiting part waits on that no part answers are compact
+ * lines under its name (APP-895). A part that ended, asks or failed is its name as a small grey heading with what it
+ * says under it (PHN-733), a long answer folded to three lines with Show more (APP-725, APP-1147). A thin line between
+ * every two parts (APP-1225). [cooled]: the slip is paused, and the parts not held or done dim. With many parts the
  * ones done fold into one line at the top, so the parts still moving stay in sight.
  */
 @Composable
@@ -226,6 +231,7 @@ fun PhonePartsList(
     less: String = "Show less",
     doneFold: ((Int, String) -> String)? = null,
 ) {
+    val ink = CardInk(true, LocalFerb.current)
     val states = parts.map(::partState)
     val doneCount = states.count { it == PartState.DONE }
     val foldDone = doneFold != null && parts.size > 5 && doneCount >= 2 && doneCount < parts.size
@@ -233,85 +239,133 @@ fun PhonePartsList(
         var first = true
         if (foldDone) {
             val titles = parts.filterIndexed { i, _ -> states[i] == PartState.DONE }.joinToString(", ") { it.title }
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                PartGlyph(PartState.DONE)
-                PhoneText(doneFold!!(doneCount, titles), PhoneInk.NOTE, PhoneTone.onFerbDim, maxLines = 1)
-            }
+            PhoneText(doneFold!!(doneCount, titles), 13f, FerbType.Semibold, ink.secondary, Modifier.padding(vertical = 8.dp), maxLines = 1)
             first = false
         }
         parts.forEachIndexed { i, part ->
             if (foldDone && states[i] == PartState.DONE) return@forEachIndexed
-            if (!first) Box(Modifier.fillMaxWidth().padding(start = 26.dp).height(1.dp).background(Color.White.copy(alpha = 0.1f)))
+            if (!first) Box(Modifier.fillMaxWidth().height(1.dp).background(ink.line))
             first = false
-            PartRow(part, states[i], cooled, pictures.getOrNull(i), onPicture?.let { { it(i) } }, onPart?.let { { it(i) } },
-                subPictures.getOrNull(i).orEmpty(), onSubPicture?.let { f -> { j: Int -> f(i, j) } }, more, less)
+            val quiet = cooled && states[i] != PartState.PAUSED && states[i] != PartState.DONE
+            Column(Modifier.fillMaxWidth().alpha(if (quiet) 0.6f else 1f)) {
+                if (part.kind == MarkKind.RUNNING || part.kind == MarkKind.WAITING) {
+                    val picture = pictures.getOrNull(i)?.takeIf { it.watching && part.kind == MarkKind.RUNNING }
+                    LiveLine(part, ink, picture, onPicture?.let { { it(i) } }, if (picture == null) onPart?.let { { it(i) } } else null)
+                    if (part.sub.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(start = NESTED_INDENT, bottom = 4.dp)) {
+                        part.sub.forEachIndexed { j, s ->
+                            val sp = subPictures.getOrNull(i)?.getOrNull(j)?.takeIf { it.watching && s.kind == MarkKind.RUNNING }
+                            NestedLine(s, ink, sp, onSubPicture?.let { f -> { f(i, j) } })
+                        }
+                    }
+                } else {
+                    EndedPart(part, ink, more, less, onPart?.let { { it(i) } })
+                }
+            }
         }
     }
 }
 
+// A nested step starts where its part's name starts: the part's 14 mark and the 8 between.
+private val NESTED_INDENT = 22.dp
+
+// FERB.app's RowSpinner draws its 9 point circle with a 1.4 line; the card here is drawn about 1.2 times FERB.app's size.
+private val ROW_SPINNER_STROKE = 1.7.dp
+
+/** A running or waiting part: one line, its mark, name, state words and picture (FERB.app's RowStateLine). */
 @Composable
-private fun PartRow(
-    part: PlanPart,
-    state: PartState,
-    cooled: Boolean,
-    picture: PartPicture?,
-    onPicture: (() -> Unit)?,
-    onTap: (() -> Unit)?,
-    subPictures: List<PartPicture>,
-    onSub: ((Int) -> Unit)?,
-    more: String,
-    less: String,
-) {
-    val quiet = cooled && state != PartState.PAUSED && state != PartState.DONE
-    val ended = state == PartState.DONE
-    val titleColor = when {
-        ended -> PhoneTone.onFerbDim
-        state == PartState.WAITING || state == PartState.WONT_RUN || state == PartState.STOPPED || quiet -> PhoneTone.onFerbDim
-        else -> Color.White
-    }
-    val lineColor = when (state) {
-        PartState.FAILED -> PhoneTone.redOnFerb
-        PartState.ASKS -> PhoneTone.amber
-        PartState.PAUSED -> PhoneTone.blueOnFerb
-        else -> PhoneTone.onFerbDim
-    }
+private fun LiveLine(part: PlanPart, ink: CardInk, picture: PartPicture?, onPicture: (() -> Unit)?, onTap: (() -> Unit)?) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 10.dp).alpha(if (quiet) 0.6f else 1f)
-            .pressable(if (picture?.watching == true) null else onTap, label = part.title),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth().heightIn(min = 34.dp).pressable(onTap, label = part.title).semantics(mergeDescendants = true) {}
+            .padding(vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        PartGlyph(state, Modifier.padding(top = 3.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PhoneText(part.title, if (ended) PhoneInk.NOTE else PhoneInk.STRONG, titleColor, Modifier.weight(1f, fill = false), maxLines = 1)
-                    if (part.updated) PhoneText("Updated", PhoneInk.CAPTION, PhoneTone.blueOnFerb)
-                }
-                if (picture?.watching == true && state == PartState.RUNNING) {
-                    PreviewCircle(picture.image, Modifier.padding(start = 8.dp), size = 26.dp, label = "Live picture of ${part.title}", onClick = onPicture)
-                }
-            }
-            part.rich?.let { rich ->
-                // the part's own answer (PHN-733): rich text, white, past 8 lines folded to 3 with Show more (APP-725)
-                val look = remember { RichLook(16f, Color.White, PhoneTone.onFerbDim, PhoneTone.blueOnFerb, PhoneTone.ferbFill) }
-                RichBlocks(rich, look, part.key, Fold.ROW, more = more, less = less)
-            }
-            for (n in part.notes) NoteLine(n)
-            part.detail?.takeIf { it.isNotEmpty() }?.let { d ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    // a running part's words sweep, as on the Mac and the iPhone, with no spinner after them (APP-1186)
-                    val ink = if (state == PartState.DONE && part.tone == PartTone.DIM) Color.White else lineColor
-                    PhoneText(d, PhoneInk.NOTE, ink,
-                        Modifier.weight(1f, fill = false).liveShimmer(state == PartState.RUNNING, ink, PhoneInk.NOTE.size))
-                }
-            }
-            if (part.sub.isNotEmpty() && (state == PartState.WAITING || state == PartState.RUNNING)) {
-                Column(Modifier.padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    part.sub.forEachIndexed { j, s -> NestedStep(s, subPictures.getOrNull(j), onSub?.let { { it(j) } }) }
-                }
+        Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) {
+            if (part.kind == MarkKind.RUNNING) RunningArc(14.dp, ink.secondary, stroke = ROW_SPINNER_STROKE)
+            else Canvas(Modifier.size(10.dp).semantics { contentDescription = MarkKind.WAITING.spoken }) {
+                drawCircle(ink.faint, radius = size.minDimension / 2 - 0.6.dp.toPx(), style = Stroke(1.2.dp.toPx()))
             }
         }
+        val waiting = part.kind == MarkKind.WAITING
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            PhoneText(part.title, 15f, if (waiting) FerbType.Regular else FerbType.Semibold, if (waiting) ink.secondary else ink.primary,
+                Modifier.weight(1f, fill = false), maxLines = 1)
+            val words = part.detail
+            // a running part's words sweep (APP-1169), with no spinner after them (APP-1186)
+            if (!words.isNullOrEmpty()) PhoneText(words, 14f, color = part.tone.color(ink),
+                modifier = Modifier.weight(1f, fill = false).liveShimmer(!waiting, part.tone.color(ink), 14f), maxLines = 1)
+        }
+        if (picture != null) RowPicture(picture.image, part.title, onPicture)
+    }
+}
+
+/** A part's own live picture (FERB.app's RowPreview: a small circle with the amber ring), the same size on a nested step. */
+@Composable
+private fun RowPicture(image: ImageBitmap?, label: String, onPicture: (() -> Unit)?) {
+    Box(Modifier.size(24.dp).clip(CircleShape).background(Ink.darkFill).border(1.dp, Ink.amber.copy(alpha = 0.65f), CircleShape)
+        .pressable(onPicture, label = "Live preview of $label")) {
+        image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+    }
+}
+
+/**
+ * A step a waiting part waits on (FERB.app's ChecklistLineView under a waiting row, APP-895): a compact line under the
+ * part's name, its small mark, its name (bold while it works, greyed once done) taking the room it needs first, what it
+ * is doing after it in the quieter ink, and its own picture while it works.
+ */
+@Composable
+private fun NestedLine(step: PlanPart, ink: CardInk, picture: PartPicture?, onPicture: (() -> Unit)?) {
+    val running = step.kind == MarkKind.RUNNING
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 26.dp).semantics(mergeDescendants = true) {}.padding(vertical = 1.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) { NestedMark(step.kind, ink) }
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // FERB.app's layoutPriority(1): the name first, the words in what is left
+            PhoneText(step.title, 14f, if (running) FerbType.Semibold else FerbType.Regular,
+                when (step.kind) { MarkKind.DONE -> ink.faint; MarkKind.RUNNING, MarkKind.ASKING -> ink.primary; else -> ink.secondary },
+                maxLines = 1)
+            val words = step.detail
+            if (!words.isNullOrEmpty()) {
+                val c = when (step.kind) { MarkKind.ASKING -> ink.amberText; MarkKind.FAILED -> ink.red; else -> ink.secondary }
+                PhoneText(words, 13.5f, color = c, modifier = Modifier.weight(1f, fill = false).liveShimmer(running, c, 13.5f), maxLines = 1)
+            }
+        }
+        if (picture != null) RowPicture(picture.image, step.title, onPicture)
+    }
+}
+
+/** FERB.app's checklist marks, by the phone's five kinds: a tick, the spinner, a circle, an amber question, a cross. */
+@Composable
+private fun NestedMark(kind: MarkKind, ink: CardInk) {
+    val said = Modifier.semantics { contentDescription = kind.spoken }
+    when (kind) {
+        MarkKind.RUNNING -> RunningArc(14.dp, ink.secondary, said, stroke = ROW_SPINNER_STROKE)
+        MarkKind.DONE -> FerbIcon(FerbIcons.check, 9f, ink.secondary, said)
+        MarkKind.FAILED -> FerbIcon(FerbIcons.close, 9f, ink.red, said)
+        MarkKind.ASKING -> FerbIcon(FerbIcons.help, 10f, Ink.amber, said)
+        MarkKind.WAITING -> Canvas(Modifier.size(10.dp).then(said)) {
+            drawCircle(ink.faint, radius = size.minDimension / 2 - 0.6.dp.toPx(), style = Stroke(1.2.dp.toPx()))
+        }
+    }
+}
+
+/** A part that ended, asks or failed: its name as a small grey heading and what it says under it (FERB.app's CardRowView). */
+@Composable
+private fun EndedPart(part: PlanPart, ink: CardInk, more: String, less: String, onTap: (() -> Unit)?) {
+    Column(Modifier.fillMaxWidth().pressable(onTap, label = part.title).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            PhoneText(part.title, 13f, FerbType.Semibold, ink.secondary, maxLines = 2)
+            if (part.updated) PhoneText("UPDATED", 10f, FerbType.Bold, Ink.white, Modifier.background(ink.link, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp))
+        }
+        part.detail?.let { PhoneText(it, 15f, color = if (part.tone == PartTone.DIM) ink.primary else part.tone.color(ink), lineSpacing = 2f) }
+        part.rich?.let { rich ->
+            val look = remember(ink.onFerb) { RichLook(15f, ink.primary, ink.secondary, ink.link, ink.fill) }
+            RichBlocks(rich, look, part.key, Fold.ROW, more = more, less = less)
+        }
+        for (n in part.notes) NoteLine(n)
     }
 }
 
@@ -331,32 +385,6 @@ private fun NoteLine(n: PartNote) {
         }
     }
     BasicText(text, style = FerbType.role(PhoneInk.NOTE, PhoneTone.onFerbDim))
-}
-
-/** A step a waiting part waits on (FERB.app's feeder lines, APP-895): a smaller mark, its name, what it is doing, its picture. */
-@Composable
-private fun NestedStep(step: PlanPart, picture: PartPicture?, onPicture: (() -> Unit)?) {
-    val running = step.kind == MarkKind.RUNNING
-    Row(Modifier.fillMaxWidth().heightIn(min = 26.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(12.dp), contentAlignment = Alignment.Center) {
-            when (step.kind) {
-                MarkKind.RUNNING -> Spinner(10.dp, PhoneTone.amber)
-                MarkKind.DONE -> Tick(9.dp, PhoneTone.onFerbDim, drawn = false)
-                MarkKind.ASKING -> StepGlyph(StepState.ASKS, 10.dp)
-                MarkKind.FAILED -> StepGlyph(StepState.FAILED, 10.dp)
-                MarkKind.WAITING -> StepGlyph(StepState.WAITING, 10.dp)
-            }
-        }
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            PhoneText(step.title, if (running) PhoneInk.LABEL else PhoneInk.NOTE,
-                when (step.kind) { MarkKind.DONE -> PhoneTone.onFerbDim.copy(alpha = 0.7f); MarkKind.RUNNING -> Color.White; else -> PhoneTone.onFerbDim }, maxLines = 1)
-            step.detail?.takeIf { it.isNotEmpty() }?.let {
-                PhoneText(it, PhoneInk.CAPTION, if (step.kind == MarkKind.ASKING) PhoneTone.amber else PhoneTone.onFerbDim, Modifier.weight(1f, fill = false), maxLines = 1)
-            }
-        }
-        if (picture?.watching == true && running) PreviewCircle(picture.image, size = 22.dp, label = "Live picture of ${step.title}", onClick = onPicture)
-    }
 }
 
 /**

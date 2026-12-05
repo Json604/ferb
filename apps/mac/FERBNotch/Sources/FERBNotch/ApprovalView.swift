@@ -216,7 +216,10 @@ struct ApprovalView: View {
                 ExactThingView(thing: thing, picture: approval.hasPicture
                                    ? AnyView(PaymentThumb(model: model, pictures: model.paymentPictures, approval: approval))
                                    : nil,
-                               pictureProblem: approval.pictureProblem)
+                               pictureProblem: approval.pictureProblem,
+                               pictureMark: approval.hasPicture
+                                   ? AnyView(QuestionPictureMark(pictures: model.paymentPictures, approval: approval, inWell: true))
+                                   : nil)
             } else {
                 ExactBox(text: line.text)
             }

@@ -8,9 +8,13 @@ import FerbKit
 /// A request in parts as the owner found it on 2026-12-05 (its shape with invented words): FERB's acknowledgement gone
 /// once the parts came ("where did the ack res go??? it just vanished right after this plan came - IT SHOULDNT"), no
 /// live picture on a working part ("didnt i had a per row live preview for tasks in multi step things???"), no line
-/// between the parts ("i liked hte line separtation between rows for multi step"). Drawn at work, with a stand-in frame
-/// in each working part's picture, and ended. The real views over the real model with invented data, drawn off screen
-/// into the folder FERB_REDESIGN_SHOTS names. Nothing is compared here: the Mac keeps no pixel goldens.
+/// between the parts ("i liked hte line separtation between rows for multi step"); then the redesign's ticks and inset
+/// lines in their place ("these ticks and lines are not good. trace back the original we had before redesign"): the
+/// parts as the card drew them before the redesign (d9a2103d), each its grey name over what it says, no mark, a line
+/// across the card above each, the small amber-ringed picture at a working part's right. Drawn at work, with a
+/// stand-in frame in each working part's picture, ended, a part that couldn't and a part that asks. The real views over
+/// the real model with invented data, drawn off screen into the folder FERB_REDESIGN_SHOTS names. Nothing is compared
+/// here: the Mac keeps no pixel goldens.
 @MainActor
 final class RequestPartsShotsTests: XCTestCase {
     private var folder: URL?
@@ -110,7 +114,7 @@ final class RequestPartsShotsTests: XCTestCase {
         }
     }
 
-    // decision: APP-1224, APP-1225
+    // decision: APP-718, APP-1224, APP-1225, APP-1228
     func testARequestInPartsAtWorkAndEnded() throws {
         let working = model("working", rpc: Self.framesRPC())
         var archive = ConversationArchive()
@@ -138,7 +142,7 @@ final class RequestPartsShotsTests: XCTestCase {
     /// The colours the card had before the redesign (the owner, 2026-12-05: "those red or other color indicators as in
     /// our original??? i liked that"): red once a part couldn't be done, its words in red; amber while a part asks him,
     /// what it asks in amber.
-    // decision: APP-1188, APP-1224, APP-1225
+    // decision: APP-718, APP-1188, APP-1224, APP-1225
     func testAPartThatCouldntAndAPartThatAsks() throws {
         let failed = model("failed", rpc: Self.framesRPC())
         var couldnt = ConversationArchive()

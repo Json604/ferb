@@ -456,6 +456,7 @@ fn has(c: &rusqlite::Connection, table: &str, id: &str) -> bool {
 // decision: STORE-424
 // decision: STORE-426
 // decision: STORE-428
+// decision: ORCH-832
 #[test]
 fn a_turn_with_a_task_goes_with_its_screenshots_and_what_was_learned_only_from_it() {
     let mut w = support_control::world("plain_reply");
@@ -544,6 +545,17 @@ fn a_turn_with_a_task_goes_with_its_screenshots_and_what_was_learned_only_from_i
         }
         exec(c, "INSERT INTO episodes (task_id, request_id, request_text, goal, status, answer, conditions_json, steps_json, problems_json, tools_json, origins, external_read, usage_json, desktop_json, made_by, built_at) \
                  VALUES ('t1', ?, 'hi there', 'say hello back', 'done', 'hello', '[]', '[]', '[]', '{}', 'owner', 0, '{}', '{}', 'test', '2026-01-01')", &[REQUEST]);
+        // ORCH-832: a picture he kept from this turn, and one from another turn
+        for (id, request) in [("pic-this", REQUEST), ("pic-other", "req-other")] {
+            let k = ferb_store::kept_pictures::Kept {
+                id: id.into(),
+                request_id: request.into(),
+                task_id: "t1".into(),
+                approval_id: None,
+                mime: "image/jpeg".into(),
+            };
+            ferb_store::kept_pictures::keep(c, w.dir.path(), &k, b"kept", at).unwrap();
+        }
         for (id, path) in [
             ("e1", Some("2026-01-01/a.jpg")),
             ("e2", Some("2026-01-01/link.jpg")),
@@ -562,6 +574,7 @@ fn a_turn_with_a_task_goes_with_its_screenshots_and_what_was_learned_only_from_i
     let will = &preview["will_delete"];
     assert_eq!(will["tasks"], 2, "{preview}");
     assert_eq!(will["screenshots"], 4);
+    assert_eq!(will["pictures"], 1);
     assert_eq!(will["episodes"], 1);
     assert_eq!(will["summaries"], 2);
     assert_eq!(
@@ -591,6 +604,11 @@ fn a_turn_with_a_task_goes_with_its_screenshots_and_what_was_learned_only_from_i
     assert_eq!(gone["tasks"], 2, "{done}");
     assert_eq!(gone["screenshots"], 3);
     assert_eq!(gone["screenshots_kept"], 1);
+    // ORCH-832: the picture he kept from it goes with it, another turn's stays
+    assert_eq!(gone["pictures"], 1);
+    let pictures = w.dir.path().join("pictures");
+    assert!(!pictures.join("pic-this").exists());
+    assert_eq!(std::fs::read(pictures.join("pic-other")).unwrap(), b"kept");
     assert_eq!(gone["episodes"], 1);
     assert_eq!(
         (gone["memories"].clone(), gone["learned"].clone()),

@@ -13,6 +13,9 @@ final class PaymentPictures: ObservableObject {
     static let notShown = "FERB couldn't show the payment page."
     @Published private(set) var images: [String: NSImage] = [:]
     @Published private(set) var missing: [String: String] = [:]
+    /// ORCH-832: questions whose picture he kept with Keep, and Keeps on their way.
+    @Published private(set) var kept: Set<String> = []
+    @Published private(set) var keeping: Set<String> = []
     private var asked: Set<String> = []
     private let rpc: any DaemonRPCTransport
 
@@ -40,6 +43,32 @@ final class PaymentPictures: ObservableObject {
                 self.missing[id] = Self.notShown
             }
         }
+    }
+
+    /// ORCH-832: the question's picture is one-time (it goes with the question) until he keeps it.
+    func isOneTime(_ approval: DaemonApproval) -> Bool {
+        approval.pictureID != nil && !approval.pictureKept && !kept.contains(approval.id)
+            && images[approval.id] != nil
+    }
+
+    /// His Keep on the question's picture (ORCH-832): stored on the Mac with its chat; the mark goes once kept, and
+    /// stays (Keep again) when the daemon couldn't be asked.
+    func keepPicture(_ approval: DaemonApproval) {
+        guard let picture = approval.pictureID, !keeping.contains(approval.id) else { return }
+        let id = approval.id
+        keeping.insert(id)
+        Task { [weak self] in
+            guard let self else { return }
+            let done = await ShownPictures.keep(picture, rpc: self.rpc)
+            self.keeping.remove(id)
+            if done == true { self.kept.insert(id) }
+        }
+    }
+
+    /// For the shots: a question's picture as if FERB had handed it over.
+    func set(_ approval: DaemonApproval, image: NSImage) {
+        asked.insert(approval.id)
+        images[approval.id] = image
     }
 
     /// Only the open questions keep their pictures; an answered one's goes.

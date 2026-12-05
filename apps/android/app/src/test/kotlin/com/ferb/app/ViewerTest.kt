@@ -300,7 +300,7 @@ class ViewerTest {
         compose.setContent { Frame(rows) }
         until("the Mac's answer") { "pic-gone" in vm.picturesGone.value }
         assertTrue(phone.calls.contains("shown:pic-gone"))
-        compose.onNodeWithText("This picture is no longer available.").assertIsDisplayed()
+        compose.onNodeWithText("This one-time picture is gone.").assertIsDisplayed()
         compose.onNodeWithTag("picture-gone:pic-gone").assertIsDisplayed()
         shoot("answer-picture-gone.png")
         // it is never offered to the viewer

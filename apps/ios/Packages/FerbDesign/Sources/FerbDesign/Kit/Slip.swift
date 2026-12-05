@@ -148,11 +148,15 @@ struct PartGlyph: View {
     }
 }
 
-/// The parts inside a slip (Kit+RPhoneGaps.swift `PhonePartsList`): a glyph, a title and a line each, hairlines between
-/// them, no box or fill behind any part and no buttons (PHN-737). A part that ended shows its answer under its title
-/// (PHN-733), a long one folded to three lines with Show more (APP-725, APP-1147); a waiting part the steps it waits on
-/// that no part answers (APP-895). `cooled`: the slip is paused, and the parts not held or done dim. With many parts the
-/// ones done fold into one line at the top (`doneFold`), so the parts still moving stay in sight.
+/// The parts inside a slip, as the phone's card of a request in parts drew them before the redesign (PartsCard in
+/// Parity.swift at d9a2103d, PHN-737; the owner, 2026-12-05: "these ticks and lines are not good. trace back the
+/// original we had before redesign, it was really clean"): no box or fill behind any part and no buttons. A part that
+/// runs or waits is one line: a thin grey spinner or a small hollow circle, its name, its state words in the quieter ink
+/// (each cut with "…"), its own round picture at the far right; the steps a waiting part waits on that no part answers
+/// are compact lines under its name (APP-895). A part that ended, asks or failed is its name as a small grey heading
+/// with what it says under it (PHN-733), a long answer folded to three lines with Show more (APP-725, APP-1147). A thin
+/// line between every two parts (APP-1225). `cooled`: the slip is paused, and the parts not held or done dim. With many
+/// parts the ones done fold into one line at the top (`doneFold`), so the parts still moving stay in sight.
 public struct PhonePartsList: View {
     let parts: [PlanPart]
     var cooled = false
@@ -189,76 +193,47 @@ public struct PhonePartsList: View {
     #endif
 
     public var body: some View {
+        let ink = CardInk(true)
         let states = parts.map(partState)
         let doneCount = states.filter { $0 == .done }.count
         let foldDone = doneFold != nil && parts.count > 5 && doneCount >= 2 && doneCount < parts.count
         let shown = parts.indices.filter { !(foldDone && states[$0] == .done) }
         VStack(alignment: .leading, spacing: 0) {
             if foldDone, let doneFold {
-                HStack(spacing: 12) {
-                    PartGlyph(state: .done)
-                    Text(doneFold(doneCount, parts.indices.filter { states[$0] == .done }.map { parts[$0].title }.joined(separator: ", ")))
-                        .phone(.note, PhoneTone.onFerbDim).lineLimit(1)
-                }
-                .padding(.vertical, 10)
+                Text(doneFold(doneCount, parts.indices.filter { states[$0] == .done }.map { parts[$0].title }.joined(separator: ", ")))
+                    .type(13, .semibold, ink.secondary).lineLimit(1)
+                    .padding(.vertical, 8)
             }
             ForEach(Array(shown.enumerated()), id: \.offset) { n, i in
-                if n > 0 || foldDone { Rectangle().fill(PhoneTone.ferbLine).frame(height: 1).padding(.leading, 26) }
-                row(parts[i], states[i], index: i)
+                // a thin line between every two parts (APP-1225)
+                if n > 0 || foldDone { Rectangle().fill(ink.line).frame(height: 1) }
+                let p = parts[i]
+                let quiet = cooled && states[i] != .paused && states[i] != .done
+                Group {
+                    if Self.live(p.kind) {
+                        line(p, ink, index: i)
+                        if !p.sub.isEmpty {
+                            VStack(alignment: .leading, spacing: 0) {
+                                ForEach(Array(p.sub.enumerated()), id: \.offset) { j, s in subLine(s, ink, part: i, index: j) }
+                            }
+                            .padding(.leading, Self.subIndent).padding(.bottom, 4)
+                        }
+                    } else {
+                        ended(p, ink, index: i)
+                    }
+                }
+                .opacity(quiet ? 0.6 : 1)
             }
         }
     }
 
-    private func lineColor(_ state: PartState) -> Color {
-        switch state {
-        case .failed: return PhoneTone.redOnFerb
-        case .asks: return PhoneTone.amber
-        case .paused: return PhoneTone.blueOnFerb
-        default: return PhoneTone.onFerbDim
-        }
-    }
+    /// The nested steps' column (FERB.app's feeder lines sit at the row's own text edge): the part's name starts after
+    /// its 14-point mark and the 8 between them.
+    static let subIndent: CGFloat = 14 + 8
+    /// FERB.app's RowSpinner draws its 9-point circle with a 1.4 line; the card here is drawn about 1.2 times its size.
+    static let spinnerWidth: CGFloat = 1.7
 
-    @ViewBuilder private func row(_ part: PlanPart, _ state: PartState, index: Int) -> some View {
-        let quiet = cooled && state != .paused && state != .done
-        let ended = state == .done
-        let titleColor: Color = ended || state == .waiting || state == .wontRun || state == .stopped || quiet ? PhoneTone.onFerbDim : .white
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            PartGlyph(state: state).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text(part.title).phone(ended ? .note : .strong, titleColor).lineLimit(1)
-                    if part.updated { Text("Updated").phone(.caption, PhoneTone.blueOnFerb) }
-                    Spacer(minLength: 0)
-                    picture(index, running: state == .running, title: part.title)
-                }
-                if let rich = part.rich {
-                    // the part's own answer (PHN-733): rich text, white, past 8 lines folded to 3 with Show more (APP-725)
-                    let look = RichLook(size: 16, ink: .white, dim: PhoneTone.onFerbDim, link: PhoneTone.blueOnFerb, codeFill: PhoneTone.ferbFill)
-                    RichBlocksView(rich, look: look, key: part.key, fold: .row, more: more, less: less, width: 290)
-                }
-                ForEach(Array(part.notes.enumerated()), id: \.offset) { _, n in NoteLine(note: n) }
-                if let d = part.detail, !d.isEmpty {
-                    HStack(spacing: 8) {
-                        ShimmerText(d, .note, color: state == .done && part.tone == .dim ? .white : lineColor(state), lines: nil,
-                                    live: state == .running)
-                            .fixedSize(horizontal: false, vertical: true)
-                        // the sweep shows they're live: no spinner after them (the owner, 2026-12-04, APP-1186)
-                    }
-                }
-                if !part.sub.isEmpty && (state == .waiting || state == .running) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        ForEach(Array(part.sub.enumerated()), id: \.offset) { j, step in nested(step, part: index, index: j) }
-                    }
-                    .padding(.top, 2)
-                }
-            }
-        }
-        .padding(.vertical, 10)
-        .opacity(quiet ? 0.6 : 1)
-        .contentShape(Rectangle())
-        .onTapGesture { if !watched(index) { onPart?(index) } }
-        .accessibilityElement(children: .combine)
-    }
+    private static func live(_ k: MarkKind) -> Bool { k == .running || k == .waiting }
 
     private func watched(_ i: Int) -> Bool {
         #if canImport(UIKit)
@@ -268,38 +243,73 @@ public struct PhonePartsList: View {
         #endif
     }
 
-    @ViewBuilder private func picture(_ i: Int, running: Bool, title: String) -> some View {
+    /// A running or waiting part: one line, its mark, its name, its state words, its picture at the far right.
+    @ViewBuilder private func line(_ p: PlanPart, _ ink: CardInk, index i: Int) -> some View {
+        let waiting = p.kind == .waiting
+        HStack(spacing: 8) {
+            Group {
+                if waiting { Circle().stroke(ink.faint, lineWidth: 1.2).frame(width: 10, height: 10) }
+                else { RunningArc(color: ink.secondary, width: Self.spinnerWidth).padding(1) }
+            }
+            .frame(width: 14, height: 14)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { label(p, ink, waiting).fixedSize(); words(p, ink).fixedSize() }
+                HStack(spacing: 8) { label(p, ink, waiting); words(p, ink) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if p.kind == .running { picture(i, title: p.title) }
+        }
+        .padding(.vertical, 3)
+        .frame(minHeight: 34)
+        .contentShape(Rectangle())
+        .onTapGesture { if !(p.kind == .running && watched(i)) { onPart?(i) } }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func label(_ p: PlanPart, _ ink: CardInk, _ waiting: Bool) -> some View {
+        Text(p.title).type(15, waiting ? .regular : .semibold, waiting ? ink.secondary : ink.primary).lineLimit(1)
+    }
+
+    /// A part's state words in the quieter ink; a running part's sweep (APP-1169), with no spinner after them (APP-1186).
+    @ViewBuilder private func words(_ p: PlanPart, _ ink: CardInk) -> some View {
+        if let d = p.detail, !d.isEmpty { ShimmerText(d, .note, color: p.tone.color(true), lines: 1, live: p.kind == .running) }
+    }
+
+    /// The part's own live picture, as before the redesign: 24 across, a thin amber ring.
+    @ViewBuilder private func picture(_ i: Int, title: String) -> some View {
         #if canImport(UIKit)
-        if running && watched(i) {
-            LiveCircle(picture: i < pictures.count ? pictures[i] : nil, size: 26)
-                .pressable({ onPicture?(i) }, label: "Live preview of \(title)")
+        if watched(i) {
+            let image = i < pictures.count ? pictures[i] : nil
+            Button { onPicture?(i) } label: { Self.round(image) }
+                .buttonStyle(.plain).accessibilityLabel("Live preview of \(title)")
         }
         #endif
     }
 
-    /// A step a waiting part waits on (FERB.app's feeder lines, APP-895): a smaller mark, its name (bold while it
-    /// works), what it is doing, its own live picture while it works.
-    private func nested(_ step: PlanPart, part: Int, index j: Int) -> some View {
-        let running = step.kind == .running
-        return HStack(spacing: 8) {
-            Group {
-                switch step.kind {
-                case .running: Spin(size: 10, color: PhoneTone.amber)
-                case .done: Tick(size: 9, color: PhoneTone.onFerbDim)
-                case .asking: PhoneStepGlyph(.asks, size: 10)
-                case .failed: PhoneStepGlyph(.failed, size: 10)
-                case .waiting: PhoneStepGlyph(.waiting, size: 10)
-                }
-            }
-            .frame(width: 12, height: 12)
-            Text(step.title).phone(running ? .label : .note, step.kind == .done ? PhoneTone.onFerbDim.opacity(0.7) : (running ? .white : PhoneTone.onFerbDim))
-                .lineLimit(1).layoutPriority(1)
-            if let line = step.detail, !line.isEmpty {
-                ShimmerText(line, .caption, color: step.kind == .asking ? PhoneTone.amber : PhoneTone.onFerbDim, live: running)
+    #if canImport(UIKit)
+    private static func round(_ image: UIImage?) -> some View {
+        Group { if let image { Image(uiImage: image).resizable().scaledToFill() } else { Ink.darkFill } }
+            .frame(width: 24, height: 24).clipShape(Circle())
+            .overlay(Circle().stroke(Ink.amber.opacity(0.65), lineWidth: 1))
+    }
+    #endif
+
+    /// A step under a waiting part (FERB.app's ChecklistLineView): its small mark, its name (semibold while it runs,
+    /// greyed once done) that keeps the line before its state words do, those words, and its picture while it runs.
+    private func subLine(_ p: PlanPart, _ ink: CardInk, part i: Int, index j: Int) -> some View {
+        HStack(spacing: 8) {
+            subMark(p.kind, ink).frame(width: 14, height: 14)
+            Text(p.title).type(14, p.kind == .running ? .semibold : .regular,
+                               p.kind == .done ? ink.faint : p.kind == .running || p.kind == .asking ? ink.primary : ink.secondary)
+                .lineLimit(1).truncationMode(.tail).layoutPriority(1)
+            if let d = p.detail, !d.isEmpty {
+                Text(d).type(13.5, .regular, p.kind == .asking ? ink.amberText : p.kind == .failed ? ink.red : ink.secondary)
+                    .lineLimit(1).truncationMode(.tail)
             }
             Spacer(minLength: 0)
-            subPicture(part, j, running: running, title: step.title)
+            subPicture(i, j, running: p.kind == .running, title: p.title)
         }
+        .padding(.vertical, 1)
         .frame(minHeight: 26)
         .accessibilityElement(children: .combine)
     }
@@ -307,10 +317,47 @@ public struct PhonePartsList: View {
     @ViewBuilder private func subPicture(_ i: Int, _ j: Int, running: Bool, title: String) -> some View {
         #if canImport(UIKit)
         if running, i < subWatching.count, j < subWatching[i].count, subWatching[i][j] {
-            LiveCircle(picture: i < subPictures.count && j < subPictures[i].count ? subPictures[i][j] : nil, size: 22)
-                .pressable({ onSubPicture?(i, j) }, label: "Live preview of \(title)")
+            let image = i < subPictures.count && j < subPictures[i].count ? subPictures[i][j] : nil
+            Button { onSubPicture?(i, j) } label: { Self.round(image) }
+                .buttonStyle(.plain).accessibilityLabel("Live preview of \(title)")
         }
         #endif
+    }
+
+    /// FERB.app's checklist marks at the phone's size: a check, the turning arc, a hollow circle, a question, a cross.
+    @ViewBuilder private func subMark(_ k: MarkKind, _ ink: CardInk) -> some View {
+        switch k {
+        case .done: Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(ink.secondary)
+        case .running: RunningArc(color: ink.secondary, width: Self.spinnerWidth).padding(1)
+        case .waiting: Circle().stroke(ink.faint, lineWidth: 1.2).frame(width: 10, height: 10)
+        case .asking: Image(systemName: "questionmark.circle.fill").font(.system(size: 10)).foregroundStyle(Ink.amber)
+        case .failed: Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(ink.red)
+        }
+    }
+
+    /// A part that ended, asks or failed: its name as a small grey heading (the UPDATED tag after it once updated) and
+    /// what it says under it (FERB.app's CardRowView).
+    private func ended(_ p: PlanPart, _ ink: CardInk, index i: Int) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Text(p.title).type(13, .semibold, ink.secondary).lineLimit(2)
+                if p.updated {
+                    Text("UPDATED").font(.system(size: 10, weight: .bold)).tracking(0.5).foregroundStyle(.white)
+                        .padding(.horizontal, 5).background(ink.link, in: RoundedRectangle(cornerRadius: 4))
+                }
+            }
+            if let d = p.detail { Text(d).type(15, .regular, p.tone == .dim ? ink.primary : p.tone.color(true)).lineSpacing(2) }
+            if let rich = p.rich {
+                let look = RichLook(size: 15, ink: ink.primary, dim: ink.secondary, link: ink.link, codeFill: ink.fill)
+                RichBlocksView(rich, look: look, key: p.key, fold: .row, more: more, less: less, width: 290)
+            }
+            ForEach(Array(p.notes.enumerated()), id: \.offset) { _, n in NoteLine(note: n) }
+        }
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture { onPart?(i) }
+        .accessibilityElement(children: .combine)
     }
 }
 

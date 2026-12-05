@@ -194,12 +194,14 @@ pub struct GivenThing {
     pub gone: bool,
 }
 
-/// PHN-881: a picture FERB showed the owner (`pictures.get`): `image/jpeg` or `image/png`, and its bytes.
+/// PHN-881: a picture FERB showed the owner (`pictures.get`): `image/jpeg` or `image/png`, and its bytes. ORCH-832:
+/// `kept` when it is stored on the Mac with its chat; false, a one-time picture (shown, then gone).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Picture {
     pub mime: String,
     #[serde(skip_serializing)]
     pub bytes: Vec<u8>,
+    pub kept: bool,
 }
 
 /// PHN-883 (APP-1198): the page at an address the owner pasted, as the Mac read it (`given.link`). `read` true: its
@@ -484,7 +486,21 @@ impl Mobile {
         Ok(Some(Picture {
             mime: v["mime"].as_str().unwrap_or("image/jpeg").to_string(),
             bytes,
+            kept: v["kept"].as_bool().unwrap_or(false),
         }))
+    }
+
+    /// ORCH-832: his Keep on a one-time picture FERB showed, while it is shown (`pictures.keep`): stored on the Mac with
+    /// its chat from now on. True once kept; the Mac's own words when it no longer has the picture. Needs the unlock;
+    /// it carries no picture, so any path. Network.
+    pub fn keep_picture(&self, id: &str) -> MobileResult<bool> {
+        let id = id.trim();
+        if id.is_empty() {
+            return Ok(false);
+        }
+        let t = self.shared.transport_online()?;
+        let v = Shared::call(&t, "pictures.keep", json!({"id": id}))?;
+        Ok(v["kept"].as_bool().unwrap_or(false))
     }
 
     /// PHN-883 (APP-1198): what the page at an address he pasted says of itself, as the Mac read it (`given.link`;

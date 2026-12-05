@@ -5,6 +5,11 @@
 //! id. They never go into a model call, a tool result, a span, the journal, a log or the database; only the owner's
 //! own apps read them (`pictures.get`). A question's pictures go when the question is answered, set aside or closed
 //! or its task ends; a reply's stay until the daemon stops (nothing survives a restart). No count limit (ORCH-807).
+//!
+//! ORCH-832: that is the one-time picture, the default. One the owner asked or implied to keep (the agent's `keep`, its
+//! reading of his words) or kept with Keep (`pictures.keep`) is also stored on the Mac by the gateway
+//! (ferb-store `kept_pictures`: a file of its own, never the database's text) and goes with its turn or chat. Its
+//! facts say `kept`.
 
 use std::collections::HashMap;
 
@@ -23,6 +28,8 @@ pub struct ShownPicture {
     pub facts: Map<String, Value>,
     /// On the asker's next question (true) or in its reply (false).
     pub on_question: bool,
+    /// ORCH-832: the agent read the owner's words as asking or implying to keep it: stored, not one-time.
+    pub keep: bool,
 }
 
 impl std::fmt::Debug for ShownPicture {
@@ -41,6 +48,19 @@ struct Held {
     question: Option<String>,
     /// Waiting for its asker's next question.
     waits: bool,
+    /// ORCH-832: stored on the Mac too (not one-time).
+    kept: bool,
+}
+
+/// What the gateway needs of a held picture to keep it (ORCH-832).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldPicture {
+    pub bytes: Vec<u8>,
+    pub mime: String,
+    pub request: String,
+    pub task: String,
+    pub question: Option<String>,
+    pub kept: bool,
 }
 
 /// Who showed a picture.
@@ -80,6 +100,8 @@ impl Shown {
         let mut m = Map::new();
         m.insert("id".into(), json!(id));
         m.extend(h.facts.clone());
+        // decision: ORCH-832 — a field added (ENG-8): one-time (false) or kept
+        m.insert("kept".into(), json!(h.kept));
         Value::Object(m)
     }
 
@@ -92,6 +114,7 @@ impl Shown {
             by: by.clone(),
             question: None,
             waits: picture.on_question,
+            kept: picture.keep,
         };
         let facts = Self::facts_of(id, &held);
         self.held.push((id.to_string(), held));
@@ -144,6 +167,7 @@ impl Shown {
                 card.extend(h.facts.clone());
                 let line = h.facts.get("caption").and_then(Value::as_str).unwrap_or("");
                 card.insert("line".into(), json!(line));
+                card.insert("kept".into(), json!(h.kept));
                 Value::Object(card)
             })
             .collect()
@@ -153,6 +177,26 @@ impl Shown {
     pub fn get(&self, id: &str) -> Option<(&[u8], &str, Option<&str>)> {
         let h = &self.held[*self.by_id.get(id)?].1;
         Some((&h.bytes, &h.mime, h.question.as_deref()))
+    }
+
+    /// A held picture with who showed it, for keeping it (ORCH-832).
+    pub fn held(&self, id: &str) -> Option<HeldPicture> {
+        let h = &self.held[*self.by_id.get(id)?].1;
+        Some(HeldPicture {
+            bytes: h.bytes.clone(),
+            mime: h.mime.clone(),
+            request: h.by.request.clone(),
+            task: h.by.task.clone(),
+            question: h.question.clone(),
+            kept: h.kept,
+        })
+    }
+
+    /// ORCH-832: whether the picture is stored on the Mac; its facts say so from here on.
+    pub fn set_kept(&mut self, id: &str, kept: bool) {
+        if let Some(i) = self.by_id.get(id) {
+            self.held[*i].1.kept = kept;
+        }
     }
 
     /// The first picture on a question (the payment page's, GATE-579).
@@ -208,6 +252,7 @@ mod tests {
             mime: "image/png".into(),
             facts: serde_json::from_value(json!({"from": "file", "caption": caption})).unwrap(),
             on_question,
+            keep: false,
         }
     }
 
@@ -243,6 +288,36 @@ mod tests {
         s.forget(&["t1".to_string()]);
         assert!(s.get("pic-3").is_none());
         assert!(s.get("pic-2").is_some());
+    }
+
+    // decision: ORCH-832
+    #[test]
+    fn a_picture_is_one_time_unless_kept_and_its_facts_say_which() {
+        let mut s = Shown::default();
+        let by = By {
+            task: "t1.1".into(),
+            tree: "t1".into(),
+            request: "r1".into(),
+            front: false,
+        };
+        let once = s.hold("pic-1", &by, pic("once", false));
+        assert_eq!(once["kept"], false);
+        let kept = s.hold(
+            "pic-2",
+            &by,
+            ShownPicture {
+                keep: true,
+                ..pic("kept", false)
+            },
+        );
+        assert_eq!(kept["kept"], true);
+        let cards = s.reply_cards("t1");
+        assert_eq!(cards[0]["kept"], false);
+        assert_eq!(cards[1]["kept"], true);
+        s.set_kept("pic-1", true);
+        assert_eq!(s.reply_cards("t1")[0]["kept"], true);
+        let held = s.held("pic-1").unwrap();
+        assert_eq!((held.request.as_str(), held.task.as_str()), ("r1", "t1.1"));
     }
 
     // decision: ORCH-821

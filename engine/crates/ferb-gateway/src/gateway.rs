@@ -952,9 +952,29 @@ impl Gateway {
             .map(<[u8]>::to_vec)
     }
 
-    /// ORCH-821: a shown picture's bytes and type, for the owner's apps only (`pictures.get`). None once it is no
-    /// longer held: its question was answered, set aside or closed, its task ended, or the daemon restarted.
-    pub fn shown_picture(&self, id: &str) -> Option<(Vec<u8>, String)> {
+    /// ORCH-821: a shown picture's bytes and type, for the owner's apps only (`pictures.get`), and (ORCH-832) whether
+    /// it is kept. A one-time picture is None once it is no longer held: its question was answered, set aside or
+    /// closed, its task ended, or the daemon restarted. A kept one comes from the store when memory no longer holds it.
+    pub fn shown_picture(&self, id: &str) -> Option<(Vec<u8>, String, bool)> {
+        let held = self.held_picture(id);
+        // the database last (ENG-24)
+        let db = lock(&self.d.db);
+        let kept = ferb_store::kept_pictures::is_kept(db.conn(), id).unwrap_or(false);
+        match held {
+            Some((bytes, mime)) => Some((bytes, mime, kept)),
+            None => {
+                let home = db.path().parent()?.to_path_buf();
+                ferb_store::kept_pictures::get(db.conn(), &home, id)
+                    .ok()
+                    .flatten()
+                    .map(|(bytes, mime)| (bytes, mime, true))
+            }
+        }
+    }
+
+    /// A picture memory holds for the owner's apps: a question's (the payment page's, by `pic-<question>`, or one
+    /// shown on it while it is open) or a reply's.
+    fn held_picture(&self, id: &str) -> Option<(Vec<u8>, String)> {
         let mut i = lock(&self.inner);
         if let Some(bytes) = id.strip_prefix("pic-").and_then(|ap| i.pictures.peek(ap)) {
             return Some((bytes.to_vec(), picture_mime(bytes).to_string()));
@@ -975,6 +995,57 @@ impl Gateway {
             .map(|(bytes, mime, _)| (bytes.to_vec(), mime.to_string()))
     }
 
+    /// ORCH-832: `pictures.keep {id}`, the owner's Keep on a one-time picture while it is shown: stored on the Mac with
+    /// its turn from now on (a file of its own, ferb-store `kept_pictures`). Ok(()) when it is kept now or already
+    /// was; Err (his words) when FERB no longer holds it.
+    pub fn keep_picture(&self, id: &str) -> Result<(), String> {
+        const GONE: &str = "FERB no longer has that picture.";
+        let found = {
+            let i = lock(&self.inner);
+            if let Some(ap) = id.strip_prefix("pic-").filter(|ap| i.pictures.has(ap)) {
+                let a = i.approvals.get(ap);
+                i.pictures.peek(ap).map(|bytes| crate::shown::HeldPicture {
+                    bytes: bytes.to_vec(),
+                    mime: picture_mime(bytes).to_string(),
+                    request: a.map(|a| a.request_id.clone()).unwrap_or_default(),
+                    task: a.map(|a| a.task_id.clone()).unwrap_or_default(),
+                    question: Some(ap.to_string()),
+                    kept: false,
+                })
+            } else {
+                i.shown.held(id)
+            }
+        };
+        let Some(p) = found else {
+            let db = lock(&self.d.db);
+            return match ferb_store::kept_pictures::is_kept(db.conn(), id) {
+                Ok(true) => Ok(()),
+                _ => Err(GONE.into()),
+            };
+        };
+        self.store_picture(id, &p)?;
+        lock(&self.inner).shown.set_kept(id, true);
+        Ok(())
+    }
+
+    /// Store a held picture as kept (ORCH-832); the database is taken alone (ENG-24).
+    fn store_picture(&self, id: &str, p: &crate::shown::HeldPicture) -> Result<(), String> {
+        let at = when::isoformat(&self.now());
+        let db = lock(&self.d.db);
+        let Some(home) = db.path().parent().map(std::path::Path::to_path_buf) else {
+            return Err("FERB couldn't keep that picture.".into());
+        };
+        let k = ferb_store::kept_pictures::Kept {
+            id: id.to_string(),
+            request_id: p.request.clone(),
+            task_id: p.task.clone(),
+            approval_id: p.question.clone(),
+            mime: p.mime.clone(),
+        };
+        ferb_store::kept_pictures::keep(db.conn(), &home, &k, &p.bytes, &at)
+            .map_err(|_| "FERB couldn't keep that picture.".to_string())
+    }
+
     /// ORCH-821: the picture cards a task tree's work (or the front door's turn, by its own task) showed for its
     /// reply, in order.
     pub fn shown_cards(&self, tree: &str) -> Vec<Value> {
@@ -993,13 +1064,34 @@ impl Gateway {
         // pictures of questions that ended some other way than through their own call go now
         let open: HashSet<String> = i.approvals.pending().iter().map(|a| a.id.clone()).collect();
         i.shown.keep_open(|q| open.contains(q));
-        shown
+        let mut keep = Vec::new();
+        let facts = shown
             .into_iter()
             .map(|p| {
                 let id = format!("pic-{}", self.d.ids.new_id());
+                if p.keep {
+                    keep.push(id.clone());
+                }
                 i.shown.hold(&id, &by, p)
             })
-            .collect()
+            .collect();
+        let held: Vec<_> = keep
+            .into_iter()
+            .filter_map(|id| i.shown.held(&id).map(|p| (id, p)))
+            .collect();
+        drop(i);
+        // decision: ORCH-832 — what the agent read his words as asking to keep is stored now, with its turn
+        for (id, p) in held {
+            if let Err(e) = self.store_picture(&id, &p) {
+                // not stored: it stays one-time, and its facts say so
+                lock(&self.inner).shown.set_kept(&id, false);
+                (self.d.journal_problem)(
+                    "pictures.keep_failed",
+                    obj(json!({"id": id, "error": e})),
+                );
+            }
+        }
+        facts
     }
 
     pub fn has_picture(&self, approval_id: &str) -> bool {
@@ -5745,6 +5837,8 @@ fn surface_facts(approval_id: &str, c: &Call) -> Value {
     } else {
         m.insert("from".into(), json!("page"));
     }
+    // decision: ORCH-832 — FERB's own check picture is one-time until he keeps it (Keep)
+    m.insert("kept".into(), json!(false));
     Value::Object(m)
 }
 

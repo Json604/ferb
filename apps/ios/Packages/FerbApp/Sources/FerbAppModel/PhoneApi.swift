@@ -119,6 +119,8 @@ public protocol PhoneApi: AnyObject {
     func linkPage(url: String) async -> Outcome<LinkPage>
     /// A picture FERB shows (e3 §10c): nil once the Mac no longer holds it; NeedsBetterPath on the shared relay.
     func picture(id: String) async -> Outcome<Picture?>
+    /// Keeps a one-time picture FERB showed on the Mac with its chat (`pictures.keep`, ORCH-832); refused once it is gone.
+    func keepPicture(id: String) async -> Outcome<Bool>
     /// One request whole with its trail (e3 §9b): the slip's "How it went".
     func request(taskId: String, trail: Bool) async -> Outcome<RequestPage>
     /// Puts one of FERB's alerts away on every device (`attention.ack`, kb APP-1106, PHN-791).
@@ -320,6 +322,7 @@ public final class LibraryPhone: PhoneApi {
     public func siteIcon(host: String) async -> Outcome<Data?> { await phone.call { try $0.siteIcon(host: host) } }
     public func linkPage(url: String) async -> Outcome<LinkPage> { await phone.call { try $0.linkPage(url: url) } }
     public func picture(id: String) async -> Outcome<Picture?> { await phone.call { try $0.picture(id: id) } }
+    public func keepPicture(id: String) async -> Outcome<Bool> { await phone.call { try $0.keepPicture(id: id) } }
     public func request(taskId: String, trail: Bool) async -> Outcome<RequestPage> { await phone.call { try $0.request(taskId: taskId, trail: trail) } }
     public func dismissAlert(id: String) async -> Outcome<Void> { await phone.call { try $0.dismissAlert(id: id) } }
     public func macInfo() async -> Outcome<MacInfo> { await phone.call { try $0.macInfo() } }

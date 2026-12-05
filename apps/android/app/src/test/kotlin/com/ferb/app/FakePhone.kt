@@ -310,7 +310,16 @@ class FakePhone : PhoneApi {
     }
     override suspend fun picture(id: String): Outcome<com.ferb.mobile.Picture?> {
         calls += "shown:$id"
-        return Outcome.Ok(shown[id]?.let { com.ferb.mobile.Picture("image/png", it) })
+        return Outcome.Ok(shown[id]?.let { com.ferb.mobile.Picture("image/png", it, id in kept) })
+    }
+    /** The pictures the Mac keeps (ORCH-832); [keepGone]: Keep is refused (the Mac no longer has it). */
+    var kept: Set<String> = emptySet()
+    var keepGone = false
+    override suspend fun keepPicture(id: String): Outcome<Boolean> {
+        calls += "keep:$id"
+        if (keepGone) return Outcome.Failed(FerbException.Refused("FERB no longer has that picture.", null))
+        kept = kept + id
+        return Outcome.Ok(true)
     }
     override suspend fun givenPicture(path: String): Outcome<ByteArray> {
         calls += "picture"

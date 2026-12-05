@@ -64,6 +64,8 @@ pub struct Plan {
     pub learned_kept: Vec<(String, String)>,
     /// Its tasks' screenshot and evidence records, and their episode captures.
     pub evidence: usize,
+    /// ORCH-832: the pictures the owner kept from it (each a file in FERB's data): they go with it.
+    pub pictures: usize,
     pub episodes: usize,
     /// What stays, by what it is: counts only.
     pub kept: Map<String, Value>,
@@ -283,6 +285,11 @@ pub fn plan(conn: &Connection, request_id: &str) -> rusqlite::Result<Option<Plan
             &p.tasks,
         )? as usize;
     }
+    p.pictures = count(
+        conn,
+        "SELECT COUNT(*) FROM kept_pictures WHERE request_id = ?",
+        std::slice::from_ref(&p.request_id),
+    )? as usize;
     p.kept = kept(conn, &p, &args)?;
     Ok(Some(p))
 }
@@ -376,7 +383,7 @@ pub fn describe(p: &Plan) -> Value {
         "will_delete": {
             "tasks": p.tasks.len(), "conversation_rows": p.journal.len(), "conversation_kinds": kinds,
             "summaries": p.summaries.len(), "chat_entries": p.entries.len(), "chat_history": p.history.len(),
-            "traces": p.spans, "screenshots": p.evidence, "episodes": p.episodes,
+            "traces": p.spans, "screenshots": p.evidence, "episodes": p.episodes, "pictures": p.pictures,
             "memories": pairs(&p.memories), "learned": pairs(&p.learned),
         },
         "keeps": p.kept,
@@ -463,6 +470,16 @@ pub fn apply(
     } else {
         counts.insert("tasks".into(), json!(0));
     }
+    // decision: ORCH-832 — the pictures he kept from it go with it (their files in FERB's data, beside evidence)
+    let pictures = match evidence_root.and_then(Path::parent) {
+        Some(home) => ferb_store::kept_pictures::remove_requests(
+            conn,
+            home,
+            std::slice::from_ref(&p.request_id),
+        )?,
+        None => 0,
+    };
+    counts.insert("pictures".into(), json!(pictures));
     Ok(Done { counts, entries })
 }
 

@@ -437,7 +437,16 @@ final class FakePhone: PhoneApi {
     }
     func picture(id: String) async -> Outcome<Picture?> {
         calls.append("picture:\(id)")
-        return .ok(shownPictures[id].map { Picture(mime: "image/png", bytes: $0) })
+        return .ok(shownPictures[id].map { Picture(mime: "image/png", bytes: $0, kept: keptPictures.contains(id)) })
+    }
+    /// The pictures the fake Mac keeps (ORCH-832); `keepGone`: Keep is refused (the Mac no longer has it).
+    var keptPictures = Set<String>()
+    var keepGone = false
+    func keepPicture(id: String) async -> Outcome<Bool> {
+        calls.append("keep:\(id)")
+        if keepGone { return .failed(.Refused(detail: "FERB no longer has that picture.", linkCode: nil)) }
+        keptPictures.insert(id)
+        return .ok(true)
     }
     /// Where each result's Undo stands on the fake Mac (e3 §12a); `undoFails`: the Mac's sentence for a real failure.
     var undoNow: [String: UndoState] = [:]

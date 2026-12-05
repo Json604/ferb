@@ -157,11 +157,13 @@ struct MergedLabel: View {
     }
 }
 
-/// The turn card's parts, drawn in the request's slip (APP-1161, re.notch.parts; APP-300's card): a part per ask in the
-/// owner's order with a hairline between them and no box behind any (PHN-737), an ask answered in the first reply too
-/// (a done part with its answer, so the parts and "N of M" always agree: ORCH-543), then the footer code wrote once the
-/// task ended. The slip carries the count, the track and the status line (APP-718) at its head; the colour of the
-/// whole slip says its state (APP-621).
+/// The turn card's parts, drawn in the request's slip (APP-1161) as the card drew them before the redesign (the owner,
+/// 2026-12-05: "these ticks and lines are not good. trace back the original we had before redesign, it was really
+/// clean"; TurnCardView at d9a2103d): a part per ask in the owner's order, each its name in small grey semibold with
+/// what it says now under it and no mark before it (APP-718), a thin line across the whole card above each part
+/// (APP-1225), an ask answered in the first reply too (a done part with its answer, so the parts and "N of M" always
+/// agree: ORCH-543). The slip carries the acknowledgement at its top, the status line at its bottom (APP-1188) and the
+/// colour of its parts (APP-621, APP-1225).
 struct TurnCardView: View {
     let card: TurnCard
     let turn: ConversationTurn
@@ -169,6 +171,13 @@ struct TurnCardView: View {
     /// What the request came to, as cards: a link, payment or file FERB's records tie to one part (`part`, e1 7) is
     /// drawn under that part (re.notch.parts "One opened", RS-G38).
     var things: [ResultCard] = []
+    @Environment(\.inSlip) private var inSlip
+
+    /// A part's room at its sides and above and below it, as the card had before the redesign (CardRowView at
+    /// d9a2103d: 11 at the sides, 9 above and below); in the slip its sides are the slip's own, so its words start where
+    /// the acknowledgement's do.
+    static let rowGap: CGFloat = 9
+    private var rowSide: CGFloat { inSlip ? Space.m : 11 }
 
     /// A card drawn under its part rather than after the parts.
     static func placed(_ thing: ResultCard, in card: TurnCard) -> Bool {
@@ -184,46 +193,49 @@ struct TurnCardView: View {
         let live = running || ["working", "needs_user", "previewRunning"].contains(turn.status)
         let displays = rows.map { display($0, rows: rows, live: live, questions: questions) }
         let feeders = feederLines(rows, displays, live: live)
-        // re.notch.parts: the parts one under another with a thin line between them, as the card drew them before the
-        // redesign (the owner, 2026-12-05: "i liked hte line separtation between rows for multi step"; the lab draws
-        // none, APP-1192); ended, each folds to what it came to
-        let folded = !live
         // APP-888: a working part shows its own step's live picture, while its task runs (never a preview's look-only run)
         let watches = running && !turn.preview
         // With many parts, those already done fold into one line at the top while the rest move ("3 done: …")
         let doneIndexes = rows.indices.filter { displays[$0].kind == .done }
         let foldsDone = live && rows.count > 5 && doneIndexes.count >= 2 && !model.expandedText.isOpen(doneKey)
         let shown = rows.indices.filter { !(foldsDone && doneIndexes.contains($0)) }
-        let spacing = folded ? 6 : Space.s
-        VStack(alignment: .leading, spacing: spacing) {
+        // the parts one under another, a line across the card above each, as the card drew them before the redesign
+        // (the owner, 2026-12-05: "i liked hte line separtation between rows for multi step", APP-1225); the line above
+        // the first stands where the old card's own top edge did, between the acknowledgement and the parts
+        VStack(alignment: .leading, spacing: 0) {
             if foldsDone {
+                PartLine()
                 Button { model.toggleExpanded(doneKey, target: TranscriptTarget.answer(turn: turn.id)) } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                        StepGlyph(.done, size: 11).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1.5 }
+                    HStack(spacing: 6) {
                         Text("\(doneIndexes.count) done: " + doneIndexes.map { rows[$0].label }.joined(separator: ", "))
-                            .ink(.note, .dim).lineLimit(1)
-                        Image(systemName: "chevron.right").font(.system(size: 7, weight: .bold)).foregroundStyle(Tone.textFaint)
+                            .font(.system(size: 11, weight: .semibold)).foregroundStyle(CardRowView.labelInk).lineLimit(1)
+                        Image(systemName: "chevron.right").font(.system(size: 7, weight: .bold))
+                            .foregroundStyle(CardRowView.labelInk)
                         Spacer(minLength: 0)
                     }
+                    .padding(.horizontal, rowSide).padding(.vertical, Self.rowGap)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .pointingHand()
             }
-            ForEach(Array(shown.enumerated()), id: \.element) { position, index in
+            ForEach(shown, id: \.self) { index in
                 let row = rows[index]
+                PartLine()
                 CardRowView(row: row, display: displays[index], questions: questions[row.part] ?? [], turnID: turn.id,
-                            folded: folded, model: model,
-                            watch: watches ? RowPreview.watch(row, displays[index]) : nil)
-                    // the line sits in the gap above the part, so it adds no height and no view of its own to the card
-                    .overlay(alignment: .top) {
-                        if foldsDone || position > 0 { Hairline().offset(y: -(spacing / 2 + 0.5)).allowsHitTesting(false) }
+                            model: model, watch: watches ? RowPreview.watch(row, displays[index]) : nil)
+                    .padding(.horizontal, rowSide).padding(.vertical, Self.rowGap)
+                    .background {
+                        // where a finished card scrolls to (its end), now that it has no footer: its last part
+                        if card.finished, card.headline == nil, index == shown.last {
+                            Color.clear.transcriptAnchor(TranscriptTarget.footer(turn: turn.id))
+                        }
                     }
                     .transcriptAnchor(TranscriptTarget.row(turn: turn.id, part: row.part))
                 let partThings = things.filter { Self.placed($0, in: card) && $0.facts.part == row.part }
                 if !partThings.isEmpty {
                     ResultCardsView(cards: partThings, turnID: turn.id, model: model)
-                        .padding(.leading, 19).padding(.top, Space.xs).transition(.arrive)
+                        .padding(.horizontal, rowSide).padding(.bottom, Self.rowGap).transition(.arrive)
                 }
                 if let lines = feeders[row.part], !lines.isEmpty {
                     // APP-895: the steps this row waits on that answer no row, each with its own line and live picture
@@ -233,20 +245,28 @@ struct TurnCardView: View {
                                               preview: watches && item.preview)
                         }
                     }
-                    .padding(.leading, 19).padding(.top, -3)
+                    .padding(.horizontal, rowSide).padding(.bottom, Self.rowGap).padding(.top, -3)
                 }
             }
             // no "N of M done" footer (re.notch.parts, APP-300 superseded by APP-1192): after the parts only the foot;
-            // a stop's or a failure's own sentence stays, in its colour
+            // a stop's or a failure's own sentence stays, in its colour, under a line as the old footer's headline was
             if card.finished, let headline = card.headline {
-                Text(headline).ink(.note, color: turn.status == "failed" ? Lamp.redSoft : Tone.textDim)
+                PartLine()
+                Text(headline).font(.system(size: 12))
+                    .foregroundStyle(turn.status == "failed" ? Lamp.redSoft : Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, rowSide).padding(.top, 8).padding(.bottom, 5)
+                    .transcriptAnchor(TranscriptTarget.footer(turn: turn.id))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // in the slip its lines run from edge to edge of the card, as the old card's did; the slip's own gap above the
+        // first line is the room the old card's top padding gave
+        .padding(.horizontal, inSlip ? -Space.m : 0)
         .overlay(alignment: .bottom) {
-            // where a finished card scrolls to (its end), now that it has no footer
-            if card.finished { Color.clear.frame(height: 1).transcriptAnchor(TranscriptTarget.footer(turn: turn.id)) }
+            // a finished card with no part shown still has its end
+            if card.finished, rows.isEmpty { Color.clear.frame(height: 1).transcriptAnchor(TranscriptTarget.footer(turn: turn.id)) }
         }
     }
 
@@ -292,123 +312,94 @@ struct TurnCardView: View {
     }
 }
 
-/// One ask as one part of the slip (APP-718, re.notch.partlines): its glyph, its name, and what it says now in code's
-/// words (RowDisplay): the live line with the spinner after it while it works, the reason in red when it couldn't, the
-/// owner's blue when paused or updated, what it came to when done. A question about it waits on the composer
-/// (APP-1161); the part says what it waits for, in amber. A done or failed part shows its first lines with the rest on
-/// Show more (APP-719).
+/// One ask as one part of the slip, as the card drew it before the redesign (CardRowView at d9a2103d, APP-718): its
+/// name in small grey semibold (the UPDATED tag after it once updated), and under it what it says now in code's words
+/// (RowDisplay): the live line while it works, the reason in red when it couldn't, what it came to when done, in amber
+/// what it waits for. No mark before it. A question about it waits on the composer (APP-1161). A done or failed part
+/// shows its first lines with the rest on Show more (APP-719). Its room around it is the card's (TurnCardView).
 struct CardRowView: View {
     let row: CardRow
     let display: RowDisplay
     let questions: [DaemonApproval]
     let turnID: UUID
-    /// The request ended: a done part is only what it came to, no title (re.notch.parts, PartsList folded).
-    var folded = false
     @ObservedObject var model: NotchModel
     /// APP-888: the step task id whose live picture this part shows while its step works; nil: none.
     var watch: String? = nil
 
+    /// A part's name and its live words: the grey the card's rows had before the redesign (the system's secondary
+    /// label on FERB's dark glass), the kit's faint ink.
+    static let labelInk = Tone.textFaint
+
     var body: some View {
-        // folded, the line is FERB's own text view (no baseline of its own): the glyph sits on its first line by hand
-        let foldedLine = folded && display.kind == .done && row.text != nil
-        HStack(alignment: foldedLine ? .top : .firstTextBaseline, spacing: Space.s) {
-            glyph.alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1.5 }
-                .padding(.top, foldedLine ? 3 : 0)
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                if foldedLine, let text = row.text {
-                    collapsible { MarkdownContent(text, size: Ink.note.size).equatable() }
-                    if let chosen = row.chosen { Text("You chose " + chosen).ink(.caption, .faint) }
-                } else {
-                    Text(row.label).ink(.note, titleTone)
-                    content
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Text(row.label).font(.system(size: 11, weight: .semibold)).foregroundStyle(Self.labelInk)
+                if display.kind == .updated { UpdatedTag() }
+                Spacer(minLength: 0)
+                // APP-888: a working part's own live picture at the right of its name, as before the redesign
+                if let watch {
+                    RowPreview(model: model, preview: model.preview(task: row.taskID, worker: watch), label: row.label,
+                               task: row.taskID)
                 }
             }
-            Spacer(minLength: 0)
-            // APP-888: a working part's own live picture at its right, as the lab draws it (re.notch.parts "Working")
-            if let watch {
-                RowPreview(model: model, preview: model.preview(task: row.taskID, worker: watch), label: row.label,
-                           task: row.taskID)
-                    .alignmentGuide(.firstTextBaseline) { $0[.top] + 12 }
-            }
+            content.padding(.top, 2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(row.label + ", " + Self.stateName(display.kind))
     }
 
-    /// The part's mark: the kit's step glyph, or a mark of its own (paused, updated, a loop, stopped, not finished,
-    /// delivered with parts not done).
-    @ViewBuilder private var glyph: some View {
-        switch display.kind {
-        case .paused: PartMark.paused.glyph()
-        case .updated: PartMark.updated.glyph()
-        case .loop: PartMark.loop.glyph()
-        case .stopped: PartMark.stopped.glyph()
-        case .notFinished: PartMark.unfinished.glyph()
-        case .gaps: PartMark.gaps.glyph()
-        case .waiting where display.clock: PartMark.clock.glyph()
-        default: StepGlyph(display.stepMark, size: 11)
-        }
-    }
-
-    private var titleTone: InkTone {
-        switch display.kind {
-        case .waiting, .wontRun, .notFinished, .stopped, .preview: return .faint
-        case .done: return .dim
-        default: return .primary
-        }
-    }
-
     @ViewBuilder private var content: some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
+        VStack(alignment: .leading, spacing: 4) {
             switch display.kind {
             case .preview:
-                Text("Preview: I'd do this step").ink(.caption, .faint)
+                Text("Preview: I'd do this step").font(.system(size: 12)).foregroundStyle(.tertiary)
             case .previewRunning:
-                Text("Preview: as if working…").ink(.caption, .faint)
+                Text("Preview: as if working…").font(.system(size: 12)).foregroundStyle(.tertiary)
             case .failed:
                 collapsible { NativeMessageText(row.text ?? "Couldn’t do it.", size: 12, color: Palette.redSoftText) }
             case .wontRun:
-                // quiet ink, never red (re.notch.partlines)
-                NativeMessageText(display.words ?? "", size: 12, color: Palette.faintText)
+                NativeMessageText(display.words ?? "", size: 12, color: Palette.redSoftText)
             case .stopped:
                 // ORCH-613 (owner 2026-11-11: "should we have a stoped by me color???"): the owner's decision, in the
-                // quiet ink a stopped task has, never the failure's red; the slip keeps no tint for it
+                // neutral secondary colour a stopped task has, never the failure's red; the card keeps no tint for it
                 if let text = row.text { collapsible { NativeMessageText(text, size: 12, secondary: true) } }
-                else { Text("Stopped by you").ink(.caption, .faint) }
+                else { Text("Stopped by you").font(.system(size: 12)).foregroundStyle(Self.labelInk) }
             case .done, .updated:
                 if let text = row.text { collapsible { MarkdownContent(text, size: 12).equatable() } }
             case .gaps:
                 // ORCH-651: what was delivered, then code's "Not done:" lines, never collapsed away
-                Text(display.words ?? "").ink(.caption, weight: .semibold, color: Lamp.amber)
+                Text(display.words ?? "").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.amber)
                 if let text = row.text { MarkdownContent(text, size: 12).equatable() }
             case .needsYou, .paused:
-                if let text = row.text, display.kind == .paused {
-                    NativeMessageText(text, size: 12, color: NSColor(Lamp.blue))   // the owner's blue (re.notch.partlines)
-                } else if let text = row.text {
+                if let text = row.text {
                     MarkdownContent(text, size: 12).equatable()
                 } else if let question = questions.first {
                     // The question itself waits on the composer (APP-1161); the part names what it waits for
-                    Text(question.visibleReason).ink(.caption, weight: .medium, color: Lamp.amber).lineLimit(2)
+                    Text(question.visibleReason).font(.system(size: 12)).foregroundStyle(Palette.amber).lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 } else if let question = row.question {
                     // Its approval isn't open here (answered elsewhere, or the chat is catching up): the words only.
-                    Text(verbatim: question.text).ink(.caption, weight: .medium, color: Lamp.amber)
+                    Text(verbatim: question.text).font(.system(size: 12)).foregroundStyle(Palette.amber)
                         .fixedSize(horizontal: false, vertical: true)
                 } else if let words = display.words {
-                    Text(words).ink(.caption, weight: .medium, color: display.kind == .paused ? Lamp.blue : Lamp.amber)
+                    Text(words).font(.system(size: 12)).foregroundStyle(Palette.amber)
                 }
             default:
                 RowStateLine(display: display, visible: model.bodyVisible)
             }
             if let note = row.note {
-                Caveat("Couldn’t confirm:", note)
+                (Text("Couldn’t confirm: ").fontWeight(.semibold).foregroundStyle(Palette.amber)
+                    + Text(note).foregroundStyle(Self.labelInk)).font(.system(size: 11.5))
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let why = row.why, display.kind == .updated {
-                SlipUpdated(why)
+                Text(why.hasPrefix("Updated") ? why : "Updated: " + why)
+                    .font(.system(size: 11.5)).foregroundStyle(Palette.chatBlue)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let chosen = row.chosen {
-                Text("You chose " + chosen).ink(.caption, .faint)
+                Text("You chose " + chosen).font(.system(size: 11)).foregroundStyle(.tertiary)
             }
         }
     }
@@ -428,8 +419,26 @@ struct CardRowView: View {
     }
 }
 
-/// A part's state words in code's words, the spinner after them while its step works (a still dot under Reduce
-/// Motion): the kit's live line. No leading icon (APP-628, refined by APP-718) and no clock (APP-752).
+/// The line across the card between its parts (and above the first), as the card drew it before the redesign: one
+/// point of white at 7 %, the whole card's width (APP-1225).
+struct PartLine: View {
+    var body: some View { Rectangle().fill(.white.opacity(0.07)).frame(height: 1).allowsHitTesting(false) }
+}
+
+/// An updated part's tag after its name, as before the redesign (APP-300's "updated tag").
+private struct UpdatedTag: View {
+    var body: some View {
+        Text("UPDATED")
+            .font(.system(size: 9.5, weight: .bold)).tracking(0.5)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 5)
+            .background(Palette.chatBlue, in: RoundedRectangle(cornerRadius: 4))
+    }
+}
+
+/// A part's state words in code's words, in the card's grey at the size they had before the redesign: no leading icon
+/// (APP-628, refined by APP-718), no clock (APP-752), and no spinner after them (APP-1186): a working part's words
+/// sweep instead (APP-1169).
 struct RowStateLine: View {
     let display: RowDisplay
     let visible: Bool
@@ -438,7 +447,7 @@ struct RowStateLine: View {
         HStack(spacing: 6) {
             // a retrying row is one line (APP-724); its middle gives way so the attempt and the live line's end stay.
             // A working row's words sweep (the kit's Shimmer), stopped while out of view.
-            ShimmerText(display.words ?? "", .caption, color: display.kind == .waiting ? Tone.textFaint : Tone.textDim,
+            ShimmerText(display.words ?? "", .note, color: CardRowView.labelInk,
                         lines: display.kind == .retrying ? 1 : 2,
                         truncation: display.kind == .retrying ? .middle : .tail,
                         live: display.spinner, paused: !visible)
@@ -491,7 +500,7 @@ struct AnswerLinesView: View {
 /// APP-888 (owner 2026-11-11: "shoud we add one to each in their rows as they start streaming???"), back on the owner's
 /// word of 2026-12-05 ("didnt i had a per row live preview for tasks in multi step things??? ... FIX THAT TOO"): a working
 /// part of a request in parts shows its own step's live picture (`tasks.preview` with the part's step task id, DMN-404),
-/// the work row's round picture in the redesign's look (RoundTaskPicture), at the part's right as the lab draws it. Live
+/// a small round picture with a thin amber ring at the right of the part's name, as it was before the redesign. Live
 /// only while the chat shows and isn't stepped aside (APP-407); while it is on screen the work row leaves its task's
 /// picture out (APP-891). APP-912: a click opens the work row's short view (TaskShortView, hidden from screen sharing,
 /// APP-406) for this step, with its Detach activity window. A request with one ask keeps its picture in the work row
@@ -519,7 +528,11 @@ struct RowPreview: View {
 
     var body: some View {
         Button { open = true } label: {
-            RoundTaskPicture(preview: preview, active: model.expanded && !model.isYielded)
+            // the small round picture the part had before the redesign: 22 across with a thin amber ring
+            TaskVideoView(preview: preview, compact: true, active: model.expanded && !model.isYielded)
+                .frame(width: 22, height: 22)
+                .clipShape(Circle())
+                .overlay(Circle().stroke(Palette.amber.opacity(0.65), lineWidth: 1))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
