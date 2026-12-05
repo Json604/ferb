@@ -5725,3 +5725,12 @@ words_source = "Owner 2026-12-05, after using APP-1215's viewer window on the in
 rule = "Supersedes APP-1215. FERB's viewer is a rounded box over the chat (notch or window) or the FERB window's page it opened from, at that place's size; × , Esc or a click beside it closes it; the header keeps zoom, Open in <app>, Show in Finder, Share. APP-1215's other rules stand."
 supersedes = ["APP-1215"]
 paths = ["apps/mac/FERBNotch/Sources/FERBNotch/FileViewer.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ChatBody.swift"]
+
+[APP-1223]
+title = "FERB.app doesn't dim his message while it is on its way, as the phones don't"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For PHN-895 (the owner, on the Mac's brief dim: 'its not niticable , so do it if you wnat'). His bubble shows at full colour from the moment he sends; 'Sends when FERB is back' and the failure line with Try again stay as they were."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift"]
+untestable = "A drawing choice with no behaviour: the bubble's opacity; checked in the shot pictures."

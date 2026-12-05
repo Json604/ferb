@@ -586,9 +586,7 @@ private struct RequestView: View {
                     .frame(maxWidth: ChatSide.width, alignment: .trailing)
                 }
             }
-            // on its way: there at once, a little dim, until FERB has it (re.given.sent "Still sending")
-            .opacity(model.sendingTurns.contains(turn.id) ? 0.6 : 1)
-            .animation(Motion.quick, value: model.sendingTurns.contains(turn.id))
+            // on its way: there at once, never dimmed, as on the phones (APP-1223, PHN-895)
             // sent while FERB couldn't be reached: it goes when FERB is back (re.notch.trouble "Offline, a message waits")
             if model.waitingTurns.contains(turn.id) {
                 Text("Sends when FERB is back").ink(.caption, .faint)
